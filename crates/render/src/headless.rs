@@ -44,6 +44,9 @@ const REST_FRAMES: usize = 64;
 fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
+    if split_ms.is_none() {
+        renderer.set_full_draw_ms(0.0);
+    }
     match &mut frames {
         Frames::Shared(scene) => renderer.upload(&device, &queue, scene),
         Frames::Edited(scene, _) => renderer.sync(&device, &queue, scene),
@@ -145,6 +148,9 @@ pub struct FrameTiming {
 pub fn render_timings(scene: &mut Scene, frames: &[(Camera, (u32, u32))], split: bool, edit: Edit) -> Vec<FrameTiming> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
+    if !split {
+        renderer.set_full_draw_ms(0.0);
+    }
     renderer.sync(&device, &queue, scene);
     let widest = frames.iter().fold((1, 1), |m, f| (m.0.max(f.1.0), m.1.max(f.1.1)));
     let target = device.create_texture(&wgpu::TextureDescriptor {

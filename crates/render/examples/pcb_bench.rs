@@ -5,7 +5,7 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)]";
 
 fn mm_box(value: &str) -> (V2, V2) {
     let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
@@ -30,6 +30,8 @@ fn main() {
     let mut select: Option<(V2, V2)> = None;
     let mut moved: Option<(V2, V2)> = None;
     let mut dim = false;
+    let mut trace = false;
+    let mut first = false;
     let mut keep: Option<(V2, V2)> = None;
     let mut i = 1;
     while i < args.len() {
@@ -48,6 +50,14 @@ fn main() {
             "--resize" => resize = value.parse().expect("--resize N"),
             "--split" => {
                 split = true;
+                i -= 1;
+            }
+            "--first" => {
+                first = true;
+                i -= 1;
+            }
+            "--trace" => {
+                trace = true;
                 i -= 1;
             }
             "--dim" => {
@@ -126,7 +136,14 @@ fn main() {
         if frame < warm {
             return;
         }
-        let on = (frame - warm) % 2 == 0;
+        let period = if first { 8 } else { 1 };
+        if (frame - warm) % period != 0 {
+            return;
+        }
+        let on = (frame - warm) / period % 2 == 0;
+        if first {
+            s.dim_normal = on;
+        }
         for &h in &picked {
             if select.is_some() {
                 s.set_emphasis(h, if on { kelvin_render::Emphasis::Highlight } else { kelvin_render::Emphasis::Normal });
@@ -161,6 +178,10 @@ fn main() {
             .collect()
     };
     let mut times = render_timings(&mut scene.scene, &sequence, split, &mut edit);
+    if trace {
+        let line: Vec<String> = times.iter().map(|t| format!("{:.2}{}", t.gpu.unwrap_or(f64::NAN), if t.pending { "p" } else { "" })).collect();
+        println!("frames GPU ms (p: pending): {}", line.join(" "));
+    }
     if editing {
         let mut gpu: Vec<f64> = times[warm..].iter().filter_map(|t| t.gpu).collect();
         gpu.sort_by(f64::total_cmp);

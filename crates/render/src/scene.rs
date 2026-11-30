@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -12,6 +13,8 @@ const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
 const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
+const LIT_RANGE_GAP: u32 = 256;
+const LIT_RANGES: usize = 64;
 
 pub type Rgb = [f32; 3];
 
@@ -175,7 +178,7 @@ pub(crate) struct Layer {
     pub(crate) diff: bool,
     pub(crate) palette: Vec<[f32; 4]>,
     pub(crate) palette_dirty: bool,
-    pub(crate) highlighted: u32,
+    pub(crate) highlighted: BTreeSet<u32>,
 }
 
 #[derive(Clone)]
@@ -210,7 +213,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, palette: Vec::new(), palette_dirty: false, highlighted: 0 });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, palette: Vec::new(), palette_dirty: false, highlighted: BTreeSet::new() });
         LayerId(self.layers.len() as u32 - 1)
     }
 
@@ -554,12 +557,29 @@ impl Scene {
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
         if (was == 1) != (code == 1) {
             let layer = &mut self.layers[self.slots[id as usize].layer as usize];
-            layer.highlighted = if code == 1 { layer.highlighted + 1 } else { layer.highlighted.saturating_sub(1) };
+            if code == 1 {
+                layer.highlighted.insert(id);
+            } else {
+                layer.highlighted.remove(&id);
+            }
         }
         if value != self.emphasis.items[word as usize] {
             self.emphasis.write(word, value);
             self.damage_slot(id);
         }
+    }
+
+    pub(crate) fn highlighted_ranges(&self, layer: usize) -> [Vec<Range<u32>>; 2] {
+        let mut kinds = [Vec::new(), Vec::new()];
+        for &id in &self.layers[layer].highlighted {
+            let slot = &self.slots[id as usize];
+            for (ranges, range) in kinds.iter_mut().zip([&slot.prims, &slot.tris]) {
+                if !range.is_empty() {
+                    ranges.push(range.clone());
+                }
+            }
+        }
+        kinds.map(merge_lit_ranges)
     }
 
     fn damage_slot(&mut self, id: u32) {
@@ -624,6 +644,22 @@ impl Scene {
         self.scratch_tris.clear();
         encode::encode(shape, id, &mut self.scratch_prims, &mut self.scratch_tris);
     }
+}
+
+fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut merged: Vec<Range<u32>> = Vec::new();
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end.saturating_add(LIT_RANGE_GAP) => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    if merged.len() > LIT_RANGES {
+        let (start, end) = (merged[0].start, merged[merged.len() - 1].end);
+        return vec![start..end];
+    }
+    merged
 }
 
 pub(crate) struct Pool<T> {

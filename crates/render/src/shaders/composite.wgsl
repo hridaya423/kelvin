@@ -23,6 +23,7 @@ const HIGHLIGHT_LIFT: f32 = 0.55;
 @group(0) @binding(1) var<storage, read> tones: array<Tone>;
 @group(0) @binding(2) var coverage: texture_2d_array<f32>;
 @group(0) @binding(3) var paint: texture_2d_array<f32>;
+@group(0) @binding(4) var lit: texture_2d_array<f32>;
 
 @vertex
 fn composite_vertex(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -85,9 +86,12 @@ fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f3
         }
         for (; i < end; i += 1u) {
             let head = tones[i].head;
-            let cover = vec2<f32>(lane_of(texel, head.y), select(0.0, lane_of(texel, head.z), head.z >= 0));
+            var cover = vec2<f32>(lane_of(texel, head.y), 0.0);
             if head.w == 0 && cover.x <= 0.0 {
                 continue;
+            }
+            if head.z >= 0 {
+                cover.y = lane_of(textureLoad(lit, px, head.z / 4, 0), head.z % 4);
             }
             let tone = tones[i];
             if head.w == 0 {

@@ -12,7 +12,7 @@ const TILE_FINE_PX: u32 = 4096;
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)] [--zooms f;f;.. (one frame for each zoom by f about the centre)] [--split-ms MS (spread a full draw over frames as if it cost MS)] [--rest (draw the last view until nothing is pending)] [--last (draw only the last view, in one fresh frame)] [--select x0,y0,x1,y1 (mm; highlight the shapes in the box after the first frame)] [--move dx,dy (mm; move the shapes of the box after the first frame)] [--dim (dim the shapes that are not highlighted)] [--keep x0,y0,x1,y1 (mm; highlight the shapes in the box from the start)]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)] [--zooms f;f;.. (one frame for each zoom by f about the centre)] [--split-ms MS (spread a full draw over frames as if it cost MS)] [--rest (draw the last view until nothing is pending)] [--last (draw only the last view, in one fresh frame)] [--select x0,y0,x1,y1 (mm; highlight the shapes in the box after the first frame)] [--move dx,dy (mm; move the shapes of the box after the first frame)] [--dim (dim the shapes that are not highlighted)] [--keep x0,y0,x1,y1 (mm; highlight the shapes in the box from the start)] [--first (the selection also turns dimming on, as a first selection)] [--clear (the shapes of --select start highlighted and dimmed, and the edit clears both, as a deselection)]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -44,6 +44,7 @@ fn main() {
     let mut select: Option<[f64; 4]> = None;
     let mut shift: Option<V2> = None;
     let mut dim = false;
+    let mut toggle: Option<bool> = None;
     let mut keep: Option<[f64; 4]> = None;
     let mut i = 2;
     while i < args.len() {
@@ -108,6 +109,14 @@ fn main() {
             }
             "--dim" => {
                 dim = true;
+                i -= 1;
+            }
+            "--first" => {
+                toggle = Some(true);
+                i -= 1;
+            }
+            "--clear" => {
+                toggle = Some(false);
                 i -= 1;
             }
             "--keep" => {
@@ -226,15 +235,24 @@ fn main() {
     for h in pick(keep) {
         scene.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
     }
-    scene.scene.dim_normal = dim;
+    scene.scene.dim_normal = dim || toggle == Some(false);
+    if toggle == Some(false) {
+        for &h in &picked {
+            scene.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
+        }
+    }
     let mut edit = |frame: usize, s: &mut kelvin_render::Scene| {
         if frame != 1 {
             return;
         }
+        if let Some(on) = toggle {
+            s.dim_normal = on;
+        }
+        let emphasis = if toggle == Some(false) { kelvin_render::Emphasis::Normal } else { kelvin_render::Emphasis::Highlight };
         for &h in &picked {
             match shift {
                 Some(by) => s.translate(h, by),
-                None => s.set_emphasis(h, kelvin_render::Emphasis::Highlight),
+                None => s.set_emphasis(h, emphasis),
             }
         }
     };

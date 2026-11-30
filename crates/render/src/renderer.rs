@@ -27,6 +27,9 @@ const POINTS_PER_VIEW_SCALE: f64 = 3.583e-6;
 const CROSS_ARM: f64 = 5.0;
 const PAN_REBASE_PX: f64 = 2048.0;
 const PART_BUDGET_MS: f32 = 12.0;
+const MIN_PART_MS: f32 = 4.0;
+const FRAME_MS: f32 = 16.0;
+const GUESS_MS_PER_UNIT: f64 = 8.6e-6;
 const CLEAR_UNITS: f64 = 15_000.0;
 const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
 const MEASURED_SHARE: f32 = 0.15;
@@ -76,20 +79,14 @@ fn strips(moved: [i32; 2], size: (u32, u32)) -> Vec<[u32; 4]> {
     out.into_iter().map(|r| r.map(|v| v as u32)).collect()
 }
 
-fn lane_mask(channel: u32, lit: bool) -> u32 {
-    (if lit { 3 } else { 1 }) << (channel % 4)
-}
-
-fn slice_masks(visible: &[(usize, bool)], channels: &[(u32, bool)], changed: &[bool]) -> Vec<u32> {
+fn lane_masks(lanes: impl Iterator<Item = u32>) -> Vec<u32> {
     let mut masks: Vec<u32> = Vec::new();
-    for (&(i, _), &(channel, lit)) in visible.iter().zip(channels) {
-        let slice = (channel / 4) as usize;
+    for lane in lanes {
+        let slice = (lane / 4) as usize;
         if masks.len() <= slice {
             masks.resize(slice + 1, 0);
         }
-        if changed[i] {
-            masks[slice] |= lane_mask(channel, lit);
-        }
+        masks[slice] |= 1 << (lane % 4);
     }
     masks
 }
@@ -153,6 +150,27 @@ fn merge_regions(mut rects: Vec<[u32; 4]>) -> Vec<[u32; 4]> {
     }
 }
 
+fn assign_lit_slots(slots: &mut Vec<Option<usize>>, lit_layers: &[usize]) -> Vec<u32> {
+    for slot in slots.iter_mut() {
+        if slot.is_some_and(|i| !lit_layers.contains(&i)) {
+            *slot = None;
+        }
+    }
+    let mut fresh = Vec::new();
+    for &i in lit_layers {
+        if slots.contains(&Some(i)) {
+            continue;
+        }
+        let at = slots.iter().position(Option::is_none).unwrap_or_else(|| {
+            slots.push(None);
+            slots.len() - 1
+        });
+        slots[at] = Some(i);
+        fresh.push(at as u32);
+    }
+    fresh
+}
+
 fn draw_slot(layer: usize, kind: usize) -> u64 {
     (layer as u64 * 2 + kind as u64) * DRAW_STRIDE
 }
@@ -174,20 +192,20 @@ pub struct Renderer {
     painted: Vec<usize>,
     max_binding: u64,
     pub overflow: Option<Overflow>,
-    prim_pipelines: [wgpu::RenderPipeline; 6],
     clear_pipeline: wgpu::RenderPipeline,
     clear_masked: Vec<Option<wgpu::RenderPipeline>>,
     clear_layout: wgpu::PipelineLayout,
     coverage_shader: wgpu::ShaderModule,
-    listed_pipelines: [wgpu::RenderPipeline; 6],
-    listed_tri_pipelines: [wgpu::RenderPipeline; 6],
+    listed_pipelines: [wgpu::RenderPipeline; 4],
+    listed_tri_pipelines: [wgpu::RenderPipeline; 4],
+    lit_pipelines: [[wgpu::RenderPipeline; 4]; 4],
     lean_pipelines: [wgpu::RenderPipeline; 4],
     cull_pipeline: wgpu::ComputePipeline,
     cull_tri_pipeline: wgpu::ComputePipeline,
     list_layout: wgpu::BindGroupLayout,
     cull_layout: wgpu::BindGroupLayout,
     culls: Option<Culls>,
-    tri_pipelines: [wgpu::RenderPipeline; 6],
+    tri_pipelines: [wgpu::RenderPipeline; 4],
     tint_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
     composite_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -201,6 +219,9 @@ pub struct Renderer {
     placements: wgpu::Buffer,
     placement_cursor: u32,
     coverage: Option<Coverage>,
+    lit: Option<Coverage>,
+    lit_slots: Vec<Option<usize>>,
+    lit_whole: bool,
     composite_bind: Option<wgpu::BindGroup>,
     visible: u32,
     used: (u32, u32),
@@ -218,6 +239,8 @@ pub struct Renderer {
     pending: Option<Pending>,
     camera: Option<Camera>,
     full_ms: Option<f32>,
+    ui_ms: [f32; 4],
+    ui_at: usize,
     share: f32,
     exact_due: bool,
     still_frames: u32,
@@ -228,12 +251,18 @@ pub struct Renderer {
     overview_outdated: bool,
 }
 
+struct Lit {
+    layer: usize,
+    slot: u32,
+    ranges: [Vec<Range<u32>>; 2],
+}
+
 struct Pending {
     key: Vec<u8>,
     view: View,
     camera: Camera,
     culled: Vec<bool>,
-    parts_left: u32,
+    damage: Vec<(u32, (V2, V2))>,
     left: f64,
     total: f64,
     bands: u32,
@@ -319,6 +348,7 @@ struct Board {
 }
 
 struct Coverage {
+    texture: wgpu::Texture,
     sample: wgpu::TextureView,
     slices: Vec<wgpu::TextureView>,
     size: (u32, u32),
@@ -375,6 +405,7 @@ impl Renderer {
                 storage(1),
                 layout_entry(2, texture_type(wgpu::TextureViewDimension::D2Array)),
                 layout_entry(3, texture_type(wgpu::TextureViewDimension::D2Array)),
+                layout_entry(4, texture_type(wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -449,7 +480,6 @@ impl Renderer {
             immediate_size: 0,
         });
         let single = [wgpu::ColorWrites::RED, wgpu::ColorWrites::GREEN, wgpu::ColorWrites::BLUE, wgpu::ColorWrites::ALPHA];
-        let paired = [wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN, wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA];
         let coverage_pipeline = |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str, topology, mask| {
             let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -492,15 +522,16 @@ impl Renderer {
             })
         };
         let list = wgpu::PrimitiveTopology::TriangleList;
-        let pipelines = |layout: &wgpu::PipelineLayout, vertex: &str, cover: &str, lit: &str, topology| {
-            let [r, g, b, a] = single.map(|m| coverage_pipeline(layout, vertex, cover, topology, m));
-            let [rg, ba] = paired.map(|m| coverage_pipeline(layout, vertex, lit, topology, m));
-            [r, g, b, a, rg, ba]
-        };
-        let prim_pipelines = pipelines(&coverage_pipeline_layout, "prim_vertex", "prim_cover_fragment", "prim_fragment", list);
-        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", list);
-        let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment", "tri_fragment", list);
-        let listed_tri_pipelines = pipelines(&listed_pipeline_layout, "tri_listed_vertex", "tri_cover_fragment", "tri_fragment", list);
+        let pipelines = |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str| single.map(|m| coverage_pipeline(layout, vertex, fragment, list, m));
+        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment");
+        let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment");
+        let listed_tri_pipelines = pipelines(&listed_pipeline_layout, "tri_listed_vertex", "tri_cover_fragment");
+        let lit_pipelines = [
+            pipelines(&coverage_pipeline_layout, "prim_lit_vertex", "prim_lit_fragment"),
+            pipelines(&listed_pipeline_layout, "prim_lit_listed_vertex", "prim_lit_fragment"),
+            pipelines(&coverage_pipeline_layout, "tri_lit_vertex", "tri_lit_fragment"),
+            pipelines(&listed_pipeline_layout, "tri_lit_listed_vertex", "tri_lit_fragment"),
+        ];
         let lean_pipelines = single.map(|m| {
             let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -576,13 +607,13 @@ impl Renderer {
             image_pipeline,
             paint: None,
             painted: Vec::new(),
-            prim_pipelines,
             clear_pipeline,
             clear_masked: (0..16).map(|_| None).collect(),
             clear_layout,
             coverage_shader,
             listed_pipelines,
             listed_tri_pipelines,
+            lit_pipelines,
             lean_pipelines,
             cull_pipeline,
             cull_tri_pipeline,
@@ -599,6 +630,9 @@ impl Renderer {
             placements,
             placement_cursor: 0,
             coverage: None,
+            lit: None,
+            lit_slots: Vec::new(),
+            lit_whole: false,
             composite_bind: None,
             visible: 0,
             used: (1, 1),
@@ -616,6 +650,8 @@ impl Renderer {
             pending: None,
             camera: None,
             full_ms: None,
+            ui_ms: [0.0; 4],
+            ui_at: 0,
             share: 0.0,
             exact_due: false,
             still_frames: 0,
@@ -827,21 +863,37 @@ impl Renderer {
             })
             .filter(|&(i, _)| !(hidden[i] && scene.layers[i].knockout.is_none() && !painted(i)))
             .collect();
-        let mut channels = Vec::with_capacity(visible.len());
-        let mut cursor = 0u32;
-        for &(i, _) in &visible {
-            let lit = scene.layers[i].highlighted > 0;
-            cursor += u32::from(lit) * (cursor & 1);
-            channels.push((cursor, lit));
-            cursor += 1 + u32::from(lit);
-        }
-        let slices = cursor.div_ceil(4).max(1);
+        let slices = (visible.len() as u32).div_ceil(4).max(1);
+        let lit_layers: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| !scene.layers[i].highlighted.is_empty()).collect();
+        let had_lit = self.lit_slots.iter().any(Option::is_some);
+        let fresh = assign_lit_slots(&mut self.lit_slots, &lit_layers);
+        let lit_slots: Vec<(usize, u32)> = self.lit_slots.iter().enumerate().filter_map(|(slot, layer)| layer.map(|i| (i, slot as u32))).collect();
         let capacity = target_capacity(self.coverage.as_ref().map(|c| c.size), size);
         self.used = size;
         if self.coverage.as_ref().is_none_or(|c| c.size != capacity || (c.slices.len() as u32) < slices) {
             self.coverage = Some(Coverage::new(device, capacity, slices, COVERAGE_FORMAT, "kelvin coverage"));
             self.composite_bind = None;
             new_targets = true;
+        }
+        let lit_need = (self.lit_slots.len() as u32).div_ceil(4);
+        let lit_size = (!lit_slots.is_empty()).then_some(capacity);
+        let remake_lit = match (&self.lit, lit_size) {
+            (None, _) => true,
+            (Some(l), Some(cap)) => l.size != cap || (l.slices.len() as u32) < lit_need,
+            (Some(_), None) => false,
+        };
+        if remake_lit {
+            let made = Coverage::new(device, lit_size.unwrap_or((1, 1)), lit_need.max(1).next_power_of_two(), COVERAGE_FORMAT, "kelvin lit");
+            match self.lit.as_ref().filter(|old| had_lit && old.size == made.size) {
+                Some(old) => encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &old.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo { texture: &made.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::Extent3d { width: old.size.0, height: old.size.1, depth_or_array_layers: old.slices.len() as u32 },
+                ),
+                None => self.lit_whole |= had_lit,
+            }
+            self.lit = Some(made);
+            self.composite_bind = None;
         }
         self.painted = visible.iter().map(|&(i, _)| i).filter(|&i| painted(i)).collect();
         let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
@@ -853,8 +905,10 @@ impl Renderer {
         }
         let mut tones: Vec<Tone> = visible
             .iter()
-            .zip(&channels)
-            .map(|(&(i, last), &(channel, lit))| {
+            .enumerate()
+            .map(|(channel, &(i, last))| {
+                let channel = channel as u32;
+                let slot = lit_slots.iter().find(|l| l.0 == i).map_or(-1, |l| l.1 as i32);
                 let style = scene.layers[i].style;
                 let lift = |c: f32| c + (1.0 - c) * HIGHLIGHT_LIFT;
                 let [r, g, b] = style.color;
@@ -862,7 +916,7 @@ impl Renderer {
                 let mode = scene.layers[i].knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
                 let (slice, lane) = ((channel / 4) as i32, (channel % 4) as i32);
                 Tone {
-                    head: [slice, lane, if lit { lane + 1 } else { -1 }, mode],
+                    head: [slice, lane, slot, mode],
                     run: [0; 4],
                     color: [r, g, b, style.opacity.clamp(0.0, 1.0)],
                     bright: [lift(r), lift(g), lift(b), 1.0],
@@ -886,7 +940,8 @@ impl Renderer {
         self.mirror = scene.mirror;
         self.placement_cursor = 0;
         let mut key = bytemuck::bytes_of(&view).to_vec();
-        key.extend_from_slice(bytemuck::cast_slice(&tones));
+        let unlit: Vec<Tone> = tones.iter().map(|t| Tone { head: [t.head[0], t.head[1], 0, t.head[3]], ..*t }).collect();
+        key.extend_from_slice(bytemuck::cast_slice(&unlit));
         key.extend_from_slice(bytemuck::cast_slice(&scene.background));
         key.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.mirror), size.0, size.1]));
         key.extend(visible.iter().map(|&(i, _)| u8::from(hidden[i])));
@@ -897,9 +952,13 @@ impl Renderer {
         let changed = edited || exact || new_targets;
         let unchanged = !changed && key == self.key;
         self.key = key;
-        let continuing = self.pending.is_some() && !changed && same_rest && shift.is_some();
+        let same_frame = self.pending.as_ref().is_some_and(|p| p.key == self.key);
+        let continuing = self.pending.is_some() && !exact && !new_targets && same_rest && shift.is_some() && (!edited || (damage.is_some() && same_frame));
         if !continuing {
             self.pending = None;
+        }
+        if let (true, Some(pending), Some(damage)) = (edited, self.pending.as_mut(), &damage) {
+            pending.damage.extend_from_slice(damage);
         }
         let previous = self.base.as_ref().map(|b| b.shift);
         match (&mut self.base, shift) {
@@ -913,6 +972,7 @@ impl Renderer {
         if unchanged && kept && !continuing {
             return;
         }
+        let lit: Vec<Lit> = lit_slots.iter().map(|&(layer, slot)| Lit { layer, slot, ranges: scene.highlighted_ranges(layer) }).collect();
         if self.shared.is_none() {
             self.shared = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kelvin shared"),
@@ -945,17 +1005,37 @@ impl Renderer {
             let mut changed = vec![false; self.layers.len()];
             let regions = damage_regions(damage, &view, size, &visible, &mut changed);
             if !regions.is_empty() {
-                self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &channels, slices, &hidden, capacity);
+                self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &lit, &fresh, slices, &hidden, capacity);
+            }
+            self.keep_overview(device, queue, encoder, camera, size, extent, rest);
+            return;
+        }
+        if !changed && !kept && !continuing && self.slices_key.as_deref() == Some(&self.key[..]) && let Some((format, linear)) = self.target {
+            self.compose_board(device, queue, encoder, format, linear, capacity, None, false);
+            if let Some(board) = &mut self.board {
+                board.camera = *camera;
+                board.used = size;
             }
             self.keep_overview(device, queue, encoder, camera, size, extent, rest);
             return;
         }
         let moved = shift.zip(previous).map(|(k, p)| [k[0] - p[0], k[1] - p[1]]);
         let reuse = moved.filter(|d| kept && !changed && !continuing && same_rest && *d != [0, 0] && d[0].unsigned_abs() < size.0 && d[1].unsigned_abs() < size.1);
-        let parts = self.full_ms.map_or(1, |ms| (ms / PART_BUDGET_MS).round().max(1.0) as u32);
+        let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
+        for (channel, &(i, _)) in visible.iter().enumerate() {
+            if !hidden[i] {
+                units[channel / 4] += f64::from(self.layers[i].prim_count + self.layers[i].tri_count);
+            }
+        }
+        let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
+        let total = units.iter().sum::<f64>() + composite_units;
+        let full_ms = self.full_ms.unwrap_or((total * GUESS_MS_PER_UNIT) as f32);
+        let budget_ms = self.part_budget_ms();
+        let parts = (full_ms / budget_ms).round().max(1.0) as u32;
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
-        let split = continuing || (reuse.is_none() && !edited && parts > 1 && preview);
-        if split && !continuing && !still {
+        let opening = self.board.is_none();
+        let split = continuing || (reuse.is_none() && parts > 1 && (preview || opening));
+        if split && !continuing && !still && preview {
             self.base = None;
             self.exact_due = true;
             return;
@@ -980,37 +1060,32 @@ impl Renderer {
             .collect();
         let culling: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| culled[i] && !hidden[i]).collect();
         if split {
-            let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
-            for (&(i, _), &(channel, _)) in visible.iter().zip(&channels) {
-                if !hidden[i] {
-                    units[(channel / 4) as usize] += f64::from(self.layers[i].prim_count + self.layers[i].tri_count);
-                }
-            }
-            let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
             if self.pending.is_none() {
                 self.exact_due = false;
-                let total = units.iter().sum::<f64>() + composite_units;
                 let budget = total / f64::from(parts);
                 let bands = (composite_units / budget).ceil().clamp(1.0, f64::from(size.1)) as u32;
-                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, culled: culled.clone(), parts_left: parts, left: total, total, bands, slices_done: 0, bands_done: 0 });
+                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, culled: culled.clone(), damage: Vec::new(), left: total, total, bands, slices_done: 0, bands_done: 0 });
                 self.slices_key = None;
                 queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
                 if !culling.is_empty() {
                     self.cull(device, encoder, &culling, 0);
                 }
+                self.draw_lit(encoder, &lit, &hidden, &culled, 0, None, None);
+                self.lit_whole = false;
                 self.render_paint(queue, encoder, camera, size, 0, None);
             }
             let mut pending = self.pending.take().expect("a split draw has its pending frame");
             queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&pending.view));
             let mut spent = 0.0;
-            let budget = if pending.parts_left > 1 { pending.left / f64::from(pending.parts_left) } else { f64::INFINITY };
+            let parts_left = (pending.left / pending.total * f64::from(full_ms) / f64::from(budget_ms)).round().max(1.0);
+            let budget = if parts_left > 1.0 { pending.left / parts_left } else { f64::INFINITY };
             let first = pending.slices_done;
             while pending.slices_done < slices && (spent == 0.0 || spent + units[pending.slices_done as usize] / 2.0 <= budget) {
                 spent += units[pending.slices_done as usize];
                 pending.slices_done += 1;
             }
-            self.draw_coverage(encoder, &visible, &channels, first..pending.slices_done, &hidden, &pending.culled, 0, None);
-            if pending.slices_done == slices {
+            self.draw_coverage(encoder, &visible, first..pending.slices_done, &hidden, &pending.culled, 0, None);
+            if pending.slices_done == slices && let Some((format, linear)) = self.target {
                 let band = composite_units / f64::from(pending.bands);
                 let first = pending.bands_done;
                 while pending.bands_done < pending.bands && (spent == 0.0 || spent + band / 2.0 <= budget) {
@@ -1019,12 +1094,10 @@ impl Renderer {
                 }
                 let rows = |k: u32| (u64::from(size.1) * u64::from(k) / u64::from(pending.bands)) as u32;
                 let bands: Vec<[u32; 4]> = (first..pending.bands_done).map(|k| [0, rows(k), size.0, rows(k + 1)]).filter(|r| r[3] > r[1]).collect();
-                let (format, linear) = self.target.expect("a split draw has a target");
                 self.compose_board(device, queue, encoder, format, linear, capacity, Some(&bands), true);
             }
             self.share = (spent / pending.total) as f32;
             pending.left -= spent;
-            pending.parts_left = pending.parts_left.saturating_sub(1).max(1);
             if pending.bands_done < pending.bands {
                 self.pending = Some(pending);
                 return;
@@ -1037,6 +1110,10 @@ impl Renderer {
             }
             self.exact_due = pending.camera != *camera;
             self.slices_key = Some(pending.key);
+            if !pending.damage.is_empty() {
+                self.damage = Some(pending.damage);
+                self.changed = true;
+            }
             self.keep_overview(device, queue, encoder, &pending.camera, size, extent, rest);
             return;
         }
@@ -1053,7 +1130,8 @@ impl Renderer {
             if !culling.is_empty() {
                 self.cull(device, encoder, &culling, offset);
             }
-            self.draw_coverage(encoder, &visible, &channels, 0..slices, &hidden, &culled, offset, scissor);
+            self.draw_coverage(encoder, &visible, 0..slices, &hidden, &culled, offset, scissor);
+            self.draw_lit(encoder, &lit, &hidden, &culled, offset, scissor, None);
             self.render_paint(queue, encoder, camera, size, offset, scissor);
         }
         if let Some((format, linear)) = self.target {
@@ -1067,6 +1145,7 @@ impl Renderer {
                 board.used = size;
             }
         }
+        self.lit_whole &= reuse.is_some();
         self.share = if reuse.is_some() { 0.0 } else { 1.0 };
         self.exact_due = reuse.is_some();
         self.slices_key = reuse.is_none().then(|| self.key.clone());
@@ -1086,15 +1165,28 @@ impl Renderer {
         regions: &[[u32; 4]],
         changed: &[bool],
         visible: &[(usize, bool)],
-        channels: &[(u32, bool)],
+        lit: &[Lit],
+        fresh: &[u32],
         slices: u32,
         hidden: &[bool],
         capacity: (u32, u32),
     ) {
-        for mask in slice_masks(visible, channels, changed) {
+        let base = lane_masks(visible.iter().enumerate().filter(|(_, v)| changed[v.0]).map(|(k, _)| k as u32));
+        let lit_changed = lane_masks(lit.iter().filter(|l| changed[l.layer]).map(|l| l.slot));
+        let lit_fresh = lane_masks(fresh.iter().copied());
+        for mask in base.into_iter().chain(lit_changed).chain(lit_fresh.iter().copied()) {
             if mask != 0 && self.clear_masked[mask as usize].is_none() {
                 self.clear_masked[mask as usize] = Some(self.masked_clear_pipeline(device, mask));
             }
+        }
+        let base = *bytemuck::from_bytes::<View>(&self.key[..std::mem::size_of::<View>()]);
+        if self.lit_whole {
+            queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&base));
+            let none = vec![false; self.layers.len()];
+            self.draw_lit(encoder, lit, hidden, &none, 0, None, None);
+            self.lit_whole = false;
+        } else {
+            self.clear_lanes(encoder, &lit_fresh);
         }
         let groups_limit = device.limits().max_compute_workgroups_per_dimension;
         let culled: Vec<bool> = self
@@ -1105,7 +1197,6 @@ impl Renderer {
             .collect();
         let culling: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| culled[i] && !hidden[i]).collect();
         let paint = self.painted.iter().any(|&i| changed[i]);
-        let base = *bytemuck::from_bytes::<View>(&self.key[..std::mem::size_of::<View>()]);
         for (k, &region) in regions.iter().enumerate() {
             let slot = 1 + k as u64;
             let clipped = View { clip: region.map(|v| v as f32), ..base };
@@ -1114,7 +1205,8 @@ impl Renderer {
             if !culling.is_empty() {
                 self.cull(device, encoder, &culling, offset);
             }
-            self.draw_coverage_of(encoder, visible, channels, 0..slices, hidden, &culled, offset, Some(region), Some(changed));
+            self.draw_coverage_of(encoder, visible, 0..slices, hidden, &culled, offset, Some(region), Some(changed));
+            self.draw_lit(encoder, lit, hidden, &culled, offset, Some(region), Some(changed));
             if paint {
                 self.render_paint(queue, encoder, camera, size, offset, Some(region));
             }
@@ -1194,7 +1286,7 @@ impl Renderer {
             let pipeline = self.board_pipeline(device, format);
             self.board_pipelines.push((format, pipeline));
         }
-        let offset = self.place_warped(queue, target, rect, to_board, used, None);
+        let offset = self.place_warped(queue, target, rect, to_board, used, None, 0);
         let board = self.board.as_ref().expect("checked above");
         let overview = self.overview.as_ref().expect("checked above");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1216,6 +1308,16 @@ impl Renderer {
         pass.draw(0..4, 0..1);
     }
 
+    pub fn frame_overhead(&mut self, ui_ms: f32) {
+        self.ui_ms[self.ui_at % self.ui_ms.len()] = ui_ms;
+        self.ui_at += 1;
+    }
+
+    fn part_budget_ms(&self) -> f32 {
+        let ui = self.ui_ms.iter().copied().fold(0.0, f32::max);
+        (FRAME_MS - ui).clamp(MIN_PART_MS, PART_BUDGET_MS)
+    }
+
     pub fn set_full_draw_ms(&mut self, ms: f32) {
         self.full_ms = Some(ms);
     }
@@ -1231,7 +1333,7 @@ impl Renderer {
     }
 
     pub fn pending(&self) -> bool {
-        self.pending.is_some() || self.exact_due
+        self.pending.is_some() || self.exact_due || self.changed
     }
 
     pub(crate) fn redraw_all(&mut self) {
@@ -1243,14 +1345,13 @@ impl Renderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         visible: &[(usize, bool)],
-        channels: &[(u32, bool)],
         slices: Range<u32>,
         hidden: &[bool],
         culled: &[bool],
         offset: u32,
         scissor: Option<[u32; 4]>,
     ) {
-        self.draw_coverage_of(encoder, visible, channels, slices, hidden, culled, offset, scissor, None);
+        self.draw_coverage_of(encoder, visible, slices, hidden, culled, offset, scissor, None);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1258,7 +1359,6 @@ impl Renderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         visible: &[(usize, bool)],
-        channels: &[(u32, bool)],
         slices: Range<u32>,
         hidden: &[bool],
         culled: &[bool],
@@ -1267,16 +1367,11 @@ impl Renderer {
         only: Option<&[bool]>,
     ) {
         let coverage = self.coverage.as_ref().expect("coverage target made in render_layers");
-        let mut next = visible.iter().zip(channels).skip_while(|item| item.1.0 / 4 < slices.start).peekable();
         for (slice, view) in coverage.slices.iter().enumerate().take(slices.end as usize).skip(slices.start as usize) {
-            let mut items = Vec::new();
-            while let Some(item) = next.next_if(|item| item.1.0 / 4 == slice as u32) {
-                if only.is_none_or(|only| only[item.0.0]) {
-                    items.push(item);
-                }
-            }
+            let lanes = slice * 4..(slice * 4 + 4).min(visible.len());
+            let items: Vec<(usize, usize)> = lanes.map(|k| (visible[k].0, k % 4)).filter(|&(i, _)| only.is_none_or(|only| only[i])).collect();
             let clear = match only {
-                Some(_) => match items.iter().fold(0, |m, &(_, &(channel, lit))| m | lane_mask(channel, lit)) {
+                Some(_) => match items.iter().fold(0, |m, &(_, lane)| m | 1 << lane) {
                     0 => continue,
                     mask => self.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"),
                 },
@@ -1302,11 +1397,10 @@ impl Renderer {
             pass.set_pipeline(clear);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
-            for (&(index, _), &(channel, lit)) in items {
+            for (index, pipeline) in items {
                 if hidden[index] {
                     continue;
                 }
-                let pipeline = if lit { 4 + (channel % 4) as usize / 2 } else { (channel % 4) as usize };
                 let layer = &self.layers[index];
                 pass.set_bind_group(1, &layer.bind, &[]);
                 if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
@@ -1322,17 +1416,13 @@ impl Renderer {
                     }
                     continue;
                 }
-                if lit && layer.prim_count > 0 {
-                    pass.set_pipeline(&self.prim_pipelines[pipeline]);
-                    pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
-                }
                 let [lean, rest] = layer.lean.counts;
-                if !lit && lean > 0 {
+                if lean > 0 {
                     pass.set_pipeline(&self.lean_pipelines[pipeline]);
                     pass.set_bind_group(2, &layer.lean.binds[0], &[]);
                     pass.draw(0..PRIM_VERTICES, 0..lean);
                 }
-                if !lit && rest > 0 {
+                if rest > 0 {
                     pass.set_pipeline(&self.listed_pipelines[pipeline]);
                     pass.set_bind_group(2, &layer.lean.binds[1], &[]);
                     pass.draw(0..PRIM_VERTICES, 0..rest);
@@ -1340,6 +1430,104 @@ impl Renderer {
                 if layer.tri_count > 0 {
                     pass.set_pipeline(&self.tri_pipelines[pipeline]);
                     pass.draw(0..layer.tri_count * 3, 0..1);
+                }
+            }
+        }
+    }
+
+    fn clear_lanes(&self, encoder: &mut wgpu::CommandEncoder, masks: &[u32]) {
+        let Some(target) = self.lit.as_ref() else { return };
+        for (view, &mask) in target.slices.iter().zip(masks) {
+            if mask == 0 {
+                continue;
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("kelvin lit clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(self.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"));
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_lit(&self, encoder: &mut wgpu::CommandEncoder, lit: &[Lit], hidden: &[bool], culled: &[bool], offset: u32, scissor: Option<[u32; 4]>, only: Option<&[bool]>) {
+        let Some(target) = self.lit.as_ref() else { return };
+        let whole = scissor.is_none() && only.is_none();
+        for (slice, view) in target.slices.iter().enumerate() {
+            let items: Vec<&Lit> = lit.iter().filter(|l| l.slot as usize / 4 == slice && only.is_none_or(|only| only[l.layer])).collect();
+            if items.is_empty() {
+                continue;
+            }
+            let load = if whole { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("kelvin lit"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
+            if let Some([x0, y0, x1, y1]) = scissor {
+                pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            }
+            if !whole {
+                let clear = match only {
+                    Some(_) => self.clear_masked[items.iter().fold(0, |m, l| m | 1 << (l.slot % 4)) as usize].as_ref().expect("masked clear made before the draw"),
+                    None => &self.clear_pipeline,
+                };
+                pass.set_pipeline(clear);
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
+            for lit in items {
+                let (index, lane) = (lit.layer, lit.slot as usize % 4);
+                let layer = &self.layers[index];
+                if hidden[index] {
+                    continue;
+                }
+                pass.set_bind_group(1, &layer.bind, &[]);
+                if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
+                    if layer.prim_count > 0 {
+                        pass.set_pipeline(&self.lit_pipelines[1][lane]);
+                        pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
+                        pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                    }
+                    if layer.tri_count > 0 {
+                        pass.set_pipeline(&self.lit_pipelines[3][lane]);
+                        pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
+                        pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                    }
+                    continue;
+                }
+                pass.set_pipeline(&self.lit_pipelines[0][lane]);
+                for range in &lit.ranges[0] {
+                    let end = range.end.min(layer.prim_count);
+                    if range.start < end {
+                        pass.draw(0..PRIM_VERTICES, range.start..end);
+                    }
+                }
+                pass.set_pipeline(&self.lit_pipelines[2][lane]);
+                for range in &lit.ranges[1] {
+                    let end = range.end.min(layer.tri_count);
+                    if range.start < end {
+                        pass.draw(range.start * 3..end * 3, 0..1);
+                    }
                 }
             }
         }
@@ -1495,10 +1683,10 @@ impl Renderer {
             Some(regions) => {
                 for &[x0, y0, x1, y1] in regions {
                     pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                    self.draw_composite(device, queue, &mut pass, target, rect);
+                    self.draw_composite(device, queue, &mut pass, target, rect, self.visible);
                 }
             }
-            None => self.draw_composite(device, queue, &mut pass, target, rect),
+            None => self.draw_composite(device, queue, &mut pass, target, rect, self.visible),
         }
         drop(pass);
         if let Some(board) = self.board.as_mut().filter(|_| !spare) {
@@ -1564,7 +1752,8 @@ impl Renderer {
         let fits = rect[2] as u32 == self.used.0 && rect[3] as u32 == self.used.1;
         let ready = self.board.as_ref().is_some_and(|b| fits && b.fresh && b.format == target.format && b.linear == target.linear);
         if !ready {
-            self.draw_composite(device, queue, pass, target, rect);
+            let layers = if self.pending.is_some() { 0 } else { self.visible };
+            self.draw_composite(device, queue, pass, target, rect, layers);
             return;
         }
         if !self.board_pipelines.iter().any(|(f, _)| *f == target.format) {
@@ -1574,7 +1763,7 @@ impl Renderer {
         let board = self.board.as_ref().expect("checked above");
         let now = self.camera.filter(|now| *now != board.camera || self.used != board.used);
         let Some(now) = now else {
-            let offset = self.place(queue, target, rect);
+            let offset = self.place(queue, target, rect, 0);
             let pipeline = &self.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &self.board.as_ref().expect("checked above").bind, &[offset]);
@@ -1597,24 +1786,24 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&overview.unwrap_or(board).view) },
             ],
         });
-        let offset = self.place_warped(queue, target, rect, to_board, used, under);
+        let offset = self.place_warped(queue, target, rect, to_board, used, under, 0);
         let pipeline = &self.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[offset]);
         pass.draw(0..4, 0..1);
     }
 
-    fn place(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4]) -> u32 {
-        self.place_warped(queue, target, rect, [1.0, 0.0, 0.0, 1.0], self.used, None)
+    fn place(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4], layers: u32) -> u32 {
+        self.place_warped(queue, target, rect, [1.0, 0.0, 0.0, 1.0], self.used, None, layers)
     }
 
-    fn place_warped(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4], warp: [f32; 4], used: (u32, u32), under: Option<([f32; 4], (u32, u32))>) -> u32 {
+    fn place_warped(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4], warp: [f32; 4], used: (u32, u32), under: Option<([f32; 4], (u32, u32))>, layers: u32) -> u32 {
         let [r, g, b] = self.background;
         let placement = Placement {
             rect,
             target_size: [target.size[0] as f32, target.size[1] as f32],
             linear_out: u32::from(target.linear),
-            layer_count: self.visible,
+            layer_count: layers,
             background: [r, g, b, 1.0],
             mirror: u32::from(self.mirror),
             pad: 0,
@@ -1631,12 +1820,12 @@ impl Renderer {
         offset as u32
     }
 
-    fn draw_composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
+    fn draw_composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4], layers: u32) {
         if !self.composite_pipelines.iter().any(|(f, _)| *f == target.format) {
             let pipeline = self.composite_pipeline(device, target.format);
             self.composite_pipelines.push((target.format, pipeline));
         }
-        let (Some(coverage), Some(paint)) = (&self.coverage, &self.paint) else { return };
+        let (Some(coverage), Some(paint), Some(lit)) = (&self.coverage, &self.paint, &self.lit) else { return };
         if self.composite_bind.is_none() {
             self.composite_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kelvin composite"),
@@ -1653,10 +1842,11 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 1, resource: self.tones.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&coverage.sample) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&paint.sample) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&lit.sample) },
                 ],
             }));
         }
-        let offset = u64::from(self.place(queue, target, rect));
+        let offset = u64::from(self.place(queue, target, rect, layers));
         let pipeline = &self.composite_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, self.composite_bind.as_ref(), &[offset as u32]);
@@ -1788,7 +1978,7 @@ impl Coverage {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let sample = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -1805,7 +1995,7 @@ impl Coverage {
                 })
             })
             .collect();
-        Coverage { sample, slices, size }
+        Coverage { texture, sample, slices, size }
     }
 }
 

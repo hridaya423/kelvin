@@ -10,6 +10,10 @@ Branch `speed/ui-pass-3` from `dev` `2bfffb086`. Build directory `D:/kelvin/buil
 | `caeb9b882` | Unchanged shadows of the window's pass are drawn from their kept 32-bit float colours. |
 | `c97c1e4d0` | Plain rectangles join the shadows. |
 | `745c8fce9` | Segments (the grid) join; kept instances are found by their bytes; a large layout waits for 8 still frames; fills over zero quads, copies in blocks. |
+| `0b45ecc9c` | This progress file and the Rune change list. |
+| `443286c6a` | The kept texture is used only on an integrated adapter. A discrete adapter draws those instances with the uber shader again. |
+
+Decision for `443286c6a`: on the RTX 4070 Ti, the kept texture made the drag slower than the start commit (see the RTX drag rows below). The UHD 770 gains on every gesture. Rune reads the adapter type once, from `wgpu::Device::adapter_info()`, when it builds the renderer.
 
 ## The items of the brief, and the decisions
 
@@ -22,7 +26,7 @@ Branch `speed/ui-pass-3` from `dev` `2bfffb086`. Build directory `D:/kelvin/buil
 
 ## Tools
 
-As in `docs/progress/speed-ui-pass-2.md`, in `C:/kelvin-build/tmp-speed-rune/tools/`: `loop.py`, `split.py`, `snaps.py`. Programs under `D:/kelvin/build/run-speed-rune/`: `start/` (start commit), `final/` (`745c8fce9`), `s7/` and `p7/`..`p11/` (probe builds with `--features rune/frame-profile` and a counting allocator; `s7` is the start renderer with the same probes). The probe patches are in `D:/kelvin/build/run-speed-rune/probe-files/` (never committed).
+As in `docs/progress/speed-ui-pass-2.md`, in `C:/kelvin-build/tmp-speed-rune/tools/`: `loop.py`, `split.py`, `snaps.py`, and `mem.py` (the working set at rest, start against final). Programs under `D:/kelvin/build/run-speed-rune/`: `start/` (start commit), `final/` (`745c8fce9`), `gated/` (`443286c6a`), `probe-atlas/` (prints each kept atlas), `s7/` and `p7/`..`p11/` (probe builds with `--features rune/frame-profile` and a counting allocator; `s7` is the start renderer with the same probes). The probe patches are in `D:/kelvin/build/run-speed-rune/probe-files/` (never committed).
 
 ## UI pass, start against final, back to back
 
@@ -39,7 +43,18 @@ Method: `loop.py` on jetson, 1440x900, scale 1, 120 fps, with these counts: pan 
 | RTX 4070 Ti | click | 0.59 → 0.46 | 1.36 → 1.64 | 1.84 / 4.86 → 2.59 / 9.57 | 7, 7 |
 | RTX 4070 Ti | zoom step | 0.317 → 0.310 | 0.87 → 1.66 | 1.61 / 2.52 → 1.94 / 3.68 | 7, 7 |
 
-I repeated the RTX drag with final and start alternating (5 to 8 processes beside it). Final gave 1.276 and 1.255 ms UI GPU p50, and start gave 0.640 and 0.974 ms. **The replay makes the RTX drag slower.** See "Still over the target" below.
+I repeated the RTX drag with final and start alternating (5 to 8 processes beside it). Final gave 1.276 and 1.255 ms UI GPU p50, and start gave 0.640 and 0.974 ms. The replay made the RTX drag slower, so `443286c6a` turns it off on a discrete adapter.
+
+### RTX 4070 Ti with the gate (`443286c6a`, program `gated/`), back to back
+
+| Gesture | UI GPU p50, start → gated (ms) | UI GPU p95, start → gated (ms) | Frame CPU p50 / p95, start → gated (ms) | Processes |
+| --- | --- | --- | --- | --- |
+| pan | 0.121 → 0.117 | 0.75 → 0.54 | 6.52 / 8.05 → 6.46 / 8.32 | 4, 4 |
+| drag | 0.677 → 0.569, 0.401 | 2.10 → 1.58, 0.63 | 11.64 / 18.47 → 12.45 / 18.60, 10.15 / 16.21 | 2, 2, 2 |
+| click | 0.246 → 0.211, 0.169 | 0.79 → 0.61, 0.48 | 1.60 / 4.77 → 1.45 / 4.51, 1.49 / 4.93 | 2, 2, 2 |
+| zoom step | 0.120 → 0.150 | 0.72 → 0.80 | 1.27 / 2.32 → 1.51 / 2.37 | 4, 2 |
+
+On the UHD 770 the gated program takes the same path as `745c8fce9`. The drag UI GPU p50 is 1.90 ms (gated) against 1.87 ms (final), back to back, with 2 processes beside each run.
 
 The parts of the UHD UI pass, from the probe builds (`frame-profile`), back to back, with 2 to 7 processes beside each run:
 
@@ -69,7 +84,9 @@ I counted with a counting global allocator in the probe builds (`s7` is the star
 
 Most allocations of the whole frame come from the app's view build in `crates/app`, which is out of scope. The draw part is wgpu's command recording. A15's progress file says "0 allocations"; that counter had no allocator installed, so it always read 0. This is a surprise, and the evidence is the `s7` run.
 
-## bench-app (final, `745c8fce9`)
+## bench-app (`745c8fce9`, before the gate)
+
+I ran `bench-app` once, on `745c8fce9`. The gate came after that run, so the RTX rows below are from before the gate. The loop table above has the gated numbers.
 
 Run 09:36–09:48 on 2026-11-30, with 6 `cargo`/`rustc` processes at the start. The copies are `D:/kelvin/build/run-speed-rune/scoreboard-app-final.md` and `.json`. `docs/speed/scoreboard-app.*` on this branch is not changed.
 
@@ -98,6 +115,16 @@ The method is the one of `bench-app`: launch with `--realtime --fps 30 --frames 
 
 ## Proof
 
+The final program is `gated/` (`443286c6a`). I repeated the whole proof on it:
+
+- Snapshots, A15's 11 cases, start against gated:
+  - RTX 4070 Ti: 0 different pixels in each of the 11 cases.
+  - UHD 770: 0 different pixels in 10 cases. `drag` differs from start in 247 pixels (bounding box 681..764, 396..511). It differs from `745c8fce9` in 233 pixels (709..812, 396..511). Both boxes are inside the area of the moving footprint, where the repeat runs below also differ.
+- `cargo test --profile perf -p kelvin-app --no-fail-fast`: 1,525 passed, 1 failed, 24 ignored (213.95 s). The failure is the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`.
+- `cargo check --profile perf --workspace --all-targets`: passes (44.81 s).
+
+The proof on `745c8fce9`, before the gate:
+
 - Snapshots, A15's 11 cases, start against final:
   - RTX 4070 Ti: 0 different pixels in each of the 11 cases.
   - UHD 770: 0 different pixels in 10 cases. `drag` has 222.
@@ -124,11 +151,10 @@ None of them has a seam, a stale pixel, or a missing grid dot.
 | UHD pan, UI pass | 1.67 ms (loop) and 1.41 ms (bench) with the board composite | The board composite takes about 0.65 ms; it belongs to the board renderer, and it is out of scope. The grid moves on each frame, so its 3,082 dots draw through the uber shader (about 0.5 ms). |
 | UHD drag, UI pass | 1.87–1.89 ms | It is under 2 ms. The rest is the board composite and the drag overlay. |
 | UHD, a frame that lays out the kept atlas | single frames with up to 20–26 ms of UI GPU | The fill draws each run into the scratch target and copies it. The cause of the peak is not proven. |
-| RTX drag, UI pass | 1.26–1.28 ms against 0.64–0.97 ms at start | The replay is slower than the uber shader on this adapter. A 16-byte texel read per pixel costs more than the shader's work there. The other RTX gestures are equal or lower. |
-| RTX click, zoom, drag: frame CPU p50 | +0.3 to +1.2 ms | `find_replay` compares and hashes the candidates on each frame. The run-to-run spread with 5 to 7 compilers beside it is of the same size, so this is not proven. |
-| UHD memory at rest | +180 to +230 MB | The kept atlas (see above). |
+| RTX drag, UI pass | 0.40–0.57 ms with the gate (1.26–1.28 ms without it) | The drag redraws the board's drag layer and the composite on each frame. The RTX target is 0.5 ms. |
+| UHD click, zoom, drag: frame CPU p50 | +0.4 to +1.3 ms in the first table | `find_replay` compares and hashes the candidates on each frame. The run-to-run spread with 3 to 7 compilers beside it is of the same size, so this is not proven. With the gate, the RTX frame CPU is equal to the start commit. |
+| UHD memory at rest | +180 to +230 MB | The kept atlas (see above). The RTX does not use the atlas since `443286c6a`, and its working set was equal before the gate too. |
 
-Proposed next step, not done within the time limit, because each change needs the whole proof again:
-1. Keep the replay only on an integrated adapter (`wgpu::DeviceType::IntegratedGpu`). On a discrete adapter the RTX numbers then return to the start path, which is proven equal. `Renderer::new` gets only the device now, so the adapter type must be passed in.
-2. Keep only the visible pieces of a shadow in the atlas: the cull already knows the hidden pieces. Pack the blocks by height. Both make the atlas smaller.
-3. If neither is done, revert `caeb9b882`, `c97c1e4d0` and `745c8fce9`. `e2e568cdf` alone gives most of the UHD gain (the p7 column) and has no memory cost.
+Proposed next steps. I did not do them within the time limit, because each change needs the whole proof again:
+1. Keep only the visible pieces of a shadow in the atlas: the cull already knows the hidden pieces. Pack the blocks by height. Both make the atlas smaller.
+2. If this is not done and the memory matters more than about 0.45 ms on the UHD 770, revert `caeb9b882`, `c97c1e4d0`, `745c8fce9` and `443286c6a`. `e2e568cdf` alone gives most of the UHD gain (the p7 column) and has no memory cost.

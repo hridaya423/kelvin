@@ -844,6 +844,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_highlight_lane_taken_by_another_layer_during_a_split_draw_keeps_no_old_highlight() {
+        use crate::scene::Emphasis;
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        for mirror in [false, true] {
+            let mut scene = Scene::new([0.1, 0.1, 0.1]);
+            scene.mirror = mirror;
+            scene.dim_normal = true;
+            scene.lod_scale = 40.0;
+            let first = scene.add_layer(LayerStyle { color: [0.9, 0.2, 0.2], opacity: 0.8, visible: true });
+            let second = scene.add_layer(LayerStyle { color: [0.2, 0.5, 0.9], opacity: 0.8, visible: true });
+            let old = scene.insert(first, &Shape::Rect { center: V2::new(-200_000, 0), size: V2::new(500_000, 500_000), rotation: 0.0 });
+            let under = scene.insert(second, &Shape::Rect { center: V2::new(-200_000, 0), size: V2::new(500_000, 500_000), rotation: 0.0 });
+            let new = scene.insert(second, &Shape::Circle { center: V2::new(450_000, 250_000), radius: 40_000 });
+            scene.set_emphasis(old, Emphasis::Highlight);
+            let mut step = |frame: usize, s: &mut Scene| match frame {
+                1 => s.set_emphasis(old, Emphasis::Normal),
+                2 => [old, under, new].iter().for_each(|&h| s.translate(h, V2::new(20_000, 10_000))),
+                3 => s.set_emphasis(new, Emphasis::Highlight),
+                _ => {}
+            };
+            let drawn = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 4], size, false, Some((2, 40.0)), true);
+            let whole = render_rgba(&scene, &camera, size);
+            let wrong = drawn.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(wrong, 0, "pixels that differ from a whole draw after a highlight lane changed layers during a split draw, mirror {mirror}");
+        }
+    }
+
     fn probed(mirror: bool, select: bool) -> (Scene, Vec<crate::scene::Handle>) {
         let mut scene = busy_scene(mirror);
         let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });

@@ -75,6 +75,13 @@ impl Renderer {
             self.lit = Some(made);
             self.composite_bind = None;
         }
+        let fresh = lane_masks(fresh.into_iter());
+        for &mask in &fresh {
+            if mask != 0 && self.clear_masked[mask as usize].is_none() {
+                self.clear_masked[mask as usize] = Some(self.masked_clear_pipeline(device, mask));
+            }
+        }
+        self.clear_lanes(encoder, &fresh);
         self.painted = visible.iter().map(|&(i, _)| i).filter(|&i| painted(i)).collect();
         let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
         let paint_slices = self.painted.len().max(1) as u32;
@@ -202,7 +209,7 @@ impl Renderer {
             let regions = damage_regions(damage, &view, size, &visible, &mut changed);
             if in_place_fits(&regions, size, full_ms, budget_ms) {
                 if !regions.is_empty() {
-                    self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &lit, &fresh, slices, &hidden, capacity);
+                    self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &lit, slices, &hidden, capacity);
                 }
                 self.keep_overview(device, queue, encoder, camera, size, extent, rest);
                 return;

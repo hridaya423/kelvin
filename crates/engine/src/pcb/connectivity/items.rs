@@ -143,6 +143,11 @@ impl ZoneLayer {
         TriRef { tri: poly.triangles()[id & 0xffff_ffff], parent: poly }
     }
 
+    pub fn may_touch_track(&self, track_bbox: Box2I) -> bool {
+        let query = [track_bbox.x(), track_bbox.y(), track_bbox.right(), track_bbox.bottom()];
+        self.teardrop || self.index.levels.last().is_some_and(|top| top.iter().any(|b| boxes_overlap(b, &query)))
+    }
+
     pub fn has_valid_outline(&self) -> bool {
         self.outline.point_count() > 0
     }

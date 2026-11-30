@@ -11,7 +11,7 @@ use crate::geom::stl_sort;
 
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
-use crate::pcb::item::{Drawing, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
+use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use crate::pcb::layer::*;
 use crate::pcb::pad::ZoneLayerOverride;
 use crate::pcb::polyline::LineChain;
@@ -457,6 +457,9 @@ impl ConnectivityAlgo {
         let items = &self.list.items;
         let (zone_item, item) = (&items[zone_id], &items[item_id]);
         let zl = zone_item.zone.as_ref().expect("a zone item has a zone layer");
+        if matches!(item.kicad_type, PCB_TRACE_T | PCB_ARC_T) && !zl.may_touch_track(item.bbox()) {
+            return None;
+        }
         let layer = zl.layer;
         if !board.item_is_on_layer(item.parent, layer) {
             return None;

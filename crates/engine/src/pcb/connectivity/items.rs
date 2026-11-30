@@ -52,13 +52,72 @@ pub struct ZoneLayer {
     pub outline: ShapeLineChain,
     teardrop: bool,
     triangulated: Vec<TriangulatedPolygon>,
-    rtree: RTree<usize, i32>,
+    index: TriangleIndex,
+}
+
+const INDEX_FANOUT: usize = 16;
+
+#[derive(Default)]
+struct TriangleIndex {
+    levels: Vec<Vec<[i32; 4]>>,
+    ids: Vec<usize>,
+}
+
+fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
+    !(a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3])
+}
+
+impl TriangleIndex {
+    fn new(mut entries: Vec<([i32; 4], usize)>) -> TriangleIndex {
+        let leaves = entries.len().div_ceil(INDEX_FANOUT);
+        let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * INDEX_FANOUT;
+        entries.sort_unstable_by_key(|(b, id)| (b[0] as i64 + b[2] as i64, *id));
+        for part in entries.chunks_mut(slice) {
+            part.sort_unstable_by_key(|(b, id)| (b[1] as i64 + b[3] as i64, *id));
+        }
+        let ids = entries.iter().map(|(_, id)| *id).collect();
+        let mut levels = vec![entries.into_iter().map(|(b, _)| b).collect::<Vec<_>>()];
+        while levels.last().is_some_and(|level| level.len() > INDEX_FANOUT) {
+            let next = levels[levels.len() - 1]
+                .chunks(INDEX_FANOUT)
+                .map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]))
+                .collect();
+            levels.push(next);
+        }
+        TriangleIndex { levels, ids }
+    }
+
+    fn any(&self, query: [i32; 4], mut hit: impl FnMut(usize) -> bool) -> bool {
+        let Some(top) = self.levels.len().checked_sub(1) else {
+            return false;
+        };
+        self.any_in(top, 0..self.levels[top].len(), &query, &mut hit)
+    }
+
+    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], hit: &mut impl FnMut(usize) -> bool) -> bool {
+        let boxes = &self.levels[level];
+        for i in range {
+            if !boxes_overlap(&boxes[i], query) {
+                continue;
+            }
+            let found = if level == 0 {
+                hit(self.ids[i])
+            } else {
+                let below = self.levels[level - 1].len();
+                self.any_in(level - 1, i * INDEX_FANOUT..((i + 1) * INDEX_FANOUT).min(below), query, hit)
+            };
+            if found {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 impl ZoneLayer {
     pub fn new(fill: &ShapePolySet, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
         let outline = if subpoly_index < fill.outline_count() { fill.coutline(subpoly_index).clone() } else { ShapeLineChain::new() };
-        let mut zl = ZoneLayer { layer, subpoly_index, outline, teardrop, triangulated: Vec::new(), rtree: RTree::new() };
+        let mut zl = ZoneLayer { layer, subpoly_index, outline, teardrop, triangulated: Vec::new(), index: TriangleIndex::default() };
         if teardrop {
             return zl;
         }
@@ -68,12 +127,14 @@ impl ZoneLayer {
                 zl.triangulated.push(tri_poly.clone());
             }
         }
+        let mut entries = Vec::with_capacity(zl.triangulated.iter().map(|t| t.triangles().len()).sum());
         for (pi, tri_poly) in zl.triangulated.iter().enumerate() {
             for (ti, tri) in tri_poly.tri_refs().enumerate() {
                 let bbox = tri.bbox(0);
-                zl.rtree.insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], (pi << 32) | ti);
+                entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], (pi << 32) | ti));
             }
         }
+        zl.index = TriangleIndex::new(entries);
         zl
     }
 
@@ -93,15 +154,7 @@ impl ZoneLayer {
         if self.teardrop {
             return self.outline.collide_point(p, 0, None, None);
         }
-        let mut collision = false;
-        self.rtree.search([p.x, p.y], [p.x, p.y], |id| {
-            if ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None) {
-                collision = true;
-                return false;
-            }
-            true
-        });
-        collision
+        self.index.any([p.x, p.y, p.x, p.y], |id| ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None))
     }
 
     pub fn collide(&self, shape: ShapeRef<'_>) -> bool {
@@ -112,15 +165,7 @@ impl ZoneLayer {
             return shape.collide(&ShapeRef::LineChain(&self.outline), 0, None, None);
         }
         let bbox = shape.bbox(0);
-        let mut collision = false;
-        self.rtree.search([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], |id| {
-            if shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None) {
-                collision = true;
-                return false;
-            }
-            true
-        });
-        collision
+        self.index.any([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], |id| shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None))
     }
 }
 

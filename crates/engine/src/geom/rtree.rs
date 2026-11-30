@@ -126,7 +126,7 @@ struct PartitionVars<E: RTreeElem, D, const N: usize> {
     count: [usize; 2],
     cover: [Rect<E, N>; 2],
     area: [E::Real; 2],
-    branch_buf: Vec<Branch<E, D, N>>,
+    branch_buf: [Branch<E, D, N>; MAXNODES + 1],
     cover_split_area: E::Real,
 }
 
@@ -293,8 +293,8 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn get_branches(&mut self, node: usize, branch: &Branch<E, D, N>) -> PartitionVars<E, D, N> {
-        let mut branch_buf = self.nodes[node].branches().to_vec();
-        branch_buf.push(*branch);
+        let full = &self.nodes[node].branch;
+        let branch_buf: [Branch<E, D, N>; MAXNODES + 1] = std::array::from_fn(|i| if i < MAXNODES { full[i] } else { *branch });
         self.nodes[node].count = 0;
         self.nodes[node].level = -1;
         let mut cover_split = branch_buf[0].rect;
@@ -303,7 +303,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
         PartitionVars {
             partition: [-1; MAXNODES + 1],
-            total: branch_buf.len(),
+            total: MAXNODES + 1,
             min_fill: 0,
             taken: [false; MAXNODES + 1],
             count: [0; 2],
@@ -447,7 +447,7 @@ fn choose_partition<E: RTreeElem, D, const N: usize>(par_vars: &mut PartitionVar
 fn pick_seeds<E: RTreeElem, D, const N: usize>(par_vars: &mut PartitionVars<E, D, N>) {
     let mut seed0 = 0;
     let mut seed1 = 0;
-    let area: Vec<E::Real> = par_vars.branch_buf.iter().map(|b| calc_rect_volume(&b.rect)).collect();
+    let area: [E::Real; MAXNODES + 1] = std::array::from_fn(|i| calc_rect_volume(&par_vars.branch_buf[i].rect));
     let mut worst = -par_vars.cover_split_area - E::real(1);
     for index_a in 0..par_vars.total - 1 {
         for index_b in index_a + 1..par_vars.total {

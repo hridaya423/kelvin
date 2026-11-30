@@ -74,3 +74,15 @@ The run: one run for each row, two app agents at work beside it, no compiler. 13
 | --- | --- | --- | --- | --- |
 | E1 | Rows over 0.5: `pcb render` kit-dev 0.81 (1.04 s against 1.29 s; the STEP models are parsed and meshed on every run, KiCad reads its 3D cache); zone fill kit-dev 0.61; connectivity pic_programmer 0.68 (10 ms); board-load pic_programmer 0.54. Rows at 0.44 to 0.50: dxf video, zone fill video and pic_programmer, render video, board-load kit-dev. The harness: a warm-up run of each side, KiCad's peak memory beside Kelvin's | see left | `speed/small-rows` | in work |
 | E2 | Memory and the board parse: `pcb export ipc2581` jetson 2,001 MB; the load of vme-wren 1,279 MB; `pcb drc` vme-wren 1,062 MB and jetson 985 MB (before the parallel DRC: 736 and 789 MB); zone fill jetson 959 MB (880 before); the parse takes about 1.0 s on jetson and vme-wren and bounds the engine open | see left | `speed/memory` | in work |
+
+## State 2026-11-30 01:43
+
+A12 is merged (`1bc7ce55a`). Open app items after it:
+
+| Item | Measured | Bar | Owner |
+| --- | --- | --- | --- |
+| Autosave on the frame | 2.7–3.6 s, 5 s after an edit | no blocked frame | A13 |
+| Drop of a moved footprint | 1.5–2.0 s on one frame | 8.33 ms | A13 (app, engine); the scene update in `crates/render` after A3e |
+| First press after board open | 0.4 s | 8.33 ms | A13 |
+| Drag frames, p50 | 10.8 ms RTX, 12.4 ms UHD 770 | 8.33 / 16.7 ms | after A3e (`Scene::translate`, `HitIndex`, `Renderer::sync`) |
+| Memory at rest, jetson | 1,525 MB | 1,273 MB | E2 (board model), then a new item |

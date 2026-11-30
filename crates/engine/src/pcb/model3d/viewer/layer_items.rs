@@ -372,46 +372,61 @@ impl BoardAdapter {
             layers.layer_item_runs.insert(layer, runs);
         }
 
-        for &layer in &layer_ids {
-            let mut hole_container = layers.layer_hole_map.remove(&layer).unwrap_or_default();
+        let mut front_plated = layers.front_plated_copper_polys.take();
+        let mut back_plated = layers.back_plated_copper_polys.take();
+        let plated_tracks = |polys: &mut Option<ShapePolySet>, layer: PcbLayerId| {
+            if !differentiate || !layer_ids.contains(&layer) {
+                return;
+            }
+            let polys = polys.as_mut().expect("plated polygons");
             for &(_, track) in &track_list {
-                if !self.track_is_on_layer(track, layer) {
-                    continue;
-                }
-                if let BoardTrack::Via(via) = track {
-                    let holediameter = f64::from(via.drill_value(&self.board.legacy, self.board.net_name(via.net))) * biu;
-                    let viasize = f64::from(via.width(layer)) * biu;
-                    let plating_3du = f64::from(plating) * biu;
-                    let thickness = (plating_3du / 2.0) as f32;
-                    let hole_inner_radius = (holediameter / 2.0) as f32;
-                    let ring_radius = (viasize / 2.0) as f32;
-                    let via_center = [(f64::from(via.pos.x) * biu) as f32, (-f64::from(via.pos.y) * biu) as f32];
-                    if via.via_type != ViaType::Through {
-                        hole_container.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                    } else if layer == layer_ids[0] {
-                        let capped = via.padstack.drill.is_capped == Some(true);
-                        if !capped || !is_external_copper_layer(layer) {
-                            layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                            layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                        }
-                        if self.cfg.render_clip_silk_on_via_annulus && ring_radius > 0.0 {
-                            layers.via_annuli.push(Object2d::FilledCircle { center: via_center, radius: ring_radius });
-                        }
-                        if hole_inner_radius > 0.0 {
-                            layers.th_ids.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius });
-                        }
-                    }
-                    let at = ViaCenter { center: via_center, hole_inner_radius, thickness };
-                    self.via_cutouts(&mut layers, &mut hole_container, via, layer, &layer_ids, &at);
-                }
-                if differentiate && layer == F_CU {
-                    self.track_to_polygon(track, layers.front_plated_copper_polys.as_mut().expect("plated polygons"), F_CU, 0);
-                } else if differentiate && layer == B_CU {
-                    self.track_to_polygon(track, layers.back_plated_copper_polys.as_mut().expect("plated polygons"), B_CU, 0);
+                if self.track_is_on_layer(track, layer) {
+                    self.track_to_polygon(track, polys, layer, 0);
                 }
             }
-            layers.layer_hole_map.insert(layer, hole_container);
-        }
+        };
+        rayon::join(
+            || rayon::join(|| plated_tracks(&mut front_plated, F_CU), || plated_tracks(&mut back_plated, B_CU)),
+            || {
+                for &layer in &layer_ids {
+                    let mut hole_container = layers.layer_hole_map.remove(&layer).unwrap_or_default();
+                    for &(_, track) in &track_list {
+                        if !self.track_is_on_layer(track, layer) {
+                            continue;
+                        }
+                        if let BoardTrack::Via(via) = track {
+                            let holediameter = f64::from(via.drill_value(&self.board.legacy, self.board.net_name(via.net))) * biu;
+                            let viasize = f64::from(via.width(layer)) * biu;
+                            let plating_3du = f64::from(plating) * biu;
+                            let thickness = (plating_3du / 2.0) as f32;
+                            let hole_inner_radius = (holediameter / 2.0) as f32;
+                            let ring_radius = (viasize / 2.0) as f32;
+                            let via_center = [(f64::from(via.pos.x) * biu) as f32, (-f64::from(via.pos.y) * biu) as f32];
+                            if via.via_type != ViaType::Through {
+                                hole_container.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                            } else if layer == layer_ids[0] {
+                                let capped = via.padstack.drill.is_capped == Some(true);
+                                if !capped || !is_external_copper_layer(layer) {
+                                    layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                                    layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                                }
+                                if self.cfg.render_clip_silk_on_via_annulus && ring_radius > 0.0 {
+                                    layers.via_annuli.push(Object2d::FilledCircle { center: via_center, radius: ring_radius });
+                                }
+                                if hole_inner_radius > 0.0 {
+                                    layers.th_ids.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius });
+                                }
+                            }
+                            let at = ViaCenter { center: via_center, hole_inner_radius, thickness };
+                            self.via_cutouts(&mut layers, &mut hole_container, via, layer, &layer_ids, &at);
+                        }
+                    }
+                    layers.layer_hole_map.insert(layer, hole_container);
+                }
+            },
+        );
+        layers.front_plated_copper_polys = front_plated;
+        layers.back_plated_copper_polys = back_plated;
 
         for &layer in &layer_ids {
             let mut outer = layers.layer_hole_od_polys.remove(&layer).unwrap_or_default();
@@ -541,6 +556,7 @@ impl BoardAdapter {
             layers.layer_item_runs.insert(layer, runs);
         }
 
+        let mut zone_layers: Vec<(usize, PcbLayerId)> = Vec::new();
         if self.cfg.render_show_zones {
             status.report("Create zones", Severity::Info);
             for zone in &self.board.zones {
@@ -551,163 +567,213 @@ impl BoardAdapter {
                     }
                 }
             }
-            let zone_layers: Vec<(usize, PcbLayerId)> = self.board.zones.iter().enumerate().flat_map(|(zone_index, zone)| zone.layers.seq().into_iter().map(move |layer| (zone_index, layer))).collect();
-            let zone_shapes: Vec<Option<Vec<Object2d>>> = zone_layers
+            zone_layers = self.board.zones.iter().enumerate().flat_map(|(zone_index, zone)| zone.layers.seq().into_iter().map(move |layer| (zone_index, layer))).collect();
+        }
+        let zone_has_container: Vec<bool> = zone_layers.iter().map(|(_, layer)| layers.layer_map.contains_key(layer)).collect();
+        let plated_copper = |layers: &mut Layers, status: &mut Reporter| {
+            status.report("Simplifying copper layer polygons", Severity::Info);
+            if differentiate {
+                status.report("Calculating plated copper", Severity::Info);
+                let mut front = layers.front_plated_copper_polys.take().expect("plated polygons");
+                let mut back = layers.back_plated_copper_polys.take().expect("plated polygons");
+                let (front_mask, back_mask) = (layers.layers_poly.get(&F_MASK), layers.layers_poly.get(&B_MASK));
+                rayon::join(
+                    || {
+                        if let Some(mask) = front_mask {
+                            front.boolean_intersection(mask);
+                        }
+                    },
+                    || {
+                        if let Some(mask) = back_mask {
+                            back.boolean_intersection(mask);
+                        }
+                    },
+                );
+                let mut front_copper = layers.layers_poly.remove(&F_CU);
+                let mut back_copper = layers.layers_poly.remove(&B_CU);
+                rayon::join(
+                    || {
+                        if let Some(poly) = front_copper.as_mut() {
+                            poly.boolean_subtract(&front);
+                        }
+                    },
+                    || {
+                        if let Some(poly) = back_copper.as_mut() {
+                            poly.boolean_subtract(&back);
+                        }
+                    },
+                );
+                layers.layers_poly.extend(front_copper.map(|poly| (F_CU, poly)));
+                layers.layers_poly.extend(back_copper.map(|poly| (B_CU, poly)));
+                let (front_pads, back_pads) = (layers.plated_pads_front.as_mut().expect("plated pads"), layers.plated_pads_back.as_mut().expect("plated pads"));
+                rayon::join(|| convert_polygon_to_triangles(&mut front, front_pads, biu as f32), || convert_polygon_to_triangles(&mut back, back_pads, biu as f32));
+                layers.front_plated_copper_polys = Some(front);
+                layers.back_plated_copper_polys = Some(back);
+            }
+        };
+        let plated_beside_zones = !opengl_thickness;
+        let (zone_shapes, tech_result) = rayon::join(
+            || -> Vec<Option<Vec<Object2d>>> {
+                zone_layers
+                    .par_iter()
+                    .zip(&zone_has_container)
+                    .map(|(&(zone_index, layer), &has_container)| {
+                        has_container.then(|| {
+                            let mut shapes = Vec::new();
+                            self.add_solid_areas_shapes(&self.board.zones[zone_index], &mut shapes, layer);
+                            shapes
+                        })
+                    })
+                    .collect()
+            },
+            || -> Result<(), ViewerError> {
+            rayon::join(
+                || rayon::join(|| layers.th_od_polys.simplify(), || layers.npth_od_polys.simplify()),
+                || rayon::join(|| layers.via_th_od_polys.simplify(), || layers.via_annuli_polys.simplify()),
+            );
+
+            let mut enabled_flags = visibility_flags.clone();
+            if self.cfg.render_subtract_mask_from_silk || differentiate {
+                enabled_flags.set(LAYER_3D_SOLDERMASK_TOP, true);
+                enabled_flags.set(LAYER_3D_SOLDERMASK_BOTTOM, true);
+            }
+            let silk_line_width = self.silk_line_width;
+            status.report("Build Tech layers", Severity::Info);
+            let tech_layers = tech_layer_list();
+            let built: Vec<Option<Result<(Vec<Object2d>, ItemRuns, ShapePolySet), ViewerError>>> = tech_layers
                 .par_iter()
-                .map(|&(zone_index, layer)| {
-                    layers.layer_map.contains_key(&layer).then(|| {
-                        let mut shapes = Vec::new();
-                        self.add_solid_areas_shapes(&self.board.zones[zone_index], &mut shapes, layer);
-                        shapes
+                .map(|&layer| {
+                    self.is_3d_layer_enabled(layer, &enabled_flags).then(|| -> Result<(Vec<Object2d>, ItemRuns, ShapePolySet), ViewerError> {
+                    let mut container = Vec::new();
+                    let mut runs = ItemRuns::default();
+                    let mut layer_poly = ShapePolySet::new();
+                    if self.is_3d_layer_enabled(layer, &visibility_flags) {
+                        for (index, item) in self.board.drawings.iter().enumerate() {
+                            if self.drawing_is_on_layer(index, layer) {
+                                runs.mark(container.len(), BoardItemRef::Other);
+                                self.add_drawing(item, &mut container, layer)?;
+                            }
+                        }
+                        if is_solder_mask_layer(layer) {
+                            for (index, track) in self.board.tracks.iter().enumerate() {
+                                if !self.track_is_on_layer(track, layer) {
+                                    continue;
+                                }
+                                let copper_layer = if layer == F_MASK { F_CU } else { B_CU };
+                                let mask_expansion = match track {
+                                    BoardTrack::Via(_) if !self.via_flash_layer(index, copper_layer) => continue,
+                                    BoardTrack::Via(via) => {
+                                        let margin = self.board.design.solder_mask_expansion;
+                                        if margin < 0 { margin.max(-via.width(F_CU) / 2) } else { margin }
+                                    }
+                                    BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
+                                };
+                                runs.mark(container.len(), BoardItemRef::Track(index as u32));
+                                self.create_track_with_margin(track, &mut container, layer, mask_expansion);
+                            }
+                        }
+                        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
+                            if layer == F_SILKS || layer == B_SILKS {
+                                for (pad_index, pad) in footprint.pads.iter().enumerate() {
+                                    if pad.is_on_layer(layer) {
+                                        runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
+                                        self.build_pad_outline_as_segments(pad, layer, &mut container, silk_line_width);
+                                    }
+                                }
+                            } else {
+                                self.add_pads(fp_index, &mut container, layer, &mut runs);
+                            }
+                            self.add_footprint_shapes(fp_index, &mut container, layer, &visibility_flags, &mut runs)?;
+                        }
+                        if self.cfg.render_show_zones {
+                            for (zone_index, zone) in self.board.zones.iter().enumerate() {
+                                if zone.layers.contains(layer) {
+                                    runs.mark(container.len(), BoardItemRef::Zone(zone_index as u32));
+                                    self.add_solid_areas_shapes(zone, &mut container, layer);
+                                }
+                            }
+                        }
+                    }
+                    if opengl_thickness || (differentiate && is_solder_mask_layer(layer)) {
+                        for (index, item) in self.board.drawings.iter().enumerate() {
+                            if !self.drawing_is_on_layer(index, layer) {
+                                continue;
+                            }
+                            let margin = match item {
+                                Drawing::Shape(shape) if is_solder_mask_layer(layer) && shape.has_solder_mask => {
+                                    let mut margin = shape.local_solder_mask_margin.unwrap_or(self.board.design.solder_mask_expansion);
+                                    if margin < 0 && !shape.base.is_solid_fill() {
+                                        margin = margin.max(-shape.base.width() / 2);
+                                    }
+                                    margin
+                                }
+                                _ => 0,
+                            };
+                            match item {
+                                Drawing::Shape(_) | Drawing::Text(_) | Drawing::Barcode(_) | Drawing::TextBox(_) | Drawing::Table(_) => {
+                                    self.drawing_contours(item, layer, margin, 0, &mut layer_poly)?
+                                }
+                                _ => {}
+                            }
+                        }
+                        if layer == F_MASK || layer == B_MASK {
+                            let mask_expansion = self.board.design.solder_mask_expansion;
+                            for (index, track) in self.board.tracks.iter().enumerate() {
+                                match track {
+                                    BoardTrack::Via(via) => {
+                                        if self.via_flash_layer(index, layer) && !via.is_tented(layer, &self.board) {
+                                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
+                                        }
+                                    }
+                                    BoardTrack::Track(t) => {
+                                        if t.has_solder_mask {
+                                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
+                            if layer == F_SILKS || layer == B_SILKS {
+                                for pad in &footprint.pads {
+                                    if pad.is_on_layer(layer) {
+                                        self.build_pad_outline_as_polygon(pad, layer, &mut layer_poly, silk_line_width);
+                                    }
+                                }
+                            } else {
+                                transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
+                            }
+                            self.transform_fp_text_to_poly_set(footprint, layer, &visibility_flags, &mut layer_poly)?;
+                            self.transform_fp_shapes_to_poly_set(footprint, layer, &mut layer_poly)?;
+                        }
+                        if self.cfg.render_show_zones || layer == F_MASK || layer == B_MASK {
+                            for zone in &self.board.zones {
+                                if zone.layers.contains(layer) {
+                                    layer_poly.append_set(&zone.fill_poly_set(layer));
+                                }
+                            }
+                        }
+                        layer_poly.simplify();
+                    }
+                        Ok((container, runs, layer_poly))
                     })
                 })
                 .collect();
-            for (&(zone_index, layer), shapes) in zone_layers.iter().zip(zone_shapes) {
-                if let (Some(container), Some(shapes)) = (layers.layer_map.get_mut(&layer), shapes) {
-                    layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
-                    container.extend(shapes);
-                }
-                if opengl_thickness {
-                    if let Some(poly) = layers.layers_poly.get_mut(&layer) {
-                        poly.append_set(&self.board.zones[zone_index].fill_poly_set(layer));
-                    }
-                }
+            for (&layer, built) in tech_layers.iter().zip(built) {
+                status.report(format!("Build Tech layer {}", layer.0), Severity::Info);
+                let Some(built) = built else { continue };
+                let (container, runs, layer_poly) = built?;
+                layers.layer_map.insert(layer, container);
+                layers.layer_item_runs.insert(layer, runs);
+                layers.layers_poly.insert(layer, layer_poly);
             }
-        }
-
-        rayon::join(
-            || rayon::join(|| layers.th_od_polys.simplify(), || layers.npth_od_polys.simplify()),
-            || rayon::join(|| layers.via_th_od_polys.simplify(), || layers.via_annuli_polys.simplify()),
+            if plated_beside_zones {
+                plated_copper(&mut layers, status);
+            }
+            Ok(())
+            },
         );
-
-        let mut enabled_flags = visibility_flags.clone();
-        if self.cfg.render_subtract_mask_from_silk || differentiate {
-            enabled_flags.set(LAYER_3D_SOLDERMASK_TOP, true);
-            enabled_flags.set(LAYER_3D_SOLDERMASK_BOTTOM, true);
-        }
-        let silk_line_width = self.silk_line_width;
-        status.report("Build Tech layers", Severity::Info);
-        for layer in tech_layer_list() {
-            status.report(format!("Build Tech layer {}", layer.0), Severity::Info);
-            if !self.is_3d_layer_enabled(layer, &enabled_flags) {
-                continue;
-            }
-            let mut container = Vec::new();
-            let mut runs = ItemRuns::default();
-            let mut layer_poly = ShapePolySet::new();
-            if self.is_3d_layer_enabled(layer, &visibility_flags) {
-                for (index, item) in self.board.drawings.iter().enumerate() {
-                    if self.drawing_is_on_layer(index, layer) {
-                        runs.mark(container.len(), BoardItemRef::Other);
-                        self.add_drawing(item, &mut container, layer)?;
-                    }
-                }
-                if is_solder_mask_layer(layer) {
-                    for (index, track) in self.board.tracks.iter().enumerate() {
-                        if !self.track_is_on_layer(track, layer) {
-                            continue;
-                        }
-                        let copper_layer = if layer == F_MASK { F_CU } else { B_CU };
-                        let mask_expansion = match track {
-                            BoardTrack::Via(_) if !self.via_flash_layer(index, copper_layer) => continue,
-                            BoardTrack::Via(via) => {
-                                let margin = self.board.design.solder_mask_expansion;
-                                if margin < 0 { margin.max(-via.width(F_CU) / 2) } else { margin }
-                            }
-                            BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
-                        };
-                        runs.mark(container.len(), BoardItemRef::Track(index as u32));
-                        self.create_track_with_margin(track, &mut container, layer, mask_expansion);
-                    }
-                }
-                for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
-                    if layer == F_SILKS || layer == B_SILKS {
-                        for (pad_index, pad) in footprint.pads.iter().enumerate() {
-                            if pad.is_on_layer(layer) {
-                                runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
-                                self.build_pad_outline_as_segments(pad, layer, &mut container, silk_line_width);
-                            }
-                        }
-                    } else {
-                        self.add_pads(fp_index, &mut container, layer, &mut runs);
-                    }
-                    self.add_footprint_shapes(fp_index, &mut container, layer, &visibility_flags, &mut runs)?;
-                }
-                if self.cfg.render_show_zones {
-                    for (zone_index, zone) in self.board.zones.iter().enumerate() {
-                        if zone.layers.contains(layer) {
-                            runs.mark(container.len(), BoardItemRef::Zone(zone_index as u32));
-                            self.add_solid_areas_shapes(zone, &mut container, layer);
-                        }
-                    }
-                }
-            }
-            if opengl_thickness || (differentiate && is_solder_mask_layer(layer)) {
-                for (index, item) in self.board.drawings.iter().enumerate() {
-                    if !self.drawing_is_on_layer(index, layer) {
-                        continue;
-                    }
-                    let margin = match item {
-                        Drawing::Shape(shape) if is_solder_mask_layer(layer) && shape.has_solder_mask => {
-                            let mut margin = shape.local_solder_mask_margin.unwrap_or(self.board.design.solder_mask_expansion);
-                            if margin < 0 && !shape.base.is_solid_fill() {
-                                margin = margin.max(-shape.base.width() / 2);
-                            }
-                            margin
-                        }
-                        _ => 0,
-                    };
-                    match item {
-                        Drawing::Shape(_) | Drawing::Text(_) | Drawing::Barcode(_) | Drawing::TextBox(_) | Drawing::Table(_) => {
-                            self.drawing_contours(item, layer, margin, 0, &mut layer_poly)?
-                        }
-                        _ => {}
-                    }
-                }
-                if layer == F_MASK || layer == B_MASK {
-                    let mask_expansion = self.board.design.solder_mask_expansion;
-                    for (index, track) in self.board.tracks.iter().enumerate() {
-                        match track {
-                            BoardTrack::Via(via) => {
-                                if self.via_flash_layer(index, layer) && !via.is_tented(layer, &self.board) {
-                                    self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
-                                }
-                            }
-                            BoardTrack::Track(t) => {
-                                if t.has_solder_mask {
-                                    self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
-                                }
-                            }
-                        }
-                    }
-                }
-                for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
-                    if layer == F_SILKS || layer == B_SILKS {
-                        for pad in &footprint.pads {
-                            if pad.is_on_layer(layer) {
-                                self.build_pad_outline_as_polygon(pad, layer, &mut layer_poly, silk_line_width);
-                            }
-                        }
-                    } else {
-                        transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
-                    }
-                    self.transform_fp_text_to_poly_set(footprint, layer, &visibility_flags, &mut layer_poly)?;
-                    self.transform_fp_shapes_to_poly_set(footprint, layer, &mut layer_poly)?;
-                }
-                if self.cfg.render_show_zones || layer == F_MASK || layer == B_MASK {
-                    for zone in &self.board.zones {
-                        if zone.layers.contains(layer) {
-                            layer_poly.append_set(&zone.fill_poly_set(layer));
-                        }
-                    }
-                }
-                layer_poly.simplify();
-            }
-            layers.layer_map.insert(layer, container);
-            layers.layer_item_runs.insert(layer, runs);
-            layers.layers_poly.insert(layer, layer_poly);
-        }
-
+        tech_result?;
         if self.cfg.render_opengl_show_off_board_silk {
             let board_bbox = self.board_poly.bbox(0);
             for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
@@ -722,34 +788,19 @@ impl BoardAdapter {
             }
         }
 
-        status.report("Simplifying copper layer polygons", Severity::Info);
-        if differentiate {
-            status.report("Calculating plated copper", Severity::Info);
-            let mut front = layers.front_plated_copper_polys.take().expect("plated polygons");
-            let mut back = layers.back_plated_copper_polys.take().expect("plated polygons");
-            let (front_mask, back_mask) = (layers.layers_poly.get(&F_MASK), layers.layers_poly.get(&B_MASK));
-            rayon::join(
-                || {
-                    if let Some(mask) = front_mask {
-                        front.boolean_intersection(mask);
-                    }
-                },
-                || {
-                    if let Some(mask) = back_mask {
-                        back.boolean_intersection(mask);
-                    }
-                },
-            );
-            if let Some(poly) = layers.layers_poly.get_mut(&F_CU) {
-                poly.boolean_subtract(&front);
+        for (&(zone_index, layer), shapes) in zone_layers.iter().zip(zone_shapes) {
+            if let (Some(container), Some(shapes)) = (layers.layer_map.get_mut(&layer), shapes) {
+                layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
+                container.extend(shapes);
             }
-            if let Some(poly) = layers.layers_poly.get_mut(&B_CU) {
-                poly.boolean_subtract(&back);
+            if opengl_thickness {
+                if let Some(poly) = layers.layers_poly.get_mut(&layer) {
+                    poly.append_set(&self.board.zones[zone_index].fill_poly_set(layer));
+                }
             }
-            let (front_pads, back_pads) = (layers.plated_pads_front.as_mut().expect("plated pads"), layers.plated_pads_back.as_mut().expect("plated pads"));
-            rayon::join(|| convert_polygon_to_triangles(&mut front, front_pads, biu as f32), || convert_polygon_to_triangles(&mut back, back_pads, biu as f32));
-            layers.front_plated_copper_polys = Some(front);
-            layers.back_plated_copper_polys = Some(back);
+        }
+        if !plated_beside_zones {
+            plated_copper(&mut layers, status);
         }
 
         if opengl_thickness {

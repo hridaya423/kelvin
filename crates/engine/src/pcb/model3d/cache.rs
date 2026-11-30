@@ -80,11 +80,19 @@ impl ModelCache {
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
         let full = self.resolver.resolve_for_load(file_name, base_path)?;
         let mod_time = modified(&full);
-        if self.is_stale(&full, mod_time) {
-            let model = load(&mut self.plugins, &full, self.cache_dir.as_deref());
-            self.entries.insert(full.clone(), CacheEntry { mod_time, model });
+        self.resolved_model(&full, mod_time)
+    }
+
+    pub fn resolved_model(&mut self, full: &Path, mod_time: Option<SystemTime>) -> Option<&S3dModel> {
+        if self.is_stale(full, mod_time) {
+            let model = load(&mut self.plugins, full, self.cache_dir.as_deref());
+            self.entries.insert(full.to_path_buf(), CacheEntry { mod_time, model });
         }
-        self.entries[&full].model.as_ref()
+        self.entries[full].model.as_ref()
+    }
+
+    pub fn loaded_model(&self, full: &Path) -> Option<&S3dModel> {
+        self.entries.get(full)?.model.as_ref()
     }
 
     fn is_stale(&self, full: &Path, mod_time: Option<SystemTime>) -> bool {
@@ -102,12 +110,22 @@ impl ModelCache {
     }
 
     pub fn preload(&mut self, requests: &[(&str, &str)]) {
+        self.preload_resolved(requests);
+    }
+
+    pub fn preload_resolved(&mut self, requests: &[(&str, &str)]) -> Vec<Option<(PathBuf, Option<SystemTime>)>> {
+        let resolver = &self.resolver;
+        let resolved: Vec<Option<(PathBuf, Option<SystemTime>)>> = requests
+            .par_iter()
+            .map(|(file_name, base_path)| resolver.resolve_for_load(file_name, base_path).map(|full| {
+                let mod_time = modified(&full);
+                (full, mod_time)
+            }))
+            .collect();
         let mut pending: Vec<(PathBuf, Option<SystemTime>)> = Vec::new();
-        for (file_name, base_path) in requests {
-            let Some(full) = self.resolver.resolve_for_load(file_name, base_path) else { continue };
-            let mod_time = modified(&full);
-            if loads_alone(&full) && self.is_stale(&full, mod_time) && !pending.iter().any(|(path, _)| *path == full) {
-                pending.push((full, mod_time));
+        for (full, mod_time) in resolved.iter().flatten() {
+            if loads_alone(full) && self.is_stale(full, *mod_time) && !pending.iter().any(|(path, _)| path == full) {
+                pending.push((full.clone(), *mod_time));
             }
         }
         let cache_dir = self.cache_dir.as_deref();
@@ -115,6 +133,7 @@ impl ModelCache {
         for ((full, mod_time), model) in pending.into_iter().zip(loaded) {
             self.entries.insert(full, CacheEntry { mod_time, model });
         }
+        resolved
     }
 }
 

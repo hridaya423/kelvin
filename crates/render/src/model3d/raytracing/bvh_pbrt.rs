@@ -11,6 +11,7 @@ use super::ray::Ray;
 
 const MAX_TODOS: usize = 64;
 const PARALLEL_BUILD_MIN: usize = 4096;
+const PARALLEL_FLATTEN_MIN: usize = 8192;
 
 struct PrimitiveInfo {
     primitive_number: usize,
@@ -24,8 +25,10 @@ struct BuildNode {
     split_axis: usize,
     first_prim_offset: usize,
     n_primitives: usize,
+    node_count: usize,
 }
 
+#[derive(Clone, Copy)]
 struct LinearNode {
     bounds: BoundingBox3d,
     offset: usize,
@@ -39,7 +42,7 @@ pub struct BvhPbrt {
 }
 
 fn leaf(bounds: BoundingBox3d, first_prim_offset: usize, n_primitives: usize) -> BuildNode {
-    BuildNode { bounds, children: None, split_axis: 0, first_prim_offset, n_primitives }
+    BuildNode { bounds, children: None, split_axis: 0, first_prim_offset, n_primitives, node_count: 1 }
 }
 
 fn recursive_build(primitive_info: &mut [PrimitiveInfo], start: usize) -> BuildNode {
@@ -80,25 +83,26 @@ fn recursive_build(primitive_info: &mut [PrimitiveInfo], start: usize) -> BuildN
     };
     let mut node_bounds = left.bounds;
     node_bounds.union(&right.bounds);
-    BuildNode { bounds: node_bounds, children: Some(Box::new([left, right])), split_axis: dim, first_prim_offset: 0, n_primitives: 0 }
+    let node_count = 1 + left.node_count + right.node_count;
+    BuildNode { bounds: node_bounds, children: Some(Box::new([left, right])), split_axis: dim, first_prim_offset: 0, n_primitives: 0, node_count }
 }
 
-fn flatten_bvh_tree(node: &BuildNode, nodes: &mut Vec<LinearNode>) -> usize {
-    let my_offset = nodes.len();
-    nodes.push(LinearNode { bounds: node.bounds, offset: 0, n_primitives: 0, axis: 0 });
-    match &node.children {
-        None => {
-            nodes[my_offset].offset = node.first_prim_offset;
-            nodes[my_offset].n_primitives = node.n_primitives;
-        }
-        Some(children) => {
-            nodes[my_offset].axis = node.split_axis;
-            flatten_bvh_tree(&children[0], nodes);
-            let second = flatten_bvh_tree(&children[1], nodes);
-            nodes[my_offset].offset = second;
-        }
+fn flatten_bvh_tree(node: &BuildNode, nodes: &mut [LinearNode], my_offset: usize) {
+    let Some(children) = &node.children else {
+        nodes[0] = LinearNode { bounds: node.bounds, offset: node.first_prim_offset, n_primitives: node.n_primitives, axis: 0 };
+        return;
+    };
+    let first_count = children[0].node_count;
+    let second = my_offset + 1 + first_count;
+    let (head, rest) = nodes.split_at_mut(1);
+    head[0] = LinearNode { bounds: node.bounds, offset: second, n_primitives: 0, axis: node.split_axis };
+    let (first_nodes, second_nodes) = rest.split_at_mut(first_count);
+    if node.node_count > PARALLEL_FLATTEN_MIN {
+        rayon::join(|| flatten_bvh_tree(&children[0], first_nodes, my_offset + 1), || flatten_bvh_tree(&children[1], second_nodes, second));
+    } else {
+        flatten_bvh_tree(&children[0], first_nodes, my_offset + 1);
+        flatten_bvh_tree(&children[1], second_nodes, second);
     }
-    my_offset
 }
 
 impl BvhPbrt {
@@ -118,8 +122,9 @@ impl BvhPbrt {
             .collect();
         let root = recursive_build(&mut primitive_info, 0);
         let ordered_prims = primitive_info.iter().map(|info| info.primitive_number).collect();
-        let mut nodes = Vec::new();
-        flatten_bvh_tree(&root, &mut nodes);
+        let mut nodes = vec![LinearNode { bounds: root.bounds, offset: 0, n_primitives: 0, axis: 0 }; root.node_count];
+        flatten_bvh_tree(&root, &mut nodes, 0);
+        std::thread::spawn(move || drop(root));
         BvhPbrt { primitives: ordered_prims, nodes }
     }
 

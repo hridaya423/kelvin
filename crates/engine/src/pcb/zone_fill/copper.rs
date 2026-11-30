@@ -674,9 +674,10 @@ impl Filler<'_> {
                 test_areas.inflate(half_min_width - epsilon, fast_corner_strategy, max_error, false);
             }
             test_areas.build_bbox_caches();
+            let outline_boxes: Vec<Box2I> = (0..test_areas.outline_count()).map(|i| *test_areas.coutline(i).cached_bbox()).collect();
             for (s, spoke) in thermal_spokes.iter().enumerate() {
                 let test_pt = spoke.cpoint(3);
-                if test_areas.contains(test_pt, -1, 1, true) {
+                if outline_boxes.iter().enumerate().any(|(i, outline_box)| outline_box.contains(test_pt) && test_areas.contains(test_pt, i as i32, 1, true)) {
                     fill.add_outline(spoke);
                     continue;
                 }

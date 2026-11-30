@@ -15,15 +15,13 @@ impl Renderer {
         changed: &[bool],
         visible: &[(usize, bool)],
         lit: &[Lit],
-        fresh: &[u32],
         slices: u32,
         hidden: &[bool],
         capacity: (u32, u32),
     ) {
         let base = lane_masks(visible.iter().enumerate().filter(|(_, v)| changed[v.0]).map(|(k, _)| k as u32));
         let lit_changed = lane_masks(lit.iter().filter(|l| changed[l.layer]).map(|l| l.slot));
-        let lit_fresh = lane_masks(fresh.iter().copied());
-        for mask in base.into_iter().chain(lit_changed).chain(lit_fresh.iter().copied()) {
+        for mask in base.into_iter().chain(lit_changed) {
             if mask != 0 && self.clear_masked[mask as usize].is_none() {
                 self.clear_masked[mask as usize] = Some(self.masked_clear_pipeline(device, mask));
             }
@@ -34,8 +32,6 @@ impl Renderer {
             let none = vec![false; self.layers.len()];
             self.draw_lit(encoder, lit, hidden, &none, 0, None, None);
             self.lit_whole = false;
-        } else {
-            self.clear_lanes(encoder, &lit_fresh);
         }
         let groups_limit = device.limits().max_compute_workgroups_per_dimension;
         let culled: Vec<bool> = self

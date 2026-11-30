@@ -95,6 +95,10 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: 
     let largest = worst_courtyard_clearance(&drc);
     let footprint_bboxes = (0..board.footprints.len()).map(|index| expr.bounding_box(ItemId::Footprint(index as u32))).collect();
     let state = Some(expr.into_state());
+    let mut board = board;
+    for footprint in &mut board.footprints {
+        footprint.drawings = Vec::new();
+    }
     Cached {
         revision,
         rules_stamp: rules_stamp(rules_path),

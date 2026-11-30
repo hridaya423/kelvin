@@ -290,12 +290,15 @@ pub fn finish_later(s: &State, geometry: &Arc<PickGeometry>, decided: Decided) -
     Some(finish(host.pcb, host.board, decided))
 }
 
-pub fn warm_later(s: &State, at: V2, accuracy: f64) -> Option<Receiver<()>> {
+pub fn under(s: &State, at: V2, accuracy: f64) -> Vec<(Handle, f64)> {
+    host(s).map_or_else(Vec::new, |host| s.canvases[host.canvas].scene.hit_test(at, accuracy.round() as i32))
+}
+
+pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64)]) -> Option<Receiver<()>> {
     let host = host(s).filter(|host| !host.footprint_editor && s.engine.is_some())?;
     let (pcb, board) = (host.pcb, host.board);
     let reach = accuracy.round() as i32;
-    let scene = &s.canvases[host.canvas].scene;
-    let mut items: Vec<ItemId> = scene.hit_test(at, reach).into_iter().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
+    let mut items: Vec<ItemId> = under.iter().copied().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
     items.extend(text_box_hits(board, pcb.geometry(), at, reach));
     for (f, footprint) in board.footprints.iter().enumerate() {
         let Some((lo, hi)) = pcb.footprint_box(f, true) else { continue };
@@ -325,6 +328,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
 }
 
 pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
+    gather_under(s, at, accuracy, mods, &under(s, at, accuracy))
+}
+
+pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[(Handle, f64)]) -> Gathered {
     let Some(host) = host(s) else { return Gathered::Picked(Picked::default()) };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;
@@ -343,7 +350,7 @@ pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
     };
     let mut inside_hull: HashMap<usize, bool> = HashMap::new();
     let mut accurate = |f: usize| *inside_hull.entry(f).or_insert_with(|| pcb.geometry().hit_test_accurate(board, f, at, reach).unwrap_or(true));
-    for (h, distance) in scene.hit_test(at, reach) {
+    for &(h, distance) in under {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
             continue;

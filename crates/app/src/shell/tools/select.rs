@@ -445,12 +445,13 @@ fn pick_since(s: &mut State, point: [f32; 2], mods: Modifiers, since: f64) {
         return;
     }
     let (at, accuracy) = (world(s, point), ACCURACY_PIXELS * per_point(s));
-    if let Some(warmed) = board::warm_later(s, at, accuracy) {
+    let under = board::under(s, at, accuracy);
+    if let Some(warmed) = board::warm_later(s, at, accuracy, &under) {
         s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Warm(warmed) });
         return;
     }
     board::leave_group_outside(s, at);
-    match board::gather(s, at, accuracy, mods) {
+    match board::gather_under(s, at, accuracy, mods, &under) {
         board::Gathered::Picked(picked) => choose(s, point, at, mods, picked, |_, _| true, |_, _, _| {}),
         board::Gathered::Guess(guess) => {
             let (decided, geometry) = board::guess_later(s, guess);

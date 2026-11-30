@@ -85,6 +85,8 @@ const QUICK_LAYOUT: usize = 512;
 const QUICK_FRAMES: u32 = 2;
 /// The kept pixels that one frame fills at most (at least one run).
 const FILL_BUDGET: i64 = 128 * 1024;
+/// The runs that one frame fills at most: each run is two render passes over float targets.
+const FILL_RUNS: usize = 4;
 /// A smaller inside of an opaque rectangle is kept in the texture with the rest of it.
 const MIN_CONSTANT: i64 = 256;
 const QUAD_FLOATS: usize = 12;
@@ -321,7 +323,7 @@ impl Replay {
         let start = (*self.filled.get_mut()).min(gpu.runs.len());
         let mut end = start;
         let mut px = 0;
-        while end < gpu.runs.len() && (end == start || px + gpu.run_px[end] <= FILL_BUDGET) {
+        while end < gpu.runs.len() && end - start < FILL_RUNS && (end == start || px + gpu.run_px[end] <= FILL_BUDGET) {
             px += gpu.run_px[end];
             end += 1;
         }

@@ -950,9 +950,10 @@ mod tests {
     #[test]
     fn a_resize_drag_makes_the_textures_once_in_two_steps_and_a_shrink_keeps_them() {
         let grow = reallocations((1000..=1700).map(|w| (w, 800)));
-        assert_eq!(grow, 2, "growing by 700 points makes the textures twice, once for 512 points");
+        assert_eq!(grow, 3, "the first textures fit the first size; growing by 700 points makes them twice more, once for 512 points");
         let shrink = reallocations((1000..=1700).rev().map(|w| (w, 800)));
-        assert_eq!(shrink, 2, "the same drag backwards makes them as often");
+        assert_eq!(shrink, 1, "a shrink of 700 points keeps the first textures");
+        assert_eq!(target_capacity(None, (1000, 800)), (1024, 1024), "the first textures have no room to grow");
         let wiggle = reallocations((0..400).map(|k| (1400 + (k * 37) % 300, 900 + (k * 11) % 200)));
         assert!(wiggle <= 3, "a size that moves inside 300 points keeps one texture: {wiggle}");
     }

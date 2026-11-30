@@ -458,6 +458,8 @@ pub struct State {
     pub ui: Ui,
     pub keymap: Keymap,
     pub doc: Document,
+    doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
+    net_classes: Option<model::NetClassCache>,
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
@@ -709,6 +711,8 @@ impl State {
                 pl_editor: Box::default(),
             },
             doc: Document::default(),
+            doc_board: None,
+            net_classes: None,
             engine: None,
             sheets: None,
             net_navigator: None,
@@ -868,8 +872,10 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
+        self.doc_board = None;
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
+        opened.engine.set_ratsnest_later(true);
         self.engine = Some(opened.engine);
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
@@ -1119,7 +1125,13 @@ impl State {
             *old = fresh;
         }
         let paths = self.sheet_paths();
-        let mut doc = Document::from_engine(engine, &paths);
+        let board_now = engine.design().board_snapshot();
+        let kept = match (&self.doc_board, &board_now) {
+            (Some(old), Some(new)) if !sheets && model::same_components(old, new) => Some(std::mem::take(&mut self.doc.components)),
+            _ => None,
+        };
+        let mut doc = Document::from_engine_keeping(engine, &paths, kept, &mut self.net_classes);
+        self.doc_board = board_now;
         for layer in &mut doc.layers {
             if let Some(old) = self.doc.layer(layer.id) {
                 layer.visible = old.visible;

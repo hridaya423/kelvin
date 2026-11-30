@@ -115,7 +115,7 @@ pub fn load_with_data_dir(path: &Path, project_dir: &Path, project_name: &str, d
         Ok(loaded) => (loaded.screens, loaded.sheet_screens),
         Err(error) => {
             reports.push(error.0);
-            (vec![crate::sch::hierarchy::LoadedScreen { file: root_file.clone(), screen: root }], vec![Vec::new()])
+            (vec![crate::sch::hierarchy::LoadedScreen { file: root_file.clone(), screen: root.into() }], vec![Vec::new()])
         }
     };
     reports.splice(0..0, lt.reports);

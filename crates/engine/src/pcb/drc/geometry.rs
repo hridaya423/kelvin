@@ -333,7 +333,7 @@ impl ExprBoard<'_> {
                     ItemId::FpTableCell { footprint, table, cell } => (table, cell, Some(footprint as usize)),
                     _ => unreachable!("a table cell item names its table"),
                 };
-                let drawings = footprint.map_or(&board.drawings, |footprint| &board.footprints[footprint].drawings);
+                let drawings = footprint.map_or(&*board.drawings, |footprint| &board.footprints[footprint].drawings);
                 let Drawing::Table(table) = &drawings[table as usize] else { unreachable!("a table cell names a table") };
                 let shown = table_cell_shown_text(board, footprint.map(|footprint| &*board.footprints[footprint]), table, index as usize, 0);
                 Shape::Compound(textbox_shown_effective_shape(board, &cell.textbox, &shown))

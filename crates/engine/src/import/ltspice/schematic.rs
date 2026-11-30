@@ -244,7 +244,7 @@ impl LtspiceSchematic {
             let file = project_dir.join(self.get_schematic_file_name(element_name));
             let screen = if *element_name == root_element_name { root.take().unwrap_or_else(Screen::new) } else { Screen::new() };
             screen_by_key.insert(element_name.clone(), screens.len());
-            screens.push(LoadedScreen { file, screen });
+            screens.push(LoadedScreen { file, screen: screen.into() });
         }
         let mut sheet_screens: Vec<Vec<usize>> = vec![Vec::new(); screens.len()];
 

@@ -241,7 +241,7 @@ fn load_sheet_from_file(
     }
     let mut loaded = Schematic {
         top_levels: vec![TopLevel { screen: 0, uuid: screen.uuid }],
-        screens: vec![LoadedScreen { file: read_from.to_path_buf(), screen }],
+        screens: vec![LoadedScreen { file: read_from.to_path_buf(), screen: screen.into() }],
         sheet_screens: vec![Vec::new()],
         hierarchy: Vec::new(),
         project_name: commit.design().schematic().project_name.clone(),
@@ -273,7 +273,7 @@ fn load_sheet_from_file(
     let project_dir = commit.project().map(|_| design.dir.as_path());
     let environment = crate::sim::lib_mgr::sim_environment(&design.text_vars, project_dir);
     crate::sim::migrate::migrate_sim_models(&mut loaded, project_dir, &environment, &design.text_vars);
-    let screen = std::mem::replace(&mut loaded.screens[0].screen, Screen::new());
+    let screen = std::mem::replace(&mut loaded.screens[0].screen, Screen::new().into()).into_inner();
     Ok(Loaded { screen, nested: loaded })
 }
 
@@ -286,13 +286,13 @@ fn install_nested(commit: &mut Commit, loaded: &mut Loaded, taken: &mut BTreeSet
     take_ids(taken, &loaded.screen.items);
     let mut added = Vec::new();
     for index in 1..loaded.nested.screens.len() {
-        let mut child = std::mem::replace(&mut loaded.nested.screens[index], LoadedScreen { file: PathBuf::new(), screen: Screen::new() });
+        let mut child = std::mem::replace(&mut loaded.nested.screens[index], LoadedScreen { file: PathBuf::new(), screen: Screen::new().into() });
         if commit.design().schematic().screens.iter().any(|existing| existing.file == child.file) {
             continue;
         }
         replace_duplicate_ids(&mut child.screen.items, taken);
         take_ids(taken, &child.screen.items);
-        added.push(commit.new_screen(child.file, child.screen));
+        added.push(commit.new_screen(child.file, child.screen.into_inner()));
     }
     for doc in added {
         commit.link_screen_sheets(doc)?;

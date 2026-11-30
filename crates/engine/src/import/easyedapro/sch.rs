@@ -247,7 +247,7 @@ pub fn load_schematic_file(
     root.root_page = Some("1".to_string());
     let root_uuid = root.uuid;
     let root_path = KiidPath(vec![root_uuid]);
-    let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root }];
+    let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root.into() }];
     let mut sheet_screens = vec![Vec::new()];
     let empty_library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() };
     let finish = |screens: Vec<LoadedScreen>, sheet_screens: Vec<Vec<usize>>, root_name: String, library: SymbolLib| {
@@ -334,7 +334,7 @@ pub fn load_schematic_file(
             sheet_screens.push(Vec::new());
             last_screen = screens.len();
             last_path = sheet_path;
-            screens.push(LoadedScreen { file: project_dir.join(&file_name), screen });
+            screens.push(LoadedScreen { file: project_dir.join(&file_name), screen: screen.into() });
             screens[0].screen.items.push(SchItem::Sheet(sub_sheet));
         } else {
             parser

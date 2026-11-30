@@ -158,7 +158,7 @@ fn cache_library(cache: &SymbolCache) -> SymbolLib {
 
 fn update_symbol_links(imported: &mut EagleSchematic) {
     for loaded in &mut imported.schematic.screens {
-        let screen = &mut loaded.screen;
+        let screen = &mut *loaded.screen;
         screen.lib_symbols.clear();
         for item in &mut screen.items {
             let SchItem::Symbol(symbol) = item else { continue };
@@ -258,7 +258,7 @@ impl Loader<'_> {
             page.screen.root_page = Some(page_number);
             let screen = imported.schematic.screens.len();
             imported.bus_entry_needed.extend(page.markers.iter().map(|&position| (screen, position)));
-            imported.schematic.screens.push(LoadedScreen { file: self.project_dir.join(&file_name), screen: page.screen });
+            imported.schematic.screens.push(LoadedScreen { file: self.project_dir.join(&file_name), screen: page.screen.into() });
             imported.schematic.sheet_screens.push(Vec::new());
             imported.schematic.top_levels.push(TopLevel { screen, uuid });
             imported.sheet_names.push(name);

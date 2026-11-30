@@ -88,3 +88,39 @@ fn a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give() {
     assert_eq!(kept, [vcc, (2, (118_000_000, 100_000_000), (120_000_000, 100_098_543))]);
     assert_eq!(fresh_edges(&engine), [vcc, (2, (118_000_000, 100_000_000), (126_092_292, 99_874_999))]);
 }
+
+#[test]
+fn a_ratsnest_rebuilt_on_its_thread_after_each_edit_equals_the_ratsnest_rebuilt_in_the_commit() {
+    let mut inline = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    let mut later = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    later.set_ratsnest_later(true);
+    let board = inline.design().pcb();
+    let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid.to_string();
+    let track = board.tracks[0].uuid().to_string();
+    let steps = [
+        ("item.move", json!({ "ids": [footprint], "dx": 2_540_000, "dy": 1_270_000 })),
+        ("board_item.rotate", json!({ "ids": [footprint], "angle": 90.0 })),
+        ("board_item.flip", json!({ "ids": [footprint], "direction": "top_bottom" })),
+        ("undo", json!({})),
+        ("redo", json!({})),
+        ("board_item.lock", json!({ "ids": [footprint], "mode": "toggle" })),
+        ("board_item.lock", json!({ "ids": [footprint], "mode": "toggle" })),
+        ("item.delete", json!({ "ids": [footprint] })),
+        ("undo", json!({})),
+        ("item.delete", json!({ "ids": [track] })),
+    ];
+    for (command, args) in steps {
+        for engine in [&mut inline, &mut later] {
+            match command {
+                "undo" => assert!(engine.undo().is_some()),
+                "redo" => assert!(engine.redo().is_some()),
+                _ => {
+                    engine.apply_batch(&[Call { command: command.to_string(), args: args.clone() }]).unwrap();
+                }
+            }
+        }
+        let lines = |engine: &Engine| named_edges(engine.design().pcb(), engine.design().connectivity().unwrap());
+        assert_eq!(lines(&later), lines(&inline), "{command}");
+        assert_eq!(crate::pcb::write_board(later.design().pcb()), crate::pcb::write_board(inline.design().pcb()), "{command}");
+    }
+}

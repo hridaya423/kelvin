@@ -66,7 +66,7 @@ fn flatten(node: ScreenNode, screens: &mut Vec<LoadedScreen>, sheet_screens: &mu
             if name.is_absolute() { name } else { file.parent().map(Path::to_path_buf).unwrap_or_default().join(name) }
         })
         .collect();
-    screens.push(LoadedScreen { file, screen });
+    screens.push(LoadedScreen { file, screen: screen.into() });
     sheet_screens.push(Vec::new());
     let mut by_ordinal: BTreeMap<usize, ScreenNode> = children.into_iter().collect();
     for (ordinal, sheet_file) in sheet_files.into_iter().enumerate() {

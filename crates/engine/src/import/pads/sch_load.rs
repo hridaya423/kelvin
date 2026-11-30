@@ -151,7 +151,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     let mut loader = Loader {
         parser: &parser,
         page_height_iu,
-        screens: vec![LoadedScreen { file: root_file, screen: root }],
+        screens: vec![LoadedScreen { file: root_file, screen: root.into() }],
         sheet_screens: vec![Vec::new()],
         contexts: BTreeMap::new(),
     };
@@ -186,7 +186,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
             let screen_index = loader.screens.len();
             let mut screen = Screen::new();
             screen.page = page_info.clone();
-            loader.screens.push(LoadedScreen { file: project_dir.join(&sheet_filename), screen });
+            loader.screens.push(LoadedScreen { file: project_dir.join(&sheet_filename), screen: screen.into() });
             loader.sheet_screens.push(Vec::new());
             loader.screens[0].screen.items.push(SchItem::Sheet(sheet));
             loader.sheet_screens[0].push(screen_index);

@@ -82,8 +82,8 @@ pub(super) fn prepare(cache: &CourtyardCache, revision: u64, source: &Board, fil
 }
 
 fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) -> Cached {
-    let zones = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..zone.clone() }).collect();
-    let board = Board { tracks: Vec::new(), zones, markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };
+    let zones: Vec<Zone> = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..zone.clone() }).collect();
+    let board = Board { tracks: Default::default(), zones: zones.into(), markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
     let connectivity = ConnectivityData::default();

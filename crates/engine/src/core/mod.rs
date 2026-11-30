@@ -752,6 +752,10 @@ impl Engine {
         self.design.keep_nets_on_commit = keep;
     }
 
+    pub fn set_ratsnest_later(&mut self, later: bool) {
+        self.design.ratsnest_later = later;
+    }
+
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
     }
@@ -1004,7 +1008,7 @@ impl Engine {
             if !board_now && !path.as_os_str().is_empty() {
                 let write = match doc {
                     DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),
-                    DocId::Screen(index) => self.design.schematic.as_ref().map(|schematic| LaterWrite::Screen(Box::new(schematic.screens[index].screen.clone()), schematic.save_context(index))),
+                    DocId::Screen(index) => self.design.schematic.as_ref().map(|schematic| LaterWrite::Screen(schematic.screens[index].screen.clone(), schematic.save_context(index))),
                     _ => None,
                 };
                 if let Some(write) = write {
@@ -1444,7 +1448,7 @@ pub fn describe(calls: &[Call]) -> String {
 
 enum LaterWrite {
     Board(std::sync::Arc<Board>),
-    Screen(Box<sch::screen::Screen>, sch::SaveContext),
+    Screen(crate::pcb::shared::Shared<sch::screen::Screen>, sch::SaveContext),
 }
 
 #[derive(Default)]

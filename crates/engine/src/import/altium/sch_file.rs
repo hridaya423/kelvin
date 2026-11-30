@@ -319,7 +319,7 @@ impl SchLoader<'_> {
     }
 
     pub(super) fn push_screen(&mut self, file: PathBuf) -> usize {
-        self.screens.push(LoadedScreen { file, screen: Screen::new() });
+        self.screens.push(LoadedScreen { file, screen: Screen::new().into() });
         self.screens.len() - 1
     }
 
@@ -376,7 +376,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     let mut loader = SchLoader::new(log);
     loader.project_dir = project_dir.to_path_buf();
     loader.project_name = project_name.to_string();
-    loader.screens.push(LoadedScreen { file: root_file, screen: root });
+    loader.screens.push(LoadedScreen { file: root_file, screen: root.into() });
     loader.sheet_path.push(SheetFrame { screen: 0, uuid: root_uuid, item: None });
     loader.parse_altium_sch(path).map_err(|error| error.0)?;
 

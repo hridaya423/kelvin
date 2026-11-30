@@ -87,7 +87,7 @@ fn renumber_shared_identifiers(schematic: &mut Schematic) -> usize {
         }
         shared += duplicates;
         let text = write_screen(&schematic.screens[index].screen, &schematic.save_context(index));
-        schematic.screens[index].screen = parse_schematic(&text).expect("Kelvin reads the page that it writes");
+        schematic.screens[index].screen = parse_schematic(&text).expect("Kelvin reads the page that it writes").into();
     }
     shared
 }

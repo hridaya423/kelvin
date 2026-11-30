@@ -13,6 +13,7 @@ use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, Lset, MARGIN};
 use crate::pcb::track::BoardTrack;
+use crate::pcb::zone::Zone;
 
 struct Damage {
     bbox: Box2I,
@@ -57,14 +58,14 @@ fn damages(board: &Board, item: &BoardItem, zones: &mut BTreeSet<Kiid>) -> Vec<D
     list
 }
 
-fn stale_zones(board: &Board, item: &BoardItem, dirty: &mut BTreeSet<Kiid>) {
+fn stale_zones(board: &Board, zones: &[(&Zone, Box2I)], item: &BoardItem, dirty: &mut BTreeSet<Kiid>) {
     for damage in damages(board, item, dirty) {
         let layers = if damage.layers.contains(EDGE_CUTS) || damage.layers.contains(MARGIN) { Lset::all_cu() } else { damage.layers.copper_only() };
         if !layers.any() {
             continue;
         }
-        for zone in board.zones.iter().filter(|zone| !zone.is_rule_area) {
-            if zone.layers.and(layers).any() && zone_bbox(zone).intersects(&damage.bbox) {
+        for (zone, bbox) in zones {
+            if zone.layers.and(layers).any() && bbox.intersects(&damage.bbox) {
                 dirty.insert(zone.uuid);
             }
         }
@@ -73,6 +74,7 @@ fn stale_zones(board: &Board, item: &BoardItem, dirty: &mut BTreeSet<Kiid>) {
 
 pub(super) fn mark_dirty(design: &Design, pickers: &[Picker], dirty: &mut BTreeSet<Kiid>) {
     let Some((_, board)) = &design.board else { return };
+    let zones: Vec<(&Zone, Box2I)> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone))).collect();
     let after = |id: Kiid| match design.locate(DocId::Board, id).map(|slot| design.get(DocId::Board, slot)) {
         Some(Item::Board(item)) => Some(item),
         _ => None,
@@ -81,14 +83,14 @@ pub(super) fn mark_dirty(design: &Design, pickers: &[Picker], dirty: &mut BTreeS
         match picker {
             Picker::New { doc: DocId::Board, id, .. } => {
                 if let Some(item) = after(*id) {
-                    stale_zones(board, &item, dirty);
+                    stale_zones(board, &zones, &item, dirty);
                 }
             }
-            Picker::Deleted { doc: DocId::Board, item: Item::Board(item), .. } => stale_zones(board, item, dirty),
+            Picker::Deleted { doc: DocId::Board, item: Item::Board(item), .. } => stale_zones(board, &zones, item, dirty),
             Picker::Changed { doc: DocId::Board, item: Item::Board(before), .. } => {
-                stale_zones(board, before, dirty);
+                stale_zones(board, &zones, before, dirty);
                 if let Some(item) = after(before.as_ref().uuid()) {
-                    stale_zones(board, &item, dirty);
+                    stale_zones(board, &zones, &item, dirty);
                 }
             }
             _ => {}

@@ -39,7 +39,7 @@ impl std::error::Error for LoadError {}
 #[derive(Debug, Clone)]
 pub struct LoadedScreen {
     pub file: PathBuf,
-    pub screen: Screen,
+    pub screen: crate::pcb::shared::Shared<Screen>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -284,7 +284,7 @@ fn read_screen(file: &Path, reader: Reader) -> Result<Screen, LoadError> {
 }
 
 fn push_screen(schematic: &mut Schematic, file: PathBuf, screen: Screen) -> usize {
-    schematic.screens.push(LoadedScreen { file, screen });
+    schematic.screens.push(LoadedScreen { file, screen: screen.into() });
     schematic.sheet_screens.push(Vec::new());
     schematic.screens.len() - 1
 }

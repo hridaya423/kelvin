@@ -200,9 +200,11 @@ impl State {
                 (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
-                let picked = match self.pcb.as_ref().filter(|pcb| pcb.holds_board(board)) {
-                    Some(pcb) => props::painted_board_items(board, &self.selected, |id| pcb.painted(id)),
-                    None => props::board_items(board, &self.selected),
+                let symbols: HashSet<Kiid> = self.doc.components.iter().flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
+                let ids: HashSet<Kiid> = self.selected.iter().filter(|id| !symbols.contains(id)).copied().collect();
+                let picked = match self.pcb.as_ref().filter(|pcb| pcb.indexes_board(board)) {
+                    Some(pcb) => props::painted_board_items(board, &ids, |id| pcb.painted(id)),
+                    None => props::board_items(board, &ids),
                 };
                 (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }

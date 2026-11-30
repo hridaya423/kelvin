@@ -78,7 +78,7 @@ struct SymPlot {
 
 fn empty_schematic() -> Schematic {
     Schematic {
-        screens: vec![LoadedScreen { file: PathBuf::new(), screen: Screen::default() }],
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen: Screen::default().into() }],
         top_levels: vec![TopLevel { screen: 0, uuid: Kiid::NIL }],
         sheet_screens: vec![Vec::new()],
         hierarchy: vec![SheetPath { path: KiidPath(Vec::new()), screen: 0, page_number: "1".to_string(), virtual_page_number: 1 }],

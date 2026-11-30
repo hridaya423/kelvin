@@ -228,12 +228,21 @@ impl BoardScene {
     }
 
     pub(super) fn fits(&self, entry: &Entry, painted: &Painted) -> bool {
+        let mut last: Option<((i32, Paint), Option<LayerId>)> = None;
         entry.handles.len() == painted.prims.len()
             && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| {
                 let (layer, prims, tris) = self.scene.shape_of(h);
                 let (new_prims, new_tris) = painted.encoded.part(k);
                 let key = (prim.layer, Paint { net_color: u16::from(prim.paint.net_color != 0), ..prim.paint });
-                self.layers.get(&key) == Some(&layer) && (prims, tris) == (new_prims.len(), new_tris.len())
+                let known = match last {
+                    Some((seen, id)) if seen == key => id,
+                    _ => {
+                        let id = self.layers.get(&key).copied();
+                        last = Some((key, id));
+                        id
+                    }
+                };
+                known == Some(layer) && (prims, tris) == (new_prims.len(), new_tris.len())
             })
     }
 

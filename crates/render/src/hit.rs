@@ -126,6 +126,7 @@ pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
 const MAX_CELLS_PER_SIDE: i64 = 512;
 const BIG_ITEM_CELLS: i64 = 256;
 const BUILD_BANDS: usize = 64;
+const FRESH_LIMIT: usize = 1 << 14;
 
 pub(crate) type Entry = (u32, u32);
 
@@ -133,8 +134,11 @@ pub(crate) struct HitIndex {
     origin: [i64; 2],
     cell: i64,
     dims: [i64; 2],
-    cells: Vec<Vec<Entry>>,
+    offsets: Vec<u32>,
+    entries: Vec<Entry>,
+    extra: Vec<Vec<Entry>>,
     big: Vec<(Entry, (V2, V2))>,
+    fresh: Vec<(Entry, (V2, V2))>,
     built: usize,
     added: usize,
 }
@@ -146,7 +150,7 @@ impl HitIndex {
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
         let cell = (span / side).max(1) + 1;
         let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
-        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells: Vec::new(), big: Vec::new(), built: boxes.len(), added: 0 };
+        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, offsets: Vec::new(), entries: Vec::new(), extra: Vec::new(), big: Vec::new(), fresh: Vec::new(), built: boxes.len(), added: 0 };
         let ranges: Vec<([i64; 2], [i64; 2])> = boxes.par_iter().map(|&(_, (lo, hi))| index.range(lo, hi)).collect();
         let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
         index.big = boxes.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed).collect();
@@ -158,24 +162,52 @@ impl HitIndex {
                 band.push(k as u32);
             }
         }
-        let banded: Vec<Vec<Vec<Entry>>> = bands
+        let cells_of = |band: usize| ((band * rows_per_band).min(height), ((band + 1) * rows_per_band).min(height));
+        let each_cell = |band: usize, members: &[u32], visit: &mut dyn FnMut(usize, u32)| {
+            let (first, last) = cells_of(band);
+            for &k in members {
+                let (a, b) = ranges[k as usize];
+                for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
+                    for x in a[0] as usize..=b[0] as usize {
+                        visit((y - first) * width + x, k);
+                    }
+                }
+            }
+        };
+        let counted: Vec<Vec<u32>> = bands
             .par_iter()
             .enumerate()
             .map(|(band, members)| {
-                let (first, last) = ((band * rows_per_band).min(height), ((band + 1) * rows_per_band).min(height));
-                let mut cells = vec![Vec::new(); (last - first) * width];
-                for &k in members {
-                    let (a, b) = ranges[k as usize];
-                    for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
-                        for x in a[0] as usize..=b[0] as usize {
-                            cells[(y - first) * width + x].push(boxes[k as usize].0);
-                        }
-                    }
-                }
-                cells
+                let (first, last) = cells_of(band);
+                let mut counts = vec![0u32; (last - first) * width];
+                each_cell(band, members, &mut |cell, _| counts[cell] += 1);
+                counts
             })
             .collect();
-        index.cells = banded.into_iter().flatten().collect();
+        let mut offsets = Vec::with_capacity(width * height + 1);
+        offsets.push(0u32);
+        for &count in counted.iter().flatten() {
+            offsets.push(offsets[offsets.len() - 1] + count);
+        }
+        let mut entries = vec![(0u32, 0u32); offsets[offsets.len() - 1] as usize];
+        let mut slices: Vec<(usize, &mut [Entry])> = Vec::with_capacity(counted.len());
+        let (mut rest, mut first_cell) = (entries.as_mut_slice(), 0usize);
+        for counts in &counted {
+            let (head, tail) = rest.split_at_mut(counts.iter().map(|&c| c as usize).sum());
+            slices.push((first_cell, head));
+            rest = tail;
+            first_cell += counts.len();
+        }
+        slices.into_par_iter().zip(counted.par_iter()).zip(bands.par_iter()).enumerate().for_each(|(band, (((first_cell, slice), counts), members))| {
+            let base = offsets[first_cell];
+            let mut cursor: Vec<u32> = offsets[first_cell..first_cell + counts.len()].iter().map(|&o| o - base).collect();
+            each_cell(band, members, &mut |cell, k| {
+                slice[cursor[cell] as usize] = boxes[k as usize].0;
+                cursor[cell] += 1;
+            });
+        });
+        index.offsets = offsets;
+        index.entries = entries;
         index
     }
 
@@ -185,22 +217,34 @@ impl HitIndex {
     }
 
     pub(crate) fn add(&mut self, entry: Entry, b: (V2, V2)) -> bool {
-        self.place(entry, b);
+        self.fresh.push((entry, b));
+        if self.fresh.len() >= FRESH_LIMIT {
+            self.flush();
+        }
         self.added += 1;
         self.added <= self.built.max(1024)
     }
 
-    fn place(&mut self, entry: Entry, (lo, hi): (V2, V2)) {
-        let (a, b) = self.range(lo, hi);
-        if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
-            self.big.push((entry, (lo, hi)));
-            return;
+    fn flush(&mut self) {
+        let fresh = std::mem::take(&mut self.fresh);
+        let ranges: Vec<([i64; 2], [i64; 2])> = fresh.iter().map(|&(_, (lo, hi))| self.range(lo, hi)).collect();
+        let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
+        self.big.extend(fresh.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed));
+        let (width, height) = (self.dims[0] as usize, self.dims[1] as usize);
+        let rows_per_band = height.div_ceil(BUILD_BANDS);
+        if self.extra.is_empty() {
+            self.extra = vec![Vec::new(); width * height];
         }
-        for y in a[1]..=b[1] {
-            for x in a[0]..=b[0] {
-                self.cells[(y * self.dims[0] + x) as usize].push(entry);
+        self.extra.par_chunks_mut(rows_per_band * width).enumerate().for_each(|(band, cells)| {
+            let (first, last) = (band * rows_per_band, ((band + 1) * rows_per_band).min(height));
+            for ((entry, _), (a, b)) in fresh.iter().zip(&ranges).filter(|(_, r)| !big(r)) {
+                for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
+                    for x in a[0] as usize..=b[0] as usize {
+                        cells[(y - first) * width + x].push(*entry);
+                    }
+                }
             }
-        }
+        });
     }
 
     pub(crate) fn admits(&self, (a0, a1): (V2, V2), lo: V2, hi: V2) -> bool {
@@ -216,9 +260,14 @@ impl HitIndex {
         let (a, b) = self.range(lo, hi);
         let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;
         let mut out: Vec<Entry> = self.big.iter().filter(meets).map(|&(entry, _)| entry).collect();
+        out.extend(self.fresh.iter().filter(|&&(_, b)| self.admits(b, lo, hi)).map(|&(entry, _)| entry));
         for y in a[1]..=b[1] {
             for x in a[0]..=b[0] {
-                out.extend_from_slice(&self.cells[(y * self.dims[0] + x) as usize]);
+                let cell = (y * self.dims[0] + x) as usize;
+                out.extend_from_slice(&self.entries[self.offsets[cell] as usize..self.offsets[cell + 1] as usize]);
+                if let Some(more) = self.extra.get(cell) {
+                    out.extend_from_slice(more);
+                }
             }
         }
         out.sort_unstable();

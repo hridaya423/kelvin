@@ -36,8 +36,9 @@ impl Scene {
         floats(&mut h, &self.background);
         floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
         (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
-        for (id, slot) in self.slots.iter().enumerate() {
-            (slot.layer, &slot.prims, &slot.tris, self.slot_bounds(id as u32)).hash(&mut h);
+        for id in 0..self.slots.len() as u32 {
+            let slot = self.slot(id);
+            (slot.layer, &slot.prims, &slot.tris, self.slot_bounds(id)).hash(&mut h);
         }
         self.emphasis.items.hash(&mut h);
         let looks: Vec<Look> = self.look_of.items.iter().map(|&k| self.looks.items[k as usize]).collect();
@@ -70,7 +71,7 @@ impl Scene {
                 if free.contains(&id) {
                     return None;
                 }
-                let layer = self.slots[id as usize].layer;
+                let layer = self.slots[id as usize].layer();
                 let (prims, tris) = self.elements(id);
                 let mut h = DefaultHasher::new();
                 prims.iter().for_each(|p| bytemuck::bytes_of(&GpuPrim { shape: 0, ..*p }).hash(&mut h));

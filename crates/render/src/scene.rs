@@ -303,7 +303,9 @@ impl Scene {
         match self.free_slots.pop() {
             Some(id) => id,
             None => {
-                Arc::make_mut(&mut self.slots).push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
+                let slots = Arc::make_mut(&mut self.slots);
+                pool::reserve_slowly(slots, 1);
+                slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
                 let id = self.slots.len() as u32 - 1;
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);

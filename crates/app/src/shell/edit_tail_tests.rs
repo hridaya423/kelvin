@@ -26,6 +26,7 @@ fn board(deferring: bool) -> Option<State> {
 #[derive(Clone, Copy)]
 enum Step {
     Move,
+    Select,
     Key(&'static str),
     Redo,
 }
@@ -50,6 +51,10 @@ fn key_of(s: &State, id: &str) -> KeyEvent {
 fn send(s: &mut State, step: Step, footprint: &str) {
     match step {
         Step::Move => s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 }) }),
+        Step::Select => {
+            s.finish_edit();
+            s.set_selection(HashSet::from([kelvin_engine::kiid::Kiid::parse(footprint).unwrap()]));
+        }
         Step::Key(id) => {
             let event = key_of(s, id);
             assert!(super::on_key(s, &event, &mut Tx::default()), "{id} is taken");
@@ -96,11 +101,13 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
         Step::Key("pcbnew.EditorControl.toggleLock"),
         Step::Key("common.Interactive.delete"),
         Step::Key("common.Interactive.undo"),
+        Step::Select,
+        Step::Key("common.Interactive.delete"),
     ];
     let mut deferred = 0;
     for step in steps {
         send(&mut fast, step, &footprint);
-        deferred += usize::from(fast.edit_tail_pending() != matches!(step, Step::Move));
+        deferred += usize::from(fast.edit_tail_pending() != matches!(step, Step::Move | Step::Select));
         send(&mut one, step, &footprint);
         settled(&mut one);
     }

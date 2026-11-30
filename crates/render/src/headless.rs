@@ -542,15 +542,20 @@ mod tests {
         }
     }
 
-    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
-        let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+    fn probed_scene(mirror: bool) -> (Scene, Vec<crate::scene::Handle>) {
         let mut scene = busy_scene(mirror);
         scene.dim_normal = true;
         scene.lod_scale = 40.0;
         let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
         let handles: Vec<crate::scene::Handle> = (0..6).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
         scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
+        (scene, handles)
+    }
+
+    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let (mut scene, handles) = probed_scene(mirror);
         let before = render_rgba(&scene, &camera, size);
         let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
         let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 6], size, false, None, false);
@@ -594,6 +599,47 @@ mod tests {
             });
             assert!(changed > 20, "the edit changes the picture: {changed} pixels, mirror {mirror}");
             assert_eq!(wrong, 0, "pixels that differ between the edit drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn a_new_scene_that_inherits_the_upload_of_the_shown_scene_draws_the_pixels_of_a_whole_upload() {
+        use crate::scene::{Emphasis, Handle};
+        let (tinted, written) = (Handle(54), Handle(50));
+        for mirror in [false, true] {
+            for later in [false, true] {
+                let mut rebuilt: Option<Scene> = None;
+                let (changed, wrong) = edited_against_whole(mirror, &mut |frame, shown, handles| match frame {
+                    1 => shown.set_tint(tinted, 2),
+                    2 => {
+                        shown.set_tint(tinted, 1);
+                        let uploaded = shown.clone();
+                        let (mut new, _) = probed_scene(mirror);
+                        new.translate(handles[1], V2::new(60_000, -40_000));
+                        new.replace(handles[4], &Shape::Segment { a: V2::new(200_000, 100_000), b: V2::new(400_000, 350_000), width: 20_000 });
+                        new.set_emphasis(handles[2], Emphasis::Highlight);
+                        new.share_with(&uploaded);
+                        drop(uploaded);
+                        if later {
+                            shown.translate(written, V2::new(90_000, 70_000));
+                            rebuilt = Some(new);
+                        } else {
+                            let uploaded = std::mem::replace(shown, new);
+                            shown.inherit_upload(uploaded);
+                        }
+                    }
+                    3 => {
+                        if let Some(new) = rebuilt.take() {
+                            let uploaded = std::mem::replace(shown, new);
+                            shown.inherit_upload(uploaded);
+                        }
+                    }
+                    4 => shown.translate(handles[2], V2::new(-30_000, 20_000)),
+                    _ => {}
+                });
+                assert!(changed > 20, "the new scene changes the picture: {changed} pixels, mirror {mirror}, installed a frame later {later}");
+                assert_eq!(wrong, 0, "pixels that differ between the inherited upload and a whole upload, mirror {mirror}, installed a frame later {later}");
+            }
         }
     }
 

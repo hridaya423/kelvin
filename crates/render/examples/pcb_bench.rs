@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use kelvin_engine::geom::V2;
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
-use kelvin_render::{render_timings, Camera};
+use kelvin_render::pcb::{footprint_items, BoardScene, Inputs, ItemId, ViewOptions};
+use kelvin_render::{render_timings, Camera, Scene};
 
 const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then delete REF, and compare BoardScene::patched with a whole build: drawn digests and times, no GPU)]";
 
@@ -54,6 +54,33 @@ fn rebuild_bench(board: &kelvin_engine::pcb::board::Board, spec: &str, options: 
         deletes.push(ms(started));
         deleted_equal &= patched.drawn_digest() == gone;
     }
+    let restored: Vec<ItemId> = footprint_items(board, f).filter(|item| !matches!(item, ItemId::FpZone(..))).collect();
+    let (mut shows, mut repaints, mut held_repaints) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..rounds {
+        let mut shown = BoardScene::build(board, &plain, options.clone(), zoom);
+        shown.scene.build_hit_index();
+        let uploaded = shown.scene.clone();
+        let mut thread = shown.clone().patched(board, &deleted, &plain, options.clone(), zoom, &removed).unwrap_or_else(|_| panic!("the delete is patched"));
+        thread.scene.build_hit_index();
+        thread.scene.share_with(&uploaded);
+        drop(uploaded);
+        let before = std::mem::replace(&mut shown.scene, Scene::new([0.0; 3]));
+        thread.scene.inherit_upload(before);
+        let started = Instant::now();
+        thread.show_items(board, &plain, &restored);
+        shows.push(ms(started));
+        let mut ui = BoardScene::build(board, &plain, options.clone(), zoom);
+        ui.scene.build_hit_index();
+        let started = Instant::now();
+        ui.update_items(&edited, &plain, &restored);
+        repaints.push(ms(started));
+        let held = ui.clone();
+        let started = Instant::now();
+        ui.update_items(board, &plain, &restored);
+        held_repaints.push(ms(started));
+        drop(held);
+    }
+    println!("undo of the delete of {}: show of {} items {:.1?} ms; repaint of the move {:.1?} ms, with a copy held by a thread {:.1?} ms", parts[0], restored.len(), shows, repaints, held_repaints);
     println!(
         "patch of {} footprints: move of {} and a track: drawn digest equal to a whole build {moved_equal}; delete of {}: equal {deleted_equal}; whole build {:.0?} ms, move patch {:.0?} ms, delete patch {:.0?} ms",
         board.footprints.len(),

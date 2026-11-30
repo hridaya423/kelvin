@@ -172,6 +172,7 @@ pub struct Scene {
     pub(crate) tints: Pool<u32>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
+    scratch_boxes: Vec<(u32, (V2, V2))>,
     index: OnceLock<HitIndex>,
     damage: Option<Vec<(u32, (V2, V2))>>,
     moving: Option<Moving>,
@@ -226,6 +227,7 @@ impl Scene {
             tints: Pool::default(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
+            scratch_boxes: Vec::new(),
             index: OnceLock::new(),
             damage: None,
             moving: None,
@@ -398,16 +400,45 @@ impl Scene {
         handle
     }
 
-    pub fn insert_lod_encoded(&mut self, layer: LayerId, image: Option<&Shape>, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
-        let id = self.new_slot();
-        let (prims, tris) = encoded.part(k);
-        self.scratch_prims.clear();
-        self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
-        self.scratch_tris.clear();
-        self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
-        let handle = self.place(layer, id, image);
-        self.lods.write(handle.0, [lod as f32, fade as f32]);
-        handle
+    pub(crate) fn insert_more(&mut self, encoded: &Encoded, inserts: &[Insert], handles: &mut Vec<Handle>) {
+        let fresh = inserts.len().saturating_sub(self.free_slots.len());
+        if fresh > 0 {
+            pool::reserve_slowly(Arc::make_mut(&mut self.slots), fresh);
+        }
+        for (k, insert) in inserts.iter().enumerate() {
+            let id = self.new_slot();
+            let (prims, tris) = encoded.part(k);
+            self.scratch_prims.clear();
+            self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+            self.scratch_tris.clear();
+            self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+            let layer = insert.layer.0;
+            let target = &mut self.layers[layer as usize];
+            let prims = target.prims.alloc(&self.scratch_prims);
+            let tris = target.tris.alloc(&self.scratch_tris);
+            let mut chunks = std::mem::take(&mut self.scratch_boxes);
+            chunks.clear();
+            chunks.extend(chunk_boxes_of(&self.scratch_prims, &self.scratch_tris));
+            let bounds = chunks.iter().map(|&(_, b)| b).reduce(join);
+            Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer, prims, tris, bounds };
+            if insert.image.is_some() {
+                self.place_image(layer, id, insert.image);
+            }
+            if self.emphasis.items[id as usize / 4] >> ((id % 4) * 8) & 0xFF != 0 {
+                self.write_emphasis(id, Emphasis::Normal);
+            }
+            let lod = [insert.lod as f32, insert.fade as f32];
+            if self.lods.items[id as usize] != lod {
+                self.lods.write(id, lod);
+            }
+            if self.tints.items[id as usize] != insert.tint {
+                self.tints.write(id, insert.tint);
+            }
+            self.index_boxes(id, &chunks);
+            self.scratch_boxes = chunks;
+            self.damage_slot(id);
+            handles.push(Handle(id));
+        }
     }
 
     pub(crate) fn shape_of(&self, handle: Handle) -> (LayerId, usize, usize) {
@@ -486,17 +517,21 @@ impl Scene {
     }
 
     fn place_box(&mut self, id: u32) {
+        let mut chunks = std::mem::take(&mut self.scratch_boxes);
+        chunks.clear();
         let (prims, tris) = self.elements(id);
-        let bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        chunks.extend(chunk_boxes_of(prims, tris));
+        let bounds = chunks.iter().map(|&(_, b)| b).reduce(join);
         if self.slots[id as usize].bounds != bounds {
             Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
         }
-        if self.index.get().is_none() {
-            return;
-        }
-        let chunks: Vec<(u32, (V2, V2))> = self.chunk_boxes(id).collect();
+        self.index_boxes(id, &chunks);
+        self.scratch_boxes = chunks;
+    }
+
+    fn index_boxes(&mut self, id: u32, chunks: &[(u32, (V2, V2))]) {
         if let Some(index) = self.index.get_mut()
-            && !chunks.into_iter().all(|(chunk, b)| index.add((id, chunk), b))
+            && !chunks.iter().all(|&(chunk, b)| index.add((id, chunk), b))
         {
             self.index.take();
         }
@@ -510,9 +545,7 @@ impl Scene {
 
     fn chunk_boxes(&self, id: u32) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
         let (prims, tris) = self.elements(id);
-        let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
-        let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
-        prims.chain(tris)
+        chunk_boxes_of(prims, tris)
     }
 
     fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
@@ -858,6 +891,12 @@ impl Scene {
     }
 }
 
+fn chunk_boxes_of<'a>(prims: &'a [GpuPrim], tris: &'a [GpuTri]) -> impl Iterator<Item = (u32, (V2, V2))> + 'a {
+    let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
+    let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
+    prims.chain(tris)
+}
+
 fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     ranges.sort_by_key(|r| r.start);
     let mut merged: Vec<Range<u32>> = Vec::new();
@@ -892,6 +931,7 @@ impl Clone for Scene {
             tints: self.tints.clone(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
+            scratch_boxes: Vec::new(),
             index: OnceLock::new(),
             damage: self.damage.clone(),
             moving: self.moving.clone(),

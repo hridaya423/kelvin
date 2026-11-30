@@ -523,30 +523,41 @@ impl BoardScene {
         }
     }
 
-    fn insert_painted(&mut self, painted: &Painted) -> Vec<Handle> {
-        let mut handles = Vec::with_capacity(painted.prims.len());
+    fn insert_painted(&mut self, painted: &Painted, handles: &mut Vec<Handle>) {
         let mut images = painted.images.iter().peekable();
-        for (k, prim) in painted.prims.iter().enumerate() {
-            let tint = u32::from(prim.paint.net_color);
-            let paint = Paint { net_color: u16::from(tint != 0), ..prim.paint };
-            let id = self.layer_for(prim.layer, paint);
-            let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
-            let handle = self.scene.insert_lod_encoded(id, image, &painted.encoded, k, prim.lod, prim.fade);
-            if tint != 0 {
-                self.scene.set_tint(handle, tint);
-            }
-            handles.push(handle);
-        }
-        handles
+        let mut last: Option<((i32, Paint), LayerId)> = None;
+        let inserts: Vec<Insert> = painted
+            .prims
+            .iter()
+            .enumerate()
+            .map(|(k, prim)| {
+                let tint = u32::from(prim.paint.net_color);
+                let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
+                let layer = match last {
+                    Some((known, id)) if known == key => id,
+                    _ => {
+                        let id = self.layer_for(key.0, key.1);
+                        last = Some((key, id));
+                        id
+                    }
+                };
+                let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
+                Insert { layer, image, lod: prim.lod, fade: prim.fade, tint }
+            })
+            .collect();
+        self.scene.insert_more(&painted.encoded, &inserts, handles);
     }
 
     pub fn show_items(&mut self, board: &Board, inputs: &Inputs, items: &[ItemId]) -> Vec<Handle> {
         let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
-        painted.iter().flat_map(|painted| self.insert_painted(painted)).collect()
+        let mut handles = Vec::with_capacity(painted.iter().map(|painted| painted.prims.len()).sum());
+        painted.iter().for_each(|painted| self.insert_painted(painted, &mut handles));
+        handles
     }
 
     fn commit(&mut self, item: ItemId, painted: Painted) {
-        let handles = self.insert_painted(&painted);
+        let mut handles = Vec::with_capacity(painted.prims.len());
+        self.insert_painted(&painted, &mut handles);
         let owners = Arc::make_mut(&mut self.owners);
         if let Some(&last) = handles.iter().max()
             && owners.len() <= last.0 as usize

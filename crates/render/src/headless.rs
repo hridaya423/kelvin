@@ -695,7 +695,7 @@ mod tests {
                 let new_scene = std::mem::replace(&mut patched.scene, Scene::new([0.0; 3]));
                 builder = patched;
                 if frame == 2 {
-                    shown.set_emphasis(Handle(3), Emphasis::Highlight);
+                    (0..400).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                     waiting = Some(new_scene);
                 } else {
                     let uploaded = std::mem::replace(shown, new_scene);

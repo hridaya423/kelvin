@@ -2,8 +2,6 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rayon::prelude::*;
-
 use crate::geom::shape::{ErrorLoc, ShapeRef, ARC_HIGH_DEF};
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -234,17 +232,6 @@ pub fn run(run: &mut DrcRun) -> bool {
         return false;
     }
     let board = run.board;
-    let polys: Vec<ShapePolySet> = keys
-        .par_iter()
-        .map(|key| {
-            let mut poly = ShapePolySet::new();
-            for &item in &dataset[key] {
-                board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
-            }
-            poly.fracture(true);
-            poly
-        })
-        .collect();
     let mut done = 1;
     for key in &keys {
         done += effort(run, key);
@@ -252,17 +239,29 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     let mut units = Vec::new();
     for (index, key) in keys.iter().enumerate() {
+        let mut widths = Vec::new();
         for &min_width in &distinct_min_widths {
             if min_width - epsilon <= 0 {
                 continue;
             }
             done += effort(run, key);
-            units.push((index, min_width, done));
+            widths.push((min_width, done));
+        }
+        if !widths.is_empty() {
+            units.push((index, widths));
         }
     }
-    run.for_each_unit(&units, |run, &(index, min_width, done)| {
-        min_checker(run, &polys[index], keys[index].1, min_width, epsilon);
-        run.report_progress(done, total);
+    run.for_each_unit(&units, |run, (index, widths)| {
+        let key = keys[*index];
+        let mut poly = ShapePolySet::new();
+        for &item in &dataset[&key] {
+            board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
+        }
+        poly.fracture(true);
+        for &(min_width, done) in widths {
+            min_checker(run, &poly, key.1, min_width, epsilon);
+            run.report_progress(done, total);
+        }
     });
     !run.cancelled
 }

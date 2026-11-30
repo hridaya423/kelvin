@@ -357,7 +357,7 @@ impl Parser<'_> {
                     let mut tok = self.next()?;
                     if tok == Tok::Number {
                         let code = self.get_net_code(self.lx.parse_int_cur());
-                        let net_count = self.board.as_ref().map(|b| b.nets.len()).unwrap_or(0);
+                        let net_count = self.net_count(code).unwrap_or(0);
                         found_netcode = pad.set_net_code(code, net_count);
                         tok = self.next()?;
                     }

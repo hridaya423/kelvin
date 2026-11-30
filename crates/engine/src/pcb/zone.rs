@@ -521,6 +521,7 @@ impl Parser<'_> {
         }
         if self.board.is_some() && !legacy_net_name.is_empty() && self.board_mut().net_name(zone.net) != legacy_net_name {
             let known = self.net_index.contains_key(&legacy_net_name);
+            self.unsure |= !known && self.piece_nets.is_some();
             let code = self.find_or_add_net(&legacy_net_name);
             if !known {
                 self.push_value_into_map(code, code);

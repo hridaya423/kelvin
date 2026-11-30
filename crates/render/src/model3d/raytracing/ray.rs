@@ -51,6 +51,17 @@ pub struct Ray {
     pub c_zx: f32,
     pub c_zy: f32,
     pub dir_is_neg: [bool; 3],
+    pub sign_class: u8,
+}
+
+fn direction_sign(component: f32) -> u8 {
+    if component < 0.0 {
+        0
+    } else if component == 0.0 {
+        1
+    } else {
+        2
+    }
 }
 
 fn classify(dir: Vec3) -> RayClassification {
@@ -144,6 +155,7 @@ impl Ray {
             c_zx: origin[0] - ibyk * origin[2],
             c_zy: origin[1] - jbyk * origin[2],
             dir_is_neg: [dir[0] < 0.0, dir[1] < 0.0, dir[2] < 0.0],
+            sign_class: direction_sign(dir[0]) * 9 + direction_sign(dir[1]) * 3 + direction_sign(dir[2]),
         }
     }
 

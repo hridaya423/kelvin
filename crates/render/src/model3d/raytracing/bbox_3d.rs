@@ -13,23 +13,6 @@ pub struct BoundingBox3d {
     pub max: Vec3,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Sign {
-    Minus,
-    Zero,
-    Plus,
-}
-
-fn direction_sign(component: f32) -> Sign {
-    if component < 0.0 {
-        Sign::Minus
-    } else if component == 0.0 {
-        Sign::Zero
-    } else {
-        Sign::Plus
-    }
-}
-
 fn slope_and_offset(ray: &Ray, independent: usize, dependent: usize) -> (f32, f32) {
     match (independent, dependent) {
         (0, 1) => (ray.jbyi, ray.c_xy),
@@ -178,13 +161,46 @@ impl BoundingBox3d {
     }
 
     pub fn intersect(&self, ray: &Ray) -> Option<f32> {
-        let signs = ray.dir.map(direction_sign);
+        match ray.sign_class {
+            0 => self.slope_test::<-1, -1, -1>(ray),
+            1 => self.slope_test::<-1, -1, 0>(ray),
+            2 => self.slope_test::<-1, -1, 1>(ray),
+            3 => self.slope_test::<-1, 0, -1>(ray),
+            4 => self.slope_test::<-1, 0, 0>(ray),
+            5 => self.slope_test::<-1, 0, 1>(ray),
+            6 => self.slope_test::<-1, 1, -1>(ray),
+            7 => self.slope_test::<-1, 1, 0>(ray),
+            8 => self.slope_test::<-1, 1, 1>(ray),
+            9 => self.slope_test::<0, -1, -1>(ray),
+            10 => self.slope_test::<0, -1, 0>(ray),
+            11 => self.slope_test::<0, -1, 1>(ray),
+            12 => self.slope_test::<0, 0, -1>(ray),
+            13 => self.slope_test::<0, 0, 0>(ray),
+            14 => self.slope_test::<0, 0, 1>(ray),
+            15 => self.slope_test::<0, 1, -1>(ray),
+            16 => self.slope_test::<0, 1, 0>(ray),
+            17 => self.slope_test::<0, 1, 1>(ray),
+            18 => self.slope_test::<1, -1, -1>(ray),
+            19 => self.slope_test::<1, -1, 0>(ray),
+            20 => self.slope_test::<1, -1, 1>(ray),
+            21 => self.slope_test::<1, 0, -1>(ray),
+            22 => self.slope_test::<1, 0, 0>(ray),
+            23 => self.slope_test::<1, 0, 1>(ray),
+            24 => self.slope_test::<1, 1, -1>(ray),
+            25 => self.slope_test::<1, 1, 0>(ray),
+            _ => self.slope_test::<1, 1, 1>(ray),
+        }
+    }
+
+    #[inline(always)]
+    fn slope_test<const SX: i8, const SY: i8, const SZ: i8>(&self, ray: &Ray) -> Option<f32> {
+        let signs = [SX, SY, SZ];
         for axis in 0..3 {
             let origin = ray.origin[axis];
             let outside = match signs[axis] {
-                Sign::Minus => origin < self.min[axis],
-                Sign::Plus => origin > self.max[axis],
-                Sign::Zero => origin < self.min[axis] || origin > self.max[axis],
+                -1 => origin < self.min[axis],
+                1 => origin > self.max[axis],
+                _ => origin < self.min[axis] || origin > self.max[axis],
             };
             if outside {
                 return None;
@@ -192,14 +208,14 @@ impl BoundingBox3d {
         }
         for independent in 0..3 {
             for dependent in 0..3 {
-                if independent == dependent || signs[independent] == Sign::Zero || signs[dependent] == Sign::Zero {
+                if independent == dependent || signs[independent] == 0 || signs[dependent] == 0 {
                     continue;
                 }
-                let independent_bound = if signs[independent] == Sign::Minus { self.min[independent] } else { self.max[independent] };
-                let dependent_bound = if signs[dependent] == Sign::Minus { self.max[dependent] } else { self.min[dependent] };
+                let independent_bound = if signs[independent] == -1 { self.min[independent] } else { self.max[independent] };
+                let dependent_bound = if signs[dependent] == -1 { self.max[dependent] } else { self.min[dependent] };
                 let (slope, offset) = slope_and_offset(ray, independent, dependent);
                 let value = slope * independent_bound - dependent_bound + offset;
-                let rejected = if signs[dependent] == Sign::Minus { value > 0.0 } else { value < 0.0 };
+                let rejected = if signs[dependent] == -1 { value > 0.0 } else { value < 0.0 };
                 if rejected {
                     return None;
                 }
@@ -207,10 +223,10 @@ impl BoundingBox3d {
         }
         let mut t: Option<f32> = None;
         for axis in 0..3 {
-            if signs[axis] == Sign::Zero {
+            if signs[axis] == 0 {
                 continue;
             }
-            let entry = if signs[axis] == Sign::Minus { self.max[axis] } else { self.min[axis] };
+            let entry = if signs[axis] == -1 { self.max[axis] } else { self.min[axis] };
             let candidate = (entry - ray.origin[axis]) * ray.inv_dir[axis];
             t = Some(match t {
                 Some(current) if candidate <= current => current,

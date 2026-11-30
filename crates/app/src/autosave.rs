@@ -1,9 +1,13 @@
 // Port of KiCad 10.0.8 common/eda_base_frame.cpp (the auto-save timer, doAutoSave, buildRecoveredFileName and CheckForAutosaveFiles) and common/dialogs/dialog_autosave_recovery.cpp.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::write_board;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory};
@@ -20,6 +24,28 @@ const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
 pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
+    writing: Option<JoinHandle<bool>>,
+}
+
+impl Autosave {
+    fn finish(&mut self) {
+        if let Some(writing) = self.writing.take() {
+            let _ = writing.join();
+        }
+    }
+
+    fn writing(&mut self) -> bool {
+        if self.writing.as_ref().is_some_and(JoinHandle::is_finished) {
+            self.finish();
+        }
+        self.writing.is_some()
+    }
+}
+
+impl Drop for Autosave {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 fn interval_seconds() -> i32 {
@@ -28,29 +54,58 @@ fn interval_seconds() -> i32 {
     common.values.system_local_history_debounce
 }
 
-fn modified_files(engine: &Engine) -> Vec<HistoryFileData> {
+enum Content {
+    Text(String),
+    Board(Arc<Board>),
+}
+
+struct Snapshot {
+    dir: PathBuf,
+    files: Vec<(String, PathBuf, Content)>,
+}
+
+fn snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
-    engine
+    let files = engine
         .modified()
         .iter()
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
         .filter_map(|&doc| {
             let file = design.file(doc).to_path_buf();
             let relative = file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/");
-            Some(HistoryFileData { relative_path: relative, content: design.render(doc).into_bytes(), source_path: Some(file), prettify: None })
+            let content = match doc {
+                DocId::Board => Content::Board(design.board_snapshot()?),
+                _ => Content::Text(design.render(doc)),
+            };
+            Some((relative, file, content))
         })
-        .collect()
+        .collect();
+    Snapshot { dir: design.dir.clone(), files }
+}
+
+fn write(snapshot: Snapshot, config: &HistoryConfig) -> bool {
+    if snapshot.files.is_empty() {
+        return false;
+    }
+    let files: Vec<HistoryFileData> = snapshot
+        .files
+        .into_iter()
+        .map(|(relative_path, source, content)| {
+            let text = match content {
+                Content::Text(text) => text,
+                Content::Board(board) => write_board(&board),
+            };
+            HistoryFileData { relative_path, content: text.into_bytes(), source_path: Some(source), prettify: None }
+        })
+        .collect();
+    let config = config.clone();
+    let mut manager = HistoryManager::new(LocalHistory::with_config(&snapshot.dir, config.clone()));
+    manager.register_saver(1, Box::new(move |_, data| data.extend(files.clone())), Default::default());
+    if config.enabled { manager.run_registered_savers_and_commit("Autosave", "") } else { manager.run_registered_savers_as_autosave_files() }
 }
 
 pub fn run_autosave(engine: &Engine, config: &HistoryConfig) -> bool {
-    let files = modified_files(engine);
-    if files.is_empty() {
-        return false;
-    }
-    let config = config.clone();
-    let mut manager = HistoryManager::new(LocalHistory::with_config(&engine.design().dir, config.clone()));
-    manager.register_saver(1, Box::new(move |_, data| data.extend(files.clone())), Default::default());
-    if config.enabled { manager.run_registered_savers_and_commit("Autosave", "") } else { manager.run_registered_savers_as_autosave_files() }
+    write(snapshot(engine), config)
 }
 
 fn stamp(time: Option<SystemTime>) -> String {
@@ -133,6 +188,9 @@ fn rows(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
 
 impl State {
     pub fn autosave_tick(&mut self, now: f64) -> bool {
+        if self.autosave.writing() {
+            return false;
+        }
         let Some(engine) = self.engine.as_ref() else { return false };
         let revision = engine.revision();
         if engine.modified().is_empty() || self.autosave.done_at_revision == Some(revision) {
@@ -148,13 +206,16 @@ impl State {
             Some(due) if now >= due => {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
-                run_autosave(engine, &HistoryConfig::load())
+                let snapshot = snapshot(engine);
+                self.autosave.writing = std::thread::Builder::new().name("autosave".into()).spawn(move || write(snapshot, &HistoryConfig::load())).ok();
+                false
             }
             Some(_) => false,
         }
     }
 
     pub fn autosave_saved(&mut self) {
+        self.autosave.finish();
         let Some(engine) = self.engine.as_ref() else { return };
         let sources: Vec<PathBuf> = engine.design().schematic.iter().flat_map(|_| (0..engine.design().schematic().screens.len()).map(DocId::Screen)).chain(engine.design().board.iter().map(|_| DocId::Board)).map(|doc| engine.design().file(doc).to_path_buf()).collect();
         let manager = HistoryManager::new(LocalHistory::with_config(&engine.design().dir, HistoryConfig::load()));
@@ -163,6 +224,7 @@ impl State {
     }
 
     pub fn open_project(&mut self, path: PathBuf, waker: Waker) {
+        self.finish_saving();
         let directory = if path.is_dir() { path.clone() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
         self.check_autosave(&directory, move |s, cancelled| {
             if !cancelled {

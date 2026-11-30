@@ -1,0 +1,42 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use super::*;
+
+fn opened(name: &str) -> (Engine, PathBuf) {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
+    let dir = std::env::temp_dir().join(format!("kelvin-save-later-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for entry in fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
+    let footprint = engine.design().pcb().footprints[0].uuid.to_string();
+    engine.apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": 635_000 }) }]).unwrap();
+    (engine, dir)
+}
+
+fn files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = fs::read_dir(dir).unwrap().flatten().filter(|entry| entry.path().is_file()).map(|entry| (entry.file_name().to_string_lossy().into_owned(), fs::read(entry.path()).unwrap())).collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn a_save_that_writes_the_board_later_writes_the_files_of_a_save_and_names_them_in_the_same_order() {
+    let (mut now, now_dir) = opened("now");
+    let (mut later, later_dir) = opened("later");
+    let written_now = now.save().unwrap();
+    let (written_later, board) = later.save_board_later().unwrap();
+    let board = board.expect("the moved footprint leaves the board to write");
+    assert!(!later.modified().contains(&DocId::Board), "the board counts as saved once its write is handed out");
+    assert_eq!(board.write().unwrap(), board.path);
+    let names = |written: &[PathBuf], dir: &Path| written.iter().map(|path| path.strip_prefix(dir).unwrap().to_path_buf()).collect::<Vec<_>>();
+    assert_eq!(names(&written_later, &later_dir), names(&written_now, &now_dir));
+    assert_eq!(files(&later_dir), files(&now_dir));
+    let _ = fs::remove_dir_all(&now_dir);
+    let _ = fs::remove_dir_all(&later_dir);
+}

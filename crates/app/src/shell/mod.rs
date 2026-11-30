@@ -245,6 +245,8 @@ pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
+mod board_rebuild_tests;
+#[cfg(test)]
 mod cross_probing_tests;
 mod cross_flash;
 #[cfg(test)]
@@ -305,6 +307,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
@@ -333,7 +336,7 @@ pub use viewer3d::preview::slot as footprint_3d_slot;
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
 use open::{Look, Opened, Opening};
-use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
+use pcb::{Connected, Pcb, Rebuild, spawn_connectivity, spawn_rebuild, visible_layers};
 use sheets::Sheets;
 use toasts::Toast;
 
@@ -348,6 +351,7 @@ pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
 pub const PREVIEW_FOOTPRINT: usize = 6;
 const HEADLESS_OPEN_AT: f64 = 0.3;
+const HEADLESS_REBUILD_WAIT: f64 = 0.5;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
 const POINTS_PER_INCH: f64 = 96.0;
@@ -483,6 +487,8 @@ pub struct State {
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub navlib: crate::navlib::Navlib,
@@ -732,6 +738,8 @@ impl State {
             calculator: None,
             report: None,
             connecting: None,
+            rebuilding: None,
+            saving: None,
             library_load: None,
             waker: None,
             navlib: crate::navlib::Navlib::default(),
@@ -842,6 +850,8 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        self.finish_saving();
+        self.rebuilding = None;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
             let colors = self.look();
@@ -870,9 +880,6 @@ impl State {
             self.canvases[BOARD].scene = scene;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
-            if let Some(engine) = &self.engine {
-                engine.prepare_board_lookups_later();
-            }
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
         self.show_appearance();
@@ -890,6 +897,7 @@ impl State {
     }
 
     pub fn reopen(&mut self) {
+        self.finish_saving();
         let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
         match self.waker.clone() {
             Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
@@ -1009,15 +1017,81 @@ impl State {
             Ok(connected) => Some(connected),
         };
         self.connecting = None;
+        let rules = self.ratsnest_rules();
         let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
-        let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
         self.refresh_net_colors();
         true
     }
 
+    fn ratsnest_rules(&self) -> ratsnest::Rules {
+        ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved }
+    }
+
+    fn take_rebuilt(&mut self) -> bool {
+        let Some((done, since)) = &self.rebuilding else { return false };
+        let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
+            (true, false) => return false,
+            (true, true) => {
+                let started = std::time::Instant::now();
+                let received = done.recv().map_err(|_| TryRecvError::Disconnected);
+                eprintln!("kelvin: headless rebuild wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+                received
+            }
+            (false, _) => done.try_recv(),
+        };
+        match received {
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.rebuilding = None;
+                self.rebuild_board(BoardChange::Whole);
+                true
+            }
+            Ok(built) => {
+                self.rebuilding = None;
+                self.install_board(built);
+                true
+            }
+        }
+    }
+
+    pub(crate) fn finish_board_rebuild(&mut self) {
+        let Some((done, _)) = self.rebuilding.take() else { return };
+        match done.recv() {
+            Ok(built) => self.install_board(built),
+            Err(_) => self.rebuild_board(BoardChange::Whole),
+        }
+    }
+
+    fn install_board(&mut self, (pcb, scene): (Pcb, Scene)) {
+        let old = (std::mem::replace(&mut self.canvases[BOARD].scene, scene), self.pcb.replace(Box::new(pcb)));
+        drop_later(old);
+        self.read_layer_alphas();
+        self.mark_board();
+        self.emphasize();
+        self.refresh_net_colors();
+    }
+
     pub(crate) fn refresh(&mut self, board: BoardChange) {
+        self.refresh_parts(board, true);
+    }
+
+    pub(crate) fn refresh_after(&mut self, diff: &Diff) {
+        let board = self.board_change(diff);
+        let sheets = !self.board_only(diff);
+        self.refresh_parts(board, sheets);
+    }
+
+    fn board_only(&self, diff: &Diff) -> bool {
+        let Some(engine) = &self.engine else { return false };
+        let design = engine.design();
+        let Some(_) = &design.board else { return false };
+        let name = design.name(DocId::Board);
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| change.document == name)
+    }
+
+    fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
         if board != BoardChange::None {
             self.rebuild_board(board);
             self.viewer3d.board_changed();
@@ -1026,7 +1100,7 @@ impl State {
             }
         }
         let Some(engine) = &self.engine else { return };
-        if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
+        if let (true, Some(schematic), Some(old)) = (sheets, engine.design().schematic.as_ref(), self.sheets.as_mut()) {
             let mut fresh = Sheets::new(schematic, engine.project.as_ref());
             let path = &old.entries[old.current].path;
             fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
@@ -1054,7 +1128,9 @@ impl State {
         doc.agent = std::mem::take(&mut self.doc.agent);
         doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
-        self.rebuild_sheet();
+        if sheets {
+            self.rebuild_sheet();
+        }
         self.rebuild_footprint(false);
         self.rebuild_symbol(false);
         let ids = std::mem::take(&mut self.selected);
@@ -1066,19 +1142,48 @@ impl State {
     }
 
     fn rebuild_board(&mut self, change: BoardChange) {
+        self.finish_board_rebuild();
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
+        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        let rules = self.ratsnest_rules();
         let canvas = &mut self.canvases[BOARD];
+        if in_background {
+            let carry = match (&change, self.pcb.as_mut()) {
+                (BoardChange::Items(ids), Some(old)) => old.carry(board, ids).inspect(|_| old.repaint(&mut canvas.scene, board, ids)),
+                _ => None,
+            };
+            if carry.is_none()
+                && let Some(mut old) = self.pcb.take()
+            {
+                old.hide_removed(&mut canvas.scene, board);
+                drop_later(old);
+            }
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules };
+            self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
+            self.connecting = None;
+            if let Some(engine) = &self.engine {
+                engine.prepare_board_lookups_later();
+            }
+            return;
+        }
         let carried = match (change, self.pcb.take()) {
-            (BoardChange::Items(ids), Some(old)) => old.carry(board, &ids),
-            _ => None,
+            (BoardChange::Items(ids), Some(old)) => {
+                let carry = old.carry(board, &ids);
+                drop_later(old);
+                carry.map(|carry| carry.carried(board))
+            }
+            (_, old) => {
+                drop_later(old);
+                None
+            }
         };
         let (pcb, scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);
-        canvas.scene = scene;
+        drop_later(std::mem::replace(&mut canvas.scene, scene));
         self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         if let Some(engine) = &self.engine {
@@ -1318,8 +1423,7 @@ impl State {
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
-                let board = self.board_change(&applied.diff);
-                self.refresh(board);
+                self.refresh_after(&applied.diff);
                 Ok(Some((applied.description, count)))
             }
             Err(error) => Err(error.error.to_string()),
@@ -1377,8 +1481,7 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };
-        let board = self.board_change(&applied.diff);
-        self.refresh(board);
+        self.refresh_after(&applied.diff);
         Ok(applied.description)
     }
 
@@ -1476,27 +1579,87 @@ impl State {
     }
 
     pub(super) fn save(&mut self) -> bool {
+        self.finish_saving();
         let Some(engine) = self.engine.as_mut() else { return false };
-        let saved = engine.save().map_err(|error| error.to_string());
+        let saved = engine.save_board_later().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
-        match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => {
+        match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
+            Ok((files, None)) if files.is_empty() => {
                 self.toast("Nothing to save", "No document changed since the last save.", false);
                 true
             }
-            Ok(files) => {
-                let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-                self.toast("Saved", names.join(", "), false);
-                self.doc.dirty = false;
-                self.autosave_saved();
-                self.vcs_refresh();
-                crate::project_manager::saved(self);
+            Ok((files, None)) => {
+                self.saved(&files);
                 true
+            }
+            Ok((files, Some(board))) => {
+                let waker = self.waker.clone();
+                let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
+                    let written = board.write().map_err(|error| error.to_string());
+                    if let Some(waker) = waker {
+                        waker();
+                    }
+                    written
+                });
+                match writing {
+                    Ok(writing) => self.saving = Some(Saving { files, writing: Some(writing) }),
+                    Err(error) => self.save_failed(error.to_string()),
+                }
+                if self.waker.is_some() && self.first_frame {
+                    return true;
+                }
+                self.finish_saving();
+                self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
             }
             Err(error) => {
                 self.toast("Not saved", error.to_string(), false);
                 false
             }
+        }
+    }
+
+    pub(super) fn save_now(&mut self) -> bool {
+        let saved = self.save();
+        self.finish_saving();
+        saved && self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
+    }
+
+    fn saved(&mut self, files: &[PathBuf]) {
+        let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        self.toast("Saved", names.join(", "), false);
+        self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+        self.autosave_saved();
+        self.vcs_refresh();
+        crate::project_manager::saved(self);
+    }
+
+    fn save_failed(&mut self, error: String) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.mark_unsaved(DocId::Board);
+        }
+        self.toast("Not saved", error, false);
+    }
+
+    fn take_saved(&mut self) -> bool {
+        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(JoinHandle::is_finished);
+        if self.saving.is_none() || !(finished || rune::is_headless()) {
+            return false;
+        }
+        self.finish_saving();
+        true
+    }
+
+    pub(crate) fn finish_saving(&mut self) {
+        let Some(mut saving) = self.saving.take() else { return };
+        let Some(writing) = saving.writing.take() else { return };
+        let started = std::time::Instant::now();
+        let written = writing.join().unwrap_or_else(|_| Err("The save stopped before it finished.".into()));
+        if rune::is_headless() {
+            eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+        }
+        match written {
+            Ok(_) => self.saved(&saving.files),
+            Err(error) => self.save_failed(error),
         }
     }
 
@@ -2303,6 +2466,7 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.finish_board_rebuild();
     if confirm::on_key(s, ev, tx) {
         return true;
     }
@@ -2340,6 +2504,23 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+struct Saving {
+    files: Vec<PathBuf>,
+    writing: Option<JoinHandle<Result<PathBuf, String>>>,
+}
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        if let Some(writing) = self.writing.take() {
+            let _ = writing.join();
+        }
+    }
+}
+
+fn drop_later<T: Send + 'static>(value: T) {
+    let _ = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || drop(value));
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
         return drawing_sheet_editor::poll(s, now, tx);
@@ -2349,7 +2530,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -2359,7 +2540,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
+    let versioned = s.take_saved() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);

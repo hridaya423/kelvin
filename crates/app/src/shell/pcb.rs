@@ -65,8 +65,8 @@ pub struct Pcb {
     geometry: Arc<PickGeometry>,
     snapshot: Arc<Board>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
-    picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
-    nets: HashMap<i32, Vec<ItemId>>,
+    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    nets: Arc<HashMap<i32, Vec<ItemId>>>,
 }
 
 pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet>>, String) {
@@ -157,8 +157,59 @@ pub struct Carried {
     geometry: PickGeometry,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
-    nets: HashMap<i32, Vec<ItemId>>,
+    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    nets: Arc<HashMap<i32, Vec<ItemId>>>,
+}
+
+pub struct Carry {
+    footprints: Vec<usize>,
+    drawings: Vec<usize>,
+    zones: Vec<usize>,
+    geometry: Arc<PickGeometry>,
+    owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
+    footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
+    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    nets: Arc<HashMap<i32, Vec<ItemId>>>,
+}
+
+impl Carry {
+    pub fn carried(self, board: &Board) -> Carried {
+        let mut footprint_boxes = self.footprint_boxes;
+        for &f in &self.footprints {
+            footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
+        }
+        Carried { geometry: PickGeometry::carried(self.geometry, board, &self.footprints, &self.drawings, &self.zones), owners: self.owners, footprint_boxes, picks: self.picks, nets: self.nets }
+    }
+}
+
+pub struct Rebuild {
+    pub snapshot: Arc<Board>,
+    pub view: ViewOptions,
+    pub viewport: [f64; 2],
+    pub margin: f64,
+    pub carry: Option<Carry>,
+    pub rules: Rules,
+}
+
+pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
+    let (send, done) = channel();
+    std::thread::Builder::new()
+        .name("kelvin-board-rebuild".into())
+        .spawn(move || {
+            let connecting = spawn_connectivity(job.snapshot.clone(), None);
+            let carried = job.carry.map(|carry| carry.carried(&job.snapshot));
+            let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, carried);
+            if let Ok(connected) = connecting.recv() {
+                pcb.set_ratsnest_rules(&mut scene, job.rules);
+                pcb.connect(&mut scene, &job.snapshot, connected);
+            }
+            let _ = send.send((pcb, scene));
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the board rebuild thread starts");
+    done
 }
 
 fn same_lists(a: &Board, b: &Board) -> bool {
@@ -179,7 +230,7 @@ fn same_footprint_parts(a: &Footprint, b: &Footprint) -> bool {
 }
 
 impl Pcb {
-    pub fn carry(self, board: &Board, ids: &[Kiid]) -> Option<Carried> {
+    pub fn carry(&self, board: &Board, ids: &[Kiid]) -> Option<Carry> {
         let old = &*self.snapshot;
         if ids.is_empty() || !same_lists(old, board) {
             return None;
@@ -199,11 +250,25 @@ impl Pcb {
                 return None;
             }
         }
-        let mut footprint_boxes = self.footprint_boxes;
-        for &f in &footprints {
-            footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
-        }
-        Some(Carried { geometry: PickGeometry::carried(self.geometry, board, &footprints, &drawings, &zones), owners: self.owners, footprint_boxes, picks: self.picks, nets: self.nets })
+        Some(Carry {
+            footprints,
+            drawings,
+            zones,
+            geometry: self.geometry.clone(),
+            owners: self.owners.clone(),
+            footprint_boxes: self.footprint_boxes.clone(),
+            picks: self.picks.clone(),
+            nets: self.nets.clone(),
+        })
+    }
+
+    pub fn repaint(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
+        let items: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id)).copied().filter(|item| !matches!(item, ItemId::Zone(_) | ItemId::FpZone(..))).collect();
+        self.with(scene, |b, inputs| {
+            for &item in &items {
+                b.update_item(board, inputs, item);
+            }
+        });
     }
 
     pub fn new(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
@@ -225,8 +290,8 @@ impl Pcb {
             geometry: PickGeometry::new(board),
             owners: Arc::new(OnceLock::new()),
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
-            picks: picks(board),
-            nets: nets(board),
+            picks: Arc::new(picks(board)),
+            nets: Arc::new(nets(board)),
         });
         let owners = carried.owners;
         let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
@@ -810,6 +875,12 @@ impl Pcb {
         }
     }
 
+    pub fn hide_removed(&mut self, scene: &mut Scene, board: &Board) {
+        let kept: HashSet<Kiid> = top_level_ids(board).collect();
+        let removed: Vec<Kiid> = top_level_ids(&self.snapshot.clone()).filter(|id| !kept.contains(id)).collect();
+        self.hide(scene, &removed);
+    }
+
     pub fn hide(&mut self, scene: &mut Scene, ids: &[Kiid]) {
         let hidden: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id).to_vec()).collect();
         let shown = std::mem::replace(&mut self.hidden, hidden);
@@ -881,18 +952,22 @@ fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
     nets
 }
 
+fn top_level_ids(board: &Board) -> impl Iterator<Item = Kiid> + '_ {
+    let footprints = board.footprints.iter().map(|f| f.uuid);
+    let drawings = board.drawings.iter().map(Drawing::uuid);
+    let tracks = board.tracks.iter().map(BoardTrack::uuid);
+    let zones = board.zones.iter().map(|z| z.uuid);
+    let points = board.points.iter().map(|p| p.uuid);
+    footprints.chain(drawings).chain(tracks).chain(zones).chain(points)
+}
+
 fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
     let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
     let mut add = |id: Kiid, item: Option<ItemId>| {
         let next = picks.len();
         picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
     };
-    let footprints = board.footprints.iter().map(|f| f.uuid);
-    let drawings = board.drawings.iter().map(Drawing::uuid);
-    let tracks = board.tracks.iter().map(BoardTrack::uuid);
-    let zones = board.zones.iter().map(|z| z.uuid);
-    let points = board.points.iter().map(|p| p.uuid);
-    for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
+    for id in top_level_ids(board) {
         add(id, None);
     }
     for drawing in &board.drawings {

@@ -460,6 +460,7 @@ impl State {
     }
 
     fn vcs_spawn(&mut self, busy: Option<String>, job: impl FnOnce(&VcsProject) -> (Option<Outcome>, After) + Send + 'static) {
+        self.finish_saving();
         let Some(project) = self.vcs_project() else { return };
         let amend = self.vcs.amend;
         let (send, receive) = channel();

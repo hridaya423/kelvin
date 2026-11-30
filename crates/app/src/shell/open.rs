@@ -57,6 +57,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
     let started = Instant::now();
     let file = project_file(path)?;
     let engine = Engine::open(&file).map_err(|error| error.to_string())?;
+    engine.prepare_board_lookups_later();
     let connecting = engine.design().board.as_ref().map(|(_, board)| spawn_connectivity(board.clone(), waker));
     let mut sheets = engine.design().schematic.as_ref().map(|schematic| Sheets::new(schematic, engine.project.as_ref()));
     let doc = Document::from_engine(&engine, &sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).unwrap_or_default());

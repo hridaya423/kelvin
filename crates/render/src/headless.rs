@@ -644,6 +644,7 @@ mod tests {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
                 use crate::scene::Emphasis;
                 match frame {
+                    0 => scene.lod_scale = 40.0,
                     1 => scene.set_emphasis(handles[5], Emphasis::Normal),
                     2 => scene.set_emphasis(handles[2], Emphasis::Highlight),
                     3 => {

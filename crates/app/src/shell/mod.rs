@@ -1129,7 +1129,7 @@ impl State {
         let paths = self.sheet_paths();
         let board_now = engine.design().board_snapshot();
         let kept = match (&self.doc_board, &board_now) {
-            (Some(old), Some(new)) if !sheets && model::same_components(old, new) => Some(std::mem::take(&mut self.doc.components)),
+            (Some(old), Some(new)) if !sheets => model::kept_components(old, new, std::mem::take(&mut self.doc.components)),
             _ => None,
         };
         let mut doc = Document::from_engine_keeping(engine, &paths, kept, &mut self.net_classes);

@@ -178,7 +178,6 @@ impl BoardScene {
     pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
         let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, changed) else { return Err(self) };
         self.scene.clear_emphasis();
-        self.scene.redraw_whole();
         let old_items = std::mem::take(&mut self.items);
         for item in &plan.released {
             self.drop_shapes(old_items.get(item).map_or(&[][..], |e| e.handles.as_slice()));

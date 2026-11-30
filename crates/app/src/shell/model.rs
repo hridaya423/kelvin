@@ -277,11 +277,19 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
 }
 
-pub fn same_components(old: &Board, new: &Board) -> bool {
-    old.footprints.len() == new.footprints.len()
-        && old.footprints.iter().zip(&new.footprints).all(|(a, b)| {
-            a.uuid == b.uuid && a.reference() == b.reference() && a.value() == b.value() && a.fpid == b.fpid && a.path == b.path
-        })
+pub fn kept_components(old: &Board, new: &Board, mut kept: Vec<ComponentEntry>) -> Option<Vec<ComponentEntry>> {
+    let same_rows = old.footprints.len() == new.footprints.len() && kept.len() >= new.footprints.len() && old.footprints.iter().zip(&new.footprints).all(|(a, b)| a.uuid == b.uuid && a.path == b.path);
+    if !same_rows {
+        return None;
+    }
+    for ((a, b), row) in old.footprints.iter().zip(&new.footprints).zip(&mut kept) {
+        if a.reference() != b.reference() || a.value() != b.value() || a.fpid != b.fpid {
+            row.reference = b.reference().to_owned();
+            row.value = b.value().to_owned();
+            row.footprint = b.fpid.format();
+        }
+    }
+    Some(kept)
 }
 
 impl Document {

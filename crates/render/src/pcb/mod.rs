@@ -369,14 +369,16 @@ impl BoardScene {
         self.scene.set_layer_style(id, LayerStyle { color: [1.0; 3], opacity: 1.0, visible });
     }
 
-    pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
-        self.repainted.insert(item);
-        let painted = self.painted(board, inputs, item);
-        match self.items.get(&item).cloned() {
-            Some(entry) if self.fits(&entry, &painted) => self.rewrite(item, &entry, painted),
-            _ => {
-                self.release(item);
-                self.commit(item, painted);
+    pub fn update_items(&mut self, board: &Board, inputs: &Inputs, items: &[ItemId]) {
+        let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        for (&item, painted) in items.iter().zip(painted) {
+            self.repainted.insert(item);
+            match self.items.get(&item).cloned() {
+                Some(entry) if self.fits(&entry, &painted) => self.rewrite(item, &entry, painted),
+                _ => {
+                    self.release(item);
+                    self.commit(item, painted);
+                }
             }
         }
     }
@@ -602,9 +604,7 @@ impl BoardScene {
             .filter(|(item, e)| e.deps & deps::SELECTION != 0 && matches!(item, ItemId::FpField(f, _) if board.footprints.get(*f).is_some_and(|fp| changed.contains(&fp.uuid))))
             .map(|(&item, _)| item)
             .collect();
-        for item in fields {
-            self.update_item(board, inputs, item);
-        }
+        self.update_items(board, inputs, &fields);
     }
 
     pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {

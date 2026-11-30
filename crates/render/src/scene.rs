@@ -18,6 +18,7 @@ const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
 const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
+const BOUNDS_SLACK: i32 = 2;
 const LIT_RANGE_GAP: u32 = 256;
 const LIT_RANGES: usize = 64;
 const MOVING: u32 = 0x80;
@@ -701,9 +702,11 @@ impl Scene {
         let mut found = Vec::new();
         let moved = self.moved();
         let target = at;
+        let margin = reach.saturating_add(BOUNDS_SLACK);
+        let near = |(lo, hi): (V2, V2)| lo.x.saturating_sub(margin) <= target.x && target.x <= hi.x.saturating_add(margin) && lo.y.saturating_sub(margin) <= target.y && target.y <= hi.y.saturating_add(margin);
         for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) {
+            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) {
                 continue;
             }
             let at = if self.is_moving(id) { target - moved } else { target };
@@ -792,16 +795,13 @@ impl Scene {
 
     pub fn clear_emphasis(&mut self) {
         self.settle();
-        let lit: Vec<u32> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, _)| k as u32).collect();
-        for word in lit {
-            self.emphasis.write(word, 0);
+        let lit: Vec<(u32, u32)> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, &word)| (k as u32, word)).collect();
+        for (k, word) in lit {
+            self.emphasis.write(k, 0);
+            (0..4).filter(|byte| (word >> (byte * 8)) & 0xFF != 0).for_each(|byte| self.damage_slot(k * 4 + byte));
         }
         self.layers.iter_mut().for_each(|layer| layer.highlighted.clear());
         self.dim_normal = false;
-    }
-
-    pub(crate) fn redraw_whole(&mut self) {
-        self.damage = None;
     }
 
     pub fn share_with(&mut self, base: &Scene) {
@@ -815,16 +815,25 @@ impl Scene {
     }
 
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
-        self.emphasis.inherit(&mut uploaded.emphasis);
-        self.lods.inherit(&mut uploaded.lods);
-        self.tints.inherit(&mut uploaded.tints);
+        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.lods.inherit(&mut uploaded.lods), self.tints.inherit(&mut uploaded.tints)].iter().all(|&kept| kept);
+        exact &= self.layers.len() == uploaded.layers.len();
         for (layer, old) in self.layers.iter_mut().zip(&mut uploaded.layers) {
-            layer.prims.inherit(&mut old.prims);
-            layer.tris.inherit(&mut old.tris);
+            exact &= layer.prims.inherit(&mut old.prims);
+            exact &= layer.tris.inherit(&mut old.tris);
             let same = |a: &PlacedImage, b: &PlacedImage| (a.handle, a.min, a.max) == (b.handle, b.min, b.max) && Arc::ptr_eq(&a.image, &b.image);
             let same_images = layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b));
             layer.images_dirty = if same_images { old.images_dirty } else { true };
             layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
+            exact &= same_images && layer.palette == old.palette;
+        }
+        match (exact, self.damage.as_mut(), uploaded.damage.as_ref()) {
+            (true, Some(list), Some(pending)) => {
+                list.extend(pending.iter().copied());
+                if list.len() > DAMAGE_LIMIT {
+                    self.damage = None;
+                }
+            }
+            _ => self.damage = None,
         }
         std::thread::spawn(move || drop(uploaded));
     }
@@ -880,6 +889,35 @@ impl Clone for Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hit_test_finds_the_shapes_that_a_test_of_every_shape_finds() {
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        for (k, (x, y)) in (-8..8).flat_map(|x| (-6..6).map(move |y| (x, y))).enumerate() {
+            let c = V2::new(x * 50_000, y * 47_000);
+            let shape = match k % 5 {
+                0 => Shape::Circle { center: c, radius: 21_000 },
+                1 => Shape::Segment { a: c, b: c + V2::new(61_000, 33_000), width: 9_000 },
+                2 => Shape::Rect { center: c, size: V2::new(30_000, 12_000), rotation: 0.4 * k as f64 },
+                3 => Shape::Arc { center: c, radius: 18_000, start: c + V2::new(18_000, 0), end: c + V2::new(0, 18_000), width: 4_000 },
+                _ => Shape::Polygon { outline: vec![c, c + V2::new(40_000, 5_000), c + V2::new(10_000, 37_000)], holes: Vec::new() },
+            };
+            scene.insert(layer, &shape);
+        }
+        for at in (-90..90).flat_map(|x| (-60..60).map(move |y| V2::new(x * 4_999 + 7, y * 4_001 - 3))) {
+            for slop in [0, 2_500, 14_000] {
+                let brute: Vec<u32> = (0..scene.slots.len() as u32)
+                    .filter(|&id| {
+                        let (prims, tris) = scene.elements(id);
+                        prims.iter().any(|p| hit::prim_hit(p, at, f64::from(slop))) || tris.iter().any(|t| hit::tri_hit(t, at))
+                    })
+                    .collect();
+                let found: Vec<u32> = scene.hit_test(at, slop).iter().map(|(h, _)| h.0).collect();
+                assert_eq!(found, brute, "hits at {at:?}, slop {slop}");
+            }
+        }
+    }
 
     #[test]
     fn zoomed_out_shapes_are_not_hit_until_the_scale_passes_their_threshold() {

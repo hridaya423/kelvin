@@ -1,0 +1,117 @@
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+
+use kelvin_engine::core::{Call, DocId};
+use rune::{Key, KeyEvent, KeyPlatform, Mods, Tx};
+use serde_json::json;
+
+use super::keymap::{Action, Keymap, Preset, Scope};
+use super::{State, View, open};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn board() -> Option<State> {
+    Path::new(PIC).is_file().then_some(())?;
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.keymap = Keymap::new(Preset::KiCad);
+    s.set_view(View::Board);
+    s.waker = Some(Arc::new(|| {}));
+    s.first_frame = true;
+    Some(s)
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Move,
+    Key(&'static str),
+    Redo,
+}
+
+fn key_of(s: &State, id: &str) -> KeyEvent {
+    let bind = s.keymap.binds.iter().find(|bind| bind.id == id && matches!(bind.scope, Scope::Board | Scope::Everywhere)).unwrap_or_else(|| panic!("{id} has a row"));
+    let chord = bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
+    let mut mods = Mods::default();
+    let mut key = None;
+    for part in chord.split('+') {
+        match part {
+            "shift" => mods.shift = true,
+            "ctrl" | "mod" => (mods.cmd, mods.ctrl) = (true, true),
+            "delete" => key = Some(Key::Delete),
+            letter if mods.cmd => key = Some(Key::Command(letter.chars().next().unwrap())),
+            letter => key = Some(Key::Text(letter.to_owned())),
+        }
+    }
+    KeyEvent { key: key.unwrap(), mods }
+}
+
+fn send(s: &mut State, step: Step, footprint: &str) {
+    match step {
+        Step::Move => {
+            s.defer_refresh = true;
+            s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 }) });
+            s.defer_refresh = false;
+        }
+        Step::Key(id) => {
+            let event = key_of(s, id);
+            assert!(super::on_key(s, &event, &mut Tx::default()), "{id} is taken");
+        }
+        Step::Redo => s.run_deferred(Action::Redo),
+    }
+}
+
+fn settled(s: &mut State) {
+    s.finish_edit();
+    s.finish_board_rebuild();
+    while s.connecting.is_some() {
+        s.take_connected();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn board_text(s: &State) -> String {
+    s.engine.as_ref().unwrap().design().render(DocId::Board)
+}
+
+#[test]
+fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time() {
+    let (Some(mut fast), Some(mut one)) = (board(), board()) else { return };
+    let pcb = one.engine.as_ref().unwrap().design().pcb();
+    let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
+    let selected = HashSet::from([footprint]);
+    for s in [&mut fast, &mut one] {
+        s.set_selection(selected.clone());
+    }
+    let footprint = footprint.to_string();
+    let steps = [
+        Step::Move,
+        Step::Key("pcbnew.InteractiveEdit.rotateCcw"),
+        Step::Key("pcbnew.InteractiveEdit.flip"),
+        Step::Key("common.Interactive.undo"),
+        Step::Redo,
+        Step::Key("pcbnew.EditorControl.toggleLock"),
+        Step::Key("pcbnew.EditorControl.toggleLock"),
+        Step::Key("common.Interactive.delete"),
+        Step::Key("common.Interactive.undo"),
+    ];
+    let mut deferred = 0;
+    for step in steps {
+        send(&mut fast, step, &footprint);
+        deferred += usize::from(fast.edit_tail_pending());
+        send(&mut one, step, &footprint);
+        settled(&mut one);
+    }
+    assert_eq!(deferred, steps.len(), "every edit of the fast run left its refresh to the next event");
+    settled(&mut fast);
+    assert_eq!(board_text(&fast), board_text(&one), "the board of the fast run");
+    assert_eq!(fast.doc.components, one.doc.components);
+    assert_eq!(fast.selected, one.selected);
+    let depth = one.engine.as_ref().unwrap().undo_depth();
+    assert_eq!(fast.engine.as_ref().unwrap().undo_depth(), depth);
+    for _ in 0..depth {
+        fast.history_apply(false).unwrap();
+        one.history_apply(false).unwrap();
+        assert_eq!(board_text(&fast), board_text(&one), "the board after an undo");
+    }
+}

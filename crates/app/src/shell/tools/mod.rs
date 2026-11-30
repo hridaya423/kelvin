@@ -231,19 +231,25 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         s.finish_board_rebuild();
         s.tools.press = Some(*d);
     }
     dispatch(s, ToolEvent::Primary(*d), tx);
+    if s.edit_tail_pending() {
+        tx.live_only();
+    }
 }
 
 pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+    s.finish_edit();
     s.finish_board_rebuild();
     dispatch(s, ToolEvent::Secondary(e), tx);
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
+    s.finish_edit();
     dispatch(s, ToolEvent::Moved(point), tx);
 }
 

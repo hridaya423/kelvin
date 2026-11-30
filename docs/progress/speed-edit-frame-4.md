@@ -7,7 +7,7 @@ Build directory `D:/kelvin/build/target-speed-ui`, profile `perf` only. Scratch 
 ## Tools (`C:/kelvin-build/tmp-speed-ui/a24/`)
 
 - `bd.sh <cargo args>`: the cargo guard for drive D (prints the free space and the cargo and rustc counts; 590 s limit).
-- `bin-start/`: `kelvin-app`, `pcb_bench`, `pcb_snap` of the start commit `2639494d6`. `bin-end/`: the same three programs of `6e5494bd1`.
+- `D:/kelvin/build/run-speed-ui/a24/bin-start/`: `kelvin-app`, `pcb_bench`, `pcb_snap` of the start commit `2639494d6`. `D:/kelvin/build/run-speed-ui/a24/bin-end/`: the same three programs of `6e5494bd1`. The scripts name them under `a24/`; set `APP` or edit the path.
 - `actions.py <adapter> <tag> [snap]` (A21's script; `SAVE=1` adds Ctrl+S, `KEEP=1` keeps the board folder), `table.py <tag-adapter>...` (action, swap and ready columns, as in part 3), `loop.py` (the drag of U21).
 - `probes.py [undo]` plus `probes_extra.py`: temporary timers (`kprobe <name> <ms>`), never committed.
 - `proof/`: `pxall.sh` (60 pictures), `dg.sh` (12 digests), `snaps.py` (`ONLY=<case>` runs one case; the case `edit-click-redraw` is mine and has no start picture), `mem.py`.

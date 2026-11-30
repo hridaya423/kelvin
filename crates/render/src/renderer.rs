@@ -248,6 +248,7 @@ pub struct Renderer {
     slices_key: Option<Vec<u8>>,
     overview: Option<Board>,
     overview_rest: Vec<u8>,
+    overview_colours: Vec<u8>,
     overview_outdated: bool,
 }
 
@@ -659,6 +660,7 @@ impl Renderer {
             slices_key: None,
             overview: None,
             overview_rest: Vec::new(),
+            overview_colours: Vec::new(),
             overview_outdated: false,
         }
     }
@@ -988,8 +990,13 @@ impl Renderer {
                 ],
             }));
         }
-        let mut rest = self.key[view_bytes..].to_vec();
-        rest.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.dim_normal), scene.faint_alpha.to_bits(), scene.min_line_px.to_bits()]));
+        let mut colours = self.key[view_bytes..].to_vec();
+        colours.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.dim_normal), scene.faint_alpha.to_bits(), scene.min_line_px.to_bits()]));
+        if colours != self.overview_colours {
+            self.overview_outdated = true;
+            self.overview_colours = colours;
+        }
+        let rest = vec![u8::from(scene.mirror)];
         if rest != self.overview_rest {
             self.overview = None;
         }

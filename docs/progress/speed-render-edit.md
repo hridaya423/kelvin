@@ -71,9 +71,12 @@ Numbers:
 
 Proof: unit test `a_scene_rebuilt_from_the_old_one_after_an_edit_of_items_equals_a_whole_build` (the preview board, plain and flipped: a moved footprint and a moved track, named by uuid and by pad uuid; rebuilt at 5 other zooms from 1/1000 to 200 times; built with other colours and opacities; a selection painted after the build; an unknown uuid; a change left out of the list must differ). The snapshot cases `dropped` and `edit-click` (a drop, then six clicks) give 0 different pixels against the start program on both adapters (below).
 
-## 4. A resize that grows the textures (not done: no time left)
+## 4. A resize that grows the textures (measured, not changed)
 
-`pcb_bench --resize` only shrinks the window, so it never grows the textures. In the app, a growth defers to a preview while the window size changes, and the one whole draw comes at the rest frame. The 32 ms of the brief on the UHD 770 was not reproduced or split in this slice. Next step: an app run with a scripted window growth and timers in `render_layers` (new targets, the clears of the new coverage and lit textures, the whole draw, `keep_overview`, the composite), to find which part to split.
+`pcb_bench --resize` only shrank the window. New option `--grow` (with `--resize N`): the window grows by 6 × 4 px each frame from `--size`. `mv.sh --size 1440x900 --resize 20 --grow --split --trace`, jetson, 6 `cargo`/`rustc` beside it, two runs per adapter:
+
+- UHD 770: the growth frames are previews (GPU 0.44 to 0.59 ms). At the rest, the exact draw is split over 4 frames: 12.46, 10.96, 10.11, 15.01 ms (sum 48.5 ms). Every frame is under 16.7 ms. The 32 ms of the brief did not appear in `pcb_bench`; the app has no scripted resize event, so the app case was not measured.
+- RTX 4070 Ti: every growth frame is an exact draw of the whole picture: 8.5 to 13.4 ms GPU, over the 8.33 ms budget. The split rule sees parts = 1 (the measured whole draw fits the budget), so it does not defer to a preview. A shrinking resize gives the same frames in the start program and in the branch, alternated: start 9.4 and 9.8 ms p50 (max 11.3, 12.1), branch 7.5 and 8.2 ms p50 (max 10.9, 10.4); in some runs the frames drop to 2 to 3 ms inside the same gesture. The same whole draw costs 2.3 ms at other times (item 5). So the cause on the RTX card is the GPU clock state during a resize: each resize frame is a whole draw, and its cost changes four times with the clock. Not changed in this slice: a preview for every resize frame on a discrete card changes the split rule, and the pixel proof of that change did not fit in the time left.
 
 ## 5. First picture on the RTX card (done, `9ae6c6ede`)
 
@@ -104,7 +107,7 @@ Fix: `edited_against_whole` draws at level of detail 40 (margin about 9 px), so 
 | 2. whole draw for a drag | not built: 8.3 to 12.6 ms GPU whole against 0.5 to 3.2 ms in place | not built: 4.6 to 5.3 ms whole against 2.7 to 2.8 ms in place |
 | 3. drop of U21, frame (first / second drop) | 1,669 / 1,819 → 1,230 / 1,248 ms | 1,881 / 2,055 → 1,401 / 1,539 ms |
 | 3. scene build of the drop (`Pcb::rebuilt`) | 993 / 1,163 → 600 / 632 ms | 1,139 / 1,340 → 681 / 871 ms |
-| 4. resize that grows the textures | not measured | 32 ms (brief), not changed |
+| 4. resize that grows the textures (`pcb_bench --grow`, GPU per frame) | 8.5 to 13.4 ms, not changed | growth frames 0.44 to 0.59 ms, rest split 10.1 to 15.0 ms, not changed |
 | 5. first picture | 2 frames (1.15 + 1.49 ms) → 1 frame (2.33 ms) | not changed (the integrated card keeps the split estimate) |
 | 6. lane clear test | no test failed without it → 1 test fails (34 pixels) | same |
 
@@ -112,7 +115,7 @@ Fix: `edited_against_whole` draws at level of detail 40 (margin about 9 px), so 
 
 - **Drag frame.** RTX: 10.25 ms p50 against 8.33 ms. UHD 770: 12.09 ms p50 is under 16.7 ms, but p95 is 19.6 ms. The render part is 0.75 to 0.85 ms. The rest, about 9.5 ms, is the move tool (snap, courtyard, ratsnest), the view commit and the paint (`speed-drag.md`), outside `crates/render`.
 - **The drop** (1.2 to 1.5 s). The scene build is 600 to 870 ms of it: `commit_all` about 200 ms (the inserts into the pools, the items map), the hit index about 126 ms, `restyle` about 45 ms, the copy runs 80 to 96 ms (timers of `pcb_bench --rebuild`, 6 `cargo`/`rustc` beside it). The rest of the drop frame is the engine commit and the zone refill (A13's scope).
-- **The resize that grows the textures** (item 4): not measured in this slice.
+- **A resize on the RTX card** (item 4): each resize frame, growing or shrinking, is an exact whole draw. It costs 7.5 to 13.4 ms GPU when the card's clock is low, and 2 to 3 ms when it is high. The split rule defers to a preview only when its estimate is over the budget. On the UHD 770 the growth is under the bar in `pcb_bench`; the brief's 32 ms in the app was not reproduced.
 
 ## Decisions
 

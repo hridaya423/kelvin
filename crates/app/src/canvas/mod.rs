@@ -4,7 +4,8 @@ mod timer;
 mod wheel;
 
 use kelvin_engine::geom::V2;
-use kelvin_render::{Camera, Scene};
+use kelvin_render::{Camera, Renderer, Scene};
+use rune::compose::DeviceKey;
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use auto_pan::auto_pan_vector;
@@ -38,8 +39,36 @@ struct Flight {
     started: Option<f64>,
 }
 
+#[derive(Clone)]
+pub struct GpuParts {
+    pub key: DeviceKey,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub format: wgpu::TextureFormat,
+}
+
+impl GpuParts {
+    pub fn renderer(&self) -> Renderer {
+        let mut renderer = Renderer::new(&self.device);
+        renderer.prepare_targets(&self.device, self.format);
+        renderer
+    }
+
+    pub fn uploaded(&self, mut renderer: Renderer, scene: &mut Scene) -> Prepared {
+        renderer.sync(&self.device, &self.queue, scene);
+        Prepared { key: self.key, renderer }
+    }
+}
+
+pub struct Prepared {
+    key: DeviceKey,
+    renderer: Renderer,
+}
+
 pub struct Canvas {
     pub scene: Scene,
+    pub gpu: Option<GpuParts>,
+    pub prepared: Option<Prepared>,
     pub center: [f64; 2],
     pub points_per_nm: f64,
     pub timing: Timing,
@@ -62,6 +91,8 @@ impl Canvas {
     pub fn new(scene: Scene, center: [f64; 2], points_per_nm: f64) -> Canvas {
         Canvas {
             scene,
+            gpu: None,
+            prepared: None,
             center,
             points_per_nm,
             timing: Timing::default(),

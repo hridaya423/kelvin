@@ -33,7 +33,7 @@ fn place(vi: u32, xy: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let p = xy + vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * size;
     return vec4<f32>(p.x / viewport.x * 2.0 - 1.0, 1.0 - p.y / viewport.y * 2.0, 0.0, 1.0);
 }
-@vertex fn vs(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
+fn at_window(vi: u32, q: Quad) -> Out {
     var o: Out;
     o.pos = place(vi, q.rect.xy, q.rect.zw);
     o.shift = q.at.xy - q.rect.xy;
@@ -41,8 +41,11 @@ fn place(vi: u32, xy: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     o.constant = q.at.z;
     return o;
 }
+@vertex fn vs(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
+    return at_window(vi, q);
+}
 @vertex fn vs_zero(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
-    var o = vs(vi, q);
+    var o = at_window(vi, q);
     if (q.at.z > 0.5) { o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0); }
     return o;
 }

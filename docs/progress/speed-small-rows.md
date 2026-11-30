@@ -97,7 +97,7 @@ Connectivity of pic_programmer: about 7 ms against KiCad's 15 ms. No change beyo
 - Model cache tests (`pcb::model3d::cache`): `a_cached_model_equals_the_loaded_model`, `a_changed_model_file_is_read_again`, `a_damaged_cache_entry_is_replaced`: 3 passed.
 - Engine tests with the filters `model3d zone teardrop connectivity geom triangul pcm drc`: 679 passed, 0 failed.
 - Render gates, equal to their records: `render3d-compare` 60 of 60, largest colour difference 3.0; `render3d-compare-presets` 18 of 18, 0.1; `render3d-compare-models` 66 of 66, 1.3; `render3d-compare-quality` 33 of 33, 2.2; `render3d-compare-step` 24 of 24, 1.3.
-- The compile check `cargo check --profile perf --workspace --all-targets` did not run: drive C had 18 GB free, under the floor of 21 GB of this item. Every crate that the branch changes was built in the `perf` profile for the tests and the gates above.
+- `cargo check --profile perf --workspace --all-targets` passes (06:00 UTC, drive C at 22 GB free); no warning in a file of this branch.
 - `comments` 0; `network-check` 0 attempts, guard active; `kicad-cli-check`: only the known `savecopy-oracle.cmd:31`.
 
 ## For the orchestrator
@@ -144,4 +144,3 @@ No change of this branch reaches `pcb export dxf`, `sch export pdf` or `pcb expo
 ## Remaining
 
 - The bench should skip the timed runs of a side whose warm-up timed out (see point 1).
-- The compile check of the workspace, when drive C has 21 GB free.

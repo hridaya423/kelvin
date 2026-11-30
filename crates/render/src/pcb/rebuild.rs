@@ -186,7 +186,7 @@ impl BoardScene {
         let kept = |item: &ItemId| !plan.released.contains(item) && !plan.again.contains_key(item);
         self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(item)).map(|(&item, e)| (remap.of(item).expect("a kept item has a place on the new board"), e.clone())).collect());
         if remap.shifted {
-            Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.and_then(|item| remap.of(item)));
+            Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.item().and_then(|item| remap.of(item)).map_or(Owner::NONE, Owner::of));
         }
         self.view = view;
         self.settings = BoardScene::settings_for(&self.view);
@@ -223,7 +223,7 @@ impl BoardScene {
         let owners = Arc::make_mut(&mut self.owners);
         for &h in handles {
             self.scene.remove(h);
-            owners[h.0 as usize] = None;
+            owners[h.0 as usize] = Owner::NONE;
         }
     }
 
@@ -243,9 +243,9 @@ impl BoardScene {
             let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
             self.scene.rewrite_encoded(h, image, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color));
         }
-        if entry.handles.iter().any(|h| self.owners.get(h.0 as usize).copied().flatten() != Some(item)) {
+        if entry.handles.iter().any(|&h| self.item_of(h) != Some(item)) {
             let owners = Arc::make_mut(&mut self.owners);
-            entry.handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
+            entry.handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
         }
         let (_, deps, bounds) = painted.items[0];
         if !self.items.get(&item).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds) {

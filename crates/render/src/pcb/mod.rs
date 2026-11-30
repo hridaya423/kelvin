@@ -95,6 +95,49 @@ struct Painted {
 
 const RUN_ITEMS: usize = 256;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Owner(u64);
+
+impl Owner {
+    const NONE: Owner = Owner(0);
+
+    fn of(item: ItemId) -> Owner {
+        let (kind, a, b) = match item {
+            ItemId::Track(a) => (1, a, 0),
+            ItemId::Drawing(a) => (2, a, 0),
+            ItemId::Zone(a) => (3, a, 0),
+            ItemId::Point(a) => (4, a, 0),
+            ItemId::Footprint(a) => (5, a, 0),
+            ItemId::FpPad(a, b) => (6, a, b),
+            ItemId::FpDrawing(a, b) => (7, a, b),
+            ItemId::FpField(a, b) => (8, a, b),
+            ItemId::FpZone(a, b) => (9, a, b),
+            ItemId::FpPoint(a, b) => (10, a, b),
+            ItemId::BoardOutline => (11, 0, 0),
+        };
+        assert!(a < 1 << 30 && b < 1 << 30, "an item index fits in 30 bits");
+        Owner(kind | (a as u64) << 4 | (b as u64) << 34)
+    }
+
+    fn item(self) -> Option<ItemId> {
+        let (a, b) = ((self.0 >> 4 & ((1 << 30) - 1)) as usize, (self.0 >> 34) as usize);
+        Some(match self.0 & 15 {
+            0 => return None,
+            1 => ItemId::Track(a),
+            2 => ItemId::Drawing(a),
+            3 => ItemId::Zone(a),
+            4 => ItemId::Point(a),
+            5 => ItemId::Footprint(a),
+            6 => ItemId::FpPad(a, b),
+            7 => ItemId::FpDrawing(a, b),
+            8 => ItemId::FpField(a, b),
+            9 => ItemId::FpZone(a, b),
+            10 => ItemId::FpPoint(a, b),
+            _ => ItemId::BoardOutline,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct BoardScene {
     pub scene: Scene,
@@ -103,7 +146,7 @@ pub struct BoardScene {
     pixels_per_nm: f64,
     layers: HashMap<(i32, Paint), LayerId>,
     items: Arc<HashMap<ItemId, Entry>>,
-    owners: Arc<Vec<Option<ItemId>>>,
+    owners: Arc<Vec<Owner>>,
     bounds: Option<(V2, V2)>,
     board_page: BoardPage,
     page: Page,
@@ -265,7 +308,7 @@ impl BoardScene {
     }
 
     pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
-        self.owners.get(handle.0 as usize).copied().flatten()
+        self.owners.get(handle.0 as usize).and_then(|owner| owner.item())
     }
 
     pub fn handle_count(&self, item: ItemId) -> usize {
@@ -388,7 +431,7 @@ impl BoardScene {
             let owners = Arc::make_mut(&mut self.owners);
             for h in old.handles {
                 self.scene.remove(h);
-                owners[h.0 as usize] = None;
+                owners[h.0 as usize] = Owner::NONE;
             }
         }
     }
@@ -475,7 +518,7 @@ impl BoardScene {
         for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
             let count = count as u32;
             all.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps, bounds });
-            owners.extend(std::iter::repeat_n(Some(item), count as usize));
+            owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
             next += count;
         }
     }
@@ -508,9 +551,9 @@ impl BoardScene {
         if let Some(&last) = handles.iter().max()
             && owners.len() <= last.0 as usize
         {
-            owners.resize(last.0 as usize + 1, None);
+            owners.resize(last.0 as usize + 1, Owner::NONE);
         }
-        handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
+        handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }

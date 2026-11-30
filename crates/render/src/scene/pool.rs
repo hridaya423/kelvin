@@ -42,7 +42,9 @@ impl<T: Pod + Zeroable> Pool<T> {
             None => {
                 let start = self.items.len() as u32;
                 let len = self.items.len() + items.len();
-                Arc::make_mut(&mut self.items).resize(len, T::zeroed());
+                let grown = Arc::make_mut(&mut self.items);
+                reserve_slowly(grown, items.len());
+                grown.resize(len, T::zeroed());
                 start
             }
         };
@@ -130,6 +132,12 @@ impl<T: Pod + Zeroable> Pool<T> {
 
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
         merge_dirty(std::mem::take(&mut self.dirty))
+    }
+}
+
+pub(super) fn reserve_slowly<T>(items: &mut Vec<T>, extra: usize) {
+    if items.len() + extra > items.capacity() {
+        items.reserve_exact(extra.max(items.len() / 8));
     }
 }
 

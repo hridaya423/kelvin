@@ -23,7 +23,7 @@ pub struct CanvasCompositor<S> {
 
 struct Gpu {
     key: DeviceKey,
-    renderers: Vec<Renderer>,
+    renderers: Vec<Option<Renderer>>,
     timer: Option<Timer>,
     recorded_shares: Vec<f32>,
 }
@@ -92,16 +92,14 @@ impl<S: 'static> CanvasCompositor<S> {
         let clock = f.rt.t;
         let canvases = (self.access)(&mut f.rt.state);
         let slots: Vec<Option<[f32; 4]>> = (0..canvases.len()).map(|i| slot_rect(&f.rt.instances, CANVAS_MARK + i as u32)).collect();
-        while gpu.renderers.len() < canvases.len() {
-            gpu.renderers.push(Renderer::new(device));
-        }
+        gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
         if let Some([scene, ui]) = reading {
             let shares = std::mem::take(&mut gpu.recorded_shares);
             let mut sharing = gpu.renderers.iter_mut().zip(&shares).filter(|(_, s)| **s > 0.0);
-            if let (Some((renderer, &share)), None) = (sharing.next(), sharing.next()) {
+            if let (Some((Some(renderer), &share)), None) = (sharing.next(), sharing.next()) {
                 renderer.measured(scene, share);
             }
-            for renderer in &mut gpu.renderers {
+            for renderer in gpu.renderers.iter_mut().flatten() {
                 renderer.frame_overhead(ui);
             }
             self.stats.scene_gpu_ms.push(scene);
@@ -119,6 +117,7 @@ impl<S: 'static> CanvasCompositor<S> {
         for ((canvas, slot), renderer) in canvases.iter_mut().zip(&slots).zip(&mut gpu.renderers) {
             self.moving |= canvas.step(clock);
             let Some(rect) = slot else { continue };
+            let renderer = renderer.get_or_insert_with(|| Renderer::new(device));
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
             let synced = Instant::now();
@@ -131,7 +130,7 @@ impl<S: 'static> CanvasCompositor<S> {
             self.moving |= renderer.pending();
         }
         if gpu.timer.as_ref().is_some_and(Timer::recording) {
-            gpu.recorded_shares = gpu.renderers.iter().map(Renderer::share).collect();
+            gpu.recorded_shares = gpu.renderers.iter().map(|r| r.as_ref().map_or(0.0, Renderer::share)).collect();
         }
         if let Some(t) = &gpu.timer {
             t.stamp(f.encoder, 1);
@@ -147,7 +146,7 @@ impl<S: 'static> CanvasCompositor<S> {
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let renderers = &mut gpu.renderers;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
-            let Some(renderer) = site.mark.checked_sub(CANVAS_MARK).and_then(|i| renderers.get_mut(i as usize)) else {
+            let Some(renderer) = site.mark.checked_sub(CANVAS_MARK).and_then(|i| renderers.get_mut(i as usize)).and_then(Option::as_mut) else {
                 effect(pass, site);
                 return;
             };

@@ -51,6 +51,9 @@ pub(crate) fn try_headless<S: 'static>(mut app: crate::app::App<S>, args: Args) 
     headless_window(std::iter::once(main.into()).chain(windows).collect(), &displays, args, crate::RunOptions { accessory })
 }
 
+struct EarlyGpu(Gpu, Renderer);
+unsafe impl Send for EarlyGpu {}
+
 pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args: Args, transparent: bool) {
     // RUNE_HEADLESS_WAIT=SECS holds the run before it starts, so a sampling profiler can attach.
     if let Some(secs) = std::env::var("RUNE_HEADLESS_WAIT").ok().and_then(|s| s.parse::<f64>().ok()) {
@@ -81,6 +84,12 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
     let timeline = Timeline::of(&args, &script).unwrap_or_else(|e| die(&e));
     let scale = args.scale.unwrap_or(2.0);
     let size = args.size.unwrap_or(app.spec.size);
+    let features = comp.as_ref().map_or(wgpu::Features::empty(), |c| c.features());
+    let first_format = if srgb_blend { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
+    let early_gpu = std::thread::Builder::new()
+        .name("rune-headless-gpu".into())
+        .spawn(move || Gpu::try_with_features(Gpu::instance_for(features), None, features).map(|gpu| { let renderer = Renderer::new(&gpu.device, first_format); EarlyGpu(gpu, renderer) }))
+        .unwrap_or_else(|e| die(&e.to_string()));
     // Check the encoder before app initialization or GPU work.
     let mut writer = crate::tooling::record::Writer::new(((size.0 * scale).round() as u32, (size.1 * scale).round() as u32));
     if let Some(path) = &args.video {
@@ -137,10 +146,8 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
     reports.set_refresh(Some(fps));
 
     let t0 = Instant::now();
-    let features = comp.as_ref().map_or(wgpu::Features::empty(), |c| c.features());
-    let gpu = Gpu::try_with_features(Gpu::instance_for(features), None, features).unwrap_or_else(|e| die(&e));
-    let mut target_format = if srgb_blend { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
-    let mut renderer = Renderer::new(&gpu.device, target_format);
+    let EarlyGpu(gpu, mut renderer) = early_gpu.join().unwrap_or_else(|_| die("the GPU thread panicked")).unwrap_or_else(|e| die(&e));
+    let mut target_format = first_format;
     renderer.set_srgb_blend(srgb_blend);
     renderer.attach_text(&mut rt.text.atlas);
     let (wp, hp) = ((size.0 * scale).round() as u32, (size.1 * scale).round() as u32);

@@ -66,7 +66,7 @@ pub struct Pcb {
     snapshot: Arc<Board>,
     carried_to: Option<Arc<Board>>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
-    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    picks: Arc<Picks>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
 }
 
@@ -158,7 +158,7 @@ pub struct Carried {
     geometry: PickGeometry,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    picks: Arc<Picks>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
     shown: Option<Shown>,
 }
@@ -205,7 +205,7 @@ struct PickCarry {
     geometry: Arc<PickGeometry>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
+    picks: Arc<Picks>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
 }
 
@@ -1051,7 +1051,30 @@ fn top_level_ids(board: &Board) -> impl Iterator<Item = Kiid> + '_ {
     footprints.chain(drawings).chain(tracks).chain(zones).chain(points)
 }
 
-fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
+#[derive(Default)]
+struct Picks {
+    at: HashMap<Kiid, (u32, u32, u32)>,
+    items: Vec<ItemId>,
+}
+
+impl Picks {
+    fn get(&self, id: &Kiid) -> Option<(usize, &[ItemId])> {
+        self.at.get(id).map(|&(order, start, len)| (order as usize, &self.items[start as usize..(start + len) as usize]))
+    }
+
+    fn packed(picks: HashMap<Kiid, (usize, Vec<ItemId>)>) -> Picks {
+        let mut entries: Vec<(Kiid, (usize, Vec<ItemId>))> = picks.into_iter().collect();
+        entries.sort_unstable_by_key(|&(_, (order, _))| order);
+        let mut packed = Picks { at: HashMap::with_capacity(entries.len()), items: Vec::with_capacity(entries.iter().map(|(_, (_, items))| items.len()).sum()) };
+        for (id, (order, items)) in entries {
+            packed.at.insert(id, (order as u32, packed.items.len() as u32, items.len() as u32));
+            packed.items.extend(items);
+        }
+        packed
+    }
+}
+
+fn picks(board: &Board) -> Picks {
     let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
     let mut add = |id: Kiid, item: Option<ItemId>| {
         let next = picks.len();
@@ -1086,7 +1109,7 @@ fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
         let held: Vec<ItemId> = generator.members.iter().filter_map(|member| picks.get(member)).flat_map(|(_, items)| items.iter().copied()).collect();
         picks.entry(generator.uuid).or_insert_with(|| (next, Vec::new())).1.extend(held);
     }
-    picks
+    Picks::packed(picks)
 }
 
 fn outline_box(board: &Board) -> Option<(V2, V2)> {

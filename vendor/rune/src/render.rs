@@ -981,12 +981,16 @@ impl Renderer {
             return;
         }
         let at = &self.replay.at;
-        let first = at.partition_point(|(index, _)| *index < range.start);
+        let mut k = at.partition_point(|(index, _)| *index < range.start);
         let mut cursor = range.start;
-        for &(index, slot) in at[first..].iter().take_while(|(index, _)| *index < range.end) {
+        while k < at.len() && at[k].0 < range.end {
+            let (index, slot) = at[k];
+            let mut run = 1;
+            while k + run < at.len() && at[k + run].0 == index + run as u32 && at[k + run].0 < range.end && at[k + run].1 == slot + run as u32 { run += 1; }
             self.draw_uber_batches(pass, format, cursor..index, target);
-            self.draw_replayed(pass, slot);
-            cursor = index + 1;
+            self.draw_replayed(pass, slot..slot + run as u32);
+            cursor = index + run as u32;
+            k += run;
         }
         self.draw_uber_batches(pass, format, cursor..range.end, target);
     }

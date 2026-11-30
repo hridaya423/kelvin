@@ -69,20 +69,105 @@ impl RingAreas<'_> {
     }
 }
 
+struct BoxGrid {
+    x0: i64,
+    y0: i64,
+    cell: i64,
+    side: i64,
+}
+
+impl BoxGrid {
+    fn cells(&self, b: &[i32; 4]) -> (i64, i64, i64, i64) {
+        let at = |v: i32, origin: i64| (v as i64 - origin) / self.cell;
+        (at(b[0], self.x0), at(b[1], self.y0), at(b[2], self.x0), at(b[3], self.y0))
+    }
+
+    fn registrations(&self, boxes: &[[i32; 4]]) -> usize {
+        boxes.iter().map(|b| self.cells(b)).map(|(x0, y0, x1, y1)| ((x1 - x0 + 1) * (y1 - y0 + 1)) as usize).sum()
+    }
+}
+
 fn overlapping_pairs(boxes: &[[i32; 4]], mut visit: impl FnMut(usize, usize) -> bool) -> bool {
-    let mut order: Vec<usize> = (0..boxes.len()).collect();
-    order.sort_unstable_by_key(|&i| boxes[i][1]);
-    for (at, &i) in order.iter().enumerate() {
-        let [min_x, _, max_x, max_y] = boxes[i];
-        for &j in &order[at + 1..] {
-            let other = boxes[j];
-            if other[1] > max_y {
+    let Some(first) = boxes.first() else {
+        return false;
+    };
+    let bounds = boxes.iter().fold(*first, |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]);
+    let extent = (bounds[2] as i64 - bounds[0] as i64).max(bounds[3] as i64 - bounds[1] as i64) + 1;
+    let mut side = ((boxes.len() as f64).sqrt() as i64).max(1);
+    let grid = loop {
+        let grid = BoxGrid { x0: bounds[0] as i64, y0: bounds[1] as i64, cell: (extent + side - 1) / side, side };
+        if side == 1 || grid.registrations(boxes) <= 8 * boxes.len() {
+            break grid;
+        }
+        side = (side / 2).max(1);
+    };
+    let cell_count = (grid.side * grid.side) as usize;
+    let mut start = vec![0u32; cell_count + 1];
+    for b in boxes {
+        let (x0, y0, x1, y1) = grid.cells(b);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                start[(cy * grid.side + cx) as usize + 1] += 1;
+            }
+        }
+    }
+    for c in 0..cell_count {
+        start[c + 1] += start[c];
+    }
+    let mut fill = start.clone();
+    let mut members = vec![0u32; start[cell_count] as usize];
+    for (i, b) in boxes.iter().enumerate() {
+        let (x0, y0, x1, y1) = grid.cells(b);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                let c = (cy * grid.side + cx) as usize;
+                members[fill[c] as usize] = i as u32;
+                fill[c] += 1;
+            }
+        }
+    }
+    for c in 0..cell_count {
+        let list = &members[start[c] as usize..start[c + 1] as usize];
+        for (at, &i) in list.iter().enumerate() {
+            let a = boxes[i as usize];
+            for &j in &list[at + 1..] {
+                let b = boxes[j as usize];
+                if b[2] < a[0] || b[0] > a[2] || b[3] < a[1] || b[1] > a[3] {
+                    continue;
+                }
+                let (cx, cy, _, _) = grid.cells(&[a[0].max(b[0]), a[1].max(b[1]), 0, 0]);
+                if (cy * grid.side + cx) as usize != c {
+                    continue;
+                }
+                if visit(i as usize, j as usize) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn vertices_in_segment_boxes(pts: &[V2], mut visit: impl FnMut(usize, usize) -> bool) -> bool {
+    let count = pts.len();
+    let mut by_x: Vec<(i32, u32)> = pts.iter().enumerate().map(|(i, p)| (p.x, i as u32)).collect();
+    let mut by_y: Vec<(i32, u32)> = pts.iter().enumerate().map(|(i, p)| (p.y, i as u32)).collect();
+    by_x.sort_unstable();
+    by_y.sort_unstable();
+    for seg_idx in 0..count {
+        let [min_x, min_y, max_x, max_y] = segment_box(pts[seg_idx], pts[(seg_idx + 1) % count]);
+        let narrow_x = (max_x as i64 - min_x as i64) <= (max_y as i64 - min_y as i64);
+        let (order, low, high) = if narrow_x { (&by_x, min_x, max_x) } else { (&by_y, min_y, max_y) };
+        let start = order.partition_point(|&(key, _)| key < low);
+        for &(key, vert_idx) in &order[start..] {
+            if key > high {
                 break;
             }
-            if other[2] < min_x || other[0] > max_x {
+            let p = pts[vert_idx as usize];
+            if p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y {
                 continue;
             }
-            if visit(i, j) {
+            if visit(seg_idx, vert_idx as usize) {
                 return true;
             }
         }
@@ -113,17 +198,7 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
         }
         return None;
     }
-    let mut boxes: Vec<[i32; 4]> = (0..count).map(|i| segment_box(outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32))).collect();
-    boxes.extend((0..count).map(|i| {
-        let pt = outline.cpoint(i as i32);
-        [pt.x, pt.y, pt.x, pt.y]
-    }));
-    let any_pinch = overlapping_pairs(&boxes, |i, j| {
-        let (seg_idx, vert_idx) = match (i < count, j < count) {
-            (true, false) => (i, j - count),
-            (false, true) => (j, i - count),
-            _ => return false,
-        };
+    let any_pinch = vertices_in_segment_boxes(outline.cpoints(), |seg_idx, vert_idx| {
         seg_idx != (vert_idx + count - 1) % count && seg_idx != vert_idx && areas.is_pinch(vert_idx, seg_idx)
     });
     if !any_pinch {

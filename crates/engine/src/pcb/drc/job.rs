@@ -127,6 +127,24 @@ fn visible_layers(board: &Board, prl: &Path) -> Lset {
     Lset(bits.unwrap_or(u128::MAX))
 }
 
+struct BoardSettings {
+    design: BoardDesignSettings,
+    net_settings: NetSettings,
+    visible_layers: Lset,
+    footprint_libraries: FootprintLibraries,
+}
+
+impl BoardSettings {
+    fn load(project: Option<&ProjectFile>, board: &Board, full: &Path) -> BoardSettings {
+        BoardSettings {
+            design: BoardDesignSettings::load(project, board),
+            net_settings: NetSettings::load(project, &board.legacy),
+            visible_layers: visible_layers(board, &full.with_extension("kicad_prl")),
+            footprint_libraries: FootprintLibraries::load(full.parent().unwrap_or(Path::new(""))),
+        }
+    }
+}
+
 pub struct DrcBoard {
     pub path: PathBuf,
     pub board: Board,
@@ -141,26 +159,26 @@ impl DrcBoard {
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
-        let (project, ()) = rayon::join(
-            || fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok()),
-            || cache_zone_triangulations(&board),
-        );
-        Ok(DrcBoard::new(path, board, project))
-    }
-
-    pub fn new(path: &Path, mut board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
-        let ((design, net_settings, visible_layers, footprint_libraries), ()) = rayon::join(
+        let ((project, settings), ()) = rayon::join(
             || {
-                (
-                    BoardDesignSettings::load(project.as_ref(), &board),
-                    NetSettings::load(project.as_ref(), &board.legacy),
-                    visible_layers(&board, &full.with_extension("kicad_prl")),
-                    FootprintLibraries::load(full.parent().unwrap_or(Path::new(""))),
-                )
+                let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+                let settings = BoardSettings::load(project.as_ref(), &board, &full);
+                (project, settings)
             },
             || cache_zone_triangulations(&board),
         );
+        Ok(DrcBoard::with_settings(path, board, project, settings))
+    }
+
+    pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> DrcBoard {
+        let full = absolute(path);
+        let (settings, ()) = rayon::join(|| BoardSettings::load(project.as_ref(), &board, &full), || cache_zone_triangulations(&board));
+        DrcBoard::with_settings(path, board, project, settings)
+    }
+
+    fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings) -> DrcBoard {
+        let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
         let connectivity = build_connectivity(&mut board);
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));

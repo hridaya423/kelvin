@@ -35,7 +35,7 @@ impl Grown {
         let needed = items.len() as u64 * item;
         let grew = needed > self.bytes;
         if grew {
-            self.bytes = needed.next_power_of_two().max(self.bytes * 2).min(self.limit);
+            self.bytes = (needed + needed / 8).max(self.bytes + self.bytes / 8).next_multiple_of(16).min(self.limit);
             self.buffer = storage_buffer(device, self.label, self.bytes);
         }
         match dirty {

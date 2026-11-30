@@ -9,6 +9,9 @@ use rayon::prelude::*;
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
+use std::path::PathBuf;
+
+use kelvin_engine::pcb::footprint::Model3d;
 use kelvin_engine::pcb::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use kelvin_engine::pcb::layer::{
     PcbLayerId, B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS,
@@ -32,7 +35,7 @@ use super::container_2d::{BvhContainer2d, LayerItem2d};
 use super::container_3d::Container3d;
 use super::light::Light;
 use super::material::{Material, MaterialGenerator};
-use super::object_3d::Shape3d;
+use super::object_3d::{Object3d, Shape3d};
 use super::polygon_2d::convert_polygon_to_blocks;
 use super::scene_materials::{setup_materials, RaytraceMaterials};
 use super::shapes_2d::{Object2dTraced, Shape2d};
@@ -693,69 +696,94 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         .filter(|(_, shown)| **shown)
         .flat_map(|((footprint, base_path), _)| footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).map(move |model| (model.filename.as_str(), base_path.as_str())))
         .collect();
-    cache.preload(&requests);
+    let resolved = cache.preload_resolved(&requests);
+    let mut resolved = resolved.into_iter();
+    let mut shown_models: Vec<(usize, Vec<(&Model3d, PathBuf)>)> = Vec::new();
     for (footprint_index, footprint) in adapter.board.footprints.iter().enumerate() {
         if !shown[footprint_index] {
             continue;
         }
-        let zpos = adapter.footprint_z_pos(footprint.is_flipped());
-        let mut fp_matrix = glm::translation([(f64::from(footprint.pos.x) * biu) as f32, (f64::from(-footprint.pos.y) * biu) as f32, zpos]);
-        if !footprint.orient.is_zero() {
-            fp_matrix = glm::rotate(&fp_matrix, footprint.orient.as_radians() as f32, [0.0, 0.0, 1.0]);
-        }
-        if footprint.is_flipped() {
-            fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 1.0, 0.0]);
-            fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 0.0, 1.0]);
-        }
-        let modelunit_to_3d_units_factor = (biu * IU_PER_MM) as f32;
-        fp_matrix = glm::scale_matrix(&fp_matrix, [modelunit_to_3d_units_factor; 3]);
-        let footprint_base_path = &base_paths[footprint_index];
+        let mut models = Vec::new();
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            let Some(loaded) = cache.get_model(&model.filename, footprint_base_path) else { continue };
-            let [offset, rotation, scale] = [model.offset, model.rotation, model.scale].map(|v| v.map(|x| x as f32));
-            let mut model_matrix = glm::translate(&fp_matrix, offset);
-            model_matrix = glm::rotate(&model_matrix, -(rotation[2] / 180.0) * std::f32::consts::PI, [0.0, 0.0, 1.0]);
-            model_matrix = glm::rotate(&model_matrix, -(rotation[1] / 180.0) * std::f32::consts::PI, [0.0, 1.0, 0.0]);
-            model_matrix = glm::rotate(&model_matrix, -(rotation[0] / 180.0) * std::f32::consts::PI, [1.0, 0.0, 0.0]);
-            model_matrix = glm::scale_matrix(&model_matrix, scale);
-            let opacity = (model.opacity as f32).min(1.0).max(0.0);
-            let blinn_materials = material_map.entry(model.filename.clone()).or_insert_with(|| model_materials(adapter, builder.materials, loaded)).clone();
-            let normal_matrix = glm::inverse_transpose3(&model_matrix);
-            for mesh in &loaded.meshes {
-                if mesh.face_idx.is_empty() || mesh.positions.is_empty() || mesh.face_idx.len() % 3 != 0 || (mesh.material_idx as usize) >= loaded.materials.len() {
-                    continue;
-                }
-                let blinn = &blinn_materials[mesh.material_idx as usize];
-                let fp_transparency = 1.0 - ((1.0 - blinn.transparency) * opacity);
-                let vertex_count = mesh.positions.len() as u32;
-                for face in mesh.face_idx.chunks_exact(3) {
-                    let (idx0, idx1, idx2) = (face[0], face[1], face[2]);
-                    if idx0 >= vertex_count || idx1 >= vertex_count || idx2 >= vertex_count {
+            let Some((full, mod_time)) = resolved.next().flatten() else { continue };
+            let Some(loaded) = cache.resolved_model(&full, mod_time) else { continue };
+            material_map.entry(model.filename.clone()).or_insert_with(|| model_materials(adapter, builder.materials, loaded));
+            models.push((model, full));
+        }
+        shown_models.push((footprint_index, models));
+    }
+    let cache: &ModelCache = cache;
+    let footprint_triangles: Vec<Vec<Object3d>> = shown_models
+        .par_iter()
+        .map(|(footprint_index, models)| {
+            let footprint_index = *footprint_index;
+            let footprint = &adapter.board.footprints[footprint_index];
+            let mut triangles = Vec::new();
+            let zpos = adapter.footprint_z_pos(footprint.is_flipped());
+            let mut fp_matrix = glm::translation([(f64::from(footprint.pos.x) * biu) as f32, (f64::from(-footprint.pos.y) * biu) as f32, zpos]);
+            if !footprint.orient.is_zero() {
+                fp_matrix = glm::rotate(&fp_matrix, footprint.orient.as_radians() as f32, [0.0, 0.0, 1.0]);
+            }
+            if footprint.is_flipped() {
+                fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 1.0, 0.0]);
+                fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 0.0, 1.0]);
+            }
+            let modelunit_to_3d_units_factor = (biu * IU_PER_MM) as f32;
+            fp_matrix = glm::scale_matrix(&fp_matrix, [modelunit_to_3d_units_factor; 3]);
+            for (model, full) in models {
+                let Some(loaded) = cache.loaded_model(full) else { continue };
+                let [offset, rotation, scale] = [model.offset, model.rotation, model.scale].map(|v| v.map(|x| x as f32));
+                let mut model_matrix = glm::translate(&fp_matrix, offset);
+                model_matrix = glm::rotate(&model_matrix, -(rotation[2] / 180.0) * std::f32::consts::PI, [0.0, 0.0, 1.0]);
+                model_matrix = glm::rotate(&model_matrix, -(rotation[1] / 180.0) * std::f32::consts::PI, [0.0, 1.0, 0.0]);
+                model_matrix = glm::rotate(&model_matrix, -(rotation[0] / 180.0) * std::f32::consts::PI, [1.0, 0.0, 0.0]);
+                model_matrix = glm::scale_matrix(&model_matrix, scale);
+                let opacity = (model.opacity as f32).min(1.0).max(0.0);
+                let blinn_materials = &material_map[&model.filename];
+                let normal_matrix = glm::inverse_transpose3(&model_matrix);
+                for mesh in &loaded.meshes {
+                    if mesh.face_idx.is_empty() || mesh.positions.is_empty() || mesh.face_idx.len() % 3 != 0 || (mesh.material_idx as usize) >= loaded.materials.len() {
                         continue;
                     }
-                    let (i0, i1, i2) = (idx0 as usize, idx1 as usize, idx2 as usize);
-                    let vt = [transform_point(&model_matrix, mesh.positions[i0]), transform_point(&model_matrix, mesh.positions[i1]), transform_point(&model_matrix, mesh.positions[i2])];
-                    let nt = [transform_normal(&normal_matrix, mesh.normals[i0]), transform_normal(&normal_matrix, mesh.normals[i1]), transform_normal(&normal_matrix, mesh.normals[i2])];
-                    let mut triangle = Triangle::object_with_vertex_normals(vt[0], vt[2], vt[1], nt[0], nt[2], nt[1]);
-                    triangle.board_item = Some(BoardItemRef::Footprint(footprint_index as u32));
-                    triangle.set_material(blinn.clone());
-                    triangle.model_transparency = fp_transparency;
-                    let to_linear = |color: Vec3| {
-                        if material_mode == MaterialMode::CadMode {
-                            convert_srgb_to_linear(material_diffuse_to_color_cad(color))
-                        } else {
-                            convert_srgb_to_linear(color)
+                    let blinn = &blinn_materials[mesh.material_idx as usize];
+                    let fp_transparency = 1.0 - ((1.0 - blinn.transparency) * opacity);
+                    let vertex_count = mesh.positions.len() as u32;
+                    for face in mesh.face_idx.chunks_exact(3) {
+                        let (idx0, idx1, idx2) = (face[0], face[1], face[2]);
+                        if idx0 >= vertex_count || idx1 >= vertex_count || idx2 >= vertex_count {
+                            continue;
                         }
-                    };
-                    if let Shape3d::Triangle(shape) = &mut triangle.shape {
-                        match &mesh.colors {
-                            None => shape.set_color(to_linear(loaded.materials[mesh.material_idx as usize].diffuse)),
-                            Some(colors) => shape.set_vertex_colors(to_linear(colors[i0]), to_linear(colors[i1]), to_linear(colors[i2])),
+                        let (i0, i1, i2) = (idx0 as usize, idx1 as usize, idx2 as usize);
+                        let vt = [transform_point(&model_matrix, mesh.positions[i0]), transform_point(&model_matrix, mesh.positions[i1]), transform_point(&model_matrix, mesh.positions[i2])];
+                        let nt = [transform_normal(&normal_matrix, mesh.normals[i0]), transform_normal(&normal_matrix, mesh.normals[i1]), transform_normal(&normal_matrix, mesh.normals[i2])];
+                        let mut triangle = Triangle::object_with_vertex_normals(vt[0], vt[2], vt[1], nt[0], nt[2], nt[1]);
+                        triangle.board_item = Some(BoardItemRef::Footprint(footprint_index as u32));
+                        triangle.set_material(blinn.clone());
+                        triangle.model_transparency = fp_transparency;
+                        let to_linear = |color: Vec3| {
+                            if material_mode == MaterialMode::CadMode {
+                                convert_srgb_to_linear(material_diffuse_to_color_cad(color))
+                            } else {
+                                convert_srgb_to_linear(color)
+                            }
+                        };
+                        if let Shape3d::Triangle(shape) = &mut triangle.shape {
+                            match &mesh.colors {
+                                None => shape.set_color(to_linear(loaded.materials[mesh.material_idx as usize].diffuse)),
+                                Some(colors) => shape.set_vertex_colors(to_linear(colors[i0]), to_linear(colors[i1]), to_linear(colors[i2])),
+                            }
                         }
+                        triangles.push(triangle);
                     }
-                    builder.objects.add(triangle);
                 }
             }
+            triangles
+        })
+        .collect();
+    builder.objects.objects.reserve(footprint_triangles.iter().map(Vec::len).sum());
+    for triangles in footprint_triangles {
+        for triangle in triangles {
+            builder.objects.add(triangle);
         }
     }
 }

@@ -740,12 +740,22 @@ impl BoardAdapter {
                     }
                 },
             );
-            if let Some(poly) = layers.layers_poly.get_mut(&F_CU) {
-                poly.boolean_subtract(&front);
-            }
-            if let Some(poly) = layers.layers_poly.get_mut(&B_CU) {
-                poly.boolean_subtract(&back);
-            }
+            let mut front_copper = layers.layers_poly.remove(&F_CU);
+            let mut back_copper = layers.layers_poly.remove(&B_CU);
+            rayon::join(
+                || {
+                    if let Some(poly) = front_copper.as_mut() {
+                        poly.boolean_subtract(&front);
+                    }
+                },
+                || {
+                    if let Some(poly) = back_copper.as_mut() {
+                        poly.boolean_subtract(&back);
+                    }
+                },
+            );
+            layers.layers_poly.extend(front_copper.map(|poly| (F_CU, poly)));
+            layers.layers_poly.extend(back_copper.map(|poly| (B_CU, poly)));
             let (front_pads, back_pads) = (layers.plated_pads_front.as_mut().expect("plated pads"), layers.plated_pads_back.as_mut().expect("plated pads"));
             rayon::join(|| convert_polygon_to_triangles(&mut front, front_pads, biu as f32), || convert_polygon_to_triangles(&mut back, back_pads, biu as f32));
             layers.front_plated_copper_polys = Some(front);

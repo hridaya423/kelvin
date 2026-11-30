@@ -109,6 +109,8 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
     assert_eq!(board_text(&fast), board_text(&one), "the board of the fast run");
     assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints of the fast run");
     assert_eq!(fast.doc.components, one.doc.components);
+    assert_eq!(fast.doc.nets, one.doc.nets);
+    assert_eq!(fast.doc.layers, one.doc.layers);
     assert_eq!(fast.selected, one.selected);
     let depth = one.engine.as_ref().unwrap().undo_depth();
     assert_eq!(fast.engine.as_ref().unwrap().undo_depth(), depth);
@@ -119,5 +121,7 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
         settled(&mut one);
         assert_eq!(board_text(&fast), board_text(&one), "the board after an undo");
         assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints after an undo");
+        assert_eq!(fast.doc.components, one.doc.components, "the components after an undo");
+        assert_eq!(fast.doc.nets, one.doc.nets, "the nets after an undo");
     }
 }

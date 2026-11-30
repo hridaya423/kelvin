@@ -40,19 +40,21 @@ impl Scene {
             (slot.layer, &slot.prims, &slot.tris, self.slot_bounds(id as u32)).hash(&mut h);
         }
         self.emphasis.items.hash(&mut h);
-        self.lods.items.iter().for_each(|l| floats(&mut h, l));
-        self.tints.items.hash(&mut h);
-        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
+        let looks: Vec<Look> = self.look_of.items.iter().map(|&k| self.looks.items[k as usize]).collect();
+        looks.iter().for_each(|l| floats(&mut h, &l.lod));
+        looks.iter().map(|l| l.tint).collect::<Vec<u32>>().hash(&mut h);
+        let looked = merge_dirty(self.look_of.dirty.clone());
+        (merge_dirty(self.emphasis.dirty.clone()), &looked, &looked).hash(&mut h);
         out.push(h.finish());
         out
     }
 
     pub fn digest_drawn(&self) -> Vec<u64> {
         let mut drawn = self.clone();
-        for pool in [&mut drawn.emphasis.dirty, &mut drawn.tints.dirty] {
+        for pool in [&mut drawn.emphasis.dirty, &mut drawn.look_of.dirty] {
             pool.clear();
         }
-        drawn.lods.dirty.clear();
+        drawn.looks.dirty.clear();
         for layer in &mut drawn.layers {
             layer.prims.dirty.clear();
             layer.tris.dirty.clear();
@@ -73,8 +75,9 @@ impl Scene {
                 let mut h = DefaultHasher::new();
                 prims.iter().for_each(|p| bytemuck::bytes_of(&GpuPrim { shape: 0, ..*p }).hash(&mut h));
                 tris.iter().for_each(|t| bytemuck::bytes_of(&GpuTri { shape: 0, ..*t }).hash(&mut h));
-                self.lods.items[id as usize].map(f32::to_bits).hash(&mut h);
-                self.tints.items[id as usize].hash(&mut h);
+                let look = self.look_at(id);
+                look.lod.map(f32::to_bits).hash(&mut h);
+                look.tint.hash(&mut h);
                 ((self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & 0xFF).hash(&mut h);
                 let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id);
                 image.map(|placed| (placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba)).hash(&mut h);

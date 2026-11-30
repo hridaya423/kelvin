@@ -96,6 +96,14 @@ impl Encoded {
     }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct Look {
+    pub(crate) lod: [f32; 2],
+    pub(crate) tint: u32,
+    spare: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Emphasis {
     #[default]
@@ -170,8 +178,9 @@ pub struct Scene {
     big_bounds: Arc<HashMap<u32, (V2, V2)>>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
-    pub(crate) lods: Pool<[f32; 2]>,
-    pub(crate) tints: Pool<u32>,
+    pub(crate) looks: Pool<Look>,
+    pub(crate) look_of: Pool<u32>,
+    look_ids: HashMap<[u32; 3], u32>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
     scratch_boxes: Vec<(u32, (V2, V2))>,
@@ -231,8 +240,9 @@ impl Scene {
             big_bounds: Arc::default(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
-            lods: Pool::default(),
-            tints: Pool::default(),
+            looks: Pool::default(),
+            look_of: Pool::default(),
+            look_ids: HashMap::new(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             scratch_boxes: Vec::new(),
@@ -261,8 +271,9 @@ impl Scene {
     }
 
     pub fn set_tint(&mut self, handle: Handle, tint: u32) {
-        if self.tints.items[handle.0 as usize] != tint {
-            self.tints.write(handle.0, tint);
+        let look = self.look_at(handle.0);
+        if look.tint != tint {
+            self.set_look(handle.0, look.lod, tint);
             self.damage_slot(handle.0);
         }
     }
@@ -321,8 +332,8 @@ impl Scene {
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
                 }
-                self.lods.alloc(&[[0.0; 2]]);
-                self.tints.alloc(&[0]);
+                let plain = self.look_id([0.0; 2], 0);
+                self.look_of.alloc(&[plain]);
                 id
             }
         }
@@ -335,8 +346,8 @@ impl Scene {
         Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: layer.0, prims, tris };
         self.place_image(layer.0, id, shape);
         self.write_emphasis(id, Emphasis::Normal);
-        self.lods.write(id, [0.0; 2]);
-        self.tints.write(id, 0);
+        let plain = self.look_id([0.0; 2], 0);
+        self.look_of.write(id, plain);
         self.place_box(id);
         self.damage_slot(id);
         Handle(id)
@@ -395,17 +406,28 @@ impl Scene {
         self.slots = Arc::new(slots);
         Arc::make_mut(&mut self.emphasis.items).resize(inserts.len().div_ceil(4), 0);
         self.emphasis.append_marked(inserts.len().div_ceil(4));
-        Arc::make_mut(&mut self.lods.items).extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
-        self.lods.append_marked(inserts.len());
-        Arc::make_mut(&mut self.tints.items).extend(inserts.iter().map(|insert| insert.tint));
-        self.tints.append_marked(inserts.len());
+        let mut ids: Vec<u32> = Vec::with_capacity(inserts.len());
+        let mut last: Option<([u32; 2], u32, u32)> = None;
+        for insert in inserts {
+            let lod = [insert.lod as f32, insert.fade as f32];
+            let id = match last {
+                Some((l, t, id)) if l == lod.map(f32::to_bits) && t == insert.tint => id,
+                _ => self.look_id(lod, insert.tint),
+            };
+            last = Some((lod.map(f32::to_bits), insert.tint, id));
+            ids.push(id);
+        }
+        Arc::make_mut(&mut self.look_of.items).extend(ids);
+        self.look_of.append_marked(inserts.len());
         self.index.take();
         self.damage = None;
     }
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
         let handle = self.insert(layer, shape);
-        self.lods.write(handle.0, [lod as f32, fade as f32]);
+        let tint = self.look_at(handle.0).tint;
+        let look = self.look_id([lod as f32, fade as f32], tint);
+        self.look_of.write(handle.0, look);
         handle
     }
 
@@ -438,12 +460,7 @@ impl Scene {
                 self.write_emphasis(id, Emphasis::Normal);
             }
             let lod = [insert.lod as f32, insert.fade as f32];
-            if self.lods.items[id as usize] != lod {
-                self.lods.write(id, lod);
-            }
-            if self.tints.items[id as usize] != insert.tint {
-                self.tints.write(id, insert.tint);
-            }
+            self.set_look(id, lod, insert.tint);
             self.index_boxes(id, &chunks);
             self.scratch_boxes = chunks;
             self.damage_slot(id);
@@ -469,8 +486,8 @@ impl Scene {
         let (old_prims, old_tris) = self.elements(id);
         let same = bytemuck::cast_slice::<GpuPrim, u8>(old_prims) == bytemuck::cast_slice::<GpuPrim, u8>(&self.scratch_prims)
             && bytemuck::cast_slice::<GpuTri, u8>(old_tris) == bytemuck::cast_slice::<GpuTri, u8>(&self.scratch_tris)
-            && self.lods.items[id as usize] == lod
-            && self.tints.items[id as usize] == tint
+            && self.look_at(id).lod == lod
+            && self.look_at(id).tint == tint
             && !had_image
             && image.is_none();
         if same {
@@ -488,17 +505,33 @@ impl Scene {
             self.place_image(slot.layer, id, image);
         }
         self.place_box(id);
-        if self.lods.items[id as usize] != lod {
-            self.lods.write(id, lod);
-        }
-        if self.tints.items[id as usize] != tint {
-            self.tints.write(id, tint);
-        }
+        self.set_look(id, lod, tint);
         self.damage_slot(id);
     }
 
     fn zoomed_out(&self, id: u32) -> bool {
-        self.lod_scale <= self.lods.items[id as usize][0]
+        self.lod_scale <= self.look_at(id).lod[0]
+    }
+
+    pub(crate) fn look_at(&self, id: u32) -> Look {
+        self.looks.items[self.look_of.items[id as usize] as usize]
+    }
+
+    fn look_id(&mut self, lod: [f32; 2], tint: u32) -> u32 {
+        let key = [lod[0].to_bits(), lod[1].to_bits(), tint];
+        if let Some(&id) = self.look_ids.get(&key) {
+            return id;
+        }
+        let id = self.looks.alloc(&[Look { lod, tint, spare: 0 }]).start;
+        self.look_ids.insert(key, id);
+        id
+    }
+
+    fn set_look(&mut self, id: u32, lod: [f32; 2], tint: u32) {
+        let look = self.look_id(lod, tint);
+        if self.look_of.items[id as usize] != look {
+            self.look_of.write(id, look);
+        }
     }
 
     fn place_image(&mut self, layer: u32, id: u32, shape: Option<&Shape>) {
@@ -595,7 +628,8 @@ impl Scene {
         self.write_emphasis(handle.0, Emphasis::Normal);
         Arc::make_mut(&mut self.slots)[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0 };
         self.keep_bounds(handle.0, None);
-        self.tints.write(handle.0, 0);
+        let lod = self.look_at(handle.0).lod;
+        self.set_look(handle.0, lod, 0);
         self.free_slots.push(handle.0);
     }
 
@@ -804,7 +838,7 @@ impl Scene {
     }
 
     pub(crate) fn lod_of(&self, handle: Handle) -> f32 {
-        self.lods.items[handle.0 as usize][0]
+        self.look_at(handle.0).lod[0]
     }
 
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
@@ -879,8 +913,8 @@ impl Scene {
 
     pub fn share_with(&mut self, base: &Scene) {
         self.emphasis.share_with(&base.emphasis);
-        self.lods.share_with(&base.lods);
-        self.tints.share_with(&base.tints);
+        self.looks.share_with(&base.looks);
+        self.look_of.share_with(&base.look_of);
         self.layers.par_iter_mut().zip(base.layers.par_iter()).for_each(|(layer, old)| {
             layer.prims.share_with(&old.prims);
             layer.tris.share_with(&old.tris);
@@ -888,7 +922,7 @@ impl Scene {
     }
 
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
-        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.lods.inherit(&mut uploaded.lods), self.tints.inherit(&mut uploaded.tints)].iter().all(|&kept| kept);
+        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.looks.inherit(&mut uploaded.looks), self.look_of.inherit(&mut uploaded.look_of)].iter().all(|&kept| kept);
         exact &= self.layers.len() == uploaded.layers.len();
         for (layer, old) in self.layers.iter_mut().zip(&mut uploaded.layers) {
             exact &= layer.prims.inherit(&mut old.prims);
@@ -959,8 +993,9 @@ impl Clone for Scene {
             big_bounds: self.big_bounds.clone(),
             free_slots: self.free_slots.clone(),
             emphasis: self.emphasis.clone(),
-            lods: self.lods.clone(),
-            tints: self.tints.clone(),
+            looks: self.looks.clone(),
+            look_of: self.look_of.clone(),
+            look_ids: self.look_ids.clone(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             scratch_boxes: Vec::new(),

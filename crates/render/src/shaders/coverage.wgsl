@@ -21,6 +21,12 @@ struct Prim {
     shape: u32,
 };
 
+struct Look {
+    lod: vec2<f32>,
+    tint: u32,
+    spare: u32,
+};
+
 struct Tri {
     v0: vec2<i32>,
     v1: vec2<i32>,
@@ -31,8 +37,8 @@ struct Tri {
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> emphasis: array<u32>;
-@group(0) @binding(2) var<storage, read> lods: array<vec2<f32>>;
-@group(0) @binding(3) var<storage, read> tints: array<u32>;
+@group(0) @binding(2) var<storage, read> looks: array<Look>;
+@group(0) @binding(3) var<storage, read> look_of: array<u32>;
 @group(0) @binding(4) var<uniform> moved: vec4<i32>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
@@ -181,11 +187,11 @@ fn clip_of(q: vec2<f32>) -> vec4<f32> {
 }
 
 fn zoomed_out(shape: u32) -> bool {
-    return view.lod_scale <= lods[shape].x;
+    return view.lod_scale <= looks[look_of[shape]].lod.x;
 }
 
 fn tone(shape: u32) -> vec2<f32> {
-    let faint = select(1.0, view.faint_alpha, view.lod_scale < lods[shape].y);
+    let faint = select(1.0, view.faint_alpha, view.lod_scale < looks[look_of[shape]].lod.y);
     let t = base_tone(shape);
     return vec2<f32>(t.x * faint, t.y);
 }
@@ -528,7 +534,7 @@ fn prim_out(vi: u32, ii: u32) -> PrimOut {
     }
     out.kind = p.kind;
     out.tone = tone(p.shape);
-    out.tint = tints[p.shape];
+    out.tint = looks[look_of[p.shape]].tint;
     return out;
 }
 
@@ -764,7 +770,7 @@ fn tri_out(corner: u32, index: u32) -> TriOut {
     let area = cross2(q1 - q0, q2 - q0);
     out.edges = t.edges;
     out.tone = tone(t.shape);
-    out.tint = tints[t.shape];
+    out.tint = looks[look_of[t.shape]].tint;
     if area == 0.0 {
         out.pos = CULLED;
         return out;

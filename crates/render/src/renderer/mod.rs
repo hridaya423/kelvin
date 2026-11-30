@@ -6,7 +6,7 @@ use kelvin_engine::geom::V2;
 
 use crate::camera::{Camera, View};
 use crate::encode::{GpuPrim, GpuTri, KIND_EDGE, KIND_SEGMENT};
-use crate::scene::{PlacedImage, Scene};
+use crate::scene::{Look, PlacedImage, Scene};
 
 mod buffers;
 mod frame;
@@ -87,8 +87,8 @@ pub struct Renderer {
     moved: wgpu::Buffer,
     moved_by: [i32; 2],
     emphasis: Grown,
-    lods: Grown,
-    tints: Grown,
+    looks: Grown,
+    look_of: Grown,
     shared: Option<wgpu::BindGroup>,
     layers: Vec<LayerBuffers>,
     tones: Grown,
@@ -469,8 +469,8 @@ impl Renderer {
             moved,
             moved_by: [0; 2],
             emphasis: Grown::new(device, "kelvin emphasis", 4096, max_binding),
-            lods: Grown::new(device, "kelvin lods", 4096, max_binding),
-            tints: Grown::new(device, "kelvin tints", 4096, max_binding),
+            looks: Grown::new(device, "kelvin looks", 4096, max_binding),
+            look_of: Grown::new(device, "kelvin look ids", 4096, max_binding),
             tones: Grown::new(device, "kelvin tones", 64 * std::mem::size_of::<Tone>() as u64, max_binding),
             shared_layout,
             layer_layout,
@@ -548,17 +548,17 @@ impl Renderer {
         if self.emphasis.write(device, queue, &scene.emphasis.items, Some(dirty)) {
             self.shared = None;
         }
-        let dirty = scene.lods.take_dirty();
+        let dirty = scene.looks.take_dirty();
         self.changed |= !dirty.is_empty();
-        if self.lods.write(device, queue, &scene.lods.items, Some(dirty)) {
+        if self.looks.write(device, queue, &scene.looks.items, Some(dirty)) {
             self.shared = None;
         }
-        let dirty = scene.tints.take_dirty();
+        let dirty = scene.look_of.take_dirty();
         self.changed |= !dirty.is_empty();
-        if self.tints.write(device, queue, &scene.tints.items, Some(dirty)) {
+        if self.look_of.write(device, queue, &scene.look_of.items, Some(dirty)) {
             self.shared = None;
         }
-        let lods = &scene.lods.items;
+        let lods = (&scene.look_of.items[..], &scene.looks.items[..]);
         for (i, layer) in scene.layers.iter_mut().enumerate() {
             let prims = layer.prims.take_dirty();
             let tris = layer.tris.take_dirty();
@@ -596,14 +596,14 @@ impl Renderer {
         if self.emphasis.write(device, queue, &scene.emphasis.items, None) {
             self.shared = None;
         }
-        if self.lods.write(device, queue, &scene.lods.items, None) {
+        if self.looks.write(device, queue, &scene.looks.items, None) {
             self.shared = None;
         }
-        if self.tints.write(device, queue, &scene.tints.items, None) {
+        if self.look_of.write(device, queue, &scene.look_of.items, None) {
             self.shared = None;
         }
         for (i, layer) in scene.layers.iter().enumerate() {
-            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, None, Some(&layer.images), Some(&layer.palette), &scene.lods.items);
+            self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, None, Some(&layer.images), Some(&layer.palette), (&scene.look_of.items, &scene.looks.items));
         }
         self.write_moved(queue, scene, true);
     }
@@ -618,7 +618,7 @@ impl Renderer {
         dirty: Option<(Vec<Range<u32>>, Vec<Range<u32>>)>,
         images: Option<&[PlacedImage]>,
         palette: Option<&[[f32; 4]]>,
-        lods: &[[f32; 2]],
+        lods: (&[u32], &[Look]),
     ) {
         while self.layers.len() <= index {
             let prims = Grown::new(device, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);

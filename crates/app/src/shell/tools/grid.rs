@@ -545,6 +545,10 @@ pub fn marker(s: &State, anchor: Anchor) -> El {
 }
 
 #[cfg(test)]
+#[path = "snap_drag_tests.rs"]
+mod snap_drag_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

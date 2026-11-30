@@ -1111,14 +1111,39 @@ impl State {
     fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
         self.finish_edit();
         let mut rebuild = None;
+        let mut documents = Some(move |s: &mut State| s.refresh_documents(sheets));
         if board != BoardChange::None {
-            rebuild = self.prepare_board_rebuild(board);
+            rebuild = self.prepare_board_rebuild_beside(board, &mut documents);
             self.viewer3d.board_changed();
             if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
         }
-        let Some(engine) = &self.engine else { return };
+        let refreshed = match documents.take() {
+            Some(documents) => documents(self),
+            None => self.engine.is_some(),
+        };
+        if !refreshed {
+            return;
+        }
+        if sheets {
+            self.rebuild_sheet();
+        }
+        self.rebuild_footprint(false);
+        self.rebuild_symbol(false);
+        let ids = std::mem::take(&mut self.selected);
+        self.set_selection(ids);
+        self.sync_check_settings();
+        net_navigator::refresh(self);
+        net_inspector::refresh(self);
+        search_pane::refresh(self);
+        if let Some(job) = rebuild {
+            self.start_board_rebuild(job);
+        }
+    }
+
+    fn refresh_documents(&mut self, sheets: bool) -> bool {
+        let Some(engine) = &self.engine else { return false };
         if let (true, Some(schematic), Some(old)) = (sheets, engine.design().schematic.as_ref(), self.sheets.as_mut()) {
             let mut fresh = Sheets::new(schematic, engine.project.as_ref());
             let path = &old.entries[old.current].path;
@@ -1153,20 +1178,7 @@ impl State {
         doc.agent = std::mem::take(&mut self.doc.agent);
         doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
-        if sheets {
-            self.rebuild_sheet();
-        }
-        self.rebuild_footprint(false);
-        self.rebuild_symbol(false);
-        let ids = std::mem::take(&mut self.selected);
-        self.set_selection(ids);
-        self.sync_check_settings();
-        net_navigator::refresh(self);
-        net_inspector::refresh(self);
-        search_pane::refresh(self);
-        if let Some(job) = rebuild {
-            self.start_board_rebuild(job);
-        }
+        true
     }
 
     fn rebuild_board(&mut self, change: BoardChange) {
@@ -1183,6 +1195,10 @@ impl State {
     }
 
     fn prepare_board_rebuild(&mut self, change: BoardChange) -> Option<Rebuild> {
+        self.prepare_board_rebuild_beside(change, &mut None::<fn(&mut State) -> bool>)
+    }
+
+    fn prepare_board_rebuild_beside(&mut self, change: BoardChange, beside: &mut Option<impl FnOnce(&mut State) -> bool>) -> Option<Rebuild> {
         self.finish_board_rebuild();
         let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
@@ -1193,34 +1209,25 @@ impl State {
         let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
         let emphasis = self.board_emphasis();
-        let canvas = &mut self.canvases[BOARD];
         if in_background {
-            let carry = match (&change, self.pcb.as_mut()) {
-                (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, &mut canvas.scene),
-                _ => None,
-            };
-            let carry = match (carry, self.pcb.take()) {
-                (Some(carry), old) => {
-                    self.pcb = old;
-                    Some(carry)
+            let board = board.clone();
+            let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
+            let pcb = self.pcb.take();
+            let (pcb, carry) = std::thread::scope(|scope| {
+                let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                if let Some(beside) = beside.take() {
+                    beside(self);
                 }
-                (None, Some(mut old)) => {
-                    let carry = match &change {
-                        BoardChange::Items(ids) => Some(old.hand_over(&mut canvas.scene, board, ids)),
-                        _ => {
-                            old.hide_removed(&mut canvas.scene, board);
-                            None
-                        }
-                    };
-                    drop_later(old);
-                    carry
-                }
-                (None, None) => None,
-            };
-            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, emphasis, uploaded: canvas.scene.clone() };
+                carrying.join().expect("the carry of the shown board ends")
+            });
+            self.pcb = pcb;
+            let canvas = &mut self.canvases[BOARD];
+            canvas.scene = scene;
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, emphasis, uploaded: canvas.scene.clone() };
             self.connecting = None;
             return Some(job);
         }
+        let canvas = &mut self.canvases[BOARD];
         let carried = match (change, self.pcb.take()) {
             (BoardChange::Items(ids), Some(mut old)) => {
                 let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
@@ -2575,6 +2582,28 @@ impl Drop for Saving {
         if let Some(writing) = self.writing.take() {
             let _ = writing.join();
         }
+    }
+}
+
+fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+    let carry = match (change, pcb.as_mut()) {
+        (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, scene),
+        _ => None,
+    };
+    match (carry, pcb) {
+        (Some(carry), old) => (old, Some(carry)),
+        (None, Some(mut old)) => {
+            let carry = match change {
+                BoardChange::Items(ids) => Some(old.hand_over(scene, board, ids)),
+                _ => {
+                    old.hide_removed(scene, board);
+                    None
+                }
+            };
+            drop_later(old);
+            (None, carry)
+        }
+        (None, None) => (None, None),
     }
 }
 

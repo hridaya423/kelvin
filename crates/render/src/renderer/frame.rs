@@ -217,7 +217,7 @@ impl Renderer {
         let total = units.iter().sum::<f64>() + composite_units;
         let full_ms = self.full_ms.unwrap_or((total * self.guess_ms_per_unit) as f32);
         let budget_ms = self.part_budget_ms();
-        let parts = (full_ms / budget_ms).round().max(1.0) as u32;
+        let parts = (full_ms / budget_ms).ceil().max(1.0) as u32;
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let opening = self.board.is_none();
         let split = continuing || (reuse.is_none() && parts > 1 && (preview || opening));
@@ -264,7 +264,7 @@ impl Renderer {
             let mut pending = self.pending.take().expect("a split draw has its pending frame");
             queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&pending.view));
             let mut spent = 0.0;
-            let parts_left = (pending.left / pending.total * f64::from(full_ms) / f64::from(budget_ms)).round().max(1.0);
+            let parts_left = (pending.left / pending.total * f64::from(full_ms) / f64::from(budget_ms)).ceil().max(1.0);
             let budget = if parts_left > 1.0 { pending.left / parts_left } else { f64::INFINITY };
             let first = pending.slices_done;
             while pending.slices_done < slices && (spent == 0.0 || spent + units[pending.slices_done as usize] / 2.0 <= budget) {

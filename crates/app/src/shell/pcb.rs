@@ -341,11 +341,7 @@ impl Pcb {
 
     fn repaint(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
         let items: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id)).copied().filter(|item| !matches!(item, ItemId::Zone(_) | ItemId::FpZone(..))).collect();
-        self.with(scene, |b, inputs| {
-            for &item in &items {
-                b.update_item(board, inputs, item);
-            }
-        });
+        self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
     }
 
     pub fn new(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
@@ -509,13 +505,9 @@ impl Pcb {
 
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         let before = std::mem::replace(&mut self.inputs, connected.inputs);
-        let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().chain(&before.unconnected).map(|&(uuid, _)| uuid).collect();
+        let stripped: HashSet<Kiid> = self.inputs.unconnected.symmetric_difference(&before.unconnected).map(|&(uuid, _)| uuid).collect();
         let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
-        self.with(scene, |b, inputs| {
-            for &item in &items {
-                b.update_item(board, inputs, item);
-            }
-        });
+        self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
         self.edges = connected
             .edges
             .iter()

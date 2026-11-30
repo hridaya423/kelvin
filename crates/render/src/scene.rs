@@ -356,8 +356,8 @@ impl Scene {
         assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
         self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
             let (prims_out, tris_out) = (Arc::make_mut(&mut layer.prims.items), Arc::make_mut(&mut layer.tris.items));
-            prims_out.reserve_exact(prim_count as usize);
-            tris_out.reserve_exact(tri_count as usize);
+            prims_out.reserve_exact(pool::with_room(prim_count as usize));
+            tris_out.reserve_exact(pool::with_room(tri_count as usize));
             for &id in ids {
                 let (p, k) = sources[id as usize];
                 let (prims, tris) = parts[p as usize].part(k as usize);
@@ -792,19 +792,17 @@ impl Scene {
 
     pub fn clear_emphasis(&mut self) {
         self.settle();
-        let lit: Vec<u32> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, _)| k as u32).collect();
-        for word in lit {
-            self.emphasis.write(word, 0);
+        let lit: Vec<(u32, u32)> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, &word)| (k as u32, word)).collect();
+        for (k, word) in lit {
+            self.emphasis.write(k, 0);
+            (0..4).filter(|byte| (word >> (byte * 8)) & 0xFF != 0).for_each(|byte| self.damage_slot(k * 4 + byte));
         }
         self.layers.iter_mut().for_each(|layer| layer.highlighted.clear());
         self.dim_normal = false;
     }
 
-    pub(crate) fn redraw_whole(&mut self) {
-        self.damage = None;
-    }
-
     pub fn share_with(&mut self, base: &Scene) {
+        pool::keep_room(&mut self.slots);
         self.emphasis.share_with(&base.emphasis);
         self.lods.share_with(&base.lods);
         self.tints.share_with(&base.tints);
@@ -815,16 +813,25 @@ impl Scene {
     }
 
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
-        self.emphasis.inherit(&mut uploaded.emphasis);
-        self.lods.inherit(&mut uploaded.lods);
-        self.tints.inherit(&mut uploaded.tints);
+        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.lods.inherit(&mut uploaded.lods), self.tints.inherit(&mut uploaded.tints)].iter().all(|&kept| kept);
+        exact &= self.layers.len() == uploaded.layers.len();
         for (layer, old) in self.layers.iter_mut().zip(&mut uploaded.layers) {
-            layer.prims.inherit(&mut old.prims);
-            layer.tris.inherit(&mut old.tris);
+            exact &= layer.prims.inherit(&mut old.prims);
+            exact &= layer.tris.inherit(&mut old.tris);
             let same = |a: &PlacedImage, b: &PlacedImage| (a.handle, a.min, a.max) == (b.handle, b.min, b.max) && Arc::ptr_eq(&a.image, &b.image);
             let same_images = layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b));
             layer.images_dirty = if same_images { old.images_dirty } else { true };
             layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
+            exact &= same_images && layer.palette == old.palette;
+        }
+        match (exact, self.damage.as_mut(), uploaded.damage.as_ref()) {
+            (true, Some(list), Some(pending)) => {
+                list.extend(pending.iter().copied());
+                if list.len() > DAMAGE_LIMIT {
+                    self.damage = None;
+                }
+            }
+            _ => self.damage = None,
         }
         std::thread::spawn(move || drop(uploaded));
     }

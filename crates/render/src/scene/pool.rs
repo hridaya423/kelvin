@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -5,19 +6,20 @@ use bytemuck::{Pod, Zeroable};
 use rayon::prelude::*;
 
 const COMPARED: usize = 512;
+const ROOM_SHARE: usize = 16;
 
 #[derive(Clone)]
 pub(crate) struct Pool<T> {
     pub(crate) items: Arc<Vec<T>>,
     pub(crate) dirty: Vec<Range<u32>>,
     pub(crate) live: usize,
-    pub(super) free: Vec<Range<u32>>,
+    pub(super) free: BTreeMap<u32, Vec<u32>>,
     pub(super) base: Option<(Arc<Vec<T>>, Vec<Range<u32>>)>,
 }
 
 impl<T> Default for Pool<T> {
     fn default() -> Pool<T> {
-        Pool { items: Arc::default(), dirty: Vec::new(), live: 0, free: Vec::new(), base: None }
+        Pool { items: Arc::default(), dirty: Vec::new(), live: 0, free: BTreeMap::new(), base: None }
     }
 }
 
@@ -27,13 +29,16 @@ impl<T: Pod + Zeroable> Pool<T> {
             return 0..0;
         }
         let n = items.len() as u32;
-        let start = match self.free.iter().position(|r| r.end - r.start >= n) {
-            Some(i) => {
-                let r = self.free.swap_remove(i);
-                if r.end - r.start > n {
-                    self.free.push(r.start + n..r.end);
+        let start = match self.free.range_mut(n..).next() {
+            Some((&len, starts)) => {
+                let start = starts.pop().expect("a listed length has a free range");
+                if starts.is_empty() {
+                    self.free.remove(&len);
                 }
-                r.start
+                if len > n {
+                    self.free.entry(len - n).or_default().push(start + n);
+                }
+                start
             }
             None => {
                 let start = self.items.len() as u32;
@@ -56,7 +61,7 @@ impl<T: Pod + Zeroable> Pool<T> {
         self.live -= (range.end - range.start) as usize;
         Arc::make_mut(&mut self.items)[range.start as usize..range.end as usize].fill(T::zeroed());
         self.mark(range.clone());
-        self.free.push(range);
+        self.free.entry(range.end - range.start).or_default().push(range.start);
     }
 
     pub(super) fn rewrite(&mut self, range: Range<u32>, items: &[T]) -> Range<u32> {
@@ -97,6 +102,7 @@ impl<T: Pod + Zeroable> Pool<T> {
     where
         T: Sync,
     {
+        keep_room(&mut self.items);
         let (len, shown) = (self.items.len(), base.items.len());
         if len < shown {
             return;
@@ -110,21 +116,34 @@ impl<T: Pod + Zeroable> Pool<T> {
         self.base = Some((base.items.clone(), ranges));
     }
 
-    pub(super) fn inherit(&mut self, uploaded: &mut Pool<T>) {
+    pub(super) fn inherit(&mut self, uploaded: &mut Pool<T>) -> bool {
         let whole = 0..self.items.len() as u32;
         let Some((_, ranges)) = self.base.take().filter(|(base, _)| Arc::ptr_eq(base, &uploaded.items)) else {
             self.dirty = vec![whole];
-            return;
+            return false;
         };
         self.dirty = ranges;
         self.dirty.extend(uploaded.dirty.iter().cloned());
         if Arc::ptr_eq(&self.items, &uploaded.items) {
             uploaded.items = Arc::default();
         }
+        true
     }
 
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
         merge_dirty(std::mem::take(&mut self.dirty))
+    }
+}
+
+pub(super) fn with_room(len: usize) -> usize {
+    len + len / ROOM_SHARE + COMPARED
+}
+
+pub(super) fn keep_room<T>(items: &mut Arc<Vec<T>>) {
+    if let Some(items) = Arc::get_mut(items)
+        && items.capacity() < with_room(items.len()) - (with_room(items.len()) - items.len()) / 2
+    {
+        items.reserve_exact(with_room(items.len()) - items.len());
     }
 }
 

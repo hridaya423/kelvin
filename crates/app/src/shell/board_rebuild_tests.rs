@@ -60,3 +60,21 @@ fn a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the
         assert_eq!(settled(&mut background), settled(&mut shown), "an undo draws the same scene");
     }
 }
+
+#[test]
+fn a_footprint_value_edited_on_the_board_updates_its_row_of_the_kept_component_list() {
+    use super::model::{Document, kept_components};
+    let Some(mut s) = board(false) else { return };
+    let paths = s.sheet_paths();
+    let engine = s.engine.as_mut().unwrap();
+    let old = engine.design().board_snapshot().unwrap();
+    let kept = Document::from_engine(engine, &paths).components;
+    let id = old.footprints[3].uuid.to_string();
+    let mut rows = engine.query("board.footprint_field_table", &json!({ "footprint": id })).unwrap()["fields"].as_array().unwrap().clone();
+    rows[1]["text"] = json!("4k7 edited");
+    engine.apply_batch(&[Call { command: "board.edit_footprint_fields".into(), args: json!({ "footprint": id, "rows": rows }) }]).unwrap();
+    let new = engine.design().board_snapshot().unwrap();
+    let whole = Document::from_engine(engine, &paths).components;
+    assert_ne!(kept, whole, "the edit changes the component list");
+    assert_eq!(kept_components(&old, &new, kept), Some(whole));
+}

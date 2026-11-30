@@ -34,16 +34,11 @@ pub fn hover_batch(s: &State, at: V2, keep: &dyn Fn(Kiid) -> bool) -> Constructi
     let Some(host) = board::host(s) else { return Vec::new() };
     let (pcb, b) = (host.pcb, host.board);
     let active = PcbLayerId(i32::from(s.doc.active_layer.0));
-    let mut ids: Vec<Kiid> = s.canvases[host.canvas]
-        .scene
-        .hit_test(at, 0)
-        .into_iter()
-        .filter_map(|(handle, _)| pcb.item_of(handle).and_then(board::engine_item))
-        .filter(|item| keep(host.top(*item).uuid(b)) && (s.snap_all_layers() || item.is_on_layer(b, active)))
-        .map(|item| item.uuid(b))
-        .collect();
-    ids.dedup();
-    temporary_batch(&ids[..ids.len().min(1)])
+    let all_layers = s.snap_all_layers();
+    let accepted = |handle| pcb.item_of(handle).and_then(board::engine_item).filter(|item| keep(host.top(*item).uuid(b)) && (all_layers || item.is_on_layer(b, active)));
+    let first = s.canvases[host.canvas].scene.first_hit(at, 0, &|handle| accepted(handle).is_some());
+    let ids: Vec<Kiid> = first.and_then(accepted).map(|item| item.uuid(b)).into_iter().collect();
+    temporary_batch(&ids)
 }
 
 fn dashed(mut shape: Shape, points: &[[f32; 2]], width: f32, color: Color) -> Shape {

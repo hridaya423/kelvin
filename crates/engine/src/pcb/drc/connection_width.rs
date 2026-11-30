@@ -181,6 +181,8 @@ fn min_checker(run: &mut DrcRun, poly: &ShapePolySet, layer: PcbLayerId, min_wid
     }
 }
 
+const LAYERS_AT_ONCE: usize = 6;
+
 pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::ConnectionWidth) {
         return true;
@@ -251,17 +253,24 @@ pub fn run(run: &mut DrcRun) -> bool {
             units.push((index, widths));
         }
     }
-    run.for_each_unit(&units, |run, (index, widths)| {
-        let key = keys[*index];
-        let mut poly = ShapePolySet::new();
-        for &item in &dataset[&key] {
-            board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
+    let copper = Lset::all_cu_mask(pcb.copper_layer_count).seq();
+    let layer_group = |unit: &(usize, Vec<(i32, usize)>)| copper.iter().position(|&layer| layer == keys[unit.0].1).unwrap_or(0) / LAYERS_AT_ONCE;
+    for group in units.chunk_by(|a, b| layer_group(a) == layer_group(b)) {
+        run.for_each_unit(group, |run, (index, widths)| {
+            let key = keys[*index];
+            let mut poly = ShapePolySet::new();
+            for &item in &dataset[&key] {
+                board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
+            }
+            poly.fracture(true);
+            for &(min_width, done) in widths {
+                min_checker(run, &poly, key.1, min_width, epsilon);
+                run.report_progress(done, total);
+            }
+        });
+        if run.cancelled {
+            break;
         }
-        poly.fracture(true);
-        for &(min_width, done) in widths {
-            min_checker(run, &poly, key.1, min_width, epsilon);
-            run.report_progress(done, total);
-        }
-    });
+    }
     !run.cancelled
 }

@@ -8,8 +8,15 @@ pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
     png_of(&render_rgba(scene, camera, size), size)
 }
 
-pub fn render_png_moves(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
-    png_of(&render_rgba_cameras(scene, cameras, size, redraw_all, split_ms, rest), size)
+pub type Edit<'a> = &'a mut dyn FnMut(usize, &mut Scene);
+
+pub fn render_png_moves(scene: &mut Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool, edit: Edit) -> Vec<u8> {
+    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms, rest), size)
+}
+
+enum Frames<'a> {
+    Shared(&'a Scene),
+    Edited(&'a mut Scene, Edit<'a>),
 }
 
 fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
@@ -29,15 +36,18 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
 }
 
 fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<u8> {
-    render_rgba_cameras(scene, &vec![*camera; frames], size, false, None, false)
+    render_rgba_cameras(Frames::Shared(scene), &vec![*camera; frames], size, false, None, false)
 }
 
 const REST_FRAMES: usize = 64;
 
-fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
+fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
-    renderer.upload(&device, &queue, scene);
+    match &mut frames {
+        Frames::Shared(scene) => renderer.upload(&device, &queue, scene),
+        Frames::Edited(scene, _) => renderer.sync(&device, &queue, scene),
+    }
     let mut cameras = cameras.to_vec();
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin png"),
@@ -62,6 +72,14 @@ fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redr
     while frame < cameras.len() {
         let camera = cameras[frame];
         let camera = &camera;
+        if let Frames::Edited(scene, edit) = &mut frames {
+            edit(frame, scene);
+            renderer.sync(&device, &queue, scene);
+        }
+        let scene: &Scene = match &frames {
+            Frames::Shared(scene) => scene,
+            Frames::Edited(scene, _) => scene,
+        };
         if redraw_all {
             renderer.redraw_all();
         }
@@ -124,10 +142,10 @@ pub struct FrameTiming {
     pub pending: bool,
 }
 
-pub fn render_timings(scene: &Scene, frames: &[(Camera, (u32, u32))], split: bool) -> Vec<FrameTiming> {
+pub fn render_timings(scene: &mut Scene, frames: &[(Camera, (u32, u32))], split: bool, edit: Edit) -> Vec<FrameTiming> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
-    renderer.upload(&device, &queue, scene);
+    renderer.sync(&device, &queue, scene);
     let widest = frames.iter().fold((1, 1), |m, f| (m.0.max(f.1.0), m.1.max(f.1.1)));
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin timing"),
@@ -147,9 +165,12 @@ pub fn render_timings(scene: &Scene, frames: &[(Camera, (u32, u32))], split: boo
     let period = f64::from(queue.get_timestamp_period());
     frames
         .iter()
-        .map(|&(camera, size)| {
+        .enumerate()
+        .map(|(frame, &(camera, size))| {
             let camera = &camera;
+            edit(frame, scene);
             let started = std::time::Instant::now();
+            renderer.sync(&device, &queue, scene);
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin timing") });
             if stamps {
                 encoder.write_timestamp(&queries, 0);
@@ -490,8 +511,8 @@ mod tests {
             }
             let last = cameras.last().expect("a gesture");
             let whole = render_rgba(&scene, last, size);
-            let preview = render_rgba_cameras(&scene, &cameras, size, false, Some(40.0), false);
-            let rested = render_rgba_cameras(&scene, &cameras, size, false, Some(40.0), true);
+            let preview = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some(40.0), false);
+            let rested = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some(40.0), true);
             let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
             assert!(differ(&preview, &whole) > 100, "the gesture's last frame shows the preview, mirror {mirror}");
             assert_eq!(differ(&rested, &whole), 0, "pixels that differ between the rested and the whole frame, mirror {mirror}");
@@ -509,11 +530,65 @@ mod tests {
                 let at: Camera = *cameras.last().expect("a start camera");
                 cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
             }
-            let panned = render_rgba_cameras(&scene, &cameras, size, false, None, false);
-            let whole = render_rgba_cameras(&scene, &cameras, size, true, None, false);
+            let panned = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, None, false);
+            let whole = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, true, None, false);
             assert!(whole.chunks(4).filter(|p| p[1] > 150).count() > 50, "the scene draws");
             let different = panned.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
             assert_eq!(different, 0, "pixels that differ between the panned and the whole frame, mirror {mirror}");
+        }
+    }
+
+    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let mut scene = busy_scene(mirror);
+        scene.dim_normal = true;
+        let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
+        let handles: Vec<crate::scene::Handle> = (0..6).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
+        scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
+        let before = render_rgba(&scene, &camera, size);
+        let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
+        let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 5], size, false, None, false);
+        let whole = render_rgba(&scene, &camera, size);
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        (differ(&before, &whole), differ(&edited, &whole))
+    }
+
+    #[test]
+    fn a_selection_drawn_in_place_equals_a_whole_draw_of_the_selected_scene() {
+        for mirror in [false, true] {
+            let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
+                use crate::scene::Emphasis;
+                match frame {
+                    1 => scene.set_emphasis(handles[0], Emphasis::Highlight),
+                    2 => {
+                        scene.set_emphasis(handles[0], Emphasis::Normal);
+                        scene.set_emphasis(handles[3], Emphasis::Highlight);
+                    }
+                    _ => {}
+                }
+            });
+            assert!(changed > 20, "the selection changes the picture: {changed} pixels, mirror {mirror}");
+            assert_eq!(wrong, 0, "pixels that differ between the selection drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn an_edit_drawn_in_place_equals_a_whole_draw_of_the_edited_scene() {
+        for mirror in [false, true] {
+            let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| match frame {
+                1 => scene.translate(handles[1], V2::new(60_000, -40_000)),
+                2 => {
+                    scene.remove(handles[2]);
+                    scene.replace(handles[4], &Shape::Segment { a: V2::new(200_000, 100_000), b: V2::new(400_000, 350_000), width: 20_000 });
+                }
+                3 => {
+                    scene.insert(crate::scene::LayerId(0), &Shape::Circle { center: V2::new(-300_000, -200_000), radius: 50_000 });
+                }
+                _ => {}
+            });
+            assert!(changed > 20, "the edit changes the picture: {changed} pixels, mirror {mirror}");
+            assert_eq!(wrong, 0, "pixels that differ between the edit drawn in place and a whole draw, mirror {mirror}");
         }
     }
 

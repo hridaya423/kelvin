@@ -527,10 +527,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             Some(generator) => preview_pattern(s, generator),
             None => {
                 let index = editor(s).canvas();
-                let scene = &mut s.canvases[index].scene;
-                for h in handles {
-                    scene.translate(h, by);
-                }
+                s.canvases[index].scene.translate_all(&handles, by);
             }
         }
     }
@@ -656,10 +653,7 @@ fn restore(s: &mut State, m: &Move) {
         return;
     }
     let index = editor(s).canvas();
-    let scene = &mut s.canvases[index].scene;
-    for &h in &m.handles {
-        scene.translate(h, -m.shown);
-    }
+    s.canvases[index].scene.translate_all(&m.handles, -m.shown);
 }
 
 fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {

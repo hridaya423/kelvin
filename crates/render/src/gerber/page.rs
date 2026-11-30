@@ -35,7 +35,7 @@ pub struct PageLook {
     pub limits_color: [f64; 4],
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Page {
     shown: Option<PageLook>,
     layers: DsLayers,

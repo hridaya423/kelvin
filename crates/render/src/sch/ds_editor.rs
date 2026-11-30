@@ -39,7 +39,7 @@ pub struct DrawingSheetScene {
     pub layers: DsLayers,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DsLayers(HashMap<([u32; 4], bool), LayerId>);
 
 impl DsLayers {

@@ -542,14 +542,20 @@ mod tests {
         }
     }
 
-    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
-        let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+    fn probed_scene(mirror: bool) -> (Scene, Vec<crate::scene::Handle>) {
         let mut scene = busy_scene(mirror);
         scene.dim_normal = true;
+        scene.lod_scale = 40.0;
         let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
         let handles: Vec<crate::scene::Handle> = (0..6).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
         scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
+        (scene, handles)
+    }
+
+    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let (mut scene, handles) = probed_scene(mirror);
         let before = render_rgba(&scene, &camera, size);
         let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
         let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 6], size, false, None, false);
@@ -593,6 +599,89 @@ mod tests {
             });
             assert!(changed > 20, "the edit changes the picture: {changed} pixels, mirror {mirror}");
             assert_eq!(wrong, 0, "pixels that differ between the edit drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn a_new_scene_that_inherits_the_upload_of_the_shown_scene_draws_the_pixels_of_a_whole_upload() {
+        use crate::scene::{Emphasis, Handle};
+        let (tinted, written) = (Handle(54), Handle(50));
+        for mirror in [false, true] {
+            for later in [false, true] {
+                let mut rebuilt: Option<Scene> = None;
+                let (changed, wrong) = edited_against_whole(mirror, &mut |frame, shown, handles| match frame {
+                    1 => shown.set_tint(tinted, 2),
+                    2 => {
+                        shown.set_tint(tinted, 1);
+                        let uploaded = shown.clone();
+                        let (mut new, _) = probed_scene(mirror);
+                        new.translate(handles[1], V2::new(60_000, -40_000));
+                        new.replace(handles[4], &Shape::Segment { a: V2::new(200_000, 100_000), b: V2::new(400_000, 350_000), width: 20_000 });
+                        new.set_emphasis(handles[2], Emphasis::Highlight);
+                        new.share_with(&uploaded);
+                        drop(uploaded);
+                        if later {
+                            shown.translate(written, V2::new(90_000, 70_000));
+                            rebuilt = Some(new);
+                        } else {
+                            let uploaded = std::mem::replace(shown, new);
+                            shown.inherit_upload(uploaded);
+                        }
+                    }
+                    3 => {
+                        if let Some(new) = rebuilt.take() {
+                            let uploaded = std::mem::replace(shown, new);
+                            shown.inherit_upload(uploaded);
+                        }
+                    }
+                    4 => shown.translate(handles[2], V2::new(-30_000, 20_000)),
+                    _ => {}
+                });
+                assert!(changed > 20, "the new scene changes the picture: {changed} pixels, mirror {mirror}, installed a frame later {later}");
+                assert_eq!(wrong, 0, "pixels that differ between the inherited upload and a whole upload, mirror {mirror}, installed a frame later {later}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_drawn_with_the_moving_offset_equals_the_shapes_moved_one_by_one_in_picture_hits_and_queries() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let steps = [V2::new(30_000, 10_000), V2::new(25_000, -40_000), V2::new(-5_000, 60_000)];
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        let points: Vec<V2> = (-20..20).flat_map(|x| (-15..15).map(move |y| V2::new(x * 35_000 + 3_000, y * 30_000 - 7_000))).collect();
+        let boxes = [(V2::new(-700_000, -450_000), V2::new(700_000, 450_000)), (V2::new(-300_000, -200_000), V2::new(-100_000, 50_000)), (V2::new(-120_000, -60_000), V2::new(-110_000, -50_000))];
+        for mirror in [false, true] {
+            for (lo, hi, many) in [(V2::new(-700_000, -450_000), V2::new(0, 0), true), (V2::new(-200_000, -100_000), V2::new(-60_000, 0), false)] {
+                let mut eager = busy_scene(mirror);
+                let handles = eager.query(lo, hi);
+                assert_eq!(handles.len() > 32, many, "{} shapes picked", handles.len());
+                let before = render_rgba(&eager, &camera, size);
+                for by in steps {
+                    handles.iter().for_each(|&h| eager.translate(h, by));
+                }
+                let mut dragged = busy_scene(mirror);
+                dragged.build_hit_index();
+                let edited = render_rgba_cameras(Frames::Edited(&mut dragged, &mut |frame, s| if let Some(&by) = steps.get(frame.wrapping_sub(1)) { s.translate_all(&handles, by) }), &[camera; 5], size, false, None, false);
+                let whole = render_rgba(&eager, &camera, size);
+                assert!(differ(&before, &whole) > 20, "the drag changes the picture, mirror {mirror}, many {many}");
+                assert_eq!(differ(&edited, &whole), 0, "pixels that differ between the drag drawn in place and the shapes moved one by one, mirror {mirror}, many {many}");
+                for settled in [false, true] {
+                    if settled {
+                        dragged.settle();
+                    }
+                    for &p in &points {
+                        assert_eq!(dragged.hit_test(p, 9_000), eager.hit_test(p, 9_000), "hits at {p:?}, settled {settled}");
+                    }
+                    for (lo, hi) in boxes {
+                        assert_eq!(dragged.query(lo, hi), eager.query(lo, hi), "query {lo:?} {hi:?}, settled {settled}");
+                    }
+                    for &h in &handles {
+                        assert_eq!(dragged.bounds(h), eager.bounds(h));
+                    }
+                }
+                assert_eq!(differ(&render_rgba(&dragged, &camera, size), &whole), 0, "the settled scene draws the same picture");
+            }
         }
     }
 

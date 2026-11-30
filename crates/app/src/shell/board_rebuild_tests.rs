@@ -33,7 +33,7 @@ fn connect(s: &mut State) {
 fn settled(s: &mut State) -> Vec<u64> {
     s.finish_board_rebuild();
     connect(s);
-    s.canvases[BOARD].scene.digest()
+    s.canvases[BOARD].scene.digest_drawn()
 }
 
 #[test]
@@ -50,6 +50,7 @@ fn a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the
         shown.engine_apply(call.clone()).unwrap();
         background.engine_apply(call.clone()).unwrap();
         assert!(background.rebuilding.is_some(), "{} rebuilds the board on a thread", call.command);
+        assert_eq!(background.pcb.is_some(), call.command != "item.delete", "{} updates the changed items of the shown scene", call.command);
         assert_eq!(settled(&mut background), settled(&mut shown), "{} draws the same scene", call.command);
         assert!(background.pcb.as_ref().unwrap().holds_board(background.engine.as_ref().unwrap().design().pcb()));
     }

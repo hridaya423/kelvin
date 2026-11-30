@@ -203,6 +203,15 @@ impl HitIndex {
         }
     }
 
+    pub(crate) fn admits(&self, (a0, a1): (V2, V2), lo: V2, hi: V2) -> bool {
+        let (a, b) = self.range(a0, a1);
+        if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
+            return a0.x <= hi.x && a1.x >= lo.x && a0.y <= hi.y && a1.y >= lo.y;
+        }
+        let (c, d) = self.range(lo, hi);
+        a[0] <= d[0] && c[0] <= b[0] && a[1] <= d[1] && c[1] <= b[1]
+    }
+
     pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
         let (a, b) = self.range(lo, hi);
         let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;

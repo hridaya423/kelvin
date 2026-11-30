@@ -2,12 +2,16 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use bytemuck::{Pod, Zeroable};
 use rayon::prelude::*;
 use kelvin_engine::geom::V2;
 
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
+
+mod pool;
+
+pub(crate) use pool::Pool;
+use pool::merge_dirty;
 
 const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
@@ -15,6 +19,8 @@ const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
 const LIT_RANGE_GAP: u32 = 256;
 const LIT_RANGES: usize = 64;
+const MOVING: u32 = 0x80;
+const FEW_MOVING: usize = 32;
 
 pub type Rgb = [f32; 3];
 
@@ -77,6 +83,12 @@ impl Encoded {
 
     pub fn push(&mut self, shape: &Shape) {
         encode::encode(shape, 0, &mut self.prims, &mut self.tris);
+        self.ends.push((self.prims.len(), self.tris.len()));
+    }
+
+    pub(crate) fn push_encoded(&mut self, prims: &[GpuPrim], tris: &[GpuTri]) {
+        self.prims.extend_from_slice(prims);
+        self.tris.extend_from_slice(tris);
         self.ends.push((self.prims.len(), self.tris.len()));
     }
 
@@ -157,7 +169,7 @@ pub struct Scene {
     pub min_line_px: f32,
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
-    slots: Vec<Slot>,
+    slots: Arc<Vec<Slot>>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
     pub(crate) lods: Pool<[f32; 2]>,
@@ -166,8 +178,19 @@ pub struct Scene {
     scratch_tris: Vec<GpuTri>,
     index: OnceLock<HitIndex>,
     damage: Option<Vec<(u32, (V2, V2))>>,
+    moving: Option<Moving>,
 }
 
+#[derive(Clone)]
+struct Moving {
+    ids: Vec<u32>,
+    by: V2,
+    boxes: Vec<(u32, (V2, V2))>,
+    points: Vec<(u32, (V2, V2))>,
+    chunks: Vec<(u32, u32, (V2, V2))>,
+}
+
+#[derive(Clone)]
 pub(crate) struct Layer {
     pub(crate) style: LayerStyle,
     pub(crate) prims: Pool<GpuPrim>,
@@ -200,7 +223,7 @@ impl Scene {
             min_line_px: 1.0,
             layers: Vec::new(),
             order: Vec::new(),
-            slots: Vec::new(),
+            slots: Arc::default(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
             lods: Pool::default(),
@@ -209,6 +232,7 @@ impl Scene {
             scratch_tris: Vec::new(),
             index: OnceLock::new(),
             damage: None,
+            moving: None,
         }
     }
 
@@ -284,7 +308,7 @@ impl Scene {
         match self.free_slots.pop() {
             Some(id) => id,
             None => {
-                self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
+                Arc::make_mut(&mut self.slots).push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
                 let id = self.slots.len() as u32 - 1;
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
@@ -300,7 +324,7 @@ impl Scene {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
-        self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
+        Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
         self.place_image(layer.0, id, shape);
         self.write_emphasis(id, Emphasis::Normal);
         self.lods.write(id, [0.0; 2]);
@@ -336,13 +360,14 @@ impl Scene {
         }
         assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
         self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
-            layer.prims.items.reserve_exact(prim_count as usize);
-            layer.tris.items.reserve_exact(tri_count as usize);
+            let (prims_out, tris_out) = (Arc::make_mut(&mut layer.prims.items), Arc::make_mut(&mut layer.tris.items));
+            prims_out.reserve_exact(prim_count as usize);
+            tris_out.reserve_exact(tri_count as usize);
             for &id in ids {
                 let (p, k) = sources[id as usize];
                 let (prims, tris) = parts[p as usize].part(k as usize);
-                layer.prims.items.extend(prims.iter().map(|q| GpuPrim { shape: id, ..*q }));
-                layer.tris.items.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+                prims_out.extend(prims.iter().map(|q| GpuPrim { shape: id, ..*q }));
+                tris_out.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
                 if let Some(Shape::Image { min, max, image }) = inserts[id as usize].image {
                     layer.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
                     layer.images_dirty = true;
@@ -358,12 +383,12 @@ impl Scene {
             let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
             slot.bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
         });
-        self.slots = slots;
-        self.emphasis.items.resize(inserts.len().div_ceil(4), 0);
+        self.slots = Arc::new(slots);
+        Arc::make_mut(&mut self.emphasis.items).resize(inserts.len().div_ceil(4), 0);
         self.emphasis.append_marked(inserts.len().div_ceil(4));
-        self.lods.items.extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
+        Arc::make_mut(&mut self.lods.items).extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
         self.lods.append_marked(inserts.len());
-        self.tints.items.extend(inserts.iter().map(|insert| insert.tint));
+        Arc::make_mut(&mut self.tints.items).extend(inserts.iter().map(|insert| insert.tint));
         self.tints.append_marked(inserts.len());
         self.index.take();
         self.damage = None;
@@ -403,13 +428,14 @@ impl Scene {
     }
 
     pub fn replace(&mut self, handle: Handle, shape: &Shape) {
+        self.settle();
         self.damage_slot(handle.0);
         self.encode(shape, handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let target = &mut self.layers[slot.layer as usize];
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
-        self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
+        Arc::make_mut(&mut self.slots)[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
         self.place_image(slot.layer, handle.0, Some(shape));
         self.place_box(handle.0);
         self.damage_slot(handle.0);
@@ -417,7 +443,8 @@ impl Scene {
 
     fn place_box(&mut self, id: u32) {
         let (prims, tris) = self.elements(id);
-        self.slots[id as usize].bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        let bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
         if self.index.get().is_none() {
             return;
         }
@@ -452,6 +479,7 @@ impl Scene {
     }
 
     pub fn remove(&mut self, handle: Handle) {
+        self.settle();
         self.damage_slot(handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let target = &mut self.layers[slot.layer as usize];
@@ -459,7 +487,7 @@ impl Scene {
         target.tris.release(slot.tris);
         self.place_image(slot.layer, handle.0, None);
         self.write_emphasis(handle.0, Emphasis::Normal);
-        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
+        Arc::make_mut(&mut self.slots)[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.tints.write(handle.0, 0);
         self.free_slots.push(handle.0);
     }
@@ -469,21 +497,125 @@ impl Scene {
     }
 
     pub fn translate(&mut self, handle: Handle, by: V2) {
+        self.settle();
         self.damage_slot(handle.0);
-        let slot = self.slots[handle.0 as usize].clone();
+        self.shift_slot(handle.0, by);
+        self.damage_slot(handle.0);
+    }
+
+    pub fn translate_all(&mut self, handles: &[Handle], by: V2) {
+        if by == V2::ZERO {
+            return;
+        }
+        let same = self.moving.as_ref().is_some_and(|m| m.ids.len() == handles.len() && m.ids.iter().zip(handles).all(|(&id, h)| id == h.0));
+        if !same {
+            self.settle();
+            if !self.start_moving(handles) {
+                handles.iter().for_each(|&h| self.translate(h, by));
+                return;
+            }
+        }
+        let moving = self.moving.as_mut().expect("a moving set exists here");
+        let before = moving.by;
+        moving.by += by;
+        self.damage_moving(before);
+    }
+
+    fn start_moving(&mut self, handles: &[Handle]) -> bool {
+        for (k, h) in handles.iter().enumerate() {
+            if self.is_moving(h.0) {
+                handles[..k].iter().for_each(|h| self.set_moving(h.0, false));
+                return false;
+            }
+            self.set_moving(h.0, true);
+        }
+        if self.layers.iter().flat_map(|l| &l.images).any(|placed| self.is_moving(placed.handle)) {
+            handles.iter().for_each(|h| self.set_moving(h.0, false));
+            return false;
+        }
+        let mut boxes: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
+        let mut points: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
+        let mut chunks = Vec::new();
+        for h in handles {
+            let layer = self.slots[h.0 as usize].layer as usize;
+            if let Some(b) = self.slots[h.0 as usize].bounds {
+                boxes[layer] = Some(boxes[layer].map_or(b, |known| join(known, b)));
+            }
+            let (prims, tris) = self.elements(h.0);
+            let firsts = prims.iter().filter(|p| p.kind & 0xFF != 0).map(|p| p.p0).chain(tris.iter().map(|t| t.v[0])).map(|p| (V2::new(p[0], p[1]), V2::new(p[0], p[1])));
+            if let Some(b) = firsts.reduce(join) {
+                points[layer] = Some(points[layer].map_or(b, |known| join(known, b)));
+            }
+            chunks.extend(self.chunk_boxes(h.0).map(|(chunk, b)| (h.0, chunk, b)));
+        }
+        let listed = |all: Vec<Option<(V2, V2)>>| all.into_iter().enumerate().filter_map(|(layer, b)| Some((layer as u32, b?))).collect();
+        self.moving = Some(Moving { ids: handles.iter().map(|h| h.0).collect(), by: V2::ZERO, boxes: listed(boxes), points: listed(points), chunks });
+        true
+    }
+
+    pub fn settle(&mut self) {
+        let Some(moving) = self.moving.take() else { return };
+        for &id in &moving.ids {
+            self.set_moving(id, false);
+            self.shift_slot(id, moving.by);
+        }
+    }
+
+    fn damage_moving(&mut self, before: V2) {
+        let (Some(moving), Some(list)) = (&self.moving, self.damage.as_mut()) else { return };
+        let shift = |(lo, hi): (V2, V2), by: V2| (lo + by, hi + by);
+        if moving.ids.len() <= FEW_MOVING {
+            for &id in &moving.ids {
+                let slot = &self.slots[id as usize];
+                if let Some(b) = slot.bounds {
+                    list.push((slot.layer, shift(b, before)));
+                    list.push((slot.layer, shift(b, moving.by)));
+                }
+            }
+        } else if let Some(all) = moving.boxes.iter().map(|&(_, b)| b).reduce(join) {
+            let union = join(shift(all, before), shift(all, moving.by));
+            list.extend(moving.boxes.iter().map(|&(layer, _)| (layer, union)));
+        }
+        if list.len() > DAMAGE_LIMIT {
+            self.damage = None;
+        }
+    }
+
+    pub(crate) fn moved(&self) -> V2 {
+        self.moving.as_ref().map_or(V2::ZERO, |m| m.by)
+    }
+
+    pub(crate) fn moving_points(&self) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
+        self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
+    }
+
+    fn is_moving(&self, id: u32) -> bool {
+        (self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & MOVING != 0
+    }
+
+    fn set_moving(&mut self, id: u32, on: bool) {
+        let (word, bit) = ((id / 4) as usize, MOVING << ((id % 4) * 8));
+        let value = if on { self.emphasis.items[word] | bit } else { self.emphasis.items[word] & !bit };
+        if value != self.emphasis.items[word] {
+            self.emphasis.write(word as u32, value);
+        }
+    }
+
+    fn shift_slot(&mut self, id: u32, by: V2) {
+        let slot = self.slots[id as usize].clone();
         let layer = &mut self.layers[slot.layer as usize];
         let shift = |p: &mut [i32; 2]| {
             p[0] = p[0].saturating_add(by.x);
             p[1] = p[1].saturating_add(by.y);
         };
-        for prim in &mut layer.prims.items[slot.prims.start as usize..slot.prims.end as usize] {
+        for prim in &mut Arc::make_mut(&mut layer.prims.items)[slot.prims.start as usize..slot.prims.end as usize] {
             match prim.kind & 0xFF {
                 KIND_SEGMENT | KIND_EDGE => [&mut prim.p0, &mut prim.p1].into_iter().for_each(shift),
                 KIND_ARC => [&mut prim.p0, &mut prim.p1, &mut prim.p2].into_iter().for_each(shift),
                 _ => shift(&mut prim.p0),
             }
         }
-        for tri in &mut layer.tris.items[slot.tris.start as usize..slot.tris.end as usize] {
+        for tri in &mut Arc::make_mut(&mut layer.tris.items)[slot.tris.start as usize..slot.tris.end as usize] {
             tri.v.iter_mut().for_each(shift);
         }
         if !slot.prims.is_empty() {
@@ -492,13 +624,23 @@ impl Scene {
         if !slot.tris.is_empty() {
             layer.tris.mark(slot.tris.clone());
         }
-        for placed in layer.images.iter_mut().filter(|p| p.handle == handle.0) {
+        for placed in layer.images.iter_mut().filter(|p| p.handle == id) {
             placed.min += by;
             placed.max += by;
             layer.images_dirty = true;
         }
-        self.place_box(handle.0);
-        self.damage_slot(handle.0);
+        self.place_box(id);
+    }
+
+    fn entries(&self, lo: V2, hi: V2) -> Vec<(u32, u32)> {
+        let index = self.index();
+        let mut entries = index.query(lo, hi);
+        if let Some(m) = &self.moving {
+            entries.retain(|&(id, _)| !self.is_moving(id));
+            entries.extend(m.chunks.iter().filter(|&&(_, _, (a, b))| index.admits((a + m.by, b + m.by), lo, hi)).map(|&(id, chunk, _)| (id, chunk)));
+            entries.sort_unstable();
+        }
+        entries
     }
 
     fn index(&self) -> &HitIndex {
@@ -514,11 +656,14 @@ impl Scene {
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
         let mut found = Vec::new();
-        for run in self.index().query(lo, hi).chunk_by(|a, b| a.0 == b.0) {
+        let moved = self.moved();
+        let target = at;
+        for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
             if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) {
                 continue;
             }
+            let at = if self.is_moving(id) { target - moved } else { target };
             let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
             if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
                 continue;
@@ -534,13 +679,27 @@ impl Scene {
             let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
             visible && !self.zoomed_out(id) && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
         };
-        let mut ids: Vec<u32> = self.index().query(lo, hi).into_iter().map(|(id, _)| id).collect();
+        let mut ids: Vec<u32> = self.entries(lo, hi).into_iter().map(|(id, _)| id).collect();
         ids.dedup();
         ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
+    pub(crate) fn lod_of(&self, handle: Handle) -> f32 {
+        self.lods.items[handle.0 as usize][0]
+    }
+
+    pub(crate) fn placed(&self, handle: Handle) -> Placed<'_> {
+        let id = handle.0;
+        let (prims, tris) = self.elements(id);
+        let layer = self.slots[id as usize].layer;
+        let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id).map(|placed| Shape::Image { min: placed.min, max: placed.max, image: placed.image.clone() });
+        Placed { layer: LayerId(layer), prims, tris, lod: self.lods.items[id as usize], tint: self.tints.items[id as usize], image }
+    }
+
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
-        self.slots[handle.0 as usize].bounds
+        let (lo, hi) = self.slots[handle.0 as usize].bounds?;
+        let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
+        Some((lo + by, hi + by))
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
@@ -553,9 +712,9 @@ impl Scene {
         };
         let word = id / 4;
         let shift = (id % 4) * 8;
-        let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
-        if (was == 1) != (code == 1) {
+        let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
+        if (was & !MOVING == 1) != (code == 1) {
             let layer = &mut self.layers[self.slots[id as usize].layer as usize];
             if code == 1 {
                 layer.highlighted.insert(id);
@@ -583,9 +742,9 @@ impl Scene {
     }
 
     fn damage_slot(&mut self, id: u32) {
-        let slot = &self.slots[id as usize];
-        if let (Some(list), Some(bounds)) = (self.damage.as_mut(), slot.bounds) {
-            list.push((slot.layer, bounds));
+        let (layer, bounds) = (self.slots[id as usize].layer, self.bounds(Handle(id)));
+        if let (Some(list), Some(bounds)) = (self.damage.as_mut(), bounds) {
+            list.push((layer, bounds));
             if list.len() > DAMAGE_LIMIT {
                 self.damage = None;
             }
@@ -628,7 +787,7 @@ impl Scene {
         floats(&mut h, &self.background);
         floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
         (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
-        for slot in &self.slots {
+        for slot in self.slots.iter() {
             (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
         }
         self.emphasis.items.hash(&mut h);
@@ -637,6 +796,47 @@ impl Scene {
         (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
         out.push(h.finish());
         out
+    }
+
+    pub fn digest_drawn(&self) -> Vec<u64> {
+        let mut drawn = self.clone();
+        for pool in [&mut drawn.emphasis.dirty, &mut drawn.tints.dirty] {
+            pool.clear();
+        }
+        drawn.lods.dirty.clear();
+        for layer in &mut drawn.layers {
+            layer.prims.dirty.clear();
+            layer.tris.dirty.clear();
+        }
+        drawn.digest()
+    }
+
+    pub fn share_with(&mut self, base: &Scene) {
+        self.emphasis.share_with(&base.emphasis);
+        self.lods.share_with(&base.lods);
+        self.tints.share_with(&base.tints);
+        self.layers.par_iter_mut().zip(base.layers.par_iter()).for_each(|(layer, old)| {
+            layer.prims.share_with(&old.prims);
+            layer.tris.share_with(&old.tris);
+        });
+    }
+
+    pub fn inherit_upload(&mut self, mut uploaded: Scene) {
+        self.emphasis.inherit(&mut uploaded.emphasis);
+        self.lods.inherit(&mut uploaded.lods);
+        self.tints.inherit(&mut uploaded.tints);
+        for (layer, old) in self.layers.iter_mut().zip(&mut uploaded.layers) {
+            layer.prims.inherit(&mut old.prims);
+            layer.tris.inherit(&mut old.tris);
+            let same = |a: &PlacedImage, b: &PlacedImage| (a.handle, a.min, a.max) == (b.handle, b.min, b.max) && Arc::ptr_eq(&a.image, &b.image);
+            if layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b)) {
+                layer.images_dirty = old.images_dirty;
+            }
+            if layer.palette == old.palette {
+                layer.palette_dirty = old.palette_dirty;
+            }
+        }
+        std::thread::spawn(move || drop(uploaded));
     }
 
     fn encode(&mut self, shape: &Shape, id: u32) {
@@ -662,101 +862,38 @@ fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     merged
 }
 
-pub(crate) struct Pool<T> {
-    pub(crate) items: Vec<T>,
-    pub(crate) dirty: Vec<Range<u32>>,
-    pub(crate) live: usize,
-    free: Vec<Range<u32>>,
-}
-
-impl<T> Default for Pool<T> {
-    fn default() -> Pool<T> {
-        Pool { items: Vec::new(), dirty: Vec::new(), live: 0, free: Vec::new() }
-    }
-}
-
-impl<T: Pod + Zeroable> Pool<T> {
-    fn alloc(&mut self, items: &[T]) -> Range<u32> {
-        if items.is_empty() {
-            return 0..0;
+impl Clone for Scene {
+    fn clone(&self) -> Scene {
+        Scene {
+            background: self.background,
+            dim_normal: self.dim_normal,
+            mirror: self.mirror,
+            lod_scale: self.lod_scale,
+            faint_alpha: self.faint_alpha,
+            min_line_px: self.min_line_px,
+            layers: self.layers.clone(),
+            order: self.order.clone(),
+            slots: self.slots.clone(),
+            free_slots: self.free_slots.clone(),
+            emphasis: self.emphasis.clone(),
+            lods: self.lods.clone(),
+            tints: self.tints.clone(),
+            scratch_prims: Vec::new(),
+            scratch_tris: Vec::new(),
+            index: OnceLock::new(),
+            damage: self.damage.clone(),
+            moving: self.moving.clone(),
         }
-        let n = items.len() as u32;
-        let start = match self.free.iter().position(|r| r.end - r.start >= n) {
-            Some(i) => {
-                let r = self.free.swap_remove(i);
-                if r.end - r.start > n {
-                    self.free.push(r.start + n..r.end);
-                }
-                r.start
-            }
-            None => {
-                let start = self.items.len() as u32;
-                self.items.resize(self.items.len() + items.len(), T::zeroed());
-                start
-            }
-        };
-        let range = start..start + n;
-        self.items[range.start as usize..range.end as usize].copy_from_slice(items);
-        self.mark(range.clone());
-        self.live += items.len();
-        range
-    }
-
-    fn release(&mut self, range: Range<u32>) {
-        if range.is_empty() {
-            return;
-        }
-        self.live -= (range.end - range.start) as usize;
-        self.items[range.start as usize..range.end as usize].fill(T::zeroed());
-        self.mark(range.clone());
-        self.free.push(range);
-    }
-
-    fn rewrite(&mut self, range: Range<u32>, items: &[T]) -> Range<u32> {
-        if (range.end - range.start) as usize == items.len() {
-            self.items[range.start as usize..range.end as usize].copy_from_slice(items);
-            self.mark(range.clone());
-            return range;
-        }
-        self.release(range);
-        self.alloc(items)
-    }
-
-    fn append_marked(&mut self, count: usize) {
-        if count > 0 {
-            let end = self.items.len() as u32;
-            self.mark(end - count as u32..end);
-            self.live += count;
-        }
-    }
-
-    fn write(&mut self, index: u32, item: T) {
-        self.items[index as usize] = item;
-        self.mark(index..index + 1);
-    }
-
-    fn mark(&mut self, range: Range<u32>) {
-        match self.dirty.last_mut() {
-            Some(last) if last.end == range.start => last.end = range.end,
-            _ => self.dirty.push(range),
-        }
-    }
-
-    pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
-        merge_dirty(std::mem::take(&mut self.dirty))
     }
 }
 
-fn merge_dirty(mut dirty: Vec<Range<u32>>) -> Vec<Range<u32>> {
-    dirty.sort_by_key(|r| r.start);
-    let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
-    for r in dirty {
-        match merged.last_mut() {
-            Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
-            _ => merged.push(r),
-        }
-    }
-    merged
+pub(crate) struct Placed<'a> {
+    pub(crate) layer: LayerId,
+    pub(crate) prims: &'a [GpuPrim],
+    pub(crate) tris: &'a [GpuTri],
+    pub(crate) lod: [f32; 2],
+    pub(crate) tint: u32,
+    pub(crate) image: Option<Shape>,
 }
 
 #[cfg(test)]

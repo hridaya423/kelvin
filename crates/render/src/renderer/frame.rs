@@ -165,6 +165,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 1, resource: self.emphasis.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.lods.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: self.tints.buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.moved.as_entire_binding() },
                 ],
             }));
         }
@@ -214,7 +215,7 @@ impl Renderer {
         }
         let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
         let total = units.iter().sum::<f64>() + composite_units;
-        let full_ms = self.full_ms.unwrap_or((total * GUESS_MS_PER_UNIT) as f32);
+        let full_ms = self.full_ms.unwrap_or((total * self.guess_ms_per_unit) as f32);
         let budget_ms = self.part_budget_ms();
         let parts = (full_ms / budget_ms).round().max(1.0) as u32;
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));

@@ -3,15 +3,18 @@
 //!
 //! The colour of a shadow or a rectangle at a pixel depends on its instance, the globals and the
 //! pixel alone, never on what lies under it. When the window's pass has the same ones (byte for
-//! byte) in two frames running, each is drawn once with the uber pipeline into a float target of
-//! the window's size (the same pixels, the same coordinates), and the 32-bit float colour of each
-//! pixel it reaches is kept in a texture. The frame pass then draws a quad that returns those
-//! bits at its place: the blend unit gets the same source as from the uber shader, and computes
-//! `src + dst * (1 - src.a)` from the same two operands, so the target gets the same bytes. A
-//! pixel of the quad that the instance's own quad does not cover holds zero, and a zero source
-//! leaves the target as it is.
+//! byte, with the same parts left to show by the cull) in two frames running, each is drawn once
+//! with the uber pipeline into a float target of the window's size (the same pixels, the same
+//! coordinates), and the 32-bit float colour of each pixel that the pass draws of it is kept in a
+//! texture. Only those pixels are kept: a shadow under its own opaque panel keeps the band that
+//! shows around the panel. The kept parts are cut in strips and packed by height. The frame pass
+//! then draws a quad on each part that returns those bits at its place: the blend unit gets the
+//! same source as from the uber shader, and computes `src + dst * (1 - src.a)` from the same two
+//! operands, so the target gets the same bytes. A pixel of the quad that the instance's own quad
+//! does not cover holds zero, and a zero source leaves the target as it is.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use wgpu::util::DeviceExt;
 
 const HELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -21,12 +24,20 @@ struct Quad { @location(0) rect: vec4<f32>, @location(1) at: vec4<f32> };
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) shift: vec2<f32> };
 @group(0) @binding(0) var held: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> viewport: vec4<f32>;
+fn place(vi: u32, xy: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let p = xy + vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * size;
+    return vec4<f32>(p.x / viewport.x * 2.0 - 1.0, 1.0 - p.y / viewport.y * 2.0, 0.0, 1.0);
+}
 @vertex fn vs(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
-    let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u));
-    let p = q.rect.xy + corner * q.rect.zw;
     var o: Out;
-    o.pos = vec4<f32>(p.x / viewport.x * 2.0 - 1.0, 1.0 - p.y / viewport.y * 2.0, 0.0, 1.0);
+    o.pos = place(vi, q.rect.xy, q.rect.zw);
     o.shift = q.at.xy - q.rect.xy;
+    return o;
+}
+@vertex fn vs_pack(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
+    var o: Out;
+    o.pos = place(vi, q.at.xy, q.rect.zw);
+    o.shift = q.rect.xy - q.at.xy;
     return o;
 }
 @fragment fn fs(o: Out) -> @location(0) vec4<f32> {
@@ -40,30 +51,50 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 /// What the kept colours depend on besides the instances: the viewport and sRGB blending.
 type Key = ((u32, u32), bool);
 
-/// The side of a cell of the map that finds instances whose quads overlap.
+type Px = [i64; 4];
+
+/// The side of a cell of the map that finds instances whose writes overlap.
 const CELL: i64 = 8;
-/// A copy block grows while its rectangle is at most this many times the pixels its members reach.
-const BLOCK_SPARSE: i64 = 8;
+/// The rows of a strip: kept parts are cut in strips this tall at most, so that they pack tightly.
+const STRIP: i64 = 32;
 /// A new layout of more instances than `QUICK_LAYOUT` waits until the candidates stay the same for
-/// this many frames, once some are kept.
+/// this many frames; so does freeing what no frame draws.
 const STILL_FRAMES: u32 = 8;
 const QUICK_LAYOUT: usize = 512;
+/// The kept pixels that one frame fills at most (at least one run).
+const FILL_BUDGET: i64 = 256 * 1024;
 
 #[derive(Default)]
 pub(super) struct Replay {
     /// This frame: the window-pass instances drawn from the texture, and the slot of each.
     pub(super) at: Vec<(u32, u32)>,
     candidates: Vec<u32>,
-    /// The previous frame's candidates, and for how many frames running they have been the same.
+    /// The parts of each candidate that the pass draws: `pieces[piece_at[k]..piece_at[k + 1]]`,
+    /// and whether the cull cut it (drawn inside a scissor on each part) or it draws whole.
+    pieces: Vec<Px>,
+    piece_at: Vec<u32>,
+    cut: Vec<bool>,
+    /// The previous frame's candidates and their parts, and for how many frames running they and
+    /// the key have been the same.
     seen: Vec<Instance>,
+    seen_pieces: Vec<Px>,
+    seen_piece_at: Vec<u32>,
+    seen_key: Option<Key>,
     still: u32,
     held: Vec<Instance>,
+    held_pieces: Vec<Px>,
+    held_piece_at: Vec<u32>,
+    held_cut: Vec<bool>,
+    held_px: i64,
     /// The slot of each held instance, by the hash of its bytes.
     slots: std::collections::HashMap<u64, u32>,
     key: Option<Key>,
     gpu: Option<Gpu>,
-    /// Set while the held colours wait for `fill` to draw them.
-    pending: std::sync::atomic::AtomicBool,
+    /// The runs of the layout whose colours are in the texture, and the runs this frame fills.
+    filled: AtomicUsize,
+    planned: std::ops::Range<usize>,
+    /// Set while this frame's planned runs wait for `fill_replay`.
+    pending: AtomicBool,
     /// Kept colours draw faster than the uber shader only on an integrated adapter.
     integrated: bool,
 }
@@ -73,29 +104,37 @@ struct Gpu {
     uber: wgpu::RenderPipeline,
     pipeline: wgpu::RenderPipeline,
     fill: wgpu::RenderPipeline,
-    /// Writes zero over the pixels of held quads in the scratch target, before a run fills them.
+    /// Writes zero over the pixels of held parts in the scratch target, before a run fills them.
     zero: wgpu::RenderPipeline,
+    /// Moves the parts of a run from the scratch target into the texture.
+    pack: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    texture: Option<wgpu::Texture>,
+    texture: Option<(wgpu::Texture, wgpu::TextureView)>,
     group: Option<wgpu::BindGroup>,
+    /// One quad for each strip: where it is in the window, and where it is in the texture. The
+    /// strips of slot `s` are `quad_at[s]..quad_at[s + 1]`.
     quads: Option<wgpu::Buffer>,
-    scratch: Option<wgpu::Texture>,
-    /// Runs of slots whose quads do not overlap, drawn together into the scratch target, and the
-    /// blocks of it copied into `texture`: a rectangle of the window and where it goes.
-    fills: Vec<(std::ops::Range<u32>, Vec<([u32; 4], [u32; 2])>)>,
+    quad_at: Vec<u32>,
+    /// The held instances, drawn into the scratch target by slot.
+    instances: Option<wgpu::Buffer>,
+    scratch: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup)>,
+    texture_size: (u32, u32),
+    /// Runs of slots whose writes do not overlap, filled together.
+    runs: Vec<std::ops::Range<u32>>,
+    run_px: Vec<i64>,
 }
 
 fn kept_kind(i: &Instance) -> bool {
     i.params[1] == KIND_SHADOW || i.params[1] == KIND_RECT || i.params[1] == KIND_SEGMENT
 }
 
-fn reach_px(i: &Instance, target: &[i64; 4]) -> [i64; 4] {
+fn reach_px(i: &Instance, target: &Px) -> Px {
     let r = super::occlusion::reach(i);
     [r[0].max(target[0]), r[1].max(target[1]), r[2].min(target[2]), r[3].min(target[3])]
 }
 
 /// The pixels the uber vertex stage's quad of a kept kind can cover, its clip aside.
-fn quad_px(i: &Instance, target: &[i64; 4]) -> [i64; 4] {
+fn quad_px(i: &Instance, target: &Px) -> Px {
     let grow = if i.params[1] == KIND_SHADOW { i.params[2] * 3.0 + 1.0 } else if i.params[1] == KIND_SEGMENT { 1.0 } else { 1.0 + i.params[2] * 2.0 }.max(0.0);
     let [x, y, w, h] = i.rect;
     [((x - grow).floor() as i64 - 1).max(target[0]), ((y - grow).floor() as i64 - 1).max(target[1]),
@@ -106,12 +145,20 @@ fn hash(i: &Instance) -> u64 {
     bytemuck::cast_ref::<Instance, [u32; 32]>(i).iter().fold(0xcbf2_9ce4_8422_2325u64, |h, w| (h ^ u64::from(*w)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
-fn empty(r: &[i64; 4]) -> bool {
+fn same(a: &Instance, b: &Instance) -> bool {
+    bytemuck::bytes_of(a) == bytemuck::bytes_of(b)
+}
+
+fn empty(r: &Px) -> bool {
     r[2] <= r[0] || r[3] <= r[1]
 }
 
-fn area(r: &[i64; 4]) -> i64 {
+fn area(r: &Px) -> i64 {
     (r[2] - r[0]).max(0) * (r[3] - r[1]).max(0)
+}
+
+fn parts<'a>(pieces: &'a [Px], at: &[u32], k: usize) -> &'a [Px] {
+    &pieces[at[k] as usize..at[k + 1] as usize]
 }
 
 impl Replay {
@@ -121,12 +168,59 @@ impl Replay {
 
     /// Whether this frame draws kept instances: some were picked, and their colours are in place.
     pub(super) fn active(&self) -> bool {
-        !self.at.is_empty() && !self.pending.load(std::sync::atomic::Ordering::Relaxed)
+        !self.at.is_empty() && !self.pending.load(Ordering::Relaxed)
     }
 
     fn clear(&mut self) {
         self.at.clear();
         self.seen.clear();
+        self.seen_pieces.clear();
+        self.seen_piece_at.clear();
+        self.still = 0;
+    }
+
+    fn free(&mut self) {
+        self.held.clear();
+        self.held_pieces.clear();
+        self.held_piece_at.clear();
+        self.held_cut.clear();
+        self.held_px = 0;
+        self.slots.clear();
+        self.key = None;
+        *self.filled.get_mut() = 0;
+        if let Some(gpu) = &mut self.gpu {
+            gpu.texture = None;
+            gpu.group = None;
+            gpu.quads = None;
+            gpu.instances = None;
+            gpu.scratch = None;
+            gpu.runs.clear();
+            gpu.run_px.clear();
+            gpu.quad_at.clear();
+        }
+    }
+
+    /// Picks the runs to fill this frame, after those already filled, within `FILL_BUDGET`.
+    fn plan(&mut self) {
+        let Some(gpu) = &self.gpu else {
+            self.planned = 0..0;
+            return;
+        };
+        let start = (*self.filled.get_mut()).min(gpu.runs.len());
+        let mut end = start;
+        let mut px = 0;
+        while end < gpu.runs.len() && (end == start || px + gpu.run_px[end] <= FILL_BUDGET) {
+            px += gpu.run_px[end];
+            end += 1;
+        }
+        self.planned = start..end;
+        self.pending.store(start < end, Ordering::Relaxed);
+    }
+
+    /// The slots whose colours are in the texture when this frame's pass draws.
+    fn ready(&self) -> u32 {
+        let Some(gpu) = &self.gpu else { return 0 };
+        if self.planned.end == 0 { 0 } else { gpu.runs[self.planned.end - 1].end }
     }
 }
 
@@ -135,12 +229,16 @@ impl Renderer {
     /// frame: outside layer scopes, not wholly hidden, and the same as in the frame before (the
     /// common start and end of the two frames' lists). The kept texture is laid out again when
     /// they are not, in their order, among the instances it holds.
-    pub(super) fn find_replay(&mut self, device: &wgpu::Device, instances: &[Instance], scopes: &[(u32, u32)], hidden: &[(u32, u32, u32)], viewport: (u32, u32), plain: bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn find_replay(&mut self, device: &wgpu::Device, instances: &[Instance], scopes: &[(u32, u32)], hidden: &[(u32, u32, u32)], shown: &[[u32; 4]], viewport: (u32, u32), plain: bool) {
         let mut r = std::mem::take(&mut self.replay);
         r.at.clear();
-        if !r.pending.load(std::sync::atomic::Ordering::Relaxed) {
+        let done = r.gpu.as_ref().is_none_or(|g| r.filled.load(Ordering::Relaxed) >= g.runs.len());
+        if done {
             if let Some(gpu) = &mut r.gpu { gpu.scratch = None; }
         }
+        r.pending.store(false, Ordering::Relaxed);
+        r.planned = 0..0;
         if !plain || !r.integrated || self.lcd_frame || viewport.0 == 0 || viewport.1 == 0 {
             r.clear();
             self.replay = r;
@@ -148,139 +246,182 @@ impl Renderer {
         }
         let target = [0, 0, i64::from(viewport.0), i64::from(viewport.1)];
         r.candidates.clear();
+        r.pieces.clear();
+        r.piece_at.clear();
+        r.piece_at.push(0);
+        r.cut.clear();
         for (index, i) in instances.iter().enumerate() {
             if !kept_kind(i) { continue; }
             let at = index as u32;
-            if empty(&reach_px(i, &target)) { continue; }
+            let reach = reach_px(i, &target);
+            if empty(&reach) { continue; }
             if scopes.iter().take_while(|(begin, _)| *begin <= at).any(|(_, end)| at <= *end) { continue; }
-            if hidden.binary_search_by_key(&at, |h| h.0).is_ok_and(|k| hidden[k].1 == hidden[k].2) { continue; }
+            match hidden.binary_search_by_key(&at, |h| h.0) {
+                Ok(k) if hidden[k].1 == hidden[k].2 => continue,
+                Ok(k) => {
+                    r.pieces.extend(shown[hidden[k].1 as usize..hidden[k].2 as usize].iter()
+                        .map(|&[x, y, w, h]| [i64::from(x), i64::from(y), i64::from(x + w), i64::from(y + h)]));
+                    r.cut.push(true);
+                }
+                Err(_) => {
+                    r.pieces.push(reach);
+                    r.cut.push(false);
+                }
+            }
+            r.piece_at.push(r.pieces.len() as u32);
             r.candidates.push(at);
         }
-        let same = |a: &Instance, b: &Instance| bytemuck::bytes_of(a) == bytemuck::bytes_of(b);
-        let now = |k: usize| &instances[r.candidates[k] as usize];
+        let key = (viewport, self.srgb_blend);
         let n = r.candidates.len();
-        let prefix = (0..n.min(r.seen.len())).take_while(|&k| same(now(k), &r.seen[k])).count();
-        let suffix = (1..=(n.min(r.seen.len()) - prefix)).take_while(|&k| same(now(n - k), &r.seen[r.seen.len() - k])).count();
+        let m = r.seen.len();
+        let same_as_seen = |r: &Replay, k: usize, s: usize| same(&instances[r.candidates[k] as usize], &r.seen[s])
+            && parts(&r.pieces, &r.piece_at, k) == parts(&r.seen_pieces, &r.seen_piece_at, s);
+        let prefix = (0..n.min(m)).take_while(|&k| same_as_seen(&r, k, k)).count();
+        let suffix = (1..=(n.min(m) - prefix)).take_while(|&k| same_as_seen(&r, n - k, m - k)).count();
         let steady = |k: usize| k < prefix || k >= n - suffix;
-        r.still = if prefix == n && n == r.seen.len() { r.still.saturating_add(1) } else { 0 };
+        let still_key = r.seen_key == Some(key);
+        r.still = if still_key && prefix == n && n == m { r.still.saturating_add(1) } else { 0 };
+        r.seen_key = Some(key);
         r.seen.clear();
         r.seen.extend(r.candidates.iter().map(|&at| instances[at as usize]));
-        let key = (viewport, self.srgb_blend);
-        if r.gpu.as_ref().is_some_and(|g| g.uber != self.pipeline || g.format != self.format) { r.gpu = None; }
-        let usable = r.key == Some(key) && r.gpu.is_some() && !r.pending.load(std::sync::atomic::Ordering::Relaxed);
+        r.seen_pieces.clear();
+        r.seen_pieces.extend_from_slice(&r.pieces);
+        r.seen_piece_at.clear();
+        r.seen_piece_at.extend_from_slice(&r.piece_at);
+        if r.gpu.as_ref().is_some_and(|g| g.uber != self.pipeline || g.format != self.format) {
+            r.free();
+            r.gpu = None;
+        }
+        let usable = r.key == Some(key) && r.gpu.as_ref().is_some_and(|g| g.texture.is_some());
+        if usable { r.plan(); }
+        let ready = r.ready();
         let mut wanted = 0usize;
+        let mut matched = 0usize;
+        let mut used_px = 0i64;
         if usable {
             for k in (0..n).filter(|&k| steady(k)) {
                 wanted += 1;
-                let slot = r.slots.get(&hash(now(k))).copied().filter(|&slot| same(&r.held[slot as usize], now(k)));
-                if let Some(slot) = slot { r.at.push((r.candidates[k], slot)); }
+                let now = &instances[r.candidates[k] as usize];
+                let slot = r.slots.get(&hash(now)).copied().filter(|&slot| same(&r.held[slot as usize], now)
+                    && parts(&r.held_pieces, &r.held_piece_at, slot as usize) == parts(&r.pieces, &r.piece_at, k));
+                let Some(slot) = slot else { continue };
+                matched += 1;
+                used_px += parts(&r.held_pieces, &r.held_piece_at, slot as usize).iter().map(area).sum::<i64>();
+                if slot < ready { r.at.push((r.candidates[k], slot)); }
             }
         } else {
             wanted = (0..n).filter(|&k| steady(k)).count();
         }
-        let missing = wanted - r.at.len();
-        let lay_out = !usable || r.held.is_empty() || (missing > 0 && (wanted <= QUICK_LAYOUT || r.still >= STILL_FRAMES));
-        if lay_out && wanted > 0 {
+        let stale = !usable || matched < wanted || used_px * 2 < r.held_px;
+        let may = still_key && (wanted <= QUICK_LAYOUT || r.still >= STILL_FRAMES);
+        if wanted == 0 && !r.held.is_empty() && r.still >= STILL_FRAMES {
             r.at.clear();
-            r.held.clear();
-            r.held.extend((0..n).filter(|&k| steady(k)).map(|k| *now(k)));
-            r.slots.clear();
+            r.free();
+            r.pending.store(false, Ordering::Relaxed);
+            r.planned = 0..0;
+        } else if wanted > 0 && stale && may {
+            r.at.clear();
+            r.free();
+            r.held.extend((0..n).filter(|&k| steady(k)).map(|k| instances[r.candidates[k] as usize]));
+            r.held_piece_at.push(0);
+            for k in (0..n).filter(|&k| steady(k)) {
+                let p = parts(&r.pieces, &r.piece_at, k);
+                r.held_px += p.iter().map(area).sum::<i64>();
+                r.held_pieces.extend_from_slice(p);
+                r.held_piece_at.push(r.held_pieces.len() as u32);
+                r.held_cut.push(r.cut[k]);
+            }
             for (slot, i) in r.held.iter().enumerate() { r.slots.entry(hash(i)).or_insert(slot as u32); }
-            r.key = Some(key);
-            self.lay_out_replay(device, &mut r, &target, viewport);
-            r.at.extend((0..n).filter(|&k| steady(k)).enumerate().map(|(slot, k)| (r.candidates[k], slot as u32)));
+            if self.lay_out_replay(device, &mut r, &target, viewport) {
+                r.key = Some(key);
+                r.plan();
+                let ready = r.ready() as usize;
+                r.at.extend((0..n).filter(|&k| steady(k)).enumerate().take(ready).map(|(slot, k)| (r.candidates[k], slot as u32)));
+            } else {
+                r.free();
+                r.pending.store(false, Ordering::Relaxed);
+                r.planned = 0..0;
+            }
+        }
+        if r.pending.load(Ordering::Relaxed) {
+            self.make_replay_scratch(device, &mut r, viewport);
         }
         self.replay = r;
     }
 
-    /// Places the held instances in a new kept texture: runs of instances whose quads do not
-    /// overlap fill together, and blocks of neighbours copy together.
-    fn lay_out_replay(&self, device: &wgpu::Device, r: &mut Replay, target: &[i64; 4], viewport: (u32, u32)) {
+    /// Places the held parts in a new kept texture: each is cut in strips of `STRIP` rows, and the
+    /// strips are packed in shelves by height. Slots whose writes into the scratch target do not
+    /// overlap form runs that fill together. False when the texture would be too large.
+    fn lay_out_replay(&self, device: &wgpu::Device, r: &mut Replay, target: &Px, viewport: (u32, u32)) -> bool {
         let gpu = r.gpu.get_or_insert_with(|| self.replay_gpu(device));
-        gpu.fills.clear();
-        let width = viewport.0;
+        gpu.runs.clear();
+        gpu.run_px.clear();
+        gpu.quad_at.clear();
         let (columns, rows) = ((target[2] + CELL - 1) / CELL, (target[3] + CELL - 1) / CELL);
         let mut used = vec![false; (columns * rows) as usize];
         let mut touched: Vec<usize> = Vec::new();
-        let mut block_pixels = 0i64;
-        let cells = |q: &[i64; 4]| {
+        let cells = |q: &Px| {
             let (x0, y0, x1, y1) = (q[0] / CELL, q[1] / CELL, (q[2] - 1) / CELL, (q[3] - 1) / CELL);
             (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (y * columns + x) as usize))
         };
-        let mut blocks: Vec<([i64; 4], std::ops::Range<usize>)> = Vec::new();
+        let mut quads: Vec<[f32; 8]> = Vec::new();
         let mut run_start = 0usize;
-        let mut run_blocks = 0usize;
-        for (slot, i) in r.held.iter().enumerate() {
-            let quad = quad_px(i, target);
-            let overlaps = !empty(&quad) && cells(&quad).any(|c| used[c]);
-            if overlaps {
-                gpu.fills.push((run_start as u32..slot as u32, Vec::new()));
+        let mut run_px = 0i64;
+        for slot in 0..r.held.len() {
+            let pieces = parts(&r.held_pieces, &r.held_piece_at, slot);
+            let whole = [quad_px(&r.held[slot], target)];
+            let writes: &[Px] = if r.held_cut[slot] { pieces } else { &whole };
+            let px = pieces.iter().map(area).sum::<i64>();
+            let overlaps = writes.iter().filter(|w| !empty(w)).any(|w| cells(w).any(|c| used[c]));
+            if slot > run_start && (overlaps || run_px + px > FILL_BUDGET) {
+                gpu.runs.push(run_start as u32..slot as u32);
+                gpu.run_px.push(run_px);
                 touched.drain(..).for_each(|c| used[c] = false);
                 run_start = slot;
-                run_blocks = blocks.len();
+                run_px = 0;
             }
-            if !empty(&quad) {
-                for c in cells(&quad) {
+            for w in writes.iter().filter(|w| !empty(w)) {
+                for c in cells(w) {
                     if !used[c] { touched.push(c); }
                     used[c] = true;
                 }
             }
-            let reach = reach_px(i, target);
-            let in_run = blocks.len() > run_blocks;
-            match blocks.last_mut() {
-                Some((b, members)) if in_run => {
-                    let joined = [b[0].min(reach[0]), b[1].min(reach[1]), b[2].max(reach[2]), b[3].max(reach[3])];
-                    if area(&joined) <= (block_pixels + area(&reach)) * BLOCK_SPARSE {
-                        *b = joined;
-                        members.end = slot + 1;
-                        block_pixels += area(&reach);
-                    } else {
-                        blocks.push((reach, slot..slot + 1));
-                        block_pixels = area(&reach);
-                    }
-                }
-                _ => {
-                    blocks.push((reach, slot..slot + 1));
-                    block_pixels = area(&reach);
+            run_px += px;
+            gpu.quad_at.push(quads.len() as u32);
+            for p in pieces {
+                let mut y = p[1];
+                while y < p[3] {
+                    let h = STRIP.min(p[3] - y);
+                    quads.push([p[0] as f32, y as f32, (p[2] - p[0]) as f32, h as f32, 0.0, 0.0, 0.0, 0.0]);
+                    y += h;
                 }
             }
         }
-        gpu.fills.push((run_start as u32..r.held.len() as u32, Vec::new()));
-        let (mut x, mut y, mut row) = (0u32, 0u32, 0u32);
-        let mut quads: Vec<[f32; 8]> = vec![[0.0; 8]; r.held.len()];
-        let mut fill = 0usize;
-        for (b, members) in &blocks {
-            let (w, h) = ((b[2] - b[0]) as u32, (b[3] - b[1]) as u32);
-            if x + w > width { (x, y, row) = (0, y + row, 0); }
-            for slot in members.clone() {
-                let p = reach_px(&r.held[slot], target);
-                quads[slot] = [p[0] as f32, p[1] as f32, (p[2] - p[0]) as f32, (p[3] - p[1]) as f32,
-                    (x as i64 + p[0] - b[0]) as f32, (y as i64 + p[1] - b[1]) as f32, 0.0, 0.0];
-            }
-            while gpu.fills[fill].0.end as usize <= members.start { fill += 1; }
-            gpu.fills[fill].1.push(([b[0] as u32, b[1] as u32, w, h], [x, y]));
+        gpu.quad_at.push(quads.len() as u32);
+        gpu.runs.push(run_start as u32..r.held.len() as u32);
+        gpu.run_px.push(run_px);
+        let width = viewport.0 as f32;
+        let mut order: Vec<usize> = (0..quads.len()).collect();
+        order.sort_unstable_by(|&a, &b| quads[b][3].total_cmp(&quads[a][3]).then(quads[b][2].total_cmp(&quads[a][2])));
+        let (mut x, mut y, mut row) = (0.0f32, 0.0f32, 0.0f32);
+        for q in order {
+            let [_, _, w, h, ..] = quads[q];
+            if x + w > width { (x, y, row) = (0.0, y + row, 0.0); }
+            quads[q][4] = x;
+            quads[q][5] = y;
             x += w;
             row = row.max(h);
         }
-        let height = (y + row).max(1);
+        let height = ((y + row) as u32).max(1);
+        if height > device.limits().max_texture_dimension_2d { return false; }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("kept instances"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: viewport.0, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HELD_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let scratch = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("kept instance fill"),
-            size: wgpu::Extent3d { width: viewport.0, height: viewport.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: HELD_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let size = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -302,9 +443,46 @@ impl Renderer {
             contents: bytemuck::cast_slice(&quads),
             usage: wgpu::BufferUsages::VERTEX,
         }));
-        gpu.texture = Some(texture);
-        gpu.scratch = Some(scratch);
-        r.pending.store(true, std::sync::atomic::Ordering::Relaxed);
+        gpu.instances = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("kept instance bytes"),
+            contents: bytemuck::cast_slice(&r.held),
+            usage: wgpu::BufferUsages::VERTEX,
+        }));
+        gpu.texture_size = (viewport.0, height);
+        gpu.texture = Some((texture, view));
+        gpu.scratch = None;
+        true
+    }
+
+    fn make_replay_scratch(&self, device: &wgpu::Device, r: &mut Replay, viewport: (u32, u32)) {
+        let Some(gpu) = &mut r.gpu else { return };
+        if gpu.scratch.is_some() { return; }
+        let scratch = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("kept instance fill"),
+            size: wgpu::Extent3d { width: viewport.0, height: viewport.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HELD_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = scratch.create_view(&Default::default());
+        let (w, h) = gpu.texture_size;
+        let size = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("kept instances texture size"),
+            contents: bytemuck::cast_slice(&[w as f32, h as f32, 0.0, 0.0]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("kept instance fill"),
+            layout: &gpu.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: size.as_entire_binding() },
+            ],
+        });
+        gpu.scratch = Some((scratch, view, group));
     }
 
     fn replay_gpu(&self, device: &wgpu::Device) -> Gpu {
@@ -319,12 +497,12 @@ impl Renderer {
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kept instances"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let quad_pipeline = |fragment: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let quad_pipeline = |vertex: &str, fragment: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kept instances"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some("vs"),
+                entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: 32,
@@ -344,8 +522,9 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let pipeline = quad_pipeline("fs", self.format, Some(Blend::SourceOver.state()));
-        let zero = quad_pipeline("zero", HELD_FORMAT, None);
+        let pipeline = quad_pipeline("vs", "fs", self.format, Some(Blend::SourceOver.state()));
+        let zero = quad_pipeline("vs", "zero", HELD_FORMAT, None);
+        let pack = quad_pipeline("vs_pack", "fs", HELD_FORMAT, None);
         let fill = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kept instance fill"),
             layout: Some(&self.layout),
@@ -367,57 +546,70 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        Gpu { format: self.format, uber: self.pipeline.clone(), pipeline, fill, zero, layout, texture: None, group: None, quads: None, scratch: None, fills: Vec::new() }
+        Gpu { format: self.format, uber: self.pipeline.clone(), pipeline, fill, zero, pack, layout, texture: None, group: None, quads: None,
+            quad_at: Vec::new(), instances: None, scratch: None, texture_size: (0, 0), runs: Vec::new(), run_px: Vec::new() }
     }
 
-    /// Draws each run of held instances into the scratch target, over zeros, and copies its blocks into
-    /// the kept texture, once after `find_replay` laid them out.
+    /// Fills this frame's planned runs: each run's held instances draw into the scratch target
+    /// over zeros, on the parts the pass draws, and its strips move into the kept texture.
     pub(super) fn fill_replay(&self, encoder: &mut wgpu::CommandEncoder) {
         let r = &self.replay;
-        if !r.pending.swap(false, std::sync::atomic::Ordering::Relaxed) { return; }
+        if !r.pending.swap(false, Ordering::Relaxed) { return; }
         let Some(gpu) = &r.gpu else { return };
-        let (Some(texture), Some(scratch), Some(group), Some(quads)) = (&gpu.texture, &gpu.scratch, &gpu.group, &gpu.quads) else { return };
-        let view = scratch.create_view(&Default::default());
-        for (slots, copies) in &gpu.fills {
+        let (Some((_, texture)), Some((_, scratch, scratch_group)), Some(group), Some(quads), Some(held)) =
+            (&gpu.texture, &gpu.scratch, &gpu.group, &gpu.quads, &gpu.instances) else { return };
+        let pass_on = |encoder: &'_ mut wgpu::CommandEncoder, view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>| {
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("kept instance fill"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            }).forget_lifetime()
+        };
+        let size = scratch.texture().size();
+        for run in r.planned.clone() {
+            let slots = gpu.runs[run].clone();
+            let strips = gpu.quad_at[slots.start as usize]..gpu.quad_at[slots.end as usize];
             {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("kept instance fill"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+                let mut pass = pass_on(encoder, scratch, wgpu::LoadOp::Load);
                 pass.set_pipeline(&gpu.zero);
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, quads.slice(..));
-                pass.draw(0..4, slots.clone());
+                pass.draw(0..4, strips.clone());
                 pass.set_pipeline(&gpu.fill);
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, self.instances.slice(..));
-                let members = &r.at[slots.start as usize..slots.end as usize];
-                let mut k = 0;
-                while k < members.len() {
-                    let start = members[k].0;
-                    let mut end = start + 1;
-                    k += 1;
-                    while k < members.len() && members[k].0 == end { end += 1; k += 1; }
-                    pass.draw(0..4, start..end);
+                pass.set_vertex_buffer(0, held.slice(..));
+                let mut slot = slots.start;
+                while slot < slots.end {
+                    if r.held_cut[slot as usize] {
+                        for p in parts(&r.held_pieces, &r.held_piece_at, slot as usize) {
+                            pass.set_scissor_rect(p[0] as u32, p[1] as u32, (p[2] - p[0]) as u32, (p[3] - p[1]) as u32);
+                            pass.draw(0..4, slot..slot + 1);
+                        }
+                        pass.set_scissor_rect(0, 0, size.width, size.height);
+                        slot += 1;
+                        continue;
+                    }
+                    let start = slot;
+                    while slot < slots.end && !r.held_cut[slot as usize] { slot += 1; }
+                    pass.draw(0..4, start..slot);
                 }
             }
-            for &(rect, at) in copies {
-                encoder.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo { texture: scratch, mip_level: 0, origin: wgpu::Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: wgpu::TextureAspect::All },
-                    wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x: at[0], y: at[1], z: 0 }, aspect: wgpu::TextureAspect::All },
-                    wgpu::Extent3d { width: rect[2], height: rect[3], depth_or_array_layers: 1 },
-                );
-            }
+            let load = if run == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+            let mut pass = pass_on(encoder, texture, load);
+            pass.set_pipeline(&gpu.pack);
+            pass.set_bind_group(0, scratch_group, &[]);
+            pass.set_vertex_buffer(0, quads.slice(..));
+            pass.draw(0..4, strips);
         }
+        r.filled.store(r.planned.end, Ordering::Relaxed);
     }
 
     /// Draws held instances `slots` from the kept texture.
@@ -427,6 +619,6 @@ impl Renderer {
         pass.set_pipeline(&gpu.pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.set_vertex_buffer(0, quads.slice(..));
-        pass.draw(0..4, slots);
+        pass.draw(0..4, gpu.quad_at[slots.start as usize]..gpu.quad_at[slots.end as usize]);
     }
 }

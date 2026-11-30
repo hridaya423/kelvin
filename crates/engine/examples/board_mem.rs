@@ -136,6 +136,45 @@ fn main() {
         stage("end");
         return;
     }
+    if args.first().map(String::as_str) == Some("drc") {
+        let started = Instant::now();
+        let mut drc = kelvin_engine::pcb::drc::job::DrcBoard::load(std::path::Path::new(&args[1])).expect("a board");
+        drc.connectivity = build_connectivity(&mut drc.board);
+        drc.rebuild_connectivity();
+        println!("loaded {:.2} s, live {}", started.elapsed().as_secs_f64(), mb(live()));
+        let base = live();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let samples = std::thread::scope(|scope| {
+            let sampler = scope.spawn(|| {
+                let mut samples = Vec::new();
+                let started = Instant::now();
+                while !done.load(Relaxed) {
+                    PEAK.store(live(), Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    samples.push((started.elapsed().as_secs_f64(), PEAK.load(Relaxed)));
+                }
+                samples
+            });
+            let expr = drc.expr_board();
+            let engine = drc.engine(&expr);
+            let options = kelvin_engine::pcb::drc::provider::RunOptions { units: kelvin_engine::libeval::units::EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+            let violations = kelvin_engine::pcb::drc::run::run_tests(&engine, &expr, &drc.state, options, None);
+            done.store(true, Relaxed);
+            println!("violations {}", violations.len());
+            sampler.join().expect("the sampler ends")
+        });
+        let mut window = 0.0;
+        let mut high = 0;
+        for (at, peak) in samples {
+            high = high.max(peak);
+            if at >= window + 0.25 {
+                println!("{window:6.2} s .. {at:6.2} s: peak over load {}", mb(high.saturating_sub(base)));
+                window = at;
+                high = 0;
+            }
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("time") {
         let text = std::fs::read_to_string(&args[1]).expect("readable board");
         let runs: usize = args.get(2).and_then(|text| text.parse().ok()).unwrap_or(3);

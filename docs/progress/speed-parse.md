@@ -4,7 +4,7 @@ Branch `speed/parse` from `dev` `8fe145c8f` (2026-11-30). Build directory `D:/ke
 
 ## Tools
 
-- `crates/engine/examples/board_mem.rs`: `board_mem time <board> [runs]` times `parse_board` with the counting allocator switched off. The counting allocator updates three shared atomics on each allocation; in a parallel parse that serializes the threads (vme-wren: 0.30 s counted against 0.15 s uncounted), so parse times come from `time`, heap figures from the counted mode. `board_mem lex <board>` times the tokenizer alone.
+- `crates/engine/examples/board_mem.rs`: `board_mem drc <board>` loads the board as `bench-phases` does, runs `run_tests` and prints the heap over the load in windows of 0.25 s (run it with `RAYON_NUM_THREADS=1` and `KELVIN_DRC_TRACE=1` to see each provider). `board_mem time <board> [runs]` times `parse_board` with the counting allocator switched off. The counting allocator updates three shared atomics on each allocation; in a parallel parse that serializes the threads (vme-wren: 0.30 s counted against 0.15 s uncounted), so parse times come from `time`, heap figures from the counted mode. `board_mem lex <board>` times the tokenizer alone.
 - `C:/kelvin-build/tmp-speed-parse/jobs.sh <perf dir> [filter]`: wall time and peak working set of `bench-phases`, IPC-2581, DRC and ODB on jetson and vme-wren.
 
 ## Item 1: parallel board parse (commit `bbb0d4d1d`)
@@ -64,7 +64,7 @@ jetson is at half. vme-wren is not: its first connectivity build triangulates th
 | jetson `pcb drc` time | 2.32, 2.52, 3.36 s | 1.78, 1.80, 2.12 s | 33.75 s |
 | jetson `pcb drc` peak | 672, 721, 757 MB | 624, 717, 761 MB | 980 MB |
 
-With one thread the vme-wren DRC peaks at 520 MB. The target of 736 MB is not reached: the peak is the overlap of the providers that run at one time (at least `copper_clearance`, `silk_clearance` with its two R-trees and its list of pair tests, and the zone fill caches), and the grouping that removes it costs too much wall time. The next step is a probe of the live heap at each provider in the parallel run (the counting allocator of `board_mem` serializes the threads, so it needs per-thread counters) and a cut inside the provider that holds the most.
+With one thread the vme-wren DRC peaks at 520 MB. Probe (`board_mem drc <board>` with `RAYON_NUM_THREADS=1` and `KELVIN_DRC_TRACE=1`: a sampler thread reads the live heap every 5 ms; output `D:/kelvin/build/run-speed-parse/drc-probe1.txt`): the board, the two connectivity builds and the zone caches hold 306 MB before `run_tests`. Over that, the caches and the first providers add 41 to 90 MB. `connection_width` builds the shared copper R-trees of `DrcCaches` (`copper_item_tree` and `copper_zone_tree`, `OnceLock`s that live until the run ends), and from then on 148 to 157 MB stay alive through `copper_clearance` and every later provider. `silk_clearance` lifts it to 204 MB for half a second at the end. 306 + 204 = 510 MB, the one-thread peak. The target of 736 MB is not reached: the peak is the overlap of the providers that run at one time (at least `copper_clearance`, `silk_clearance` with its two R-trees and its list of pair tests, and the zone fill caches), and the grouping that removes it costs too much wall time. The next step is a probe of the live heap at each provider in the parallel run (the counting allocator of `board_mem` serializes the threads, so it needs per-thread counters) and a cut inside the provider that holds the most.
 
 ## Item 3: the phases peak
 
@@ -97,5 +97,5 @@ The `perf` xtask program, copied to `C:/kelvin-build/tmp-speed-parse/xtask-gate.
 ## Still over the bar
 
 - vme-wren `board-load`: 0.96 to 1.28 s against 1.22 to 1.41 s before, not half. Cause: the first connectivity build (zone triangulation, 0.44 to 0.75 s), bounded by the largest zone.
-- vme-wren DRC peak: 920 to 966 MB against the target of 736 MB (KiCad 1,189 MB). Cause: providers that run at one time; see item 2.
+- vme-wren DRC peak: 920 to 966 MB against the target of 736 MB (KiCad 1,189 MB). Cause: providers that run at one time. One thread: 306 MB before the providers, 148 to 157 MB of shared copper R-trees from `connection_width` to the end of the run, 204 MB at most (`silk_clearance`). The other 400 to 450 MB of the parallel run are the work data of the providers that overlap; see item 2.
 - pic_programmer `board-load` row (ratio 0.54 on the scoreboard): its parse did not get faster (2 pieces, 6 ms either way); the row is the process start and the connectivity build of a small board.

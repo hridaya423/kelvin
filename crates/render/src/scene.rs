@@ -16,7 +16,7 @@ use pool::merge_dirty;
 
 const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
-const TRIS: u32 = 1 << 31;
+pub(crate) const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
 const BOUNDS_SLACK: i32 = 2;
 const LIT_RANGE_GAP: u32 = 256;
@@ -845,6 +845,7 @@ impl Scene {
     }
 
     fn index(&self) -> &HitIndex {
+        assert!(self.slots.len() <= TRIS as usize, "a slot id leaves the top bit free");
         self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 

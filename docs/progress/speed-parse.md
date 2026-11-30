@@ -39,18 +39,63 @@ On vme-wren the largest zone (13.6 MB, a fifth of the file) is one item: its pie
 
 `pcb::board_pieces::tests` (engine, `perf`): `piece_parse_equals_serial_parse` parses the 6 bench boards and 20 boards of `qa/data/pcbnew` serially and in pieces of 256 KB and 4 KB, and each again with a broken token in the middle, and compares the re-saved text, the nets, a hash of the item vectors (`Debug`, without the UUIDs), and the UUIDs where two serial parses agree (old boards get random UUIDs for items without one; the writer sorts zones by UUID, so the text of complex_hierarchy differs between two serial parses). `piece_parse_runs_in_a_scoped_thread_of_a_rayon_task`. Both pass with all threads (47.7 s) and with `RAYON_NUM_THREADS=1` (53.4 s).
 
-## Item 2: DRC peak memory on vme-wren
+Small boards (`board_mem time`, 5 runs; "one thread" is `RAYON_NUM_THREADS=1`, which parses the pieces in order): video 0.045 to 0.061 s → 0.017 to 0.021 s; kit-dev-coldfire 0.022 s → 0.006 to 0.008 s; pic_programmer (2 pieces) 0.006 to 0.008 s → 0.005 to 0.021 s, no gain. The first parse of a process with all threads also starts the rayon pool (pic_programmer: 0.079 s for the first run); the connectivity build in the same `board-load` phase started the pool before this change, so the phase pays it either way.
 
-Not started.
+### `board-load` phase (`xtask bench-phases`, back to back, 2 compiler processes beside)
+
+`board-load` is `DrcBoard::load`: read, parse, project, design settings and the first connectivity build (with the zone triangulation cache). Timers inside it (after this change): jetson read and parse 0.13 to 0.20 s, connectivity 0.11 to 0.20 s; vme-wren read and parse 0.19 to 0.26 s, connectivity 0.44 to 0.75 s.
+
+| Board | Before (`target-speed-mem` binary, code of dev) | After | KiCad |
+| --- | ---: | ---: | ---: |
+| jetson | 0.89, 0.96, 1.26 s | 0.42, 0.54, 0.61 s | 8.57 s |
+| vme-wren | 1.22, 1.28, 1.41 s | 0.96, 1.23, 1.28 s | 15.40 s |
+
+jetson is at half. vme-wren is not: its first connectivity build triangulates the zone fills (928,318 points; the largest zone holds a fifth of the file), and that build, not the parse, is the larger part of the phase. The triangulation already runs per zone layer on rayon, largest first; the largest zone bounds it.
+
+## Item 2: DRC peak memory on vme-wren (commit `db4b0effc`)
+
+- Cut: `connection_width` built the fractured polygon set of every (net, layer) key in one `par_iter` before its units ran, and kept all of them until the provider ended. Now each unit builds the polygon set of its key and drops it at its end; a unit holds the widths of one key in the old order, so `min_checker` runs in the same order and `for_each_unit` keeps the serial result.
+- Tried and not kept: running the providers in consecutive groups split at `connection_width`, `copper_clearance`, `physical_clearance`, `silk_clearance` and `matched_length` (a temporary switch, removed). The report stayed equal and the peak fell to 720 to 784 MB, but the wall time rose from 3.5 to 4.3 s to 4.3 to 5.6 s, over the limit of 5 %.
+
+| Board | Before (`target-speed-mem` binary) | After | KiCad |
+| --- | ---: | ---: | ---: |
+| vme-wren `pcb drc` time | 3.48, 3.57, 3.67 s | 2.92, 2.96, 3.51 s | 71.39 s |
+| vme-wren `pcb drc` peak | 926, 959, 992 MB | 920, 921, 966 MB | 1,189 MB |
+| jetson `pcb drc` time | 2.32, 2.52, 3.36 s | 1.78, 1.80, 2.12 s | 33.75 s |
+| jetson `pcb drc` peak | 672, 721, 757 MB | 624, 717, 761 MB | 980 MB |
+
+With one thread the vme-wren DRC peaks at 520 MB. The target of 736 MB is not reached: the peak is the overlap of the providers that run at one time (at least `copper_clearance`, `silk_clearance` with its two R-trees and its list of pair tests, and the zone fill caches), and the grouping that removes it costs too much wall time. The next step is a probe of the live heap at each provider in the parallel run (the counting allocator of `board_mem` serializes the threads, so it needs per-thread counters) and a cut inside the provider that holds the most.
 
 ## Item 3: the phases peak
 
-Not started.
+Not changed. Measured after items 1 and 2 (`jobs.sh phases`): jetson 746 to 793 MB (KiCad 916 MB), vme-wren 1,092 to 1,112 MB (KiCad 1,157 MB): both under KiCad. No time was left for a local cut.
 
 ## Item 4: embedded files
 
-Not started.
+Not started (time).
 
-## Proof
+## Proof (head `db4b0effc`, 2026-11-30 05:55 to 06:22)
 
-Not run yet.
+The `perf` xtask program, copied to `C:/kelvin-build/tmp-speed-parse/xtask-gate.exe` and run with the environment of `.cargo/config.toml` (`C:/kelvin-build/tmp-speed-parse/proof.sh`, logs in `D:/kelvin/build/run-speed-parse`):
+
+- `comments`: 0 forbidden in 0 files.
+- `roundtrip`: byte-identical 768, legacy format 349, failed 3 (the 3 known failures). With `RAYON_NUM_THREADS=1`: the same.
+- `pcb-roundtrip`: identical 602 (4 of them up to the order that KiCad takes from heap addresses), re-save only 47, rejected by both 3, different 0, error 0. With `RAYON_NUM_THREADS=1`: identical 602 (3 up to KiCad's heap order), 47, 3, 0, 0. The count of heap-order matches depends on KiCad's run, not on Kelvin's output: both runs have 602 identical.
+- `drc-compare`: equal 301, different 0, no oracle 6, errors 0.
+- `zones-digest`: 26 of 26 digests equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt`.
+- Engine unit tests (`perf`): 2,806 passed, 0 failed, 16 ignored. The two new tests also pass with `RAYON_NUM_THREADS=1`.
+- `cargo check --profile perf --workspace --all-targets`: exit 0.
+- DRC reports of `kelvin pcb drc` on jetson and vme-wren: equal to the `target-speed-mem` binary after the date lines.
+
+## Public types that changed
+
+- `pcb::lexer::Lexer`: derives `Clone`; new methods `source`, `cur_start`, `line`, `resume_after_right`.
+- `pcb::parser::Parser`: new public fields `piece_nets: Option<usize>` and `unsure: bool`, new method `net_count`.
+- `Parser::parse_board_file` takes a second argument `piece_bytes: usize` (0 parses serially).
+- No model type changed.
+
+## Still over the bar
+
+- vme-wren `board-load`: 0.96 to 1.28 s against 1.22 to 1.41 s before, not half. Cause: the first connectivity build (zone triangulation, 0.44 to 0.75 s), bounded by the largest zone.
+- vme-wren DRC peak: 920 to 966 MB against the target of 736 MB (KiCad 1,189 MB). Cause: providers that run at one time; see item 2.
+- pic_programmer `board-load` row (ratio 0.54 on the scoreboard): its parse did not get faster (2 pieces, 6 ms either way); the row is the process start and the connectivity build of a small board.

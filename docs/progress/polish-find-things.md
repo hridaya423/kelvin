@@ -16,13 +16,23 @@ Branch `polish/find-things`, from `dev` at `4afe71465`. Build directory `C:/kelv
 ## Measurements
 
 Chooser, headless runtime, perf profile, full stock libraries (start code):
-symbols open 6.7/1.9/2.8 ms, first key 528 ms cold, 70 to 107 ms warm, later keys 16 to 151 ms; footprints open 4.1/2.7/2.5 ms, first key 836 ms cold, 82 to 86 ms warm, later keys 19 to 36 ms. After: see "Proof" below.
+symbols open 6.7/1.9/2.8 ms, first key 528 ms cold, 70 to 107 ms warm, later keys 16 to 151 ms; footprints open 4.1/2.7/2.5 ms, first key 836 ms cold, 82 to 86 ms warm, later keys 19 to 36 ms. After (merged branch, same test): symbols open 14.6/2.2/2.1 ms, keystroke to list 1.0 to 5.9 ms in the cold round (list still empty: the libraries load in the background, 507 ms until full) and 9.6 to 15.2 ms warm; footprints open 3.8/2.4/2.3 ms, keystroke 1.2 to 3.2 ms cold (list full after 577 ms) and 7.3 to 14.5 ms warm. Targets: open under 100 ms, keystroke under 16 ms: met.
 
 ## Proof
 
-- Full suite on `e0e1` (before the preview fix): 1558 passed, 6 failed, 28 ignored. Failing: the known `a_dropped_svg_...`; `import::tests::the_whole_path_...` and `net_collision::tests::a_drag_that_would_join_...` need `KELVIN_REF` (set by cargo, not by a direct run of the test binary; they fail the same way on the start build); three chooser preview tests failed from the deferred preview and are fixed (the preview is deferred only when the app has a waker). Rerun pending.
-- 2026-12-01 11:00: drive C at 19 GB free, under the 21 GB floor; cargo waits. Before pictures taken with `bin/start.exe`.
-- Pending: after pictures, snaps on both adapters, frame times, `cargo check --workspace --all-targets`, comments check.
+State: branch `polish/find-things`, `dev` merged at 6225ba91c (PB words, PC visual system); later commits on top.
+
+- Pictures: `D:/kelvin/polish/find/{before,after}/{1920x1080,1280x720}/m1..m10` (m1 menus, m2 schematic strip, m3 and m3b chooser, m4 and m5 checks list and click, m6 Gerber, m7 and m8 3D and models, m9 and m10 missing model). Each after picture was opened and judged. Before pictures come from the start build (`bin/start.exe`); after pictures from the build of this branch.
+- `cargo check --profile perf --workspace --all-targets`: exit 0.
+- Comments check (`xtask comments`, perf build): 0 forbidden.
+- Full kelvin-app suite on the merged branch : 1577 passed, 3 failed, 28 ignored. Failures: the known `a_dropped_svg_...`, and two style guards of PC (`theme::tests`, a button under 24 px and a literal radius in my new Gerber Open button and 3D mark); fixed with `chrome::button` and `radius::FULL`; the guards then passed. Final rerun on the last commit: 1578 passed, 2 failed, 28 ignored; the failures are the known `a_dropped_svg_...` and the flaky simulator timing test `the_plot_fills_while_the_run_goes_...`, which passes alone (1 passed).
+- Snaps (`snaps.py`, 1440x900, 7 cases, both adapters, start build against this branch): the canvas area differs in 0 pixels for board, selection, menu, drag, dropped, edit-click and click-menu on the 4070, except 6 to 10 pixels in the flyout and tooltip cases (menu 6, click-menu 10) and 145 pixels around the moving object in the UHD drag case (a timing sample of the drag frame). All other differences are in the chrome: the top bar (the new menu button), the left and right panels and the status bar (PC's visual system, the status keys control). To rule out my renderer change, the same 7 cases ran on a build of this branch without it: 0 different pixels on all 7.
+- Frame times (`loop.py`, jetson board, 1440x900, ABBA = start, after, after, start; other agents ran 3 to 13 cargo or rustc processes during the runs, so the numbers carry noise). p50 / p95 ms, 4070: pan start 5.90/8.42 and 6.44/10.27, after 6.05/8.50 and 6.08/8.94; drag start 8.13/11.38 and 7.69/11.09, after 7.88/10.88 and 7.77/12.18; hover (UI pass) start 3.41/9.35 and 3.23/9.20, after 3.43/9.41 and 3.43/9.62. UHD: pan start 9.99/17.70 and 9.35/15.03, after 10.30/14.99 and 9.88/14.53; drag start 10.80/18.24 and 8.90/10.46, after 11.14/22.69 and 11.22/18.53 (the first runs of the UHD drag pair met 11 and 13 build processes); hover start 4.19/8.81 and 4.53/10.26, after 4.46/6.88 and 4.74/10.20. After lies inside the spread of start. Memory: the branch adds one `u64` to a scene and one to a renderer, and no buffer.
+- Chooser timing (headless runtime, full stock libraries): see "Measurements".
+
+## Fault found on the way (fixed): a blank chooser preview
+
+The symbol preview of small parts (C, R, LED, C_Small, R_US) drew nothing in the app, on the start build too; headless render was right. Cause: the renderer reuses the sorted primitive list of a layer when a scene arrives with the same primitive count, but a canvas that receives a new scene object (preview, dialogs, sheet rebuild) has other primitives. Fix: a scene has an id; the renderer uploads in full when the id changes (`crates/render/src/scene.rs`, `renderer/mod.rs`). Pixel proof: the 7 snap cases above do not change. Plain queries ("r", "c", "led") put exactly these parts first, so the fix matters for the ranking item.
 
 ## Text changes for PB
 
@@ -33,3 +43,7 @@ symbols open 6.7/1.9/2.8 ms, first key 528 ms cold, 70 to 107 ms warm, later key
 ## Findings beyond the items
 
 - A test run prints `agents cannot attach on port 47913` when another test binary holds the port.
+- The empty Gerber view draws a short vertical line at x 347, y 0 to 70 under the top bar (before and after pictures alike).
+- The symbol chooser lists a second row named like the first for plain queries ("C", "R": no description, 2 pins) from another library; two rows look equal. Not examined.
+- Strip overflow (PC): at 1440 px wide the schematic strip is 916 pt wide with the three step buttons, so two configurable buttons move into "More tools"; the steps never overflow.
+- `Place` for the chooser's OK button is still PB's text change (listed above).

@@ -4,6 +4,15 @@ Branch `speed/return-frame` (from `dev` `c01596ea3`), worktree `t3-5448c89b-35cc
 
 Build directory `C:/kelvin-build/target-speed-drag`, profile `perf` only. Scratch `C:/kelvin-build/tmp-speed-drag/a43`. Programs and run output under `D:/kelvin/build/run-return-frame`.
 
+## State at the end (2026-12-01 09:05)
+
+Commits: `846e0d43b` (carry and document on the command thread), `41297487f` (refresh one frame later), `170377486` (coverage target at the canvas size), the staged-upload commit and `b12e9e63c` (rebuild and restyle threads write large layer changes into new GPU buffers; replaced buffers dropped on another thread), `421912016` (one write for nearby dirty ranges), `4b54bfd84` (box the prepared document; test helper).
+
+- Pictures and files: unchanged (see the end proof below). UHD `edit-click` 0 wrong of 40.
+- Tests: `cargo check --profile perf --workspace --all-targets` exit 0; `kelvin-render` 84 passed; `kelvin-app` 1,534 passed, 6 failed (2 known, 3 that fail the same way on the start code, 1 caused here and fixed in `4b54bfd84`); `xtask comments`: 0 forbidden in 0 files.
+- **The frame goals are not met** (8.33 ms RTX, 16.7 ms UHD). Return frames: RTX worst 438.6 → 27.1 ms, UHD 56.6 → 19.9 ms (quiet runs). Restyle install frames: RTX 108.2 → 31.4 ms, UHD 126.7 → 67.8 ms. Open frames: RTX 37 to 43 → 30 ms, UHD 177 to 202 → 61 to 88 ms. Memory at rest: unchanged within run-to-run noise. Remaining measured causes: see "Goal: not met" below.
+- Signatures that A44 calls are unchanged (`engine_call`, `send_call_away`, `send_history_away`, `take_engine_back`, `finish_edit`). New: `hand_shown_board_over()`, which `poll` calls while the engine runs; anything that waits for the command thread without `poll` must call it, or the thread waits for the shown board.
+
 ## Tools (`C:/kelvin-build/tmp-speed-drag/a43/`)
 
 - `b.sh <cargo args>`: the cargo guard (21 GB floor, 590 s limit). `go.ps1 -tag <t> -cargs "<cargo args>"`: the same command as a detached process (`bd.sh`), log `log/<t>.log`, exit line `log/<t>.exit`. The app link takes more than 590 s under load.
@@ -40,7 +49,7 @@ RTX, `bin-p2`, 5 to 6 rustc beside (rebuild waits of 300 to 500 ms show the load
 
 `target_capacity` gives the first target the canvas size, not the size rounded up to 256 pixels; a target is kept while it holds the canvas (`have >= need`, which is the old test for sizes in 256-pixel steps). The composite reads the coverage, lit and paint targets with `textureLoad` at the pixel, so the size of the target does not change a pixel. The resize test gives the same counts (3 makes for a growth of 700 points, 1 for a shrink). Measured size and memory: see the end proof.
 
-## Cut 4 (in progress): staged upload of large layer changes
+## Cut 4: staged upload of large layer changes
 
 Restyle install frames (A41's `seq_disp.py`, RTX, `bin-p2`, 6 rustc): 65 to 171 ms, of it `renderer.sync` 41 to 153 ms: the restyle changes whole layers (layer 4: 290,915 primitives, 11.4 ms; layers 20, 22, 65, 69, 71, 97, 100: 2 to 15 ms each). Design: the compositor publishes a `Stager` on the canvas (device, queue, the renderer's layouts and serial); the rebuild and restyle threads call `stager.stage(&mut scene)` after `share_with`, which writes each layer with 32,768 or more changed items into new GPU buffers and keeps them on the scene (`Scene.staged`). `inherit_upload` clears the dirty ranges of those layers (the new buffers hold the whole layer); `Renderer::sync` adopts the buffers, or marks the layers whole when the staged buffers belong to another renderer, and a scene replaced before its staged buffers were adopted marks those layers whole in its successor.
 
@@ -53,11 +62,15 @@ After cut 4 (RTX, `bin-p4`/`bin-p5` with timers inside `sync`, 3 rustc): adoptio
 ## End proof (programs: start `bin-start` = `c01596ea3`; end `bin-end` = `421912016`, no timers)
 
 - `cargo check --profile perf --workspace --all-targets`: exit 0 (121 s); no warning in a file of this branch.
+- `cargo test --profile perf -p kelvin-render`: 84 passed, 0 failed (08:54, 44 s). `xtask comments` (built in `perf`, not the alias): 0 forbidden in 0 files.
 - Snapshots (`a43/snaps2.py`, the 14 cases: board, selection, menu, drag, dropped, edit-click, click-menu, click-end and A41's hc1, hc2, hc3, hc-layer, hc-select, hc-delete; start against end): RTX 0 different pixels in all 14. UHD 0 in 12; `drag` 107 (the known UHD noise); `edit-click` 22,036 in that one run, spread thinly over the whole window including panels (a picture at another animation step).
 - UHD `edit-click`, 40 runs of the end program against the start program's picture (`a43/ec.py`): **0 wrong of 40**.
 - `px` (`a43/pxall.sh`, `pcb_snap` of `c01596ea3` against `pcb_snap` of the end, plain, drag, dim, first selection, deselection, first picture x board, footprint, pad, flip, pic x both adapters): **60 of 60 with 0 different pixels**, largest channel delta 0. (The earlier `px2.sh` passed the branch flags to the start program too; fixed before this run.)
 - Action script with save (`tmp-speed-ui/tools/actions.py`, copied to `a43/save_actions.py` with its work folder under `D:/kelvin/build/run-return-frame/save`; `SAVE=1 KEEP=1`): the saved `jetson-agx-thor-baseboard.kicad_pcb` is byte-identical between start and end on both adapters, and the final pictures have 0 different pixels. `power.kicad_sch` differs in one line: the `uuid` of a table (line 11329). It also differs between two runs of the start program (RTX against UHD): a fresh UUID for each load, not a change of this branch.
 - Early input after an open (`a43/early.py`: click, hover, Cmd+F at 0.5, 2.0, 6.0 s; compared on RGB, because `early.py`'s own check uses `getbbox()` of an RGBA picture, which looks at alpha only and always says 0): at 2.0 and 6.0 s start and end are identical on both adapters, and equal to each other's 6.0 s picture. At 0.5 s (before the first full frame at 0.75 to 1.0 s) both programs give one of three pictures from run to run: the 6.0 s picture, the picture without the click's menu (74,305 to 75,224 pixels), or the find palette state (1,294,353 pixels). Four runs each: start RTX 2 of 4 equal, end RTX 4 of 4; start UHD 0 of 4, end UHD 0 of 4. The start program shows every outcome that the end program shows; the race is older than this branch.
+
+- Whole `kelvin-app` suite (08:39, with the fixed helper, before the boxing below): 1,534 passed, 6 failed, 26 ignored (384 s). The failures: `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` (known); `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces` (the known simulator timing test, under load); the two `edit_tail_tests` above and `board_rebuild_tests::a_selected_footprint_deleted_while_a_rebuild_runs_is_described_from_the_shown_board_without_a_panic` (:148, "a click picks from the drawn board"): **all three fail the same way on the start code** (run at 08:38 and 08:52 on `c01596ea3`'s `crates`); and `stack_tests::state_stays_small_...` ("State is 31680 bytes", limit 28,864): **caused by this branch** (`State.returned` held the prepared `Document` inline). Fixed in `4b54bfd84` (`Option<Box<Prepared>>`); the re-run of `stack_tests`, `board_rebuild_tests` and `engine_away` gives 7 passed and the one old `board_rebuild` failure.
+- The end programs of the picture checks (`bin-end`) are `421912016`; `4b54bfd84` changes only where the prepared document is stored (a box) and a test helper.
 
 ## Frame times, start against end
 

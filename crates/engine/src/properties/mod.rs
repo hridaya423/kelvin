@@ -147,14 +147,25 @@ pub fn available(cx: &Cx, item: &ItemRef) -> Vec<Listed> {
     properties(item.kind()).into_iter().filter(|listed| core::is_available(class, listed, cx, item)).collect()
 }
 
+pub fn named(kind: Kind, name: &str) -> Vec<Listed> {
+    properties(kind).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect()
+}
+
 pub fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
+    find_in(cx, item, &named(item.kind(), name))
+}
+
+fn find_in(cx: &Cx, item: &ItemRef, named: &[Listed]) -> Option<Listed> {
     let class = class_of(item.kind())?;
-    let named: Vec<Listed> = properties(item.kind()).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect();
     named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())
 }
 
 pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
-    let listed = find_for(cx, item, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
+    get_named(cx, item, name, &named(item.kind(), name))
+}
+
+pub fn get_named(cx: &Cx, item: &ItemRef, name: &str, named: &[Listed]) -> Result<Value, PropError> {
+    let listed = find_in(cx, item, named).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
     let class = class_of(item.kind()).expect("a listed property has a class");
     if !core::is_available(class, &listed, cx, item) {
         return Err(PropError::NotAvailable);
@@ -166,9 +177,14 @@ pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
 }
 
 pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), PropError> {
+    let named = named(item.kind(), name);
+    set_named(cx, item, name, &named, value)
+}
+
+pub fn set_named(cx: &Cx, item: &mut ItemMut, name: &str, named: &[Listed], value: Value) -> Result<(), PropError> {
     let kind = item.kind();
     let view = item.as_ref();
-    let listed = find_for(cx, &view, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
+    let listed = find_in(cx, &view, named).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
     let class = class_of(kind).expect("a listed property has a class");
     let prop = listed.prop;
     if !core::is_available(class, &listed, cx, &view) {

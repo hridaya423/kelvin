@@ -762,7 +762,7 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     parsed.items = vec![item];
     stage(commit, doc, &parsed)?;
     let item = parsed.items.remove(0);
-    commit.modify(doc, id, |slot| *slot = item)
+    commit.replace(doc, id, item)
 }
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -779,7 +779,7 @@ pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&st
     let mut item = commit.design().get(doc, slot);
     let target = item_properties::Target { id, field };
     let effects = item_properties::set_property(commit.design(), doc, &mut item, target, property, value)?;
-    commit.modify(doc, holder, |slot| *slot = item)?;
+    commit.replace(doc, holder, item)?;
     item_effects::apply(commit, doc, holder, effects)
 }
 
@@ -835,7 +835,7 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
         }
     }
     for (id, item) in changes {
-        commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+        commit.replace(DocId::Board, id, Item::Board(item))?;
     }
     for id in stale_teardrops {
         commit.remove(DocId::Board, id)?;

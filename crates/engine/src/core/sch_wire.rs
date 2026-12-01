@@ -14,7 +14,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
 use crate::sch::wires;
 
-use super::commit::Commit;
+use super::commit::{Commit, Seen};
 use super::design::{DocId, Item};
 use super::CommandError;
 
@@ -43,11 +43,11 @@ pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
 fn cleanup_scope(commit: &Commit) -> Option<Cleanup> {
     let mut local = BTreeSet::new();
     for (doc, before, after) in commit.touched(|doc| doc != DocId::Board) {
-        let (Some(Item::Sch(item)), other) = (after.as_ref().or(before.as_ref()), before.as_ref().zip(after.as_ref())) else { continue };
+        let (Some(Seen::Sch(item)), other) = (after.or(before), before.zip(after)) else { continue };
         if !wires::is_connectable(item) && !matches!(item, SchItem::RuleArea(_)) {
             continue;
         }
-        if let Some((Item::Sch(old), Item::Sch(new))) = other {
+        if let Some((Seen::Sch(old), Seen::Sch(new))) = other {
             if let (SchItem::Symbol(old), SchItem::Symbol(new)) = (old, new)
                 && old.pins.len() != new.pins.len()
             {

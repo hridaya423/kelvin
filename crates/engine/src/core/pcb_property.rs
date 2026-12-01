@@ -18,7 +18,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_item::{self, BoardItem};
+use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_transform::{self, FlipContext};
 use super::CommandError;
 
@@ -167,6 +167,13 @@ fn view_with<'a>(item: &'a mut BoardItem, id: Kiid, children: Option<&Children>)
         .map(|view| (view, true)),
         BoardItem::Drawing(drawing) => drawing_view(drawing, id).map(|view| (view, false)),
         _ => None,
+    }
+}
+
+fn names_a_pad(item: BoardRef, id: Kiid) -> bool {
+    match item {
+        BoardRef::Footprint(footprint) if footprint.uuid != id => !footprint.fields.iter().any(|field| field.text.uuid == id) && footprint.pads.iter().any(|pad| pad.uuid == id),
+        _ => false,
     }
 }
 
@@ -387,7 +394,7 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
         (BoardItem::Generator(generator), "Layer", Value::Enum(layer)) => Some((generator.members.clone(), PcbLayerId(*layer))),
         _ => None,
     };
-    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))?;
+    commit.replace(DocId::Board, owner_id, Item::Board(new))?;
     if let Some((members, layer)) = members {
         set_members_layer(commit, &members, layer)?;
     }
@@ -459,42 +466,71 @@ pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool
     {
         return Ok(true);
     }
-    let mut owner = top_item(design, owner(design, id)?)?;
+    let owner_id = owner(design, id)?;
+    if let Some(slot) = design.locate(DocId::Board, owner_id)
+        && let BoardRef::Footprint(footprint) = design.board_ref(slot)
+        && footprint.uuid == id
+    {
+        let cx = context(design.pcb(), false);
+        return Ok(matches!(properties::get(&cx, &ItemRef::Footprint(footprint), "Locked"), Ok(Value::Bool(true))));
+    }
+    let mut owner = top_item(design, owner_id)?;
     let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(design.pcb(), in_footprint);
     Ok(matches!(properties::get(&cx, &item.as_ref(), "Locked"), Ok(Value::Bool(true))))
 }
 
 fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Result<(), CommandError> {
-    set_locked_with(board, owner, id, lock, None)
+    set_locked_with(board, owner, id, lock, None, &mut LockedNamed::default())
 }
 
-fn set_locked_with(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool, children: Option<&Children>) -> Result<(), CommandError> {
+#[derive(Default)]
+struct LockedNamed(std::collections::HashMap<properties::item::Kind, Vec<properties::core::Listed>>);
+
+impl LockedNamed {
+    fn of(&mut self, kind: properties::item::Kind) -> &[properties::core::Listed] {
+        self.0.entry(kind).or_insert_with(|| properties::named(kind, "Locked"))
+    }
+}
+
+fn set_locked_with(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool, children: Option<&Children>, named: &mut LockedNamed) -> Result<(), CommandError> {
     let (mut item, in_footprint) = view_with(owner, id, children).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(board, in_footprint);
-    if properties::get(&cx, &item.as_ref(), "Locked").is_err() {
+    let listed = named.of(item.kind());
+    if properties::get_named(&cx, &item.as_ref(), "Locked", listed).is_err() {
         return Ok(());
     }
-    properties::set(&cx, &mut item, "Locked", Value::Bool(lock)).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;
+    properties::set_named(&cx, &mut item, "Locked", listed, Value::Bool(lock)).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;
     let BoardItem::Footprint(footprint) = owner else { return Ok(()) };
     let Some(group) = footprint.groups.iter().find(|group| group.uuid == id) else { return Ok(()) };
     for member in group.members.clone() {
-        set_locked_with(board, owner, member, lock, children)?;
+        set_locked_with(board, owner, member, lock, children, named)?;
     }
     Ok(())
 }
 
 pub(super) fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandError> {
+    lock_item_with(commit, id, lock, false)
+}
+
+fn lock_item_with(commit: &mut Commit, id: Kiid, lock: bool, unlock_children: bool) -> Result<(), CommandError> {
     commit.skip_teardrops();
     let design = commit.design();
     let board = design.pcb();
     let owner_id = owner(design, id)?;
     let mut changed = top_item(design, owner_id)?;
     set_locked(board, &mut changed, id, lock)?;
+    if unlock_children && let BoardItem::Footprint(footprint) = &changed {
+        let children = Children::of(footprint);
+        let mut named = LockedNamed::default();
+        for child in pcb_item::ids(changed.as_ref()).into_iter().skip(1) {
+            set_locked_with(board, &mut changed, child, false, Some(&children), &mut named)?;
+        }
+    }
     let groups = board.groups.iter().map(|group| (group.uuid, &group.members));
     let members = groups.chain(board.generators.iter().map(|generator| (generator.uuid, &generator.members)));
     let members = members.filter(|(uuid, _)| *uuid == id).flat_map(|(_, members)| members.clone()).collect::<Vec<_>>();
-    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
+    commit.replace(DocId::Board, owner_id, Item::Board(changed))?;
     for member in members {
         lock_item(commit, member, lock)?;
     }
@@ -518,7 +554,8 @@ fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for &id in ids {
         let design = commit.design();
         let owner_id = owner(design, id)?;
-        if matches!(view(&mut top_item(design, owner_id)?, id), Some((ItemMut::Pad(_), _))) {
+        let slot = design.locate(DocId::Board, owner_id).ok_or(CommandError::UnknownItem(owner_id))?;
+        if names_a_pad(design.board_ref(slot), id) {
             continue;
         }
         if let Some(generator) = design.pcb().generators.iter().find(|generator| generator.members.contains(&id))
@@ -528,17 +565,10 @@ fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             generators.push(generator);
             lock_item(commit, generator, lock)?;
         }
-        lock_item(commit, id, lock)?;
         let design = commit.design();
-        let mut changed = top_item(design, owner_id)?;
-        if !lock && owner_id == id && matches!(changed, BoardItem::Footprint(_)) {
-            let BoardItem::Footprint(footprint) = &changed else { unreachable!("the owner was just matched as a footprint") };
-            let children = Children::of(footprint);
-            for child in pcb_item::ids(changed.as_ref()).into_iter().skip(1) {
-                set_locked_with(design.pcb(), &mut changed, child, false, Some(&children))?;
-            }
-            commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
-        }
+        let slot = design.locate(DocId::Board, owner_id).ok_or(CommandError::UnknownItem(owner_id))?;
+        let unlock_children = !lock && owner_id == id && matches!(design.board_ref(slot), BoardRef::Footprint(_));
+        lock_item_with(commit, id, lock, unlock_children)?;
     }
     Ok(())
 }

@@ -108,6 +108,11 @@ pub fn track_bbox(board: &Board, track: &BoardTrack) -> Box2I {
 }
 
 pub fn footprint_bbox(board: &Board, footprint: &Footprint, include_text: bool) -> Option<Box2I> {
+    let pads: Vec<Box2I> = footprint.pads.iter().map(|pad| pad_bbox(pad, board.design.max_error)).collect();
+    footprint_bbox_with_pads(board, footprint, include_text, &pads)
+}
+
+pub fn footprint_bbox_with_pads(board: &Board, footprint: &Footprint, include_text: bool, pads: &[Box2I]) -> Option<Box2I> {
     let mut bbox = Box2I::by_center(footprint.pos, V2L::new(0, 0));
     bbox.inflate_by(crate::pcb::units::mm_to_iu(0.25));
     let side = footprint.side();
@@ -130,8 +135,8 @@ pub fn footprint_bbox(board: &Board, footprint: &Footprint, include_text: bool) 
         bbox.merge(&drawing_bbox(board, Some(footprint), drawing)?);
     }
     texts.extend(footprint.fields.iter().filter(|field| !matches!(field.id, FieldId::Reference | FieldId::Value)).map(|field| (&field.text, true)));
-    for pad in &footprint.pads {
-        bbox.merge(&pad_bbox(pad, board.design.max_error));
+    for pad in pads {
+        bbox.merge(pad);
     }
     for zone in &footprint.zones {
         bbox.merge(&zone_bbox(zone));

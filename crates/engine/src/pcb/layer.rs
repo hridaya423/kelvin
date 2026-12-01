@@ -190,7 +190,11 @@ impl Lset {
     }
 
     pub fn all_cu_mask(copper_layer_count: i32) -> Lset {
-        Lset::of(&copper_stack(copper_layer_count))
+        let mut set = Lset::of(&[F_CU, B_CU]);
+        for inner in 0..copper_layer_count.max(2) - 2 {
+            set.set(PcbLayerId(IN1_CU.0 + 2 * inner));
+        }
+        set
     }
 
     pub fn all_cu() -> Lset {

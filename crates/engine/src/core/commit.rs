@@ -13,16 +13,16 @@ use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
-use super::design::{BoardOrigin, BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
-use super::pcb_item::BoardItem;
+use super::design::{BoardOrigin, BoardSettings, Design, DocId, DsState, Held, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
+use super::pcb_item::{BoardItem, BoardRef};
 use crate::pcb::item::Drawing;
 use super::{CommandError, Diff, ItemChange};
 
 #[derive(Debug)]
 pub(super) enum Picker {
     New { doc: DocId, slot: Slot, id: Kiid, kind: &'static str },
-    Deleted { doc: DocId, slot: Slot, item: Item },
-    Changed { doc: DocId, slot: Slot, item: Item },
+    Deleted { doc: DocId, slot: Slot, item: Held },
+    Changed { doc: DocId, slot: Slot, item: Held },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
     DrawingSheet { other: DsState },
@@ -145,6 +145,21 @@ impl Picker {
             Picker::RepeatItems { other } => Picker::RepeatItems { other: design.swap_repeat_items(other) },
             Picker::SchEmbeddedFiles { index, other } => Picker::SchEmbeddedFiles { index, other: design.swap_schematic_embedded_files(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Seen<'a> {
+    Sch(&'a SchItem),
+    Board(BoardRef<'a>),
+}
+
+impl<'a> Seen<'a> {
+    fn of(held: &'a Held) -> Seen<'a> {
+        match held {
+            Held::Item(Item::Sch(item)) => Seen::Sch(item),
+            held => Seen::Board(held.board_ref().expect("a held item that is not a schematic item is a board item")),
         }
     }
 }
@@ -355,7 +370,7 @@ impl<'a> Commit<'a> {
         self.check_links(doc, &item)?;
         let slot = self.design.end_slot(doc, item.list());
         let kind = item.kind();
-        self.design.insert(doc, slot.index, item);
+        self.design.insert(doc, slot.index, Held::Item(item));
         self.design.update_pins(doc, slot.index);
         self.pickers.push(Picker::New { doc, slot, id, kind });
         if kind == "sheet" {
@@ -375,7 +390,10 @@ impl<'a> Commit<'a> {
         }
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let item = self.design.take(doc, slot);
-        let old_lib = lib_name(&item);
+        let old_lib = match &item {
+            Held::Item(item) => lib_name(item),
+            Held::Footprint(_) => None,
+        };
         let kind = item.kind();
         self.pickers.push(Picker::Deleted { doc, slot, item });
         if let Some(name) = old_lib {
@@ -389,7 +407,7 @@ impl<'a> Commit<'a> {
 
     pub(super) fn replace_slot(&mut self, doc: DocId, slot: Slot, item: Item) {
         self.watch_board(doc);
-        let old = self.design.swap(doc, slot, item);
+        let old = self.design.swap(doc, slot, Held::Item(item));
         self.pickers.push(Picker::Changed { doc, slot, item: old });
     }
 
@@ -401,18 +419,32 @@ impl<'a> Commit<'a> {
         self.modify_with(doc, id, true, change)
     }
 
+    pub fn replace(&mut self, doc: DocId, id: Kiid, item: Item) -> Result<(), CommandError> {
+        if self.records_changes_only {
+            return self.modify_with(doc, id, true, |slot| *slot = item);
+        }
+        self.watch_board(doc);
+        let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+        let before = Before::of(self.design.seen(doc, slot));
+        self.put(doc, id, slot, before, item)
+    }
+
     fn modify_with(&mut self, doc: DocId, id: Kiid, only_if_changed: bool, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
         self.watch_board(doc);
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let mut item = self.design.get(doc, slot);
-        let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item.ids());
-        let is_shape = |item: &Item| matches!(item, Item::Board(BoardItem::Drawing(Drawing::Shape(_))));
-        let was_shape = is_shape(&item);
+        let before = Before::of(self.design.seen(doc, slot));
         let unchanged = only_if_changed.then(|| item.clone());
         change(&mut item);
         if unchanged.as_ref() == Some(&item) {
             return Ok(());
         }
+        self.put(doc, id, slot, before, item)
+    }
+
+    fn put(&mut self, doc: DocId, id: Kiid, slot: Slot, before: Before, item: Item) -> Result<(), CommandError> {
+        let Before { kind, lib: old_lib, ids: old_ids, shape: was_shape } = before;
+        let is_shape = |item: &Item| matches!(item, Item::Board(BoardItem::Drawing(Drawing::Shape(_))));
         let both_shapes = was_shape && is_shape(&item);
         if item.uuid() != id || (item.kind() != kind && !both_shapes) {
             return Err(CommandError::Refused(format!("a change keeps the identifier and the kind of {kind} {id}")));
@@ -430,7 +462,7 @@ impl<'a> Commit<'a> {
         if new_lib != old_lib || kind == "sheet" {
             self.check_links(doc, &item)?;
         }
-        let old = self.design.swap(doc, slot, item);
+        let old = self.design.swap(doc, slot, Held::Item(item));
         self.design.update_pins(doc, slot.index);
         let captured = self.pickers.iter().rev().find(|picker| picker.target() == Some((doc, id)));
         if !matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) {
@@ -575,15 +607,15 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub(super) fn touched(&self, wanted: impl Fn(DocId) -> bool) -> Vec<(DocId, Option<Item>, Option<Item>)> {
-        let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.get(doc, slot));
+    pub(super) fn touched(&self, wanted: impl Fn(DocId) -> bool) -> Vec<(DocId, Option<Seen<'_>>, Option<Seen<'_>>)> {
+        let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.seen(doc, slot));
         self.pickers
             .iter()
             .filter(|picker| picker.doc().is_some_and(&wanted))
             .filter_map(|picker| match picker {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
-                Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
-                Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
+                Picker::Deleted { doc, item, .. } => Some((*doc, Some(Seen::of(item)), None)),
+                Picker::Changed { doc, item, .. } => Some((*doc, Some(Seen::of(item)), now(*doc, item.uuid()))),
                 Picker::LibSymbol { .. }
                 | Picker::Nets { .. }
                 | Picker::Screen { .. }
@@ -692,6 +724,30 @@ impl<'a> Commit<'a> {
 
 fn no_project() -> CommandError {
     CommandError::Refused("the design has no project file (.kicad_pro), so it has no project settings".to_string())
+}
+
+struct Before {
+    kind: &'static str,
+    lib: Option<String>,
+    ids: Vec<Kiid>,
+    shape: bool,
+}
+
+impl Before {
+    fn of(item: Seen) -> Before {
+        match item {
+            Seen::Sch(item) => Before {
+                kind: super::sch_item::kind(item),
+                lib: match item {
+                    SchItem::Symbol(symbol) => Some(symbol.sch_symbol_library_name()),
+                    _ => None,
+                },
+                ids: super::sch_item::reader_ids(item),
+                shape: false,
+            },
+            Seen::Board(item) => Before { kind: item.kind(), lib: None, ids: super::pcb_item::ids(item), shape: matches!(item, BoardRef::Drawing(Drawing::Shape(_))) },
+        }
+    }
 }
 
 fn lib_name(item: &Item) -> Option<String> {

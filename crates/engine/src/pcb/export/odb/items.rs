@@ -14,7 +14,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
-use crate::pcb::padstack::{PadShape, PadstackMode};
+use crate::pcb::padstack::{PadShape, Padstack, PadstackMode};
 use crate::pcb::plot::brditems_textbox::textbox_text_to_poly_set;
 use crate::pcb::dimension_geom::{dimension_shapes, DimShape};
 use crate::pcb::shape::{EdaShape, FillType, LineStyle, ShapeType, Stroke};
@@ -45,7 +45,7 @@ pub(super) fn pad_expansion(odb: &Odb, pad: &Pad, footprint: Option<&Footprint>,
 
 fn via_pad(odb: &Odb, via: &Via) -> Pad {
     let mut pad = Pad::new(V2::ZERO, odb.board.copper_layer_count);
-    pad.padstack = via.padstack.clone();
+    pad.padstack = Padstack::clone(&via.padstack);
     pad.pos = via.pos;
     pad
 }

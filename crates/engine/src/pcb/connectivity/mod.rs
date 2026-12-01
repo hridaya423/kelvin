@@ -197,8 +197,8 @@ impl ConnectivityData {
         true
     }
 
-    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) {
-        self.algo.add_footprint_pads(board, pads);
+    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) -> Vec<Option<crate::geom::box2::Box2I>> {
+        self.algo.add_footprint_pads(board, pads)
     }
 
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {

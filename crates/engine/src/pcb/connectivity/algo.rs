@@ -21,6 +21,8 @@ use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
 
+const SEQUENTIAL_BELOW: usize = 64;
+
 type Link = (ItemId, ItemId, Option<(ItemId, i32)>);
 
 pub trait NetTarget {
@@ -66,29 +68,127 @@ pub struct IsolatedIslands {
     pub single_connection_outlines: Vec<i32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holders {
+    Footprints,
+    Tracks,
+    Zones,
+    Shapes,
+}
+
+type Entry = Option<Vec<ItemId>>;
+
+#[derive(Default)]
+pub struct ItemMap {
+    pads: Vec<Vec<Entry>>,
+    tracks: Vec<Entry>,
+    zones: Vec<Entry>,
+    shapes: Vec<Entry>,
+}
+
+fn grown<T: Default>(list: &mut Vec<T>, index: u32) -> &mut T {
+    let index = index as usize;
+    if list.len() <= index {
+        list.resize_with(index + 1, T::default);
+    }
+    &mut list[index]
+}
+
+fn opened<T: Default>(list: &mut Vec<T>, at: usize) {
+    if at < list.len() {
+        list.insert(at, T::default());
+    }
+}
+
+fn closed<T>(list: &mut Vec<T>, at: usize) {
+    if at < list.len() {
+        list.remove(at);
+    }
+}
+
+impl ItemMap {
+    fn entry(&self, item: ItemRef) -> Option<&Entry> {
+        match item {
+            ItemRef::Pad { footprint, pad } => self.pads.get(footprint as usize)?.get(pad as usize),
+            ItemRef::Track(index) => self.tracks.get(index as usize),
+            ItemRef::Zone(index) => self.zones.get(index as usize),
+            ItemRef::Shape(index) => self.shapes.get(index as usize),
+        }
+    }
+
+    fn entry_mut(&mut self, item: ItemRef) -> &mut Entry {
+        match item {
+            ItemRef::Pad { footprint, pad } => grown(grown(&mut self.pads, footprint), pad),
+            ItemRef::Track(index) => grown(&mut self.tracks, index),
+            ItemRef::Zone(index) => grown(&mut self.zones, index),
+            ItemRef::Shape(index) => grown(&mut self.shapes, index),
+        }
+    }
+
+    pub fn get(&self, item: &ItemRef) -> Option<&Vec<ItemId>> {
+        self.entry(*item)?.as_ref()
+    }
+
+    pub fn contains_key(&self, item: &ItemRef) -> bool {
+        self.get(item).is_some()
+    }
+
+    pub fn insert(&mut self, item: ItemRef, ids: Vec<ItemId>) {
+        *self.entry_mut(item) = Some(ids);
+    }
+
+    pub fn remove(&mut self, item: &ItemRef) -> Option<Vec<ItemId>> {
+        self.contains_key(item).then(|| self.entry_mut(*item).take()).flatten()
+    }
+
+    pub fn push(&mut self, item: ItemRef, id: ItemId) {
+        self.entry_mut(item).get_or_insert_with(Vec::new).push(id);
+    }
+
+    pub fn open(&mut self, holders: Holders, at: usize) {
+        match holders {
+            Holders::Footprints => opened(&mut self.pads, at),
+            Holders::Tracks => opened(&mut self.tracks, at),
+            Holders::Zones => opened(&mut self.zones, at),
+            Holders::Shapes => opened(&mut self.shapes, at),
+        }
+    }
+
+    pub fn close(&mut self, holders: Holders, at: usize) {
+        match holders {
+            Holders::Footprints => closed(&mut self.pads, at),
+            Holders::Tracks => closed(&mut self.tracks, at),
+            Holders::Zones => closed(&mut self.zones, at),
+            Holders::Shapes => closed(&mut self.shapes, at),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ConnectivityAlgo {
     pub list: CnList,
-    pub item_map: HashMap<ItemRef, Vec<ItemId>>,
+    pub item_map: ItemMap,
     pub conn_clusters: Vec<CnCluster>,
     pub ratsnest_clusters: Vec<CnCluster>,
     pub net_changes: Vec<(ItemRef, i32)>,
     pub keep_nets: bool,
     dirty_nets: Vec<bool>,
     next_cluster_serial: u64,
+    settled: bool,
+    unsettled: Vec<ItemId>,
 }
 
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 
 #[derive(Default)]
-pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Vec<(Vec<V2>, bool)>, Arc<ShapePolySet>, ZoneLayers)>>);
+pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
 
 fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
     source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
 }
 
-fn outline_points(outlines: &[LineChain]) -> Vec<(Vec<V2>, bool)> {
-    outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect()
+fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
+    Arc::new(outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect())
 }
 
 impl Clone for ZoneTriangulations {
@@ -242,7 +342,7 @@ impl ConnectivityAlgo {
             let parent = ItemRef::Zone(zi as u32);
             for zitem in zitems {
                 let id = self.list.add_zone_layer(board, parent, zitem);
-                self.item_map.entry(parent).or_default().push(id);
+                self.item_map.push(parent, id);
             }
         }
         for ti in 0..board.tracks.len() {
@@ -266,17 +366,20 @@ impl ConnectivityAlgo {
         self.add_with(board, item, None)
     }
 
-    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) {
-        let shapes: Vec<Option<PadShapes>> = pads
-            .par_iter()
-            .map(|&pad| match board.item(pad) {
-                Item::Pad(found) if board.item_is_on_copper(pad) && found.is_on_copper_layer() => Some(found.build_effective_shapes(board.design.max_error)),
-                _ => None,
-            })
-            .collect();
+    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) -> Vec<Option<crate::geom::box2::Box2I>> {
+        let shapes_of = |&pad: &ItemRef| match board.item(pad) {
+            Item::Pad(found) if board.item_is_on_copper(pad) && found.is_on_copper_layer() => Some(found.build_effective_shapes(board.design.max_error)),
+            _ => None,
+        };
+        let shapes: Vec<Option<PadShapes>> = match pads.len() < SEQUENTIAL_BELOW {
+            true => pads.iter().map(shapes_of).collect(),
+            false => pads.par_iter().map(shapes_of).collect(),
+        };
+        let boxes = shapes.iter().map(|shapes| shapes.as_ref().map(|shapes| shapes.bbox)).collect();
         for (&pad, shapes) in pads.iter().zip(shapes) {
             self.add_with(board, pad, shapes);
         }
+        boxes
     }
 
     fn add_with(&mut self, board: &Board, item: ItemRef, pad_shapes: Option<PadShapes>) -> bool {
@@ -317,7 +420,7 @@ impl ConnectivityAlgo {
                     for zl in zone_layer_items(board, zi as usize, layer) {
                         let id = self.list.add_zone_layer(board, item, zl);
                         self.list.add_zone_layer_anchors(id);
-                        self.item_map.entry(item).or_default().push(id);
+                        self.item_map.push(item, id);
                     }
                 }
             }
@@ -345,7 +448,7 @@ impl ConnectivityAlgo {
                 for zl in layers {
                     let id = self.list.add_zone_layer(board, item, zl);
                     self.list.add_zone_layer_anchors(id);
-                    self.item_map.entry(item).or_default().push(id);
+                    self.item_map.push(item, id);
                 }
             }
             self.mark_item_net_as_dirty(board, item);
@@ -383,15 +486,20 @@ impl ConnectivityAlgo {
         let dirty_items: Vec<ItemId> = self.list.order.iter().copied().filter(|&id| self.list.items[id].dirty()).collect();
         if self.list.is_dirty() {
             let shared: &Board = board.board();
-            let pairs: Vec<(ItemId, ItemId)> = dirty_items
-                .par_iter()
-                .flat_map_iter(|&id| {
-                    let mut found = Vec::new();
-                    self.list.find_nearby(id, |candidate| found.push((id, candidate)));
-                    found
-                })
-                .collect();
-            let links: Vec<Link> = pairs.par_iter().filter_map(|&(id, candidate)| self.link(shared, id, candidate)).collect();
+            let nearby = |&id: &ItemId| {
+                let mut found = Vec::new();
+                self.list.find_nearby(id, |candidate| found.push((id, candidate)));
+                found
+            };
+            let pairs: Vec<(ItemId, ItemId)> = match dirty_items.len() < SEQUENTIAL_BELOW {
+                true => dirty_items.iter().flat_map(nearby).collect(),
+                false => dirty_items.par_iter().flat_map_iter(nearby).collect(),
+            };
+            let link = |&(id, candidate): &(ItemId, ItemId)| self.link(shared, id, candidate);
+            let links: Vec<Link> = match pairs.len() < SEQUENTIAL_BELOW {
+                true => pairs.iter().filter_map(link).collect(),
+                false => pairs.par_iter().filter_map(link).collect(),
+            };
             let mut deferred: Vec<(ItemId, i32)> = Vec::new();
             for (a, b, defer) in links {
                 deferred.extend(defer);
@@ -619,10 +727,108 @@ impl ConnectivityAlgo {
         order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
     }
 
+    pub fn unsettle(&mut self) {
+        self.settled = false;
+    }
+
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
         self.update_jumper_pads(board.board());
-        self.conn_clusters = self.search_clusters(board, ClusterSearchMode::Propagate);
+        let mut seeds = self.change_seeds();
+        let changes_before = self.net_changes.len();
+        if self.list.is_dirty() {
+            self.search_connections(board);
+        }
+        for &(parent, _) in &self.net_changes[changes_before..] {
+            seeds.extend_from_slice(self.item_entry(parent));
+        }
+        if self.keep_nets {
+            self.unsettled.extend(seeds);
+            if self.unsettled.len() > self.list.order.len() {
+                self.unsettled.clear();
+                self.settled = false;
+            }
+            self.conn_clusters = Vec::new();
+            return;
+        }
+        self.conn_clusters = match self.settled {
+            true => {
+                seeds.append(&mut self.unsettled);
+                self.clusters_around(board.board(), seeds)
+            }
+            false => {
+                self.unsettled.clear();
+                self.search_clusters(board, ClusterSearchMode::Propagate)
+            }
+        };
+        self.settled = true;
         self.propagate_connections(board);
+    }
+
+    fn change_seeds(&self) -> Vec<ItemId> {
+        let items = &self.list.items;
+        let mut seeds = Vec::new();
+        for &id in &self.list.order {
+            match items[id].valid() {
+                true if items[id].dirty() => seeds.push(id),
+                true => {}
+                false => seeds.extend_from_slice(items[id].connected_items()),
+            }
+        }
+        seeds
+    }
+
+    fn clusters_around(&mut self, board: &Board, seeds: Vec<ItemId>) -> Vec<CnCluster> {
+        let items = &self.list.items;
+        let walkable = |id: ItemId| items[id].valid() && items[id].kicad_type != PCB_ZONE_T;
+        let mut reached = vec![false; items.len()];
+        let mut roots = Vec::new();
+        let mut pending = Vec::new();
+        for seed in seeds {
+            if !walkable(seed) || reached[seed] {
+                continue;
+            }
+            reached[seed] = true;
+            pending.push(seed);
+            let mut root = seed;
+            while let Some(current) = pending.pop() {
+                root = root.min(current);
+                for &n in items[current].connected_items() {
+                    if walkable(n) && !reached[n] {
+                        reached[n] = true;
+                        pending.push(n);
+                    }
+                }
+            }
+            roots.push(root);
+        }
+        roots.sort_unstable();
+        let mut visited = vec![false; items.len()];
+        let first_serial = self.next_cluster_serial;
+        let clusters: Vec<CnCluster> = roots
+            .iter()
+            .enumerate()
+            .map(|(at, &root)| {
+                let mut cluster = CnCluster::new(first_serial + at as u64);
+                visited[root] = true;
+                let mut queue = VecDeque::from([root]);
+                while let Some(current) = queue.pop_front() {
+                    cluster.add(current, items[current].net(), items, board);
+                    for &n in items[current].connected_items() {
+                        if items[n].kicad_type == PCB_ZONE_T || visited[n] || !items[n].valid() {
+                            continue;
+                        }
+                        visited[n] = true;
+                        queue.push_back(n);
+                    }
+                }
+                cluster
+            })
+            .collect();
+        self.next_cluster_serial += roots.len() as u64;
+        let mut order: Vec<usize> = (0..clusters.len()).collect();
+        stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
+        let mut slots: Vec<Option<CnCluster>> = clusters.into_iter().map(Some).collect();
+        order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
     }
 
     fn propagate_connections(&mut self, board: &mut impl NetTarget) {

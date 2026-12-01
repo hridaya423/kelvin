@@ -13,6 +13,7 @@ use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
 use super::pad::ZoneLayerOverride;
 use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
 use super::parser::Parser;
+use super::shared::Shared;
 use super::units::{format_double2str, mm_to_iu};
 
 pub const UNDEFINED_DRILL_DIAMETER: i32 = -1;
@@ -45,7 +46,7 @@ pub enum ViaType {
 pub struct Via {
     pub pos: V2,
     pub via_type: ViaType,
-    pub padstack: Padstack,
+    pub padstack: Shared<Padstack>,
     pub net: i32,
     pub locked: bool,
     pub is_free: bool,
@@ -183,7 +184,7 @@ impl Via {
         Via {
             pos: V2::default(),
             via_type: ViaType::Through,
-            padstack,
+            padstack: padstack.into(),
             net: 0,
             locked: false,
             is_free: false,
@@ -203,7 +204,8 @@ impl Via {
             std::mem::swap(&mut drill.start, &mut drill.end);
         }
         let copper = Lset::all_cu_mask(copper_count);
-        for backdrill in [&mut self.padstack.secondary_drill, &mut self.padstack.tertiary_drill] {
+        let padstack = &mut *self.padstack;
+        for backdrill in [&mut padstack.secondary_drill, &mut padstack.tertiary_drill] {
             for layer in [&mut backdrill.start, &mut backdrill.end] {
                 if *layer != UNDEFINED_LAYER && (!layer.is_copper() || (copper_count > 0 && !copper.contains(*layer))) {
                     *layer = UNDEFINED_LAYER;

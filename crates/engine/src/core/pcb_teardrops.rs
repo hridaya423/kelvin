@@ -8,15 +8,15 @@ use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::item::Drawing;
 use crate::pcb::dimension_geom::dimension_bbox;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::item_bbox::{drawing_bbox, pad_bbox, text_bbox};
+use crate::pcb::item_bbox::{drawing_bbox, text_bbox};
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::teardrop::{DirtyCopper, TeardropEdit};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 
-use super::commit::Commit;
+use super::commit::{Commit, Seen};
 use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_item::{BoardItem, BoardRef};
 use super::CommandError;
 
 fn copper_layers(board: &Board, set: Lset) -> Vec<PcbLayerId> {
@@ -44,23 +44,23 @@ fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
     let mut items = Vec::new();
     for (_, before, after) in commit.touched(|doc| doc == DocId::Board) {
         for item in [before, after] {
-            if let Some(Item::Board(item)) = item {
+            if let Some(Seen::Board(item)) = item {
                 items.push(item);
             }
         }
     }
-    teardrop_edit(board, &items, |track| commit.track_links(track).copied().collect(), max_error)
+    teardrop_edit(board, &items, |track| commit.track_links(track).copied().collect(), |footprint| commit.design().pad_boxes(footprint, max_error))
 }
 
-pub fn teardrop_edit(board: &Board, items: &[BoardItem], track_links: impl Fn(&Kiid) -> Vec<Kiid>, max_error: i32) -> TeardropEdit {
+pub fn teardrop_edit(board: &Board, items: &[BoardRef], track_links: impl Fn(&Kiid) -> Vec<Kiid>, pad_boxes: impl Fn(&Footprint) -> std::sync::Arc<Vec<crate::geom::box2::Box2I>>) -> TeardropEdit {
     let mut edit = TeardropEdit::default();
-    for item in items {
+    for &item in items {
         match item {
-            BoardItem::Footprint(footprint) => {
-                for pad in &footprint.pads {
+            BoardRef::Footprint(footprint) => {
+                for (pad, &bbox) in footprint.pads.iter().zip(pad_boxes(footprint).iter()) {
                     edit.pads_and_vias.insert(pad.uuid);
                     let layers = copper_layers(board, pad.padstack.layer_set);
-                    edit.copper.push(DirtyCopper { bbox: pad_bbox(pad, max_error), net: pad.net, layers });
+                    edit.copper.push(DirtyCopper { bbox, net: pad.net, layers });
                 }
                 for drawing in &footprint.drawings {
                     drawing_copper(&mut edit, board, Some(footprint), drawing);
@@ -72,18 +72,18 @@ pub fn teardrop_edit(board: &Board, items: &[BoardItem], track_links: impl Fn(&K
                     }
                 }
             }
-            BoardItem::Track(BoardTrack::Track(track)) => {
+            BoardRef::Track(BoardTrack::Track(track)) => {
                 edit.tracks.insert(track.uuid);
                 edit.copper.push(DirtyCopper { bbox: track.bounding_box(board), net: track.net, layers: vec![track.layer] });
                 edit.pads_and_vias.extend(track_links(&track.uuid));
             }
-            BoardItem::Track(BoardTrack::Via(via)) => {
+            BoardRef::Track(BoardTrack::Via(via)) => {
                 edit.pads_and_vias.insert(via.uuid);
                 let board_copper = Lset::all_cu_mask(board.copper_layer_count);
                 let layers: Vec<PcbLayerId> = board_copper.cu_stack().into_iter().filter(|layer| via.is_on_layer(*layer, board)).collect();
                 edit.copper.push(DirtyCopper { bbox: via.bounding_box(), net: via.net, layers });
             }
-            BoardItem::Drawing(drawing) => drawing_copper(&mut edit, board, None, drawing),
+            BoardRef::Drawing(drawing) => drawing_copper(&mut edit, board, None, drawing),
             _ => {}
         }
     }
@@ -150,7 +150,7 @@ fn merge_teardrops(commit: &mut Commit, rebuilt: &Board) -> Result<(), CommandEr
         commit.remove(DocId::Board, id)?;
     }
     for zone in changed {
-        commit.modify(DocId::Board, zone.uuid, |slot| *slot = Item::Board(BoardItem::Zone(zone)))?;
+        commit.replace(DocId::Board, zone.uuid, Item::Board(BoardItem::Zone(zone)))?;
     }
     for zone in added {
         commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?;

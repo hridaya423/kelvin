@@ -63,6 +63,34 @@ Memory at rest of the start (`mem.py`, 19 s): RTX 1,098, 1,105, 1,068 MB; UHD 1,
 
 The targets need the holders of "Set aside" below: on the RTX the CPU prim copy (110 MB) and the pick geometry, pick map and footprint owners (143 MB, A35's code) together are about the 290 MB still over the target; on the UHD also the GPU coverage and prim buffers (259 MB in system memory there).
 
+## The map at the end (probe on `2c27f982f`, UHD 770, 20 s; logs `probe1-UHD.txt`, `probe1-4070.txt`)
+
+Working set 1,360.6 → 1,285.0 MB; live heap 768.5 → 682.5 MB (−86.0); heap blocks 1,085,240 → 767,282. RTX probe at 20 s: working set 950.5 MB, heap 680.8 MB.
+
+| Holder | Heap MB start → end | Working set MB start → end (UHD) |
+| --- | ---: | ---: |
+| Snap index | 84.6 → 39.1 | 65.6 → 29.9 |
+| Item map of the board painter (heap blocks 367,573 → 52,913) | 45.3 → 32.1 | 57.1 → 43.9 |
+| Zone triangulation cache + connectivity (the zone layers share the cached set; the cache drop frees less, the connectivity drop the rest) | 29.1 + 56.3 = 85.4 → 4.0 + 54.0 = 58.0 | 23.6 + 77.0 = 100.6 → 16.7 + 58.3 = 75.0 |
+| Every other holder | unchanged (heap equal to 0.1 MB) | within the run-to-run spread |
+
+The heap sum of the three rows (−86.1 MB) is the whole change of the live heap.
+
+## Tests and checks at the end
+
+| Check | Result |
+| --- | --- |
+| `cargo check --profile perf --workspace --all-targets` | passes |
+| `cargo test --profile perf -p kelvin-render --lib` | 82 passed |
+| `cargo test --profile perf -p kelvin-app --bin kelvin-app` | 1,528 passed, 2 failed, 26 ignored: the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`, and `the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable` with os error 32 (a file held by another process; that open took 26.9 s in the full parallel run). Alone the second one passes (1 passed). |
+| `cargo test --profile perf -p kelvin-engine --lib connectivity` | 33 passed |
+| `cargo test --profile perf -p kelvin-engine --lib pcb_snap` | 5 passed |
+| Comments | no added line of the branch contains `//` (the xtask check was not built: its build compiles the engine once more) |
+
+## Open point of A30 (UHD drag p95): not repeated
+
+No quiet window came: 4 to 15 `cargo`/`rustc` processes of other agents ran during every measurement of this session (each `loop.py` line records the count). The comparison of `dc5e92dfa` and `71cb094c1` and the bisect at `0cef4c58c`, `0d3400565`, `123701e96`, `dbf94f7b4` still wait for one. This branch's own UHD drag: start p50 / p95 11.73 / 16.95 and 17.95 / 33.26 ms, end 12.23 / 18.57 and 12.24 / 19.26 ms (one pair each order).
+
 ## Proof of `2c27f982f` against the start `0e0c23400`
 
 | Check | Result |

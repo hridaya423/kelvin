@@ -2969,7 +2969,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    if toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
+    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
         tx.animated();
     }
     finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected

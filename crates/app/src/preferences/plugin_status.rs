@@ -83,7 +83,7 @@ impl Preferences {
             std::thread::spawn(move || drop(sender.send(status(true, &path))));
             *pending = Some(((enabled, interpreter), receiver));
         }
-        "Checking the Python interpreter...".to_owned()
+        "Checking the Python interpreter…".to_owned()
     }
 
     pub fn interpreter_valid(&self, interpreter: &str) -> bool {

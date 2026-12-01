@@ -150,6 +150,7 @@ fn symbol_line(s: &State, index: usize) -> El {
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .focusable(true)
         .role("row")
         .checked(on)
@@ -176,6 +177,7 @@ fn candidate_line(s: &State, index: usize) -> El {
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .focusable(true)
         .role("row")
         .checked(on)
@@ -367,7 +369,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
                 .items_center()
                 .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
                 .child(el().grow(1.0).min_w(0.0).child(input))
-                .child(Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
+                .child(Button::new("Browse…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
                 .child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())),
         )
 }

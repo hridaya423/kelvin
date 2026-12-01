@@ -220,6 +220,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .focusable(true)
         .label(format!("{}, {}", v.rule, subject(s, v)))
         .on_press_tx(move |s: &mut State, tx| {

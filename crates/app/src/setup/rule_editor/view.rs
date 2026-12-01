@@ -558,6 +558,7 @@ fn tree_row(s: &State, i: usize) -> El {
         .radius(radius::ROW)
         .fill(if selected { c.active } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .role("treeitem")
         .label(label.clone())
         .on_press(move |s: &mut State| s.select_rule_target(Some(target)))

@@ -148,6 +148,7 @@ fn template_row(s: &State, i: usize, key: String, c: &Colors) -> El {
         .radius(radius::ROW)
         .fill(if on { c.active } else { rune::Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .role("option")
         .label(t.title.clone())
         .help(t.base_path.display().to_string())

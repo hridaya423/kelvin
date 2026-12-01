@@ -1,7 +1,7 @@
 use rune::{El, Icon, el, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
-use super::chrome::{action_button, pill, tool_button};
+use super::chrome::{action_button, pill, step_button, tool_button};
 use super::icons;
 use super::keymap::Action;
 use super::toolbar_config::{self, Slot, ToolbarEditor};
@@ -123,7 +123,12 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         let step = STEPS.iter().find(|(step, _)| *step == action).map(|&(_, glyph)| glyph);
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        action_button(c, format!("sch-tool-{name}"), kind.map(glyph).or(step), &shown, size, kind.is_some() && running == kind)
+        let key = format!("sch-tool-{name}");
+        let face = match step {
+            Some(glyph) => step_button(c, key, glyph, size),
+            None => action_button(c, key, kind.map(glyph), &shown, size, kind.is_some() && running == kind),
+        };
+        face
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))

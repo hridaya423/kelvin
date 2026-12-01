@@ -137,7 +137,7 @@ impl Draft {
             .gap(8.0)
             .child(
                 row().child(
-                    Button::new("Add User Defined Layer...")
+                    Button::new("Add User Defined Layer…")
                         .variant(ButtonVariant::Ghost)
                         .disabled(full)
                         .on_press(|s: &mut State| add_user_layer(draft(s)))

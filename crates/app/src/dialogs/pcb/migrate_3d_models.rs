@@ -27,7 +27,7 @@ const fn controls() -> [Control; FIXED + ROWS] {
 
 static CONTROLS: [Control; FIXED + ROWS] = controls();
 
-static BUTTONS: [Button; 2] = [Button { label: "Add Search Folder", press: add_search_folder }, Button { label: "Open External File...", press: open_external_file }];
+static BUTTONS: [Button; 2] = [Button { label: "Add Search Folder", press: add_search_folder }, Button { label: "Open External File…", press: open_external_file }];
 
 pub static MIGRATE_3D_MODELS: Dialog = Dialog {
     report: "",

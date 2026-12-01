@@ -52,7 +52,7 @@ pub fn signal_rows(analysis: &str, signal: &str, cursors: &[Option<String>]) -> 
         rows.extend(measures.into_iter().map(|(label, function)| item(label, SimPick::Measure(function, signal.to_owned()))));
         if analysis == "TRAN" {
             rows.push(Row::Separator);
-            rows.push(item("Perform Fourier Analysis...", SimPick::Fourier(signal.to_owned())));
+            rows.push(item("Perform Fourier Analysis…", SimPick::Fourier(signal.to_owned())));
         }
         rows.push(Row::Separator);
     }
@@ -65,7 +65,7 @@ pub fn cursor_rows(axis: usize, label: &str) -> Vec<Row> {
 }
 
 pub fn measurement_rows(row: usize) -> Vec<Row> {
-    vec![item("Format value...", SimPick::FormatMeasurement(row)), item("Delete measurement", SimPick::DeleteMeasurement(row))]
+    vec![item("Format value…", SimPick::FormatMeasurement(row)), item("Delete measurement", SimPick::DeleteMeasurement(row))]
 }
 
 impl State {

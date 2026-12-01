@@ -169,7 +169,7 @@ fn footer(d: &BomDialog, c: &Colors) -> El {
         .child(Button::new("Reset to Defaults").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.bom_dialog_reset()).build(&d.kit).key("bom-reset"))
         .child(Button::new(if d.help { "Hide help" } else { "Help" }).variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.bom_dialog_toggle_help()).build(&d.kit).key("bom-help-toggle"))
         .child(text(d.error.clone().unwrap_or_default()).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
-        .children(d.needs_annotation.then(|| Button::new("Annotate...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
+        .children(d.needs_annotation.then(|| Button::new("Annotate…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
         .child(spacer())
         .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_bom_dialog()).build(&d.kit).key("bom-close"))
         .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate").default_button())

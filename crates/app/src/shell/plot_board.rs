@@ -274,9 +274,9 @@ const ALERT_H: f32 = 64.0;
 
 fn run_drc_line(s: &State, c: &Colors) -> Option<(El, f32)> {
     let running = s.checks.running.is_some();
-    let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC..." }, false, &s.theme.kit).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
+    let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC…" }, false, &s.theme.kit).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
     let counts = drc_summary(s).map(|summary| text(summary).font(ty::LABEL).color(c.ink_muted));
-    let drill = button("plot-generate-drill", "Generate Drill Files...", false, &s.theme.kit).on_press(generate_drill_files);
+    let drill = button("plot-generate-drill", "Generate Drill Files…", false, &s.theme.kit).on_press(generate_drill_files);
     let line = row().gap(12.0).items_center().child(run).children(counts).child(el().grow(1.0)).child(drill);
     let alert = mask_alert(s, c);
     let height = LINE_H + if alert.is_some() { ALERT_H } else { 0.0 };

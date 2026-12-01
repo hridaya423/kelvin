@@ -30,8 +30,8 @@ static CONTROLS: [Control; 11] = [
 ];
 
 static BUTTONS: [Button; 3] = [
-    Button { label: "Select Item...", press: |s| s.start_pick(true, "reference_x", "reference_y", Some(("reference", "point"))) },
-    Button { label: "Select Point...", press: |s| s.start_pick(false, "reference_x", "reference_y", Some(("reference", "point"))) },
+    Button { label: "Select Item…", press: |s| s.start_pick(true, "reference_x", "reference_y", Some(("reference", "point"))) },
+    Button { label: "Select Point…", press: |s| s.start_pick(false, "reference_x", "reference_y", Some(("reference", "point"))) },
     Button { label: "Reset offset", press: reset },
 ];
 

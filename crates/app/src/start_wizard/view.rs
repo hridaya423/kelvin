@@ -98,7 +98,7 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
         .on_edit(|s: &mut State| super::path_edit(s))
         .build(&p.kit)
         .key("wizard-path");
-    let browse = Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
+    let browse = Button::new("Browse…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
     let error = (p.import_settings && !p.path_is_valid()).then(|| text("The selected path does not contain valid Kelvin settings.").font(ty::LABEL).color(c.error));
     col().gap(12.0)
         .child(heading(c, "How would you like to configure Kelvin?"))

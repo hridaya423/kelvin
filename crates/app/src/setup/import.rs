@@ -24,8 +24,8 @@ pub struct Import {
 
 pub fn label(kind: Kind) -> &'static str {
     match kind {
-        Kind::Board => "Import Settings from Another Board...",
-        Kind::Schematic => "Import Settings from Another Project...",
+        Kind::Board => "Import Settings from Another Board…",
+        Kind::Schematic => "Import Settings from Another Project…",
     }
 }
 

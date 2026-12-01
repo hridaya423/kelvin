@@ -399,7 +399,7 @@ fn dialog_menu(s: &State) -> Option<&str> {
 
 
 fn color_field(c: &Colors, k: &Kit, css: &str, class: usize, schematic: bool) -> El {
-    row().gap(12.0).items_center().child(swatch(c, css)).child(Button::new("Choose...").variant(ButtonVariant::Ghost).on_press(move |s: &mut State| s.press_netclass_color(class, schematic)).build(k))
+    row().gap(12.0).items_center().child(swatch(c, css)).child(Button::new("Choose…").variant(ButtonVariant::Ghost).on_press(move |s: &mut State| s.press_netclass_color(class, schematic)).build(k))
 }
 
 impl State {

@@ -284,7 +284,7 @@ pub fn presets(t: &FieldsTable, list: &PresetList, c: &Colors) -> El {
     let user = list.current.and_then(|at| list.presets.get(at)).is_some_and(|p| !p.read_only);
     let actions = match list.naming {
         None => {
-            let save = Button::new("Save as preset...")
+            let save = Button::new("Save as preset…")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .help(format!("Keep this {} in the project under a name.", kind.noun()))

@@ -140,6 +140,7 @@ fn option_row(s: &State, i: usize) -> El {
         .radius(radius::ROW)
         .fill(if i == index { c.active } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .role("option")
         .on_press_tx(move |s: &mut State, tx| s.choose(value, tx))
         .on_hover_change(move |s: &mut State, inside, tx| match &mut s.ui.inspect.popup {

@@ -49,6 +49,8 @@ fn recent_row(s: &State, i: usize, c: &Colors) -> El {
         .justify_center()
         .gap(2.0)
         .cursor(Cursor::Pointer)
+        .radius(radius::ROW)
+        .press(c.pressed)
         .role("button")
         .label(r.name.clone())
         .on_press(move |s: &mut State| super::open(s, &file, false))
@@ -149,6 +151,7 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         .gap(6.0)
         .items_center()
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .role("treeitem")
         .label(label)
         .on_press_tx(move |s: &mut State, tx| press(s, &path, tx.mods()))
@@ -335,7 +338,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 "No default editor found, you must choose one.".into(),
                 vec![
                     button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
-                    button("prompt-ok", "Choose Editor...", true, &s.theme.kit).on_press(move |s: &mut State| {
+                    button("prompt-ok", "Choose Editor…", true, &s.theme.kit).on_press(move |s: &mut State| {
                         s.manager.editing = files.clone();
                         s.manager.prompt = None;
                         s.manager.ask = Some(super::Ask::Editor);

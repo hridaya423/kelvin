@@ -327,7 +327,7 @@ impl State {
         let Some(manager) = self.plugins.api.as_ref() else { return };
         match manager.invoke_action(identifier, &socket, &token, report) {
             Some(handle) => {
-                self.toast(name.clone(), "Running...", false);
+                self.toast(name.clone(), "Running…", false);
                 self.plugins.api_run = Some(Box::new(ApiRun { name, handle, reports, reported: false }));
             }
             None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
@@ -396,7 +396,7 @@ impl State {
                 waker();
             }
         });
-        self.toast(entry.name.clone(), "Running...", false);
+        self.toast(entry.name.clone(), "Running…", false);
         self.plugins.running = Some(Running { name: entry.name, receiver, live_from_undo_depth: live.map(|_| undo_depth) });
     }
 

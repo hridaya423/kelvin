@@ -60,9 +60,9 @@ fn toolbar(d: &EmbeddedFilesDialog, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(Button::new("Add File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(add_file).build(&d.kit).key("embedded-add"))
+        .child(Button::new("Add File…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(add_file).build(&d.kit).key("embedded-add"))
         .child(Button::new("Remove File").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(none).on_press(|s: &mut State| s.embedded_files_remove()).build(&d.kit).key("embedded-remove"))
-        .child(Button::new("Extract File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(none).on_press_tx(extract_file).build(&d.kit).key("embedded-extract"))
+        .child(Button::new("Extract File…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(none).on_press_tx(extract_file).build(&d.kit).key("embedded-extract"))
 }
 
 pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {

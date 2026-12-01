@@ -80,7 +80,7 @@ fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
     let item = |label: &str, pick: NetPick, disabled: Option<&'static str>| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Net(pick), disabled, checked: None };
     let has_color = assigned_color(s, &name).is_some();
     let rows = vec![
-        item("Set Net Color...", NetPick::SetColor(code), None),
+        item("Set Net Color…", NetPick::SetColor(code), None),
         item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no color.")),
         Row::Separator,
         item("Highlight Net", NetPick::Highlight(code), None),

@@ -78,6 +78,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .on_press(move |s: &mut State| activate(s, id))
         .child(
             if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
@@ -207,7 +208,7 @@ fn display_options(s: &State) -> Vec<El> {
             .hover(c.hover).press(c.pressed)
             .help("Create the color theme User from these layer colors, to edit them")
             .on_press(State::new_color_theme)
-            .child(text("New Theme...").font(ty::LABEL).color(c.ink))
+            .child(text("New Theme…").font(ty::LABEL).color(c.ink))
     });
     let open_folder = row().key("open-theme-folder")
         .h(space::ROW_H)

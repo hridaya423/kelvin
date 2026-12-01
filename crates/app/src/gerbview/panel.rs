@@ -47,6 +47,7 @@ fn layer_row(s: &State, slot: usize) -> El {
         .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .help(g.files[file].name.clone())
         .on_press(move |s: &mut State| s.activate_gerber_slot(slot))
         .child(el().w(16.0).center().child(swatch(g, slot, visible)))

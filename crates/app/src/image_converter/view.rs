@@ -188,7 +188,7 @@ fn footer(p: &ImageConverter, c: &Colors) -> El {
         None => (String::new(), c.ink_muted),
     };
     let loaded = p.image.is_some();
-    let file = Button::new("Export to File...").variant(ButtonVariant::Submit).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_file(tx)).build(&p.kit).key("image-export-file");
+    let file = Button::new("Export to File…").variant(ButtonVariant::Submit).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_file(tx)).build(&p.kit).key("image-export-file");
     let clipboard = Button::new("Export to Clipboard").variant(ButtonVariant::Neutral).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_clipboard(tx)).build(&p.kit).key("image-export-clipboard");
     row().h(FOOTER_H)
         .px(16.0)

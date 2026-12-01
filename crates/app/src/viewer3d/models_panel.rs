@@ -373,7 +373,7 @@ fn directories_line(s: &State, p: &ModelsPanel, c: &Colors, layer: &mut Vec<El>)
         .child(row().w(LABEL_W).items_center().child(text("Available paths").font(ty::LABEL).color(c.ink)))
         .child(choice)
         .child(spacer())
-        .child(Button::new("Configure Paths...").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&p.kit).key("models-configure-paths"))
+        .child(Button::new("Configure Paths…").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&p.kit).key("models-configure-paths"))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {

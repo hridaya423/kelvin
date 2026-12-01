@@ -1445,7 +1445,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
             .focusable(true)
             .role("button")
             .label("Browse for a file")
-            .child(text("Browse...").font(ty::LABEL).color(c.ink))
+            .child(text("Browse…").font(ty::LABEL).color(c.ink))
             .on_press_tx(|s: &mut State, tx| crate::dialogs::page_settings::browse(&*s, tx))
     });
     let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
@@ -1533,7 +1533,7 @@ pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: 
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
     let control = match browse {
-        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, &t.kit).on_press(press)),
+        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse…", false, &t.kit).on_press(press)),
         None => control,
     };
     let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });

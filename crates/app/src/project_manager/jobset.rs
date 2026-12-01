@@ -554,8 +554,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
         let render = selected.then(|| match entry.job_type.as_str() {
-            "pcb_render" => Some("Render options..."),
-            "special_copyfiles" | "special_execute" | "pcb_drc" | "sch_erc" | "pcb_export_stats" => Some("Job settings..."),
+            "pcb_render" => Some("Render options…"),
+            "special_copyfiles" | "special_execute" | "pcb_drc" | "sch_erc" | "pcb_export_stats" => Some("Job settings…"),
             _ => None,
         });
         let job_type = entry.job_type.clone();

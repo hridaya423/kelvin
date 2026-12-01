@@ -191,6 +191,7 @@ fn tabs(s: &State, c: &Colors) -> El {
             .items_center()
             .radius(radius::ROW)
             .cursor(Cursor::Pointer)
+            .press(c.pressed)
             .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
             .on_press(move |s: &mut State| s.simulator_bottom(bottom))
             .child(text(bottom.label()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))

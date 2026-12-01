@@ -311,7 +311,7 @@ Severity: 1 blocks or misleads; 2 costs real time or causes doubt; 3 friction or
 
 **F11. Keyboard focus does not reach the editor chrome.** In the board view, Tab focuses nothing. The tree has 9 focusable elements, all in the Checks panel. The tool strip, view tabs, layer rows and eyes, and the search field are not focusable. Evidence: `D:/kelvin/polish/audit/tasks/tk-focus-board__01-tab-1.png`, `D:/kelvin/polish/audit/tasks/tk-focus-board__02-tab-2.png`, `--tree` of the board view. Severity 2. Confidence high.
 
-**F12. The menu bar is hidden.** The menus (File, Edit, Zoom, Transform, Select, Route, Place, Grid, Display, Editors) open only from "..." at the end of the tool strip. "Help" is not in that list. Evidence: `D:/kelvin/polish/audit/board/board__board-tools-flyout.png`. Severity 2. Confidence high.
+**F12. The menu bar is hidden.** The menus (File, Edit, Zoom, Transform, Select, Route, Place, Grid, Display, Editors) open only from "..." at the end of the tool strip. The picture shows no "Help" entry in that list, although `crates/app/src/shell/palette/menubar.rs` defines a Help menu. Evidence: `D:/kelvin/polish/audit/board/board__board-tools-flyout.png`. Severity 2. Confidence high.
 
 **F21. Twenty-five unlabeled icons.** The schematic tool strip has 25 icon buttons; the board strip has 15. The names exist only as tooltips. Evidence: `D:/kelvin/polish/audit/sch/sch__sheet-plain.png`, `D:/kelvin/polish/audit/board/board__board.png`. Severity 3. Confidence high.
 

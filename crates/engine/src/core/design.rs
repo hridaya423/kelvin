@@ -234,6 +234,18 @@ impl LiveConnectivity {
     }
 }
 
+pub(super) fn board_connectivity(board: &mut Arc<Board>) -> ConnectivityData {
+    if let Some(board) = Arc::get_mut(board) {
+        return build_connectivity(board);
+    }
+    let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &**board, wrote: false };
+    let data = ConnectivityData::build(&mut shared);
+    match shared.wrote {
+        false => data,
+        true => build_connectivity(Arc::make_mut(board)),
+    }
+}
+
 #[derive(Debug)]
 pub struct Design {
     pub dir: PathBuf,
@@ -262,7 +274,7 @@ pub struct Design {
 }
 
 impl Design {
-    pub fn new(dir: PathBuf, schematic: Option<Schematic>, mut board: Option<(PathBuf, Board)>, library_manager: LibraryManager) -> Design {
+    pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Arc<Board>, ConnectivityData)>, library_manager: LibraryManager) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {
             for (parent, loaded) in schematic.screens.iter().enumerate() {
@@ -271,15 +283,17 @@ impl Design {
                 }
             }
         }
-        let connectivity = board.as_mut().map(|(_, board)| {
-            let mut data = build_connectivity(board);
-            data.algo.net_changes.clear();
-            LiveConnectivity::new(data)
-        });
+        let (board, connectivity) = match board {
+            Some((file, board, mut data)) => {
+                data.algo.net_changes.clear();
+                (Some((file, board)), Some(LiveConnectivity::new(data)))
+            }
+            None => (None, None),
+        };
         Design {
             dir,
             schematic,
-            board: board.map(|(path, board)| (path, std::sync::Arc::new(board))),
+            board,
             drawing_sheet_doc: None,
             sheet_links,
             connectivity,

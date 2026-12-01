@@ -293,7 +293,10 @@ pub fn kept_components(old: &Board, new: &Board, mut kept: Vec<ComponentEntry>) 
 }
 
 pub fn layer_rows(engine: &Engine) -> (Vec<LayerRow>, LayerId) {
-    let layer_info = query(engine, "layers");
+    layer_rows_of(&query(engine, "layers"))
+}
+
+pub fn layer_rows_of(layer_info: &Value) -> (Vec<LayerRow>, LayerId) {
     let mut layers: Vec<LayerRow> = layer_info["layers"]
         .as_array()
         .into_iter()

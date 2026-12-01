@@ -376,6 +376,7 @@ mod vcs_tests;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -596,6 +597,12 @@ pub enum AppRequest {
     RunAction(String),
 }
 
+pub struct Early<'a> {
+    pub board: Option<(PathBuf, Arc<Board>)>,
+    pub schematic: Option<&'a sch::Schematic>,
+    pub project: Option<&'a Project>,
+}
+
 impl Engine {
     pub fn empty() -> Engine {
         Engine {
@@ -623,6 +630,14 @@ impl Engine {
     }
 
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
+        Engine::open_early(path, None::<fn(Early<'_>)>).map(|(engine, _)| engine)
+    }
+
+    pub fn open_with<T: Send>(path: &Path, early: impl FnOnce(Early<'_>) -> T + Send) -> Result<(Engine, Option<T>), OpenError> {
+        Engine::open_early(path, Some(early))
+    }
+
+    fn open_early<T: Send>(path: &Path, early: Option<impl FnOnce(Early<'_>) -> T + Send>) -> Result<(Engine, Option<T>), OpenError> {
         let mut load_errors = Vec::new();
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
         let path = sch::hierarchy::normalize(&path);
@@ -632,7 +647,7 @@ impl Engine {
             return Err(OpenError::Unsupported(path));
         }
         if extension == "kicad_wks" {
-            return open_drawing_sheet(path, dir);
+            return open_drawing_sheet(path, dir).map(|engine| (engine, None));
         }
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {
@@ -645,7 +660,7 @@ impl Engine {
             };
             let (schematic, board) = rayon::join(
                 || root.map(|root| load_fixed(&root)),
-                || project.board_file.clone().map(|file| load_board(file).inspect(|(_, board)| crate::pcb::connectivity::algo::cache_zone_triangulations(board))),
+                || project.board_file.clone().map(load_board),
             );
             let schematic = match (schematic, extension.as_str()) {
                 (None, _) => None,
@@ -679,23 +694,40 @@ impl Engine {
                 project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&name)).set_legacy_view(layers, items.as_ref());
             }
         }
-        let library_manager = match &project {
-            Some(project) => LibraryManager::for_project(project),
-            None => LibraryManager::for_directory(Some(&dir)),
-        };
+        if let Some(project) = project.as_mut() {
+            embedded_sheets::sync_embedded_sheets_of(board.as_ref().map(|(_, board)| board), schematic.as_ref(), project);
+            project.resolve_drawing_sheets();
+        }
+        let mut board = board.map(|(file, board)| (file, Arc::new(board)));
+        let seen = early.as_ref().and(board.as_ref()).map(|(_, board)| board.clone());
+        let (early, connectivity, library_manager) = std::thread::scope(|scope| {
+            let early = early.map(|early| {
+                let args = Early { board: board.clone(), schematic: schematic.as_ref(), project: project.as_ref() };
+                scope.spawn(move || early(args))
+            });
+            let library_manager = match &project {
+                Some(project) => LibraryManager::for_project(project),
+                None => LibraryManager::for_directory(Some(&dir)),
+            };
+            let connectivity = board.as_mut().map(|(_, board)| {
+                crate::pcb::connectivity::algo::cache_zone_triangulations(board);
+                design::board_connectivity(board)
+            });
+            (early.map(|early| early.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), connectivity, library_manager)
+        });
+        drop(seen);
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
+        let board = board.zip(connectivity).map(|((file, board), connectivity)| (file, board, connectivity));
         let mut design = Design::new(dir, schematic, board, library_manager);
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {
-            embedded_sheets::sync_embedded_sheets(&design, project);
-            project.resolve_drawing_sheets();
             read_project_settings(&mut design, &project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
-        Ok(Engine {
+        let engine = Engine {
             design,
             project,
             route: route_steps::RouteSession::default(),
@@ -716,7 +748,8 @@ impl Engine {
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
-        })
+        };
+        Ok((engine, early))
     }
 
     pub fn set_free_pads(&mut self, on: bool) {

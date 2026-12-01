@@ -71,9 +71,14 @@ pub struct Pcb {
 }
 
 pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet>>, String) {
-    let sheet = engine.project.as_ref().and_then(|project| project.board_drawing_sheet_file.as_deref()).and_then(|path| read_drawing_sheet(Some(path)).ok());
+    let sheet = board_page_sheet(engine.project.as_ref());
     let file_name = engine.design().board.is_some().then(|| engine.design().file(DocId::Board).to_string_lossy().into_owned());
-    (sheet.map(std::sync::Arc::new), file_name.unwrap_or_default())
+    (sheet, file_name.unwrap_or_default())
+}
+
+pub fn board_page_sheet(project: Option<&kelvin_engine::project::Project>) -> Option<std::sync::Arc<DrawingSheet>> {
+    let sheet = project.and_then(|project| project.board_drawing_sheet_file.as_deref()).and_then(|path| read_drawing_sheet(Some(path)).ok());
+    sheet.map(std::sync::Arc::new)
 }
 
 fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: PickGeometry) -> Arc<PickGeometry> {
@@ -347,10 +352,14 @@ impl Pcb {
     }
 
     pub fn new(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
-        Pcb::rebuilt(snapshot, view, viewport, margin, None)
+        Pcb::built(snapshot, view, viewport, margin, None, false)
     }
 
-    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>) -> (Pcb, Scene) {
+    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carried: Option<Carried>) -> (Pcb, Scene) {
+        Pcb::built(snapshot, view, viewport, margin, carried, true)
+    }
+
+    fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
@@ -371,7 +380,9 @@ impl Pcb {
             let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
             (ratsnest, marker_layers, Vec::new())
         });
-        scene.build_hit_index();
+        if indexed {
+            scene.build_hit_index();
+        }
         let owners = carried.owners;
         let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
         let pcb = Pcb {

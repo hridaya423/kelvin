@@ -149,46 +149,183 @@ fn word_start(prev: Option<char>, ch: char) -> bool {
     prev.is_none_or(|p| !p.is_alphanumeric() || (p.is_lowercase() && ch.is_uppercase()))
 }
 
-fn substring(q: &[char], candidate: &str) -> Option<(i32, Vec<usize>)> {
-    let chars: Vec<(usize, char)> = candidate.char_indices().collect();
-    let lower: Vec<char> = chars.iter().map(|&(_, c)| c.to_lowercase().next().unwrap_or(c)).collect();
-    (0..=lower.len().checked_sub(q.len())?)
-        .filter(|&i| lower[i..i + q.len()] == *q)
-        .map(|i| {
-            let start = word_start(i.checked_sub(1).map(|j| chars[j].1), chars[i].1);
-            let score = 100 + if start { 50 } else { 0 } - (i as i32).min(40) / 4 - candidate.len() as i32 / 12;
-            (score, chars[i..i + q.len()].iter().map(|&(b, _)| b).collect())
-        })
-        .max_by_key(|(score, _): &(i32, Vec<usize>)| *score)
+#[derive(Default)]
+struct Scratch {
+    chars: Vec<(usize, char)>,
+    lower: Vec<char>,
 }
 
-pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
-    let q: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
-    if q.is_empty() {
-        return Some((0, Vec::new()));
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
+}
+
+fn lowered(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+fn contains_in_order(q: &[char], candidate: &str) -> bool {
+    let mut wanted = q.iter();
+    let mut next = wanted.next();
+    for c in candidate.chars() {
+        match next {
+            None => return true,
+            Some(&w) if lowered(c) == w => next = wanted.next(),
+            Some(_) => {}
+        }
     }
-    if let Some(hit) = substring(&q, candidate) {
-        return Some(hit);
+    next.is_none()
+}
+
+struct Query {
+    chars: Vec<char>,
+    ascii: Option<Vec<u8>>,
+}
+
+fn prepared(query: &str) -> Query {
+    let chars: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    let ascii = chars.iter().all(char::is_ascii).then(|| chars.iter().map(|&c| c as u8).collect());
+    Query { chars, ascii }
+}
+
+fn fuzzy_ascii(q: &[u8], candidate: &str, mut matched: Option<&mut Vec<usize>>) -> Option<i32> {
+    let text = candidate.as_bytes();
+    let mut wanted = q.iter();
+    let mut next = wanted.next();
+    for b in text {
+        match next {
+            None => break,
+            Some(&w) if b.to_ascii_lowercase() == w => next = wanted.next(),
+            Some(_) => {}
+        }
     }
-    let (mut qi, mut score, mut matched) = (0, 0, Vec::new());
+    if next.is_some() {
+        return None;
+    }
+    let at = |i: usize| -> Option<char> { i.checked_sub(1).map(|j| text[j] as char) };
+    let mut best: Option<(i32, usize)> = None;
+    if let Some(last) = text.len().checked_sub(q.len()) {
+        for i in 0..=last {
+            if !text[i..i + q.len()].iter().zip(q).all(|(b, &w)| b.to_ascii_lowercase() == w) {
+                continue;
+            }
+            let start = word_start(at(i), text[i] as char);
+            let score = 100 + if start { 50 } else { 0 } - (i as i32).min(40) / 4 - text.len() as i32 / 12;
+            if best.is_none_or(|(top, _)| score >= top) {
+                best = Some((score, i));
+            }
+        }
+    }
+    if let Some((score, i)) = best {
+        if let Some(out) = matched.as_mut() {
+            out.clear();
+            out.extend(i..i + q.len());
+        }
+        return Some(score);
+    }
+    if let Some(out) = matched.as_mut() {
+        out.clear();
+    }
+    let (mut qi, mut score) = (0, 0);
     let (mut prev_hit, mut prev_char): (Option<usize>, Option<char>) = (None, None);
-    for (ci, (byte, ch)) in candidate.char_indices().enumerate() {
+    for (ci, &b) in text.iter().enumerate() {
+        let ch = b as char;
         let start = word_start(prev_char, ch);
         let follows = prev_hit.is_some_and(|p| p + 1 == ci);
-        if qi < q.len() && (start || follows) && ch.to_lowercase().next() == Some(q[qi]) {
+        if qi < q.len() && (start || follows) && b.to_ascii_lowercase() == q[qi] {
             score += 1 + if start { 8 } else { 0 };
             score += match prev_hit {
                 Some(_) if follows => 6,
                 Some(p) => -((ci - p - 1).min(4) as i32),
                 None => -(ci.min(6) as i32),
             };
-            matched.push(byte);
+            if let Some(out) = matched.as_mut() {
+                out.push(ci);
+            }
             prev_hit = Some(ci);
             qi += 1;
         }
         prev_char = Some(ch);
     }
-    (qi == q.len()).then(|| (score - candidate.len() as i32 / 12, matched))
+    (qi == q.len()).then(|| score - text.len() as i32 / 12)
+}
+
+fn fuzzy_with(query: &Query, candidate: &str, mut matched: Option<&mut Vec<usize>>) -> Option<i32> {
+    let q = &query.chars[..];
+    if q.is_empty() {
+        return Some(0);
+    }
+    if let (Some(ascii), true) = (&query.ascii, candidate.is_ascii()) {
+        return fuzzy_ascii(ascii, candidate, matched);
+    }
+    SCRATCH.with_borrow_mut(|scratch| {
+        let Scratch { chars, lower } = scratch;
+        if !contains_in_order(q, candidate) {
+            return None;
+        }
+        chars.clear();
+        chars.extend(candidate.char_indices());
+        lower.clear();
+        lower.extend(chars.iter().map(|&(_, c)| lowered(c)));
+        let mut best: Option<(i32, usize)> = None;
+        if let Some(last) = lower.len().checked_sub(q.len()) {
+            for i in 0..=last {
+                if lower[i..i + q.len()] != *q {
+                    continue;
+                }
+                let start = word_start(i.checked_sub(1).map(|j| chars[j].1), chars[i].1);
+                let score = 100 + if start { 50 } else { 0 } - (i as i32).min(40) / 4 - candidate.len() as i32 / 12;
+                if best.is_none_or(|(top, _)| score >= top) {
+                    best = Some((score, i));
+                }
+            }
+        }
+        if let Some((score, at)) = best {
+            if let Some(out) = matched.as_mut() {
+                out.clear();
+                out.extend(chars[at..at + q.len()].iter().map(|&(b, _)| b));
+            }
+            return Some(score);
+        }
+        let (mut qi, mut score) = (0, 0);
+        let (mut prev_hit, mut prev_char): (Option<usize>, Option<char>) = (None, None);
+        if let Some(out) = matched.as_mut() {
+            out.clear();
+        }
+        for (ci, &(byte, ch)) in chars.iter().enumerate() {
+            let start = word_start(prev_char, ch);
+            let follows = prev_hit.is_some_and(|p| p + 1 == ci);
+            if qi < q.len() && (start || follows) && lower[ci] == q[qi] {
+                score += 1 + if start { 8 } else { 0 };
+                score += match prev_hit {
+                    Some(_) if follows => 6,
+                    Some(p) => -((ci - p - 1).min(4) as i32),
+                    None => -(ci.min(6) as i32),
+                };
+                if let Some(out) = matched.as_mut() {
+                    out.push(byte);
+                }
+                prev_hit = Some(ci);
+                qi += 1;
+            }
+            prev_char = Some(ch);
+        }
+        (qi == q.len()).then(|| score - candidate.len() as i32 / 12)
+    })
+}
+
+pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
+    let mut matched = Vec::new();
+    fuzzy_with(&prepared(query), candidate, Some(&mut matched)).map(|score| (score, matched))
+}
+
+fn fuzzy_score(q: &Query, candidate: &str) -> Option<i32> {
+    fuzzy_with(q, candidate, None)
+}
+
+fn fuzzy_matched(q: &Query, candidate: &str) -> Vec<usize> {
+    let mut matched = Vec::new();
+    fuzzy_with(q, candidate, Some(&mut matched));
+    matched
 }
 
 fn scope_of(query: &str) -> (Option<char>, &str) {
@@ -202,6 +339,12 @@ fn ranked(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
     hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.label.len().cmp(&b.label.len())));
     hits.truncate(limit);
     hits
+}
+
+fn best<T>(mut found: Vec<(i32, usize, T)>, limit: usize) -> Vec<(i32, T)> {
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.truncate(limit);
+    found.into_iter().map(|(score, _, item)| (score, item)).collect()
 }
 
 pub fn search(s: &State) -> Vec<Group> {
@@ -219,7 +362,8 @@ pub fn search(s: &State) -> Vec<Group> {
     let area = s.area();
     let in_view = |scope: Scope| scope.applies(area);
     let mut groups = Vec::new();
-    let all = runnables(s, in_view);
+    let pq = prepared(q);
+    let all = if q.is_empty() || wants('>') { runnables(s, in_view) } else { Vec::new() };
     if q.is_empty() && prefix.is_none() {
         let pick = |targets: &[Target]| -> Vec<Hit> {
             targets.iter().filter_map(|t| all.iter().find(|r| r.target == *t)).map(|r| hit(s, r.clone(), 0, Vec::new())).collect()
@@ -231,57 +375,66 @@ pub fn search(s: &State) -> Vec<Group> {
         return groups;
     }
     if wants('>') {
-        let hits = all
+        let mut found = Vec::new();
+        for (at, r) in all.iter().enumerate() {
+            let by_label = fuzzy_score(&pq, &r.label);
+            let by_name = r.name.and_then(|name| fuzzy_score(&pq, name)).map(|score| score - 10);
+            let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).filter_map(|(_, word)| fuzzy_score(&pq, word)).map(|score| score + KEYWORD_BONUS).max();
+            let Some((score, labelled)) = [(by_label, true), (by_name, false), (by_keyword, false)].into_iter().filter_map(|(score, labelled)| Some((score?, labelled))).reduce(|a, b| if b.0 > a.0 { b } else { a }) else { continue };
+            let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
+            found.push((score + recency(s, &r.target) - engine, r.label.len(), (at, labelled)));
+        }
+        let mut taken: Vec<Option<Runnable>> = all.into_iter().map(Some).collect();
+        let hits = best(found, if prefix.is_some() { 12 } else { 4 })
             .into_iter()
-            .filter_map(|r| {
-                let by_name = r.name.and_then(|name| fuzzy(q, name)).map(|(score, _)| (score - 10, Vec::new()));
-                let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).filter_map(|(_, word)| fuzzy(q, word)).map(|(score, _)| (score + KEYWORD_BONUS, Vec::new())).max_by_key(|(score, _)| *score);
-                let (score, matched) = [fuzzy(q, &r.label), by_name, by_keyword].into_iter().flatten().reduce(|a, b| if b.0 > a.0 { b } else { a })?;
-                let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
-                let score = score + recency(s, &r.target) - engine;
-                Some(Hit { target: r.target, label: r.label, matched, meta: r.meta, score, disabled: None })
+            .filter_map(|(score, (at, labelled))| {
+                let r = taken[at].take()?;
+                let matched = if labelled { fuzzy_matched(&pq, &r.label) } else { Vec::new() };
+                Some(with_reason(s, Hit { target: r.target, label: r.label, matched, meta: r.meta, score, disabled: None }))
             })
             .collect();
-        let hits = ranked(hits, if prefix.is_some() { 12 } else { 4 }).into_iter().map(|hit| with_reason(s, hit)).collect();
         groups.push(Group { title: "Commands".to_owned(), hits });
     }
     if wants('@') {
-        let hits = s
-            .doc
-            .components
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| !schematic || !p.symbols.is_empty())
-            .filter_map(|(index, p)| {
-                let label = format!("{} {}", p.reference, p.value);
-                fuzzy(q, &label).map(|(score, matched)| Hit { target: Target::Part(index), meta: String::new(), label, matched, score, disabled: None })
-            })
-            .collect();
-        let mut hits = ranked(hits, if prefix.is_some() { 12 } else { 5 });
-        for hit in &mut hits {
-            if let Target::Part(index) = hit.target {
-                hit.meta = part_meta(s, &s.doc.components[index]);
+        let mut found = Vec::new();
+        let mut label = String::new();
+        for (index, p) in s.doc.components.iter().enumerate().filter(|(_, p)| !schematic || !p.symbols.is_empty()) {
+            label.clear();
+            label.push_str(&p.reference);
+            label.push(' ');
+            label.push_str(&p.value);
+            if let Some(score) = fuzzy_score(&pq, &label) {
+                found.push((score, label.len(), index));
             }
         }
+        let hits = best(found, if prefix.is_some() { 12 } else { 5 })
+            .into_iter()
+            .map(|(score, index)| {
+                let p = &s.doc.components[index];
+                let label = format!("{} {}", p.reference, p.value);
+                let matched = fuzzy_matched(&pq, &label);
+                Hit { target: Target::Part(index), meta: part_meta(s, p), label, matched, score, disabled: None }
+            })
+            .collect();
         groups.push(Group { title: "Parts".to_owned(), hits });
     }
     if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
-        let hits = s
-            .doc
-            .nets
-            .iter()
-            .filter(|n| n.code > 0)
-            .filter_map(|n| {
-                let label = n.label();
-                fuzzy(q, &label).map(|(score, matched)| Hit { target: Target::Net(n.code), label, matched, meta: String::new(), score, disabled: None })
-            })
-            .collect();
-        let mut hits = ranked(hits, if prefix.is_some() { 12 } else { 4 });
-        for hit in &mut hits {
-            if let Some(n) = s.doc.nets.iter().find(|n| Target::Net(n.code) == hit.target) {
-                hit.meta = format!("{} pads \u{b7} {}", n.pads, n.class);
+        let mut found = Vec::new();
+        for (at, n) in s.doc.nets.iter().enumerate().filter(|(_, n)| n.code > 0) {
+            let label = if n.name.contains('{') { std::borrow::Cow::Owned(n.label()) } else { std::borrow::Cow::Borrowed(n.name.as_str()) };
+            if let Some(score) = fuzzy_score(&pq, &label) {
+                found.push((score, label.len(), at));
             }
         }
+        let hits = best(found, if prefix.is_some() { 12 } else { 4 })
+            .into_iter()
+            .map(|(score, at)| {
+                let n = &s.doc.nets[at];
+                let label = n.label();
+                let matched = fuzzy_matched(&pq, &label);
+                Hit { target: Target::Net(n.code), label, matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None }
+            })
+            .collect();
         groups.push(Group { title: "Nets".to_owned(), hits });
     }
     if wants('!') {
@@ -1069,12 +1222,30 @@ mod tests {
                 started.elapsed().as_secs_f64() * 1000.0
             });
             let fastest = fastest.fold(f64::MAX, f64::min);
-            if fastest > 6.0 {
+            if fastest > 4.0 {
                 slow.push(format!("{query:?} {fastest:.1} ms"));
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
         assert!(slow.is_empty(), "queries that take most of a frame: {slow:?}");
+    }
+
+    #[test]
+    fn the_ascii_path_of_the_search_scores_and_marks_exactly_as_the_general_path_does() {
+        let s = State::blank();
+        let mut candidates: Vec<String> = s.keymap.binds.iter().map(|b| b.name.clone()).collect();
+        candidates.extend(COMMANDS.iter().flat_map(|def| [def.title.to_owned(), def.name.to_owned()]));
+        candidates.extend(["R12 100nF", "GND", "/CSI0/CLK_P", "Rotate \u{b0}", "\u{c9}diter"].map(str::to_owned));
+        for query in ["a", "r", "ro", "rot", "pl sy", "gnd", "ERC", "nxcl", "necl", "lay", "x", "\u{e9}d", "12 1"] {
+            let fast = super::prepared(query);
+            let general = super::Query { chars: fast.chars.clone(), ascii: None };
+            for candidate in &candidates {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                let one = super::fuzzy_with(&fast, candidate, Some(&mut a));
+                let two = super::fuzzy_with(&general, candidate, Some(&mut b));
+                assert_eq!((one, one.map(|_| a)), (two, two.map(|_| b)), "{query:?} against {candidate:?}");
+            }
+        }
     }
 
     #[test]

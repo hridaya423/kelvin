@@ -1267,25 +1267,18 @@ impl State {
     }
 
     fn refresh_documents(&mut self, sheets: bool) -> bool {
-        if let Some(built) = self.returned.as_mut().and_then(|returned| returned.document.take()).filter(|_| !sheets) {
+        if let Some(returned) = self.returned.as_mut().filter(|returned| returned.sheet.is_some() == sheets)
+            && let Some(built) = returned.document.take()
+        {
+            if let (Some(sheet), Some(old)) = (returned.sheet.as_mut(), self.sheets.as_mut()) {
+                std::mem::swap(old, &mut sheet.sheets);
+            }
             self.adopt_document(built);
             return true;
         }
         let Some(engine) = &self.engine else { return false };
         if let (true, Some(schematic), Some(old)) = (sheets, engine.design().schematic.as_ref(), self.sheets.as_mut()) {
-            let mut fresh = Sheets::new(schematic, engine.project.as_ref());
-            let path = &old.entries[old.current].path;
-            fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
-            if fresh.entries == old.entries {
-                fresh.back = std::mem::take(&mut old.back);
-                fresh.forward = std::mem::take(&mut old.forward);
-            }
-            fresh.markers = std::mem::take(&mut old.markers);
-            fresh.status_text = old.status_text.take();
-            fresh.bus_members = old.bus_members;
-            fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
-            fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
-            *old = fresh;
+            *old = fresh_sheets(old, schematic, engine.project.as_ref());
         }
         let paths = self.sheet_paths();
         let components = if sheets { Vec::new() } else { std::mem::take(&mut self.doc.components) };
@@ -1413,13 +1406,12 @@ impl State {
         if engine.design().schematic.is_none() {
             return;
         }
-        sheets.zoom = self.canvases[SHEET].points_per_nm;
-        let file = engine.project.as_ref().and_then(|project| project.schematic_drawing_sheet_file.clone());
-        if file != sheets.drawing_sheet_file {
-            sheets.drawing_sheet = engine.design().drawing_sheet.clone();
-            sheets.drawing_sheet_file = file;
-        }
-        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
+        let zoom = self.canvases[SHEET].points_per_nm;
+        let prepared = self.returned.as_mut().and_then(|returned| returned.sheet.as_mut()).filter(|sheet| sheet.zoom == zoom).and_then(|sheet| sheet.scene.take());
+        self.canvases[SHEET].scene = match prepared {
+            Some(scene) => scene,
+            None => sheet_scene(sheets, engine.design(), engine.project.as_ref(), zoom, sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema),
+        };
         self.emphasize();
     }
 
@@ -2809,6 +2801,32 @@ fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engin
         _ => None,
     };
     (Document::from_engine_keeping(engine, paths, kept, classes), board_now)
+}
+
+fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {
+    let mut fresh = Sheets::new(schematic, project);
+    let path = &old.entries[old.current].path;
+    fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+    if fresh.entries == old.entries {
+        fresh.back = std::mem::take(&mut old.back);
+        fresh.forward = std::mem::take(&mut old.forward);
+    }
+    fresh.markers = std::mem::take(&mut old.markers);
+    fresh.status_text = old.status_text.take();
+    fresh.bus_members = old.bus_members;
+    fresh.highlight(schematic, project, std::mem::take(&mut old.highlighted));
+    fresh.set_operating_points(schematic, project, std::mem::take(&mut old.op_values));
+    fresh
+}
+
+fn sheet_scene(sheets: &mut Sheets, design: &kelvin_engine::core::Design, project: Option<&kelvin_engine::project::Project>, zoom: f64, colors: Vec<(i32, Color4d)>, eeschema: &EeschemaSettings) -> Scene {
+    sheets.zoom = zoom;
+    let file = project.and_then(|project| project.schematic_drawing_sheet_file.clone());
+    if file != sheets.drawing_sheet_file {
+        sheets.drawing_sheet = design.drawing_sheet.clone();
+        sheets.drawing_sheet_file = file;
+    }
+    sheets.build(design, colors, eeschema)
 }
 
 fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {

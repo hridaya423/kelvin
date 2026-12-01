@@ -7,13 +7,16 @@ use kelvin_engine::core::{Applied, BatchError, Call, Diff, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::{Handle, Scene};
 use serde_json::json;
 
 use super::keymap::Action;
 use super::model::{ComponentEntry, Document, NetClassCache};
 use super::pcb::{Carry, Pcb};
-use super::{BOARD, BoardChange, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, tools};
+use super::sheets::Sheets;
+use super::{BOARD, BoardChange, SHEET, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, fresh_sheets, sheet_colors, sheet_scene, tools};
 
 const COMMAND_STACK: usize = 8 << 20;
 
@@ -78,6 +81,7 @@ pub(crate) struct Away {
 
 pub(super) struct Shown {
     board: Option<(Option<Box<Pcb>>, Scene)>,
+    sheet: Option<SheetJob>,
     preview: Preview,
     paths: Vec<String>,
     doc_board: Option<Arc<Board>>,
@@ -85,9 +89,23 @@ pub(super) struct Shown {
     classes: Option<NetClassCache>,
 }
 
+pub(super) struct SheetJob {
+    sheets: Box<Sheets>,
+    zoom: f64,
+    colors: Vec<(i32, Color4d)>,
+    eeschema: Box<EeschemaSettings>,
+}
+
 pub(crate) struct Prepared {
     pub(super) document: Option<(Document, Option<Arc<Board>>)>,
     pub(super) carried: Option<Carried>,
+    pub(super) sheet: Option<PreparedSheet>,
+}
+
+pub(super) struct PreparedSheet {
+    pub(super) sheets: Box<Sheets>,
+    pub(super) zoom: f64,
+    pub(super) scene: Option<Scene>,
 }
 
 pub(super) struct Carried {
@@ -98,13 +116,14 @@ pub(super) struct Carried {
 
 pub(super) struct Back {
     board: Option<(Option<Box<Pcb>>, Scene)>,
+    sheets: Option<Box<Sheets>>,
     classes: Option<NetClassCache>,
     prepared: Prepared,
 }
 
 impl Shown {
     fn prepare(self, engine: &Engine, returned: &Returned) -> Back {
-        let Shown { mut board, preview, paths, doc_board, components, mut classes } = self;
+        let Shown { mut board, mut sheet, preview, paths, doc_board, components, mut classes } = self;
         if let Some((pcb, scene)) = board.as_mut() {
             match preview {
                 Preview::None => {}
@@ -116,8 +135,24 @@ impl Shown {
                 Preview::Moved { handles, by, .. } => scene.translate_all(&handles, -by),
             }
         }
-        let mut prepared = Prepared { document: None, carried: None };
-        if let Some(diff) = returned.refreshed().filter(|diff| board_only(engine, diff)) {
+        let mut prepared = Prepared { document: None, carried: None, sheet: None };
+        let sheets_changed = returned.refreshed().is_some_and(|diff| !board_only(engine, diff));
+        if let (true, Some(job), Some(schematic)) = (sheets_changed, sheet.as_mut(), engine.design().schematic.as_ref()) {
+            let fresh = Box::new(fresh_sheets(&mut job.sheets, schematic, engine.project.as_ref()));
+            let paths: Vec<String> = fresh.entries.iter().map(|e| e.path.clone()).collect();
+            let (zoom, colors, eeschema) = (job.zoom, std::mem::take(&mut job.colors), &*job.eeschema);
+            let (design, project) = (engine.design(), engine.project.as_ref());
+            std::thread::scope(|scope| {
+                let building = scope.spawn(move || {
+                    let mut fresh = fresh;
+                    let scene = sheet_scene(&mut fresh, design, project, zoom, colors, eeschema);
+                    (fresh, scene)
+                });
+                prepared.document = Some(built_document(engine, &paths, None, Vec::new(), &mut classes));
+                let (fresh, scene) = building.join().expect("the sheet scene build ends");
+                prepared.sheet = Some(PreparedSheet { sheets: fresh, zoom, scene: Some(scene) });
+            });
+        } else if let Some(diff) = returned.refreshed().filter(|diff| board_only(engine, diff)) {
             let change = &board_change(engine, diff);
             let snapshot = engine.design().board_snapshot();
             std::thread::scope(|scope| {
@@ -133,7 +168,7 @@ impl Shown {
                 prepared.carried = carrying.map(|carrying| carrying.join().expect("the carry of the shown board ends"));
             });
         }
-        Back { board, classes, prepared }
+        Back { board, sheets: sheet.map(|job| job.sheets), classes, prepared }
     }
 }
 
@@ -278,12 +313,22 @@ impl State {
             let drawn = canvas.scene.clone();
             (self.pcb.take(), std::mem::replace(&mut canvas.scene, drawn))
         });
-        let shown = Shown { board, preview, paths: self.sheet_paths(), doc_board: self.doc_board.clone(), components: self.doc.components.clone(), classes: self.net_classes.take() };
+        let paths = self.sheet_paths();
+        let sheet = (self.ui.view == View::Schematic && self.agents.pending.is_none()).then(|| self.sheets.take()).flatten().map(|sheets| SheetJob {
+            sheets: Box::new(sheets),
+            zoom: self.canvases[SHEET].points_per_nm,
+            colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
+            eeschema: self.ui.eeschema.clone(),
+        });
+        let shown = Shown { board, sheet, preview, paths, doc_board: self.doc_board.clone(), components: self.doc.components.clone(), classes: self.net_classes.take() };
         if let Err(SendError(shown)) = hand.send(shown) {
             self.net_classes = shown.classes;
             if let Some((pcb, scene)) = shown.board {
                 self.pcb = pcb;
                 self.canvases[BOARD].scene = scene;
+            }
+            if let Some(job) = shown.sheet {
+                self.sheets = Some(*job.sheets);
             }
             if let Some(away) = self.away.as_mut().filter(|_| !matches!(shown.preview, Preview::None)) {
                 away.preview = shown.preview;
@@ -342,8 +387,11 @@ impl State {
         eprintln!("kelvin: engine command {ran_ms:.1} ms, back after {:.1} ms", since.elapsed().as_secs_f64() * 1000.0);
         self.engine = Some(engine);
         let mut prepared = None;
-        if let Some(Back { board, classes, prepared: ready }) = back {
+        if let Some(Back { board, sheets, classes, prepared: ready }) = back {
             self.net_classes = classes;
+            if let Some(sheets) = sheets {
+                self.sheets = Some(*sheets);
+            }
             if let Some((pcb, scene)) = board {
                 self.pcb = pcb;
                 drop_later(std::mem::replace(&mut self.canvases[BOARD].scene, scene));

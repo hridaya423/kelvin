@@ -47,6 +47,7 @@ pub struct ViewOptions {
     pub file_name: String,
     pub selected_footprints: std::sync::Arc<HashSet<Kiid>>,
     pub forced_transparency: std::sync::Arc<Vec<u8>>,
+    pub stepped_alphas: std::sync::Arc<HashMap<i32, f64>>,
 }
 
 impl Default for ViewOptions {
@@ -66,6 +67,7 @@ impl Default for ViewOptions {
             file_name: String::new(),
             selected_footprints: std::sync::Arc::new(HashSet::new()),
             forced_transparency: std::sync::Arc::new(Vec::new()),
+            stepped_alphas: std::sync::Arc::new(HashMap::new()),
         }
     }
 }
@@ -315,6 +317,11 @@ impl BoardScene {
         s.set_active_layer(view.active_layer, view.high_contrast);
         s.opacity = view.opacity;
         s.hi_contrast_factor = view.hi_contrast_factor;
+        for (layer, &alpha) in view.stepped_alphas.iter() {
+            if let Some(color) = s.colors.get_mut(layer) {
+                color.a = alpha;
+            }
+        }
         s
     }
 
@@ -711,11 +718,18 @@ impl BoardScene {
         }
         let changed: HashSet<Kiid> = self.view.selected_footprints.symmetric_difference(&selected).copied().collect();
         self.view.selected_footprints = std::sync::Arc::new(selected);
+        let st = self.state(board, inputs, &self.view);
+        let painter = Painter::new(&st);
         let fields: Vec<ItemId> = self
             .items
             .iter()
             .map(|(item, e)| (item.id(), e))
-            .filter(|(item, e)| e.deps & deps::SELECTION != 0 && matches!(item, ItemId::FpField(f, _) if board.footprints.get(*f).is_some_and(|fp| changed.contains(&fp.uuid))))
+            .filter(|(item, e)| {
+                e.deps & deps::SELECTION != 0
+                    && matches!(item, ItemId::FpField(f, i) if board.footprints.get(*f).is_some_and(|fp| {
+                        changed.contains(&fp.uuid) && fp.fields.get(*i).is_some_and(|field| painter.selection_changes_field(&field.text, fp, field.id))
+                    }))
+            })
             .map(|(item, _)| item)
             .collect();
         self.update_items(board, inputs, &fields);
@@ -724,6 +738,7 @@ impl BoardScene {
     pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {
         self.view.palette = palette;
         self.view.theme = theme;
+        self.view.stepped_alphas = std::sync::Arc::default();
         let table = std::mem::take(&mut self.settings.net_color_table);
         self.settings = BoardScene::settings_for(&self.view);
         self.settings.net_color_table = table;
@@ -754,6 +769,8 @@ impl BoardScene {
         } else {
             return false;
         }
+        let alpha = color.a;
+        std::sync::Arc::make_mut(&mut self.view.stepped_alphas).insert(layer, alpha);
         self.restyle();
         true
     }

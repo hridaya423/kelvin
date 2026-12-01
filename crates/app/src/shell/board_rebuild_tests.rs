@@ -242,3 +242,40 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
         picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rebuild installs, the fill {fill} before the rotate"));
     }
 }
+
+#[test]
+fn a_stepped_layer_opacity_stays_through_display_changes_edits_and_undo_in_the_drawing_and_the_layer_list() {
+    use super::keymap::Action;
+    for in_background in [false, true] {
+        let Some(mut s) = board(in_background) else { return };
+        let layer = s.doc.active_layer;
+        let alpha = |s: &State| s.pcb.as_ref().unwrap().layer_color(i32::from(layer.0)).a;
+        let listed = |s: &State| s.doc.layers.iter().find(|row| row.id == layer).unwrap().opacity;
+        let start = alpha(&s);
+        s.run(Action::OpacityDown);
+        s.run(Action::OpacityDown);
+        let stepped = alpha(&s);
+        assert!((stepped - (start - 0.1)).abs() < 1e-9, "two steps take 0.1 off");
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
+        let steps = [
+            ("sketch pads", Some(Action::SketchPads), None),
+            ("a rotate", None, Some(Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprint] }) })),
+            ("sketch pads back", Some(Action::SketchPads), None),
+        ];
+        for (name, action, call) in steps {
+            if let Some(action) = action {
+                s.run(action);
+            }
+            if let Some(call) = call {
+                s.engine_apply(call).unwrap();
+            }
+            settled(&mut s);
+            assert!((alpha(&s) - stepped).abs() < 1e-9, "{name} keeps the drawn opacity, in background {in_background}: {}", alpha(&s));
+            assert_eq!(listed(&s), (stepped * 100.0).round() as u8, "{name} keeps the layer list on the drawn opacity, in background {in_background}");
+        }
+        s.history_apply(false).unwrap();
+        settled(&mut s);
+        assert!((alpha(&s) - stepped).abs() < 1e-9, "an undo keeps the drawn opacity, in background {in_background}");
+        assert_eq!(listed(&s), (stepped * 100.0).round() as u8, "an undo keeps the layer list on the drawn opacity, in background {in_background}");
+    }
+}

@@ -402,4 +402,32 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_selection_changed_in_place_draws_the_content_of_a_whole_build() {
+        use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_FR, LAYER_FP_REFERENCES, LAYER_FP_VALUES};
+        let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
+        let plain = Inputs::default();
+        let zoom = 2e-5;
+        let uuids: Vec<Kiid> = board.footprints.iter().map(|fp| fp.uuid).collect();
+        let sets: [HashSet<Kiid>; 4] = [
+            uuids.iter().step_by(2).copied().collect(),
+            uuids.iter().skip(1).step_by(3).copied().collect(),
+            uuids.iter().copied().collect(),
+            HashSet::new(),
+        ];
+        let mut hidden = Visibility::all();
+        hidden.hidden_elements.extend([LAYER_FP_VALUES, LAYER_FP_REFERENCES]);
+        let mut side = Visibility::all();
+        side.hidden_elements.insert(LAYER_FOOTPRINTS_FR);
+        for (name, visibility) in [("all shown", Visibility::all()), ("values and references hidden", hidden), ("front footprints hidden", side)] {
+            let start = ViewOptions { visibility, ..ViewOptions::default() };
+            let mut scene = BoardScene::build(&board, &plain, start.clone(), zoom);
+            for (k, set) in sets.iter().enumerate() {
+                scene.set_selected_footprints(&board, &plain, set.clone());
+                let whole = BoardScene::build(&board, &plain, ViewOptions { selected_footprints: Arc::new(set.clone()), ..start.clone() }, zoom);
+                assert_eq!(scene.drawn_digest(), whole.drawn_digest(), "{name}, set {k}");
+            }
+        }
+    }
 }

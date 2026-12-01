@@ -52,4 +52,4 @@ A board or schematic designer works for hours with one hand on the keyboard. The
 
 - 07:50 to 08:27 drive C stayed under 21 GB free (down to 13 GB, other streams' builds); no cargo ran in that time.
 
-- Rune's own input tests (`cargo test -p rune --lib runtime::input`).
+- Nothing for this wave. Rune's own tests (`cargo test -p rune --lib`) do not compile in the vendored copy: they read `themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf` from the upstream repository layout and use `log` and `layout_diagnostics`, which the vendored package does not declare. The Rune changes are covered by the app's `focus_tests`.

@@ -456,6 +456,7 @@ impl BoardScene {
 
     pub fn update_items(&mut self, board: &Board, inputs: &Inputs, items: &[ItemId]) {
         let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        let layers = self.layers.len();
         for (&item, painted) in items.iter().zip(painted) {
             self.repainted.insert(item);
             match self.items.get(&Owner::of(item)).cloned() {
@@ -465,6 +466,9 @@ impl BoardScene {
                     self.commit(item, painted);
                 }
             }
+        }
+        if self.layers.len() != layers {
+            self.restyle();
         }
     }
 

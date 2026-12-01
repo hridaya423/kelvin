@@ -251,6 +251,8 @@ pub fn take_preview(s: &mut State) -> bool {
     chooser.preview_due -= 1;
     if chooser.preview_due == 0 {
         refresh_preview(s);
+    } else if let Some(waker) = &s.waker {
+        waker();
     }
     true
 }

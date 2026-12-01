@@ -220,7 +220,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(54.0))
+        .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).min_w(54.0))
         .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
 

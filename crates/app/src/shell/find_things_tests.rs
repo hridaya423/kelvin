@@ -113,3 +113,30 @@ fn footprint_properties_names_the_path_it_tried_for_a_missing_model() {
     assert!(tried.ends_with("not-there.step") && !tried.contains("${"), "{tried}");
     assert_eq!(rt.state.model_not_found(""), None);
 }
+
+#[test]
+fn the_chooser_preview_follows_the_list_a_few_frames_after_the_last_key() {
+    let Some((mut rt, at)) = board() else { return };
+    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_move(at.0, at.1);
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    for letter in ["c", "a", "p"] {
+        rt.key(KeyEvent { key: Key::Text(letter.into()), mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+    }
+    let waiting = std::time::Instant::now();
+    while super::chooser::loading(&rt.state) && waiting.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    let chooser = rt.state.chooser.as_ref().expect("the chooser is open");
+    assert!(chooser.drawn, "the preview of {:?} is drawn", chooser.hit().map(|hit| hit.lib_id.clone()));
+}

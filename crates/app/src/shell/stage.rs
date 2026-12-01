@@ -353,7 +353,7 @@ impl State {
         let framed = (free[0] / (GO_TO_SHARE * size[0])).min(free[1] / (GO_TO_SHARE * size[1]));
         let target = framed.min(free[0].min(free[1]) / f64::from(context));
         let now = canvas.points_per_nm;
-        let scale = if now <= target && now * size[0].max(size[1]) >= GO_TO_READABLE { now } else { target };
+        let scale = if now <= target && now >= target / GO_TO_KEEP { now } else { target };
         let target = (canvas.centring(lo, hi, insets, scale), scale);
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
@@ -507,7 +507,7 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
 
 const GO_TO_CONTEXT_NM: i32 = 10_000_000;
 const GO_TO_SHARE: f64 = 3.0;
-const GO_TO_READABLE: f64 = 16.0;
+const GO_TO_KEEP: f64 = 2.0;
 
 pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;

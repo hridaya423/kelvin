@@ -85,7 +85,8 @@ impl State {
         match self.engine.as_ref()?.query("clipboard.copy", &args) {
             Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
             Err(error) => {
-                self.toast("Not done", error.to_string(), false);
+                let words = self.command_error_words("clipboard.copy", &error);
+                self.toast("Not done", words, false);
                 None
             }
         }
@@ -109,7 +110,8 @@ impl State {
         match self.engine.as_ref()?.query("clipboard.copy_as_text", &args) {
             Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
             Err(error) => {
-                self.toast("Not done", error.to_string(), false);
+                let words = self.command_error_words("clipboard.copy_as_text", &error);
+                self.toast("Not done", words, false);
                 None
             }
         }

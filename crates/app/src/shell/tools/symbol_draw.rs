@@ -101,7 +101,7 @@ impl Draw {
             (Kind::TextBox, _) => "click the opposite corner",
             (Kind::Rectangle, 0) => "click the first corner",
             (Kind::Rectangle, _) => "click the opposite corner",
-            (Kind::Circle, 0) => "click the centre",
+            (Kind::Circle, 0) => "click the center",
             (Kind::Circle, _) => "click a point on the circle",
             (Kind::Arc, 0) => "click the start",
             (Kind::Arc, 1) => "click a point on the arc",

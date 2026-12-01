@@ -155,7 +155,7 @@ impl State {
         let netlist = match read_components(engine) {
             Ok(netlist) => netlist,
             Err(error) => {
-                self.toast(TITLE, error.to_string(), false);
+                self.toast(TITLE, self.refusal_words(&error), false);
                 return false;
             }
         };

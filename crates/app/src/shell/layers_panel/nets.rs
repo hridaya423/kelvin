@@ -71,7 +71,7 @@ fn net_swatch(s: &State, name: &str, code: i32) -> El {
         .border(0.5, c.edge)
         .fill(fill)
         .cursor(Cursor::Pointer)
-        .help("Set the net colour")
+        .help("Set the net color")
         .on_press(move |s: &mut State| s.press_net_color(code))
 }
 
@@ -81,7 +81,7 @@ fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
     let has_color = assigned_color(s, &name).is_some();
     let rows = vec![
         item("Set Net Color...", NetPick::SetColor(code), None),
-        item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no colour.")),
+        item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no color.")),
         Row::Separator,
         item("Highlight Net", NetPick::Highlight(code), None),
         item("Select Net Items", NetPick::Select(code), None),
@@ -180,7 +180,7 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
         .border(0.5, c.edge)
         .fill(swatch_fill(class_color(s, name)))
         .cursor(Cursor::Pointer)
-        .help("Set the net class colour")
+        .help("Set the net class color")
         .on_press(move |s: &mut State| s.press_class_color(at));
     let visible = !s.appearance.hidden_netclasses.contains(name);
     let toggle = name.to_owned();
@@ -331,7 +331,7 @@ impl State {
         let call = Call { command: "net_classes.merge".into(), args: serde_json::json!({ "classes": [{ "name": name, "pcb_color": css }] }) };
         match self.engine_apply(call) {
             Ok(_) => self.refresh_net_colors(),
-            Err(message) => self.toast("Net class colour", &message, false),
+            Err(message) => self.toast("Net class color", &message, false),
         }
     }
 
@@ -347,7 +347,7 @@ impl State {
         let call = Call { command: "net_color.set".into(), args: serde_json::json!({ "net": name, "color": css }) };
         match self.engine_apply(call) {
             Ok(_) => self.refresh_net_colors(),
-            Err(message) => self.toast("Net colour", &message, false),
+            Err(message) => self.toast("Net color", &message, false),
         }
     }
 }

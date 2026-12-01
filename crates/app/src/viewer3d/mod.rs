@@ -61,7 +61,7 @@ const DEFAULT_MOVING_SPEED: f32 = 2.0;
 const ARROW_MOVING_SPEED: f32 = 8.0;
 const ZOOM_MOVING_SPEED: f32 = 3.0;
 
-const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading 3D models...", "Load OpenGL: layers"];
+const STAGES: [&str; 4] = ["Building the board outline\u{2026}", "Building the board\u{2026}", "Loading 3D models\u{2026}", "Building the layers\u{2026}"];
 
 pub struct Built {
     pub adapter: BoardAdapter,

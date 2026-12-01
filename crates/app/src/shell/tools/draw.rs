@@ -156,16 +156,16 @@ impl Kind {
             Kind::Characteristics | Kind::StackupTable => "click where the table goes",
             Kind::Bezier => "click the start",
             Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
-            Kind::DimCenter => "click the centre",
-            Kind::DimRadial => "click the centre of the circle",
+            Kind::DimCenter => "click the center",
+            Kind::DimRadial => "click the center of the circle",
             Kind::DimLeader => "click the tip of the arrow",
             Kind::Via => "click to place a via",
             Kind::Point => "click to place a point",
             Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => "click the first corner",
             Kind::Text => "click where the text goes",
             Kind::Barcode => "click where the barcode goes",
-            Kind::ReferenceImage => "click where the centre of the image goes",
-            Kind::Circle | Kind::Arc => "click the centre",
+            Kind::ReferenceImage => "click where the center of the image goes",
+            Kind::Circle | Kind::Arc => "click the center",
             Kind::ImportGraphics => "click where the graphics go",
         }
     }
@@ -708,7 +708,10 @@ fn step_via_size(s: &mut State, forward: bool) {
                 s.toast("Via size".to_owned(), note, false);
             }
         }
-        Err(error) => s.toast("Not done".to_owned(), error.to_string(), false),
+        Err(error) => {
+            let words = s.command_error_words("route.set_sizes", &error);
+            s.toast("Not done".to_owned(), words, false);
+        }
     }
 }
 

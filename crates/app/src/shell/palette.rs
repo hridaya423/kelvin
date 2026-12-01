@@ -29,6 +29,8 @@ const DIALOG_CHROME_H: f32 = 140.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
 const RECENT: usize = 5;
+const ENGINE_META: &str = "Engine command";
+const ENGINE_RANK: i32 = 10_000;
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
@@ -100,7 +102,7 @@ struct Runnable {
 
 fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let meta = |b: &Binding| {
-        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        let meta = b.group.to_owned();
         match s.checked(b.action) {
             Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
             None => meta,
@@ -109,12 +111,12 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let binds = &s.keymap.binds;
     let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
     let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);
-    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: s.tr(&b.name).to_owned(), name: None, meta: meta(b) });
+    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: super::chrome::ellipsis(s.tr(&b.name)), name: None, meta: meta(b) });
     let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
         name: Some(def.name),
-        meta: format!("Engine \u{b7} {}", def.name),
+        meta: ENGINE_META.to_owned(),
     });
     actions.chain(commands).collect()
 }
@@ -196,7 +198,12 @@ fn ranked(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
 pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
     if prefix == Some('/') {
-        return menubar::groups(s, q);
+        let mut groups = menubar::groups(s, q);
+        for group in &mut groups {
+            group.hits.retain(|hit| !matches!(hit.target, Target::Menu(_)));
+        }
+        groups.retain(|g| !g.hits.is_empty());
+        return groups;
     }
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
@@ -224,7 +231,8 @@ pub fn search(s: &State) -> Vec<Group> {
                     (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
                     (a, b) => a.or(b)?,
                 };
-                let score = score + recency(s, &r.target);
+                let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
+                let score = score + recency(s, &r.target) - engine;
                 Some(hit(s, r, score, matched))
             })
             .collect();
@@ -936,7 +944,7 @@ pub mod scenes {
 
     pub fn form_failed(s: &mut State) {
         form_for(s, "item.set", true);
-        fill(s, "property", "Colour of the moon");
+        fill(s, "property", "Color of the moon");
         fill(s, "value", "1");
     }
 }

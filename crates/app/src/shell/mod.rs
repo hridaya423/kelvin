@@ -43,6 +43,7 @@ mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
 mod engine_away;
+pub(crate) mod words;
 pub use engine_away::holds;
 mod history;
 mod hud;
@@ -104,6 +105,8 @@ mod settings_events_tests;
 mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
+#[cfg(test)]
+mod palette_rank_tests;
 #[cfg(test)]
 mod right_drag_tests;
 #[cfg(test)]
@@ -1432,11 +1435,18 @@ impl State {
     }
 
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+        self.push_toast(title.into(), detail.into(), undo, None);
+    }
+
+    pub(crate) fn toast_with_action(&mut self, title: impl Into<String>, detail: impl Into<String>, action: (&'static str, Action)) {
+        self.push_toast(title.into(), detail.into(), false, Some(action));
+    }
+
+    fn push_toast(&mut self, title: String, detail: String, undo: bool, action: Option<(&'static str, Action)>) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
-        let title = title.into();
         self.ui.toasts.retain(|t| t.title != title);
-        self.ui.toasts.push(Toast { id, title, detail: detail.into(), undo, born: self.ui.now });
+        self.ui.toasts.push(Toast { id, title, detail, undo, action, born: self.ui.now });
         if self.ui.toasts.len() > 3 {
             self.ui.toasts.remove(0);
         }
@@ -1589,6 +1599,11 @@ impl State {
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
+                if let [call] = calls
+                    && let Some(title) = words::no_op_title(&call.command)
+                {
+                    self.toast(title, words::NOTHING_CHANGED, false);
+                }
                 Ok(None)
             }
             Ok(applied) => {
@@ -1599,7 +1614,7 @@ impl State {
                 self.refresh_later(applied.diff);
                 Ok(Some((applied.description, count)))
             }
-            Err(error) => Err(error.error.to_string()),
+            Err(error) => Err(self.command_error_words(&error.command, &error.error)),
         }
     }
 
@@ -1722,7 +1737,7 @@ impl State {
             }
             match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
                 Ok(files) => written.extend(files),
-                Err(error) => return self.toast("Not saved", error.to_string(), false),
+                Err(error) => return self.toast("Not saved", words::save_failure(&error.to_string(), false), false),
             }
         }
         if written.is_empty() {
@@ -1811,7 +1826,7 @@ impl State {
                 self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
             }
             Err(error) => {
-                self.toast("Not saved", error.to_string(), false);
+                self.toast_save_failed(&error.to_string());
                 false
             }
         }
@@ -1838,7 +1853,7 @@ impl State {
                 engine.mark_unsaved(doc);
             }
         }
-        self.toast("Not saved", error, false);
+        self.toast_save_failed(&error);
     }
 
     fn take_saved(&mut self) -> bool {

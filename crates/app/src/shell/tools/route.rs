@@ -168,7 +168,8 @@ pub fn route_selected(s: &mut State, from_end: bool) {
     let answer = match engine.query("board.route_selected_anchors", &json!({ "items": items })) {
         Ok(answer) => answer,
         Err(error) => {
-            s.toast("Not done", error.to_string(), false);
+            let words = s.command_error_words("board.route_selected_anchors", &error);
+            s.toast("Not done", words, false);
             return;
         }
     };
@@ -546,7 +547,8 @@ pub fn settings_settled(s: &mut State, command: &str, settings: Value) {
     if route(s).is_some_and(|r| r.routing) {
         step(s, command, settings);
     } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step(command, &settings)) {
-        s.toast("Router settings", error.to_string(), false);
+        let words = s.command_error_words(command, &error);
+        s.toast("Router settings", words, false);
     }
 }
 
@@ -563,7 +565,8 @@ pub fn open_pair_dimensions(s: &mut State) {
 pub fn action(s: &mut State, a: Action) -> bool {
     if a == Action::RouteAutoWidth {
         if let Err(error) = session_step(s, "route.set_sizes", json!({ "choice": "auto_toggle" }), "Track and via sizes") {
-            s.toast("Track and via sizes", error.to_string(), false);
+            let words = s.command_error_words("route.set_sizes", &error);
+            s.toast("Track and via sizes", words, false);
         }
         return true;
     }
@@ -775,7 +778,8 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             if let Some(r) = route(s) {
                 r.preview = preview;
             }
-            s.toast("Not routed", error.to_string(), false);
+            let words = s.command_error_words(name, &error);
+            s.toast("Not routed", words, false);
             false
         }
     }
@@ -811,6 +815,9 @@ fn begin(s: &mut State) {
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
+    if route(s).is_some_and(|r| r.routing) {
+        return;
+    }
     moved(s, point, mods);
     begin(s);
 }

@@ -25,6 +25,15 @@ pub fn load_templates(s: &mut State) {
     s.manager.form_error = None;
 }
 
+pub(super) fn missing(s: &State) -> Option<&'static str> {
+    match (s.manager.name.text.trim().is_empty(), s.manager.folder.text.trim().is_empty()) {
+        (true, true) => Some("Enter a project name and choose a folder."),
+        (true, false) => Some("Enter a project name."),
+        (false, true) => Some("Choose a folder."),
+        (false, false) => None,
+    }
+}
+
 fn chosen_file(s: &State) -> Option<PathBuf> {
     let name = s.manager.name.text.trim();
     let folder = s.manager.folder.text.trim();
@@ -39,10 +48,7 @@ pub fn create(s: &mut State, overwrite: bool) {
         s.manager.form_error = Some("Choose a template.".into());
         return;
     };
-    let Some(file) = chosen_file(s) else {
-        s.manager.form_error = Some("Enter a project name and a folder.".into());
-        return;
-    };
+    let Some(file) = chosen_file(s) else { return };
     let existing = overwritten_files(&template, &file);
     if !existing.is_empty() && !overwrite {
         let files = existing.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
@@ -110,8 +116,24 @@ pub fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
         .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if primary { c.accent_ink } else { c.ink }))
 }
 
+fn create_button(ready: bool, c: &Colors) -> El {
+    if ready {
+        return button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false));
+    }
+    row().key("create-project")
+        .h(space::CONTROL - 4.0)
+        .px(14.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(c.ink.alpha(0.05))
+        .role("button")
+        .label("Create")
+        .disabled(true)
+        .child(text("Create").font(ty::LABEL_STRONG).color(c.ink_muted))
+}
+
 fn location(s: &State, c: &Colors) -> El {
-    let shown = chosen_file(s).map_or_else(|| "Enter a project name.".to_owned(), |f| f.display().to_string());
+    let shown = missing(s).map_or_else(|| chosen_file(s).map(|f| f.display().to_string()).unwrap_or_default(), str::to_owned);
     text(shown).font(ty::MICRO).color(c.ink_muted).truncate()
 }
 
@@ -123,7 +145,7 @@ pub fn pane(s: &State, height: f32) -> El {
         .single_line()
         .autofocus()
         .grow(1.0)
-        .placeholder("my-board", c.ink_muted)
+        .placeholder("Name, for example my-board", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.manager.name)
         .on_input_change(|s: &mut State, _| s.manager.form_error = None)
@@ -163,7 +185,7 @@ pub fn pane(s: &State, height: f32) -> El {
                 .items_center()
                 .child(location(s, c).shrink().min_w(0.0))
                 .child(spacer())
-                .child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))),
+                .child(create_button(missing(s).is_none(), c)),
         );
     face(row(), "pane-new").key("pane-new").h(height).child(super::template_list::column(s)).child(form)
 }

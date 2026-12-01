@@ -45,7 +45,7 @@ impl State {
         let job = match self.engine.as_ref().map(|engine| engine.autoplace_job(selected.then_some(ids.as_slice()), false)) {
             Some(Ok(job)) => job,
             Some(Err(error)) => {
-                self.toast(TITLE, error.to_string(), false);
+                self.toast(TITLE, self.refusal_words(&error), false);
                 return;
             }
             None => return,

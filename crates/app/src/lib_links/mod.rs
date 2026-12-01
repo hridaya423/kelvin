@@ -47,7 +47,7 @@ impl State {
         let answer = match engine.query("symbol.library_links", &json!({})) {
             Ok(answer) => answer,
             Err(error) => {
-                self.toast(TITLE, error.to_string(), false);
+                self.toast(TITLE, self.refusal_words(&error), false);
                 return;
             }
         };

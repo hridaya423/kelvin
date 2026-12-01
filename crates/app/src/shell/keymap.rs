@@ -958,7 +958,7 @@ const ROWS: &[Row] = &[
     Row(Action::LayerToggle, "pcbnew.Control.layerToggle", "", "Layers", Scope::Board, "v"),
     Row(Action::OpacityUp, "pcbnew.Control.layerAlphaInc", "", "Layers", Scope::Board, "shift+bracketright"),
     Row(Action::OpacityDown, "pcbnew.Control.layerAlphaDec", "", "Layers", Scope::Board, "shift+bracketleft"),
-    Row(Action::CycleLayerColors, "kelvin.Shell.layerColors", "Cycle layer colours", "View", Scope::Everywhere, "alt+p"),
+    Row(Action::CycleLayerColors, "kelvin.Shell.layerColors", "Cycle layer colors", "View", Scope::Everywhere, "alt+p"),
     Row(Action::EnterSheet, "eeschema.NavigateTool.enterSheet", "", "Sheets", Scope::Schematic, "enter"),
     Row(Action::LeaveSheet, "eeschema.NavigateTool.leaveSheet", "", "Sheets", Scope::Schematic, "alt+backspace"),
     Row(Action::SheetUp, "eeschema.NavigateTool.up", "", "Sheets", Scope::Schematic, "alt+up"),

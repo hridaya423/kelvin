@@ -119,7 +119,7 @@ fn parse_colour(text: &str) -> Result<Value, String> {
     if digits.is_empty() {
         return Ok(Value::Null);
     }
-    let bad = || format!("{text:?} is not a colour. Write it as #rrggbb or #rrggbbaa, or leave it empty for the default.");
+    let bad = || format!("{text:?} is not a color. Write it as #rrggbb or #rrggbbaa, or leave it empty for the default.");
     if !matches!(digits.len(), 6 | 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(bad());
     }

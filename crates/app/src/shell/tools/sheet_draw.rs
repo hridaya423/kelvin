@@ -233,7 +233,7 @@ impl Draw {
             (Kind::BusEntry, _) => "click to place the entry; R turns it, X and Y mirror it",
             (Kind::Rectangle | Kind::Sheet, false) => "click the first corner",
             (Kind::Rectangle | Kind::Sheet, true) => "click the opposite corner",
-            (Kind::Circle, false) => "click the centre",
+            (Kind::Circle, false) => "click the center",
             (Kind::Circle, true) => "click a point on the circle",
             (Kind::Arc, false) => "click the start",
             (Kind::Arc, true) => "click the next point of the arc",
@@ -243,7 +243,7 @@ impl Draw {
             (Kind::TextBox | Kind::Table, true) => "click the opposite corner",
             (Kind::RuleArea, false) => "click the first corner",
             (Kind::RuleArea, true) => "click the next corner; double-click or Enter closes the area",
-            (Kind::Image, _) => "click where the centre of the image goes",
+            (Kind::Image, _) => "click where the center of the image goes",
             (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
             _ => "click where the label goes",
         };
@@ -1743,7 +1743,7 @@ mod tests {
         let fresh = s.chooser.as_ref().unwrap();
         assert!(!fresh.keep, "Place repeated copies starts unchecked");
         assert!(fresh.all_units, "Place all units starts checked");
-        assert!(fresh.hits.iter().any(|hit| hit.name == "-- Already Placed --"), "the symbols of the schematic are listed under their group");
+        assert!(fresh.hits.iter().any(|hit| hit.name == "Already Placed"), "the symbols of the schematic are listed under their group");
         assert!(fresh.hit().is_some_and(|hit| !hit.lib_id.is_empty()), "the cursor starts on a symbol, not on a group heading");
         let unit_count = s.engine.as_ref().unwrap().libraries().symbol("Amplifier_Operational:LM358").unwrap().unit_count;
         assert!(unit_count > 1);
@@ -1765,7 +1765,7 @@ mod tests {
         assert_eq!(lm358(&s).len(), placed.len(), "the click placed nothing");
         chooser::scene(&mut s, "", false);
         let again = s.chooser.as_ref().unwrap();
-        assert_eq!(again.hits.first().map(|hit| hit.name.as_str()), Some("-- Recently Used --"));
+        assert_eq!(again.hits.first().map(|hit| hit.name.as_str()), Some("Recently Used"));
         assert_eq!(again.hit().map(|hit| hit.lib_id.as_str()), Some("Amplifier_Operational:LM358"), "the last choice is preselected");
         chooser::scene(&mut s, "LM358", false);
         chooser::flip(&mut s, true);

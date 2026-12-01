@@ -186,8 +186,8 @@ impl State {
     pub fn open_library_footprint(&mut self, lib_id: String, reveal: bool) {
         if self.footprint_document(&lib_id).is_none() {
             let Some(engine) = self.engine.as_mut() else { return };
-            if let Err(error) = engine.apply_batch(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
-                self.toast(format!("{lib_id} did not open"), error.error.to_string(), false);
+            if let Err(error) = engine.apply_without_undo(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
+                self.toast(format!("{lib_id} did not open"), self.command_error_words(&error.command, &error.error), false);
                 return;
             }
             self.refresh(crate::shell::BoardChange::None);

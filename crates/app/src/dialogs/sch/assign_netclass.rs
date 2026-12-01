@@ -78,7 +78,7 @@ pub fn open(s: &mut State) {
         }
     }
     match s.engine.as_ref().map(|engine| engine.query(query_name(s), &args)) {
-        Some(Err(error)) => s.toast(ASSIGN_NETCLASS.title, error.to_string(), false),
+        Some(Err(error)) => s.toast(ASSIGN_NETCLASS.title, s.refusal_words(&error), false),
         Some(Ok(answer)) => {
             if s.ui.view == View::Board {
                 let names: Vec<String> = answer["patterns"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();

@@ -35,7 +35,7 @@ pub struct About {
     pub copied: bool,
 }
 
-const DESCRIPTION: &str = "Kelvin is an agent-native PCB design tool in Rust. It is a port of KiCad 10.0.8 with a new command core, a wgpu renderer, and a Rune user interface.\n\nKelvin reads and writes the file formats of KiCad 10 and keeps KiCad's behaviour. The contributors of KiCad wrote the design that Kelvin ports.";
+const DESCRIPTION: &str = "Kelvin is an agent-native PCB design tool in Rust. It is a port of KiCad 10.0.8 with a new command core, a wgpu renderer, and a Rune user interface.\n\nKelvin reads and writes the file formats of KiCad 10 and keeps KiCad's behavior. The contributors of KiCad wrote the design that Kelvin ports.";
 
 const LICENSE: &str = "Kelvin is free software: you can redistribute it and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nKelvin is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.\n\nSPDX-License-Identifier: GPL-3.0-or-later";
 

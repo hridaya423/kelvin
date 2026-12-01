@@ -157,7 +157,7 @@ impl State {
         if !self.board_view_after_rebuild() && !self.restyle_later() {
             self.refresh_net_colors();
         }
-        self.toast("Net colour mode", self.appearance.net_color_mode.name(), false);
+        self.toast("Net color mode", self.appearance.net_color_mode.name(), false);
     }
 
     pub fn net_in_ratsnest(&mut self, hide: bool) {

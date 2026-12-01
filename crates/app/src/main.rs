@@ -111,6 +111,7 @@ fn main() {
         setup: Some(shell::setup),
         poll: Some(shell::poll),
         on_key: Some(shell::on_key),
+        hold: Some(shell::holds),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
     };
     let app = rune::App::new(spec);

@@ -42,6 +42,8 @@ mod search_pane;
 mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
+mod engine_away;
+pub use engine_away::holds;
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -495,6 +497,7 @@ pub struct State {
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
     board_waiting: Option<BoardChange>,
     edit_tail: Option<edit_tail::EditTail>,
+    away: Option<engine_away::Away>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
@@ -754,6 +757,7 @@ impl State {
             rebuilding: None,
             board_waiting: None,
             edit_tail: None,
+            away: None,
             defer_refresh: false,
             net_colors: None,
             saving: None,
@@ -1492,6 +1496,13 @@ impl State {
     }
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        let command = self.engine_command(calls, append_undo)?;
+        let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        let applied = command.run(engine);
+        self.engine_applied(calls, applied)
+    }
+
+    fn engine_command(&mut self, calls: &[Call], append_undo: bool) -> Result<engine_away::EngineCommand, String> {
         self.finish_edit();
         if self.plugin_locks_board() {
             return Err("A plugin is running: the board is locked until it ends.".to_owned());
@@ -1512,21 +1523,16 @@ impl State {
                 _ => call.clone(),
             })
             .collect();
-        let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
-        engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
-        let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
-        if auto_fill
-            && !engine.dirty_zones().is_empty()
-            && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())
-            && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill")
-            && let Ok(fill) = engine.apply_appending(&[Call { command: "zone.fill_dirty".into(), args: json!({}) }])
-            && let Ok(applied) = &mut applied
-        {
-            applied.diff.modified.extend(fill.diff.modified);
-            applied.diff.added.extend(fill.diff.added);
-            applied.diff.removed.extend(fill.diff.removed);
-        }
+        Ok(engine_away::EngineCommand {
+            sent,
+            append_undo,
+            free_pads: self.ui.pcbnew.editing_allow_free_pads,
+            autoplace: (self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid),
+            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill"),
+        })
+    }
+
+    fn engine_applied(&mut self, calls: &[Call], applied: Result<kelvin_engine::core::Applied, kelvin_engine::core::BatchError>) -> Result<Option<(String, usize)>, String> {
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
@@ -1559,6 +1565,9 @@ impl State {
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
         let is_apply_layout = call.command == "design_block.apply_layout";
+        if !blocks && !is_apply_layout && self.send_call_away(&call) {
+            return;
+        }
         let applied = self.engine_apply(call);
         if blocks {
             design_blocks::reload(self);
@@ -1566,6 +1575,10 @@ impl State {
         if is_apply_layout {
             return self.apply_layout_summary(applied);
         }
+        self.toast_applied(applied);
+    }
+
+    fn toast_applied(&mut self, applied: Result<Option<(String, usize)>, String>) {
         match applied {
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
@@ -1589,19 +1602,36 @@ impl State {
     }
 
     pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        self.history_ready()?;
+        let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
+        let applied = if redo { engine.redo() } else { engine.undo() };
+        self.history_applied(applied)
+    }
+
+    fn history_ready(&mut self) -> Result<(), &'static str> {
         self.finish_edit();
         if self.plugin_locks_board() {
             return Err("A plugin is running: the board is locked until it ends.");
         }
-        let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
-        let applied = if redo { engine.redo() } else { engine.undo() };
+        Ok(())
+    }
+
+    fn history_applied(&mut self, applied: Option<kelvin_engine::core::Applied>) -> Result<String, &'static str> {
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };
         self.refresh_later(applied.diff);
         Ok(applied.description)
     }
 
     fn history(&mut self, redo: bool) {
-        match self.history_apply(redo) {
+        if self.send_history_away(redo) {
+            return;
+        }
+        let applied = self.history_apply(redo);
+        self.history_toast(redo, applied);
+    }
+
+    fn history_toast(&mut self, redo: bool, applied: Result<String, &'static str>) {
+        match applied {
             Ok(description) => self.toast(if redo { "Redone" } else { "Undone" }, description, false),
             Err(reason) => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, reason, false),
         }
@@ -2637,7 +2667,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if idle {
         tools::prime(s, tx);
     }
-    if s.edit_tail.is_some() {
+    if s.edit_tail.is_some() || s.away.is_some() {
         tx.live_only();
     }
     true
@@ -2688,7 +2718,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return drawing_sheet_editor::poll(s, now, tx);
     }
     s.ui.now = now;
-    let finished = s.finish_edit();
+    if s.engine_running() {
+        return false;
+    }
+    let finished = s.take_engine_back() | s.finish_edit();
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

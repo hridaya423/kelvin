@@ -491,6 +491,10 @@ pub struct Runtime<S: 'static> {
     pub(crate) test_clock: Option<crate::Clock>,
     /// Called for keys unhandled by the focused control; return true to consume it.
     pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// `AppSpec::hold`.
+    pub hold: Option<fn(&S) -> bool>,
+    /// The clock when the running hold began.
+    held_since: Option<f64>,
     pub(crate) nodes: Vec<Node>,
     /// The last commit's node buffer, emptied, for the next flatten to fill: an app of a few
     /// thousand elements otherwise maps and faults in megabytes every commit.
@@ -938,6 +942,8 @@ impl<S: 'static> Runtime<S> {
             #[cfg(test)]
             test_clock: None,
             on_key: None,
+            hold: None,
+            held_since: None,
             nodes: Vec::new(),
             spare_nodes: Vec::new(),
             apply_scratch: Default::default(),

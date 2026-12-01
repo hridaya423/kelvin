@@ -1,6 +1,9 @@
 //! Frame loop, clocks, wake deadlines, request latching and motion/paint-order stepping.
 use super::*;
 
+/// How long a hold runs before the pointer shows the progress cursor.
+const HOLD_BUSY: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl<S: 'static> Runtime<S> {
     /// rame-profile: the paths of drawn nodes whose loop is running, which wake the window.
     #[cfg(feature = "frame-profile")]
@@ -125,7 +128,45 @@ impl<S: 'static> Runtime<S> {
 
     /// The last frame no longer shows the window: state, its size or queued input changed since.
     pub(crate) fn stale(&self) -> bool {
-        self.needs_commit() || self.relayout || !self.queue.is_empty()
+        !self.app_holds() && (self.needs_commit() || self.relayout || !self.queue.is_empty())
+    }
+
+    /// `AppSpec::hold` says no handler or view may run now.
+    pub(crate) fn app_holds(&self) -> bool {
+        self.hold.is_some_and(|hold| hold(&self.state))
+    }
+
+    /// `app_holds`, keeping the time a hold began: a frame wakes when it has lasted `HOLD_BUSY`,
+    /// for the progress cursor.
+    fn hold_step(&mut self) -> bool {
+        let holding = self.app_holds();
+        match (holding, self.held_since) {
+            (true, None) => {
+                self.held_since = Some(self.clock);
+                self.schedule_wakes([HOLD_BUSY]);
+            }
+            (false, Some(_)) => self.held_since = None,
+            _ => {}
+        }
+        holding
+    }
+
+    /// A hold has lasted long enough to show that the app is busy.
+    pub(crate) fn held_busy(&self) -> bool {
+        self.held_since.is_some_and(|since| self.clock - since >= HOLD_BUSY.as_secs_f64())
+    }
+
+    /// Puts actions a hold stopped back in front of the queue, undoing their count of open
+    /// drags so the next frame's `order_drag_ends` counts them once.
+    fn hold_back(&mut self, held: Vec<Queued>) {
+        for queued in &held {
+            match queued.action {
+                Action::DragStart(_) => self.drags_open = self.drags_open.saturating_sub(1),
+                Action::DragEnd(..) => self.drags_open += 1,
+                _ => {}
+            }
+        }
+        self.queue.prepend(held);
     }
 
     /// A live-edit patch arrived that the next frame hasn't rebuilt the view with yet.
@@ -551,15 +592,23 @@ impl<S: 'static> Runtime<S> {
         self.report_visible_rows();
         // Hosts take a drag-out inside the move that asked for it; by now nothing will.
         self.drop_drag_out_request();
-        let ended: Vec<_> = self.drag_ends.borrow_mut().drain(..).collect();
-        let queue = order_drag_ends(std::mem::take(&mut self.queue), ended, &mut self.drags_open);
-        let queue = self.hold_files(queue, ran || self.dirty);
+        let queue = if self.hold_step() { ActionQueue::default() } else {
+            let ended: Vec<_> = self.drag_ends.borrow_mut().drain(..).collect();
+            let queue = order_drag_ends(std::mem::take(&mut self.queue), ended, &mut self.drags_open);
+            self.hold_files(queue, ran || self.dirty)
+        };
         // Something besides a checked live-only event wants this frame's commit, so a change
         // it makes isn't the live-only handler's.
         #[cfg(debug_assertions)]
         let mut ran_other = ran;
         let mut pointer_hover = false;
-        for Queued { action, at, input } in queue {
+        let mut queue = queue.into_iter();
+        while let Some(Queued { action, at, input }) = queue.next() {
+            // A handler began a hold: what is left waits for its end, in order.
+            if self.hold_step() {
+                self.hold_back(std::iter::once(Queued { action, at, input }).chain(queue).collect());
+                break;
+            }
             if matches!(action, Action::Key { stage: false, .. } | Action::Physical(crate::PhysicalInput::Key { pressed: true, .. }, _)) { crate::marks::input_handled(true); }
             pointer_hover |= matches!(action, Action::Hover(_));
             // The user's own key or press takes over from a `Tx::focus_when_shown` still waiting.
@@ -638,8 +687,9 @@ impl<S: 'static> Runtime<S> {
             }
             self.run_pick_reads(&mut tx);
         }
+        let held = self.hold_step();
         // Once a frame, however often a drag moved the selection, and in time for this commit.
-        for action in self.selection_changes() {
+        for action in if held { Vec::new() } else { self.selection_changes() } {
             #[cfg(debug_assertions)]
             let checks = self.live_checks;
             let r = self.run_action(action, &mut tx);
@@ -652,7 +702,7 @@ impl<S: 'static> Runtime<S> {
         let mut open_urls = std::mem::take(&mut tx.open_urls);
         self.latch_requests(&mut tx);
         // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
-        if self.release_pointer_for_popup() {
+        if !held && self.release_pointer_for_popup() {
             for queued in std::mem::take(&mut self.queue) {
                 if !matches!(queued.action, Action::HoverChange(..)) { self.queue.push_queued(queued); continue; }
                 #[cfg(debug_assertions)]
@@ -676,7 +726,9 @@ impl<S: 'static> Runtime<S> {
         let besides = self.dirty || self.relayout || self.settle || shifted;
         let other = ran || besides;
         self.count_layout_echo(ran_layout || read_moved, other);
-        if other || ran_layout || read_moved {
+        // A view built during a hold would read what the hold keeps away: it waits, dirty.
+        if held { self.dirty |= ran || ran_layout || read_moved; }
+        if !held && (other || ran_layout || read_moved) {
             if self.relayout && !ran && !self.dirty {
                 if self.viewport_stepped { tx.window_step = true } else { tx.relayout = true }
             }

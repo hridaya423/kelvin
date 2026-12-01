@@ -37,6 +37,10 @@ pub struct AppSpec<S: 'static> {
     /// (`Tx::focused` tells which); true consumes the key. The rune README's "Key routing"
     /// lists the whole order.
     pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// While true, no handler and no view runs: queued input waits, in order, and the last
+    /// built frame is presented again. `poll` still runs every frame, to end the hold. A hold
+    /// longer than 100 ms shows the progress cursor.
+    pub hold: Option<fn(&S) -> bool>,
 }
 
 impl<S: 'static> AppSpec<S> {
@@ -55,6 +59,7 @@ impl<S: 'static> AppSpec<S> {
             setup: None,
             poll: None,
             on_key: None,
+            hold: None,
         }
     }
 }
@@ -139,6 +144,7 @@ pub(crate) fn runtime_for<S: 'static>(spec: &AppSpec<S>, state: S, size: (f32, f
     let mut rt = Runtime::with_text(state, spec.view, size, env, text);
     rt.poll = spec.poll;
     rt.on_key = spec.on_key;
+    rt.hold = spec.hold;
     rt.motion_needs_cause = true;
     rt.window_title.start(spec.title);
     // The capture presets (`RUNE_CONTRAST`, `RUNE_INCREASE_CONTRAST`), never the machine's own

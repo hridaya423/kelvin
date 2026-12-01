@@ -21,6 +21,7 @@ pub(super) fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
         setup: Some(super::setup),
         poll: Some(super::poll),
         on_key: Some(super::on_key),
+        hold: Some(super::holds),
         ..AppSpec::new("Kelvin", (width, height), super::init, super::view)
     };
     let mut rt = rune::App::new(spec).headless_runtime((width, height), Env::default());

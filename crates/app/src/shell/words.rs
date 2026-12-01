@@ -43,7 +43,7 @@ const ANSWERED_IN_PLACE: [&str; 21] = [
 ];
 
 pub(crate) fn answers_in_place(command: &str) -> bool {
-    command != "item.move_to_sheet" && ANSWERED_IN_PLACE.iter().any(|prefix| command.starts_with(prefix))
+    !matches!(command, "item.move_to_sheet") && !command.ends_with(".delete") && !command.contains("autoplace") && ANSWERED_IN_PLACE.iter().any(|prefix| command.starts_with(prefix))
 }
 
 pub(crate) fn no_op_title(command: &str) -> Option<&'static str> {

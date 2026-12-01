@@ -2788,6 +2788,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if idle {
         tools::prime(s, tx);
     }
+    tools::hint::watch(s);
     if s.edit_tail.is_some() || s.away.is_some() {
         tx.live_only();
     }

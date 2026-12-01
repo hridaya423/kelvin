@@ -2025,7 +2025,7 @@ mod tests {
         d.click(v(700_000, 500_000));
         d.track(v(700_000, 450_000));
         let Some(Active::SheetDraw(d)) = &s.tools.active else { panic!("the wire tool runs") };
-        assert_eq!(overlay(&s, d).len(), 3, "the ghost label of the member follows the wire");
+        assert_eq!(overlay(&s, d).len(), 4, "the start mark and the ghost label of the member follow the wire");
         let before = items(&s).len();
         finish(&mut s);
         assert!(s.tools.active.is_none());

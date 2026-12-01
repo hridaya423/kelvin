@@ -160,10 +160,10 @@ fn an_edit_with_its_result_at_the_pointer_gets_no_toast_and_an_edit_elsewhere_ge
 
 #[test]
 fn the_in_place_list_holds_the_canvas_commands_and_none_of_the_bulk_ones() {
-    for command in ["wire.add", "symbol.place", "item.move", "item.rotate", "item.delete", "board.add_track", "board.add_via", "board_item.flip", "board_item.delete", "label.add", "sheet.add", "bus.add"] {
+    for command in ["wire.add", "symbol.place", "item.move", "item.rotate", "board.add_track", "board.add_via", "board_item.flip", "label.add", "sheet.add", "bus.add"] {
         assert!(super::words::answers_in_place(command), "{command} shows its result at the pointer");
     }
-    for command in ["schematic.annotate", "board.update_from_schematic", "zone.fill", "board.cleanup_tracks_and_vias", "symbol.assign_footprints", "item.move_to_sheet", "board.import_netlist"] {
+    for command in ["schematic.annotate", "board.update_from_schematic", "zone.fill", "board.cleanup_tracks_and_vias", "symbol.assign_footprints", "item.move_to_sheet", "board.import_netlist", "item.delete", "board_item.delete", "item.autoplace_fields"] {
         assert!(!super::words::answers_in_place(command), "{command} has no place on screen");
     }
 }

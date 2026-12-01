@@ -63,6 +63,8 @@ fn header(s: &State, k: &Kit, c: &Colors) -> El {
         .key("checks-checker");
     let step = |key: &str, glyph: &'static Icon, action: Action| {
         icon_button(c, key.into(), glyph, space::ROW_H, false)
+            .role("button")
+            .label(s.action_name(action))
             .help(s.action_name(action))
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
@@ -221,7 +223,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).min_w(54.0))
-        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_middle().shrink())
+        .child(if detail == v.rule { text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_middle().shrink() } else { text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_head().shrink() })
 }
 
 fn subject(s: &State, v: &Violation) -> String {

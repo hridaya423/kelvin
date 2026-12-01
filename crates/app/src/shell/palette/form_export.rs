@@ -19,6 +19,16 @@ fn files_of(spec: &ExportSpec, first: &Path) -> Vec<PathBuf> {
     spec.files.iter().map(|(extension, _)| first.with_extension(extension)).collect()
 }
 
+fn near_end(target: &Path) -> String {
+    let parts: Vec<String> = target.components().filter_map(|part| if let std::path::Component::Normal(name) = part { Some(name.to_string_lossy().into_owned()) } else { None }).collect();
+    let keep = parts.len().saturating_sub(2);
+    if keep == 0 {
+        return target.display().to_string();
+    }
+    let separator = std::path::MAIN_SEPARATOR_STR;
+    format!("…{separator}{}", parts[keep..].join(separator))
+}
+
 fn names(paths: &[PathBuf]) -> String {
     let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
     match names.as_slice() {
@@ -192,10 +202,10 @@ pub fn check(form: &mut Form, engine: &Engine) {
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
-            Some(job) if !listing(job, engine, form).is_empty() => format!("Writes {} into {}.", listing(job, engine, form), target.display()),
+            Some(job) if !listing(job, engine, form).is_empty() => format!("Writes into {}: {}.", near_end(target), listing(job, engine, form)),
             Some(job) if job.opens => format!("Imports {} and reloads the project.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(job) if job.file => format!("Writes {}.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-            Some(_) => format!("Writes into {}.", target.display()),
+            Some(_) => format!("Writes into {}.", near_end(target)),
             None => format!("Writes {}.", names(&files_of(export.spec, target))),
         };
         Outcome::Ready(words)
@@ -464,4 +474,18 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
             .children((!note.is_empty()).then(|| text(note).font(ty::LABEL).color(c.ink_muted).wrap()))
             .children(export.notice.as_ref().map(|notice| text(notice.clone()).font(ty::LABEL).color(c.warning).wrap())),
     )
+}
+
+#[cfg(test)]
+mod near_end_tests {
+    use super::near_end;
+    use std::path::Path;
+
+    #[test]
+    fn a_long_destination_keeps_its_last_two_folders() {
+        let sep = std::path::MAIN_SEPARATOR_STR;
+        let long = Path::new("C:").join("work").join("boards").join("plot");
+        assert_eq!(near_end(&long), format!("…{sep}boards{sep}plot"));
+        assert_eq!(near_end(Path::new("plot")), "plot");
+    }
 }

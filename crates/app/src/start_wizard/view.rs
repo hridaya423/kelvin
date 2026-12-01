@@ -83,7 +83,7 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
 }
 
 fn settings(p: &StartWizard, c: &Colors) -> El {
-    let previous = if p.found.is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
+    let previous = if p.found.is_empty() && !p.import_settings { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
     let import = RadioGroup::new()
         .item(RadioItem::new(previous, p.import_settings).on_select(|s: &mut State| s.start_wizard_import(true)))
         .build(&p.kit);
@@ -113,6 +113,14 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
         .child(defaults)
 }
 
+fn import_note(p: &StartWizard) -> &'static str {
+    match (p.has(Page::Settings), p.import_settings) {
+        (false, _) => "Off: no previous version of Kelvin was found, so there are no tables to import.",
+        (true, false) => "Off: on the previous page, choose to import the settings of a previous version to import its tables.",
+        (true, true) => "Tables that cannot be imported are created with the built-in libraries.",
+    }
+}
+
 fn libraries(p: &StartWizard, c: &Colors) -> El {
     let mode = |mode: LibrariesMode| move |s: &mut State| s.start_wizard_libraries(mode);
     let choice = RadioGroup::new()
@@ -120,7 +128,7 @@ fn libraries(p: &StartWizard, c: &Colors) -> El {
         .item(RadioItem::new("Start with no libraries", p.libraries_mode == LibrariesMode::CreateBlank).on_select(mode(LibrariesMode::CreateBlank)))
         .item(
             RadioItem::new("Import tables from the previous version", p.libraries_mode == LibrariesMode::Import)
-                .description("Tables that cannot be imported are created with the built-in libraries.")
+                .description(import_note(p))
                 .disabled(!p.can_import_libraries())
                 .on_select(mode(LibrariesMode::Import)),
         )

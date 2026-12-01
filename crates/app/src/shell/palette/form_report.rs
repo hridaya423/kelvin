@@ -270,6 +270,14 @@ fn filter_chip(form: &Form, index: usize, name: &'static str, c: &Colors) -> El 
         })
 }
 
+pub(super) fn report_line(form: &Form) -> String {
+    let problems = form.messages.iter().any(|(severity, _)| severity == "error" || severity == "warning");
+    if form.changed == Some(0) && !problems && !form.messages.is_empty() {
+        return crate::shell::words::NOTHING_CHANGED.to_owned();
+    }
+    counts(&form.messages)
+}
+
 pub(super) fn counts(messages: &[(String, String)]) -> String {
     let parts: Vec<String> = [("error", "error", "errors"), ("warning", "warning", "warnings"), ("action", "action", "actions")]
         .into_iter()

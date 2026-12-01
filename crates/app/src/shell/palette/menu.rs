@@ -21,6 +21,7 @@ const WIDTH: f32 = 280.0;
 const WIDEST: f32 = 440.0;
 const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
+const DENSE_ROW_H: f32 = 24.0;
 const RULE_H: f32 = 9.0;
 
 mod edit;
@@ -515,8 +516,8 @@ pub fn toolbar_rows(s: &State) -> Vec<Row> {
 
 pub fn toolbar_panel(s: &State) -> El {
     let rows = toolbar_rows(s);
-    let half = height(&rows) / 2.0;
-    let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i]) >= half).unwrap_or(rows.len());
+    let half = height(&rows, ROW_H) / 2.0;
+    let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i], ROW_H) >= half).unwrap_or(rows.len());
     let (left, right) = rows.split_at(split);
     let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
     row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0, None)).child(sheet(s, "sym-actions-right".into(), right, None, 0, None))
@@ -821,35 +822,132 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub const SELECTION_MENU: &str = "Selection";
 
-pub fn selection_rows(s: &State) -> Vec<Row> {
-    let (idle, tools): (Vec<Entry>, Vec<Vec<Entry>>) = match s.ui.view {
-        View::Board => (board_menu(), vec![router_menu(), draw_menu()]),
-        View::Schematic => (schematic_menu(), vec![wire_tool_menu(), drawing_tool_menu(), other_tool_menu()]),
-        View::Symbol => (symbol_menu(), vec![symbol_tool_menu()]),
-        View::Footprint => (footprint::menu(), vec![draw_menu()]),
-        _ => return Vec::new(),
-    };
-    let mut rows = evaluate_with(s, &idle, true);
-    let mut listed: Vec<&str> = all_names(&idle);
-    let mut extra = Vec::new();
-    for name in tools.iter().flat_map(|entries| all_names(entries)) {
-        if listed.contains(&name) {
-            continue;
-        }
-        listed.push(name);
-        let running = tools::any_active(s);
-        if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
-            if let Row::Item { disabled, .. } = &mut item
-                && !running
-            {
-                *disabled = Some(NOT_NOW);
+fn split_before(mut entries: Vec<Entry>, name: &str) -> (Vec<Entry>, Vec<Entry>) {
+    let at = entries.iter().position(|entry| matches!(entry.kind, Kind::Action(action) if action == name)).unwrap_or(entries.len());
+    let tail = entries.split_off(at);
+    (entries, tail)
+}
+
+fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
+    let (moving, rest) = split_before(edit::tool_entries(), "pcbnew.InteractiveEdit.rotateCcw");
+    let (editing, clipboard) = split_before(rest, "pcbnew.EditorControl.EditFpInFpEditor");
+    [
+        ("Select", board_tools::selection_tool_entries()),
+        ("Move and Route", moving),
+        ("Edit Items", editing),
+        ("Footprints and Clipboard", clipboard),
+        ("Pads", board_tools::pad_tool_entries()),
+        ("Corners and Points", board_tools::point_editor_entries()),
+        ("Board", board_tools::board_editor_control_entries()),
+        ("Inspect", board_tools::inspection_entries()),
+        ("Align and Distribute", board_tools::align_entries()),
+        ("Convert", board_tools::convert_entries()),
+        ("Generators", board_tools::generator_entries()),
+    ]
+    .into_iter()
+    .map(|(title, entries)| (title, ordered(entries)))
+    .collect()
+}
+
+fn schematic_groups() -> Vec<(&'static str, Vec<Entry>)> {
+    [
+        ("Select", sch_tools::selection_tool_entries()),
+        ("Bus Unfold", sch_tools::bus_unfold_entries()),
+        ("Move", sch_tools::move_entries()),
+        ("Align", sch_tools::align_entries()),
+        ("Edit", sch_tools::edit_entries()),
+        ("Tables", sch_tools::table_entries()),
+        ("Inspect", sch_tools::inspection_entries()),
+        ("Corners and Points", sch_tools::point_editor_entries()),
+    ]
+    .into_iter()
+    .map(|(title, entries)| (title, ordered(entries)))
+    .collect()
+}
+
+fn ordered(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut e = Vec::new();
+    for entry in entries {
+        add_entry(&mut e, entry);
+    }
+    e
+}
+
+fn without(rows: Vec<Row>, elsewhere: &[Pick]) -> Vec<Row> {
+    let mut kept: Vec<Row> = Vec::new();
+    for row in rows {
+        match row {
+            Row::Item { ref pick, .. } if elsewhere.contains(pick) => {}
+            Row::Submenu { title, rows } => {
+                let rows = without(rows, elsewhere);
+                if !rows.is_empty() {
+                    kept.push(Row::Submenu { title, rows });
+                }
             }
-            extra.push(item);
+            Row::Separator => {
+                if !matches!(kept.last(), None | Some(Row::Separator)) {
+                    kept.push(Row::Separator);
+                }
+            }
+            item => kept.push(item),
         }
     }
-    if !extra.is_empty() {
+    if kept.last() == Some(&Row::Separator) {
+        kept.pop();
+    }
+    kept
+}
+
+pub fn selection_rows(s: &State, elsewhere: &[Pick]) -> Vec<Row> {
+    let (groups, tools): (Vec<(&'static str, Vec<Entry>)>, Vec<(&'static str, Vec<Entry>)>) = match s.ui.view {
+        View::Board => (board_groups(), vec![("While Routing", router_menu()), ("While Drawing", draw_menu())]),
+        View::Schematic => (
+            schematic_groups(),
+            vec![("While Drawing Wires", wire_tool_menu()), ("While Drawing Shapes", drawing_tool_menu()), ("While Placing", other_tool_menu())],
+        ),
+        View::Symbol => (vec![("Symbol", symbol_menu())], vec![("While a Tool Runs", symbol_tool_menu())]),
+        View::Footprint => {
+            let (moving, rest) = split_before(footprint::menu(), "pcbnew.InteractiveEdit.rotateCcw");
+            let (editing, clipboard) = split_before(rest, "common.Interactive.cut");
+            (vec![("Select and Move", moving), ("Edit Items", editing), ("Clipboard and Pads", clipboard)], vec![("While a Tool Runs", draw_menu())])
+        }
+        _ => return Vec::new(),
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    let mut listed: Vec<&str> = Vec::new();
+    for (title, entries) in &groups {
+        listed.extend(all_names(entries));
+        let own = without(evaluate_with(s, entries, true), elsewhere);
+        if !own.is_empty() {
+            rows.push(Row::Submenu { title: *title, rows: own });
+        }
+    }
+    let running = tools::any_active(s);
+    let mut while_running: Vec<Row> = Vec::new();
+    for (title, entries) in &tools {
+        let mut extra = Vec::new();
+        for name in all_names(entries) {
+            if listed.contains(&name) {
+                continue;
+            }
+            listed.push(name);
+            if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
+                if let Row::Item { disabled, .. } = &mut item
+                    && !running
+                {
+                    *disabled = Some(NOT_NOW);
+                }
+                extra.push(item);
+            }
+        }
+        let extra = without(extra, elsewhere);
+        if !extra.is_empty() {
+            while_running.push(Row::Submenu { title: *title, rows: extra });
+        }
+    }
+    if !while_running.is_empty() {
         rows.push(Row::Separator);
-        rows.push(Row::Submenu { title: "While a Tool Runs", rows: extra });
+        rows.extend(while_running);
     }
     rows
 }
@@ -1053,13 +1151,18 @@ fn width(rows: &[Row]) -> f32 {
     wanted.fold(WIDTH, f32::max).min(WIDEST)
 }
 
-fn height(rows: &[Row]) -> f32 {
-    rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { ROW_H }).sum::<f32>() + 2.0 * radius::SHEET_INSET
+fn height(rows: &[Row], row_h: f32) -> f32 {
+    rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { row_h }).sum::<f32>() + 2.0 * radius::SHEET_INSET
+}
+
+fn row_h(rows: &[Row], room: f32) -> f32 {
+    if height(rows, ROW_H) > room { DENSE_ROW_H } else { ROW_H }
 }
 
 fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, room: Option<f32>) -> El {
     let c = &s.theme.c;
     let sheet_width = width(rows);
+    let row_h = room.map_or(ROW_H, |room| row_h(rows, room));
     let items = rows.iter().enumerate().map(|(i, r)| match r {
         Row::Separator => el().h(RULE_H).py(4.0).px(6.0).child(el().h(0.5).w_full().fill(c.rule)),
         Row::Item { label, keys, pick: choice, disabled, checked } => {
@@ -1067,7 +1170,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
             let choice = choice.clone();
             let mark = el().w(16.0).children(checked.filter(|on| *on).map(|_| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink)));
             let mut item = row().key(format!("{key}-{i}"))
-                .h(ROW_H)
+                .h(row_h)
                 .px(8.0)
                 .gap(8.0)
                 .items_center()
@@ -1091,7 +1194,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
         Row::Submenu { title, .. } => {
             let open = path == Some(i);
             row().key(format!("{key}-{i}"))
-                .h(ROW_H)
+                .h(row_h)
                 .px(8.0)
                 .gap(8.0)
                 .items_center()
@@ -1139,21 +1242,21 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
         .transition(motion::at_once());
     let items = col().padding(radius::SHEET_INSET).children(items);
     match room {
-        Some(room) if height(rows) > room => sheet.max_h(half_row_cut(rows, room)).clip_rounded(radius::SHEET).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(ROW_H).child(items),
+        Some(room) if height(rows, row_h) > room => sheet.max_h(half_row_cut(rows, room, row_h)).clip_rounded(radius::SHEET).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(row_h).child(items),
         _ => sheet.padding(radius::SHEET_INSET).child(items.padding(0.0)),
     }
 }
 
-fn half_row_cut(rows: &[Row], room: f32) -> f32 {
+fn half_row_cut(rows: &[Row], room: f32, row_h: f32) -> f32 {
     let mut shown = radius::SHEET_INSET;
     for row in rows {
-        let h = if *row == Row::Separator { RULE_H } else { ROW_H };
-        if shown + h + ROW_H / 2.0 > room {
+        let h = if *row == Row::Separator { RULE_H } else { row_h };
+        if shown + h + row_h / 2.0 > room {
             break;
         }
         shown += h;
     }
-    shown + ROW_H / 2.0
+    shown + row_h / 2.0
 }
 
 fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
@@ -1170,7 +1273,9 @@ fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
 
 pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
-    let h = height(&menu.rows);
+    let room = window[1] - 2.0 * space::EDGE;
+    let main_h = row_h(&menu.rows, room);
+    let h = height(&menu.rows, main_h);
     let menu_width = width(&menu.rows);
     let at = match anchor.filter(|_| menu.anchor.is_some()) {
         Some([left, top, w, h_anchor]) => [if left + w / 2.0 < window[0] / 2.0 { left } else { left + w - menu_width }, top + h_anchor + 6.0],
@@ -1178,20 +1283,20 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
     };
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
-    let room = window[1] - 2.0 * space::EDGE;
     let main = sheet(s, SHEETS[0].into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None);
     let mut sub = Vec::new();
     if let Some((i, Row::Submenu { rows, .. })) = menu.open.map(|i| (i, &menu.rows[i])) {
-        let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
-        let sub_h = height(rows);
+        let top = y + radius::SHEET_INSET + height(&menu.rows[..i], main_h) - 2.0 * radius::SHEET_INSET;
+        let sub_row_h = row_h(rows, room);
+        let sub_h = height(rows, sub_row_h);
         let sub_width = width(rows);
         let right = x + menu_width - 4.0;
         let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
         let top = top.min(window[1] - sub_h - space::EDGE).max(space::EDGE);
         sub.push(sheet(s, SHEETS[1].into(), rows, menu.open_sub, 1, Some(room)).pin(Some(left), Some(top), None, None));
         if let Some((j, Row::Submenu { rows: nested, .. })) = menu.open_sub.and_then(|j| rows.get(j).map(|row| (j, row))) {
-            let nested_top = top + radius::SHEET_INSET + height(&rows[..j]) - 2.0 * radius::SHEET_INSET;
-            let nested_h = height(nested);
+            let nested_top = top + radius::SHEET_INSET + height(&rows[..j], sub_row_h) - 2.0 * radius::SHEET_INSET;
+            let nested_h = height(nested, row_h(nested, room));
             let nested_width = width(nested);
             let nested_right = left + sub_width - 4.0;
             let nested_left = if nested_right + nested_width > window[0] - space::EDGE { left - nested_width + 4.0 } else { nested_right };
@@ -1625,5 +1730,18 @@ mod tests {
         assert_eq!(outcome, "preview");
         crate::shell::palette::form::apply(&mut s);
         assert_eq!(footprints(&s), before + 1, "the form adds the gap");
+    }
+
+    #[test]
+    fn a_menu_taller_than_the_window_takes_dense_rows_and_then_fits() {
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let rows = super::super::menubar::bar_rows(&s);
+        let Some(Row::Submenu { rows: place, .. }) = rows.iter().find(|row| matches!(row, Row::Submenu { title: "Place", .. })) else { panic!("the board has a Place menu") };
+        let small = 720.0 - 2.0 * space::EDGE;
+        assert!(height(place, ROW_H) > small, "the Place menu is taller than a 720 px window at full row height");
+        assert_eq!(row_h(place, small), DENSE_ROW_H);
+        assert!(height(place, DENSE_ROW_H) <= small, "every entry of Place shows at dense rows in a 720 px window");
+        assert_eq!(row_h(place, 1080.0 - 2.0 * space::EDGE), ROW_H, "a tall window keeps the full rows");
     }
 }

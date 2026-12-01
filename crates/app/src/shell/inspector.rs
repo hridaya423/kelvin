@@ -89,7 +89,7 @@ fn switch(on: Option<bool>, c: &Colors) -> El {
 fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
     match &p.value {
         PropValue::Text(t) if p.name == super::props::HIERARCHICAL_PATH => plain(t, ink).truncate_head(),
-        PropValue::Text(t) if t.is_empty() => text("Empty").font(ty::LABEL).color(c.ink_muted),
+        PropValue::Text(t) if t.is_empty() => quiet("\u{2014}", "This field is empty.", c),
         PropValue::Text(t) => plain(t, ink),
         PropValue::Distance { iu, schematic, area: false } => {
             let (figure, unit) = super::model::length(if *schematic { iu * 100 } else { *iu }, s.doc.cursor.units);

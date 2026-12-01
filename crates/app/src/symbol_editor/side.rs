@@ -152,7 +152,7 @@ fn field_row(s: &State, field: &FieldRow) -> El {
     let base = row().key(format!("sym-field:{}", field.name)).h(space::ROW_H).px(12.0).gap(8.0).items_center().fill(if picked { c.accent_wash } else { Color::TRANSPARENT }).child(label);
     let Some(edit) = editing else {
         let name = field.name.clone();
-        let shown = if field.text.is_empty() { text("Empty").font(ty::LABEL).color(c.ink_muted) } else { text(field.text.clone()).font(ty::LABEL).color(if field.visible { c.ink } else { c.ink_muted }) };
+        let shown = if field.text.is_empty() { text("\u{2014}").font(ty::LABEL).color(c.ink_muted).help("This field is empty.") } else { text(field.text.clone()).font(ty::LABEL).color(if field.visible { c.ink } else { c.ink_muted }) };
         return base
             .cursor(Cursor::Text)
             .hover(c.hover)

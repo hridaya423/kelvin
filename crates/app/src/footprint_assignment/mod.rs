@@ -170,7 +170,7 @@ impl State {
             model,
             original,
             cursor: 0,
-            filters: FilterOptions::default(),
+            filters: FilterOptions { by_footprint_filters: true, by_pin_count: true, by_library: false },
             library: String::new(),
             libraries: Vec::new(),
             search: TextEdit::new(""),

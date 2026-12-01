@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 kicad/pcm/dialogs/dialog_pcm_base.cpp, panel_packages_view_base.cpp, panel_package_base.cpp, dialog_pcm_progress_base.cpp and dialog_manage_repositories_base.cpp: the repository choice, the package lists, the details, the pending actions, the progress and the repositories in Kelvin's look.
 
-use rune::{Cursor, El, ScrollSpec, SurfaceFit, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, SurfaceFit, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppearance, TextInput};
 
 use super::manage::Manage;
@@ -322,8 +322,8 @@ fn scrim(c: &Colors, key: &str, sheet: El) -> El {
     el().key(key.to_owned()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(c.scrim).center().child(sheet)
 }
 
-fn gauge(c: &Colors, key: &str, fraction: f32) -> El {
-    el().h(4.0).mx(20.0).my(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(radius::FULL).fill(c.accent).motion(motion::FAST))
+fn gauge(c: &Colors, key: &str, fraction: f32, fill: Color) -> El {
+    el().h(4.0).mx(20.0).my(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(radius::FULL).fill(fill).motion(motion::FAST))
 }
 
 fn progress(p: &Pcm, c: &Colors) -> Option<El> {
@@ -331,6 +331,7 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     let total = progress.steps.len().max(1);
     let finished = progress.steps.iter().filter(|(_, step)| matches!(step, Step::Done | Step::Failed)).count();
     let fraction = finished as f32 / total as f32;
+    let failed = progress.steps.iter().any(|(_, step)| matches!(step, Step::Failed));
     let mut steps = col().gap(4.0).px(20.0).py(12.0);
     for (name, step) in &progress.steps {
         let (mark, ink) = match step {
@@ -343,8 +344,8 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     }
     let download_fraction = if progress.download_total == 0 { 0.0 } else { progress.downloaded as f32 / progress.download_total as f32 };
     let download_text = if progress.download_total == 0 { "No download in progress".to_owned() } else { format!("Downloaded {}/{} kB", (progress.downloaded + 999) / 1000, (progress.download_total + 999) / 1000) };
-    let downloading = col().child(group_label(c, "Download progress").px(20.0)).child(row().h(20.0).px(20.0).items_center().child(text(download_text).font(ty::FIGURE).color(c.ink_muted))).child(gauge(c, "pcm-download-fill", download_fraction));
-    let overall = col().child(group_label(c, "Overall progress").px(20.0)).child(gauge(c, "pcm-progress-fill", fraction));
+    let downloading = col().child(group_label(c, "Download progress").px(20.0)).child(row().h(20.0).px(20.0).items_center().child(text(download_text).font(ty::FIGURE).color(c.ink_muted))).child(gauge(c, "pcm-download-fill", download_fraction, c.accent));
+    let overall = col().child(group_label(c, "Overall progress").px(20.0)).child(gauge(c, "pcm-progress-fill", fraction, if failed { c.error } else { c.accent }));
     let reports = col().key("pcm-reports").max_h(160.0).scroll(ScrollSpec { stick_bottom: true }).px(20.0).py(8.0).gap(2.0).children(progress.reports.iter().map(|report| match report {
         kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
         kelvin_engine::project::archiver::Report::Error(message) => text(error_words(p, message)).font(ty::LABEL).color(c.error).wrap(),

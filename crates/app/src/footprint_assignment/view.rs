@@ -16,6 +16,7 @@ const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
 const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const TOOLBAR_H: f32 = 52.0;
+const FILTER_H: f32 = 40.0;
 const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 220.0;
@@ -58,6 +59,10 @@ fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn
 
 fn button(a: &Assign, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
     Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&a.kit).key(key)
+}
+
+fn danger_button(a: &Assign, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
+    Button::new(title).variant(ButtonVariant::Danger).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&a.kit).key(key)
 }
 
 fn move_cursor(s: &mut State, down: bool, symbols: bool) {
@@ -290,6 +295,7 @@ fn loading_pane(c: &Colors, a: &Assign) -> El {
         .grow(1.0)
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
+        .child(filter_bar(c, a))
         .child(
             col().grow(1.0)
                 .center()
@@ -383,22 +389,22 @@ fn footprints(s: &State, a: &Assign, body: f32) -> El {
         return loading_pane(c, a);
     }
     let note_h = if note.is_some() { NOTE_H } else { 0.0 };
-    let available = body - space::ROW_H - STATUS_H - note_h - PREVIEW_CHROME;
+    let available = body - space::ROW_H - FILTER_H - STATUS_H - note_h - PREVIEW_CHROME;
     let preview_h = if a.total > MANY_MATCHES { PREVIEW_COMPACT_H } else { PREVIEW_H };
     let list_h = (((available - preview_h) / ROW_H).floor().max(1.0)) * ROW_H;
     col().grow(1.0)
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
+        .child(filter_bar(c, a))
         .child(col().h(STATUS_H).px(12.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(col().h(list_h).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
         .children(note.map(|note| col().h(NOTE_H).px(12.0).child(note)))
         .child(preview(s, a, (available - list_h).max(preview_h)))
 }
 
-fn toolbar(s: &State, a: &Assign) -> El {
-    let c = &s.theme.c;
+fn filter_bar(c: &Colors, a: &Assign) -> El {
     let search = TextInput::new(&a.search)
-        .width(Some(160.0))
+        .width(None)
         .label("Search footprints")
         .placeholder("Search footprints")
         .text_style(ty::LABEL)
@@ -411,7 +417,21 @@ fn toolbar(s: &State, a: &Assign) -> El {
         })
         .build(&a.kit)
         .key("fp-search")
-        .autofocus();
+        .autofocus()
+        .grow(1.0)
+        .min_w(0.0);
+    row().h(FILTER_H)
+        .px(12.0)
+        .gap(6.0)
+        .items_center()
+        .child(search)
+        .child(pill(c, "filters", "Symbol filters", "Show only the footprints that the symbol's footprint filters allow", a.filters.by_footprint_filters, |s| s.fp_toggle_filter(0)))
+        .child(pill(c, "pins", "Pin count", "Show only the footprints that have as many pads as the symbol has pins", a.filters.by_pin_count, |s| s.fp_toggle_filter(1)))
+        .child(pill(c, "library", "Library", "Show only the footprints of the selected library", a.filters.by_library, |s| s.fp_toggle_filter(2)))
+}
+
+fn toolbar(s: &State, a: &Assign) -> El {
+    let c = &s.theme.c;
     row().h(TOOLBAR_H)
         .px(16.0)
         .gap(6.0)
@@ -419,16 +439,13 @@ fn toolbar(s: &State, a: &Assign) -> El {
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .child(button(a, "fp-assign", "Assign", !a.candidates.is_empty() && a.loading.is_none(), |s| s.fp_assign()))
         .child(button(a, "fp-auto", "Auto Assign", a.loading.is_none(), |s| s.fp_auto()))
-        .child(button(a, "fp-delete", "Delete Assignment", true, |s| s.fp_delete()))
-        .child(button(a, "fp-delete-all", "Delete All", true, |s| s.fp_ask_delete_all()))
+        .child(el().w(0.5).h(20.0).mx(6.0).fill(c.rule))
         .child(button(a, "fp-previous", "Previous Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(false)))
         .child(button(a, "fp-next", "Next Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(true)))
         .child(button(a, "fp-equ", if a.equ.is_some() { "Footprints" } else { "Equivalence Files" }, true, |s| s.fp_equ_toggle()))
         .child(spacer())
-        .child(pill(c, "filters", "Symbol filters", "Show only the footprints that the symbol's footprint filters allow", a.filters.by_footprint_filters, |s| s.fp_toggle_filter(0)))
-        .child(pill(c, "pins", "Pin count", "Show only the footprints that have as many pads as the symbol has pins", a.filters.by_pin_count, |s| s.fp_toggle_filter(1)))
-        .child(pill(c, "library", "Library", "Show only the footprints of the selected library", a.filters.by_library, |s| s.fp_toggle_filter(2)))
-        .child(search)
+        .child(button(a, "fp-delete", "Delete Assignment", true, |s| s.fp_delete()))
+        .child(danger_button(a, "fp-delete-all", "Delete All", true, |s| s.fp_ask_delete_all()))
 }
 
 fn footer(s: &State, a: &Assign) -> El {
@@ -442,11 +459,11 @@ fn footer(s: &State, a: &Assign) -> El {
     let buttons = match a.ask {
         Some(Ask::DeleteAll) => vec![
             Button::new("Keep").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
-            Button::new("Delete All").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_delete_all()).build(&a.kit).key("fp-confirm-delete-all"),
+            Button::new("Delete All").variant(ButtonVariant::Danger).on_press(|s: &mut State| s.fp_delete_all()).build(&a.kit).key("fp-confirm-delete-all"),
         ],
         Some(Ask::Discard) => vec![
             Button::new("Keep Editing").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
-            Button::new("Discard").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_discard()).build(&a.kit).key("fp-discard"),
+            Button::new("Discard").variant(ButtonVariant::Danger).on_press(|s: &mut State| s.fp_discard()).build(&a.kit).key("fp-discard"),
         ],
         None => vec![
             Button::new("Undo").variant(ButtonVariant::Neutral).disabled(!a.model.can_undo()).on_press(|s: &mut State| s.fp_undo(false)).build(&a.kit).key("fp-undo"),

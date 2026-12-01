@@ -62,11 +62,13 @@ pub(super) fn row_menu(s: &mut State, path: &str, at: [f32; 2]) {
 
 fn disclosure(index: usize, path: &str, has_children: bool, collapsed: bool, c: &Colors) -> El {
     if !has_children {
-        return el().size(16.0, 16.0);
+        return el().size(24.0, 24.0);
     }
     let path = path.to_owned();
     el().key(format!("sheet-disclose{index}"))
-        .size(16.0, 16.0)
+        .size(24.0, 24.0)
+        .role("button")
+        .label(if collapsed { "Expand" } else { "Collapse" })
         .center()
         .radius(radius::TIP)
         .hover(c.hover)
@@ -107,6 +109,8 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
     let nav = |key: &str, glyph, enabled: bool, action: Action| {
         icon_button(c, key.into(), glyph, space::ROW_H, false)
             .opacity(if enabled { 1.0 } else { 0.4 })
+            .role("button")
+            .label(s.action_name(action))
             .help(s.action_name(action))
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))

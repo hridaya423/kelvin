@@ -62,7 +62,10 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
     let tool = s.assign.as_ref().expect("the tool opens");
     assert_eq!(tool.model.netlist.components.iter().map(|component| component.reference.as_str()).collect::<Vec<_>>(), ["C1", "R1", "R2"]);
     assert_eq!(tool.libraries, [("Mini".to_owned(), 2)]);
-    assert_eq!(tool.candidates.len(), 2);
+    assert!(tool.filters.by_footprint_filters && tool.filters.by_pin_count && !tool.filters.by_library, "the list starts from what the symbol says");
+    assert!(tool.candidates.is_empty(), "the footprint filter of the capacitor (C_*) matches nothing in the small library");
+    s.fp_toggle_filter(0);
+    assert_eq!(s.assign.as_ref().unwrap().candidates.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["Mini:R_Mini"], "the pin count of the capacitor");
     s.fp_step_library(true);
     assert_eq!(s.assign.as_ref().unwrap().library, "Mini");
     s.fp_step_library(false);
@@ -70,11 +73,10 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
     s.fp_pick_library("Mini");
     assert!(s.assign.as_ref().unwrap().library.is_empty());
     s.fp_toggle_filter(1);
-    assert_eq!(s.assign.as_ref().unwrap().candidates.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["Mini:R_Mini"], "the pin count of the capacitor");
+    assert_eq!(s.assign.as_ref().unwrap().candidates.len(), 2, "without the pin count filter every footprint shows");
     s.fp_toggle_filter(1);
     s.fp_select(1);
-    assert_eq!(s.assign.as_ref().unwrap().candidates.len(), 2);
-    s.fp_toggle_filter(1);
+    assert_eq!(s.assign.as_ref().unwrap().candidates.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["Mini:R_Mini"]);
     s.fp_assign();
     let tool = s.assign.as_ref().unwrap();
     assert_eq!(tool.model.netlist.components[1].fpid.format(), "Mini:R_Mini");
@@ -101,6 +103,8 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
 fn the_3d_tab_of_the_preview_builds_the_chosen_footprint_and_follows_the_choice() {
     let (mut s, dir) = assignment_tool("the_3d_tab");
     assert!(!s.viewer3d.preview.building(), "the footprint tab builds no 3D view");
+    s.fp_toggle_filter(0);
+    s.fp_toggle_filter(1);
     s.fp_show_3d(true);
     assert!(s.assign.as_ref().unwrap().tab3d && s.viewer3d.preview.building());
     let started = std::time::Instant::now();
@@ -206,5 +210,30 @@ fn tab_and_shift_tab_move_the_focus_around_libraries_symbols_and_footprints() {
     assert_eq!(pane_focus_key(tool, Pane::Library).as_deref(), Some("fp-library-Mini"));
     assert_eq!(pane_focus_key(tool, Pane::Symbols).as_deref(), Some("fp-symbol-0-C1"));
     assert!(pane_focus_key(tool, Pane::Footprints).is_some_and(|key| key.starts_with("fp-candidate-0-")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_search_field_and_every_button_sit_inside_the_dialog_in_a_small_window_and_the_deletions_are_apart() {
+    let (mut tool, dir) = assignment_tool("the_search_field");
+    let mut rt = super::layout_tests::runtime(1280.0, 720.0);
+    rt.update(|s: &mut State, _| std::mem::swap(s, &mut tool));
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+    let rect = |key: &str| super::layout_tests::rect_of(&rt, key);
+    let dialog = rect("footprint-assignment");
+    let inside = |key: &str| {
+        let r = rect(key);
+        assert!(r[0] >= dialog[0] && r[0] + r[2] <= dialog[0] + dialog[2], "{key} leaves the dialog: {r:?} in {dialog:?}");
+        r
+    };
+    for key in ["fp-assign", "fp-auto", "fp-previous", "fp-next", "fp-equ", "fp-delete", "fp-delete-all", "fp-pill-filters", "fp-pill-pins", "fp-pill-library"] {
+        inside(key);
+    }
+    let search = inside("fp-search");
+    assert!(search[2] >= 150.0, "the search field is {} px wide", search[2]);
+    let (assign, delete_all) = (rect("fp-assign"), rect("fp-delete-all"));
+    assert!(delete_all[0] - (assign[0] + assign[2]) > 300.0, "Delete All stands apart from Assign");
     let _ = std::fs::remove_dir_all(&dir);
 }

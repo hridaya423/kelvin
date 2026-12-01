@@ -1122,9 +1122,21 @@ fn menu_rows(s: &State, items: &'static [Item]) -> Vec<Row> {
     rows
 }
 
+fn picks_of(rows: &[Row], out: &mut Vec<Pick>) {
+    for row in rows {
+        match row {
+            Row::Item { pick, .. } => out.push(pick.clone()),
+            Row::Submenu { rows, .. } => picks_of(rows, out),
+            Row::Separator => {}
+        }
+    }
+}
+
 pub fn bar_rows(s: &State) -> Vec<Row> {
     let mut rows: Vec<Row> = bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect();
-    let selection = super::menu::selection_rows(s);
+    let mut elsewhere = Vec::new();
+    picks_of(&rows, &mut elsewhere);
+    let selection = super::menu::selection_rows(s, &elsewhere);
     if !selection.is_empty() {
         let edit = rows.iter().position(|row| matches!(row, Row::Submenu { title: "Edit", .. })).map_or(rows.len(), |at| at + 1);
         rows.insert(edit, Row::Submenu { title: super::menu::SELECTION_MENU, rows: selection });

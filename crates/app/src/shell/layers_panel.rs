@@ -61,6 +61,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .cursor(Cursor::Pointer)
         .hover(c.hover)
         .help(if l.visible { "Hide layer" } else { "Show layer" })
+        .role("button")
+        .label(format!("{} {}", if l.visible { "Hide" } else { "Show" }, l.name))
         .on_press(move |s: &mut State| {
             if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
                 l.visible = !l.visible;
@@ -87,6 +89,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
             }
             .key(colors::swatch_key(i32::from(id.0)))
             .help("Double click or middle click for color change")
+            .role("button")
+            .label(format!("Color of {}", l.name))
             .on_press(move |s: &mut State| activate(s, id))
             .on_double_press(move |s: &mut State| s.press_swatch(i32::from(id.0)))
             .on_middle_press(move |s: &mut State, _| s.press_swatch(i32::from(id.0))),
@@ -244,6 +248,9 @@ fn tab(s: &State, which: Tab, label: &str) -> El {
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
+        .role("tab")
+        .checked(on)
+        .label(label.to_owned())
         .on_press(move |s: &mut State| s.appearance.tab = which)
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
 }

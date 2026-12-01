@@ -185,7 +185,7 @@ fn missing_models(s: &State) -> Option<El> {
 "))
                 .role("status")
                 .label(title.clone())
-                .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+                .child(el().size(8.0, 8.0).radius(crate::theme::radius::FULL).fill(c.warning))
                 .child(text(title).font(ty::LABEL).color(c.ink)),
         ),
     )

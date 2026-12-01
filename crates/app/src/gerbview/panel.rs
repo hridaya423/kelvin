@@ -214,11 +214,8 @@ pub fn stage(s: &State) -> El {
         notice(s, "gerber-notice", "Reading Gerber files".into(), "The plot and drill files load in the background.".into(), true)
     } else if s.gerbview.loaded() == 0 {
         notice(s, "gerber-notice", "No Gerber files are open".into(), "Drop Gerber, drill, job, or zip files here. Kelvin also opens them from its command line.".into(), false).child(
-            rune_kit::Button::new(s.action_name(Action::GerbOpenAutodetected))
-                .control_size(rune_kit::ControlSize::Small)
+            crate::shell::chrome::button(&crate::theme::kit(&s.theme.c), "gerber-open", &s.action_name(Action::GerbOpenAutodetected), crate::shell::chrome::Weight::Secondary)
                 .on_press(|s: &mut State| s.run(Action::GerbOpenAutodetected))
-                .build(&crate::theme::kit(&s.theme.c))
-                .key("gerber-open")
                 .mt(6.0),
         )
     } else {

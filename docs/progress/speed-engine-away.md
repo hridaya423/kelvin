@@ -31,10 +31,68 @@ Build directory `C:/kelvin-build/target-speed-drag`, profile `perf` only. Scratc
 - The drop of a drag: `tools::edit::drop` restores the dragged items before its command (`restore`), so the items would jump back to their start until the engine returns; and A24 tied the UHD `edit-click` race to a deferred drop. It needs the restore moved after the command.
 - Edits from the palette, menus, the inspector, dialogs, tools other than the edit keys, the footprint and symbol editors, the schematic.
 
-## Measurements
+## How the frames are measured
 
-(in progress)
+`actions.py` reads `cpu_ms` of each frame from `--frame-log` and subtracts every `kelvin: headless <x> wait N ms at T ms` line within 4.5 ms of the frame. A headless run joins the command thread in the next frame (so its pictures keep the old order); the wait is the command's time, which a windowed run spends on the thread. `visible.py` adds the thread time back for the key-to-change time. Load: 5 to 9 rustc of other agents ran beside every round (counted by `b.sh` and `rounds.sh`); nothing here was measured on a quiet machine.
+
+## Measurements (jetson, rounds e1 to e3, start `324fc39c6` against end `0fb5e0167`)
+
+Median ms of the key frame (f0), the next frame (f1: the engine comes back and the refresh runs), and the worst later frame within 400 ms (rest):
+
+| Action | RTX start | RTX end | UHD start | UHD end |
+| --- | --- | --- | --- | --- |
+| drop | 8.1 / 3.1 / 132.0 | 5.9 / 2.0 / 149.8 | 10.7 / 4.6 / 263.9 | 10.0 / 4.2 / 170.2 |
+| rotate | 64.8 / 57.8 / 25.3 | 5.6 / 68.1 / 14.4 | 98.0 / 55.2 / 69.3 | 4.7 / 46.3 / 31.4 |
+| flip | 40.6 / 86.8 / 11.1 | 3.1 / 60.8 / 9.9 | 67.6 / 112.7 / 26.7 | 7.0 / 88.8 / 34.2 |
+| undo | 31.6 / 62.5 / 13.9 | 3.4 / 53.2 / 12.3 | 91.0 / 167.6 / 42.0 | 5.6 / 153.1 / 74.7 |
+| redo (palette) | 195.5 / 3.2 / 16.7 | 128.5 / 2.6 / 64.0 | 61.4 / 7.8 / 36.4 | 141.8 / 9.2 / 51.8 |
+| lock | 104.5 / 565.6 / 15.0 | 4.4 / 68.3 / 11.6 | 98.7 / 85.2 / 30.6 | 5.5 / 141.5 / 30.4 |
+| unlock | 50.6 / 48.9 / 17.5 | 4.5 / 60.1 / 19.3 | 73.7 / 69.3 / 47.7 | 8.6 / 76.3 / 41.7 |
+| delete | 30.0 / 48.1 / 23.4 | 10.6 / 95.1 / 7.0 | 29.9 / 48.3 / 30.2 | 18.6 / 60.6 / 102.1 |
+| undo of delete | 36.1 / 37.4 / 11.7 | 3.2 / 63.1 / 15.3 | 108.1 / 45.6 / 30.0 | 4.1 / 40.7 / 37.3 |
+| track delete | 56.5 / 27.2 / 9.8 | 4.5 / 21.9 / 21.7 | 32.9 / 23.0 / 27.7 | 8.2 / 25.8 / 29.3 |
+
+- The key frame of the edit keys fell from 30 to 108 ms to 3 to 19 ms. The drop and the palette redo are not on the new path (their numbers are noise of the load).
+- The return frame (f1, the refresh: `refresh_parts`, the carry, `start_board_rebuild`) is still 22 to 153 ms and is now the worst frame of each action. **The bar (8.33 ms RTX, 16.7 ms UHD) is not met.**
+- The delete's f1 on the RTX per round: start 33.0, 48.1, 58.4; end 43.3, 95.1, 104.0. On the UHD: start 34.9, 263.7, 48.3; end 60.6, 60.3, 150.1. The end may be higher (the return frame of a delete also undoes the hide before the refresh); three rounds under load cannot tell it from noise.
+- p95: not reported separately. Each action has one key frame and one return frame in a run, so the scripts give per-frame maxima and medians over rounds, not a distribution per action.
+
+Key to the first frame that shows the change, median ms (end: key frame + thread command + return frame; delete: key frame, the hide shows in it):
+
+| Action | RTX start | RTX end | UHD start | UHD end | thread command RTX / UHD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rotate | 111.4 | 142.7 | 166.7 | 79.7 | 69.6 / 28.2 |
+| flip | 127.4 | 121.9 | 180.2 | 208.1 | 55.8 / 99.3 |
+| undo | 107.8 | 96.3 | 258.6 | 176.1 | 33.1 / 35.9 |
+| lock | 622.0 | 199.4 | 190.1 | 296.1 | 78.1 / 96.3 |
+| unlock | 99.5 | 118.7 | 127.8 | 143.0 | 56.2 / 59.6 |
+| delete | 88.1 | 10.6 | 70.8 | 18.6 | 41.0 / 55.9 |
+| undo of delete | 73.9 | 105.1 | 153.7 | 74.1 | 41.4 / 30.3 |
+| track delete | 85.9 | 86.1 | 55.9 | 66.0 | 57.3 / 32.0 |
+
+Only the delete shows its change sooner. The others show it at about the same time: the command's time moved off the UI thread but did not shrink, and the frames in between are now drawn.
 
 ## Proof
 
-(in progress)
+| Check | Result |
+| --- | --- |
+| `snaps.py`, start against end, RTX | 8 of 8 cases, 0 different pixels |
+| `snaps.py`, start against end, UHD | 8 of 8 cases, 0 different pixels |
+| Action script with save, both adapters | end picture 0 different pixels; 24 saved files equal except the known random uuid of `power.kicad_sch` line 11,329; the end runs went through the thread 8 times each, the start runs 0 times |
+| UHD `edit-click`, 40 runs | 0 of 40 differ from the start picture |
+| New tests (`engine_away_tests`, `edit_tail_tests`) | 4 of 4 pass; with the hold off (`hold = None`) the burst test fails on "the board" |
+| kelvin-app suite | see the last line of this file |
+| kelvin-render tests | 83 passed |
+| `cargo check --profile perf --workspace --all-targets` | passes on `a653b412a` |
+| Comments check (`xtask comments`) | 0 forbidden comments |
+| Delete preview by eye | key frame: start still draws U21, end hides it and keeps its ratsnest (`D:/kelvin/build/run-speed-away/actions/key-pair.png`) |
+| px | not run: `kelvin-render` does not depend on Rune and did not change, so `pcb_snap` is the same program |
+| Memory at rest | not measured: no new state; each command makes one thread that ends |
+
+## What remains
+
+1. **Frame B, the refresh after the engine comes back** (22 to 153 ms). It is the worst frame of every edit now. Candidates: the scene clone `uploaded: canvas.scene.clone()` in `prepare_board_rebuild_beside` (not measured); `refresh_parts` and the document rebuild on the command thread (small: it already runs beside the carry); the carry itself. The code is in A35's part of `shell/mod.rs` and `shell/pcb.rs`.
+2. **The drop** stays synchronous: `tools::edit::drop` restores the items before its command, so they would jump back until the engine returns. Move the restore after the command first.
+3. **Palette, menus, inspector, dialogs, other tools, the editors, the schematic** stay on the old path. The palette would stay open during the hold.
+4. **Previews** for rotate and flip: none without the engine.
+5. A measurement on a quiet machine, more rounds, and a p95 over many repeats of one action.

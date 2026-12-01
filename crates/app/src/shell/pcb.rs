@@ -291,6 +291,25 @@ pub fn spawn_restyle(job: Restyle, waker: Option<Waker>) -> Receiver<(Pcb, Scene
     done
 }
 
+pub fn spawn_display(mut pcb: Pcb, mut scene: Scene, options: DisplayOptions, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
+    let (send, done) = channel();
+    let uploaded = scene.clone();
+    std::thread::Builder::new()
+        .name("kelvin-board-display".into())
+        .spawn(move || {
+            let board = pcb.board().clone();
+            pcb.display(&mut scene, &board, options);
+            scene.share_with(&uploaded);
+            drop(uploaded);
+            let _ = send.send((pcb, scene));
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the board display thread starts");
+    done
+}
+
 pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
     let (send, done) = channel();
     std::thread::Builder::new()

@@ -41,6 +41,10 @@ pub struct AppSpec<S: 'static> {
     /// built frame is presented again. `poll` still runs every frame, to end the hold. A hold
     /// longer than 100 ms shows the progress cursor.
     pub hold: Option<fn(&S) -> bool>,
+    /// While true, queued input waits, in order, as under `hold`; `poll`, views and commits
+    /// still run. An app uses it for the frame between a choice it shows at once (a closed menu)
+    /// and the `hold` that the choice starts in the next `poll`.
+    pub hold_input: Option<fn(&S) -> bool>,
 }
 
 impl<S: 'static> AppSpec<S> {
@@ -60,6 +64,7 @@ impl<S: 'static> AppSpec<S> {
             poll: None,
             on_key: None,
             hold: None,
+            hold_input: None,
         }
     }
 }
@@ -145,6 +150,7 @@ pub(crate) fn runtime_for<S: 'static>(spec: &AppSpec<S>, state: S, size: (f32, f
     rt.poll = spec.poll;
     rt.on_key = spec.on_key;
     rt.hold = spec.hold;
+    rt.hold_input = spec.hold_input;
     rt.motion_needs_cause = true;
     rt.window_title.start(spec.title);
     // The capture presets (`RUNE_CONTRAST`, `RUNE_INCREASE_CONTRAST`), never the machine's own

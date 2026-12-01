@@ -493,6 +493,8 @@ pub struct Runtime<S: 'static> {
     pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
     /// `AppSpec::hold`.
     pub hold: Option<fn(&S) -> bool>,
+    /// `AppSpec::hold_input`.
+    pub hold_input: Option<fn(&S) -> bool>,
     /// The clock when the running hold began.
     held_since: Option<f64>,
     pub(crate) nodes: Vec<Node>,
@@ -943,6 +945,7 @@ impl<S: 'static> Runtime<S> {
             test_clock: None,
             on_key: None,
             hold: None,
+            hold_input: None,
             held_since: None,
             nodes: Vec::new(),
             spare_nodes: Vec::new(),

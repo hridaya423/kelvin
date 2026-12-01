@@ -13,6 +13,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
 
+use super::super::engine_away::Preview;
 use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
@@ -283,15 +284,16 @@ pub fn duplicate(s: &mut State) {
         _ => "board_item.duplicate",
     };
     let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
-    s.engine_call(call.clone());
-    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
-    if added.is_empty() {
-        return;
-    }
-    s.set_selection(added);
-    if let Some(at) = super::pointer_snapped(s) {
-        carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
-    }
+    s.engine_send(call.clone(), Preview::None, move |s| {
+        let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+        if added.is_empty() {
+            return;
+        }
+        s.set_selection(added);
+        if let Some(at) = super::pointer_snapped(s) {
+            carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+        }
+    });
 }
 
 pub fn carry_pin_wires(s: &mut State, call: Call, at: V2) {
@@ -679,26 +681,25 @@ fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
 pub(in crate::shell) fn commit(s: &mut State) {
     let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
     m.boxes = None;
-    if let Some(placing) = &m.placing {
-        put_back(s);
+    if let Some(placing) = m.placing.take() {
         let at = m.origin + m.shown;
+        let select_added = |s: &mut State| {
+            let added = std::mem::take(&mut s.last_added).into_iter().collect();
+            s.set_selection(added);
+        };
         match placing {
-            Placing::Footprint(lib_id) => {
-                s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
-                super::footprint_place::wait(s);
-            }
-            Placing::Command(call) => {
-                let mut call = call.clone();
+            Placing::Footprint(lib_id) => s.engine_send_after_undo(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) }, super::footprint_place::wait),
+            Placing::Command(mut call) => {
                 call.args["at"] = json!([at.x, at.y]);
                 let command = call.command.clone();
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
-                s.ui.palette_open = true;
-                super::super::palette::open_form(s, &command);
+                s.engine_send_after_undo(call, move |s| {
+                    select_added(s);
+                    s.ui.palette_open = true;
+                    super::super::palette::open_form(s, &command);
+                });
             }
-            Placing::Symbol(call) => {
-                let mut call = call.clone();
+            Placing::Symbol(mut call) => {
+                put_back(s);
                 call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
                 let again = call.command == "lib_text.add";
                 s.symbol_call(&call.command, call.args);
@@ -707,36 +708,44 @@ pub(in crate::shell) fn commit(s: &mut State) {
                     super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
                 }
             }
-            Placing::Duplicate(call, _) => {
+            Placing::Duplicate(mut call, _) => {
                 let (dx, dy) = offset(s, &m);
-                let mut call = call.clone();
                 call.args["dx"] = json!(dx);
                 call.args["dy"] = json!(dy);
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, select_added);
             }
-            Placing::PinWire(call) => {
+            Placing::PinWire(mut call) => {
                 let (dx, dy) = offset(s, &m);
-                let mut call = call.clone();
                 call.args["dx"] = json!(dx);
                 call.args["dy"] = json!(dy);
-                s.engine_call(call);
-                let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, |s| {
+                    let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+                    s.set_selection(added);
+                });
             }
-            Placing::Paste(call) => {
-                let mut call = call.clone();
+            Placing::Paste(mut call) => {
                 let nm = editor(s).nm_per_iu();
                 call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, select_added);
             }
         }
         return;
     }
     let staged_for = m.api_client.clone().filter(|_| s.ui.view == View::Board && m.shown != V2::ZERO && m.drop.is_none() && m.individually.is_none());
+    let away = m.shown != V2::ZERO && staged_for.is_none() && m.drop.is_none() && m.individually.is_none() && !m.keep_connections && !m.patterned && s.may_go_away() && lone_pattern(s, &m.ids).is_none();
+    if away {
+        let (dx, dy) = offset(s, &m);
+        let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+        let preview = Preview::Moved { canvas: editor(s).canvas(), handles: std::mem::take(&mut m.handles), by: m.shown };
+        let hover = m.hover;
+        s.engine_send(Call { command: "item.move".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }, preview, move |s| {
+            if hover {
+                s.set_selection(HashSet::new());
+            }
+            super::inline_drag::sync_block(s);
+        });
+        return;
+    }
     if !m.keep_connections && staged_for.is_none() {
         restore(s, &m);
     }

@@ -835,7 +835,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
     s.symbol_editor.actions_open = false;
     match choice {
-        Pick::Run(Target::Command(a)) => s.run(*a),
+        Pick::Run(Target::Command(a)) => s.run_soon(*a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {
             let ids: Vec<String> = sch_tools::same_symbol_multi_unit_selection(s).iter().map(ToString::to_string).collect();

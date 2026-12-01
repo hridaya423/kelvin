@@ -23,6 +23,7 @@ use kelvin_engine::pcb::trigo::{EdaAngle, rotate_point_about};
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, Tx, canvas};
 use serde_json::{Value, json};
 
+use super::super::engine_away::Preview;
 use super::super::keymap::Action;
 use super::super::model::LayerId;
 use super::super::{State, View};
@@ -531,7 +532,7 @@ fn click(s: &mut State, double: bool) {
             return;
         }
         let args = via_args(s, end);
-        s.engine_call(Call { command: kind.command().into(), args });
+        s.engine_send(Call { command: kind.command().into(), args }, Preview::None, |_| {});
         return;
     }
     if kind == Kind::Point {
@@ -675,12 +676,13 @@ fn finish_outline(s: &mut State) {
     if kind == Kind::Zone {
         s.tools.zone_net = zone_net;
     }
-    commit(s, args);
-    if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
-        s.tools.active = None;
-        let added = std::mem::take(&mut s.last_added).into_iter().collect();
-        s.set_selection(added);
-    }
+    commit_then(s, args, move |s| {
+        if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
+            s.tools.active = None;
+            let added = std::mem::take(&mut s.last_added).into_iter().collect();
+            s.set_selection(added);
+        }
+    });
 }
 
 fn at_json(p: V2) -> Value {
@@ -712,7 +714,11 @@ fn step_via_size(s: &mut State, forward: bool) {
     }
 }
 
-fn commit(s: &mut State, mut args: Value) {
+fn commit(s: &mut State, args: Value) {
+    commit_then(s, args, |_| {});
+}
+
+fn commit_then(s: &mut State, mut args: Value, then: impl FnOnce(&mut State) + 'static) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
     let kind = d.kind;
@@ -726,11 +732,13 @@ fn commit(s: &mut State, mut args: Value) {
     if overridden {
         args["width"] = json!(width);
     }
-    s.engine_call(Call { command: kind.command().into(), args });
-    if matches!(kind, Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::Barcode | Kind::ReferenceImage) {
-        let added = std::mem::take(&mut s.last_added).into_iter().collect();
-        s.set_selection(added);
-    }
+    s.engine_send(Call { command: kind.command().into(), args }, Preview::None, move |s| {
+        if matches!(kind, Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::Barcode | Kind::ReferenceImage) {
+            let added = std::mem::take(&mut s.last_added).into_iter().collect();
+            s.set_selection(added);
+        }
+        then(s);
+    });
 }
 
 pub fn cancel(s: &mut State) {

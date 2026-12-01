@@ -43,7 +43,7 @@ mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
 mod engine_away;
-pub use engine_away::holds;
+pub use engine_away::{holds, holds_input};
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -503,6 +503,8 @@ pub struct State {
     board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
+    next_step: Option<engine_away::Then>,
+    layer_alphas_stepped: bool,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
@@ -764,6 +766,8 @@ impl State {
             board_view_replay: false,
             edit_tail: None,
             away: None,
+            next_step: None,
+            layer_alphas_stepped: false,
             defer_refresh: false,
             net_colors: None,
             saving: None,
@@ -991,9 +995,23 @@ impl State {
         self.read_layer_alphas();
     }
 
+    fn view_in_background(&self) -> bool {
+        self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some() && !self.layer_alphas_stepped
+    }
+
+    pub(crate) fn display_later(&mut self) -> bool {
+        if !self.view_in_background() {
+            return false;
+        }
+        let options = self.board_display_options();
+        let Some(pcb) = self.pcb.as_deref() else { return false };
+        let done = pcb::spawn_display(pcb.clone(), self.canvases[BOARD].scene.clone(), options, self.waker.clone());
+        self.rebuilding = Some((done, self.ui.now));
+        true
+    }
+
     pub(crate) fn restyle_later(&mut self) -> bool {
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none();
-        if !in_background || self.pcb.is_none() {
+        if !self.view_in_background() {
             return false;
         }
         let (net_color_mode, net_colors) = self.board_net_colors();
@@ -1020,6 +1038,7 @@ impl State {
     }
 
     fn read_layer_alphas(&mut self) {
+        self.layer_alphas_stepped = false;
         let Some(pcb) = &self.pcb else { return };
         for row in &mut self.doc.layers {
             row.opacity = (pcb.layer_color(i32::from(row.id.0)).a * 100.0).round() as u8;
@@ -1551,7 +1570,9 @@ impl State {
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         let command = self.engine_command(calls, append_undo)?;
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        let started = std::time::Instant::now();
         let applied = command.run(engine);
+        eprintln!("kelvin: engine command {:.1} ms on the frame ({})", started.elapsed().as_secs_f64() * 1000.0, calls.first().map_or("", |call| call.command.as_str()));
         self.engine_applied(calls, applied)
     }
 
@@ -2382,6 +2403,7 @@ impl State {
                 let stepped = self.pcb.as_mut().is_some_and(|pcb| pcb.step_layer_alpha(&mut self.canvases[BOARD].scene, layer, a == Action::OpacityUp));
                 if stepped {
                     self.read_layer_alphas();
+                    self.layer_alphas_stepped = true;
                 }
             }
             Action::CycleLayerColors => {
@@ -2792,7 +2814,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.engine_running() {
         return false;
     }
-    let finished = s.take_engine_back() | s.finish_edit();
+    let queued = s.next_step.is_some();
+    if s.run_queued() {
+        return true;
+    }
+    let finished = s.take_engine_back() | s.finish_edit() | queued;
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

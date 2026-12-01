@@ -1016,7 +1016,7 @@ impl State {
         };
         let Some(pcb) = self.pcb.as_deref() else { return false };
         let scene = &self.canvases[BOARD].scene;
-        let job = pcb::Restyle { pcb: pcb.clone(), scene: scene.clone(), uploaded: scene.clone(), look };
+        let job = pcb::Restyle { pcb: pcb.clone(), scene: scene.clone(), uploaded: scene.clone(), look, stager: self.canvases[BOARD].stager.clone() };
         self.rebuilding = Some((pcb::spawn_restyle(job, self.waker.clone()), self.ui.now));
         true
     }
@@ -1349,7 +1349,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }

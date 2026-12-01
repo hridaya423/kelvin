@@ -192,6 +192,7 @@ pub struct Scene {
     index: OnceLock<HitIndex>,
     damage: Option<Vec<(u32, (V2, V2))>>,
     moving: Option<Moving>,
+    pub(crate) staged: Option<crate::renderer::Staged>,
 }
 
 #[derive(Clone)]
@@ -290,6 +291,7 @@ impl Scene {
             index: OnceLock::new(),
             damage: None,
             moving: None,
+            staged: None,
         }
     }
 
@@ -1028,6 +1030,16 @@ impl Scene {
         });
     }
 
+    pub(crate) fn mark_whole(&mut self, layers: impl Iterator<Item = usize>) {
+        for i in layers {
+            if let Some(layer) = self.layers.get_mut(i) {
+                layer.prims.dirty = vec![0..layer.prims.items.len() as u32];
+                layer.tris.dirty = vec![0..layer.tris.items.len() as u32];
+                layer.palette_dirty = true;
+            }
+        }
+    }
+
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
         let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.looks.inherit(&mut uploaded.looks), self.look_of.inherit(&mut uploaded.look_of)].iter().all(|&kept| kept);
         exact &= self.layers.len() == uploaded.layers.len();
@@ -1039,6 +1051,17 @@ impl Scene {
             layer.images_dirty = if same_images { old.images_dirty } else { true };
             layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
             exact &= same_images && layer.palette == old.palette;
+        }
+        if let Some(lost) = uploaded.staged.take() {
+            self.mark_whole(lost.layers());
+        }
+        if let Some(staged) = &self.staged {
+            for i in staged.layers() {
+                let layer = &mut self.layers[i];
+                layer.prims.dirty.clear();
+                layer.tris.dirty.clear();
+                layer.palette_dirty = false;
+            }
         }
         match (exact, self.damage.as_mut(), uploaded.damage.as_ref()) {
             (true, Some(list), Some(pending)) => {
@@ -1110,6 +1133,7 @@ impl Clone for Scene {
             index: OnceLock::new(),
             damage: self.damage.clone(),
             moving: self.moving.clone(),
+            staged: None,
         }
     }
 }

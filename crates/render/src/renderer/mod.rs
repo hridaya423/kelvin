@@ -12,9 +12,11 @@ mod buffers;
 mod frame;
 mod in_place;
 mod passes;
+mod staged;
 
 use buffers::*;
 use in_place::*;
+pub use staged::{Staged, Stager};
 
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -57,6 +59,7 @@ pub struct CompositeTarget {
 }
 
 pub struct Renderer {
+    serial: u64,
     shared_layout: wgpu::BindGroupLayout,
     layer_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
@@ -465,6 +468,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         Renderer {
+            serial: staged::next_serial(),
             max_binding,
             empty: storage_buffer(device, "kelvin empty", 64),
             overflow: None,
@@ -541,6 +545,9 @@ impl Renderer {
     }
 
     pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &mut Scene) {
+        if let Some(staged) = scene.staged.take() {
+            self.adopt(device, staged, scene);
+        }
         match (scene.take_damage(), &mut self.damage) {
             (Some(list), Some(mine)) => mine.extend(list),
             _ => self.damage = None,
@@ -622,14 +629,7 @@ impl Renderer {
         palette: Option<&[[f32; 4]]>,
         lods: (&[u32], &[Look]),
     ) {
-        while self.layers.len() <= index {
-            let prims = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
-            let tris = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
-            let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
-            let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
-            let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
-            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
-        }
+        self.grow_layers(device, index + 1);
         if let Some(images) = images {
             let uploaded = images.iter().map(|placed| self.upload_image(device, queue, placed)).collect();
             self.layers[index].images = uploaded;
@@ -676,6 +676,17 @@ impl Renderer {
             let room = if prims.len() > prim_room { prim_room } else { tri_room };
             let primitives = if prims.len() > prim_room { prims.len() } else { tris.len() };
             self.overflow = Some(Overflow { layer: index, primitives, room });
+        }
+    }
+
+    fn grow_layers(&mut self, device: &wgpu::Device, count: usize) {
+        while self.layers.len() < count {
+            let prims = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
+            let tris = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
+            let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
+            let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
+            let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
+            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }
     }
 

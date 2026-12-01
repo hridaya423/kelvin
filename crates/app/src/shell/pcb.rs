@@ -23,7 +23,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, flash_reads_connectivity, footprint_items};
-use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
+use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape, Stager};
 use rune::Waker;
 
 use super::POINTS_PER_INCH;
@@ -254,6 +254,7 @@ pub struct Rebuild {
     pub hidden_nets: HashSet<i32>,
     pub emphasis: BoardEmphasis,
     pub uploaded: Scene,
+    pub stager: Option<Stager>,
 }
 
 pub struct Look {
@@ -276,6 +277,7 @@ pub struct Restyle {
     pub scene: Scene,
     pub uploaded: Scene,
     pub look: Look,
+    pub stager: Option<Stager>,
 }
 
 pub fn spawn_restyle(job: Restyle, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
@@ -283,11 +285,14 @@ pub fn spawn_restyle(job: Restyle, waker: Option<Waker>) -> Receiver<(Pcb, Scene
     std::thread::Builder::new()
         .name("kelvin-board-restyle".into())
         .spawn(move || {
-            let Restyle { mut pcb, mut scene, uploaded, look } = job;
+            let Restyle { mut pcb, mut scene, uploaded, look, stager } = job;
             pcb.restyle(&mut scene, look);
             scene.build_hit_index();
             scene.share_with(&uploaded);
             drop(uploaded);
+            if let Some(stager) = stager {
+                stager.stage(&mut scene);
+            }
             let _ = send.send((pcb, scene));
             if let Some(waker) = waker {
                 waker();
@@ -314,6 +319,9 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
             pcb.emphasize(&mut scene, &job.emphasis.brightened, &job.emphasis.nets);
             scene.share_with(&job.uploaded);
             drop(job.uploaded);
+            if let Some(stager) = job.stager {
+                stager.stage(&mut scene);
+            }
             let _ = send.send((pcb, scene));
             if let Some(waker) = waker {
                 waker();

@@ -1084,7 +1084,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
             if let Some(reason) = disabled {
                 item = item.help(*reason);
             } else {
-                item = item.hover(c.hover).press(c.active).cursor(Cursor::Pointer).on_press_tx(move |s: &mut State, tx| pick(s, &choice, tx));
+                item = item.hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).on_press_tx(move |s: &mut State, tx| pick(s, &choice, tx));
             }
             item
         }
@@ -1099,7 +1099,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .role("menuitem")
                 .label(*title)
                 .fill(if open { c.active } else { Color::TRANSPARENT })
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .focusable(true)
                 .focus_fill(c.hover)
                 .no_focus_ring()

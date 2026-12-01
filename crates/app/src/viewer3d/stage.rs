@@ -125,7 +125,7 @@ fn cancel_button(s: &State) -> El {
         .radius(radius::ROW)
         .fill(c.ink.alpha(0.06))
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .help("Return to the board")
         .on_press(|s: &mut State| s.run(Action::ClearSelection))

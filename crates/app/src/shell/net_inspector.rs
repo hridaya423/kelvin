@@ -309,7 +309,7 @@ fn net_line(s: &State, position: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if lit { c.accent_wash } else if group.is_some() { c.well } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| pick(s, position));
     for column in COLUMNS {
@@ -356,7 +356,7 @@ fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("checkbox")

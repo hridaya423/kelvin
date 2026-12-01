@@ -30,7 +30,7 @@ fn tab(p: &LibraryTables, c: &Colors, index: usize, title: &str) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("tab")

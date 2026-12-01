@@ -24,7 +24,7 @@ fn action_row(s: &State, action: Action, glyph: &'static Icon, c: &Colors) -> El
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .motion(motion::FAST)
         .role("button")
         .label(name.clone())

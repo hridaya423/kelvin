@@ -38,7 +38,7 @@ fn variables(p: &JobSettings, c: &Colors) -> El {
                 .px(10.0)
                 .gap(8.0)
                 .items_center()
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .on_double_press(move |s: &mut State| s.job_settings_use_variable(at))
                 .child(text(name.clone()).font(ty::LABEL).color(c.ink).w(240.0).truncate())

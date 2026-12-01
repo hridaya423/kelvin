@@ -96,7 +96,7 @@ fn list_view(c: &Colors, k: &Kit, title: &'static str, list: &List, which: Which
             .items_center()
             .radius(radius::ROW)
             .fill(if selected { c.active } else { Color::TRANSPARENT })
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .role("option")
             .on_press(move |s: &mut State| draft(s).list(which).selected = Some(i))
             .child(text(preset["name"].as_str().unwrap_or_default().to_owned()).font(ty::LABEL).color(c.ink).max_lines(1).truncate())

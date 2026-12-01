@@ -230,7 +230,7 @@ fn cell(s: &State, p: &VertexPane, at: usize, column: usize) -> El {
     let body = text(shown.clone()).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(shown.clone());
     sized(row().key(cell_key(at, axis)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Text)
         .motion(motion::FAST)
         .focusable(active)

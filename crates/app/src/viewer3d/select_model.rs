@@ -247,7 +247,7 @@ fn line(s: &State, index: usize) -> El {
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .role("treeitem")
         .label(entry.name.clone())
         .on_press(move |s: &mut State| s.select_model_press(&pick))

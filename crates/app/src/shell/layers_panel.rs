@@ -59,7 +59,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .center()
         .radius(radius::TIP)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .help(if l.visible { "Hide layer" } else { "Show layer" })
         .on_press(move |s: &mut State| {
             if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
@@ -160,7 +160,7 @@ pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>,
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press(press)
         .child(mark)
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
@@ -190,7 +190,7 @@ fn display_options(s: &State) -> Vec<El> {
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .help("Cycle layer colors")
         .help_keys(s.keymap.caps(Action::CycleLayerColors))
         .on_press(|s: &mut State| s.run(Action::CycleLayerColors))
@@ -204,7 +204,7 @@ fn display_options(s: &State) -> Vec<El> {
             .items_center()
             .radius(radius::ROW)
             .cursor(Cursor::Pointer)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .help("Create the color theme User from these layer colors, to edit them")
             .on_press(State::new_color_theme)
             .child(text("New Theme...").font(ty::LABEL).color(c.ink))
@@ -215,7 +215,7 @@ fn display_options(s: &State) -> Vec<El> {
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .help("Open the folder of the color themes")
         .on_press(State::open_theme_folder)
         .child(text("Open Theme Folder").font(ty::LABEL).color(c.ink));
@@ -243,7 +243,7 @@ fn tab(s: &State, which: Tab, label: &str) -> El {
         .center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press(move |s: &mut State| s.appearance.tab = which)
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
 }

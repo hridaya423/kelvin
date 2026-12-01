@@ -119,6 +119,13 @@ fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape => s.cancel_edit(tx),
         Key::Tab => s.travel(name, !ev.mods.shift, tx),
+        Key::Up | Key::Down => {
+            let Some(next) = super::number_step::step_field(&s.ui.inspect.field.text, None, ev.key == Key::Up, ev.mods.shift) else { return false };
+            s.ui.inspect.field.text = next;
+            let end = s.ui.inspect.field.text.len();
+            s.ui.inspect.field.set_selection(0, end);
+            s.ui.inspect.error = None;
+        }
         _ => return false,
     }
     true
@@ -177,7 +184,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
             base.child(cell)
                 .children(chevron)
                 .fill(if editing && d.popup.is_some() { c.active } else { Color::TRANSPARENT })
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .role("button")

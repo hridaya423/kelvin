@@ -108,7 +108,7 @@ pub fn view(s: &State) -> Option<El> {
             .items_center()
             .radius(radius::ROW)
             .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .motion(motion::FAST)
             .cursor(Cursor::Pointer)
             .role("menuitem")

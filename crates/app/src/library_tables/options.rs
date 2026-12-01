@@ -152,7 +152,7 @@ fn choice_row(c: &Colors, options: &Options, index: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("option")

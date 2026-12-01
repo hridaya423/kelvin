@@ -103,7 +103,7 @@ fn checkbox(on: bool, round: bool, c: &Colors) -> El {
 
 fn choice_row(s: &State, key: String, label: &str, on: bool, round: bool, press: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
-    row().key(key).h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().radius(radius::ROW).hover(c.hover).cursor(Cursor::Pointer).on_press(press).child(checkbox(on, round, c)).child(text(label.to_owned()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).shrink())
+    row().key(key).h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().radius(radius::ROW).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).on_press(press).child(checkbox(on, round, c)).child(text(label.to_owned()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).shrink())
 }
 
 fn group(c: &Colors, label: &str) -> El {

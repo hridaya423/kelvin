@@ -71,7 +71,7 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
                 .radius(radius::ROW)
                 .fill(if current { c.active } else { c.raised })
                 .hover(c.hover)
-                .press(c.active)
+                .press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(format!("Import settings from {shown}"))

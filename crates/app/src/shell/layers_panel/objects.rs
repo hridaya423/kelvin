@@ -70,7 +70,7 @@ fn slider(s: &State, id: i32, label: &str, opacity: f64) -> El {
     let fill = SLIDER_W * f32::from(percent) / 100.0;
     el().key(format!("opacity{id}"))
         .size(SLIDER_W, space::ROW_H)
-        .cursor(Cursor::Pointer)
+        .cursor(Cursor::Grab)
         .help(format!("Set opacity of {} \u{b7} {percent}%", label.to_lowercase()))
         .on_drag(move |s: &mut State, d: &mut Drag, _| {
             if d.phase == Phase::Up && d.cancelled() {
@@ -94,7 +94,7 @@ fn eye(s: &State, id: i32, label: &str, visible: bool) -> El {
         .center()
         .radius(radius::TIP)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .help(format!("Show or hide {}", label.to_lowercase()))
         .on_press(move |s: &mut State| {
             if id == LAYER_RATSNEST {

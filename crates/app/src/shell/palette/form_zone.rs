@@ -59,7 +59,7 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
         .py(6.0)
         .radius(radius::ROW)
         .fill(if selected { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("row")
         .label(field.label.clone())

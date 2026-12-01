@@ -173,7 +173,7 @@ fn button_face(c: &Colors, key: String, size: f32, active: bool) -> El {
         .radius(r)
         .fill(if active { c.active } else { Color::TRANSPARENT })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
 }

@@ -69,7 +69,7 @@ fn disclosure(index: usize, path: &str, has_children: bool, collapsed: bool, c: 
         .size(16.0, 16.0)
         .center()
         .radius(radius::TIP)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .help(if collapsed { "Expand" } else { "Collapse" })
         .on_press(move |s: &mut State| {

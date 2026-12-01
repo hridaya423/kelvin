@@ -43,7 +43,7 @@ fn provider_row(p: &RemoteSymbols, c: &Colors, at: usize) -> El {
         .gap(12.0)
         .items_center()
         .fill(if selected { c.accent.alpha(0.12) } else { c.well.alpha(0.0) })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(title_of(entry))

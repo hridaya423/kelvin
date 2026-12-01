@@ -96,7 +96,7 @@ fn line(at: usize, alternate: &Alternate, selected: bool, c: &Colors) -> El {
         .items_center()
         .radius(radius::TIP)
         .fill(if selected { c.active } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("button")

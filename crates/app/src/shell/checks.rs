@@ -101,7 +101,7 @@ fn severity_toggle(s: &State, severity: Severity, bit: i32, (count, overflowed):
         .items_center()
         .radius(radius::TIP)
         .fill(if on { c.active } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("checkbox")
@@ -120,10 +120,18 @@ fn filter(s: &State, k: &Kit, c: &Colors) -> El {
         Checker::Design => engine.design().board.is_some(),
     });
     let action = if s.checks.shown == Checker::Design { Action::RunDrc } else { Action::RunErc };
-    let run = Button::new(format!("Run {}", s.checks.shown.short()))
+    let short = s.checks.shown.short();
+    let why = if s.checks.running.is_some() {
+        Some(format!("A check is running. Cancel it to start {short} again."))
+    } else if !available {
+        Some(format!("Open a {} to run {short}.", if s.checks.shown == Checker::Design { "board" } else { "schematic" }))
+    } else {
+        None
+    };
+    let run = Button::new(format!("Run {short}"))
         .control_size(ControlSize::Regular)
-        .disabled(!available || s.checks.running.is_some())
-        .help(s.action_name(action))
+        .disabled(why.is_some())
+        .help(why.unwrap_or_else(|| s.action_name(action)))
         .on_press(move |s: &mut State| s.run(action))
         .build(k)
         .key("checks-run");
@@ -157,7 +165,7 @@ fn options(s: &State, k: &Kit) -> El {
 }
 
 fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
-    let running = s.checks.running.as_ref()?;
+    let running = s.checks.running.as_ref().filter(|running| running.busy)?;
     let phase = running.progress.message();
     let phase = if phase.is_empty() { "Starting\u{2026}".to_owned() } else { phase };
     let cancel = Button::new(if running.progress.is_cancelled() { "Canceling\u{2026}" } else { "Cancel" })
@@ -170,6 +178,7 @@ fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
         .key("checks-cancel");
     Some(
         col().key("checks-progress")
+            .transition(motion::enter_only(motion::FAST))
             .px(12.0)
             .pb(12.0)
             .gap(4.0)
@@ -243,7 +252,7 @@ fn page_tabs(s: &State, c: &Colors) -> El {
             .pt(4.0)
             .gap(2.0)
             .radius(radius::TIP)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .cursor(Cursor::Pointer)
             .motion(motion::FAST)
             .role("tab")
@@ -270,7 +279,7 @@ fn ignored_row(s: &State, index: usize, c: &Colors) -> El {
         .gap(10.0)
         .items_center()
         .radius(radius::ROW)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_secondary_press(move |s: &mut State, at, _| edit::ignored_menu(s, index, [at.x, at.y]))
         .help("Right-click to change the severity of this test")
         .child(el().size(10.0, 10.0).center().child(el().size(6.0, 1.5).radius(radius::FULL).fill(c.ink_muted)))
@@ -363,7 +372,7 @@ fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mu
         .items_center()
         .radius(radius::TIP)
         .fill(if on { c.active } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("tab")
@@ -422,7 +431,7 @@ fn blend_slider(blend: u8, c: &Colors) -> El {
         .items_center()
         .grow(1.0)
         .h(space::ROW_H)
-        .cursor(Cursor::Pointer)
+        .cursor(Cursor::Grab)
         .help(format!("Blend the board footprint into the library footprint: {blend}%"))
         .on_drag(|s: &mut State, d: &mut Drag, _| {
             if d.phase == Phase::Up && d.cancelled() {
@@ -489,7 +498,7 @@ fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
 }
 
 fn note(title: &str, line: String, c: &Colors) -> El {
-    col().px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
+    col().key("checks-note").transition(motion::at_once()).px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
 fn empty_page(s: &State) -> &'static str {
@@ -689,7 +698,7 @@ pub fn view(s: &State) -> El {
         note("Not checked yet", format!("Run {} to show the {} markers here and on the canvas.", shown.short(), shown.name()), c)
     } else {
         let rows = (!s.checks.rows.is_empty()).then(|| list(s, c));
-        col().shrink().min_h(0.0).child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
+        col().key("checks-results").transition(motion::at_once()).shrink().min_h(0.0).child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
     let face = face(col(), "checks-face").shrink().min_h(0.0).child(header(s, &k, c)).child(filter(s, &k, c));
     let face = if available == Some(true) { face.child(options(s, &k)) } else { face };

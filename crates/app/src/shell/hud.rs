@@ -82,7 +82,7 @@ pub fn search_trigger(s: &State) -> El {
         .pr(8.0)
         .gap(10.0)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press_tx(|s: &mut State, tx| {
             tx.instant();
             s.run(Action::Palette);
@@ -164,7 +164,7 @@ pub fn status(s: &State) -> El {
                 .h(space::STATUS_H - 4.0)
                 .items_center()
                 .radius(radius::ROW)
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(s.keymap.preset.name())

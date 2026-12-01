@@ -34,7 +34,7 @@ fn recent(s: &State, p: &ImageConverter, c: &Colors) -> Option<El> {
             .items_center()
             .radius(radius::ROW)
             .hover(c.hover)
-            .press(c.active)
+            .press(c.pressed)
             .cursor(Cursor::Pointer)
             .role("button")
             .label(format!("Open {name}"))

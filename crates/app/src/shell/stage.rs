@@ -398,10 +398,10 @@ impl State {
         sheets.bounds(&self.canvases[SHEET].scene, &sheets.items.iter().map(|i| i.uuid).collect())
     }
 
-    pub fn zoom_to_objects(&mut self) {
+    pub fn zoom_to_objects(&mut self, animate: bool) {
         match self.objects_extent() {
-            Some((lo, hi)) => self.frame(SHEET, lo, hi, true),
-            None => self.fit(self.ui.view, true),
+            Some((lo, hi)) => self.frame(SHEET, lo, hi, animate),
+            None => self.fit(self.ui.view, animate),
         }
     }
 

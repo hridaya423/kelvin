@@ -240,7 +240,7 @@ fn preset_row(s: &State, layers: &[(PcbLayerId, String)], index: usize, info: &L
         .size(24.0, 24.0)
         .center()
         .radius(radius::TIP)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("button")
         .label("Remove preset")

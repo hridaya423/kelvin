@@ -69,7 +69,7 @@ fn tree_row(s: &State, i: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut State, tx| {

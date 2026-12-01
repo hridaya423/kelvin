@@ -296,7 +296,7 @@ fn selector(s: &State, calculator: &Calculator, form: &Form) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if open { c.active } else { c.hover })
-        .hover(c.active)
+        .hover(c.active).press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("combobox")

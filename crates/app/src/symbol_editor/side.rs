@@ -21,7 +21,7 @@ fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, 
             .center()
             .radius(radius::ROW)
             .cursor(Cursor::Pointer)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .help(help)
             .help_keys([key_name])
             .on_press(move |s: &mut State| step(s, by))
@@ -155,7 +155,7 @@ fn field_row(s: &State, field: &FieldRow) -> El {
         let shown = if field.text.is_empty() { text("Empty").font(ty::LABEL).color(c.ink_muted) } else { text(field.text.clone()).font(ty::LABEL).color(if field.visible { c.ink } else { c.ink_muted }) };
         return base
             .cursor(Cursor::Text)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .help(if field.text.is_empty() { format!("Edit {}", field.name) } else { field.text.clone() })
             .on_press_tx(move |s: &mut State, tx| s.begin_symbol_field_edit(&name, tx))
             .child(el().grow(1.0).min_w(0.0).child(shown.truncate()))
@@ -175,7 +175,7 @@ fn action(s: &State, key: &'static str, label: &'static str, command: &'static s
         .px(12.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press_tx(move |s: &mut State, tx| match command {
             "lib_symbol.pin_table" => s.open_pin_table(),
             "lib_symbol.set_properties" => s.open_lib_properties(),
@@ -216,7 +216,7 @@ fn pin_row(s: &State, i: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if picked { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .help("Select this pin on the drawing")
         .on_press(move |s: &mut State| s.select_symbol_part(id))

@@ -105,7 +105,7 @@ fn option_row(s: &State, at: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if pick.index == Some(at) { c.active } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("option")
         .on_press_tx(move |s: &mut State, tx| s.fp_fields_choose(at, tx))

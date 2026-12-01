@@ -80,8 +80,23 @@ Kept, and why:
 
 ## Proof
 
-Disk wait: on 2026-12-01 08:16, drive C had 12 GB free and drive D 45 GB free, both under the brief's floors (20 GB and 60 GB). The rebuild for the form footer strip (uncommitted in `crates/app/src/shell/palette/form.rs`) failed at that time, and no cargo command starts until both floors hold again.
+Branch head binary: `D:/kelvin/polish/visual/bin-after/kelvin-app.exe`, built at `adb9d1c6c` in `C:/kelvin-build/target-speed-undo` (the orchestrator moved this agent there on 2026-12-01, when drive D fell under its 60 GB floor). Start binary: `bin-start/` (`4ccbf04fc`).
 
-Done while waiting: `snaps.py` with the start binary on UHD and 4070 (16 of 16 cases exit 0; pictures in `C:/kelvin-build/tmp-polish-visual/measure/snaps/start-<adapter>`).
+- `cargo check --profile perf --workspace --all-targets`: exit 0.
+- kelvin-app suite: 1547 passed, 1 failed, 26 ignored. The failure is `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` (known, not this agent's: a path that does not exist on this machine).
+- kelvin-render tests: 84 passed, 0 failed.
+- `xtask comments`: 0 forbidden in 0 files.
+- Targeted groups after the last fixes (`theme::`, `viewer3d::export`, `sheet_strip`, `menu`): 95 passed, 0 failed.
+- px.sh: not run. The `pcb_snap` binaries that it names (`bin-swap`, `bin-dev`) do not exist any more, and `git diff --stat 4ccbf04fc -- crates/render crates/engine vendor` is empty: the branch cannot change a render or engine picture. `snaps.py` checks the canvas inside the app (below).
+- Pictures: `after/` and `after-small/` (361 captures, all exit 0) against `before/` and `before-small/`. `compare/diff.txt`: 359 pairs, 352 changed, 7 identical. The 7 identical pairs are 3D pictures that show "Building the 3D view" in both sets (the batch does not wait for the build). Loaded 3D pairs: `loaded3d/` (`--frames 400`, 1920x1080 and 1280x720, OpenGL and ray traced): the models and board are the same; the background is the chrome ground instead of KiCad's lavender; the zoom reads "100%" instead of "1.00". Sheets: `compare/sheet-000.png` to `sheet-082.png`.
+- `snaps.py` (1440x900, jetson board), start against head:
+  - 4070: board 7172, selection 16378, menu 7172, drag 17434, dropped 18001, edit-click 17443, click-menu 8201, click-end 18051 pixels. Every difference is in the chrome: the layers panel (swatch cell 24 px), the status bar (KiCad decimals), the inspector (KiCad decimals, Secondary action button), the Checks card (Run ERC 24 px, Secondary), the search pill. The canvas regions are identical.
+  - UHD: board 7171, selection 16381, menu 7171, drag 17538, dropped 18004, edit-click 17446, click-menu 8200, click-end 18054. The same chrome regions, plus 101 canvas pixels in `drag`: short lines of the dragged footprint at 741..757, 412..414. This is a timing race, not a picture change: five runs of the start binary give the same canvas; five runs of the head binary give 101, 75, 0, 75 and 75 differing pixels (one run equals the start exactly). The UHD adapter also differs between two runs of one binary in `dropped` and `edit-click` (22,890 and 22,082 pixels, whole window). See frame times.
+- Frame times (`loop.py`, jetson board, 1440x900, CPU ms per frame in the gesture windows, p50 / p95). The machine was not quiet: 2 to 11 cargo or rustc processes of other lanes ran beside every run, and sometimes another kelvin-app. Start and head runs alternate.
+  - Click, 20 clicks: UHD start 3.72 / 7.64 and 3.56 / 8.31, head 3.31 / 7.10 and 3.25 / 7.68; 4070 start 2.35 / 5.45 and 2.28 / 5.70, head 2.11 / 5.32 and 2.07 / 4.86. Head is faster in all four pairs (fewer fades on a click).
+  - Drag, 240 moves: UHD start 10.01 / 13.59 and 9.31 / 13.81, head 9.96 / 14.34 and 9.43 / 12.01; 4070 start 8.43 / 16.81 and 10.61 / 27.65, head 9.57 / 19.00 and 9.66 / 23.00. Inside the spread of one binary.
+  - Pan, 20 middle-button drags: 4070 start 6.21 / 8.11 and 6.95 / 10.38, head 6.96 / 10.53 and 6.74 / 10.57. UHD, six pairs: start p50 9.08, 8.96, 10.59, 10.39, 10.25, 9.23 (median 9.7); head 9.22, 9.80, 9.96, 10.20, 11.33, 10.42 (median 10.1). Head was faster in two pairs and slower in four; the spread of one binary is 1.6 ms. Not settled on this machine under load.
+  - Load-independent: the frames of both binaries have the same scene edges (pan 1480, drag 2100) and the same number of animating frames (pan 145 of 1776, drag 199 of 419, click 380 of 1788). The UI tree has 2 to 3 more elements in the head (pan median 117 against 115): a length shows its unit as a separate muted text.
+- Memory (`measure/mem.py`, pan script, 1500 frames, peak working set / peak private bytes): UHD start 1585 / 1579 and 1573 / 1562 MB, head 1558 / 1555 and 1560 / 1558 MB; 4070 start 1171 / 1681 and 1171 / 1684 MB, head 1175 / 1617 and 1104 / 1483 MB. No growth.
+- Tools: `snaps.py` read two click scripts from other lanes' folders, and one of them was deleted during this work. The copies that the start run had written (`measure/snaps/click-*.json`) are now in `measure/scripts/`, and the tool reads them from there.
 
-Pending: after pictures, snaps.py on both adapters, px.sh, frame times, `cargo check --profile perf --workspace --all-targets`, the kelvin-app suite, the kelvin-render tests, the comments check.

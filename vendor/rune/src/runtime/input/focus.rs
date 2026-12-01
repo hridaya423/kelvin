@@ -208,9 +208,10 @@ impl<S: 'static> Runtime<S> {
         if !self.focus.keyboard() { return None; }
         let i = self.focused_index()?;
         let n = &self.nodes[i];
-        // A focused link shows its focus with its own hover look.
+        // A focused link shows its focus with its own hover look. A text field shows its caret,
+        // and under `Cx::web_focus` the ring too, as a browser's `:focus-visible` does.
         // A modal that holds focus itself (`Cx::web_focus`) shows none, as a web dialog doesn't.
-        if n.input.is_some() || n.focus.highlight.is_some() || self.link_focused(i) || !self.can_focus(i) { return None; }
+        if (n.input.is_some() && !self.defaults.web_focus) || n.focus.highlight.is_some() || self.link_focused(i) || !self.can_focus(i) { return None; }
         if self.group(i).is_some_and(|g| LIST_ROLES.contains(&self.nodes[g].role) || VERTICAL_ROLES.contains(&self.nodes[g].role)) {
             return None;
         }
@@ -224,7 +225,7 @@ impl<S: 'static> Runtime<S> {
     pub(super) fn forced_default_ring(&self, i: usize) -> bool {
         if !self.defaults.force_focus_rings || !self.can_focus(i) { return false; }
         let n = &self.nodes[i];
-        if n.input.is_some() || n.focus.highlight.is_some() || self.link_count(i) > 0 { return false; }
+        if (n.input.is_some() && !self.defaults.web_focus) || n.focus.highlight.is_some() || self.link_count(i) > 0 { return false; }
         if self.group(i).is_some_and(|g| LIST_ROLES.contains(&self.nodes[g].role) || VERTICAL_ROLES.contains(&self.nodes[g].role)) {
             return false;
         }
@@ -372,10 +373,22 @@ impl<S: 'static> Runtime<S> {
         let newly_requested = |p: &str, edit: &crate::edit::TextEdit| {
             !self.focus.is(p) && !was_focused(edit, p)
         };
+        let seen = std::mem::take(&mut self.autofocus_shown);
+        let mut mounted = None;
+        for j in (0..nodes.len()).filter(|&j| nodes[j].focus.autofocus && shown(j)) {
+            let name = nodes[j].key.clone().unwrap_or_else(|| nodes[j].path.clone());
+            if mounted.is_none() && !seen.contains(&name) {
+                mounted = (j..nodes.len()).take_while(|&k| within(&nodes[k].path, &nodes[j].path))
+                    .find(|&k| shown(k) && (self.takes_focus(&nodes[k]) || nodes[k].input.as_ref().is_some_and(|i| i.access.is_some())))
+                    .map(|k| nodes[k].path.clone());
+            }
+            self.autofocus_shown.push(name);
+        }
         let next = requested.clone().find(|&(p, edit)| newly_requested(p, edit))
             .or_else(|| virtual_req().filter(|&(p, edit)| newly_requested(p, edit)).min_by_key(|&(p, _)| p))
             .map(|(p, _)| p.to_owned())
             .or_else(|| asked.as_ref().map(|(p, ..)| p.clone()))
+            .or(mounted)
             .or(restore)
             .or_else(|| self.focus.owned().filter(|p| (0..nodes.len()).any(|j| &nodes[j].path == p && shown(j)
                 && (self.takes_focus(&nodes[j]) || nodes[j].input.as_ref().is_some_and(|i| i.edit.focused)))
@@ -502,7 +515,8 @@ impl<S: 'static> Runtime<S> {
                 .or_else(|| all.iter().copied().find(|&j| self.group(j) == Some(g)));
             chosen == Some(i)
         }).collect();
-        order.sort_by_key(|&i| { let n = self.nodes[i].focus.order; (if n > 0 { n } else { i32::MAX }, i) });
+        let rank = |i: usize| std::iter::successors(Some(i), |&p| self.nodes[p].parent).map(|p| self.nodes[p].focus.order).find(|&o| o != 0).unwrap_or(0);
+        order.sort_by_key(|&i| { let n = rank(i); (if n > 0 { n } else { i32::MAX }, i) });
         order
     }
     /// F6 (Shift+F6 back): focus moves to the next landmark (`banner`, `navigation`, `main`,
@@ -537,7 +551,7 @@ impl<S: 'static> Runtime<S> {
         LANDMARK_ROLES.contains(&n.role) || (n.role == "region" && n.label.as_deref().is_some_and(|l| !l.trim().is_empty()))
     }
     /// Node `j` is node `i` or inside it.
-    fn inside(&self, j: usize, i: usize) -> bool {
+    pub(super) fn inside(&self, j: usize, i: usize) -> bool {
         let (p, root) = (self.nodes[j].path.as_str(), self.nodes[i].path.as_str());
         p == root || root.is_empty() || (p.len() > root.len() && p.starts_with(root) && p.as_bytes()[root.len()] == b'/')
     }

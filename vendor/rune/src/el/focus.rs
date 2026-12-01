@@ -104,7 +104,8 @@ impl El {
         focus.opt_out = !enabled;
         self
     }
-    /// Positive overrides precede document order (0); negative values skip Tab only.
+    /// Positive overrides precede document order (0); negative values skip Tab only. A positive
+    /// value on a container ranks the controls inside it that set none of their own.
     pub fn tab_index(mut self, order: i32) -> Self {
         if order != 0 || !self.cold.focus.is_empty() {
             self.cold_mut().focus.order = order;

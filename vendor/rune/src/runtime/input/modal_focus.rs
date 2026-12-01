@@ -144,18 +144,16 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// What the top modal focuses: its `El::autofocus` control, else under `Cx::web_focus` its
-    /// first text field and otherwise its first Tab stop, else the modal itself, as a web dialog
-    /// focuses its content (Kobalte's `onOpenAutoFocus` in OpenCode's `Dialog`).
+    /// What the top modal focuses: its `El::autofocus` control (or the first control inside it),
+    /// else its first text field, else its default button, else the modal itself: never a
+    /// control the user did not choose, such as a destructive button that comes first.
     fn modal_initial_focus(&self) -> Option<String> {
         let i = self.active_modal()?;
         let inside = |j: usize| self.modal_member(j) && j > i;
-        let autofocus = (i..self.nodes.len()).find(|&j| inside(j) && self.nodes[j].focus.autofocus && self.can_focus(j));
-        let first = if self.defaults.web_focus {
-            (i..self.nodes.len()).find(|&j| inside(j) && self.nodes[j].input.is_some() && self.can_focus(j))
-        } else {
-            self.tab_order().first().copied()
-        };
-        Some(autofocus.or(first).map_or_else(|| self.nodes[i].path.clone(), |j| self.nodes[j].path.clone()))
+        let autofocus = (i..self.nodes.len()).find(|&j| inside(j) && self.nodes[j].focus.autofocus)
+            .and_then(|a| (a..self.nodes.len()).take_while(|&j| self.inside(j, a)).find(|&j| self.can_focus(j)));
+        let field = (i..self.nodes.len()).find(|&j| inside(j) && self.nodes[j].input.is_some() && self.can_focus(j));
+        let main = (i..self.nodes.len()).find(|&j| inside(j) && self.nodes[j].focus.default && self.can_focus(j));
+        Some(autofocus.or(field).or(main).map_or_else(|| self.nodes[i].path.clone(), |j| self.nodes[j].path.clone()))
     }
 }

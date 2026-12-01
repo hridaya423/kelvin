@@ -267,9 +267,6 @@ impl State {
             self.ui.pcbnew.editing_magnetic_all_layers = all;
             save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
         }
-        if self.ui.common.input_hotkey_feedback {
-            self.toast("Object Snapping", if all { "All Layers" } else { "Active Layer" }, false);
-        }
     }
 
     pub fn board_display_checked(&self, action: Action) -> Option<bool> {

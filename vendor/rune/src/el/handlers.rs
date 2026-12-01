@@ -286,6 +286,18 @@ impl El {
         }));
         self
     }
+    /// `on_secondary_press` fires when the secondary button goes down, not when it comes up.
+    /// The release then presses the element under the pointer if the pointer moved away from
+    /// the press (a press, drag and release over a menu's item); a release that did not move
+    /// leaves what the press opened as it is.
+    pub fn secondary_on_down(mut self, on: bool) -> Self {
+        if on {
+            self.handlers.secondary_on_down = true;
+        } else if let Some(h) = self.handlers.get_mut_if_some() {
+            h.secondary_on_down = false;
+        }
+        self
+    }
     /// [`El::on_secondary_press`] with the point in this element's own layout points too, as
     /// [`Drag`] gives them, so a canvas finds what was right-clicked at any zoom. Open the menu
     /// at [`PointerEvent::window`].

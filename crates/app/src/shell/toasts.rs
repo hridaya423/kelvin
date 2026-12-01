@@ -6,6 +6,7 @@ use super::keymap::Action;
 use crate::theme::{motion, space, text as ty};
 
 pub const LIFETIME: f64 = 4.0;
+pub const LEAVE: f64 = 0.15;
 pub const LIFT: f32 = space::CONTROL + 8.0;
 const PAD_Y: f32 = 12.0;
 const GAP: f32 = 2.0;
@@ -25,6 +26,18 @@ pub struct Toast {
     pub undo: bool,
     pub action: Option<(&'static str, Action)>,
     pub born: f64,
+    pub leaving: bool,
+}
+
+pub fn expire(toasts: &mut Vec<Toast>, now: f64) -> bool {
+    let mut changed = false;
+    for toast in toasts.iter_mut().filter(|t| !t.leaving && now - t.born >= LIFETIME) {
+        toast.leaving = true;
+        changed = true;
+    }
+    let before = toasts.len();
+    toasts.retain(|t| now - t.born < LIFETIME + LEAVE);
+    changed || before != toasts.len()
 }
 
 pub fn view(s: &State) -> El {
@@ -38,6 +51,8 @@ pub fn view(s: &State) -> El {
             .gap(GAP)
             .role("status")
             .motion(motion::MODERATE)
+            .opacity(if t.leaving { 0.0 } else { 1.0 })
+            .opacity_motion(motion::exit_tween(motion::MODERATE_EXIT))
             .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, 8.0))
             .child(row().gap(8.0).items_start().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).max_lines(2).min_w(0.0).shrink()).child(spacer()).children(t.undo.then(|| {
                 row().key(format!("toast-undo{}", t.id)).gap(6.0).items_center().child(text("Undo").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &s.keymap.caps(Action::Undo)))

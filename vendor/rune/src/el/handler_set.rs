@@ -19,6 +19,7 @@ pub(crate) struct Handlers {
     pub on_press: Option<PressFn>,
     pub on_double_press: Option<PressFn>,
     pub on_secondary_press: Option<PointerFn>,
+    pub secondary_on_down: bool,
     /// `El::on_middle_press`.
     pub on_middle_press: Option<PressFn>,
     pub on_hover: Option<PressFn>,
@@ -110,6 +111,7 @@ impl Empty for Handlers {
         on_press: None,
         on_double_press: None,
         on_secondary_press: None,
+        secondary_on_down: false,
         on_middle_press: None,
         on_hover: None,
         on_hover_change: None,

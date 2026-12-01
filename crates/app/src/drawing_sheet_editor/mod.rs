@@ -468,8 +468,7 @@ pub fn window_title(project: &str, dirty: bool) -> String {
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
     tx.set_title(window_title(&s.doc.project, s.doc.dirty));
-    let before = s.ui.toasts.len();
-    s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
+    let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     auto_layout(s);
     let blurred = panel::commit_blurred(s);
     let tracked = tools::track(s);
@@ -485,7 +484,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let one_to_one = 96.0 / 25.4e6 * 100.0;
     let zoom = format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0);
     s.zoom.set(zoom);
-    blurred || tracked || before != s.ui.toasts.len()
+    blurred || tracked || toasts_expired
 }
 
 fn world(s: &State, point: [f32; 2]) -> V2 {

@@ -362,7 +362,7 @@ impl<S: 'static> Runtime<S> {
             let id = n.id;
             changed |= self.scene.store().target(id, P_PRESS).unwrap_or(0.0) != pressed as u8 as f32;
             if paint_tracks::ready_from_rest(&mut self.scene, id, P_PRESS, 0.0, pressed as u8 as f32) {
-                self.scene.animate(id, P_PRESS, pressed as u8 as f32, if pressed { motion::INSTANT } else { motion::SNAPPY });
+                self.scene.animate(id, P_PRESS, pressed as u8 as f32, if pressed { Anim::INSTANT } else { rune_motion::Curve::tween(0.1, rune_motion::Easing::EASE_OUT).into() });
             }
             if let Some(k) = press_scale {
                 // Down follows the hand; the release springs back with a little life.

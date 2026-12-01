@@ -33,6 +33,7 @@ accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f7
 
 [patch."https://github.com/anomalyco/rune"]
 rune = { path = "vendor/rune" }
+rune-kit = { path = "vendor/rune-kit" }
 
 [profile.dev]
 debug = false

@@ -304,6 +304,10 @@ pub use rune_motion::Stagger;
 pub use rune_motion::StaggerFrom;
 pub use rune_motion::StepPosition;
 pub use rune_motion::Transition;
+
+pub fn default_transition() -> Transition {
+    Transition::opacity().springs(rune_motion::SpringPair::new(rune_motion::Spring::new(0.16, 0.0), rune_motion::Spring::new(0.12, 0.0)))
+}
 pub use rune_motion::Travel;
 pub use rune_motion::Vec2;
 pub use rune_motion::Velocity;

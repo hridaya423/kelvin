@@ -624,6 +624,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_snap_mark_of_each_kind_of_anchor_looks_different() {
+        use crate::shell::{State, View};
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let kinds = [PT_CORNER, PT_END, PT_MID, PT_CENTER, PT_ON_ELEMENT, PT_QUADRANT];
+        let looks: Vec<String> = kinds.iter().map(|&types| format!("{:?}", indicator(&s, Anchor { pos: V2::ZERO, types }, rune::Color::TRANSPARENT))).collect();
+        for (a, b) in (0..kinds.len()).flat_map(|a| (a + 1..kinds.len()).map(move |b| (a, b))) {
+            assert_ne!(looks[a], looks[b], "kind {} and kind {} have the same mark", kinds[a], kinds[b]);
+        }
+    }
+
+    #[test]
     fn align_rounds_to_the_grid_about_the_origin() {
         assert_eq!(align(V2::new(1_240_000, -760_000), 500_000.0, V2::ZERO), V2::new(1_000_000, -1_000_000));
         assert_eq!(align(V2::new(1_260_000, 0), 500_000.0, V2::new(10, 0)), V2::new(1_500_010, 0));

@@ -1225,13 +1225,13 @@ mod tests {
                 d.dx = dx;
                 d
             };
-            let started = |s: &State| s.tools.active.is_some() || s.ui.marquee.is_some();
+            let started = |s: &State| s.tools.select.press_due().is_none();
             let mut tx = Tx::default();
             primary(&mut s, &drag(Phase::Down, 0.0), &mut tx);
             primary(&mut s, &drag(Phase::Move, DRAG_SLOP - 1.0), &mut tx);
             assert!(!started(&s), "a move of {} points is no drag in {view:?}", DRAG_SLOP - 1.0);
             primary(&mut s, &drag(Phase::Up, DRAG_SLOP - 1.0), &mut tx);
-            assert!(!s.tools.select.press_due().is_none() || !s.selected.is_empty() || s.tools.select.pending.is_some(), "the release is a click in {view:?}");
+            assert!(s.tools.select.press_due().is_none() && s.tools.active.is_none() && s.ui.marquee.is_none(), "the release is a click in {view:?}");
             s.tools.select.cancel();
             s.set_selection(HashSet::new());
 

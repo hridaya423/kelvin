@@ -72,9 +72,40 @@ impl Default for ViewOptions {
 
 #[derive(Clone)]
 struct Entry {
-    handles: Vec<Handle>,
+    handles: Handles,
     deps: u8,
     bounds: Option<(V2, V2)>,
+}
+
+#[derive(Clone)]
+enum Handles {
+    One(Handle),
+    Many(Box<[Handle]>),
+}
+
+impl From<Vec<Handle>> for Handles {
+    fn from(handles: Vec<Handle>) -> Handles {
+        match *handles.as_slice() {
+            [one] => Handles::One(one),
+            _ => Handles::Many(handles.into_boxed_slice()),
+        }
+    }
+}
+
+impl std::ops::Deref for Handles {
+    type Target = [Handle];
+    fn deref(&self) -> &[Handle] {
+        match self {
+            Handles::One(one) => std::slice::from_ref(one),
+            Handles::Many(many) => many,
+        }
+    }
+}
+
+impl PartialEq for Handles {
+    fn eq(&self, other: &Handles) -> bool {
+        **self == **other
+    }
 }
 
 struct PaintedPrim {
@@ -119,6 +150,10 @@ impl Owner {
         Owner(kind | (a as u64) << 4 | (b as u64) << 34)
     }
 
+    fn id(self) -> ItemId {
+        self.item().expect("an item key names an item")
+    }
+
     fn item(self) -> Option<ItemId> {
         let (a, b) = ((self.0 >> 4 & ((1 << 30) - 1)) as usize, (self.0 >> 34) as usize);
         Some(match self.0 & 15 {
@@ -145,7 +180,7 @@ pub struct BoardScene {
     settings: RenderSettings,
     pixels_per_nm: f64,
     layers: HashMap<(i32, Paint), LayerId>,
-    items: Arc<HashMap<ItemId, Entry>>,
+    items: Arc<HashMap<Owner, Entry>>,
     owners: Arc<Vec<Owner>>,
     bounds: Option<(V2, V2)>,
     board_page: BoardPage,
@@ -304,7 +339,7 @@ impl BoardScene {
     }
 
     pub fn handles(&self, item: ItemId) -> &[Handle] {
-        self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
+        self.items.get(&Owner::of(item)).map_or(&[], |e| &e.handles)
     }
 
     pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
@@ -312,7 +347,7 @@ impl BoardScene {
     }
 
     pub fn handle_count(&self, item: ItemId) -> usize {
-        self.items.get(&item).map_or(0, |e| e.handles.len())
+        self.items.get(&Owner::of(item)).map_or(0, |e| e.handles.len())
     }
 
     pub fn digest(&self) -> Vec<u64> {
@@ -322,7 +357,7 @@ impl BoardScene {
         let mut layers: Vec<_> = self.layers.iter().collect();
         layers.sort_unstable();
         layers.hash(&mut h);
-        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item, &e.handles, e.deps)).collect();
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), &*e.handles, e.deps)).collect();
         items.sort_unstable();
         items.hash(&mut h);
         (&self.owners, self.bounds).hash(&mut h);
@@ -351,7 +386,7 @@ impl BoardScene {
         layers.sort_unstable();
         let order: Vec<(i32, Option<Paint>)> = self.scene.draw_order().into_iter().filter(|&i| drawn[i]).map(|i| name(i as u32)).collect();
         let shape = |h: &Handle| contents[h.0 as usize].map(|(layer, content)| (name(layer), content));
-        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (*item, e.handles.iter().map(shape).collect::<Vec<_>>(), e.deps, e.bounds)).collect();
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), e.handles.iter().map(shape).collect::<Vec<_>>(), e.deps, e.bounds)).collect();
         items.sort_unstable();
         let hash = |value: &dyn Fn(&mut DefaultHasher)| {
             let mut h = DefaultHasher::new();
@@ -362,8 +397,8 @@ impl BoardScene {
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
-        if let Some(e) = self.items.get(&item) {
-            for &h in &e.handles {
+        if let Some(e) = self.items.get(&Owner::of(item)) {
+            for &h in e.handles.iter() {
                 self.scene.set_emphasis(h, emphasis);
             }
         }
@@ -416,7 +451,7 @@ impl BoardScene {
         let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         for (&item, painted) in items.iter().zip(painted) {
             self.repainted.insert(item);
-            match self.items.get(&item).cloned() {
+            match self.items.get(&Owner::of(item)).cloned() {
                 Some(entry) if self.fits(&entry, &painted) => self.rewrite(item, &entry, painted),
                 _ => {
                     self.release(item);
@@ -427,9 +462,9 @@ impl BoardScene {
     }
 
     fn release(&mut self, item: ItemId) {
-        if let Some(old) = Arc::make_mut(&mut self.items).remove(&item) {
+        if let Some(old) = Arc::make_mut(&mut self.items).remove(&Owner::of(item)) {
             let owners = Arc::make_mut(&mut self.owners);
-            for h in old.handles {
+            for &h in old.handles.iter() {
                 self.scene.remove(h);
                 owners[h.0 as usize] = Owner::NONE;
             }
@@ -517,7 +552,8 @@ impl BoardScene {
         let mut next = 0u32;
         for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
             let count = count as u32;
-            all.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps, bounds });
+            let handles = if count == 1 { Handles::One(Handle(next)) } else { Handles::Many((next..next + count).map(Handle).collect()) };
+            all.insert(Owner::of(item), Entry { handles, deps, bounds });
             owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
             next += count;
         }
@@ -568,11 +604,11 @@ impl BoardScene {
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
-        Arc::make_mut(&mut self.items).insert(item, Entry { handles, deps: painted.items[0].1, bounds: painted.items[0].2 });
+        Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: handles.into(), deps: painted.items[0].1, bounds: painted.items[0].2 });
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
-        let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
+        let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(i, _)| i.id()).collect();
         let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         self.repainted.extend(items.iter().copied());
         for (item, painted) in items.into_iter().zip(painted) {
@@ -655,8 +691,9 @@ impl BoardScene {
         let fields: Vec<ItemId> = self
             .items
             .iter()
+            .map(|(item, e)| (item.id(), e))
             .filter(|(item, e)| e.deps & deps::SELECTION != 0 && matches!(item, ItemId::FpField(f, _) if board.footprints.get(*f).is_some_and(|fp| changed.contains(&fp.uuid))))
-            .map(|(&item, _)| item)
+            .map(|(item, _)| item)
             .collect();
         self.update_items(board, inputs, &fields);
     }

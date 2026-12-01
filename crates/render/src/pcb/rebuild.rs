@@ -180,11 +180,11 @@ impl BoardScene {
         self.scene.clear_emphasis();
         let old_items = std::mem::take(&mut self.items);
         for item in &plan.released {
-            self.drop_shapes(old_items.get(item).map_or(&[][..], |e| e.handles.as_slice()));
+            self.drop_shapes(old_items.get(&Owner::of(*item)).map_or(&[][..], |e| &e.handles));
         }
         let remap = &plan.remap;
         let kept = |item: &ItemId| !plan.released.contains(item) && !plan.again.contains_key(item);
-        self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(item)).map(|(&item, e)| (remap.of(item).expect("a kept item has a place on the new board"), e.clone())).collect());
+        self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(&item.id())).map(|(item, e)| (Owner::of(remap.of(item.id()).expect("a kept item has a place on the new board")), e.clone())).collect());
         if remap.shifted {
             Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.item().and_then(|item| remap.of(item)).map_or(Owner::NONE, Owner::of));
         }
@@ -198,7 +198,7 @@ impl BoardScene {
         let painted: Vec<Painted> = order.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         let mut placed = Vec::new();
         for (item, painted) in order.into_iter().zip(painted) {
-            match again.get(&item).map(|old| &old_items[old]) {
+            match again.get(&item).map(|old| &old_items[&Owner::of(*old)]) {
                 Some(entry) if self.fits(entry, &painted) => self.rewrite(item, entry, painted),
                 Some(entry) => {
                     self.drop_shapes(&entry.handles);
@@ -257,8 +257,8 @@ impl BoardScene {
             entry.handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
         }
         let (_, deps, bounds) = painted.items[0];
-        if !self.items.get(&item).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds) {
-            Arc::make_mut(&mut self.items).insert(item, Entry { handles: entry.handles.clone(), deps, bounds });
+        if !self.items.get(&Owner::of(item)).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds) {
+            Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: entry.handles.clone(), deps, bounds });
         }
     }
 
@@ -289,10 +289,10 @@ impl BoardScene {
             let (a, b) = (view_scale(built.pixels_per_nm), view_scale(pixels_per_nm));
             let (lo, hi) = (a.min(b) * (1.0 - LOD_SLACK), a.max(b) * (1.0 + LOD_SLACK));
             let crossing = |entry: &Entry| entry.handles.iter().any(|&h| (lo..=hi).contains(&f64::from(self.scene.lod_of(h))));
-            repaint.extend(self.items.par_iter().filter(|(_, entry)| crossing(entry)).map(|(&item, _)| item).collect::<Vec<ItemId>>());
+            repaint.extend(self.items.par_iter().filter(|(_, entry)| crossing(entry)).map(|(item, _)| item.id()).collect::<Vec<ItemId>>());
         }
         for item in repaint {
-            if plan.released.contains(&item) || plan.again.contains_key(&item) || !self.items.contains_key(&item) {
+            if plan.released.contains(&item) || plan.again.contains_key(&item) || !self.items.contains_key(&Owner::of(item)) {
                 continue;
             }
             if let Some(new) = plan.remap.of(item) {

@@ -521,6 +521,8 @@ pub struct Runtime<S: 'static> {
     press: capture::Press,
     /// The secondary button's press, held beside it.
     secondary: capture::Secondary,
+    /// Where a secondary press that opened its menu on the way down went down.
+    menu_press: Option<(f32, f32)>,
     /// The middle or secondary button's pressed look (`capture::Tint`).
     tint: capture::Tint,
     /// Linux's primary selection (`runtime/input/primary_selection.rs`).
@@ -965,6 +967,7 @@ impl<S: 'static> Runtime<S> {
             pointer: None,
             press: Default::default(),
             secondary: Default::default(),
+            menu_press: None,
             tint: Default::default(),
             #[cfg(target_os = "linux")]
             primary: Default::default(),

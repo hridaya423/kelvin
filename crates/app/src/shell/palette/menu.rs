@@ -832,7 +832,7 @@ fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
     let (moving, rest) = split_before(edit::tool_entries(), "pcbnew.InteractiveEdit.rotateCcw");
     let (editing, clipboard) = split_before(rest, "pcbnew.EditorControl.EditFpInFpEditor");
     [
-        ("Select", board_tools::selection_tool_entries()),
+        ("Items and Groups", board_tools::selection_tool_entries()),
         ("Move and Route", moving),
         ("Edit Items", editing),
         ("Footprints and Clipboard", clipboard),
@@ -840,7 +840,7 @@ fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
         ("Corners and Points", board_tools::point_editor_entries()),
         ("Board", board_tools::board_editor_control_entries()),
         ("Inspect", board_tools::inspection_entries()),
-        ("Align and Distribute", board_tools::align_entries()),
+        ("Arrange Items", board_tools::align_entries()),
         ("Convert", board_tools::convert_entries()),
         ("Generators", board_tools::generator_entries()),
     ]
@@ -851,11 +851,11 @@ fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
 
 fn schematic_groups() -> Vec<(&'static str, Vec<Entry>)> {
     [
-        ("Select", sch_tools::selection_tool_entries()),
+        ("Items and Groups", sch_tools::selection_tool_entries()),
         ("Bus Unfold", sch_tools::bus_unfold_entries()),
         ("Move", sch_tools::move_entries()),
-        ("Align", sch_tools::align_entries()),
-        ("Edit", sch_tools::edit_entries()),
+        ("Arrange", sch_tools::align_entries()),
+        ("Modify Items", sch_tools::edit_entries()),
         ("Tables", sch_tools::table_entries()),
         ("Inspect", sch_tools::inspection_entries()),
         ("Corners and Points", sch_tools::point_editor_entries()),
@@ -909,7 +909,7 @@ pub fn selection_rows(s: &State, elsewhere: &[Pick]) -> Vec<Row> {
         View::Footprint => {
             let (moving, rest) = split_before(footprint::menu(), "pcbnew.InteractiveEdit.rotateCcw");
             let (editing, clipboard) = split_before(rest, "common.Interactive.cut");
-            (vec![("Select and Move", moving), ("Edit Items", editing), ("Clipboard and Pads", clipboard)], vec![("While a Tool Runs", draw_menu())])
+            (vec![("Move and Rotate", moving), ("Edit Items", editing), ("Clipboard and Pads", clipboard)], vec![("While a Tool Runs", draw_menu())])
         }
         _ => return Vec::new(),
     };
@@ -1107,6 +1107,30 @@ pub fn bar_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
 }
 
 const ALT_TAP_MS: i64 = 800;
+const OPEN_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
+const CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+
+fn open_by_hover(s: &mut State, level: u8, i: usize) {
+    let Some(menu) = s.palette.menu.as_mut() else { return };
+    if level == 0 {
+        if menu.open != Some(i) {
+            menu.open = Some(i);
+            menu.open_sub = None;
+        }
+    } else if menu.open_sub != Some(i) {
+        menu.open_sub = Some(i);
+    }
+}
+
+fn close_below(s: &mut State, level: u8) {
+    let Some(menu) = s.palette.menu.as_mut() else { return };
+    if level == 0 {
+        menu.open = None;
+        menu.open_sub = None;
+    } else if level == 1 {
+        menu.open_sub = None;
+    }
+}
 const SHEETS: [&str; 3] = ["context-menu", "context-submenu", "context-subsubmenu"];
 
 fn first_item(rows: &[Row]) -> usize {
@@ -1175,6 +1199,12 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .gap(8.0)
                 .items_center()
                 .radius(radius::SHEET_ROW)
+                .hover_delays(CLOSE_DELAY, std::time::Duration::ZERO)
+                .on_hover_change(move |s: &mut State, inside, _tx: &mut rune::Tx| {
+                    if inside {
+                        close_below(s, level);
+                    }
+                })
                 .role("menuitem")
                 .label(crate::shell::chrome::ellipsis(label))
                 .disabled(off)
@@ -1203,6 +1233,12 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .label(*title)
                 .fill(if open { c.active } else { Color::TRANSPARENT })
                 .hover(c.hover).press(c.pressed)
+                .hover_delays(OPEN_DELAY, std::time::Duration::ZERO)
+                .on_hover_change(move |s: &mut State, inside, _tx: &mut rune::Tx| {
+                    if inside && level < 2 {
+                        open_by_hover(s, level, i);
+                    }
+                })
                 .focusable(true)
                 .focus_fill(c.hover)
                 .no_focus_ring()
@@ -1217,10 +1253,12 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .on_press(move |s: &mut State| {
                     if let Some(menu) = s.palette.menu.as_mut() {
                         if level == 0 {
-                            menu.open = if menu.open == Some(i) { None } else { Some(i) };
-                            menu.open_sub = None;
+                            if menu.open != Some(i) {
+                                menu.open = Some(i);
+                                menu.open_sub = None;
+                            }
                         } else {
-                            menu.open_sub = if menu.open_sub == Some(i) { None } else { Some(i) };
+                            menu.open_sub = Some(i);
                         }
                     }
                 })

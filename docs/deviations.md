@@ -280,6 +280,20 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: none. No file and no command output changes; only the order of the chooser's list on screen.
 - Decided: 2026-12-01, the orchestrator's polish brief.
 
+## Polish wave 6b
+
+### Context menu of the board and schematic canvas: opens on the press when the right button drag is "none"
+
+- Lane: polish/feel-chrome-2 (agent PL)
+- Reason class: none of the three; the orchestrator's brief for wave 6b (item 6) orders it.
+- KiCad source: `common/tool/tool_dispatcher.cpp` (`TOOL_DISPATCHER::DispatchWxEvent`, the right button up with no drag opens the context menu), `common/tool/action_menu.cpp`
+- KiCad does: opens the context menu when the right button comes up and the pointer did not drag.
+- Kelvin does: when the Mouse setting of the right button drag is "none" (`input_mouse_right` 0), the menu opens when the right button goes down (`El::secondary_on_down`, `menu_on_press` in `crates/app/src/shell/stage.rs`). A release more than 6 points from the press chooses the item under the pointer; a release that did not move leaves the menu open. With pan or zoom set, the menu opens on the release as in KiCad.
+- Why: a press, drag and release over an item is the quick way to choose from a context menu on Windows and macOS, and no drag means nothing else with this setting.
+- Test: `chrome_feel_tests::a_right_press_opens_the_menu_at_once_and_a_release_over_an_item_after_a_drag_chooses_it`, `a_plain_right_click_with_the_setting_none_opens_the_menu_on_the_press_and_leaves_it_open`, `with_the_pan_setting_the_menu_still_opens_on_the_release`.
+- Outputs: none. No file and no command output changes.
+- Decided: the brief of wave 6b, 2026-12-01.
+
 ## Results that KiCad itself does not repeat
 
 These are not choices of Kelvin. KiCad orders some results by the heap addresses of its objects, so two runs of KiCad can give different results, and no program outside KiCad can give the same order. Kelvin uses a fixed order. A gate may take such a result as equal apart from order only with the proof of rule 28 (f) of `docs/briefs/lanes.md`: two runs of KiCad that differ on the same input. This part of the file is the one place where an order in an output can differ; each entry names the proof.

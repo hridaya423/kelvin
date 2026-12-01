@@ -112,6 +112,8 @@ mod palette_rank_tests;
 #[cfg(test)]
 mod right_drag_tests;
 #[cfg(test)]
+mod chrome_feel_tests;
+#[cfg(test)]
 mod mouse_drag_tests;
 #[cfg(test)]
 mod kiway_tests;
@@ -638,8 +640,9 @@ fn protect_user_settings() {
 pub fn init() -> State {
     protect_user_settings();
     let args = rune::tooling::Args::parse();
-    let new_drawing_sheet = rune::extra_args().iter().any(|argument| argument == crate::project_manager::files::NEW_DRAWING_SHEET_FLAG);
-    let extra: Vec<String> = rune::extra_args().iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
+    let launch_args: &[String] = if cfg!(test) { &[] } else { rune::extra_args() };
+    let new_drawing_sheet = launch_args.iter().any(|argument| argument == crate::project_manager::files::NEW_DRAWING_SHEET_FLAG);
+    let extra: Vec<String> = launch_args.iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
     let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
@@ -889,7 +892,8 @@ pub fn setup(s: &mut State, waker: Waker) {
     if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
         match attach::listen(attach::port(), waker.clone()) {
             Ok(events) => s.agents.events = Some(events),
-            Err(error) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
+            Err(error) if !cfg!(test) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
+            Err(_) => {}
         }
     }
     if let Some(path) = s.pending.take() {
@@ -1479,7 +1483,7 @@ impl State {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
         self.ui.toasts.retain(|t| t.title != title);
-        self.ui.toasts.push(Toast { id, title, detail, undo, action, born: self.ui.now });
+        self.ui.toasts.push(Toast { id, title, detail, undo, action, born: self.ui.now, leaving: false });
         if self.ui.toasts.len() > 3 {
             self.ui.toasts.remove(0);
         }
@@ -2939,8 +2943,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
-    let before = s.ui.toasts.len();
-    s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
+    let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
     let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
@@ -2966,10 +2969,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    if toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
+    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
         tx.animated();
     }
-    finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
+    finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

@@ -472,6 +472,10 @@ pub(super) fn scroll(s: &State) -> canvas::Scroll {
     }
 }
 
+pub(super) fn menu_on_press(s: &State) -> bool {
+    canvas::DragAction::from_setting(s.ui.common.input_mouse_right) == canvas::DragAction::Nothing
+}
+
 pub(super) fn slot(index: usize) -> El {
     slot_with_cursor(index, Cursor::Crosshair)
 }
@@ -584,9 +588,9 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Footprint) => footprint_editor::stage(s),
         (Opening::Ready, View::Symbol) => symbol_editor::stage(s),
-        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot_with_cursor(SHEET, tools::autostart_cursor(s)),
+        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot_with_cursor(SHEET, tools::autostart_cursor(s)).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
-        (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
+        (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
         (Opening::Loading { path, .. }, _) => notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true),
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),

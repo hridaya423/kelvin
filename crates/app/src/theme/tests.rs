@@ -225,6 +225,16 @@ fn every_motion_token_settles_inside_200_ms_without_overshoot() {
     assert!(super::motion::FAST_EXIT < 0.2 && super::motion::MODERATE_EXIT < 0.2);
 }
 
+#[test]
+fn the_default_fade_of_every_mounted_element_and_dialog_runs_on_the_motion_tokens() {
+    use super::motion::{MODERATE, MODERATE_EXIT};
+    let springs = rune::default_transition().springs;
+    assert_eq!(springs.enter, MODERATE);
+    assert_eq!(springs.exit.duration, MODERATE_EXIT);
+    assert!(springs.exit.bounce <= 0.0);
+    assert!(springs.exit.settling_duration(0.02) <= 0.2);
+}
+
 fn chain_around(text: &str, at: usize) -> &str {
     let bytes = text.as_bytes();
     let mut depth = 0i32;

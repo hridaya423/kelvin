@@ -2,6 +2,8 @@
 //! which element's menu it opens.
 use super::*;
 
+const MENU_DRAG_SLOP: f32 = 6.0;
+
 impl<S: 'static> Runtime<S> {
     /// The nearest element with `on_secondary_press` (or a link with `on_link_secondary`) at
     /// (x, y), else the selectable text there (its Copy menu): an app's context menu on a row
@@ -33,7 +35,15 @@ impl<S: 'static> Runtime<S> {
         self.dismiss_help();
         let path = self.secondary_target(x, y).map(str::to_owned);
         let i = path.as_ref().and_then(|p| self.nodes.iter().position(|n| n.path == *p));
+        self.menu_press = None;
+        let opens_now = i.is_some_and(|i| self.nodes[i].handlers.secondary_on_down && self.nodes[i].handlers.on_secondary_press.is_some() && self.secondary_link_at(i, x, y).is_none());
+        if opens_now && let Some(path) = path.clone() {
+            let point = i.map_or(PointerEvent { x, y, window_x: x, window_y: y }, |i| self.pointer_event(i, x, y));
+            self.queue.push(Action::SecondaryPress(path, point));
+            self.menu_press = Some((x, y));
+        }
         self.secondary = match path {
+            Some(_) if opens_now => capture::Secondary::Up,
             Some(path) => capture::Secondary::Held { path, link: i.and_then(|i| self.secondary_link_at(i, x, y)), left: false },
             None => capture::Secondary::Up,
         };
@@ -110,6 +120,19 @@ impl<S: 'static> Runtime<S> {
             capture::Secondary::Held { path, link, left } => (Some(path), link, left),
             capture::Secondary::Up => (None, None, false),
         };
+        if let Some((ox, oy)) = self.menu_press.take() {
+            if (x - ox).hypot(y - oy) > MENU_DRAG_SLOP
+                && let Some(i) = self.primary_target(x, y)
+                && self.allowed(i)
+                && !self.subtree_exiting(i)
+                && self.nodes[i].handlers.modal.is_none()
+                && self.nodes[i].handlers.on_press.is_some()
+            {
+                self.queue.push(Action::Press(self.nodes[i].path.clone(), crate::PointerButton::Primary));
+            }
+            self.leave_after_release(left);
+            return;
+        }
         if let Some(path) = path
             && dragged != Some(true)
             && self.secondary_target(x, y) == Some(path.as_str())

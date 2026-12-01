@@ -35,8 +35,9 @@ impl State {
         let Some(built) = &viewer.built else { return Err("There is no 3D view to capture.") };
         let view = [viewer.camera.window_size[0].max(1) as u32, viewer.camera.window_size[1].max(1) as u32];
         let size = wanted.unwrap_or(view);
+        let chrome_background = built.raytrace.background != built.kicad_background;
         if viewer.cfg.render_engine != 0 {
-            if size == view {
+            if size == view && !chrome_background {
                 return viewer.tracing.finished().map(|(rgba, size)| Some((rgba.to_vec(), size))).ok_or("The ray traced picture is not finished yet.");
             }
             if kelvin_render::model3d::raytrace_buffer::real_buffer((size[0] / 4, size[1] / 4)).is_none() {
@@ -44,7 +45,8 @@ impl State {
             }
             let mut camera = viewer.camera.clone();
             camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
-            viewer.export_tracing.advance(&built.raytrace, &camera, size, viewer.generation, waker);
+            let input = super::raytrace::TraceInput { scene: built.raytrace.scene.clone(), settings: built.raytrace.settings.clone(), background: built.kicad_background };
+            viewer.export_tracing.advance(&input, &camera, size, viewer.generation, waker);
             let picture = viewer.export_tracing.finished().map(|(rgba, size)| (rgba.to_vec(), size));
             if picture.is_some() {
                 viewer.export_tracing.invalidate();
@@ -55,7 +57,11 @@ impl State {
         let mut camera = viewer.camera.clone();
         camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
         let mut headless = Headless3d::from_lists(built.lists.clone(), (size[0], size[1]));
+        let built = viewer.built.as_mut().expect("checked above");
+        let screen = [built.adapter.bg_color_top, built.adapter.bg_color_bot];
+        [built.adapter.bg_color_top, built.adapter.bg_color_bot] = built.kicad_background;
         headless.draw_frame_highlighted(&built.adapter, &camera, &highlighted);
+        [built.adapter.bg_color_top, built.adapter.bg_color_bot] = screen;
         Ok(Some((headless.rgba(), size)))
     }
 
@@ -200,6 +206,34 @@ mod tests {
         assert_eq!(picture.1, [320, 240], "the picture has the chosen size, the view is 640 by 480");
         assert_eq!(picture.0.len(), 320 * 240 * 4);
         assert!(picture.0.chunks(4).any(|pixel| pixel[..3] != picture.0[..3]), "the picture shows the board, not one colour");
+    }
+
+    #[test]
+    fn an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground() {
+        use crate::shell::{View, open};
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board3d);
+        s.start_3d_build(true);
+        let started = std::time::Instant::now();
+        while s.viewer3d.built.is_none() {
+            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
+            s.take_3d_build(f64::MAX);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let built = s.viewer3d.built.as_ref().unwrap();
+        let screen = [built.adapter.bg_color_top, built.adapter.bg_color_bot];
+        assert_eq!(screen, [s.theme.c.ground.premul_srgb(1.0); 2], "the view shows the chrome ground");
+        s.viewer3d.camera.set_cur_window_size([64, 48]);
+        let (rgba, _) = s.capture_3d(None).unwrap().unwrap();
+        let corner = [rgba[0], rgba[1], rgba[2]];
+        assert!(corner.iter().zip([204u8, 204, 229]).all(|(a, b)| a.abs_diff(b) <= 3), "the exported corner {corner:?} is KiCad's background start colour");
+        let built = s.viewer3d.built.as_ref().unwrap();
+        assert_eq!([built.adapter.bg_color_top, built.adapter.bg_color_bot], screen, "the view keeps the chrome ground after the export");
     }
 
     #[test]

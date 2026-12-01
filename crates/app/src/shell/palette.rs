@@ -29,6 +29,10 @@ const DIALOG_CHROME_H: f32 = 140.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
 const RECENT: usize = 5;
+const ENGINE_META: &str = "Engine command";
+const ENGINE_RANK: i32 = 10_000;
+const KEYWORD_BONUS: i32 = 20;
+const KEYWORDS: [(Action, &str); 4] = [(Action::RunErc, "ERC"), (Action::RunDrc, "DRC"), (Action::PlaceSymbol, "Add Symbol"), (Action::Rotate, "Rotate")];
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
@@ -102,7 +106,7 @@ struct Runnable {
 
 fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let meta = |b: &Binding| {
-        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        let meta = b.group.to_owned();
         match s.checked(b.action) {
             Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
             None => meta,
@@ -111,12 +115,12 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let binds = &s.keymap.binds;
     let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
     let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);
-    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: s.tr(&b.name).to_owned(), name: None, meta: meta(b) });
+    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: super::chrome::ellipsis(s.tr(&b.name)), name: None, meta: meta(b) });
     let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
         name: Some(def.name),
-        meta: format!("Engine \u{b7} {}", def.name),
+        meta: ENGINE_META.to_owned(),
     });
     actions.chain(commands).collect()
 }
@@ -203,7 +207,12 @@ fn ranked(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
 pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
     if prefix == Some('/') {
-        return menubar::groups(s, q);
+        let mut groups = menubar::groups(s, q);
+        for group in &mut groups {
+            group.hits.retain(|hit| !matches!(hit.target, Target::Menu(_)));
+        }
+        groups.retain(|g| !g.hits.is_empty());
+        return groups;
     }
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
@@ -225,13 +234,11 @@ pub fn search(s: &State) -> Vec<Group> {
         let hits = all
             .into_iter()
             .filter_map(|r| {
-                let by_label = fuzzy(q, &r.label);
                 let by_name = r.name.and_then(|name| fuzzy(q, name)).map(|(score, _)| (score - 10, Vec::new()));
-                let (score, matched) = match (by_label, by_name) {
-                    (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
-                    (a, b) => a.or(b)?,
-                };
-                let score = score + recency(s, &r.target);
+                let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).filter_map(|(_, word)| fuzzy(q, word)).map(|(score, _)| (score + KEYWORD_BONUS, Vec::new())).max_by_key(|(score, _)| *score);
+                let (score, matched) = [fuzzy(q, &r.label), by_name, by_keyword].into_iter().flatten().reduce(|a, b| if b.0 > a.0 { b } else { a })?;
+                let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
+                let score = score + recency(s, &r.target) - engine;
                 Some(hit(s, r, score, matched))
             })
             .collect();
@@ -424,7 +431,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .gap(16.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .children(selected.map(|h| hint(&["\u{21b5}"], verb(s, h))))
+        .children(selected.map(|h| hint(&["Enter"], verb(s, h))))
         .child(hint(&["\u{2191}", "\u{2193}"], "Move".into()))
         .children(reason.map(|r| text(r).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(spacer())
@@ -513,7 +520,7 @@ fn list(s: &State) -> El {
             .h(ITEM_H)
             .radius(radius::SHEET_ROW)
             .fill(c.active)
-            .motion(motion::FAST)
+            .motion(motion::AT_ONCE)
     });
     let results = el()
         .key("palette-results")
@@ -580,31 +587,35 @@ pub fn view(s: &State, window_h: f32) -> El {
     let c = &s.theme.c;
     let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
     let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
-        _ if s.palette.about.is_some() => (s.palette.about.as_ref().map_or_else(el, |about| about::view(s, about)), "About", about::WIDTH, window_h * 0.12),
-        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
+        _ if s.palette.about.is_some() => (s.palette.about.as_ref().map_or_else(el, |about| about::view(s, about)), "About", about::WIDTH, None),
+        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, None),
         (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
-            let top = window_h * DIALOG_TOP;
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, top)
+            (form::view(s, form, window_h - 2.0 * space::EDGE - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, None)
         }
         (None, Some(form)) => {
             let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, Some(top))
         }
-        (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, None) => (list(s), "Command palette", WIDTH, Some((window_h * 0.12).max(window_h * 0.5 - 220.0))),
     };
+    let listed = s.palette.form.is_none() && s.palette.hotkeys.is_none() && s.palette.about.is_none();
     let sheet = col()
         .key("palette")
         .w(width)
         .max_w(window_w - 2.0 * space::EDGE)
-        .padding(radius::SHEET_INSET)
+        .max_h(window_h - 2.0 * space::EDGE)
+        .padding(if listed { radius::SHEET_INSET } else { 0.0 })
         .fill(c.raised)
         .radius(radius::SHEET)
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
+        .clip_rounded(radius::SHEET)
         .role("dialog")
         .label(label)
+        .transition(motion::at_once())
         .child(body);
     el().key("palette-scrim")
+        .transition(motion::at_once())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
@@ -625,7 +636,10 @@ pub fn view(s: &State, window_h: f32) -> El {
             }
         })
         .on_wheel(|s: &mut State, e: rune::WheelEvent, tx: &mut rune::Tx| s.palette.form.is_some() && super::stage::wheel_under_dialog(s, &e, tx))
-        .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
+        .child(match top {
+            Some(top) => el().w_full().pt(top).justify_center().items_start().child(sheet),
+            None => el().w_full().h_full().center().child(sheet),
+        })
 }
 
 pub mod scenes {
@@ -946,7 +960,7 @@ pub mod scenes {
 
     pub fn form_failed(s: &mut State) {
         form_for(s, "item.set", true);
-        fill(s, "property", "Colour of the moon");
+        fill(s, "property", "Color of the moon");
         fill(s, "value", "1");
     }
 }
@@ -985,6 +999,7 @@ mod tests {
         let _ = std::fs::remove_file(&sheet);
         let views = [(View::Board, false), (View::Schematic, false), (View::Symbol, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
         for (label, target) in rows.into_iter().chain(commands) {
+            let label = crate::shell::chrome::ellipsis(&label);
             let reached = views.into_iter().any(|(view, manager)| {
                 s.ui.view = view;
                 s.manager.shown = manager;
@@ -1019,7 +1034,7 @@ mod tests {
         s.ui.query = TextEdit::new("/export step");
         s.ui.view = View::Board;
         let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
-        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL..."));
+        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL\u{2026}"));
     }
 
     #[test]

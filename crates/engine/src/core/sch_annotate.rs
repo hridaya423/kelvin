@@ -432,7 +432,7 @@ fn report(severity: &str, message: String) -> Value {
 }
 
 fn modify_symbol(commit: &mut Commit, screen: usize, id: Kiid, change: impl FnOnce(&mut Symbol)) -> Result<(), CommandError> {
-    commit.modify(DocId::Screen(screen), id, |item| {
+    commit.modify_changed(DocId::Screen(screen), id, |item| {
         if let Item::Sch(SchItem::Symbol(symbol)) = item {
             change(symbol);
         }

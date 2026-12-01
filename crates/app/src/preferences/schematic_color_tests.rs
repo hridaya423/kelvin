@@ -80,7 +80,7 @@ fn a_colour_of_the_user_theme_reaches_the_wire_layer_of_the_painted_sheet() {
 fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_program_only() {
     let mut s = State::blank();
     s.open_preferences();
-    let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Colour theme", "appearance.color_theme", _))).expect("the page has the theme choice");
+    let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Color theme", "appearance.color_theme", _))).expect("the page has the theme choice");
     let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
     let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
     let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true, &crate::shell::gerbview::effective_theme(true, LayerPalette::Kelvin, None));

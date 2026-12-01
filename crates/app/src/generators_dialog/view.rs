@@ -64,18 +64,18 @@ pub fn view(s: &State, panel: &GeneratorsDialog, window: [f32; 2]) -> El {
         chip(format!("generators-page-{name}"), format!("{} ({})", table.name, table.rows.len()), on, c).on_press(move |s: &mut State| s.generators_page(&name))
     });
     let body = tables.iter().find(|table| current.as_deref() == Some(table.name.as_str())).map(|table| page(c, panel, table));
-    let button = |label: &'static str, key: &'static str, press: fn(&mut State), variant: ButtonVariant| Button::new(label).variant(variant).control_size(ControlSize::Small).on_press(press).build(&panel.kit).key(key);
+    let button = |label: &'static str, key: &'static str, press: fn(&mut State), variant: ButtonVariant| Button::new(label).variant(variant).control_size(ControlSize::Regular).on_press(press).build(&panel.kit).key(key);
     let actions = row()
         .px(space::ROW_PAD)
         .py(8.0)
         .gap(8.0)
         .items_center()
         .flex_wrap()
-        .child(button("Rebuild selected", "generators-rebuild-selected", State::generators_rebuild_selected, ButtonVariant::Outline))
-        .child(button("Rebuild this type", "generators-rebuild-type", State::generators_rebuild_type, ButtonVariant::Outline))
+        .child(button("Rebuild selected", "generators-rebuild-selected", State::generators_rebuild_selected, ButtonVariant::Neutral))
+        .child(button("Rebuild this type", "generators-rebuild-type", State::generators_rebuild_type, ButtonVariant::Neutral))
         .child(button("Rebuild all", "generators-rebuild-all", State::generators_rebuild_all, ButtonVariant::Submit))
         .child(spacer())
-        .child(button("Close", "generators-close", State::close_generators_dialog, ButtonVariant::Outline));
+        .child(button("Close", "generators-close", State::close_generators_dialog, ButtonVariant::Neutral));
     let sheet = col()
         .key("generators-dialog")
         .w(WIDTH.min(window[0] - 2.0 * space::EDGE))

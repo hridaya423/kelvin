@@ -82,9 +82,8 @@ pub fn delete(s: &mut State) {
     changed(s, "alt_row");
 }
 
-fn button(key: &'static str, label: &'static str, enabled: bool, c: &Colors) -> El {
-    let b = row().key(key).h(28.0).px(10.0).items_center().radius(radius::ROW).border(0.5, c.rule).role("button").label(label).child(text(label).font(ty::LABEL_STRONG).color(if enabled { c.ink } else { c.ink_muted }));
-    if enabled { b.hover(c.hover).cursor(Cursor::Pointer).focusable(true) } else { b }
+fn button(key: &'static str, label: &'static str, enabled: bool, k: &rune_kit::Kit) -> El {
+    super::super::chrome::button_if(k, key, label, super::super::chrome::Weight::Secondary, enabled)
 }
 
 fn line(at: usize, alternate: &Alternate, selected: bool, c: &Colors) -> El {
@@ -109,7 +108,8 @@ fn line(at: usize, alternate: &Alternate, selected: bool, c: &Colors) -> El {
         .child(text(shape_label(&alternate.shape)).font(ty::LABEL).color(c.ink_muted).w(KIND_W))
 }
 
-pub fn section(form: &Form, dialog: &Dialog, c: &Colors) -> Option<El> {
+pub fn section(form: &Form, dialog: &Dialog, t: &crate::theme::Theme) -> Option<El> {
+    let c = &t.c;
     let draft = form.alternates.as_ref().filter(|draft| draft.enabled)?;
     let values = form.values();
     let head = row()
@@ -123,8 +123,8 @@ pub fn section(form: &Form, dialog: &Dialog, c: &Colors) -> Option<El> {
     let empty = draft.rows.is_empty().then(|| text("No alternate function: the pin has one name.").font(ty::LABEL).color(c.ink_muted).px(8.0));
     let buttons = row()
         .gap(8.0)
-        .child(button("alt-add", "Add alternate", true, c).on_press(add))
-        .child(if draft.selected.is_some() { button("alt-delete", "Delete alternate", true, c).on_press(delete) } else { button("alt-delete", "Delete alternate", false, c) });
-    let editors = dialog.controls.iter().enumerate().filter(|(_, control)| control.section == SECTION && (dialog.shown)(&values, control.def.name)).map(|(at, control)| dialog_row(form, at, control.help, control.beside, control.browse, c));
+        .child(button("alt-add", "Add alternate", true, &t.kit).on_press(add))
+        .child(if draft.selected.is_some() { button("alt-delete", "Delete alternate", true, &t.kit).on_press(delete) } else { button("alt-delete", "Delete alternate", false, &t.kit) });
+    let editors = dialog.controls.iter().enumerate().filter(|(_, control)| control.section == SECTION && (dialog.shown)(&values, control.def.name)).map(|(at, control)| dialog_row(form, at, control.help, control.beside, control.browse, t));
     Some(col().key("alternates").gap(6.0).w_full().child(text(SECTION).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0)).child(head).child(el().radius(radius::ROW).w_full().child(col().w_full().children(rows))).children(empty).child(buttons).children(editors))
 }

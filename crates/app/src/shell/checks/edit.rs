@@ -240,7 +240,8 @@ fn command(checker: Checker, name: &str) -> String {
 fn apply(s: &mut State, calls: Vec<Call>) {
     let Some(engine) = s.engine.as_mut() else { return };
     if let Err(error) = engine.apply_batch(&calls) {
-        s.toast("Not done", error.error.to_string(), false);
+        let words = s.command_error_words(&error.command, &error.error);
+        s.toast("Not done", words, false);
     }
     s.refresh(crate::shell::BoardChange::None);
 }

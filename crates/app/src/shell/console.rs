@@ -33,6 +33,16 @@ pub struct Console {
     pub ready: bool,
     ended: bool,
     completing: Option<String>,
+    pub failure: Option<String>,
+    pub details: bool,
+}
+
+pub(crate) fn failure_words(lines: &[String]) -> String {
+    let missing = lines.iter().rev().find_map(|line| line.trim().strip_prefix("ModuleNotFoundError: No module named ").map(|name| name.trim_matches(['\'', '"']).to_owned()));
+    match missing {
+        Some(module) => format!("The Python console did not start: the Python package {module} is missing. Install it with pip install {module} in the interpreter of Preferences \u{203a} Plugins \u{203a} KiCad API, then open the console again."),
+        None => "The Python console did not start. Check Path to Python interpreter in Preferences \u{203a} Plugins \u{203a} KiCad API, then open the console again.".to_owned(),
+    }
 }
 
 impl Drop for Console {
@@ -56,7 +66,10 @@ fn pump(stream: impl Read + Send + 'static, sender: std::sync::mpsc::Sender<Stri
 }
 
 fn start(python: PathBuf, socket: Option<String>, waker: Option<rune::Waker>) -> Result<Console, String> {
-    let package = package_folder().ok_or("The Python package pcbnew of Kelvin is not found: set KELVIN_PCBNEW_PATH.")?;
+    let package = package_folder().ok_or_else(|| {
+        eprintln!("kelvin: the pcbnew package is not found; KELVIN_PCBNEW_PATH names its folder");
+        "The Python console needs the pcbnew package of Kelvin, and this installation does not have it.".to_owned()
+    })?;
     let mut command = Command::new(python);
     command
         .args(["-u", "-m", "pcbnew._console"])
@@ -79,7 +92,7 @@ fn start(python: PathBuf, socket: Option<String>, waker: Option<rune::Waker>) ->
     pump(child.stdout.take().expect("the output is piped"), sender.clone(), waker.clone());
     pump(child.stderr.take().expect("the error output is piped"), sender, waker);
     let stdin = child.stdin.take().expect("the input is piped");
-    Ok(Console { child, stdin, output, lines: Vec::new(), edit: TextEdit::new(""), history: Vec::new(), recall: None, prompt: String::new(), ready: false, ended: false, completing: None })
+    Ok(Console { child, stdin, output, lines: Vec::new(), edit: TextEdit::new(""), history: Vec::new(), recall: None, prompt: String::new(), ready: false, ended: false, completing: None, failure: None, details: false })
 }
 
 impl Console {
@@ -99,6 +112,9 @@ impl Console {
         }
         if !self.ended && self.child.try_wait().is_ok_and(|status| status.is_some()) {
             self.ended = true;
+            if !self.ready && self.prompt.is_empty() {
+                self.failure = Some(failure_words(&self.lines));
+            }
             self.ready = false;
             self.lines.push("The Python process ended.".to_owned());
             changed = true;
@@ -213,6 +229,21 @@ pub fn view(s: &State) -> Option<El> {
     let console = s.console.as_deref().filter(|_| s.ui.view == View::Board)?;
     let c = &s.theme.c;
     let palette = Palette { keyword: c.accent, string: c.wire, number: c.warning, comment: c.ink_muted };
+    let summary = console.failure.as_ref().map(|failure| {
+        let toggle = row()
+            .key("console-details")
+            .role("button")
+            .label(if console.details { "Hide details" } else { "Details" })
+            .cursor(rune::Cursor::Pointer)
+            .on_press(|s: &mut State| {
+                if let Some(console) = s.console.as_mut() {
+                    console.details = !console.details;
+                }
+            })
+            .child(text(if console.details { "Hide details" } else { "Details" }).font(ty::LABEL_STRONG).color(c.accent));
+        col().key("console-failure").px(12.0).pt(12.0).gap(8.0).child(text(failure.clone()).font(ty::BODY).color(c.ink).wrap()).child(toggle)
+    });
+    let shown_lines = if console.failure.is_some() && !console.details { &[][..] } else { &console.lines[..] };
     let output = col()
         .key("console-output")
         .grow(1.0)
@@ -220,7 +251,7 @@ pub fn view(s: &State) -> Option<El> {
         .px(12.0)
         .py(8.0)
         .scroll(ScrollSpec { stick_bottom: true })
-        .children(console.lines.iter().map(|line| {
+        .children(shown_lines.iter().map(|line| {
             let echoed = line.starts_with(">>> ") || line.starts_with("... ");
             let shown = text(line.clone()).font(ty::MONO).color(c.ink);
             if echoed { shown.spans(console_syntax::spans(&line[4..], &palette, 4)) } else { shown }
@@ -240,7 +271,7 @@ pub fn view(s: &State) -> Option<El> {
         .spans(console_syntax::spans(&console.edit.text, &palette, 0))
         .on_input_key(on_key);
     let line = row().h(32.0).px(12.0).gap(6.0).items_center().child(text(console.prompt.clone()).font(ty::MONO).color(c.accent)).child(input);
-    let panel = surface(c).key("console-panel").w(WIDTH).h(HEIGHT).child(output).child(line);
+    let panel = surface(c).key("console-panel").w(WIDTH).h(HEIGHT).children(summary).child(output).child(line);
     Some(row().key("console").pin(Some(0.0), None, Some(0.0), Some(space::STATUS_H + space::EDGE + 8.0)).justify_center().child(panel))
 }
 
@@ -327,6 +358,13 @@ mod tests {
         assert!(console.lines.last().is_some_and(|line| line.contains("pcbnew.GetBoard()") && line.split("  ").count() > 1), "several candidates are listed: {:?}", console.lines.last());
         s.toggle_python_console_with(python);
         assert!(s.console.is_none(), "the second press closes the console");
+    }
+
+    #[test]
+    fn a_console_that_does_not_start_says_what_is_missing_and_where_to_fix_it() {
+        let lines = ["Traceback (most recent call last):".to_owned(), "  File \"x.py\", line 1, in <module>".to_owned(), "ModuleNotFoundError: No module named 'kipy'".to_owned()];
+        let words = super::failure_words(&lines);
+        assert!(words.contains("package kipy is missing") && words.contains("pip install kipy") && !words.contains("Traceback"), "{words}");
     }
 
     #[test]

@@ -14,12 +14,13 @@ const PREVIEW_H: f32 = 180.0;
 
 const MOVES: [(&str, &str, Move); 4] = [("zone-move-top", "Top", Move::Top), ("zone-move-up", "Up", Move::Up), ("zone-move-down", "Down", Move::Down), ("zone-move-bottom", "Bottom", Move::Bottom)];
 
-pub(super) fn toolbar(c: &Colors) -> El {
+pub(super) fn toolbar(t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     col().gap(6.0).w_full()
         .child(text("Where zones overlap on a layer, the zone higher in the list wins: it is filled first and the zones below fill around it.").font(ty::LABEL).color(c.ink_muted).wrap().w_full())
         .child(row().gap(6.0).children(MOVES.iter().map(|(key, label, movement)| {
             let movement = *movement;
-            button(key, label, false, c).on_press(move |s: &mut State| zone_manager::move_selected(s, movement))
+            button(key, label, false, &t.kit).on_press(move |s: &mut State| zone_manager::move_selected(s, movement))
         })))
 }
 
@@ -42,7 +43,7 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
         None => (String::new(), String::new(), Vec::new(), String::new()),
     };
     let title = if name.is_empty() { text("(unnamed)").font(ty::LABEL).color(c.ink_muted) } else { text(name).font(ty::LABEL_STRONG).color(c.ink) };
-    let swatches = row().gap(4.0).items_center().children(layers.iter().map(|(layer, color)| row().gap(4.0).items_center().child(el().size(10.0, 10.0).radius(2.0).fill(*color).border(0.5, c.rule)).child(text(layer.clone()).font(ty::LABEL).color(c.ink))));
+    let swatches = row().gap(4.0).items_center().children(layers.iter().map(|(layer, color)| row().gap(4.0).items_center().child(el().size(10.0, 10.0).radius(radius::MARK).fill(*color).border(0.5, c.rule)).child(text(layer.clone()).font(ty::LABEL).color(c.ink))));
     let facts_col = col().gap(2.0).grow(1.0).min_w(0.0)
         .child(row().gap(8.0).items_center().child(title).child(text(net).font(ty::LABEL).color(c.ink)))
         .child(row().gap(10.0).items_center().child(swatches).child(text(place).font(ty::LABEL).color(c.ink_muted)));

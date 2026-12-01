@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use super::chrome::{face, icon_button, surface};
 use crate::theme::Colors;
 use super::keymap::Action;
-use super::model::Units;
 use super::{State, icons};
 use crate::theme::{motion, radius, space, text as ty};
 
@@ -269,17 +268,13 @@ fn length(s: &State, delay: bool, value: i64) -> String {
     if delay {
         return format!("{value} ps");
     }
-    match s.doc.cursor.units {
-        Units::Mm => format!("{:.3} mm", value as f64 / 1e6),
-        Units::Mil => format!("{:.1} mil", value as f64 / 25_400.0),
-        Units::Inch => format!("{:.4} in", value as f64 / 25_400_000.0),
-    }
+    super::model::length_text(value, s.doc.cursor.units)
 }
 
 fn cell(s: &State, inspector: &NetInspector, column: Column, net: &NetRow, strong: bool) -> El {
     let c = &s.theme.c;
     let words = match column {
-        Column::Name => net.name.clone(),
+        Column::Name => kelvin_engine::sch::common::unescape_string(&net.name),
         Column::Class => net.class.clone(),
         Column::Vias | Column::Pads => column.value(net).to_string(),
         _ => length(s, inspector.delay, column.value(net)),
@@ -322,7 +317,7 @@ fn net_line(s: &State, position: usize) -> El {
         line = line.child(match (group, column) {
             (Some((_, _, members)), Column::Name) => {
                 let open = !inspector.closed.contains(&net.class);
-                el().grow(1.0).min_w(0.0).child(text(format!("{} {} ({members})", if open { "\u{25be}" } else { "\u{25b8}" }, net.name)).font(ty::LABEL_STRONG).color(c.ink).truncate())
+                row().grow(1.0).min_w(0.0).gap(4.0).items_center().child(super::chrome::disclosure(c, open)).child(text(format!("{} ({members})", net.name)).font(ty::LABEL_STRONG).color(c.ink).truncate().min_w(0.0))
             }
             (Some(_), Column::Class) => el().w(column.width().unwrap_or(0.0)),
             _ => cell(s, inspector, column, net, strong),
@@ -407,8 +402,8 @@ fn columns(s: &State, inspector: &NetInspector) -> El {
     let c = &s.theme.c;
     let mut line = row().h(ROW_H).pl(8.0).pr(16.0).gap(8.0).items_center();
     for column in COLUMNS {
-        let arrow = if inspector.sort == column { if inspector.ascending { " \u{25b4}" } else { " \u{25be}" } } else { "" };
-        let label = text(format!("{}{arrow}", column.title(inspector.delay))).font(ty::LABEL_STRONG).color(if inspector.sort == column { c.ink } else { c.ink_muted }).truncate();
+        let sorted = inspector.sort == column;
+        let label = row().gap(2.0).items_center().min_w(0.0).child(text(column.title(inspector.delay)).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).truncate().min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, inspector.ascending)));
         let cell = match column.width() {
             Some(width) if column.number() => row().w(width).justify_end().child(label),
             Some(width) => row().w(width).min_w(0.0).child(label),

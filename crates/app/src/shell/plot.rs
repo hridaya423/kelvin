@@ -38,7 +38,7 @@ pub(super) const JOB: JobSpec = JobSpec {
     title: "Plot Schematic",
     name: "sch.plot",
     args: &ARGS,
-    output: "Output directory",
+    output: "Output folder",
     output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
     notice: |_| None,

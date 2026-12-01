@@ -153,7 +153,7 @@ pub fn panel(s: &State) -> Option<El> {
     let close = icon_button(c, "gerber-draw-close".into(), &glyphs::CLOSE, space::ROW_H, false).help("Cancel").on_press(|s: &mut State| s.gerbview.draw_params = None);
     let title = row().h(space::CONTROL).pl(12.0).pr(4.0).items_center().child(text("Layers Display Parameters").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(close);
     let layer = row().px(12.0).pb(4.0).child(text(name.clone()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(name).min_w(0.0).shrink());
-    let footer = row().px(8.0).pt(4.0).pb(8.0).gap(8.0).items_center().child(spacer()).child(button(c, "gerber-draw-apply", "Apply", true, |s: &mut State| s.apply_draw_params()));
+    let footer = row().px(8.0).pt(4.0).pb(8.0).gap(8.0).items_center().child(spacer()).child(button(&s.theme.kit, "gerber-draw-apply", "Apply", true, |s: &mut State| s.apply_draw_params()));
     Some(
         surface(c).key("gerber-draw").w(super::inspect::WIDTH).clip_rounded(radius::PANEL).motion(motion::MODERATE).child(
             face(col(), "gerber-draw-face")

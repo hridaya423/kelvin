@@ -100,23 +100,8 @@ fn start_capture(s: &mut State, tx: &mut Tx, alternate: bool) {
     tx.focus_when_shown(CAPTURE, false);
 }
 
-pub(in crate::shell) fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
-    let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (Color::TRANSPARENT, c.ink) };
-    el().key(key.to_owned())
-        .h(28.0)
-        .px(10.0)
-        .center()
-        .radius(radius::ROW)
-        .fill(fill)
-        .border(0.5, if primary { fill } else { c.edge })
-        .hover(if primary { fill } else { c.hover })
-        .press(c.active)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("button")
-        .label(label.to_owned())
-        .motion(motion::FAST)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(ink))
+pub(in crate::shell) fn button(key: &str, label: &str, primary: bool, k: &rune_kit::Kit) -> El {
+    super::super::chrome::button(k, key, label, super::super::chrome::Weight::of(primary))
 }
 
 pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
@@ -144,8 +129,8 @@ fn header(s: &State, c: &Colors) -> El {
             }
         })
     };
-    row().h(44.0)
-        .px(12.0)
+    row().h(space::DIALOG_HEADER_H)
+        .px(space::DIALOG_PAD)
         .gap(8.0)
         .items_center()
         .child(text("Hotkey List").font(ty::BODY_STRONG).color(c.ink))
@@ -183,7 +168,7 @@ fn filter(e: &Editor, c: &Colors) -> El {
             _ => false,
         });
     row().h(32.0)
-        .mx(12.0)
+        .mx(space::DIALOG_PAD)
         .px(10.0)
         .items_center()
         .fill(c.well)
@@ -209,7 +194,7 @@ fn row_key(at: Option<(usize, usize)>) -> String {
 fn columns_head(c: &Colors) -> El {
     let head = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
     row().h(ROW_H)
-        .px(20.0)
+        .px(24.0)
         .gap(12.0)
         .items_center()
         .child(el().w(COMMAND_W).child(head("Command (double-click to edit)")))
@@ -252,7 +237,7 @@ fn line(s: &State, index: usize) -> El {
                 .child(el().w(COMMAND_W).child(text(label).font(ty::BODY).color(c.ink).max_lines(1).truncate()))
                 .child(mono(key))
                 .child(mono(alt))
-                .child(el().grow(1.0).min_w(0.0).child(text(description).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(description.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate().help_when_truncated(description)))
         }
     }
 }
@@ -275,13 +260,13 @@ fn list(e: &Editor, room: f32) -> El {
             line,
         )
         .virtual_rows_version(version);
-    col().key("hotkey-list").px(4.0).h(room).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    col().key("hotkey-list").px(8.0).h(room).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
-fn row_actions(e: &Editor, c: &Colors) -> El {
+fn row_actions(e: &Editor, t: &crate::theme::Theme) -> El {
     let at = e.selected;
     let act = |key: &str, label: &str, f: fn(&mut Editor, (usize, usize))| {
-        button(key, label, false, c).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press(move |s: &mut State| {
+        button(key, label, false, &t.kit).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press(move |s: &mut State| {
             if let Some(e) = editor(s)
                 && let Some(at) = e.selected
             {
@@ -293,15 +278,16 @@ fn row_actions(e: &Editor, c: &Colors) -> El {
         .w_full()
         .items_center()
         .flex_wrap()
-        .child(button("hk-edit", "Edit\u{2026}", false, c).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press_tx(|s: &mut State, tx| start_capture(s, tx, false)))
-        .child(button("hk-edit-alt", "Edit Alternate\u{2026}", false, c).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press_tx(|s: &mut State, tx| start_capture(s, tx, true)))
+        .child(button("hk-edit", "Edit\u{2026}", false, &t.kit).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press_tx(|s: &mut State, tx| start_capture(s, tx, false)))
+        .child(button("hk-edit-alt", "Edit Alternate\u{2026}", false, &t.kit).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press_tx(|s: &mut State, tx| start_capture(s, tx, true)))
         .child(act("hk-undo", "Undo Changes", Editor::undo_changes))
         .child(act("hk-clear", "Clear Assigned Hotkey", |e, at| e.clear(at, false)))
         .child(act("hk-clear-alt", "Clear Assigned Alternate", |e, at| e.clear(at, true)))
-        .child(act("hk-default", "Restore Defaults", Editor::restore_defaults))
+        .child(act("hk-default", "Restore Defaults", Editor::restore_defaults).help("Restore the default hotkeys of the selected command"))
 }
 
-fn prompt(e: &Editor, c: &Colors) -> El {
+fn prompt(e: &Editor, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let ((at, alternate), current) = match e.capture {
         Some((at, alternate)) => ((at, alternate), e.columns(at)[if alternate { 2 } else { 1 }].clone()),
         None => return el(),
@@ -333,7 +319,7 @@ fn prompt(e: &Editor, c: &Colors) -> El {
         })
         .child(text("Press a new hotkey, or press Esc to cancel\u{2026}").font(ty::BODY).color(c.ink))
         .child(row().gap(24.0).child(pair("Command:", name)).child(pair("Current key:", current)))
-        .child(row().child(button("hk-reset-key", "Clear assigned hotkey", false, c).on_press_tx(|s: &mut State, tx| {
+        .child(row().child(button("hk-reset-key", "Clear assigned hotkey", false, &t.kit).on_press_tx(|s: &mut State, tx| {
             if let Some(e) = editor(s)
                 && let Some((at, alternate)) = e.capture.take()
             {
@@ -343,7 +329,8 @@ fn prompt(e: &Editor, c: &Colors) -> El {
         })))
 }
 
-fn conflict(e: &Editor, c: &Colors) -> Option<El> {
+fn conflict(e: &Editor, t: &crate::theme::Theme) -> Option<El> {
+    let c = &t.c;
     let conflict = e.conflict.as_ref()?;
     Some(
         row().key("hotkey-conflict")
@@ -356,12 +343,12 @@ fn conflict(e: &Editor, c: &Colors) -> Option<El> {
             .role("alertdialog")
             .label("Hotkey conflict")
             .child(text(conflict.message.clone()).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
-            .child(button("hk-conflict-no", "No", false, c).on_press(|s: &mut State| {
+            .child(button("hk-conflict-no", "No", false, &t.kit).on_press(|s: &mut State| {
                 if let Some(e) = editor(s) {
                     e.reject_conflict();
                 }
             }))
-            .child(button("hk-conflict-yes", "Yes", true, c).on_press(|s: &mut State| {
+            .child(button("hk-conflict-yes", "Yes", true, &t.kit).on_press(|s: &mut State| {
                 if let Some(e) = editor(s) {
                     e.accept_conflict();
                 }
@@ -369,28 +356,29 @@ fn conflict(e: &Editor, c: &Colors) -> Option<El> {
     )
 }
 
-fn footer(e: &Editor, c: &Colors) -> El {
+fn footer(e: &Editor, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
-    row().h(space::CONTROL + 8.0)
-        .px(12.0)
-        .gap(6.0)
+    row().h(space::DIALOG_FOOTER_H)
+        .px(space::DIALOG_PAD)
+        .gap(space::BUTTON_GAP)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(button("hk-undo-all", "Undo All Changes", false, c).on_press(|s: &mut State| {
+        .child(button("hk-undo-all", "Undo All Changes", false, &t.kit).on_press(|s: &mut State| {
             if let Some(e) = editor(s) {
                 e.reset_all(false);
             }
         }))
-        .child(button("hk-reset-all", "Reset to Defaults", false, c).on_press(|s: &mut State| {
+        .child(button("hk-reset-all", "Reset to Defaults", false, &t.kit).on_press(|s: &mut State| {
             if let Some(e) = editor(s) {
                 e.reset_all(true);
             }
         }))
-        .child(button("hk-import", "Import Hotkeys\u{2026}", false, c).on_press_tx(import))
-        .child(button("hk-export", "Export Hotkeys\u{2026}", false, c).on_press_tx(export))
+        .child(button("hk-import", "Import Hotkeys\u{2026}", false, &t.kit).on_press_tx(import))
+        .child(button("hk-export", "Export Hotkeys\u{2026}", false, &t.kit).on_press_tx(export))
         .children(notice)
         .child(spacer())
-        .child(button("hk-save", "Save", true, c).on_press(save))
+        .child(button("hk-save", "Save", true, &t.kit).on_press(save))
 }
 
 fn escape(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
@@ -407,26 +395,27 @@ fn escape(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-pub fn page(e: &Editor, c: &Colors) -> El {
-    let middle = match (&e.capture, conflict(e, c)) {
-        (Some(_), _) => prompt(e, c),
+pub fn page(e: &Editor, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
+    let middle = match (&e.capture, conflict(e, t)) {
+        (Some(_), _) => prompt(e, t),
         (None, Some(conflict)) => conflict,
-        (None, None) => row_actions(e, c),
+        (None, None) => row_actions(e, t),
     };
     let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
     let buttons = row().gap(6.0).items_center().flex_wrap()
-        .child(button("hk-undo-all", "Undo All Changes", false, c).on_press(|s: &mut State| {
+        .child(button("hk-undo-all", "Undo All Changes", false, &t.kit).on_press(|s: &mut State| {
             if let Some(e) = editor(s) {
                 e.reset_all(false);
             }
         }))
-        .child(button("hk-reset-all", "Reset to Defaults", false, c).on_press(|s: &mut State| {
+        .child(button("hk-reset-all", "Reset to Defaults", false, &t.kit).on_press(|s: &mut State| {
             if let Some(e) = editor(s) {
                 e.reset_all(true);
             }
         }))
-        .child(button("hk-import", "Import Hotkeys\u{2026}", false, c).on_press_tx(import))
-        .child(button("hk-export", "Export Hotkeys\u{2026}", false, c).on_press_tx(export))
+        .child(button("hk-import", "Import Hotkeys\u{2026}", false, &t.kit).on_press_tx(import))
+        .child(button("hk-export", "Export Hotkeys\u{2026}", false, &t.kit).on_press_tx(export))
         .children(notice);
     col().key("hotkeys-page")
         .w_full()
@@ -435,8 +424,8 @@ pub fn page(e: &Editor, c: &Colors) -> El {
         .child(filter(e, c))
         .child(columns_head(c))
         .child(list(e, PAGE_LIST_H))
-        .child(el().px(12.0).child(middle))
-        .child(el().px(12.0).child(buttons))
+        .child(el().px(space::DIALOG_PAD).child(middle))
+        .child(el().px(space::DIALOG_PAD).child(buttons))
 }
 
 pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
@@ -446,21 +435,21 @@ pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
         Preset::Kelvin => "KiCad's hotkeys, kept in KiCad's user.hotkeys. They apply when the KiCad keys preset is on.",
     };
     let room = (window_h * 0.82 - 300.0).clamp(ROW_H * 6.0, 560.0);
-    let middle = match (&e.capture, conflict(e, c)) {
-        (Some(_), _) => prompt(e, c),
+    let middle = match (&e.capture, conflict(e, &s.theme)) {
+        (Some(_), _) => prompt(e, &s.theme),
         (None, Some(conflict)) => conflict,
-        (None, None) => row_actions(e, c),
+        (None, None) => row_actions(e, &s.theme),
     };
     col().key("hotkeys")
         .w_full()
         .on_key(escape)
         .child(header(s, c))
-        .child(el().px(12.0).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
+        .child(el().px(space::DIALOG_PAD).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
         .child(filter(e, c))
         .child(columns_head(c).mt(6.0))
         .child(list(e, room))
-        .child(el().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(middle))
-        .child(footer(e, c))
+        .child(el().px(space::DIALOG_PAD).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(middle))
+        .child(footer(e, &s.theme))
 }
 
 pub fn scene(s: &mut State) {

@@ -2152,6 +2152,32 @@ fn item_move_moves_a_pad_alone_and_a_selected_footprint_moves_its_pads_once() {
 }
 
 #[test]
+fn rotate_flip_and_delete_take_a_footprint_field_inside_its_footprint_as_kicad_does() {
+    const REFERENCE: &str = "cccccccc-0000-4000-8000-000000000004";
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("child-edits", &footprint(&pad));
+    let (position, orient, field_at, fields) = (the_footprint(&engine).pos, the_footprint(&engine).orient, the_footprint(&engine).fields[0].text.base.pos, the_footprint(&engine).fields.len());
+    engine.apply_batch(&[call("board_item.rotate", json!({ "ids": [REFERENCE], "angle": 90 }))]).unwrap();
+    let footprint = the_footprint(&engine);
+    assert_eq!((footprint.pos, footprint.orient), (position, orient), "the footprint stays");
+    assert_eq!(footprint.fields[0].text.base.pos, field_at, "the field turns about its own position");
+    assert_eq!(footprint.fields[0].text.base.angle, EdaAngle(90.0));
+    engine.apply_batch(&[call("board_item.flip", json!({ "ids": [REFERENCE] }))]).unwrap();
+    assert_eq!(the_footprint(&engine).fields[0].text.layer, crate::pcb::layer::B_FAB);
+    assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::F_CU, "the footprint keeps its side");
+    engine.apply_batch(&[call("item.delete", json!({ "ids": [REFERENCE] }))]).unwrap();
+    assert!(!the_footprint(&engine).fields[0].text.base.visible, "a deleted field is hidden");
+    assert_eq!(the_footprint(&engine).fields.len(), fields, "and stays in the footprint");
+    engine.apply_batch(&[call("board_item.rotate", json!({ "ids": [PAD], "angle": 90 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).orient, orient + EdaAngle(90.0), "a pad stands for its footprint");
+    let deleted = engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap();
+    assert!(deleted.diff.is_empty() && the_footprint(&engine).pads.len() == 1, "a pad stays without free pads");
+    engine.set_free_pads(true);
+    engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap();
+    assert!(the_footprint(&engine).pads.is_empty());
+}
+
+#[test]
 fn place_footprint_applies_the_default_styles_of_the_board_only_for_the_kinds_that_are_switched_on() {
     let mut engine = project_with_library();
     let library = engine.design().dir.join("test.pretty");

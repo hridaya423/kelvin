@@ -1,4 +1,4 @@
-use rune::{El, col, row, spacer, text};
+use rune::{Cursor, El, col, row, spacer, text};
 
 use super::State;
 use super::chrome::{caps, surface};
@@ -23,6 +23,7 @@ pub struct Toast {
     pub title: String,
     pub detail: String,
     pub undo: bool,
+    pub action: Option<(&'static str, Action)>,
     pub born: f64,
 }
 
@@ -37,9 +38,23 @@ pub fn view(s: &State) -> El {
             .gap(GAP)
             .role("status")
             .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, 8.0))
-            .child(row().gap(8.0).items_center().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate().min_w(0.0).shrink().help(t.title.clone())).child(spacer()).children(t.undo.then(|| {
+            .child(row().gap(8.0).items_start().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).max_lines(2).min_w(0.0).shrink()).child(spacer()).children(t.undo.then(|| {
                 row().key(format!("toast-undo{}", t.id)).gap(6.0).items_center().child(text("Undo").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &s.keymap.caps(Action::Undo)))
             })))
             .child(text(t.detail.clone()).font(ty::LABEL).color(c.ink_muted).wrap())
+            .children(t.action.map(|(label, action)| {
+                let id = t.id;
+                row()
+                    .key(format!("toast-action{id}"))
+                    .pt(4.0)
+                    .role("button")
+                    .label(label)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut State| {
+                        s.ui.toasts.retain(|toast| toast.id != id);
+                        s.run(action);
+                    })
+                    .child(text(label).font(ty::LABEL_STRONG).color(c.accent))
+            }))
     }))
 }

@@ -1,6 +1,6 @@
 use rune::{Key, KeyEvent, Mods, PointerButton};
 
-use super::keymap::Preset;
+use super::keymap::{Action, Preset};
 use super::palette::menubar::BUTTON;
 use super::right_drag_tests::board;
 use super::{BOARD, State, View};
@@ -97,8 +97,10 @@ fn the_schematic_strip_has_annotate_erc_and_assign_footprints_and_the_empty_gerb
     for _ in 0..10 {
         rt.frame(1.0 / 60.0);
     }
-    let steps = rt.elements().iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with("sch-step-")).count();
-    assert_eq!(steps, 3, "annotate, ERC and assign footprints have buttons");
+    for action in [Action::Annotate, Action::RunErc, Action::AssignFootprints] {
+        let key = format!("sch-tool-{}", rt.state.keymap.binding(action).name);
+        assert!(on_screen(&rt, &key), "{key} has a button on the schematic strip");
+    }
     rt.update(|s: &mut State, _| s.set_view(View::Gerber));
     for _ in 0..10 {
         rt.frame(1.0 / 60.0);

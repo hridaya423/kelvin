@@ -511,7 +511,7 @@ impl State {
                     tables.selected = Some(row);
                     tables.invalid = Some((tab, row));
                     tables.filter = TextEdit::new("");
-                    tables.status = Some(message);
+                    tables.status = Some(format!("Row {}: {message}", row + 1));
                     return false;
                 }
             }

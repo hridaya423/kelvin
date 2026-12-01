@@ -10,8 +10,8 @@ use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 960.0;
 const HEIGHT: f32 = 560.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TOOLBAR_H: f32 = 48.0;
 const HEAD_H: f32 = 30.0;
 const REFS_W: f32 = 240.0;
@@ -48,8 +48,8 @@ fn line(links: &LibLinks, c: &Colors, index: usize) -> El {
     let chips = (entry.candidates.len() > 1).then(|| {
         row().gap(6.0).items_center().wrap().children(entry.candidates.iter().enumerate().map(|(at, candidate)| {
             Button::new(candidate.clone())
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut State| s.lib_links_choose(index, at))
                 .build(&links.kit)
                 .key(format!("links-candidate-{index}-{at}"))
@@ -64,7 +64,7 @@ fn toolbar(links: &LibLinks) -> El {
         .px(16.0)
         .gap(16.0)
         .items_center()
-        .child(Button::new("Map Orphans").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_links_map_orphans()).build(&links.kit).key("links-map"))
+        .child(Button::new("Map Orphans").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.lib_links_map_orphans()).build(&links.kit).key("links-map"))
         .child(Checkbox::new(links.update_fields).label("Update symbol fields from new library").on_toggle(|s: &mut State| s.lib_links_update_fields()).build(&links.kit).key("links-update-fields"))
 }
 
@@ -80,7 +80,7 @@ fn footer(links: &LibLinks, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_lib_links()).build(&links.kit).key("links-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_lib_links()).build(&links.kit).key("links-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.lib_links_ok()).build(&links.kit).key("links-ok"))
 }
 

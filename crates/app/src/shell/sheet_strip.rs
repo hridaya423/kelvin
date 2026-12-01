@@ -1,4 +1,4 @@
-use rune::{El, Icon, col, el, row};
+use rune::{El, Icon, el, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
 use super::chrome::{action_button, pill, tool_button};
@@ -120,53 +120,56 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         .on_press(|s: &mut State| tools::selection_tool(s));
     let button = |action: Action| {
         let kind = GROUPS.iter().flat_map(|group| group.iter()).copied().find(|kind| kind.action() == action);
+        let step = STEPS.iter().find(|(step, _)| *step == action).map(|&(_, glyph)| glyph);
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        action_button(c, format!("sch-tool-{name}"), kind.map(glyph), &shown, size, kind.is_some() && running == kind)
+        action_button(c, format!("sch-tool-{name}"), kind.map(glyph).or(step), &shown, size, kind.is_some() && running == kind)
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
-    let mut items = vec![(false, select)];
+    let room = window_w - LEFT_PANEL - right_panel(s);
+    let fits = if room >= FULL_WIDTH * size / 28.0 { usize::MAX } else { (((room - 8.0) / (size + 2.0)).floor() as usize).max(8) - 6 };
+    let mut items = vec![select];
+    let mut hidden = Vec::new();
+    let mut ends_on_gap = false;
     for (i, slot) in toolbar_config::slots(s, ToolbarEditor::Schematic).into_iter().enumerate() {
-        items.push(match slot {
-            Slot::Gap => (true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)),
-            Slot::Spacer(width) => (false, el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0)),
-            Slot::Action(action) => (false, button(action)),
-        });
+        match slot {
+            Slot::Action(action) if items.len() >= fits => hidden.push(action),
+            _ if items.len() >= fits => {}
+            Slot::Gap => {
+                items.push(el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
+                ends_on_gap = true;
+            }
+            Slot::Spacer(width) => {
+                items.push(el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0));
+                ends_on_gap = false;
+            }
+            Slot::Action(action) => {
+                items.push(button(action));
+                ends_on_gap = false;
+            }
+        }
     }
-    items.push((true, el().key("sch-tools-gap-steps").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
-    for (action, glyph) in STEPS {
-        let shown = s.action_name(action);
-        let key = format!("sch-step-{}", s.keymap.binding(action).name);
-        items.push((false, action_button(c, key, Some(glyph), &shown, size, false).label(shown.clone()).help(shown).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action))));
+    if ends_on_gap && !hidden.is_empty() {
+        items.pop();
     }
+    items.push(el().key("sch-tools-gap-steps").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+    items.extend(STEPS.map(|(action, _)| button(action)));
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
-    items.push((true, el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
-    items.push((
-        false,
+    items.push(el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+    items.push(
         tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
-            .on_press(|s: &mut State| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..]))
-            .on_secondary_press(|s: &mut State, _, _| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..])),
-    ));
-    let room = window_w - LEFT_PANEL - right_panel(s);
-    if room >= FULL_WIDTH * size / 28.0 {
-        return Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items.into_iter().map(|(_, item)| item)));
-    }
-    let per_row = (((room - 8.0) / (size + 2.0)).floor() as usize).max(4);
-    let mut rows: Vec<Vec<El>> = vec![Vec::new()];
-    for (gap, item) in items {
-        let last = rows.last_mut().expect("one row exists");
-        if last.len() == per_row {
-            rows.push(if gap { Vec::new() } else { vec![item] });
-        } else if !(gap && last.is_empty()) {
-            last.push(item);
-        }
-    }
-    Some(col().key("sch-tools").gap(4.0).items_center().children(rows.into_iter().enumerate().map(|(i, items)| pill(c).key(format!("sch-tools-{i}")).px(4.0).gap(2.0).children(items))))
+            .on_press({
+                let hidden = hidden.clone();
+                move |s: &mut State| super::palette::menu::toggle_flyout_after(s, MORE, &hidden, &SHEET_FLYOUT[..])
+            })
+            .on_secondary_press(move |s: &mut State, _, _| super::palette::menu::toggle_flyout_after(s, MORE, &hidden, &SHEET_FLYOUT[..])),
+    );
+    Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items))
 }
 
 pub fn row_of(s: &State, window_w: f32) -> Option<El> {

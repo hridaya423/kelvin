@@ -364,7 +364,7 @@ impl State {
         let Some(built) = &self.viewer3d.built else { return };
         let adapter = &built.adapter;
         if adapter.cfg.use_stackup_colors && IN_STACKUP_COLORS.contains(&layer) {
-            self.toast("Colours from the board stackup", "Uncheck 'Use board stackup colors' to allow color editing.", false);
+            self.toast("Colors from the board stackup", "Uncheck 'Use board stackup colors' to allow color editing.", false);
             return;
         }
         let current = adapter.layer_colors().get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
@@ -389,7 +389,7 @@ pub fn overlay(s: &State) -> Option<El> {
     if !s.ui.panels || s.ui.view != View::Board3d {
         return None;
     }
-    Some(color::view(picker, &s.theme.c).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+    Some(color::view(picker, &s.theme).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
 fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>) -> El {
@@ -403,7 +403,7 @@ fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags
             color::swatch(color, SWATCH, c)
                 .key(format!("swatch3d{id}"))
                 .cursor(if readonly { Cursor::Default } else { Cursor::Pointer })
-                .help(if readonly { "Colour from the board stackup" } else { "Change colour" })
+                .help(if readonly { "Color from the board stackup" } else { "Change color" })
                 .on_press(move |s: &mut State| s.press_swatch_3d(id))
                 .on_middle_press(move |s: &mut State, _| s.press_swatch_3d(id))
         }

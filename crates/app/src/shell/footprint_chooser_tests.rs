@@ -128,7 +128,7 @@ fn the_footprint_chooser_lists_recently_used_footprints_first_preselects_the_lat
     s.ui.view = View::Board;
     chooser::open_footprints(&mut s);
     assert_eq!(s.chooser.as_ref().unwrap().footprint_status, "No footprint selected", "nothing is preselected without a history");
-    assert!(s.chooser.as_ref().unwrap().hits.iter().all(|hit| hit.name != "-- Recently Used --"));
+    assert!(s.chooser.as_ref().unwrap().hits.iter().all(|hit| hit.name != "Recently Used"));
 
     for lib_id in ["Resistor_SMD:R_0603_1608Metric", "Resistor_SMD:R_0805_2012Metric", "Resistor_SMD:R_0603_1608Metric"] {
         chooser::open_footprints(&mut s);
@@ -142,7 +142,7 @@ fn the_footprint_chooser_lists_recently_used_footprints_first_preselects_the_lat
 
     chooser::open_footprints(&mut s);
     let opened = s.chooser.as_ref().unwrap();
-    assert_eq!(opened.hits[0].name, "-- Recently Used --");
+    assert_eq!(opened.hits[0].name, "Recently Used");
     assert_eq!(opened.hits[1].lib_id, "Resistor_SMD:R_0603_1608Metric");
     assert_eq!(opened.hits[2].lib_id, "Resistor_SMD:R_0805_2012Metric");
     assert_eq!(opened.cursor, 1, "the first recent footprint is preselected");

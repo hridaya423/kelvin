@@ -252,7 +252,7 @@ pub fn overlay(s: &State) -> Option<El> {
         Host::Class(at) => format!("netclass-row-{}", super::nets::class_names(s).get(at)?),
         _ => return None,
     };
-    Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+    Some(color::view(picker, &s.theme).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
 impl State {
@@ -304,7 +304,7 @@ impl State {
 
     pub fn press_swatch(&mut self, layer: i32) {
         let Some(theme) = self.board_theme().filter(|_| !self.chosen_theme_is_read_only()) else {
-            self.toast("Read-only colour theme", "The current colour theme is read-only. Create a new theme in Layer Display Options to enable colour editing.", false);
+            self.toast("Read-only color theme", "The current color theme is read-only. Create a new theme in Layer Display Options to enable color editing.", false);
             return;
         };
         let current = theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
@@ -323,7 +323,7 @@ impl State {
                 self.sync_gerber_theme();
                 self.refresh_preference_colors();
             }
-            None => self.toast("Layer colours", "The colour theme could not be written.", false),
+            None => self.toast("Layer colors", "The color theme could not be written.", false),
         }
     }
 
@@ -340,7 +340,7 @@ impl State {
         if self.preferences.is_some() {
             self.refresh_preference_colors();
         }
-        self.toast("Override individual item colors", if on { "On. The colours of the theme replace the colours of single items." } else { "Off. Items keep their own colours." }, false);
+        self.toast("Override individual item colors", if on { "On. The colors of the theme replace the colors of single items." } else { "Off. Items keep their own colors." }, false);
     }
 
     pub fn new_footprint_theme(&mut self) {
@@ -354,13 +354,13 @@ impl State {
                 self.refresh_theme_files();
                 self.choose_footprint_theme();
             }
-            None => self.toast("Layer colours", "The colour theme could not be written.", false),
+            None => self.toast("Layer colors", "The color theme could not be written.", false),
         }
     }
 
     pub fn press_footprint_swatch(&mut self, layer: i32) {
         let Some(theme) = self.footprint_theme_chosen() else {
-            self.toast("Read-only colour theme", "The colour theme of the footprint editor is read-only. Create a new theme to enable colour editing.", false);
+            self.toast("Read-only color theme", "The color theme of the footprint editor is read-only. Create a new theme to enable color editing.", false);
             return;
         };
         let current = theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
@@ -376,13 +376,13 @@ impl State {
                 self.refresh_preference_colors();
                 self.redraw_footprint();
             }
-            None => self.toast("Layer colours", "The colour theme could not be written.", false),
+            None => self.toast("Layer colors", "The color theme could not be written.", false),
         }
     }
 
     pub fn open_theme_folder(&mut self) {
         let Some(folder) = theme_folder(user_settings_dir()) else {
-            self.toast("Open Theme Folder", "The folder of the colour themes is not known.", false);
+            self.toast("Open Theme Folder", "The folder of the color themes is not known.", false);
             return;
         };
         if !rune::is_headless() && !cfg!(test) {
@@ -407,9 +407,9 @@ impl State {
                 self.rebuild_sheet();
                 self.sync_gerber_theme();
                 self.refresh_preference_colors();
-                self.toast("Layer colours", "User. Double click a layer's swatch to change its colour.", false);
+                self.toast("Layer colors", "User. Double click a layer's swatch to change its color.", false);
             }
-            None => self.toast("Layer colours", "The colour theme could not be written.", false),
+            None => self.toast("Layer colors", "The color theme could not be written.", false),
         }
     }
 }

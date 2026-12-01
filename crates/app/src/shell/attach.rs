@@ -277,7 +277,7 @@ impl State {
             }
             Err(error) => {
                 let _ = pending.reply.send(Err(error.to_string()));
-                self.toast("Proposal failed", error.to_string(), false);
+                self.toast("Proposal failed", self.refusal_words(&error), false);
                 BoardChange::None
             }
         };

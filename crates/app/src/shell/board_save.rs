@@ -53,7 +53,7 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         match engine.save_schematic_copy(path) {
             Ok(written) => self.toast("Saved a copy", written.first().map(|file| file.display().to_string()).unwrap_or_default(), false),
-            Err(error) => self.toast("Not saved", error.to_string(), false),
+            Err(error) => self.toast("Not saved", super::words::save_failure(&error.to_string(), false), false),
         }
     }
 
@@ -61,7 +61,7 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let written = match engine.save_board_copy(path, engine.project.is_some()) {
             Ok(written) => written,
-            Err(error) => return self.toast("Not saved", error.to_string(), false),
+            Err(error) => return self.toast("Not saved", super::words::save_failure(&error.to_string(), false), false),
         };
         let Some(board) = written.first() else { return };
         if copy {

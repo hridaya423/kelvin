@@ -802,7 +802,7 @@ pub fn scene(s: &mut State, kind: &str) {
     let ignore = |_: &mut State, _: bool| {};
     match kind {
         "is-ok" => is_ok(s, "Delete the selected 3 items?", ignore),
-        "error" => display_error_message(s, "The file could not be saved.", "The disk is full or the file is read only."),
+        "error" => display_error_message(s, "pic_programmer.kicad_pcb was not saved.", "The file or its folder is read-only, or another program holds the file. Save it to another folder with Save As\u{2026}"),
         "override-lock" => ask_override_lock(s, "The board file is open in another instance (user 'pcb' on 'workshop').", ignore),
         "revert" => confirm_revert(s, "Revert \"pic_programmer.kicad_pcb\" to the last saved state?", ignore),
         "unsaved" => unsaved_changes(s, "Save changes to \"pic_programmer.kicad_pcb\" before closing?", true, |_, _, _| {}),

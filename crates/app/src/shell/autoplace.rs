@@ -45,7 +45,7 @@ impl State {
         let job = match self.engine.as_ref().map(|engine| engine.autoplace_job(selected.then_some(ids.as_slice()), false)) {
             Some(Ok(job)) => job,
             Some(Err(error)) => {
-                self.toast(TITLE, error.to_string(), false);
+                self.toast(TITLE, self.refusal_words(&error), false);
                 return;
             }
             None => return,
@@ -135,7 +135,7 @@ pub(super) fn panel(s: &State) -> Option<El> {
     let canceling = running.progress.is_cancelled();
     let cancel = Button::new(if canceling { "Canceling\u{2026}" } else { "Cancel" })
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .disabled(canceling)
         .on_press(|s: &mut State| s.run(Action::CancelAutoplace))
         .build(&k)

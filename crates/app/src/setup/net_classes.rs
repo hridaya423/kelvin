@@ -147,7 +147,7 @@ impl Draft {
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
         if let Some(picker) = s.ui.layer_picker.as_ref().filter(|picker| matches!(picker.host, Host::NetClass(..))) {
-            layer.push(row().key("netclass-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, c)));
+            layer.push(row().key("netclass-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme)));
         }
         let selected = fault.and_then(|f| f.field.strip_prefix("classes[")?.split(']').next()?.parse().ok()).unwrap_or(self.selected).min(self.classes.len() - 1);
         col()

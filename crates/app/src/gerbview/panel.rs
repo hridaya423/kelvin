@@ -18,7 +18,7 @@ fn color(g: &Gerbview, slot: usize) -> Color {
 }
 
 fn swatch(g: &Gerbview, slot: usize, visible: bool) -> El {
-    el().size(10.0, 10.0).radius(3.0).fill(color(g, slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
+    el().size(10.0, 10.0).radius(radius::MARK).fill(color(g, slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
 fn layer_row(s: &State, slot: usize) -> El {

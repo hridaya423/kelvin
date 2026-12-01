@@ -1,16 +1,15 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_plot_tab.cpp (SIM_PLOT_TAB: the axes, a logarithmic frequency axis, a second y axis for a second unit, the grid) in Kelvin's look.
 
-use rune::{Color, El, LineCap, Shape, canvas, col, el, oklch, row, text};
+use rune::{Color, El, LineCap, Shape, canvas, col, el, row, text};
 
 use super::{Run, Trace};
-use crate::theme::{Colors, text as ty};
+use crate::theme::{Colors, radius, text as ty};
 
 const MAX_POINTS: usize = 3000;
 const TICKS: usize = 6;
 const DASH: [f32; 2] = [3.0, 4.0];
 pub(super) const THIRD_AXIS_MARGIN: f32 = 160.0;
 const THIRD_AXIS_OFFSET: f32 = 80.0;
-const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Margins {
@@ -52,7 +51,7 @@ impl Look {
 }
 
 pub fn trace_color(index: usize) -> Color {
-    oklch(0.76, 0.13, HUES[index % HUES.len()])
+    crate::theme::plot::trace(index)
 }
 
 pub fn trace_hex(index: usize) -> String {
@@ -169,10 +168,10 @@ pub(super) fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
 fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
     let width = run.traces.iter().map(|t| t.name().chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
     let rows = run.traces.iter().enumerate().map(|(index, trace)| {
-        let swatch = el().w(16.0).h(3.0).radius(1.5).fill(trace_color(index));
+        let swatch = el().w(16.0).h(3.0).radius(radius::FULL).fill(trace_color(index));
         row().h(18.0).gap(8.0).items_center().child(swatch).child(text(trace.name()).font(ty::FIGURE).color(c.ink))
     });
-    col().w(width).px(8.0).py(4.0).fill(c.raised).radius(4.0).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
+    col().w(width).px(8.0).py(4.0).fill(c.raised).radius(radius::TIP).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
 }
 
 fn clip_segment(from: [f32; 2], to: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
@@ -291,7 +290,7 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
     let (x0, y0, x1, y1) = (left, top, w - right, h - bottom);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
-    let (grid, frame) = if look.dark { (oklch(0.32, 0.0, 0.0), oklch(0.7, 0.0, 0.0)) } else { (c.rule, c.edge) };
+    let (grid, frame) = if look.dark { (crate::theme::plot::dark_grid(), crate::theme::plot::dark_frame()) } else { (c.rule, c.edge) };
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
     let line = |from: [f32; 2], to: [f32; 2], color: Color| Stroke { points: vec![from, to], closed: false, width: 1.0, cap: LineCap::Butt, color };
     let mut strokes = Vec::new();
@@ -369,7 +368,7 @@ pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, 
             Align::Center => holder.child(face).justify_center(),
         }
     });
-    let well = well.map(|[x0, y0, x1, y1]| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
+    let well = well.map(|[x0, y0, x1, y1]| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(crate::theme::plot::well()));
     let key = look.legend.then(|| legend(c, run, look.margins.top + 8.0, look.margins.right + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
 }

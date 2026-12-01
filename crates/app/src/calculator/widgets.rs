@@ -107,14 +107,14 @@ pub fn radio(s: &State, form: &Form, choice: usize, option: usize) -> El {
     let on = form.choices[choice] == option;
     el().key(format!("radio-{choice}-{option}"))
         .size(14.0, 14.0)
-        .radius(7.0)
+        .radius(radius::FULL)
         .border(1.0, if on { c.accent } else { c.ink_muted })
         .cursor(Cursor::Pointer)
         .role("radio")
         .label(format!("{} {}", form.panel.choices[choice].label, form.panel.choices[choice].options[option]))
         .on_press(move |s: &mut State| calc(s).choose(choice, option))
         .center()
-        .child(el().size(8.0, 8.0).radius(4.0).fill(if on { c.accent } else { rune::Color::TRANSPARENT }))
+        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(if on { c.accent } else { rune::Color::TRANSPARENT }))
 }
 
 pub fn field_row(s: &State, calculator: &Calculator, form: &Form, field: usize, lead: Option<El>, picker: Option<&'static str>) -> El {
@@ -171,7 +171,7 @@ fn check_row(s: &State, form: &Form, choice: usize) -> El {
         .child(
             el().key(format!("check-{choice}"))
                 .size(14.0, 14.0)
-                .radius(3.0)
+                .radius(radius::CHECK)
                 .border(1.0, if on { c.accent } else { c.ink_muted })
                 .cursor(Cursor::Pointer)
                 .role("checkbox")
@@ -181,25 +181,12 @@ fn check_row(s: &State, form: &Form, choice: usize) -> El {
                     calc(s).choose(choice, next);
                 })
                 .center()
-                .child(el().size(8.0, 8.0).radius(2.0).fill(if on { c.accent } else { rune::Color::TRANSPARENT })),
+                .child(el().size(8.0, 8.0).radius(radius::MARK).fill(if on { c.accent } else { rune::Color::TRANSPARENT })),
         )
 }
 
 pub fn button(s: &State, label: &str, id: usize) -> El {
-    let c = &s.theme.c;
-    row().key(format!("button-{id}"))
-        .h(space::ROW_H + 4.0)
-        .px(14.0)
-        .center()
-        .radius(radius::ROW)
-        .fill(c.hover)
-        .hover(c.active)
-        .press(c.active)
-        .cursor(Cursor::Pointer)
-        .motion(motion::FAST)
-        .role("button")
-        .on_press(move |s: &mut State| calc(s).pressed(id))
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
+    crate::shell::chrome::button(&s.theme.kit, format!("button-{id}"), label, crate::shell::chrome::Weight::Secondary).on_press(move |s: &mut State| calc(s).pressed(id))
 }
 
 pub fn copy_button(s: &State, label: &str, content: String) -> El {

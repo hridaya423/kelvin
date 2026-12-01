@@ -39,7 +39,7 @@ const FIELDS: &[FieldSpec] = &[
     FieldSpec::input("Clearance hole diameter:", "Diameter of clearance hole in ground plane(s)", Units::Length, "1.0"),
     FieldSpec::input("Z0:", "Characteristic impedance of conductor", Units::Resistor, "50"),
     FieldSpec::input("Applied current:", "", Units::Fixed, "1").suffix("A"),
-    FieldSpec::input("Plating resistivity:", "Specific resistance in ohms * meters", Units::Fixed, "1.72e-8").suffix("\u{3a9}\u{22c5}m"),
+    FieldSpec::input("Plating resistivity:", "Specific resistance in ohms * meters", Units::Fixed, "1.72e-8").suffix("\u{3a9}\u{b7}m"),
     FieldSpec::input("Substrate relative permittivity:", "Relative dielectric constant (epsilon r)", Units::Fixed, "4.5"),
     FieldSpec::input("Temperature rise:", "Maximum acceptable rise in temperature", Units::Fixed, "10").suffix("\u{b0}C"),
     FieldSpec::input("Pulse rise time:", "Pulse rise time to calculate reactance", Units::Fixed, "1").suffix("ns"),

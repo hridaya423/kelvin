@@ -34,7 +34,7 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, RANGE_SCALE_3D};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_color_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
@@ -61,12 +61,13 @@ const DEFAULT_MOVING_SPEED: f32 = 2.0;
 const ARROW_MOVING_SPEED: f32 = 8.0;
 const ZOOM_MOVING_SPEED: f32 = 3.0;
 
-const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading 3D models...", "Load OpenGL: layers"];
+const STAGES: [&str; 4] = ["Building the board outline\u{2026}", "Building the board\u{2026}", "Loading 3D models\u{2026}", "Building the layers\u{2026}"];
 
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
     pub raytrace: raytrace::TraceInput,
+    pub kicad_background: [[f32; 4]; 2],
     pub scene_engine: i32,
     pub warning: Option<String>,
     pub seconds: f64,
@@ -159,7 +160,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -170,6 +171,10 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
     adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
+    if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
+        (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
+    }
     let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
@@ -182,7 +187,7 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
+    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
 }
 
 fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
@@ -405,6 +410,7 @@ impl Viewer3d {
 
 impl State {
     pub fn start_3d_build(&mut self, force: bool) {
+        let chrome = self.theme.c.ground.premul_srgb(1.0);
         let viewer = &mut self.viewer3d;
         if viewer.running.is_some() || !(force || viewer.stale) {
             return;
@@ -429,7 +435,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, colors, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -582,7 +588,7 @@ impl State {
         let camera = &self.viewer3d.camera;
         let shown = self.viewer3d.built.is_some();
         self.cursor.set(if shown { format!("dx {:3.2}  dy {:3.2}", camera.camera_pos[0], camera.camera_pos[1]) } else { String::new() });
-        self.zoom.set(if shown { format!("{:3.2}", 1.0 / camera.zoom) } else { String::new() });
+        self.zoom.set(if shown { format!("{:.0}%", 100.0 / camera.zoom) } else { String::new() });
     }
 
     pub fn run_3d(&mut self, action: Action) -> bool {
@@ -863,7 +869,7 @@ mod tests {
         let mut board = Board::default();
         board.footprints.push(footprint.into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
-        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
+        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 

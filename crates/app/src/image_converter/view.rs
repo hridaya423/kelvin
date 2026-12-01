@@ -11,8 +11,8 @@ use kelvin_engine::bitmap2component::image::{FOOTPRINT_LAYERS, SizeUnit};
 
 const WIDTH: f32 = 1040.0;
 const HEIGHT: f32 = 780.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
 const SLIDER_W: f32 = 300.0;
@@ -43,7 +43,7 @@ fn recent(s: &State, p: &ImageConverter, c: &Colors) -> Option<El> {
             .on_press(move |s: &mut State| s.image_converter_recent(at))
             .child(text(name).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
     });
-    let clear = Button::new("Clear list").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.image_converter_clear_history()).build(&p.kit).key("image-recent-clear");
+    let clear = Button::new("Clear list").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(|s: &mut State| s.image_converter_clear_history()).build(&p.kit).key("image-recent-clear");
     Some(col().child(group_label(c, "Recent Images")).children(rows).child(row().px(space::ROW_PAD).py(4.0).child(clear)))
 }
 
@@ -56,7 +56,7 @@ fn information(p: &ImageConverter, c: &Colors) -> El {
         ),
         None => ("\u{2014}".to_owned(), "\u{2014}".to_owned(), "\u{2014}".to_owned()),
     };
-    let load = Button::new("Load Source Image").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(|s: &mut State, tx| s.image_converter_choose_image(tx)).build(&p.kit).key("image-load");
+    let load = Button::new("Load Source Image").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.image_converter_choose_image(tx)).build(&p.kit).key("image-load");
     col().child(group_label(c, "Image Information"))
         .child(fact(c, "Image size", size))
         .child(fact(c, "Image PPI", ppi))
@@ -111,9 +111,9 @@ fn slider(p: &ImageConverter, c: &Colors) -> El {
             }
             s.image_converter_threshold(((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as i32);
         })
-        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
-        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted).motion(motion::FAST))
-        .child(el().pin(Some(fill - 5.0), Some(space::ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink).motion(motion::FAST))
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(radius::FULL).fill(c.ink_muted).motion(motion::FAST))
+        .child(el().pin(Some(fill - 5.0), Some(space::ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(radius::FULL).fill(c.ink).motion(motion::FAST))
 }
 
 fn options(p: &ImageConverter, c: &Colors) -> El {
@@ -189,7 +189,7 @@ fn footer(p: &ImageConverter, c: &Colors) -> El {
     };
     let loaded = p.image.is_some();
     let file = Button::new("Export to File...").variant(ButtonVariant::Submit).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_file(tx)).build(&p.kit).key("image-export-file");
-    let clipboard = Button::new("Export to Clipboard").variant(ButtonVariant::Outline).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_clipboard(tx)).build(&p.kit).key("image-export-clipboard");
+    let clipboard = Button::new("Export to Clipboard").variant(ButtonVariant::Neutral).disabled(!loaded).on_press_tx(|s: &mut State, tx| s.image_converter_export_clipboard(tx)).build(&p.kit).key("image-export-clipboard");
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
@@ -199,7 +199,7 @@ fn footer(p: &ImageConverter, c: &Colors) -> El {
         .child(spacer())
         .child(clipboard)
         .child(file)
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_image_converter()).build(&p.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_image_converter()).build(&p.kit))
 }
 
 pub fn view(s: &State, p: &ImageConverter, window: [f32; 2]) -> El {

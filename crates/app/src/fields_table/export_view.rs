@@ -91,7 +91,7 @@ pub fn body(t: &FieldsTable, c: &Colors) -> El {
     let lines = t.export.preview.lines().count();
     let export = Button::new("Export")
         .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .disabled(lines == 0)
         .help("Write the text below to the output file.")
         .on_press(|s: &mut State| s.fields_table_export())

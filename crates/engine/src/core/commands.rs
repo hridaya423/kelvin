@@ -51,7 +51,7 @@ pub static COMMANDS: &[CommandDef] = &[
         description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
                       the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
                       loses its text, and at each connection point of a deleted item a junction that is deleted or no \
-                      longer needed goes, and the wires that end there merge. Board tracks are not merged.",
+                      longer needed goes, and the wires that end there merge. Board tracks are not merged. On a board, a                       footprint field is hidden, a footprint text leaves its footprint, and a pad leaves it only when                       free pads are allowed.",
         args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required()],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
@@ -711,6 +711,10 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board_ids = sch_delete::delete_schematic_items(commit, args.ids("ids"))?;
+    let (board_ids, inside) = super::pcb_footprint_children::split(commit, &board_ids, false)?;
+    for child in inside {
+        super::pcb_footprint_children::delete(commit, child)?;
+    }
     for (doc, id) in commit.expand_groups(&board_ids)? {
         if commit.design().locate(doc, id).is_some() {
             commit.remove(doc, id)?;

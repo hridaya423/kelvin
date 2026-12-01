@@ -252,7 +252,21 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: a file from `SaveSTEP` loads again in Kelvin and in KiCad's Python (40 of 40, the two boxes equal to 3e-13). The file differs from KiCad's file by its faces, as its geometry has no exact surfaces.
 - Decided: 2026-11-24, the user (no OpenCascade); the orchestrator confirms the entry.
 
-## Polish phase
+## Polish wave 2
+
+### Annotate that changes no reference: no modified flag and no undo entry
+
+- Lane: polish/words (agent PB)
+- Reason class: none of the three. The polish brief (`docs/polish/ranked.md` wave 2, item 7, finding F8 of `docs/polish/audit.md`) orders it: "annotate on an annotated design reports nothing changed and does not mark the file edited. Keep KiCad's file result."
+- KiCad source: `eeschema/annotate.cpp` `SCH_EDIT_FRAME::AnnotateSymbols` (`aCommit->Modify` for every symbol of the scope, then `OnModify()`)
+- KiCad does: records every symbol of the scope in the commit, so an annotation that changes nothing still makes an undo entry and marks the schematic modified.
+- Kelvin does: `modify_symbol` in `crates/engine/src/core/sch_annotate.rs` records a symbol through `Commit::modify_changed`, so only symbols whose reference changes are recorded. The same function serves Clear Annotation and the increment, so a clear of a cleared schematic records nothing too. An annotation that changes nothing has an empty diff; the app says "Nothing changed: the design was already up to date." (`crates/app/src/shell/words.rs`, `REPORTS_NO_OP`).
+- Why: an edited flag and an Undo for nothing tell the user that the design changed, and a save then rewrites an equal file.
+- Test: engine test `annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones` (`core/sch_annotate/tests.rs`, now: an annotation that changes nothing records nothing and leaves the schematic unmodified); app picture `D:/kelvin/polish/words/after/t04-annotate-erc__04-click-annotate.png`.
+- Outputs: the messages, the `changed` count and the saved file are KiCad's. A symbol whose reference changes is recorded as before.
+- Decided: the polish brief of the orchestrator, 2026-12-01.
+
+## Polish wave 5
 
 ### Symbol and footprint choosers: ranking and loading
 

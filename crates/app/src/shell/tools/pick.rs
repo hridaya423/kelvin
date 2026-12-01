@@ -2,7 +2,7 @@
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, oklcha};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
 
 use super::grid::{self, Anchor, Snapper};
@@ -122,7 +122,7 @@ pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
 pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {
     let Some(mark) = mark else { return Vec::new() };
     let at = super::screen(s, mark.pos);
-    let (halo, ink) = (oklcha(0.1, 0.0, 0.0, 0.8), s.theme.c.ink);
+    let (halo, ink) = (crate::theme::plot::pick_halo(), s.theme.c.ink);
     let ring: Vec<[f32; 2]> = (0..=40).map(|k| {
         let a = k as f32 / 40.0 * std::f32::consts::TAU;
         [at[0] + RING * a.cos(), at[1] + RING * a.sin()]

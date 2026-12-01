@@ -1,4 +1,5 @@
 use rune::{Color, Cursor, El, Icon, Shadow, TextStyle, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::{List, State};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -9,6 +10,42 @@ fn skin(e: El, c: &Colors) -> El {
         .border(0.5, c.edge)
         .box_shadow(Shadow { y: 12.0, blur: 32.0, color: c.shadow, ..Shadow::default() })
         .box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shadow.alpha(0.5), ..Shadow::default() })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Primary,
+    Secondary,
+}
+
+impl Weight {
+    pub fn of(primary: bool) -> Weight {
+        if primary { Weight::Primary } else { Weight::Secondary }
+    }
+
+    pub fn variant(self) -> ButtonVariant {
+        match self {
+            Weight::Primary => ButtonVariant::Submit,
+            Weight::Secondary => ButtonVariant::Neutral,
+        }
+    }
+}
+
+pub fn button(k: &Kit, key: impl Into<String>, label: &str, weight: Weight) -> El {
+    Button::new(label).variant(weight.variant()).build(k).key(key.into())
+}
+
+pub fn button_if(k: &Kit, key: impl Into<String>, label: &str, weight: Weight, enabled: bool) -> El {
+    Button::new(label).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
+}
+
+pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight) -> El {
+    let (owned, c) = (label.to_owned(), *c);
+    Button::new(label)
+        .variant(weight.variant())
+        .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(text(owned).font(font).color(ink).truncate().min_w(0.0)).child(keycaps(&c, &caps, ink, ink.alpha(0.12))))
+        .build(k)
+        .key(key.into())
 }
 
 pub fn surface(c: &Colors) -> El {
@@ -25,9 +62,13 @@ pub fn face(e: El, key: &str) -> El {
 
 pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
     row().gap(2.0).a11y_hidden().children(caps.iter().map(|k| {
-        let font = if k.chars().count() == 1 && !k.chars().all(char::is_alphanumeric) { ty::PUNCTUATION_CAP } else { ty::MICRO };
+        let font = if k.chars().count() == 1 && k.chars().all(|ch| ch.is_ascii_punctuation()) { ty::PUNCTUATION_CAP } else { ty::MICRO };
         el().min_w(18.0).h(18.0).px(5.0).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(font).color(ink))
     }))
+}
+
+pub fn ellipsis(label: &str) -> String {
+    label.replace("...", "\u{2026}")
 }
 
 pub fn caps(c: &Colors, caps: &[String]) -> El {
@@ -47,8 +88,6 @@ fn swap_face(glyph: &'static Icon, size: f32, color: Color, shown: bool) -> El {
         .opacity_motion(motion::flip(shown))
         .scale(if shown { 1.0 } else { 0.6 })
         .scale_motion(motion::FAST)
-        .blur(if shown { 0.0 } else { 2.0 })
-        .blur_motion(motion::FAST)
 }
 
 pub fn swap(a: &'static Icon, b: &'static Icon, show_b: bool, size: f32, color: Color) -> El {
@@ -137,6 +176,18 @@ fn button_face(c: &Colors, key: String, size: f32, active: bool) -> El {
         .press(c.active)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
+}
+
+pub fn disclosure(c: &Colors, open: bool) -> El {
+    icon(if open { &rune_kit::glyphs::CHEVRON_DOWN } else { &rune_kit::glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted).a11y_hidden()
+}
+
+pub fn choice_mark(c: &Colors, open: bool) -> El {
+    icon(if open { &rune_kit::glyphs::CHEVRON_UP } else { &rune_kit::glyphs::CHEVRON_DOWN }, 12.0).color(c.ink_muted).a11y_hidden()
+}
+
+pub fn sort_mark(c: &Colors, ascending: bool) -> El {
+    icon(if ascending { &rune_kit::glyphs::CHEVRON_UP } else { &rune_kit::glyphs::CHEVRON_DOWN }, 12.0).color(c.ink).a11y_hidden()
 }
 
 pub fn group_label(c: &Colors, title: &str) -> El {

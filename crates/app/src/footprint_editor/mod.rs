@@ -186,8 +186,8 @@ impl State {
     pub fn open_library_footprint(&mut self, lib_id: String, reveal: bool) {
         if self.footprint_document(&lib_id).is_none() {
             let Some(engine) = self.engine.as_mut() else { return };
-            if let Err(error) = engine.apply_batch(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
-                self.toast(format!("{lib_id} did not open"), error.error.to_string(), false);
+            if let Err(error) = engine.apply_without_undo(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
+                self.toast(format!("{lib_id} did not open"), self.command_error_words(&error.command, &error.error), false);
                 return;
             }
             self.refresh(crate::shell::BoardChange::None);
@@ -496,7 +496,7 @@ fn tree_row(s: &State, i: usize) -> El {
                     let file = s.footprint_library_file(&menu_of.0, Some(&menu_of.1));
                     crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.0.clone())))
                 })
-                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate_middle().help_when_truncated(name.clone())))
         }
     }
 }

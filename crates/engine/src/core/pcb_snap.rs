@@ -13,7 +13,6 @@ use crate::action::grid_helper::{GridHelper, SNAPPABLE};
 use crate::action::pcb_grid_helper::{pad_anchors, track_anchors};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
-use crate::geom::rtree::RTree;
 use crate::geom::circle::Circle;
 use crate::geom::half_line::HalfLine;
 use crate::geom::line::Line;
@@ -199,12 +198,12 @@ struct Magnetic {
 struct Lookup<'a, 'i> {
     board: &'a Board,
     keys: &'i [Key],
-    ids: &'i HashMap<Kiid, usize>,
+    ids: &'i HashMap<Kiid, u32>,
 }
 
 impl<'a, 'i> Lookup<'a, 'i> {
     fn get(&self, id: &Kiid) -> Option<View<'a>> {
-        self.ids.get(id).map(|&index| self.keys[index].view(self.board))
+        self.ids.get(id).map(|&index| self.keys[index as usize].view(self.board))
     }
 
     fn len(&self) -> usize {
@@ -624,32 +623,89 @@ fn type_names(types: i32) -> Vec<&'static str> {
 
 pub(super) struct SnapIndex {
     keys: Vec<Key>,
-    ids: HashMap<Kiid, usize>,
-    layer_sets: Vec<Lset>,
-    bboxes: Vec<Option<Box2I>>,
-    boxed: RTree<usize, i64>,
+    ids: HashMap<Kiid, u32>,
+    boxed: BoxIndex,
     unboxed: Vec<usize>,
     skips: Mutex<Option<(Vec<Kiid>, Arc<HashSet<Kiid>>)>>,
+}
+
+const BOX_FANOUT: usize = 16;
+
+struct BoxIndex {
+    levels: Vec<Vec<[i64; 4]>>,
+    ids: Vec<u32>,
+}
+
+fn boxes_overlap(a: &[i64; 4], b: &[i64; 4]) -> bool {
+    !(a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3])
+}
+
+impl BoxIndex {
+    fn new(mut entries: Vec<([i64; 4], u32)>) -> BoxIndex {
+        let leaves = entries.len().div_ceil(BOX_FANOUT);
+        let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * BOX_FANOUT;
+        entries.sort_unstable_by_key(|(b, id)| (b[0] as i128 + b[2] as i128, *id));
+        for part in entries.chunks_mut(slice) {
+            part.sort_unstable_by_key(|(b, id)| (b[1] as i128 + b[3] as i128, *id));
+        }
+        let ids = entries.iter().map(|(_, id)| *id).collect();
+        let mut levels = vec![entries.into_iter().map(|(b, _)| b).collect::<Vec<_>>()];
+        while levels.last().is_some_and(|level| level.len() > BOX_FANOUT) {
+            let next = levels[levels.len() - 1]
+                .chunks(BOX_FANOUT)
+                .map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]))
+                .collect();
+            levels.push(next);
+        }
+        BoxIndex { levels, ids }
+    }
+
+    fn search(&self, query: &[i64; 4], found: &mut Vec<usize>) {
+        if let Some(top) = self.levels.len().checked_sub(1) {
+            self.search_in(top, 0..self.levels[top].len(), query, found);
+        }
+    }
+
+    fn search_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i64; 4], found: &mut Vec<usize>) {
+        let boxes = &self.levels[level];
+        for i in range {
+            if !boxes_overlap(&boxes[i], query) {
+                continue;
+            }
+            if level == 0 {
+                found.push(self.ids[i] as usize);
+            } else {
+                let below = self.levels[level - 1].len();
+                self.search_in(level - 1, i * BOX_FANOUT..((i + 1) * BOX_FANOUT).min(below), query, found);
+            }
+        }
+    }
 }
 
 impl SnapIndex {
     pub(super) fn build(board: &Board) -> SnapIndex {
         let keys = view_keys(board);
-        let ids: HashMap<Kiid, usize> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index)).collect();
+        let ids: HashMap<Kiid, u32> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index as u32)).collect();
         let lookup = Lookup { board, keys: &keys, ids: &ids };
-        let layer_sets = keys.iter().map(|key| lookup.layer_set(key.view(board), 0)).collect();
-        let bboxes: Vec<Option<Box2I>> = keys.iter().map(|key| lookup.view_bbox(key.view(board))).collect();
-        let (mut boxed, mut unboxed) = (RTree::new(), Vec::new());
-        for (index, bbox) in bboxes.iter().enumerate() {
-            match bbox {
+        let (mut boxed, mut unboxed) = (Vec::new(), Vec::new());
+        for (index, key) in keys.iter().enumerate() {
+            match lookup.view_bbox(key.view(board)) {
                 Some(bbox) => {
-                    let (lo, hi) = corners(bbox);
-                    boxed.insert(lo, hi, index);
+                    let (lo, hi) = corners(&bbox);
+                    boxed.push(([lo[0], lo[1], hi[0], hi[1]], index as u32));
                 }
                 None => unboxed.push(index),
             }
         }
-        SnapIndex { keys, ids, layer_sets, bboxes, boxed, unboxed, skips: Mutex::new(None) }
+        SnapIndex { keys, ids, boxed: BoxIndex::new(boxed), unboxed, skips: Mutex::new(None) }
+    }
+
+    fn is_boxed(&self, index: usize) -> bool {
+        self.unboxed.binary_search(&index).is_err()
+    }
+
+    fn layer_set(&self, board: &Board, index: usize) -> Lset {
+        Lookup { board, keys: &self.keys, ids: &self.ids }.layer_set(self.keys[index].view(board), 0)
     }
 
     fn skipped(&self, board: &Board, ids: &[Kiid]) -> Arc<HashSet<Kiid>> {
@@ -686,10 +742,7 @@ impl SnapIndex {
     fn near(&self, horizon: &Box2I) -> Vec<usize> {
         let (lo, hi) = corners(horizon);
         let mut found = self.unboxed.clone();
-        self.boxed.search(lo, hi, |index| {
-            found.push(index);
-            true
-        });
+        self.boxed.search(&[lo[0], lo[1], hi[0], hi[1]], &mut found);
         found.sort_unstable();
         found
     }
@@ -766,8 +819,8 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
     let mut intersectables: Vec<(usize, IntersectableGeom)> = Vec::new();
     for at in index.near(&horizon) {
         let view = index.keys[at].view(board);
-        let bbox = index.bboxes[at];
-        if bbox.is_some_and(|bbox| !bbox.intersects(&horizon)) || skipped.contains(&view.uuid()) {
+        let boxed = index.is_boxed(at);
+        if skipped.contains(&view.uuid()) {
             continue;
         }
         let private = match view {
@@ -776,10 +829,10 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
             View::Point(Some(footprint), point) => footprint.private_layers.contains(point.layer),
             _ => false,
         };
-        if private || !(snapper.magnetic.all_layers || layers.and(index.layer_sets[at]).any()) {
+        if private || !(snapper.magnetic.all_layers || layers.and(index.layer_set(board, at)).any()) {
             continue;
         }
-        if bbox.is_none() {
+        if !boxed {
             snapper.untested.push(view.uuid());
             continue;
         }

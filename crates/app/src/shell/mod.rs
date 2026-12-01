@@ -1244,6 +1244,7 @@ impl State {
         if let Some(job) = rebuild {
             self.start_board_rebuild(job);
         }
+        self.returned = None;
     }
 
     fn refresh_documents(&mut self, sheets: bool) -> bool {
@@ -2826,7 +2827,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.hand_shown_board_over();
         return false;
     }
-    let finished = s.take_engine_back() | s.finish_edit();
+    let finished = s.take_engine_back() || s.finish_edit();
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

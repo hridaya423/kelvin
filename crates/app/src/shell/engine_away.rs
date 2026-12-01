@@ -238,6 +238,7 @@ impl State {
         if hid && let Some(pcb) = self.pcb.as_mut() {
             pcb.hide(&mut self.canvases[BOARD].scene, &[]);
         }
+        self.defer_refresh = true;
         match returned {
             Returned::Call(calls, applied) => {
                 let applied = self.engine_applied(&calls, applied);
@@ -248,7 +249,7 @@ impl State {
                 self.history_toast(redo, applied);
             }
         }
-        self.returned = None;
+        self.defer_refresh = false;
         if let Some(wake) = &self.waker {
             wake();
         }

@@ -5,6 +5,7 @@ use super::chrome::{caps, pill};
 use super::keymap::Action;
 use kelvin_engine::geom::V2;
 use super::model::length;
+use super::status_flash::{Field, lit, mark, transient};
 use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -31,6 +32,9 @@ fn switch(s: &State, c: &Colors) -> El {
             el().key(format!("view-{name}"))
                 .size(w, space::ROW_H)
                 .center()
+                .role("tab")
+                .label(name)
+                .focus_selected(on)
                 .cursor(Cursor::Pointer)
                 .help(help)
                 .help_keys(s.keymap.caps(action))
@@ -40,7 +44,7 @@ fn switch(s: &State, c: &Colors) -> El {
     }
     el().key("view-switch")
         .child(el().key("view-indicator").pin(Some(indicator.0), Some(0.0), None, None).size(indicator.1, space::ROW_H).radius(radius::ROW).fill(c.active).motion(motion::FAST))
-        .child(row().children(segments))
+        .child(row().role("tablist").label("Views").focus_group().children(segments))
 }
 
 pub fn identity(s: &State) -> El {
@@ -119,15 +123,17 @@ pub fn status(s: &State) -> El {
     let left = row()
         .gap(20.0)
         .items_center()
-        .children((s.ui.view != View::Board3d).then(|| field(s.tr("Grid"), format!("{grid} {unit}"), c).key("status-grid").on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_grid_menu(s, [at.x, at.y]))))
+        .children((s.ui.view != View::Board3d).then(|| mark(field(s.tr("Grid"), format!("{grid} {unit}"), c), lit(s, Field::Grid), c).key("status-grid").on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_grid_menu(s, [at.x, at.y]))))
         .children(drawn.then(|| live(s.tr("Zoom"), "00000%", &s.zoom, c)))
         .children(board.then(|| {
-            row().gap(8.0)
+            let layer = row().gap(8.0)
                 .items_center()
                 .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
-                .child(text(active).font(ty::LABEL).color(c.ink))
+                .child(text(active).font(ty::LABEL).color(c.ink));
+            mark(layer, lit(s, Field::Layer), c).key("status-layer")
         }))
-        .children(drawn.then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));
+        .children(drawn.then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)))
+        .children(transient(s));
     let sheet = match (s.ui.view, &s.sheets) {
         (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
         _ => None,

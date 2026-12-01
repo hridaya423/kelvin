@@ -285,7 +285,7 @@ impl<S: 'static> Runtime<S> {
                 None => {}
             }
         }
-        let takes_focus = n.focus.enabled || (self.takes_focus(n) && !self.press_keeps_focus(ti));
+        let takes_focus = (n.focus.enabled || self.takes_focus(n)) && !self.press_keeps_focus(ti);
         let keyed = (!takes_focus && !self.is_selectable(ti)).then(|| std::iter::successors(n.parent, |&p| self.nodes[p].parent)
             .take_while(|&p| self.allowed(p))
             .find(|&p| (self.nodes[p].focus.key.is_some() || self.focuses_on_click(p)) && self.can_focus(p))).flatten();

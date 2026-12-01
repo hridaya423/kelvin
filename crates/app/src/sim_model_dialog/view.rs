@@ -387,7 +387,7 @@ fn footer(d: &SimModelDialog, c: &Colors) -> El {
         .child(text(message).font(ty::LABEL).color(if d.error.is_some() { c.error } else { c.ink_muted }).truncate().min_w(0.0).shrink())
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_sim_model_dialog()).build(&d.kit).key("sim-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.apply_sim_model_dialog()).build(&d.kit).key("sim-ok"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.apply_sim_model_dialog()).build(&d.kit).key("sim-ok").default_button())
 }
 
 pub fn view(s: &State, d: &SimModelDialog, window: [f32; 2]) -> El {

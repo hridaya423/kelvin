@@ -673,7 +673,7 @@ fn footer(s: &State, e: &RuleEditor) -> El {
             .build(k),
         )
         .child(Button::new("Close").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.close_rule_editor()).build(k))
-        .child(Button::new("Save").variant(ButtonVariant::Submit).disabled(!can_save).on_press(|s: &mut State| s.save_rule()).build(k))
+        .child(Button::new("Save").variant(ButtonVariant::Submit).disabled(!can_save).on_press(|s: &mut State| s.save_rule()).build(k).default_button())
 }
 
 fn prompt(s: &State, e: &RuleEditor, p: &Prompt) -> El {

@@ -272,28 +272,27 @@ fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_ever
 
 #[test]
 fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_indicator() {
-    let toast = |s: &State, title: &str| s.ui.toasts.iter().find(|toast| toast.title == title).map(|toast| toast.detail.clone());
+    use super::status_flash::{Field, words};
     let Some(mut s) = board() else { return };
     s.ui.common.input_hotkey_feedback = true;
     s.run(Action::HighContrastCycle);
-    assert_eq!(toast(&s, "Inactive Layer Display").as_deref(), Some("Dimmed"));
-    s.ui.toasts.clear();
+    assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(Field::Contrast));
+    assert_eq!(words(&s, Field::Contrast), "Other layers: dimmed");
+    s.ui.status_flash = None;
     s.ui.common.input_hotkey_feedback = false;
     s.run(Action::HighContrastCycle);
-    assert_eq!(toast(&s, "Inactive Layer Display"), None, "the setting off shows no indicator");
+    assert_eq!(s.ui.status_flash, None, "the setting off shows no indicator");
 
     s.set_view(View::Schematic);
     s.ui.common.input_hotkey_feedback = true;
     let before = s.ui.grid[super::SHEET];
     s.run(Action::GridNext);
-    let list = toast(&s, "Grid").expect("the grid hotkey shows the list of grids");
-    let marked: Vec<&str> = list.lines().filter(|line| line.starts_with("> ")).collect();
-    assert_eq!(marked.len(), 1, "one grid is marked");
+    assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(Field::Grid), "the grid hotkey marks the grid field");
     assert_ne!(s.ui.grid[super::SHEET], before);
-    s.ui.toasts.clear();
+    s.ui.status_flash = None;
     s.ui.common.input_hotkey_feedback = false;
     s.run(Action::GridNext);
-    assert_eq!(toast(&s, "Grid"), None);
+    assert_eq!(s.ui.status_flash, None);
 }
 
 #[test]

@@ -108,7 +108,8 @@ pub fn open(s: &mut State) {
             bar.edit = TextEdit::new(&text);
         }
     }
-    if s.find_bar.is_some() {
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.edit.focused = true;
         return;
     }
     let mut options = Options::default();

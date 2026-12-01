@@ -91,7 +91,7 @@ pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_embedded_files()).build(&d.kit).key("embedded-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_embedded_files_ok()).build(&d.kit).key("embedded-ok"));
+        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_embedded_files_ok()).build(&d.kit).key("embedded-ok").default_button());
     let sheet = col()
         .key("embedded-files")
         .w(w)

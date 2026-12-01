@@ -443,6 +443,10 @@ pub(super) fn slot(index: usize) -> El {
 fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
     canvas::slot_scrolling(index, canvases, tools::primary, scroll)
         .key(format!("canvas{index}"))
+        .label("Canvas")
+        .focusable(true)
+        .tab_index(5)
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| super::on_key(s, ev, tx) || !matches!(ev.key, rune::Key::Tab | rune::Key::Function(6)))
         .cursor(cursor)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
         .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {

@@ -695,6 +695,7 @@ pub struct Runtime<S: 'static> {
     /// This commit's focus is a `Tx::return_focus` hand-back, which a modal opening in it
     /// doesn't take as where focus was.
     focus_returned: bool,
+    autofocus_shown: Vec<String>,
     /// Focused text fields that unmounted without being blurred: while another field holds focus,
     /// remounting one with its old `focused = true` flag does not steal focus back.
     unmounted_focused: Vec<std::sync::Weak<crate::edit::History>>,
@@ -1064,6 +1065,7 @@ impl<S: 'static> Runtime<S> {
             focus_request: None,
             focus_owed: None,
             focus_returned: false,
+            autofocus_shown: Vec::new(),
             unmounted_focused: Vec::new(),
             modal_scope: None,
             loops: HashMap::default(),

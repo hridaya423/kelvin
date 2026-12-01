@@ -30,10 +30,26 @@ A board or schematic designer works for hours with one hand on the keyboard. The
 - `confirm-override-lock` ignores Escape: KiCad's behaviour, encoded by an existing test; a deviation needs the orchestrator.
 - The `rescue-symbols` and `footprint-properties` scenes open no dialog in a headless runtime.
 - The simulator model editor's focused field takes Enter for its own submit.
+- The canvas draws no ring when Tab or Escape gives it the focus (it fills the window; a ring would sit off screen).
 - 35 files build raw `text_input` fields; most show focus by an accent border or their own ring, but they were not each checked.
+
+## Proof (2026-12-01)
+
+- Tests: the 9 `focus_tests` pass; each fails on the start code (F69's test was also run with the fix taken out: it fails, then passes).
+- Whole kelvin-app suite (`8b7463a9e`): 1549 passed, 1 failed (`a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`, known), 26 ignored.
+- `cargo check --profile perf --workspace --all-targets`: passes. `xtask comments`: 0 forbidden.
+- Pictures: `D:/kelvin/polish/focus/{before,after}/{1920x1080,1280x720}/`, listed in `D:/kelvin/polish/focus/pictures.md`; all 30 pairs judged by eye.
+  - F1: before, "R15" leaves the field empty and the toast "Select something first." shows; after, the field holds "R15".
+  - F3: before, the ring is on "Delete Assignment"; after, the caret and the field's own outline are in "Search footprints".
+  - F11: before, Tab shows nothing; after, the ring walks the view tab, the tool strip, the layer rows; Escape leaves no ring (focus on the canvas).
+  - F69: before, the focused start-screen field shows only a caret; after, the field box has the accent ring.
+  - Pain 7: before, grid, layer and line mode change with no mark; after, the grid and layer fields are washed in accent and "Lines: 45°" shows in the status bar.
+  - F15: before, the "Show the board" tooltip opens after the click over the Layers tabs; after, none.
+- Speed snaps (`tools/snaps.py`, 8 cases, start binary against the branch): RTX 4070 Ti 0 different pixels in every case; UHD 770 0 in 7 cases, 43 in `drag` (two pixel rows inside the canvas, at most 18 of 255). A second run of the start binary differs from the first by 118 pixels in the same case, and a second run of the branch equals the first start run: the UHD drag snap varies by itself.
+- Frame times (`tools/loop.py`, jetson board, CPU ms p50, 4 interleaved runs each, medians before / after): pan RTX 5.88 / 5.06, pan UHD 8.13 / 7.08, hover RTX 3.29 / 3.34, hover UHD 3.15 / 3.69, drag RTX 5.90 / 6.17, drag UHD 7.09 / 8.35. The drag UHD gap followed run order (before ran first each time; the engine's pick-geometry time, which no change touches, rose in the same runs). 24 more drag UHD runs in ABBA order: median 9.02 / 9.19, mean 8.75 / 8.73 ms. No frame is slower beyond the noise. The after binary for frame times was the build before the last ring change (offset and the start screen box), which draws only while a control has keyboard focus.
 
 ## Remaining
 
-- 2026-12-01 07:50 to 08:03 (and on): drive C under 21 GB free (20, then 17 GB, other streams' builds); no cargo started, as the brief orders. The F69 test's fail-before run, the full suite, the final binary, `cargo check` and the comments check wait for it. The before pictures and the before speed snaps (both adapters) are done; they need no cargo.
+- 07:50 to 08:27 drive C stayed under 21 GB free (down to 13 GB, other streams' builds); no cargo ran in that time.
 
-- Pictures, speed snaps, frame times, full suite, `cargo check`, comments check.
+- Rune's own input tests (`cargo test -p rune --lib runtime::input`).

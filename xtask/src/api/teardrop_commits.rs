@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use kelvin_engine::core::pcb_item::{ids, BoardItem, BoardRef};
 use kelvin_engine::core::{free_teardrop_ids, teardrop_edit, teardrops_possible};
@@ -9,7 +10,9 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::teardrop::{teardrop_anchors, track_links};
 use kelvin_engine::pcb::zone_fill::update_board_teardrops_after_edit;
 use kelvin_engine::project::project_file::ProjectFile;
@@ -75,7 +78,9 @@ pub fn push(board: &mut Board, path: &Path, project: &ProjectFile, removed: &[Ki
     if !teardrops_possible(board, !anchors.is_empty(), settings.teardrop_track.enabled) {
         return;
     }
-    let edit = teardrop_edit(board, &touched, |track| links.get(track).map_or_else(Vec::new, |linked| linked.iter().copied().collect()), settings.max_error);
+    let touched: Vec<BoardRef> = touched.iter().map(BoardItem::as_ref).collect();
+    let pad_boxes = |footprint: &Footprint| Arc::new(footprint.pads.iter().map(|pad| pad_bbox(pad, settings.max_error)).collect());
+    let edit = teardrop_edit(board, &touched, |track| links.get(track).map_or_else(Vec::new, |linked| linked.iter().copied().collect()), pad_boxes);
     if edit.copper.is_empty() && edit.pads_and_vias.is_empty() && edit.tracks.is_empty() {
         return;
     }

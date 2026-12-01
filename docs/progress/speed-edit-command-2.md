@@ -78,6 +78,39 @@ U21 is the Molex connector with 699 pads and about 10,800 graphic items. Its mov
 
 b7 (`p7`, 3 to 8 compilers beside, 5 rounds), ms, median (min): move U21 21.6 (20.0), rotate 18.5 (16.5), flip 16.5 (14.5), undo 8.4 (6.6), redo 8.7 (5.1), unlock U21 20.8 (19.4), lock U21 11.9 (11.4), delete U21 9.4 (6.7), undo of the delete 7.1 (4.8), track delete (middle) 5.3 (4.8), track delete (first) 5.0 (3.8), undo of the track delete 5.1 (3.5), add line 3.8 (3.7), undo of the line 2.5 (2.0), small footprint move 3.5 (3.3), rotate 4.1 (3.5), track move 4.3 (3.8), track delete 4.6 (3.8).
 
+## Final timing (start against end)
+
+`start-probed.exe` (`dev` `324fc39c6` plus timers) against `b7-probed.exe` (`98d914112` plus timers), alternated, 5 runs each, rounds 1 and 2 of each run (round 0 warms the caches): 10 frames per step and side. 4 to 18 compilers of other streams beside. ms.
+
+| Step | start median | start min | end median | end min |
+| --- | ---: | ---: | ---: | ---: |
+| move U21 | 66.2 | 31.0 | 29.7 | 23.5 |
+| rotate U21 | 58.7 | 29.9 | 45.3 | 20.1 |
+| flip U21 | 72.6 | 30.1 | 30.7 | 19.2 |
+| undo | 28.0 | 12.5 | 21.8 | 8.6 |
+| redo | 49.9 | 13.2 | 22.1 | 8.4 |
+| unlock U21 (`lock` in the test) | 181.0 | 108.8 | 35.1 | 22.1 |
+| lock U21 (`unlock` in the test) | 65.8 | 27.1 | 31.9 | 12.1 |
+| delete U21 | 54.1 | 16.8 | 12.6 | 10.2 |
+| undo of the delete | 26.2 | 10.4 | 20.7 | 7.6 |
+| track delete (middle) | 32.7 | 15.7 | 6.4 | 5.6 |
+| track delete (first) | 36.4 | 18.3 | 6.2 | 4.6 |
+| undo of the track delete | 37.7 | 17.9 | 5.2 | 4.9 |
+| add line | 52.4 | 40.6 | 4.5 | 3.8 |
+| undo of the line | 20.0 | 5.2 | 2.9 | 2.6 |
+| redo of the line | 11.8 | 4.9 | 4.2 | 2.6 |
+| second undo of the line | 17.5 | 5.0 | 3.1 | 2.1 |
+| second undo of the track delete | 37.9 | 16.0 | 5.3 | 3.7 |
+| move of a footprint with 8 to 16 pads | 21.7 | 6.6 | 6.4 | 3.7 |
+| rotate of that footprint | 23.4 | 7.3 | 8.7 | 4.4 |
+| undo of that rotate | 16.1 | 5.0 | 7.2 | 2.8 |
+| move of a track | 20.8 | 9.3 | 5.6 | 4.1 |
+| undo of the track move | 21.5 | 8.7 | 3.8 | 2.8 |
+| delete of a track | 43.5 | 13.2 | 6.1 | 4.4 |
+| undo of that delete | 33.4 | 15.5 | 5.8 | 4.9 |
+
+Where the time of move U21 goes at the end (b7, median of 5 rounds, ms): the copy of the footprint for the change 1.1, the move of its 10,800 graphic items and 699 pads about 4, pad shapes of the 699 pads 1.6, net propagation 6.4 (connection search 2.0, clusters around the 699 pads 2.2, connections 1.2, jumper pads 0.5), zone damage 2.0. Unlock U21: the unlock of its 11,500 children 8.2 (one property lookup and set per child).
+
 ## Finding: complex_hierarchy opens differently twice in one process
 
 Two engines that open copies of `demos/complex_hierarchy` in one test process differ before any edit: teardrop zones that the open creates get random uuids, `set_teardrop_priorities` (`pcb/teardrop/mod.rs`) orders teardrops of equal area by uuid, so their priorities differ (30001 against 30003), and the propagated net names differ too (`Net-(Q201-E)` against `HT` on the same line). The first propagation after an open is always a full one, so this is not from the incremental path. The equality test therefore uses `video`, `pic_programmer`, `stickhub` and `kit-dev-coldfire-xilinx_5213`, and it blanks uuids that are not on both sides (the add-line step makes a random uuid in each engine) and `priority` lines.

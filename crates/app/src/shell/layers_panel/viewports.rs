@@ -119,7 +119,7 @@ fn viewport_row(s: &State, viewport: &Viewport2d, current: bool) -> El {
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press(move |s: &mut State| apply(s, &applied))
         .child(el().w(16.0).children(current.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
         .child(text(viewport.name.clone()).font(ty::LABEL).color(c.ink).truncate())

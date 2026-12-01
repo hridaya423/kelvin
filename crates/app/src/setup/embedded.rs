@@ -87,9 +87,9 @@ impl Draft {
         let none_selected = self.selected.is_none();
         let actions = row()
             .gap(8.0)
-            .child(button("add", "Add File...").on_press_tx(move |s: &mut State, tx: &mut Tx| add_file(s, tx, kind)).build(k).key("setup-embedded-add"))
+            .child(button("add", "Add File…").on_press_tx(move |s: &mut State, tx: &mut Tx| add_file(s, tx, kind)).build(k).key("setup-embedded-add"))
             .child(button("remove", "Remove File").disabled(none_selected).on_press(move |s: &mut State| remove_file(s)).build(k).key("setup-embedded-remove"))
-            .child(button("extract", "Extract File...").disabled(none_selected).on_press_tx(extract_file).build(k).key("setup-embedded-extract"));
+            .child(button("extract", "Extract File…").disabled(none_selected).on_press_tx(extract_file).build(k).key("setup-embedded-extract"));
         let fonts = Checkbox::new(self.embed_fonts).label("Embed fonts").on_toggle(|s: &mut State| draft(s).embed_fonts = !draft(s).embed_fonts).build(k).key("setup-embed-fonts");
         let (message, ink) = match &self.status {
             Some((message, error)) => (message.clone(), if *error { c.error } else { c.ink }),

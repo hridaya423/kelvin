@@ -3672,7 +3672,7 @@ fn the_single_footprint_update_and_change_actions_open_the_exchange_dialogs_on_t
 #[test]
 fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
     let Some(mut s) = board() else { return };
-    for (label, title) in [("Update Footprint from Library...", "Update Footprints from Library"), ("Change Footprint...", "Change Footprints")] {
+    for (label, title) in [("Update Footprint from Library…", "Update Footprints from Library"), ("Change Footprint…", "Change Footprints")] {
         select_footprints(&mut s, &["U1"]);
         let id = s.selected_footprint().expect("U1 is selected").uuid.to_string();
         crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);

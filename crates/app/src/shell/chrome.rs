@@ -32,16 +32,16 @@ impl Weight {
 }
 
 pub fn button(k: &Kit, key: impl Into<String>, label: &str, weight: Weight) -> El {
-    Button::new(label).variant(weight.variant()).build(k).key(key.into())
+    Button::new(ellipsis(label)).variant(weight.variant()).build(k).key(key.into())
 }
 
 pub fn button_if(k: &Kit, key: impl Into<String>, label: &str, weight: Weight, enabled: bool) -> El {
-    Button::new(label).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
+    Button::new(ellipsis(label)).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
 }
 
 pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight) -> El {
-    let (owned, c) = (label.to_owned(), *c);
-    Button::new(label)
+    let (owned, c) = (ellipsis(label), *c);
+    Button::new(owned.clone())
         .variant(weight.variant())
         .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(text(owned).font(font).color(ink).truncate().min_w(0.0)).child(keycaps(&c, &caps, ink, ink.alpha(0.12))))
         .build(k)
@@ -139,6 +139,10 @@ pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
     glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
 }
 
+pub fn step_button(c: &Colors, key: String, glyph: &'static Icon, size: f32) -> El {
+    button_face(c, key, size, false).fill(c.accent_wash).child(icon(glyph, size * 4.0 / 7.0).color(c.accent))
+}
+
 pub fn picture_button(c: &Colors, key: String, picture: &rune::Pixels, size: f32, active: bool) -> El {
     let side = size * 4.0 / 7.0;
     button_face(c, key, size, active).child(el().w(side).h(side).pixels_fit(picture, rune::SurfaceFit::Fit))
@@ -173,7 +177,7 @@ fn button_face(c: &Colors, key: String, size: f32, active: bool) -> El {
         .radius(r)
         .fill(if active { c.active } else { Color::TRANSPARENT })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
 }

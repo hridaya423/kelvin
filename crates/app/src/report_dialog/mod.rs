@@ -76,7 +76,7 @@ fn tab(key: String, label: &str, on: bool, c: &crate::theme::Colors, pick: impl 
         .items_center()
         .radius(radius::TIP)
         .fill(if on { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("tab")
         .checked(on)

@@ -1207,8 +1207,25 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
 }
 
 
+fn focus_on_press(label: El, name: &'static str) -> El {
+    label.on_press_tx(move |_: &mut State, tx| tx.focus(format!("arg-{name}"), false))
+}
+
+fn step_field(s: &mut State, index: usize, name: &'static str, up: bool, tens: bool) -> bool {
+    let Some(form) = s.palette.form.as_mut() else { return false };
+    let unit = form.fields[index].unit(form.units);
+    let Input::Text(edit) = &mut form.fields[index].input else { return false };
+    let Some(next) = super::super::number_step::step_field(&edit.text, unit, up, tens) else { return false };
+    edit.text = next;
+    let end = edit.text.len();
+    edit.set_selection(0, end);
+    changed(s, name);
+    true
+}
+
 pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let name = field.def.name;
+    let stepping = field.is_number();
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
         .label(field.label.clone())
@@ -1238,6 +1255,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
                 close(s);
                 true
             }
+            Key::Up | Key::Down if stepping => step_field(s, index, name, ev.key == Key::Up, ev.mods.shift),
             _ => {
                 open_picker(s, index);
                 false
@@ -1268,7 +1286,7 @@ pub(crate) fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
         .fill(if on { c.active } else { Color::TRANSPARENT })
         .border(0.5, if on { c.edge } else { c.rule })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("radio")
@@ -1347,7 +1365,7 @@ fn field_view(form: &Form, index: usize, t: &crate::theme::Theme) -> El {
         Input::Toggle(on) => toggle_field(field, index, *on, c),
         Input::Many(ticked) => super::form_many::many_field(field, index, ticked, c),
     };
-    let head = row()
+    let head = if matches!(field.input, Input::Text(_)) { focus_on_press(row(), field.def.name) } else { row() }
         .gap(6.0)
         .items_center()
         .child(text(field.label.clone()).font(ty::LABEL_STRONG).color(c.ink))
@@ -1379,7 +1397,7 @@ fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Col
         .fill(if on { c.active } else { Color::TRANSPARENT })
         .border(0.5, if on { c.edge } else { c.rule })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("radio")
@@ -1419,7 +1437,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
         .center()
         .radius(radius::ROW)
         .border(0.5, c.rule)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("button")
@@ -1437,12 +1455,12 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
             .center()
             .radius(radius::ROW)
             .border(0.5, c.rule)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .cursor(Cursor::Pointer)
             .focusable(true)
             .role("button")
             .label("Browse for a file")
-            .child(text("Browse...").font(ty::LABEL).color(c.ink))
+            .child(text("Browse…").font(ty::LABEL).color(c.ink))
             .on_press_tx(|s: &mut State, tx| crate::dialogs::page_settings::browse(&*s, tx))
     });
     let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
@@ -1530,7 +1548,7 @@ pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: 
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
     let control = match browse {
-        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, &t.kit).on_press(press)),
+        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse…", false, &t.kit).on_press(press)),
         None => control,
     };
     let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
@@ -1541,6 +1559,9 @@ pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: 
     };
     if let Some(height) = first_line {
         label = label.h(height);
+    }
+    if matches!(field.input, Input::Text(_)) && !field.read_only {
+        label = focus_on_press(label, field.def.name);
     }
     if !help.is_empty() {
         label = label.help(help);

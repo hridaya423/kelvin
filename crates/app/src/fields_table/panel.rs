@@ -33,7 +33,7 @@ fn field_row(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
         .px(4.0)
         .items_center()
         .radius(radius::TIP)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("button")
@@ -262,7 +262,7 @@ fn preset_row(kind: Kind, at: usize, name: &str, on: bool, c: &Colors) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("radio")
@@ -284,7 +284,7 @@ pub fn presets(t: &FieldsTable, list: &PresetList, c: &Colors) -> El {
     let user = list.current.and_then(|at| list.presets.get(at)).is_some_and(|p| !p.read_only);
     let actions = match list.naming {
         None => {
-            let save = Button::new("Save as preset...")
+            let save = Button::new("Save as preset…")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .help(format!("Keep this {} in the project under a name.", kind.noun()))

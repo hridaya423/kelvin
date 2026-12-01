@@ -71,7 +71,7 @@ fn disclosure(index: usize, path: &str, has_children: bool, collapsed: bool, c: 
         .label(if collapsed { "Expand" } else { "Collapse" })
         .center()
         .radius(radius::TIP)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .help(if collapsed { "Expand" } else { "Collapse" })
         .on_press(move |s: &mut State| {
@@ -94,6 +94,7 @@ fn sheet_row(entries: &[SheetEntry], index: usize, current: bool, collapsed: &Ha
         .fill(if current { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
+        .press(c.pressed)
         .help(entry.path.clone())
         .on_press(move |s: &mut State| s.go_to_sheet(index))
         .on_secondary_press({

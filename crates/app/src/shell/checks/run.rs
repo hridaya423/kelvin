@@ -33,6 +33,7 @@ use super::super::{BOARD, MARKER_REACH_NM, SCH_IU_NM, State, View};
 use super::edit::CommentEdit;
 use super::row_key;
 use crate::dialogs::save_app_settings;
+use crate::theme::motion;
 
 const HEADLESS_WAIT: f64 = 0.25;
 const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
@@ -168,6 +169,7 @@ pub struct Running {
     pub progress: Arc<ProgressReporter>,
     result: Receiver<Result<Outcome, String>>,
     started: f64,
+    pub busy: bool,
 }
 
 pub struct Checks {
@@ -366,7 +368,7 @@ impl State {
     fn start_check(&mut self, checker: Checker, progress: Arc<ProgressReporter>, result: Receiver<Result<Outcome, String>>) {
         self.ui.checks_open = true;
         self.checks.shown = checker;
-        self.checks.running = Some(Running { checker, progress, result, started: self.ui.now });
+        self.checks.running = Some(Running { checker, progress, result, started: self.ui.now, busy: false });
         self.ui.selected_violation = None;
         self.checks.comment = None;
     }
@@ -483,7 +485,15 @@ impl State {
             tx.scroll_into_view(row_key(id));
         }
         self.ask_report(tx);
-        let Some(running) = &self.checks.running else { return false };
+        let Some(running) = &mut self.checks.running else { return false };
+        if !running.busy {
+            if self.ui.now < running.started + motion::BUSY_AFTER {
+                tx.wake_at(running.started + motion::BUSY_AFTER);
+            } else {
+                running.busy = true;
+                tx.animated();
+            }
+        }
         let received = match (rune::is_headless(), self.ui.now >= running.started + HEADLESS_WAIT) {
             (true, false) => {
                 tx.wake_after(PROGRESS_REPAINT);

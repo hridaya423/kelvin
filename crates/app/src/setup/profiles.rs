@@ -221,7 +221,7 @@ impl Draft {
                 .items_center()
                 .radius(radius::ROW)
                 .fill(if on { c.active } else { Color::TRANSPARENT })
-                .hover(if on { c.active } else { c.hover })
+                .hover(if on { c.active } else { c.hover }).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("tab")
                 .label(label.clone())

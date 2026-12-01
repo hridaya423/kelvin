@@ -3,8 +3,9 @@ use rune::{Anim, Curve, Easing, Spring, SpringPair, Transition};
 pub const AT_ONCE: Spring = Spring::NONE;
 pub const FAST: Spring = Spring::new(0.08, 0.0);
 pub const MODERATE: Spring = Spring::new(0.16, 0.0);
-pub const SLOW: Spring = Spring::new(0.24, 0.12);
+pub const SLOW: Spring = Spring::new(0.17, 0.0);
 
+pub const BUSY_AFTER: f64 = 0.1;
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;
 
@@ -26,6 +27,10 @@ pub fn at_once() -> Transition {
 
 pub fn fade(enter: Spring, exit: f32) -> Transition {
     Transition::opacity().springs(pair(enter, exit))
+}
+
+pub fn enter_only(enter: Spring) -> Transition {
+    Transition::opacity().springs(SpringPair::new(enter, Spring::NONE))
 }
 
 pub fn rise(enter: Spring, exit: f32, dy: f32) -> Transition {

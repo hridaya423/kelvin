@@ -319,7 +319,7 @@ fn icon_button(key: String, glyph: &'static rune::Icon, help: &str, enabled: boo
         .center()
         .radius(radius::ROW)
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(help.to_owned())
@@ -344,7 +344,7 @@ fn layer_checklist(k: usize, names: &[String], on: &[kelvin_engine::pcb::layer::
                         .gap(8.0)
                         .items_center()
                         .radius(radius::ROW)
-                        .hover(c.hover)
+                        .hover(c.hover).press(c.pressed)
                         .cursor(Cursor::Pointer)
                         .role("checkbox")
                         .label(name.clone())
@@ -403,7 +403,7 @@ fn job_row(i: usize, entry: &JobsetJob, last: bool, selected: bool, c: &Colors) 
         .gap(10.0)
         .items_center()
         .radius(radius::ROW)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .fill(if selected { c.active } else { rune::Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
         .role("listitem")
@@ -426,7 +426,7 @@ fn type_row(job_type: &'static str, c: &Colors) -> El {
         .items_center()
         .radius(radius::ROW)
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(description.clone())
@@ -480,7 +480,7 @@ fn log_panel(s: &State, editor: &Editor, destination: &kelvin_engine::jobs::jobs
             .gap(10.0)
             .items_center()
             .radius(radius::ROW)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .fill(if k == selected { c.active } else { rune::Color::TRANSPARENT })
             .cursor(Cursor::Pointer)
             .role("listitem")
@@ -554,8 +554,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
         let render = selected.then(|| match entry.job_type.as_str() {
-            "pcb_render" => Some("Render options..."),
-            "special_copyfiles" | "special_execute" | "pcb_drc" | "sch_erc" | "pcb_export_stats" => Some("Job settings..."),
+            "pcb_render" => Some("Render options…"),
+            "special_copyfiles" | "special_execute" | "pcb_drc" | "sch_erc" | "pcb_export_stats" => Some("Job settings…"),
             _ => None,
         });
         let job_type = entry.job_type.clone();
@@ -591,7 +591,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let destination_types = editor.adding_destination.then(|| {
         col().key("jobset-destination-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children([DestinationType::Folder, DestinationType::Archive].map(|kind| {
             let name = crate::destination_dialog::default_description(kind);
-            row().key(format!("jobset-destination-type-{name}")).h(space::ROW_H).px(space::ROW_PAD).items_center().radius(radius::ROW).hover(c.hover).press(c.active).cursor(Cursor::Pointer).role("button").label(name).on_press(move |s: &mut State| s.destination_new(kind)).child(text(name).font(ty::LABEL).color(c.ink))
+            row().key(format!("jobset-destination-type-{name}")).h(space::ROW_H).px(space::ROW_PAD).items_center().radius(radius::ROW).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).role("button").label(name).on_press(move |s: &mut State| s.destination_new(kind)).child(text(name).font(ty::LABEL).color(c.ink))
         }))
     });
     let no_destination = editor.jobset.destinations.is_empty().then(|| col().px(space::ROW_PAD).py(8.0).child(text("No destination: the jobs run, and write where each job says.").font(ty::LABEL).color(c.ink_muted)));

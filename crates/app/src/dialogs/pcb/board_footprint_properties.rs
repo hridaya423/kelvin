@@ -40,8 +40,8 @@ static BUTTONS: [Button; 7] = [
     Button { label: "Edit Library Footprint", press: edit_library_footprint },
     Button { label: "3D Models", press: edit_3d_models },
     Button { label: "Embedded Files", press: edit_embedded_files },
-    Button { label: "Update Footprint from Library...", press: update_footprint },
-    Button { label: "Change Footprint...", press: change_footprint },
+    Button { label: "Update Footprint from Library…", press: update_footprint },
+    Button { label: "Change Footprint…", press: change_footprint },
 ];
 
 pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {

@@ -19,7 +19,7 @@ fn header(p: &RemotePanel, c: &Colors) -> El {
         .opacity(if p.selected.is_some() && p.phase != Phase::Preparing { 1.0 } else { 0.4 })
         .help("Reload current provider page")
         .on_press(|s: &mut State| s.remote_panel_show());
-    let configure = Button::new("Configure...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.remote_panel_configure()).build(&p.kit).key("remote-configure");
+    let configure = Button::new("Configure…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.remote_panel_configure()).build(&p.kit).key("remote-configure");
     row().h(space::CONTROL).pl(12.0).pr(8.0).gap(4.0).items_center().child(text(TITLE).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(reload).child(configure)
 }
 

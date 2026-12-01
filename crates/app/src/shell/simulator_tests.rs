@@ -361,7 +361,7 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
     let signal = s.simulator.as_ref().unwrap().chosen[0].clone();
     s.simulator_signal_menu(&signal, [10.0, 10.0]);
     let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
-    assert_eq!(labels, ["Cursor 1", "Cursor 2", "Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
+    assert_eq!(labels, ["Cursor 1", "Cursor 2", "Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis…", "Copy Signal Name"]);
     let rms = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
         Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure RMS" => Some(pick.clone()),
         _ => None,

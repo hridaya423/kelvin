@@ -156,7 +156,7 @@ fn layer_row(s: &State, index: usize, layer: i32) -> El {
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .help(format!("Select Layer: \"{name}\""))
         .on_press(move |s: &mut State| {
@@ -177,7 +177,7 @@ fn choice_row(s: &State, index: usize, layer: i32, current: bool) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if current { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| {
             if let Some(export) = s.gerbview.export.as_mut() {

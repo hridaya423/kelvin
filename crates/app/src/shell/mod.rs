@@ -30,6 +30,8 @@ mod auto_repeat;
 mod console;
 mod console_syntax;
 mod find_bar;
+mod number_step;
+mod states_scene;
 mod reorderable;
 mod repeat;
 #[path = "../footprint_editor/mod.rs"]
@@ -459,6 +461,8 @@ pub struct Ui {
     pub now: f64,
     pub status_flash: Option<(status_flash::Field, f64)>,
     pub marquee: Option<[f32; 4]>,
+    pub by_key: bool,
+    pub control_states: bool,
     pub pointer: Option<[f32; 2]>,
     pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
@@ -729,6 +733,8 @@ impl State {
                 now: 0.0,
                 status_flash: None,
                 marquee: None,
+                by_key: false,
+                control_states: false,
                 pointer: None,
                 pointer_window: None,
                 advanced: Default::default(),
@@ -2286,16 +2292,17 @@ impl State {
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
-            Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::ZoomFit => self.fit(self.ui.view, !self.ui.by_key),
             Action::ZoomRedraw => self.refresh(if self.ui.view == View::Board { BoardChange::Whole } else { BoardChange::None }),
-            Action::ZoomFitObjects => self.zoom_to_objects(),
-            Action::ZoomSelection => self.zoom_to_selection(true),
+            Action::ZoomFitObjects => self.zoom_to_objects(!self.ui.by_key),
+            Action::ZoomSelection => self.zoom_to_selection(!self.ui.by_key),
             Action::ZoomIn | Action::ZoomOut => {
                 let factor = self.zoom_step_factor(a == Action::ZoomIn);
                 let pointer = self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]);
                 let canvas = &mut self.canvases[view];
                 let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
-                canvas.fly_to(canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom), motion::MODERATE);
+                let target = canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom);
+                if self.ui.by_key { canvas.jump_to(target) } else { canvas.fly_to(target, motion::MODERATE) }
                 if self.ui.common.input_center_on_zoom {
                     let [width, height] = self.canvases[view].viewport();
                     self.warp_pointer([width as f32 / 2.0, height as f32 / 2.0]);
@@ -2900,6 +2907,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.run_queued() {
         return true;
     }
+    let toasts_before = (s.ui.toasts.len(), s.ui.next_toast);
     let finished = (s.take_engine_back() || s.finish_edit()) | queued;
     let opened = s.take_opened(now);
     if opened {
@@ -2947,6 +2955,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
+    if toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
+        tx.animated();
+    }
     finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
 }
 
@@ -2976,7 +2987,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .motion(motion::MODERATE)
         .px(12.0)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
@@ -3177,6 +3188,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s))
         .children(crate::report_dialog::view(s))
+        .children(s.ui.control_states.then(|| states_scene::view(s)))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -3568,6 +3580,7 @@ Produce PCB")),
         s.refresh_plugins();
         s.run_plugin(0);
     }),
+    ("control-states", |s| s.ui.control_states = true),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
         s.set_view(View::Schematic);

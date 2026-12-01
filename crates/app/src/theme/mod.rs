@@ -58,6 +58,9 @@ pub fn kit(c: &Colors) -> Kit {
     kit.c.bg_icon_button_contrast = c.accent;
     kit.c.submit_highlight = rune::Color::TRANSPARENT;
     kit.elevation.button_contrast = Vec::new();
+    kit.elevation.button_neutral = vec![rune::Shadow { spread: 1.0, color: c.ink.alpha(0.13), ..rune::Shadow::default() }];
+    kit.c.hover = c.hover;
+    kit.c.pressed = c.ink.alpha(0.154);
     kit.c.text_muted = c.ink_muted;
     kit.c.icon_muted = c.ink_muted;
     kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };

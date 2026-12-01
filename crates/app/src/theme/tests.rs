@@ -98,6 +98,26 @@ fn buttons_take_one_of_the_three_weights_at_full_size() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+fn ellipsis_faults(line: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for call in ["Button::new(\"", "Button { label: \"", "button(\""] {
+        if let Some(at) = line.find(call) {
+            let rest = &line[at + call.len()..];
+            if rest.split('"').next().is_some_and(|label| label.contains("...")) {
+                found.push("three dots in a button label");
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn button_labels_use_the_single_ellipsis_character() {
+    let faults = faults(ellipsis_faults, "write the ellipsis character");
+    assert!(faults.is_empty(), "{}", faults.join("
+"));
+}
+
 #[test]
 fn dialog_bars_take_their_heights_from_the_theme() {
     let faults = faults(dialog_faults, "use space::DIALOG_HEADER_H or space::DIALOG_FOOTER_H");
@@ -182,4 +202,93 @@ fn a_length_shows_kicad_decimals_for_its_unit() {
     assert_eq!(length_text(254_000, Units::Mil), "10.00 mil");
     assert_eq!(length_text(25_400_000, Units::Inch), "1.0000 in");
     assert_eq!([field_length(203_200, Units::Mm), field_length(203_200, Units::Mil), field_length(203_200, Units::Inch)], ["0.203", "8.0", "0.0080"], "a prefilled edit field gives a command the same value as before");
+}
+
+fn motion_faults(line: &str) -> Vec<&'static str> {
+    ["Spring::new(", "Spring::smooth(", "Spring::snappy(", "Curve::tween(", "Easing::"].iter().filter(|call| line.contains(**call)).map(|_| "motion literal").collect()
+}
+
+#[test]
+fn motion_durations_and_curves_come_from_the_theme() {
+    let faults = faults(motion_faults, "use a token of crate::theme::motion");
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn every_motion_token_settles_inside_200_ms_without_overshoot() {
+    use super::motion::{FAST, MODERATE, SLOW};
+    for (name, spring) in [("FAST", FAST), ("MODERATE", MODERATE), ("SLOW", SLOW)] {
+        let settled = spring.settling_duration(0.02);
+        assert!(settled <= 0.2, "{name} settles in {settled} s");
+        assert!(spring.bounce <= 0.0, "{name} overshoots");
+    }
+    assert!(super::motion::FAST_EXIT < 0.2 && super::motion::MODERATE_EXIT < 0.2);
+}
+
+fn chain_around(text: &str, at: usize) -> &str {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut start = at;
+    while start > 0 {
+        match bytes[start - 1] {
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' | b'{' => {
+                depth -= 1;
+                if depth < 0 {
+                    break;
+                }
+            }
+            b';' | b',' if depth == 0 => break,
+            _ => {}
+        }
+        start -= 1;
+    }
+    depth = 0;
+    let mut end = at;
+    while end < bytes.len() {
+        match bytes[end] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth < 0 {
+                    break;
+                }
+            }
+            b';' | b',' if depth == 0 => break,
+            _ => {}
+        }
+        end += 1;
+    }
+    &text[start..end]
+}
+
+fn presses_at_top_level(chain: &str) -> bool {
+    let mut depth = 0i32;
+    for (i, ch) in chain.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '.' if depth == 0 && chain[i..].starts_with(".press(") => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[test]
+fn every_hover_overlay_comes_with_a_press_overlay() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    let mut faults = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).expect("a source file reads");
+        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        for (at, _) in code.match_indices(".hover(") {
+            if !presses_at_top_level(chain_around(code, at)) {
+                faults.push(format!("{}:{}: a hover overlay with no press overlay; add .press(c.pressed)", file.strip_prefix(&root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }

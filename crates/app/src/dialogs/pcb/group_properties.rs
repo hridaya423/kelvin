@@ -31,7 +31,7 @@ pub static GROUP_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[Button { label: "Add Item...", press: |s| s.start_pick_member() }, Button { label: "Remove Item", press: remove_member }],
+    buttons: &[Button { label: "Add Item…", press: |s| s.start_pick_member() }, Button { label: "Remove Item", press: remove_member }],
     default: None,
     modeless: false,
     selection: false,

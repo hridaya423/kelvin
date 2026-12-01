@@ -59,7 +59,7 @@ pub fn branch_pill(s: &State) -> Option<El> {
             .radius(radius::ROW)
             .fill(if s.vcs.open { c.active } else { rune::Color::TRANSPARENT })
             .hover(c.hover)
-            .press(c.active)
+            .press(c.pressed)
             .cursor(Cursor::Pointer)
             .motion(motion::FAST)
             .help("Version control")
@@ -86,7 +86,7 @@ fn section_link(key: &'static str, label: &'static str, help: &'static str, sect
         .radius(radius::ROW)
         .fill(if open { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .help(help)
@@ -110,7 +110,7 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .radius(radius::ROW)
         .fill(if s.vcs.section == Section::Branches { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .help("Switch to branch")
@@ -317,7 +317,7 @@ fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, c: &Colors) -> El 
         .items_center()
         .radius(radius::ROW)
         .hover(c.hover)
-        .press(c.active)
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .on_press({
             let hash = hash.clone();
@@ -401,7 +401,7 @@ fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors)
         )
         .children(tag.map(|tag| text(tag).font(ty::LABEL).color(c.ink_muted)));
     let name = branch.name.clone();
-    r = r.hover(c.hover).press(c.active).cursor(Cursor::Pointer).help(format!("Use {} as the branch name", branch.name));
+    r = r.hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).help(format!("Use {} as the branch name", branch.name));
     if !busy {
         let switch_to = name.clone();
         r = r.on_press(move |s: &mut State| s.vcs.new_branch = TextEdit::new(name.clone())).on_double_press(move |s: &mut State| {

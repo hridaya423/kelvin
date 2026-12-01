@@ -125,7 +125,7 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
     let flips = column.attribute();
     sized(row().key(key).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(if column.derived() { Cursor::Default } else { Cursor::Text })
         .motion(motion::FAST)
         .focusable(active)
@@ -161,7 +161,7 @@ fn header(t: &FieldsTable, c: &Colors) -> El {
         if column.name == "${ITEM_NUMBER}" {
             return head;
         }
-        head.hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Sort by {}", column.label)).on_press(move |s: &mut State| s.fields_table_sort(at))
+        head.hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Sort by {}", column.label)).on_press(move |s: &mut State| s.fields_table_sort(at))
     });
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).children(heads)
 }

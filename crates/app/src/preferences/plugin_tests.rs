@@ -75,7 +75,7 @@ fn the_browse_choice_of_an_interpreter_fills_the_field_and_the_setting() {
     s.preferences_set_interpreter("C:/tools/python3.exe".to_owned());
     assert_eq!(interpreter(&s), "C:/tools/python3.exe");
     assert_eq!(s.preferences.as_ref().unwrap().edits[page()][path].text, "C:/tools/python3.exe", "the field shows the chosen file");
-    assert!(PAGES[page()].rows.iter().any(|row| matches!(row, Row::Button("Browse...", Maintenance::BrowsePython))));
+    assert!(PAGES[page()].rows.iter().any(|row| matches!(row, Row::Button("Browse…", Maintenance::BrowsePython))));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn the_status_line_checks_the_interpreter_off_the_interface_thread_and_shows_the
         s.preferences_toggle(page(), enable);
     }
     s.preferences_set_interpreter(fake.to_string_lossy().into_owned());
-    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Checking the Python interpreter...", "the first view does not wait for Python");
+    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Checking the Python interpreter…", "the first view does not wait for Python");
     let started = std::time::Instant::now();
     while !s.take_python_check() {
         assert!(started.elapsed().as_secs() < 30, "the check ends");

@@ -56,7 +56,9 @@ impl State {
 
     pub(crate) fn run_deferred(&mut self, action: Action) {
         self.defer_refresh = defers(action);
+        self.ui.by_key = true;
         self.run(action);
+        self.ui.by_key = false;
         self.defer_refresh = false;
     }
 }

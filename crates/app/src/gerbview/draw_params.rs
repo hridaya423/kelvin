@@ -135,7 +135,7 @@ fn scope_row(s: &State, index: usize, chosen: bool) -> El {
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .on_press(move |s: &mut State| {
             if let Some(params) = s.gerbview.draw_params.as_mut() {
                 params.scope = index;

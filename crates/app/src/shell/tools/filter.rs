@@ -159,7 +159,7 @@ fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, target
         .items_center()
         .radius(radius::ROW)
         .fill(if marked { c.warning.alpha(0.16) } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .role("checkbox")

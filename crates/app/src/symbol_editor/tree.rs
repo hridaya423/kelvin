@@ -73,7 +73,7 @@ fn tree_row(s: &State, i: usize) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
     let Some(entry) = editor.rows.get(i) else { return el() };
-    let base = row().key(entry.key()).h(space::ROW_H).pr(8.0).gap(6.0).items_center().radius(radius::ROW).motion(motion::FAST).cursor(Cursor::Pointer);
+    let base = row().key(entry.key()).h(space::ROW_H).pr(8.0).gap(6.0).items_center().radius(radius::ROW).motion(motion::FAST).cursor(Cursor::Pointer).press(c.pressed);
     match entry {
         TreeRow::Library { nickname, matches } => {
             let open = matches.is_some() || editor.expanded.contains(nickname);

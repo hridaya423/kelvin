@@ -73,7 +73,7 @@ fn categories(p: &Pcm, c: &Colors) -> El {
                 .items_center()
                 .radius(radius::ROW)
                 .fill(if selected { c.accent.alpha(0.16) } else { c.well.alpha(0.0) })
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("tab")
                 .label(category.label())
@@ -105,7 +105,7 @@ fn package_row(p: &Pcm, c: &Colors, row_data: &Row, index: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.accent.alpha(0.16) } else { c.well.alpha(0.0) })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(row_data.package.name.clone())
@@ -133,11 +133,11 @@ fn list(p: &Pcm, c: &Colors) -> El {
     }
     if rows.is_empty() {
         let message = if p.loading {
-            "Reading the repository..."
+            "Reading the repository…"
         } else if p.category == Category::Pending {
             "No pending changes."
         } else if p.repositories.is_empty() && p.category != Category::Installed {
-            "No repository is set. Choose Manage... to add one."
+            "No repository is set. Choose Manage… to add one."
         } else {
             "No packages."
         };
@@ -175,7 +175,7 @@ fn versions(p: &Pcm, c: &Colors, entry: &Row) -> El {
                 .gap(8.0)
                 .items_center()
                 .fill(if on { c.accent.alpha(0.16) } else { c.well.alpha(0.0) })
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State| s.pcm_select_version(&number))
                 .child(cell(version.version.clone(), 90.0, c.ink, current))
@@ -272,8 +272,8 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
         })
         .build(&p.kit, layer);
     let refresh = Button::new("Refresh").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(p.repositories.is_empty() || p.loading).on_press(|s: &mut State| s.pcm_load(true)).build(&p.kit).key("pcm-refresh");
-    let manage = Button::new("Manage...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pcm_manage_open()).build(&p.kit).key("pcm-manage");
-    let from_file = Button::new("Install from File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.pcm_choose_archive(tx)).build(&p.kit).key("pcm-from-file");
+    let manage = Button::new("Manage…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pcm_manage_open()).build(&p.kit).key("pcm-manage");
+    let from_file = Button::new("Install from File…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.pcm_choose_archive(tx)).build(&p.kit).key("pcm-from-file");
     let directory = Button::new("Open Package Directory").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| {
         if let Some(p) = s.pcm.as_mut() {
             let path = p.setup.third_party.clone();
@@ -296,7 +296,7 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
 fn footer(p: &Pcm, c: &Colors) -> El {
     let (message, ink) = match &p.status {
         Some((text, error)) => (text.clone(), if *error { c.error } else { c.ink }),
-        None if p.loading => ("Reading the repository...".to_owned(), c.ink_muted),
+        None if p.loading => ("Reading the repository…".to_owned(), c.ink_muted),
         None => (String::new(), c.ink_muted),
     };
     let pending = p.pending.len();
@@ -335,8 +335,8 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     let mut steps = col().gap(4.0).px(20.0).py(12.0);
     for (name, step) in &progress.steps {
         let (mark, ink) = match step {
-            Step::Waiting => ("Waiting...", c.ink_muted),
-            Step::Running => ("Working...", c.ink),
+            Step::Waiting => ("Waiting…", c.ink_muted),
+            Step::Running => ("Working…", c.ink),
             Step::Done => ("Done", c.ink),
             Step::Failed => ("Failed", c.error),
         };
@@ -400,7 +400,7 @@ fn repositories(p: &Pcm, m: &Manage, c: &Colors) -> El {
                 .gap(12.0)
                 .items_center()
                 .fill(if selected { c.accent.alpha(0.16) } else { c.well.alpha(0.0) })
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State| s.pcm_manage_select(index))
                 .child(text(name.clone()).font(ty::LABEL_STRONG).color(c.ink).w(200.0).truncate())
@@ -428,7 +428,7 @@ fn repositories(p: &Pcm, m: &Manage, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .child(url.grow(1.0).min_w(0.0))
-        .child(Button::new(if m.busy { "Reading..." } else { "Add" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).disabled(m.busy).on_press(|s: &mut State| s.pcm_manage_add(None)).build(&p.kit).key("pcm-repository-add"))
+        .child(Button::new(if m.busy { "Reading…" } else { "Add" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).disabled(m.busy).on_press(|s: &mut State| s.pcm_manage_add(None)).build(&p.kit).key("pcm-repository-add"))
         .child(small("Add Default Repository", "pcm-repository-default", |s| s.pcm_manage_add_default()));
     let order = row()
         .px(20.0)

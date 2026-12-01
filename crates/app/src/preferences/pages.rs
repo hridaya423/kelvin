@@ -543,7 +543,7 @@ static PLUGINS: [Row; 9] = [
     Row::ApiStatus,
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
-    Row::Button("Browse...", Maintenance::BrowsePython),
+    Row::Button("Browse…", Maintenance::BrowsePython),
     Row::Button("Detect Automatically", Maintenance::DetectPython),
     Row::PythonStatus,
 ];

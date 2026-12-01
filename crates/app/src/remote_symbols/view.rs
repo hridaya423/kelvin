@@ -43,7 +43,7 @@ fn provider_row(p: &RemoteSymbols, c: &Colors, at: usize) -> El {
         .gap(12.0)
         .items_center()
         .fill(if selected { c.accent.alpha(0.12) } else { c.well.alpha(0.0) })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(title_of(entry))
@@ -69,11 +69,11 @@ fn provider_row(p: &RemoteSymbols, c: &Colors, at: usize) -> El {
         .pb(10.0)
         .gap(8.0)
         .items_center()
-        .child(small(p, if p.refreshing { "Refreshing..." } else { "Refresh details" }, "remote-refresh", !p.busy(), |s| s.remote_symbols_refresh()))
+        .child(small(p, if p.refreshing { "Refreshing…" } else { "Refresh details" }, "remote-refresh", !p.busy(), |s| s.remote_symbols_refresh()))
         .child(if signed_in(entry) {
             small(p, "Sign out", "remote-sign-out", true, |s| s.remote_symbols_sign_out())
         } else {
-            small(p, if p.signing_in { "Signing in..." } else { "Sign in" }, "remote-sign-in", !p.busy(), |s| s.remote_symbols_sign_in())
+            small(p, if p.signing_in { "Signing in…" } else { "Sign in" }, "remote-sign-in", !p.busy(), |s| s.remote_symbols_sign_in())
         })
         .child(spacer())
         .child(small(p, "Remove provider", "remote-remove", true, |s| s.remote_symbols_remove()));
@@ -111,7 +111,7 @@ fn adding(p: &RemoteSymbols, c: &Colors) -> El {
 }
 
 fn libraries(p: &RemoteSymbols, c: &Colors) -> El {
-    let browse = Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.remote_symbols_browse(tx)).build(&p.kit).key("remote-browse");
+    let browse = Button::new("Browse…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.remote_symbols_browse(tx)).build(&p.kit).key("remote-browse");
     let folder = TextInput::new(&p.destination).width(None).label("Folder").text_style(ty::LABEL).height(ROW_H + 4.0).invalid(p.destination_error.is_some()).on_edit(|s: &mut State| &mut dialog(s).destination).build(&p.kit).key("remote-destination");
     let prefix = TextInput::new(&p.prefix).width(None).label("Library prefix").text_style(ty::LABEL).height(ROW_H + 4.0).invalid(p.prefix_error.is_some()).on_edit(|s: &mut State| &mut dialog(s).prefix).build(&p.kit).key("remote-prefix");
     let table = SegmentedControl::new(&["This project", "All projects"], Some(usize::from(p.global))).label("Add libraries to").width(Some(260.0)).on_pick(|s: &mut State, at, _| s.remote_symbols_global(at == 1)).build(&p.kit).key("remote-table");

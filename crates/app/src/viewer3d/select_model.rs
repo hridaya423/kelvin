@@ -247,7 +247,7 @@ fn line(s: &State, index: usize) -> El {
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .role("treeitem")
         .label(entry.name.clone())
         .on_press(move |s: &mut State| s.select_model_press(&pick))
@@ -327,7 +327,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .items_center()
         .child(text("Available paths").font(ty::LABEL).color(c.ink))
         .child(paths)
-        .child(Button::new("Configure Paths...").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&select.kit).key("select-model-configure-paths"));
+        .child(Button::new("Configure Paths…").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&select.kit).key("select-model-configure-paths"));
     let footer = row()
         .px(16.0)
         .py(12.0)

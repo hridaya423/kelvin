@@ -57,8 +57,8 @@ static CONTROLS: [Control; 20] = [
 ];
 
 static BUTTONS: [Button; 2] = [
-    Button { label: "Select Point...", press: |s| s.start_pick(false, "centre_x", "centre_y", None) },
-    Button { label: "Select Item...", press: |s| s.start_pick(true, "centre_x", "centre_y", None) },
+    Button { label: "Select Point…", press: |s| s.start_pick(false, "centre_x", "centre_y", None) },
+    Button { label: "Select Item…", press: |s| s.start_pick(true, "centre_x", "centre_y", None) },
 ];
 
 pub static CREATE_ARRAY: Dialog = Dialog {

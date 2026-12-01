@@ -116,7 +116,7 @@ fn remove_body(s: &State, form: &Form) -> El {
             .px(10.0)
             .items_center()
             .radius(radius::ROW)
-            .hover(c.hover)
+            .hover(c.hover).press(c.pressed)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut State| calc(s).pressed(REMOVE_AT + index))
             .child(text(item.name.clone()).font(ty::LABEL).color(c.ink).truncate())

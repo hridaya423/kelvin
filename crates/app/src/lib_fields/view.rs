@@ -144,7 +144,7 @@ fn cell(t: &LibFields, shown_row: usize, at: usize, column_at: usize, column: &C
     };
     sized(row().key(cell_key(shown_row, column_at)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).children(lead).child(body), column, wide)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(if column.read_only() { Cursor::Default } else if column.check { Cursor::Pointer } else { Cursor::Text })
         .motion(motion::FAST)
         .focusable(active)
@@ -183,7 +183,7 @@ fn header(t: &LibFields, c: &Colors) -> El {
         let arrow = t.sort.filter(|(current, _)| *current == at).map(|(_, ascending)| icon(if ascending { &icons::MOVE_UP } else { &icons::MOVE_DOWN }, 12.0).color(c.ink_muted));
         let label = text(column.label.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap().grow(1.0).min_w(0.0);
         let head = row().key(format!("libfields-head-{at}")).h(GRID_HEAD_H).px(space::ROW_PAD).gap(4.0).items_center().child(label).children(arrow);
-        sized(head, column, wide).hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Sort by {}", column.label)).on_press(move |s: &mut State| s.lib_fields_sort(at))
+        sized(head, column, wide).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Sort by {}", column.label)).on_press(move |s: &mut State| s.lib_fields_sort(at))
     });
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).children(heads)
 }
@@ -262,7 +262,7 @@ fn field_row(t: &LibFields, at: usize, column: &Column, c: &Colors) -> El {
         .px(4.0)
         .items_center()
         .radius(radius::TIP)
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("button")

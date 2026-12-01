@@ -478,7 +478,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
                 let c = &s.theme.c;
                 match &lines[i] {
                     Line::Title(title) => row().h(GROUP_H).px(12.0).items_end().pb(4.0).child(text(title.clone()).font(ty::MICRO).color(c.ink_muted)),
-                    Line::Hit(hit, n) => item(s, hit, *n, c).radius(radius::SHEET_ROW).fill(if *n == index { c.active } else { rune::Color::TRANSPARENT }).hover(c.hover),
+                    Line::Hit(hit, n) => item(s, hit, *n, c).radius(radius::SHEET_ROW).fill(if *n == index { c.active } else { rune::Color::TRANSPARENT }).hover(c.hover).press(c.pressed),
                 }
             },
         )

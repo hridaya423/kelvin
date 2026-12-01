@@ -113,7 +113,7 @@ fn cell(t: &FpFields, at: usize, column: usize, c: &Colors) -> El {
     let body = text(shown.clone()).font(face).color(ink).truncate().help_when_truncated(shown.clone());
     sized(row().key(cell_key(at, column)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(if flips { Cursor::Pointer } else { Cursor::Text })
         .motion(motion::FAST)
         .focusable(active)

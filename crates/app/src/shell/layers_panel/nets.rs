@@ -80,7 +80,7 @@ fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
     let item = |label: &str, pick: NetPick, disabled: Option<&'static str>| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Net(pick), disabled, checked: None };
     let has_color = assigned_color(s, &name).is_some();
     let rows = vec![
-        item("Set Net Color...", NetPick::SetColor(code), None),
+        item("Set Net Color…", NetPick::SetColor(code), None),
         item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no color.")),
         Row::Separator,
         item("Highlight Net", NetPick::Highlight(code), None),
@@ -122,7 +122,7 @@ fn net_row(s: &State, position: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer)
         .help(format!("Jump to {} \u{b7} {} pads", net.label(), net.pads))
         .on_press(move |s: &mut State| s.travel_to_net(code))
@@ -136,7 +136,7 @@ fn net_row(s: &State, position: usize) -> El {
                 .center()
                 .radius(radius::TIP)
                 .cursor(Cursor::Pointer)
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .help(format!("Click to {} ratsnest for {}", if visible { "hide" } else { "show" }, net.label()))
                 .on_press(move |s: &mut State| s.toggle_net_ratsnest(&toggle))
                 .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) })),
@@ -201,7 +201,7 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
                 .center()
                 .radius(radius::TIP)
                 .cursor(Cursor::Pointer)
-                .hover(c.hover)
+                .hover(c.hover).press(c.pressed)
                 .help(format!("Click to {} ratsnest for nets in {name}", if visible { "hide" } else { "show" }))
                 .on_press(move |s: &mut State| s.toggle_netclass_ratsnest(&toggle))
                 .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) })),

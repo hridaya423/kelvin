@@ -538,6 +538,7 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
                 .radius(radius::ROW)
                 .fill(if current { c.active } else { Color::TRANSPARENT })
                 .cursor(Cursor::Pointer)
+                .press(c.pressed)
                 .role("tab")
                 .label(page.title)
                 .on_press(move |s: &mut State| {

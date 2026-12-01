@@ -312,7 +312,17 @@ fn button(s: &State, key: &str, label: &str, enabled: bool, press: impl Fn(&mut 
 
 fn sized_button(s: &State, key: &str, label: &str, enabled: bool, width: f32, press: impl Fn(&mut State) + 'static) -> El {
     let button = super::chrome::button_if(&s.theme.kit, format!("design-blocks-{key}"), label, super::chrome::Weight::Secondary, enabled).w(width);
-    if enabled { button.on_press(move |s: &mut State| press(s)) } else { button }
+    if enabled { button.on_press(move |s: &mut State| press(s)) } else { button.help(why_not(key)) }
+}
+
+fn why_not(key: &str) -> &'static str {
+    match key {
+        "place" | "place-sheet" => "Choose a design block that has a layout for this view.",
+        "place-linked" | "save-linked" => "Select a group that is linked to a design block.",
+        "save-selection" => "Select items on the canvas first.",
+        "update-selection" => "Choose a design block and select items first.",
+        _ => "Choose a design block first.",
+    }
 }
 
 fn actions(s: &State, panel: &Panel) -> El {

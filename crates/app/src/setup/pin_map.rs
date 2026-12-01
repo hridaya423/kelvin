@@ -95,7 +95,7 @@ impl Draft {
                     .center()
                     .radius(radius::ROW)
                     .hover(c.hover)
-                    .press(c.active)
+                    .press(c.pressed)
                     .cursor(Cursor::Pointer)
                     .role("button")
                     .label(format!("{} to {}: {}", LABELS[ii], LABELS[jj], meaning(level)))

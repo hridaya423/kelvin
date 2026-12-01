@@ -190,16 +190,26 @@ fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
 }
 
 #[test]
-fn a_run_of_one_rule_shows_what_tells_its_markers_apart() {
-    use super::{distinct_parts, without_severity};
+fn a_row_keeps_the_start_of_its_message_so_the_kind_of_problem_is_never_cut() {
+    use super::{grouped, without_severity};
+    let violation = |id: u32, message: &str| crate::shell::model::Violation {
+        id,
+        severity: crate::shell::model::Severity::Warning,
+        rule: "Footprint link issues".into(),
+        message: format!("Warning: {message}"),
+        items: Vec::new(),
+        ids: Vec::new(),
+        place: crate::shell::model::Place::Board { marker: true },
+        at: kelvin_engine::geom::V2::ZERO,
+        sheets: Vec::new(),
+    };
     let library = [
-        "The current configuration does not include the footprint library 'Capacitor_THT'",
-        "The current configuration does not include the footprint library 'Resistor_THT'",
+        violation(1, "The current configuration does not include the footprint library 'Capacitor_THT'"),
+        violation(2, "The current configuration does not include the footprint library 'Resistor_THT'"),
     ];
-    assert_eq!(distinct_parts(&library), ["\u{2026}library 'Capacitor_THT'", "\u{2026}library 'Resistor_THT'"]);
-    let clearance = ["Clearance violation (board minimum clearance 0.3000 mm; actual 0.2000 mm)", "Clearance violation (board minimum clearance 0.3000 mm; actual 0.2296 mm)"];
-    assert_eq!(distinct_parts(&clearance), ["\u{2026}actual 0.2000 mm)", "\u{2026}actual 0.2296 mm)"]);
-    assert_eq!(distinct_parts(&["Same", "Same"]), ["", ""]);
+    let (_, texts) = grouped(&[1, 2], &library);
+    assert_eq!(texts[1], "The current configuration does not include the footprint library 'Capacitor_THT'");
+    assert!(texts[1..].iter().all(|text| text.starts_with("The current configuration")));
     assert_eq!(without_severity("Excluded warning: A"), without_severity("Warning: A"));
 }
 

@@ -115,6 +115,30 @@ Where the time of move U21 goes at the end (b7, median of 5 rounds, ms): the cop
 
 Two engines that open copies of `demos/complex_hierarchy` in one test process differ before any edit: teardrop zones that the open creates get random uuids, `set_teardrop_priorities` (`pcb/teardrop/mod.rs`) orders teardrops of equal area by uuid, so their priorities differ (30001 against 30003), and the propagated net names differ too (`Net-(Q201-E)` against `HT` on the same line). The first propagation after an open is always a full one, so this is not from the incremental path. The equality test therefore uses `video`, `pic_programmer`, `stickhub` and `kit-dev-coldfire-xilinx_5213`, and it blanks uuids that are not on both sides (the add-line step makes a random uuid in each engine) and `priority` lines.
 
+## Proof (head `e85483699`)
+
+Binaries in `D:/kelvin/build/run-edit-command-2/bin/end`, built from the clean head (timers stripped) in `C:/kelvin-build/target-speed-worker`; each holds the text `a board picker holds a board item`, which only this head has, and the reference binaries of A32 (`D:/kelvin/build/run-speed-command/bin/end`) do not.
+
+- `cargo check --profile perf --workspace --all-targets`: passed (the first run failed in `xtask/src/api/teardrop_commits.rs`, a caller of the changed `teardrop_edit`; fixed in `e85483699`).
+- Engine tests (the test program run directly with the environment of `.cargo/config.toml`): 2814 passed, 1 failed, 20 ignored. The failure, `a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_phase`, is a timing test (a watcher thread polls the progress message every 1 ms); it passed 3 of 3 runs alone.
+- `edit_speed` tests with the ignored ones: 7 of 7 passed (incremental propagation equals full propagation after each step on video, pic_programmer, stickhub, kit-dev-coldfire and jetson; parallel cluster search equals the sequential search on three corpus projects and jetson; uuid index equals a scan; courtyard shades; the jetson timing run).
+- kelvin-app tests: 1529 passed, 1 failed (the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`), 26 ignored.
+- Gates with the head's `perf` `xtask.exe`, 9 to 17 compilers beside (`D:/kelvin/build/run-edit-command-2/gates`):
+  - `comments`: 0 forbidden in 0 files.
+  - `zones-digest`: 26 of 26 equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt` (digest and board name).
+  - `pcb-roundtrip`: identical 602 (4 of them up to KiCad's heap-address order), identical to the `kicad-cli` re-save only 47, rejected by both 3, different 0, error 0.
+  - `drc-compare`: boards equal 301, different 0, no oracle 6, errors 0; the differences file is empty.
+  - `connectivity-digest` on the 27 boards of `C:/kelvin-build/tmp-speed-ui/a20-conn-boards.txt`: 27 of 27 equal to `C:/kelvin-build/tmp-bench/clip/proof/con.out`.
+- `actions.py` with save (`C:/kelvin-build/tmp-speed-worker/a40/act.sh`), reference A32's end app (`bf8c34d9b`, not this branch's start `324fc39c6`) against this head, on the 4070 and the UHD: the pictures are identical (0 different pixels on both adapters). The saved design files are identical except the one line of `power.kicad_sch` with the random uuid of a table that has none in the source file; two runs of the reference differ in the same line. KiCad's local history store `.history` differs in its object hashes (time stamps), and on the UHD the head made two autosave snapshots in 2 of 2 runs where the reference made one in 2 of 2 runs (4070: one each). The autosave debounce is 5 s (the user's settings) and a snapshot of the 85 MB board is written on a thread, during which no new snapshot is scheduled, so the count depends on the write time against the frames. Not verified further.
+
+## What remains (not met)
+
+- The goal of 4 ms per edit command on jetson is not met for the commands on U21 (median 13 to 45 ms, min 8 to 24 ms under load). It is met at the minimum for add line (3.8), undo and redo of the line (2.1 to 2.6), the undo of a track move (2.8) and the undo of a small footprint rotate (2.8); the track edits and the small footprint are at 3.7 to 4.9 ms min, 3.8 to 8.7 ms median.
+- Move, rotate and flip of U21: the footprint copy (1.1 ms) and the move of its 10,800 graphic items and 699 pads (about 4 ms) are the work of the command itself; the pad shapes of the 699 pads (1.6 ms) are rebuilt after each change; the propagation floods the clusters around the 699 pads (6.4 ms). Next steps: move pad shapes by the offset of a pure move instead of a rebuild, and keep the clusters of the untouched nets between commands.
+- Unlock U21: 8.2 ms for one property lookup and set per child (11,500 children). A direct write of the lock flag per child kind would remove most of it; it must keep the property rules of each kind.
+- Undo and redo of U21 (8 ms min): `invert` (list operations, connectivity update of 699 pads).
+- Chunked sharing of the board lists was not done: the shared padstack removed most of the track-list copy (`list_op` about 1.5 ms now).
+
 ## State
 
-In progress (03:40). Commit of cuts 1 to 9. The test change to the four boards is compiled but not yet run.
+Done (04:50). Head `e85483699` plus this file.

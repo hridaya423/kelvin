@@ -4,7 +4,7 @@ Written by the orchestrator on 2026-12-01 from three inputs: the audit of the ap
 
 A wave is one agent with its own paths. State: `open`, `runs`, `done`, `waits`.
 
-## Wave 1: input goes where the user means it (runs: PA)
+## Wave 1: input goes where the user means it (done: PA, merged 2026-12-01)
 
 The keyboard must never do something that the user did not ask for.
 
@@ -65,7 +65,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | Every edit answers the same way (toast with Undo, or none for inspector edits: one rule) | F31 |
 | Frequent commands of the schematic (annotate, ERC, assign footprints) have a visible control | F22 |
 
-## Wave 5: find things (open)
+## Wave 5: find things (runs: PD)
 
 | Item | Source |
 | --- | --- |

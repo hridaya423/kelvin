@@ -347,7 +347,7 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     let overall = col().child(group_label(c, "Overall progress").px(20.0)).child(gauge(c, "pcm-progress-fill", fraction));
     let reports = col().key("pcm-reports").max_h(160.0).scroll(ScrollSpec { stick_bottom: true }).px(20.0).py(8.0).gap(2.0).children(progress.reports.iter().map(|report| match report {
         kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
-        kelvin_engine::project::archiver::Report::Error(message) => text(message.clone()).font(ty::LABEL).color(c.error).wrap(),
+        kelvin_engine::project::archiver::Report::Error(message) => text(error_words(p, message)).font(ty::LABEL).color(c.error).wrap(),
     }));
     let close = Button::new("Close").variant(ButtonVariant::Submit).disabled(!progress.finished).on_press(|s: &mut State| s.pcm_finish_progress()).build(&p.kit).key("pcm-progress-close");
     let sheet = card(c, "pcm-progress", 460.0, "Applying Package Changes")
@@ -358,6 +358,21 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
         .child(reports)
         .child(row().h(FOOTER_H).px(20.0).items_center().child(spacer()).child(close));
     Some(scrim(c, "pcm-progress-scrim", sheet))
+}
+
+fn package_name(p: &Pcm, identifier: &str) -> String {
+    p.repository_rows.iter().chain(&p.installed_rows).find(|row| row.package.identifier == identifier).map_or_else(|| identifier.to_owned(), |row| row.package.name.clone())
+}
+
+pub(crate) fn error_words(p: &Pcm, message: &str) -> String {
+    let message = message.trim_end_matches('!');
+    if let Some((version, identifier)) = message.strip_prefix("Version ").and_then(|rest| rest.split_once(" of package ")).map(|(v, rest)| (v, rest.strip_suffix(" not found").unwrap_or(rest))) {
+        return format!("The repository no longer offers version {version} of {}. Press Refresh, then pick a version from the list.", package_name(p, identifier));
+    }
+    if let Some(identifier) = message.strip_prefix("Package ").and_then(|rest| rest.strip_suffix(" not found")) {
+        return format!("The repository no longer lists {}. Press Refresh to update the list.", package_name(p, identifier));
+    }
+    if message.ends_with('.') { message.to_owned() } else { format!("{message}.") }
 }
 
 fn confirm_close(p: &Pcm, c: &Colors) -> Option<El> {

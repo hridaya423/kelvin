@@ -267,3 +267,17 @@ fn kicad_control_editdrawingsheet_starts_a_second_kelvin_on_the_chosen_sheet_fil
     assert_eq!(arguments, [sheet.as_os_str()], "the new process gets the path of the sheet, which opens it in the editor");
     s.run(Action::EditDrawingSheet);
 }
+
+#[test]
+fn the_new_project_form_names_only_what_is_missing_and_creates_nothing_until_it_is_complete() {
+    let mut s = State::blank();
+    s.manager.name = rune::TextEdit::new("");
+    s.manager.folder = rune::TextEdit::new("C:/projects");
+    assert_eq!(super::new::missing(&s), Some("Enter a project name."));
+    s.manager.folder = rune::TextEdit::new("");
+    assert_eq!(super::new::missing(&s), Some("Enter a project name and choose a folder."));
+    s.manager.name = rune::TextEdit::new("amp");
+    assert_eq!(super::new::missing(&s), Some("Choose a folder."));
+    s.manager.folder = rune::TextEdit::new("C:/projects");
+    assert_eq!(super::new::missing(&s), None);
+}

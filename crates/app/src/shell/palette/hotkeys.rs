@@ -298,7 +298,7 @@ fn row_actions(e: &Editor, c: &Colors) -> El {
         .child(act("hk-undo", "Undo Changes", Editor::undo_changes))
         .child(act("hk-clear", "Clear Assigned Hotkey", |e, at| e.clear(at, false)))
         .child(act("hk-clear-alt", "Clear Assigned Alternate", |e, at| e.clear(at, true)))
-        .child(act("hk-default", "Restore Defaults", Editor::restore_defaults))
+        .child(act("hk-default", "Restore Defaults", Editor::restore_defaults).help("Restore the default hotkeys of the selected command"))
 }
 
 fn prompt(e: &Editor, c: &Colors) -> El {

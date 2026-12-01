@@ -30,6 +30,10 @@ pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
     }))
 }
 
+pub fn ellipsis(label: &str) -> String {
+    label.replace("...", "\u{2026}")
+}
+
 pub fn caps(c: &Colors, caps: &[String]) -> El {
     keycaps(c, caps, c.ink_muted, c.ink.alpha(0.05))
 }

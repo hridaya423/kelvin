@@ -38,7 +38,7 @@ fn the_menu_titles_and_labels_follow_the_language_and_return_to_english() {
     assert!(translated.contains(&file.to_owned()) && translated.contains(&preferences.to_owned()), "{translated:?}");
 
     let label = find_action("common.SuiteControl.openPreferences").expect("the action exists").get_menu_label();
-    let expected = catalog.get(label, None).expect("KiCad translates the label of the action");
+    let expected = crate::shell::chrome::ellipsis(catalog.get(label, None).expect("KiCad translates the label of the action"));
     let hits: Vec<_> = menubar::groups(&s, "").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| hit.label == expected), "the Preferences menu lists {expected}");
 
@@ -58,7 +58,7 @@ fn a_label_that_kicad_does_not_translate_stays_english_in_a_translated_menu() {
     let segments = |labels: &[String]| -> Vec<String> { labels.iter().flat_map(|label| label.split(menubar::STEP).map(str::to_owned).collect::<Vec<_>>()).collect() };
     let (english, german) = (segments(&before), segments(&after));
     assert_eq!(english.len(), german.len());
-    let untranslated: Vec<(&String, &String)> = english.iter().zip(&german).filter(|(word, _)| catalog.get(word, None).is_none()).collect();
+    let untranslated: Vec<(&String, &String)> = english.iter().zip(&german).filter(|(word, _)| catalog.get(&word.replace('\u{2026}', "..."), None).is_none()).collect();
     assert!(!untranslated.is_empty(), "the menus hold a label that KiCad has no translation for");
     assert!(untranslated.iter().all(|(word, kept)| word == kept), "{untranslated:?}");
     let translated = before.iter().zip(&after).filter(|(english, german)| english != german).count();

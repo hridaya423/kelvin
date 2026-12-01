@@ -167,7 +167,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
                 let on = choice == p.adapter;
                 chip(format!("preferences-adapter-{n}"), name, on, c).on_press(move |s: &mut State| s.preferences_adapter(choice.clone()))
             });
-            let note = text("Takes effect the next time Kelvin starts. A variable WGPU_ADAPTER_NAME or WGPU_POWER_PREF in the environment wins.").font(ty::LABEL).color(c.ink_muted).wrap().min_w(0.0);
+            let note = text("Takes effect the next time Kelvin starts.").font(ty::LABEL).color(c.ink_muted).wrap().min_w(0.0);
             col().child(labelled(c, "Graphics adapter", row().role("radiogroup").label("Graphics adapter").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(chips))).child(note.px(space::ROW_PAD)).pb(8.0)
         }
         Row::ApiStatus => text(p.api_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
@@ -180,7 +180,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
                 .focusable(true)
                 .role("button")
                 .label(*label)
-                .help("Change colour")
+                .help("Change color")
                 .on_press(move |s: &mut State| s.press_preference_swatch(page, index));
             labelled(c, label, swatch)
         }
@@ -364,7 +364,7 @@ fn theme_controls(p: &Preferences, c: &Colors) -> (El, El, Option<El>) {
         let choice = choice.clone();
         chip(key, choice.name.clone(), on, c).on_press(move |s: &mut State| s.preferences_theme_choice(&choice))
     });
-    let themes = labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0);
+    let themes = labelled(c, "Color theme", row().role("radiogroup").label("Color theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0);
     let actions = row().gap(6.0).px(space::ROW_PAD).py(4.0)
         .child(chip("preferences-new-theme".to_owned(), "New Theme".to_owned(), false, c).on_press(|s: &mut State| s.new_color_theme()))
         .child(chip("preferences-open-theme-folder".to_owned(), "Open Theme Folder".to_owned(), false, c).on_press(|s: &mut State| s.open_theme_folder()));
@@ -379,7 +379,7 @@ fn layer_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
         .focusable(true)
         .role("button")
         .label(name.to_owned())
-        .help("Change colour")
+        .help("Change color")
         .on_press(move |s: &mut State| s.press_swatch(layer));
     labelled(c, name, swatch)
 }
@@ -401,7 +401,7 @@ fn footprint_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
         .focusable(true)
         .role("button")
         .label(name.to_owned())
-        .help("Change colour")
+        .help("Change color")
         .on_press(move |s: &mut State| s.press_footprint_swatch(layer));
     labelled(c, name, swatch)
 }
@@ -415,7 +415,7 @@ fn footprint_colors(p: &Preferences, c: &Colors) -> El {
 }
 
 fn gerber_colors(p: &Preferences, c: &Colors) -> El {
-    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let note = (!p.colors.editable).then(|| text("Colors can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
     let swatches = p.colors.gerber.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
     col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }

@@ -154,7 +154,7 @@ fn walk_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn choose(s: &mut State, args: serde_json::Value) {
     match route::session_step(s, "route.set_sizes", args, "Track and via sizes") {
         Ok(()) => close(s),
-        Err(error) => s.toast("Track and via sizes", error.to_string(), false),
+        Err(error) => s.toast_refusal("Track and via sizes", "route.set_sizes", &error),
     }
 }
 
@@ -181,7 +181,7 @@ fn apply(s: &mut State) {
                 card.error = Field::ALL.into_iter().find(|f| f.arg() == name).map(|field| (field, reason));
             }
         }
-        Err(error) => s.toast("Track and via sizes", error.to_string(), false),
+        Err(error) => s.toast_refusal("Track and via sizes", "route.set_sizes", &error),
     }
 }
 

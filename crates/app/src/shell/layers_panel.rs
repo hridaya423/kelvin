@@ -188,10 +188,10 @@ fn display_options(s: &State) -> Vec<El> {
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help("Cycle layer colours")
+        .help("Cycle layer colors")
         .help_keys(s.keymap.caps(Action::CycleLayerColors))
         .on_press(|s: &mut State| s.run(Action::CycleLayerColors))
-        .child(text("Layer colours").font(ty::LABEL).color(c.ink))
+        .child(text("Layer colors").font(ty::LABEL).color(c.ink))
         .child(spacer())
         .child(text(s.ui.layer_colors.name()).font(ty::LABEL).color(c.ink_muted));
     let new_theme = s.ui.user_theme.is_none().then(|| {
@@ -202,7 +202,7 @@ fn display_options(s: &State) -> Vec<El> {
             .radius(radius::ROW)
             .cursor(Cursor::Pointer)
             .hover(c.hover)
-            .help("Create the colour theme User from these layer colours, to edit them")
+            .help("Create the color theme User from these layer colors, to edit them")
             .on_press(State::new_color_theme)
             .child(text("New Theme...").font(ty::LABEL).color(c.ink))
     });
@@ -213,7 +213,7 @@ fn display_options(s: &State) -> Vec<El> {
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help("Open the folder of the colour themes")
+        .help("Open the folder of the color themes")
         .on_press(State::open_theme_folder)
         .child(text("Open Theme Folder").font(ty::LABEL).color(c.ink));
     vec![

@@ -874,6 +874,7 @@ pub fn check(s: &mut State) {
     crate::dialogs::page_settings::draw_preview(s);
     crate::dialogs::pcb::zone_manager::draw_preview(s);
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
+    let components = &s.doc.components;
     if form.export.is_some() {
         form_export::check(form, engine);
         return;
@@ -920,10 +921,14 @@ pub fn check(s: &mut State) {
             };
             match (at, failure.error) {
                 (Some(i), CommandError::Argument { reason, .. }) => {
-                    form.fields[i].error = Some(reason);
+                    form.fields[i].error = Some(crate::shell::words::field_note(&crate::shell::words::Names { components, design: Some(engine.design()) }, &reason));
                     Outcome::Invalid
                 }
-                (_, error) => Outcome::Failed(crate::dialogs::refusal_words(form.dialog.map(|dialog| dialog.command), error.to_string())),
+                (_, error) => {
+                    let names = crate::shell::words::Names { components, design: Some(engine.design()) };
+                    eprintln!("kelvin: {} refused: {error}", failure.command);
+                    Outcome::Failed(crate::dialogs::refusal_words(form.dialog.map(|dialog| dialog.command), crate::shell::words::command_error(&names, &error)))
+                }
             }
         }
     };
@@ -1656,6 +1661,15 @@ fn main_action(button: El, primary: bool) -> El {
 
 const ABOUT_H: f32 = 76.0;
 
+pub(crate) fn engine_form(form: &Form) -> bool {
+    form.dialog.is_none() && form.export.is_none() && form.import.is_none()
+}
+
+pub(crate) fn about_text(form: &Form) -> String {
+    let unit = length(0, form.units).1;
+    form.description.replace("in nanometres", &format!("in {unit}")).replace("nanometres", unit)
+}
+
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()
@@ -1664,10 +1678,10 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .gap(12.0)
         .items_center()
         .child(text(s.tr(form.dialog.map_or(form.title, |d| d.title)).to_owned()).font(ty::BODY_STRONG).color(c.ink))
-        .child(text(form.name).font(ty::MONO).color(c.ink_muted))
+        .children(engine_form(form).then(|| text("Engine command").font(ty::LABEL).color(c.ink_muted)))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(about_text(form)).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
     let below_h = below.as_ref().map_or(0.0, |(_, height)| *height);

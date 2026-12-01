@@ -235,8 +235,8 @@ fn a_footprint_moves_with_its_pads_and_fields_and_its_pad_is_not_an_item() {
     let listed = engine.query("items", &json!({ "document": "b.kicad_pcb" })).unwrap();
     assert_eq!(listed["items"][0], json!({ "id": FOOTPRINT, "kind": "footprint", "x": 11_000_000, "y": 9_500_000, "label": "R1 10k" }));
 
-    let inside = engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap_err().error;
-    assert_eq!(inside, CommandError::InsideItem { id: Kiid::parse(PAD).unwrap(), parent: Kiid::parse(FOOTPRINT).unwrap() });
+    let kept = engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap();
+    assert!(kept.diff.is_empty() && engine.design().pcb().footprints[0].pads.len() == 1, "a pad without free pads is not deleted, as in KiCad's DeleteItems");
     engine.undo().unwrap();
     assert_eq!(text(&engine), before);
 }

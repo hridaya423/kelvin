@@ -54,7 +54,7 @@ impl Panel {
 }
 
 const HISTORY: usize = 7;
-const RECENT: &str = "-- Recently Used --";
+const RECENT: &str = "Recently Used";
 
 pub fn toggle(s: &mut State) {
     if let Some(panel) = s.design_blocks.take() {

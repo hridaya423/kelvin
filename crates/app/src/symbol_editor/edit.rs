@@ -63,7 +63,8 @@ impl State {
         match self.engine.as_ref()?.query("lib_item.copy", &json!({ "library": library, "symbol": symbol, "ids": ids })) {
             Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
             Err(error) => {
-                self.toast("Not done", error.to_string(), false);
+                let words = self.command_error_words("lib_item.copy", &error);
+                self.toast("Not done", words, false);
                 None
             }
         }

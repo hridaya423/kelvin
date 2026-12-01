@@ -119,7 +119,7 @@ const REPORT_JOB: JobSpec = JobSpec {
     title: "Footprint Report",
     name: "pcb.footprint_report",
     args: &REPORT_ARGS,
-    output: "Output directory",
+    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice: |_| None,

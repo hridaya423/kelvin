@@ -169,7 +169,7 @@ impl State {
                 form.settings_from(sim(self));
                 sim(self).analysis = Some(Box::new(form));
             }
-            Some(Err(error)) => self.toast(TITLE, error.to_string(), false),
+            Some(Err(error)) => self.toast(TITLE, self.refusal_words(&error), false),
             None => {}
         }
     }

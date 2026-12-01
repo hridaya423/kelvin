@@ -97,7 +97,7 @@ const POS_JOB: JobSpec = JobSpec {
     title: "Generate Placement Files",
     name: "pcb.position",
     args: &POS_ARGS,
-    output: "Output directory",
+    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice,

@@ -917,10 +917,10 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8) -
                 .items_center()
                 .radius(radius::SHEET_ROW)
                 .role("menuitem")
-                .label(label.clone())
+                .label(crate::shell::chrome::ellipsis(label))
                 .disabled(off)
                 .child(mark)
-                .child(text(label.clone()).font(ty::BODY).color(if off { c.ink_muted } else { c.ink }).max_lines(1).truncate().grow(1.0).min_w(0.0))
+                .child(text(crate::shell::chrome::ellipsis(label)).font(ty::BODY).color(if off { c.ink_muted } else { c.ink }).max_lines(1).truncate().grow(1.0).min_w(0.0))
                 .child(caps(c, keys));
             if let Some(reason) = disabled {
                 item = item.help(*reason);

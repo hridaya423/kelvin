@@ -145,7 +145,7 @@ impl State {
         let rules = match engine.query("drc_rules", &json!({})) {
             Ok(rules) => rules,
             Err(error) => {
-                self.toast(TITLE, error.to_string(), false);
+                self.toast(TITLE, self.refusal_words(&error), false);
                 return;
             }
         };

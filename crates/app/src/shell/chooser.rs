@@ -264,8 +264,8 @@ pub fn toggle_units(s: &mut State, lib_id: &str) {
     refresh_preview(s);
 }
 
-const RECENT: &str = "-- Recently Used --";
-const PLACED: &str = "-- Already Placed --";
+const RECENT: &str = "Recently Used";
+const PLACED: &str = "Already Placed";
 
 fn symbol_hit(libraries: &LibraryManager, lib_id: &str, power: bool) -> Option<SearchHit> {
     let lib = libraries.symbol(lib_id).ok().filter(|lib| (lib.power != PowerKind::Normal) == power)?;

@@ -10,9 +10,9 @@ use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const SEGMENTS: [(View, &str, &str, f32, Action); 6] = [
-    (View::Board, "Board", "Show the board", 64.0, Action::ViewBoard),
-    (View::Schematic, "Schematic", "Show the schematic", 88.0, Action::ViewSchematic),
-    (View::Gerber, "Gerber", "Show the gerber", 68.0, Action::ViewGerber),
+    (View::Board, "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
+    (View::Schematic, "Schematic", "Show the schematic in the Schematic Editor", 88.0, Action::ViewSchematic),
+    (View::Gerber, "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
     (View::Board3d, "3D", "Show the board in 3D", 44.0, Action::View3d),
     (View::Footprint, "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
     (View::Symbol, "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),

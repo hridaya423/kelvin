@@ -279,7 +279,7 @@ fn length(s: &State, delay: bool, value: i64) -> String {
 fn cell(s: &State, inspector: &NetInspector, column: Column, net: &NetRow, strong: bool) -> El {
     let c = &s.theme.c;
     let words = match column {
-        Column::Name => net.name.clone(),
+        Column::Name => kelvin_engine::sch::common::unescape_string(&net.name),
         Column::Class => net.class.clone(),
         Column::Vias | Column::Pads => column.value(net).to_string(),
         _ => length(s, inspector.delay, column.value(net)),

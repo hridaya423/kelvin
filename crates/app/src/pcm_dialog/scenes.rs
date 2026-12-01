@@ -90,7 +90,7 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
         package("org.example.symbols", "Symbols Pro", "library", "Analog and power symbols", "Symbols for amplifiers, regulators and references, drawn to the IEEE 315 style.", "D. Symbol", vec![version(url, &repo, "3.4.0", "stable", "9.0", None)]),
         fab,
         package("org.example.bom", "BOM Helper", "plugin", "Groups and prices a bill of materials", "Reads the schematic, groups the parts by value and writes a priced bill of materials.", "E. Parts", vec![version(url, &repo, "2.1.0", "stable", "8.0", None)]),
-        package("org.example.midnight", "Midnight", "colortheme", "A dark colour theme", "A dark colour theme with low contrast copper layers.", "F. Dusk", vec![version(url, &repo, "1.0", "stable", "8.0", None)]),
+        package("org.example.midnight", "Midnight", "colortheme", "A dark color theme", "A dark color theme with low contrast copper layers.", "F. Dusk", vec![version(url, &repo, "1.0", "stable", "8.0", None)]),
         package("org.example.prices", "Supplier Prices", "datasource", "Live part prices", "A data source with supplier prices and stock for the parts of a design.", "G. Cost", vec![version(url, &repo, "0.2.0", "development", "9.0", None)]),
     ]});
     let packages_text = serde_json::to_string_pretty(&packages).expect("the packages serialize");

@@ -106,8 +106,10 @@ fn grid_head(c: &Colors) -> El {
 
 fn cell(p: &LibraryTables, tab: usize, row_index: usize, column: usize, width: Option<f32>) -> El {
     let Some(entry) = p.sides[tab].as_ref().and_then(|side| side.entries.get(row_index)) else { return el() };
+    let invalid = column == NICKNAME && p.invalid == Some((tab, row_index));
     let input = TextInput::new(&entry.cells[column])
-        .invalid(column == NICKNAME && p.invalid == Some((tab, row_index)))
+        .invalid(invalid)
+        .placeholder(if invalid { "Nickname required" } else { "" })
         .width(None)
         .label("Value")
         .text_style(ty::LABEL)

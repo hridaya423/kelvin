@@ -232,7 +232,7 @@ impl Sheets {
     pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>, brightened: &[Kiid]) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid)) || self.subs.iter().any(|sub| selected.contains(&sub.id));
         scene.dim_normal = any;
-        let carried: HashSet<Kiid> = selected.iter().flat_map(|&id| self.groups.descendants(id)).collect();
+        let carried: HashSet<Kiid> = selected.iter().filter(|&&id| self.groups.is_group(id)).flat_map(|&id| self.groups.descendants(id)).collect();
         for item in &self.items {
             let id = item.uuid;
             let emphasis = if self.groups.is_group(id) {

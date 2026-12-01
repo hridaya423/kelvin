@@ -20,7 +20,9 @@ symbols open 6.7/1.9/2.8 ms, first key 528 ms cold, 70 to 107 ms warm, later key
 
 ## Proof
 
-Pending: pictures, snaps on both adapters, frame times, full suite, comments check.
+- Full suite on `e0e1` (before the preview fix): 1558 passed, 6 failed, 28 ignored. Failing: the known `a_dropped_svg_...`; `import::tests::the_whole_path_...` and `net_collision::tests::a_drag_that_would_join_...` need `KELVIN_REF` (set by cargo, not by a direct run of the test binary; they fail the same way on the start build); three chooser preview tests failed from the deferred preview and are fixed (the preview is deferred only when the app has a waker). Rerun pending.
+- 2026-12-01 11:00: drive C at 19 GB free, under the 21 GB floor; cargo waits. Before pictures taken with `bin/start.exe`.
+- Pending: after pictures, snaps on both adapters, frame times, `cargo check --workspace --all-targets`, comments check.
 
 ## Text changes for PB
 

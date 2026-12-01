@@ -239,7 +239,11 @@ pub fn search_again(s: &mut State) {
         chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
     }
     chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
-    chooser.preview_due = PREVIEW_AFTER_POLLS;
+    if s.waker.is_none() {
+        refresh_preview(s);
+    } else if let Some(chooser) = s.chooser.as_mut() {
+        chooser.preview_due = PREVIEW_AFTER_POLLS;
+    }
 }
 
 pub fn take_preview(s: &mut State) -> bool {

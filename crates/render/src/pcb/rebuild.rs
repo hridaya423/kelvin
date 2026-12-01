@@ -419,7 +419,7 @@ mod tests {
         let mut hidden = Visibility::all();
         hidden.hidden_elements.extend([LAYER_FP_VALUES, LAYER_FP_REFERENCES]);
         let mut side = Visibility::all();
-        side.hidden_elements.insert(LAYER_FOOTPRINTS_FR);
+        side.hidden_elements.extend([LAYER_FOOTPRINTS_FR]);
         for (name, visibility) in [("all shown", Visibility::all()), ("values and references hidden", hidden), ("front footprints hidden", side)] {
             let start = ViewOptions { visibility, ..ViewOptions::default() };
             let mut scene = BoardScene::build(&board, &plain, start.clone(), zoom);

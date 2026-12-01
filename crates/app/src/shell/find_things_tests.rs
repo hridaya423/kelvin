@@ -142,3 +142,17 @@ fn the_chooser_preview_follows_the_list_a_few_frames_after_the_last_key() {
     let chooser = rt.state.chooser.as_ref().expect("the chooser is open");
     assert!(chooser.drawn, "the preview of {:?} is drawn", chooser.hit().map(|hit| hit.lib_id.clone()));
 }
+
+#[test]
+fn the_empty_gerber_view_draws_no_crosshair_at_a_pointer_that_the_board_left_behind() {
+    let Some((mut rt, _)) = board() else { return };
+    rt.update(|s: &mut State, _| {
+        s.set_view(View::Gerber);
+        s.ui.pointer = Some([347.0, 29.0]);
+    });
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(super::tools::cursor(&rt.state).is_some(), "the pointer and the settings ask for a crosshair");
+    assert!(!on_screen(&rt, "cursor"), "the empty view has no canvas, so no crosshair");
+}

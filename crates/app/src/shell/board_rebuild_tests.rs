@@ -279,3 +279,41 @@ fn a_stepped_layer_opacity_stays_through_display_changes_edits_and_undo_in_the_d
         assert_eq!(listed(&s), (stepped * 100.0).round() as u8, "an undo keeps the layer list on the drawn opacity, in background {in_background}");
     }
 }
+
+#[test]
+fn probe_opened_against_rebuilt() {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::pcb::track::BoardTrack;
+    let (Some(a), Some(mut b)) = (board(false), board(false)) else { return };
+    b.rebuild_board(super::BoardChange::Whole);
+    b.finish_board_rebuild();
+    connect(&mut b);
+    let mut points: Vec<V2> = Vec::new();
+    {
+        let board = a.engine.as_ref().unwrap().design().pcb();
+        for fp in board.footprints.iter() {
+            points.push(fp.pos);
+            points.extend(fp.pads.iter().map(|pad| pad.pos));
+        }
+        for t in board.tracks.iter() {
+            match t {
+                BoardTrack::Via(v) => points.push(v.pos),
+                BoardTrack::Track(t) => points.push(V2::new((t.start.x + t.end.x) / 2, (t.start.y + t.end.y) / 2)),
+                _ => {}
+            }
+        }
+    }
+    let (pa, pb) = (picks_at(&a, &points), picks_at(&b, &points));
+    let differing: Vec<usize> = (0..points.len()).filter(|&i| pa[i] != pb[i]).collect();
+    println!("PROBE points {} differing {}", points.len(), differing.len());
+    for &i in differing.iter().take(12) {
+        println!("PROBE opened   {}\nPROBE rebuilt  {}", pa[i], pb[i]);
+    }
+    let (ca, cb) = (&a.canvases[BOARD], &b.canvases[BOARD]);
+    println!("PROBE camera opened {:?} {} {:?} lod {} / rebuilt {:?} {} {:?} lod {}", ca.center, ca.points_per_nm, ca.viewport(), ca.scene.lod_scale, cb.center, cb.points_per_nm, cb.viewport(), cb.scene.lod_scale);
+    println!("PROBE digest equal {}", drawn_digest_of(&a) == drawn_digest_of(&b));
+}
+
+fn drawn_digest_of(s: &State) -> Vec<u64> {
+    s.canvases[BOARD].scene.digest_drawn()
+}

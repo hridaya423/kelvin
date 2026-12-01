@@ -41,13 +41,13 @@ pub mod space {
 
 pub struct Theme {
     pub c: Colors,
-    pub kit: Kit,
+    pub kit: Box<Kit>,
 }
 
 impl Theme {
     pub fn cold() -> Theme {
         let c = Colors::cold();
-        Theme { kit: kit(&c), c }
+        Theme { kit: Box::new(kit(&c)), c }
     }
 }
 

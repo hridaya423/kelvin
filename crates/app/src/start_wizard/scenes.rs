@@ -29,8 +29,8 @@ pub fn settings_invalid(s: &mut State) {
     let open = wizard(s, &[]);
     s.open_start_wizard(open);
     s.start_wizard_next();
-    super::path_edit(s).replace_text("C:/not/a/settings/folder");
     s.start_wizard_import(true);
+    super::path_edit(s).replace_text("C:/not/a/settings/folder");
 }
 
 pub fn libraries(s: &mut State) {

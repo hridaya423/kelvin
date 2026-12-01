@@ -219,9 +219,6 @@ pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTran
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if board.is_some() && !applies(items, prop) {
-            continue;
-        }
         if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
             let edit = edit_of(items, prop, &value, current, wire_bus_dialog, board.is_some());
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
@@ -430,10 +427,6 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missi
     }
     let value = common?;
     Some((shown(prop, value.clone(), &first, board, board.is_none(), origin), Some(value)))
-}
-
-fn applies(items: &[Picked], prop: &Prop) -> bool {
-    prop.read_only || prop.writable.is_none_or(|writable| items.iter().any(|picked| writable(&picked.cx(), &picked.item)))
 }
 
 pub fn choice_label(list: &'static [(i32, &'static str)], label: &str) -> String {

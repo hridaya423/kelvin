@@ -104,10 +104,6 @@ impl StartWizard {
         is_settings_path_valid(Path::new(self.path.text.trim()))
     }
 
-    pub fn can_import_settings(&self) -> bool {
-        !self.found.is_empty() || !self.path.text.trim().is_empty()
-    }
-
     pub fn step(&self) -> Option<(usize, usize)> {
         (self.at > 0).then(|| (self.at, self.pages.len() - 1))
     }
@@ -227,8 +223,7 @@ impl State {
     }
 
     pub fn start_wizard_import(&mut self, import: bool) {
-        let wizard = wizard(self);
-        wizard.import_settings = import && wizard.can_import_settings();
+        wizard(self).import_settings = import;
     }
 
     pub fn start_wizard_use_found(&mut self, at: usize) {

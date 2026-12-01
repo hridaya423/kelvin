@@ -142,11 +142,9 @@ fn a_session_only_run_never_opens_the_wizard() {
 }
 
 #[test]
-fn the_wizard_counts_the_steps_after_the_welcome_page_and_refuses_an_import_with_nothing_to_import() {
+fn the_wizard_counts_the_steps_after_the_welcome_page() {
     let (mut s, _) = open("steps", vec![]);
     assert_eq!(s.start_wizard.as_ref().expect("open").step(), None, "the welcome page is not a step");
     s.start_wizard_next();
     assert_eq!(s.start_wizard.as_ref().expect("open").step(), Some((1, 3)));
-    s.start_wizard_import(true);
-    assert!(!s.start_wizard.as_ref().expect("open").import_settings, "no previous version and no path: the import choice is disabled");
 }

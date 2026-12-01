@@ -85,8 +85,8 @@ pub fn board_page_sheet(project: Option<&kelvin_engine::project::Project>) -> Op
     sheet.map(std::sync::Arc::new)
 }
 
-fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: &Arc<PickGeometry>, stopped: Arc<AtomicBool>) {
-    let (filling, board) = (geometry.clone(), snapshot.clone());
+fn spawn_pick_fill(board: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: &Arc<PickGeometry>, stopped: Arc<AtomicBool>) {
+    let (filling, board) = (geometry.clone(), board.clone());
     std::thread::Builder::new()
         .name("kelvin-pick-fill".into())
         .spawn(move || {
@@ -100,7 +100,7 @@ fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usi
 
 pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &PickGeometry) -> T + Send + 'static, waker: Option<Waker>) -> (Receiver<T>, Arc<PickGeometry>) {
     let (send, done) = channel();
-    let (geometry, board) = (pcb.geometry.clone(), pcb.snapshot.clone());
+    let (geometry, board) = (pcb.geometry.clone(), pcb.board().clone());
     let held = geometry.clone();
     std::thread::Builder::new()
         .name("kelvin-pick".into())
@@ -116,7 +116,7 @@ pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &Pi
 
 pub fn spawn_pick_warm(pcb: &Pcb, items: Vec<kelvin_engine::pcb::expr::item::ItemId>, pixel: f64, waker: Option<Waker>) -> Receiver<()> {
     let (send, done) = channel();
-    let (geometry, board) = (pcb.geometry.clone(), pcb.snapshot.clone());
+    let (geometry, board) = (pcb.geometry.clone(), pcb.board().clone());
     std::thread::Builder::new()
         .name("kelvin-pick-warm".into())
         .spawn(move || {
@@ -169,7 +169,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
 }
 
 pub struct Carried {
-    geometry: PickGeometry,
+    geometry: Arc<PickGeometry>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<Picks>,
@@ -178,7 +178,7 @@ pub struct Carried {
 }
 
 impl Carried {
-    fn fresh(board: &Board, geometry: PickGeometry, shown: Option<Shown>) -> Carried {
+    fn fresh(board: &Board, geometry: Arc<PickGeometry>, shown: Option<Shown>) -> Carried {
         Carried {
             geometry,
             owners: Arc::new(OnceLock::new()),
@@ -213,7 +213,6 @@ impl Shown {
 }
 
 struct PickCarry {
-    footprints: Vec<usize>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<Picks>,
@@ -228,13 +227,8 @@ pub struct Carry {
 
 impl Carry {
     pub fn carried(self, board: &Board) -> Carried {
-        let geometry = PickGeometry::carried(self.geometry, &self.shown.board, board);
-        let Some(c) = self.picks else { return Carried::fresh(board, geometry, Some(self.shown)) };
-        let mut footprint_boxes = c.footprint_boxes;
-        for &f in &c.footprints {
-            footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
-        }
-        Carried { geometry, owners: c.owners, footprint_boxes, picks: c.picks, nets: c.nets, shown: Some(self.shown) }
+        let Some(c) = self.picks else { return Carried::fresh(board, Arc::new(PickGeometry::carried(self.geometry, &self.shown.board, board)), Some(self.shown)) };
+        Carried { geometry: self.geometry, owners: c.owners, footprint_boxes: c.footprint_boxes, picks: c.picks, nets: c.nets, shown: Some(self.shown) }
     }
 }
 
@@ -362,9 +356,13 @@ impl Pcb {
             }
         }
         self.repaint(scene, board, ids);
+        for f in footprints {
+            self.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
+        }
+        let shown_geometry = std::mem::replace(&mut self.geometry, Arc::new(PickGeometry::new(board)));
+        self.geometry = Arc::new(PickGeometry::carried(shown_geometry, self.board(), board));
         self.carried_to = Some(board.clone());
         let picks = PickCarry {
-            footprints,
             owners: self.owners.clone(),
             footprint_boxes: self.footprint_boxes.clone(),
             picks: self.picks.clone(),
@@ -414,8 +412,8 @@ impl Pcb {
     }
 
     pub fn start_pick_fill(&mut self) {
-        if std::mem::take(&mut self.fill_waits) {
-            spawn_pick_fill(&self.snapshot, self.owners.clone(), &self.geometry, self.fill_stopped.clone());
+        if std::mem::take(&mut self.fill_waits) && !self.fill_stopped.load(Ordering::Relaxed) {
+            spawn_pick_fill(self.board(), self.owners.clone(), &self.geometry, self.fill_stopped.clone());
         }
     }
 
@@ -426,7 +424,7 @@ impl Pcb {
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, view.clone(), zoom));
         let ((mut builder, inputs, kept), carried) = std::thread::scope(|s| {
-            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, PickGeometry::new(board), None)));
+            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, Arc::new(PickGeometry::new(board)), None)));
             let built = match patched {
                 Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
                 None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
@@ -445,7 +443,7 @@ impl Pcb {
         }
         let owners = carried.owners;
         let fill_stopped = Arc::new(AtomicBool::new(false));
-        let geometry = Arc::new(carried.geometry);
+        let geometry = carried.geometry;
         let pcb = Pcb {
             builder,
             inputs,
@@ -999,6 +997,14 @@ impl Pcb {
 
     pub fn board(&self) -> &Arc<Board> {
         self.carried_to.as_ref().unwrap_or(&self.snapshot)
+    }
+
+    #[cfg(test)]
+    pub fn complete_pick_data(&mut self) {
+        let board = self.board().clone();
+        self.footprint_boxes = board.footprints.iter().map(|fp| (footprint_bbox(&board, fp, false), footprint_bbox(&board, fp, true))).collect();
+        self.geometry = Arc::new(PickGeometry::new(&board));
+        self.geometry.fill(&board, || true);
     }
 
     #[cfg(test)]

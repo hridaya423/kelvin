@@ -10,11 +10,11 @@ No agent saw a live window. These are the interactions to try in the live app (a
 6. **Press Tab many times.** The focus ring walks the chrome in reading order. It is two pixels wide, never cut by a panel edge, and stays on the control that has the focus.
 7. **Hover a toolbar button and wait.** The tooltip opens after 0.2 s, below the button, never under the pointer. Move to the next button: its tooltip opens at once. Click: the tooltip goes away and does not come back until you leave and return.
 8. **Trigger a toast with the pointer** (for example copy an item from the context menu). It rises eight pixels and fades in within 0.16 s. After four seconds it fades out in 0.12 s. A key press that makes a toast shows it at once, without motion.
-9. **Make two toasts, then wait.** The first one fades away and the second slides down to its place in one short move. Nothing jumps.
+9. **Make two toasts, then wait.** The first one fades away and the second slides down to its place in one short move. The two overlap for about 0.1 s; judge if that is acceptable.
 10. **Press Home (zoom to fit) and Ctrl+Home with the keyboard.** The view jumps at once. Press the fit control with the pointer: the view glides to the new place in under 0.2 s, without overshoot.
 11. **Press F1 and F2 (zoom in and out).** Each step lands in the next frame. The point under the pointer stays fixed.
-12. **Click a violation in the Checks list.** The view glides to it (about 0.18 s, no bounce). Use the arrow keys in the list: the view should follow at once.
-13. **Collapse and expand the Layers panel with its minus button, then with the keyboard (Alt+L).** With the pointer the panel and its small version swap in 0.16 s, and the old text does not show through the new. With the key it swaps at once.
+12. **Click a violation in the Checks list.** The view glides to it (about 0.17 s, no bounce). Step with the arrow keys in the list: the view still glides there (known gap: that path has no key flag).
+13. **Collapse the Layers panel with its minus button, then open it again from the small pill.** The panel and the pill swap in 0.16 s. Look for old text showing through the new one for a frame or two.
 14. **Click the "Technical" row in the Layers panel.** The extra rows fade in over 0.16 s and the rows below them move down together. Click again: they leave in 0.06 s.
 15. **Click the eye of a layer.** The eye swaps to the crossed eye with a short fade. Pressing the eye first shows the darker pressed step.
 16. **Open the right-click menu on the canvas.** The menu is there in the next frame. Open the search pill: the sheet is there in the next frame. Switch between Board and Schematic: the view changes in the next frame.

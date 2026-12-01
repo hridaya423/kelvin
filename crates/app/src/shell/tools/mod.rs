@@ -43,6 +43,7 @@ mod filter;
 pub(in crate::shell) mod grid;
 mod delete_tool;
 mod highlight_net;
+pub(super) mod hint;
 mod local_ratsnest;
 mod meander;
 mod microwave_line;
@@ -174,6 +175,7 @@ pub struct Tools {
     pub design_block_search: String,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
+    pub hint: hint::Hint,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -274,6 +276,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
             s.finish_board_rebuild();
         }
         s.tools.press = Some(*d);
+        if s.tools.active.is_some() {
+            s.tools.hint.engage();
+        }
     }
     dispatch(s, ToolEvent::Primary(*d), tx);
     if s.edit_tail_pending() {
@@ -377,6 +382,7 @@ fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
 
 fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
+    s.ui.pointer_held = Some(point);
     let changed = match s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
         Some(Active::SheetDraw(_)) => sheet_draw::moved(s, point, tx.mods()),
@@ -1438,7 +1444,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let camera = shown.then_some((index, c.center, c.points_per_nm));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
-    expired || moved || flash_ended
+    expired | moved | flash_ended | hint::watch(s)
 }
 
 pub fn grid(s: &State) -> Option<El> {
@@ -1497,6 +1503,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(hint::view(s));
     out
 }
 
@@ -1620,6 +1627,7 @@ pub fn status(s: &State) -> Option<String> {
     };
     let name = s.action_name(action);
     Some(match &s.tools.active {
+        Some(Active::Route(r)) if r.placing_via() => format!("{name} · Via at the end of the track · click places it and changes the layer · V takes it back"),
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),

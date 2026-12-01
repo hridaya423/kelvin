@@ -83,6 +83,7 @@ pub struct Route {
     highlighting: bool,
     start_with_via: bool,
     placing_via: bool,
+    start: Option<V2>,
     queue: VecDeque<V2>,
     looping: bool,
     from_end: bool,
@@ -108,6 +109,14 @@ impl Route {
 
     pub fn routing(&self) -> bool {
         self.routing
+    }
+
+    pub fn placing_via(&self) -> bool {
+        self.placing_via
+    }
+
+    pub fn start_point(&self) -> Option<V2> {
+        self.start
     }
 
     pub fn dragging(&self) -> bool {
@@ -758,9 +767,7 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
                 r.preview = preview;
             }
             highlight(s, &step.nets);
-            if let Some(applied) = step.applied {
-                let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
-                s.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
+            if step.applied.is_some() {
                 s.refresh(crate::shell::BoardChange::Whole);
             }
             if let Some(note) = step.note {
@@ -811,7 +818,11 @@ fn begin(s: &mut State) {
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }));
+    if step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }))
+        && let Some(r) = route(s)
+    {
+        r.start = r.routing.then_some(cursor);
+    }
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
@@ -926,6 +937,9 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     out.extend(grid::guides(s, &r.snapper));
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
+    }
+    if let Some(start) = r.start.filter(|_| r.routing && !r.dragging) {
+        out.push(super::draw_marks::start_mark(s, to_screen(start)));
     }
     for (k, item) in r.preview.items.iter().enumerate() {
         let shows_clearance = item.clearance > 0;

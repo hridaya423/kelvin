@@ -200,8 +200,37 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     };
     let well = col().key("arg-messages").w_full().px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
     let well = well.h(well_height(shown_count, room));
+    let summary = form.summary.as_ref().map(|line| text(line.clone()).key("report-summary").font(ty::LABEL_STRONG).color(c.ink).wrap().w_full());
     let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(filters(form).iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
-    Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
+    Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).children(summary).child(well))
+}
+
+pub(super) fn summary_line(command: &str, output: &serde_json::Value, dry_run: bool) -> Option<String> {
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    match command {
+        "schematic.annotate" | "annotation.clear" => {
+            let changed = output["changed"].as_u64()? as usize;
+            let (already, done) = if command == "annotation.clear" { ("no symbol had a reference to clear", "cleared") } else { ("every symbol already has its reference", "annotated") };
+            Some(if changed == 0 { format!("Nothing changed: {already}.") } else { format!("{} {done}.", plural(changed, "symbol", "symbols")) })
+        }
+        "board.update_from_schematic" => {
+            let rows = output["report"].as_array()?;
+            let count = |severity: &str| rows.iter().filter(|row| row["severity"] == severity && !row["message"].as_str().unwrap_or_default().is_empty()).count();
+            let (actions, warnings, errors) = (count("action"), count("warning"), count("error"));
+            let mut line = match (actions, dry_run) {
+                (0, _) => "Nothing changed: the board already matches the schematic.".to_owned(),
+                (n, true) => format!("Dry run: {} would be made.", plural(n, "change", "changes")),
+                (n, false) => format!("{} made.", plural(n, "change", "changes")),
+            };
+            for (n, one, many) in [(warnings, "warning", "warnings"), (errors, "error", "errors")] {
+                if n > 0 {
+                    line.push_str(&format!(" {} {}.", plural(n, one, many), if n == 1 { "needs a look" } else { "need a look" }));
+                }
+            }
+            Some(line)
+        }
+        _ => None,
+    }
 }
 
 const IDLE_ROWS: usize = 6;
@@ -311,4 +340,35 @@ pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     kinds.dedup();
     let kinds = if kinds.len() <= 3 { format!(" \u{b7} {}", kinds.join(", ")) } else { String::new() };
     format!("{}{kinds}", parts.join(", "))
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use serde_json::json;
+
+    use super::summary_line;
+
+    #[test]
+    fn annotate_says_what_changed_or_that_nothing_did() {
+        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 0 }), false).as_deref(), Some("Nothing changed: every symbol already has its reference."));
+        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 1 }), false).as_deref(), Some("1 symbol annotated."));
+        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 12 }), false).as_deref(), Some("12 symbols annotated."));
+        assert_eq!(summary_line("annotation.clear", &json!({ "changed": 3 }), false).as_deref(), Some("3 symbols cleared."));
+        assert_eq!(summary_line("annotation.clear", &json!({ "changed": 0 }), false).as_deref(), Some("Nothing changed: no symbol had a reference to clear."));
+    }
+
+    #[test]
+    fn update_pcb_counts_actions_and_names_the_warnings() {
+        let report = |rows: &[(&str, &str)]| json!({ "report": rows.iter().map(|(severity, message)| json!({ "severity": severity, "message": message })).collect::<Vec<_>>() });
+        assert_eq!(summary_line("board.update_from_schematic", &report(&[("info", "Reading netlist")]), false).as_deref(), Some("Nothing changed: the board already matches the schematic."));
+        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1"), ("action", "Add R2")]), false).as_deref(), Some("2 changes made."));
+        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1")]), true).as_deref(), Some("Dry run: 1 change would be made."));
+        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1"), ("warning", "No footprint")]), false).as_deref(), Some("1 change made. 1 warning needs a look."));
+        assert_eq!(summary_line("board.update_from_schematic", &report(&[("error", "a"), ("error", "b")]), false).as_deref(), Some("Nothing changed: the board already matches the schematic. 2 errors need a look."));
+    }
+
+    #[test]
+    fn other_reports_get_no_summary() {
+        assert_eq!(summary_line("board.run_drc", &json!({}), false), None);
+    }
 }

@@ -53,6 +53,6 @@ fn dry_run(s: &mut State) {
         s.toast("Not done", error, false);
         return;
     }
-    form::record_messages(s);
+    form::record_report(s, "board.update_from_schematic", true);
     form::check(s);
 }

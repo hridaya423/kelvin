@@ -410,7 +410,7 @@ impl State {
         match returned {
             Returned::Call(calls, applied) => {
                 let applied = self.engine_applied(&calls, applied);
-                self.toast_applied(applied);
+                self.toast_applied(&calls.iter().map(|call| call.command.as_str()).collect::<Vec<_>>(), applied);
             }
             Returned::History(redo, applied) => {
                 let applied = self.history_applied(applied);
@@ -420,7 +420,7 @@ impl State {
                 let _ = self.history_applied(undone);
                 self.set_selection(HashSet::new());
                 let applied = self.engine_applied(&calls, applied);
-                self.toast_applied(applied);
+                self.toast_applied(&calls.iter().map(|call| call.command.as_str()).collect::<Vec<_>>(), applied);
             }
         }
         self.defer_refresh = false;

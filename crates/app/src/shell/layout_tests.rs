@@ -43,6 +43,7 @@ fn the_right_column_never_cuts_a_card(width: f32, height: f32, kind: &str, compa
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
         s.manager.shown = false;
+        s.ui.checks_open = true;
         inspector::scene(s, kind, false);
     });
     for _ in 0..90 {

@@ -83,7 +83,7 @@ fn clear(s: &mut State) {
     let Some(form) = s.palette.form.as_ref() else { return };
     let call = Call { command: "annotation.clear".into(), args: Value::Object(scope_args(&form.values(), form)) };
     s.engine_call(call);
-    form::record_messages(s);
+    form::record_report(s, "annotation.clear", false);
     form::check(s);
 }
 

@@ -41,7 +41,7 @@ pub fn primary(s: &mut State, d: &Drag) {
 }
 
 pub fn chosen(s: &mut State, lib_id: String) {
-    let at = match s.ui.pointer {
+    let at = match s.ui.pointer.or(s.ui.pointer_held) {
         Some(point) => world(s, point),
         None => {
             let [x, y] = s.canvases[super::super::BOARD].center;

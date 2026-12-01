@@ -18,6 +18,34 @@ const REPORTS_NO_OP: [&str; 8] = [
     "sheet.cleanup_pins",
 ];
 
+const ANSWERED_IN_PLACE: [&str; 21] = [
+    "board.add_",
+    "board_item.",
+    "footprint_item.",
+    "item.",
+    "wire.",
+    "bus.",
+    "bus_entry.",
+    "junction.",
+    "no_connect.",
+    "label.",
+    "line.",
+    "shape.",
+    "text.",
+    "text_box.",
+    "table.",
+    "image.",
+    "rule_area.",
+    "sheet_pin.",
+    "symbol.place",
+    "design_block.place",
+    "sheet.add",
+];
+
+pub(crate) fn answers_in_place(command: &str) -> bool {
+    command != "item.move_to_sheet" && ANSWERED_IN_PLACE.iter().any(|prefix| command.starts_with(prefix))
+}
+
 pub(crate) fn no_op_title(command: &str) -> Option<&'static str> {
     REPORTS_NO_OP.contains(&command).then(|| kelvin_engine::core::commands::find_command(command).map(|def| def.title)).flatten()
 }

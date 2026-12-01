@@ -175,7 +175,7 @@ impl State {
         self.set_net(Some(code));
         let bounds = self.pcb.as_ref().and_then(|pcb| pcb.net_bounds(&self.canvases[BOARD].scene, code));
         if let Some((lo, hi)) = bounds {
-            self.frame(BOARD, lo, hi, true);
+            self.go_to(lo, hi, true);
         }
     }
 

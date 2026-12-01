@@ -99,6 +99,7 @@ pub struct Form {
     pub alternates: Option<Box<AlternatesDraft>>,
     pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
+    pub summary: Option<String>,
     pub pool: Vec<String>,
     pub filter: usize,
     pub changed: Option<usize>,
@@ -500,6 +501,7 @@ impl Form {
             alternates: None,
             creating: None,
             messages: Vec::new(),
+            summary: None,
             pool: Vec::new(),
             filter: 0,
             changed: None,
@@ -673,7 +675,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, alternates: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None, undo_depth: 0 })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, alternates: None, creating: None, messages: Vec::new(), summary: None, pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None, undo_depth: 0 })
     }
 
     pub fn values(&self) -> Values {
@@ -1123,6 +1125,12 @@ pub(crate) fn creating_summary(form: &Form) -> String {
 }
 
 pub fn record_messages(s: &mut State) {
+    let command = s.palette.form.as_ref().and_then(|form| form.dialog).map_or("", |dialog| dialog.command);
+    record_report(s, command, false);
+}
+
+pub fn record_report(s: &mut State, command: &str, dry_run: bool) {
+    let summary = super::form_report::summary_line(command, &s.last_output, dry_run);
     let rows = s.last_output["messages"].as_array().or_else(|| s.last_output["report"].as_array());
     let messages: Vec<(String, String)> = rows
         .into_iter()
@@ -1150,6 +1158,7 @@ pub fn record_messages(s: &mut State) {
         .collect();
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
+        form.summary = summary;
         form.details = details;
         form.targets = targets;
         form.checker = (form.name == "footprint.checker").then(|| Box::new(Checker { descriptions, ..Checker::default() }));

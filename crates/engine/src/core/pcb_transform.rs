@@ -28,7 +28,7 @@ use crate::pcb::trigo::{ANGLE_0, ANGLE_45, ANGLE_90, ANGLE_180, ANGLE_270, EdaAn
 use crate::pcb::zone::{Zone, ZoneFill};
 use crate::settings::layer_id::flip_layer;
 
-use super::pcb_item::{BoardItem, move_footprint, offset};
+use super::pcb_item::{BoardItem, BoardRef, move_footprint, offset};
 
 pub struct Opposites(Vec<PcbLayerId>);
 
@@ -776,9 +776,13 @@ pub fn normalize_item(item: &mut BoardItem) {
 }
 
 pub fn refusal(item: &BoardItem, angle: Option<EdaAngle>) -> Option<String> {
+    refusal_of(item.as_ref(), angle)
+}
+
+pub fn refusal_of(item: BoardRef, angle: Option<EdaAngle>) -> Option<String> {
     let drawings: Vec<&Drawing> = match item {
-        BoardItem::Drawing(drawing) => vec![drawing],
-        BoardItem::Footprint(footprint) => footprint.drawings.iter().collect(),
+        BoardRef::Drawing(drawing) => vec![drawing],
+        BoardRef::Footprint(footprint) => footprint.drawings.iter().collect(),
         _ => Vec::new(),
     };
     let rounded = |shape: &EdaShape| {

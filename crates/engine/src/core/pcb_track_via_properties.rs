@@ -130,7 +130,7 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>)
     if let Some(stack) = replaced {
         commit.modify(DocId::Board, id, |slot| {
             if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via.padstack = stack;
+                via.padstack = stack.into();
             }
         })?;
     }
@@ -269,7 +269,7 @@ fn set_track_via_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
     });
     for (id, is_via) in kinds {
         if is_via {
-            set_via(commit, id, args, first_via.as_ref())?;
+            set_via(commit, id, args, first_via.as_deref())?;
         } else {
             set_track(commit, id, args)?;
         }

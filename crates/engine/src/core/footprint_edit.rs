@@ -43,7 +43,7 @@ use crate::pcb::text::Field;
 use crate::pcb::zone::Zone;
 
 use super::commit::{Commit, Picker};
-use super::design::{Design, DocId, Item};
+use super::design::{Design, DocId, Held, Item};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::{CommandError, Diff, ItemChange};
 
@@ -127,8 +127,8 @@ pub(super) fn child_changes(design: &Design, pickers: &[Picker], diff: &mut Diff
             Picker::New { doc: DocId::Footprint(index), .. } => {
                 before.entry(*index).or_insert(None);
             }
-            Picker::Deleted { doc: DocId::Footprint(index), item: Item::Board(BoardItem::Footprint(footprint)), .. }
-            | Picker::Changed { doc: DocId::Footprint(index), item: Item::Board(BoardItem::Footprint(footprint)), .. } => {
+            Picker::Deleted { doc: DocId::Footprint(index), item: Held::Item(Item::Board(BoardItem::Footprint(footprint))), .. }
+            | Picker::Changed { doc: DocId::Footprint(index), item: Held::Item(Item::Board(BoardItem::Footprint(footprint))), .. } => {
                 before.entry(*index).or_insert(Some(footprint));
             }
             _ => {}

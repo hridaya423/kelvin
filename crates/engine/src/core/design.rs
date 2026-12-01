@@ -13,6 +13,7 @@ use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::layer::Lset;
 use crate::pcb::plot::PlotParams;
 use crate::pcb::setup::DesignSettings;
+use crate::pcb::shared::Shared;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::autoplace_fields::AutoplaceOptions;
@@ -188,6 +189,58 @@ impl Item {
     }
 }
 
+#[derive(Debug)]
+pub enum Held {
+    Item(Item),
+    Footprint(Shared<Footprint>),
+}
+
+impl Held {
+    pub fn uuid(&self) -> Kiid {
+        match self {
+            Held::Item(item) => item.uuid(),
+            Held::Footprint(footprint) => footprint.uuid,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Held::Item(item) => item.kind(),
+            Held::Footprint(footprint) => BoardRef::Footprint(footprint).kind(),
+        }
+    }
+
+    pub fn board_ref(&self) -> Option<BoardRef<'_>> {
+        match self {
+            Held::Item(Item::Board(item)) => Some(item.as_ref()),
+            Held::Item(Item::Sch(_)) => None,
+            Held::Footprint(footprint) => Some(BoardRef::Footprint(footprint)),
+        }
+    }
+
+    pub fn into_item(self) -> Item {
+        match self {
+            Held::Item(item) => item,
+            Held::Footprint(footprint) => Item::Board(BoardItem::Footprint(footprint.into_inner())),
+        }
+    }
+
+    fn into_board(self) -> BoardItem {
+        match self.into_item() {
+            Item::Board(item) => item,
+            Item::Sch(_) => panic!("an item goes into a document of its own format"),
+        }
+    }
+
+    fn into_footprint(self) -> Shared<Footprint> {
+        match self {
+            Held::Footprint(footprint) => footprint,
+            Held::Item(Item::Board(BoardItem::Footprint(footprint))) => footprint.into(),
+            Held::Item(_) => panic!("a footprint slot holds a footprint"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct SheetLink {
     parent: usize,
@@ -248,10 +301,90 @@ pub(super) fn board_connectivity(board: &mut Arc<Board>) -> ConnectivityData {
 
 type UuidSlots = std::collections::HashMap<Kiid, Vec<Slot>>;
 
+fn forget_child(children: &mut std::collections::HashMap<Kiid, u32>, child: Kiid) {
+    let count = children.get_mut(&child).expect("an indexed child id is counted");
+    *count -= 1;
+    if *count == 0 {
+        children.remove(&child);
+    }
+}
+
 #[derive(Debug, Default)]
 struct UuidIndex {
-    board: Option<UuidSlots>,
+    board: Option<BoardSlots>,
+    board_children: Option<std::collections::HashMap<Kiid, u32>>,
     screens: std::collections::HashMap<usize, UuidSlots>,
+}
+
+impl UuidIndex {
+    fn drop_board(&mut self) {
+        self.board = None;
+        self.board_children = None;
+    }
+}
+
+const SHIFTS_KEPT: usize = 32;
+
+#[derive(Debug, Default)]
+struct BoardSlots {
+    slots: std::collections::HashMap<Kiid, Vec<(Slot, usize)>>,
+    shifts: Vec<(List, usize, bool)>,
+}
+
+impl BoardSlots {
+    fn resolved(&self, (mut slot, since): (Slot, usize)) -> Slot {
+        for &(list, from, grows) in &self.shifts[since..] {
+            if slot.list == list && slot.index >= from {
+                slot.index = if grows { slot.index + 1 } else { slot.index - 1 };
+            }
+        }
+        slot
+    }
+
+    fn get(&self, id: Kiid) -> Vec<Slot> {
+        self.slots.get(&id).map_or_else(Vec::new, |held| held.iter().map(|&entry| self.resolved(entry)).collect())
+    }
+
+    fn add(&mut self, id: Kiid, slot: Slot) {
+        let now = self.shifts.len();
+        let resolved: Vec<Slot> = self.get(id);
+        let at = resolved.partition_point(|held| scan_rank(held) < scan_rank(&slot));
+        let entry = self.slots.entry(id).or_default();
+        *entry = resolved.into_iter().map(|held| (held, now)).collect();
+        entry.insert(at, (slot, now));
+    }
+
+    fn drop(&mut self, id: Kiid, slot: Slot) {
+        let now = self.shifts.len();
+        let kept: Vec<(Slot, usize)> = self.get(id).into_iter().filter(|held| *held != slot).map(|held| (held, now)).collect();
+        assert!(self.slots.contains_key(&id), "an indexed item has its slot in the index");
+        if kept.is_empty() {
+            self.slots.remove(&id);
+        } else {
+            self.slots.insert(id, kept);
+        }
+    }
+
+    fn shift(&mut self, list: List, from: usize, grows: bool) {
+        self.shifts.push((list, from, grows));
+        if self.shifts.len() < SHIFTS_KEPT {
+            return;
+        }
+        let shifts = std::mem::take(&mut self.shifts);
+        let resolve = |(mut slot, since): (Slot, usize)| {
+            for &(list, from, grows) in &shifts[since..] {
+                if slot.list == list && slot.index >= from {
+                    slot.index = if grows { slot.index + 1 } else { slot.index - 1 };
+                }
+            }
+            (slot, 0)
+        };
+        for held in self.slots.values_mut() {
+            for entry in held.iter_mut() {
+                *entry = resolve(*entry);
+            }
+        }
+    }
 }
 
 fn scan_rank(slot: &Slot) -> (u8, usize) {
@@ -268,25 +401,6 @@ fn scan_rank(slot: &Slot) -> (u8, usize) {
     (list, slot.index)
 }
 
-fn add_slot(slots: &mut UuidSlots, id: Kiid, slot: Slot) {
-    let entry = slots.entry(id).or_default();
-    let at = entry.partition_point(|held| scan_rank(held) < scan_rank(&slot));
-    entry.insert(at, slot);
-}
-
-fn drop_slot(slots: &mut UuidSlots, id: Kiid, slot: Slot) {
-    let entry = slots.get_mut(&id).expect("an indexed item has its slot in the index");
-    entry.retain(|held| *held != slot);
-    if entry.is_empty() {
-        slots.remove(&id);
-    }
-}
-
-fn move_slot(slots: &mut UuidSlots, id: Kiid, from: Slot, to: Slot) {
-    let entry = slots.get_mut(&id).expect("an indexed item has its slot in the index");
-    let held = entry.iter_mut().find(|held| **held == from).expect("an indexed item has its slot in the index");
-    *held = to;
-}
 
 #[derive(Debug)]
 pub struct Design {
@@ -314,7 +428,12 @@ pub struct Design {
     pub keep_nets_on_commit: bool,
     pub ratsnest_later: bool,
     uuid_index: std::sync::Mutex<UuidIndex>,
+    pad_boxes: std::sync::Mutex<Vec<PadBoxes>>,
 }
+
+type PadBoxes = (std::sync::Weak<Footprint>, i32, Arc<Vec<crate::geom::box2::Box2I>>);
+
+const PAD_BOXES_KEPT: usize = 8;
 
 impl Design {
     pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Arc<Board>, ConnectivityData)>, library_manager: LibraryManager) -> Design {
@@ -358,6 +477,7 @@ impl Design {
             keep_nets_on_commit: false,
             ratsnest_later: false,
             uuid_index: Default::default(),
+            pad_boxes: Default::default(),
         }
     }
 
@@ -562,7 +682,10 @@ impl Design {
     }
 
     pub(super) fn pcb_mut(&mut self) -> &mut Board {
-        self.uuid_index_mut().board = None;
+        self.uuid_index_mut().drop_board();
+        if let Some(live) = self.connectivity.as_mut() {
+            live.get_mut().algo.unsettle();
+        }
         self.pcb_items_mut()
     }
 
@@ -582,13 +705,16 @@ impl Design {
     fn indexed_slots(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
         let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let slots = match doc {
-            DocId::Board => index.board.get_or_insert_with(|| {
-                let mut slots = UuidSlots::new();
-                for (slot, item) in self.board_items() {
-                    slots.entry(item.uuid()).or_default().push(slot);
-                }
-                slots
-            }),
+            DocId::Board => {
+                let board = index.board.get_or_insert_with(|| {
+                    let mut slots = BoardSlots::default();
+                    for (slot, item) in self.board_items() {
+                        slots.slots.entry(item.uuid()).or_default().push((slot, 0));
+                    }
+                    slots
+                });
+                return board.get(id);
+            }
             DocId::Screen(screen) => index.screens.entry(screen).or_insert_with(|| {
                 let mut slots = UuidSlots::new();
                 for (index, item) in self.screen(doc).items.iter().enumerate() {
@@ -602,37 +728,52 @@ impl Design {
     }
 
     fn board_inserted(&mut self, list: List, index: usize) {
-        if self.uuid_index_mut().board.is_none() {
-            return;
+        let ids = self.uuid_index_mut().board_children.is_some().then(|| pcb_item::ids(self.board_ref(Slot { list, index })));
+        let id = self.board_ref(Slot { list, index }).uuid();
+        let uuid_index = self.uuid_index_mut();
+        if let (Some(children), Some(ids)) = (uuid_index.board_children.as_mut(), ids) {
+            for child in &ids[1..] {
+                *children.entry(*child).or_default() += 1;
+            }
         }
-        let len = self.end_slot(DocId::Board, list).index;
-        let ids: Vec<Kiid> = (index..len).map(|at| self.board_ref(Slot { list, index: at }).uuid()).collect();
-        let slots = self.uuid_index_mut().board.as_mut().expect("the board index was just checked");
-        for at in (index + 1..len).rev() {
-            move_slot(slots, ids[at - index], Slot { list, index: at - 1 }, Slot { list, index: at });
-        }
-        add_slot(slots, ids[0], Slot { list, index });
-    }
-
-    fn board_taken(&mut self, list: List, index: usize, id: Kiid) {
-        if self.uuid_index_mut().board.is_none() {
-            return;
-        }
-        let len = self.end_slot(DocId::Board, list).index;
-        let ids: Vec<Kiid> = (index..len).map(|at| self.board_ref(Slot { list, index: at }).uuid()).collect();
-        let slots = self.uuid_index_mut().board.as_mut().expect("the board index was just checked");
-        drop_slot(slots, id, Slot { list, index });
-        for at in index..len {
-            move_slot(slots, ids[at - index], Slot { list, index: at + 1 }, Slot { list, index: at });
+        if let Some(slots) = uuid_index.board.as_mut() {
+            slots.shift(list, index, true);
+            slots.add(id, Slot { list, index });
         }
     }
 
-    fn board_swapped(&mut self, slot: Slot, old: Kiid) {
+    fn board_taken(&mut self, list: List, index: usize, taken: &Held) {
+        let ids = self.uuid_index_mut().board_children.is_some().then(|| pcb_item::ids(taken.board_ref().expect("a board slot holds a board item")));
+        let uuid_index = self.uuid_index_mut();
+        if let (Some(children), Some(ids)) = (uuid_index.board_children.as_mut(), ids) {
+            for child in &ids[1..] {
+                forget_child(children, *child);
+            }
+        }
+        if let Some(slots) = uuid_index.board.as_mut() {
+            slots.drop(taken.uuid(), Slot { list, index });
+            slots.shift(list, index + 1, false);
+        }
+    }
+
+    fn board_swapped(&mut self, slot: Slot, old: &Held) {
         let new = self.board_ref(slot).uuid();
+        if self.uuid_index_mut().board_children.is_some() {
+            let (before, after) = (pcb_item::ids(old.board_ref().expect("a board slot holds a board item")), pcb_item::ids(self.board_ref(slot)));
+            if before[1..] != after[1..] {
+                let children = self.uuid_index_mut().board_children.as_mut().expect("the child index was just checked");
+                for child in &before[1..] {
+                    forget_child(children, *child);
+                }
+                for child in &after[1..] {
+                    *children.entry(*child).or_default() += 1;
+                }
+            }
+        }
         let Some(slots) = self.uuid_index_mut().board.as_mut() else { return };
-        if new != old {
-            drop_slot(slots, old, slot);
-            add_slot(slots, new, slot);
+        if new != old.uuid() {
+            slots.drop(old.uuid(), slot);
+            slots.add(new, slot);
         }
     }
 
@@ -646,7 +787,17 @@ impl Design {
             }
             slots
         };
-        index.board.as_ref().is_none_or(|slots| *slots == scanned(DocId::Board)) && index.screens.iter().all(|(&screen, slots)| *slots == scanned(DocId::Screen(screen)))
+        let resolved = |board: &BoardSlots| board.slots.keys().map(|&id| (id, board.get(id))).collect::<UuidSlots>();
+        let children_current = index.board_children.as_ref().is_none_or(|children| {
+            let mut scanned = std::collections::HashMap::new();
+            for (_, item) in self.board_items() {
+                for child in &pcb_item::ids(item)[1..] {
+                    *scanned.entry(*child).or_insert(0u32) += 1;
+                }
+            }
+            *children == scanned
+        });
+        children_current && index.board.as_ref().is_none_or(|slots| resolved(slots) == scanned(DocId::Board)) && index.screens.iter().all(|(&screen, slots)| *slots == scanned(DocId::Screen(screen)))
     }
 
     pub fn board_snapshot(&self) -> Option<std::sync::Arc<Board>> {
@@ -778,6 +929,55 @@ impl Design {
         }
     }
 
+    pub(super) fn seen(&self, doc: DocId, slot: Slot) -> super::commit::Seen<'_> {
+        match doc {
+            DocId::Screen(_) => super::commit::Seen::Sch(&self.screen(doc).items[slot.index]),
+            DocId::Board => super::commit::Seen::Board(self.board_ref(slot)),
+            DocId::Footprint(_) => super::commit::Seen::Board(BoardRef::Footprint(self.footprint(doc))),
+            DocId::DrawingSheet | DocId::SymbolLib(_) => panic!("{doc:?} has no item slots"),
+        }
+    }
+
+    pub(super) fn pad_boxes(&self, footprint: &Footprint, max_error: i32) -> Arc<Vec<crate::geom::box2::Box2I>> {
+        let on_board = || self.board.as_ref().and_then(|(_, board)| board.footprints.iter().find(|shared| std::ptr::eq(&***shared, footprint)));
+        self.pad_boxes_with(footprint, max_error, on_board)
+    }
+
+    pub(super) fn held_pad_boxes(&self, footprint: &Shared<Footprint>, max_error: i32) -> Arc<Vec<crate::geom::box2::Box2I>> {
+        self.pad_boxes_with(footprint, max_error, || Some(footprint))
+    }
+
+    fn pad_boxes_with<'a>(&self, footprint: &Footprint, max_error: i32, shared: impl FnOnce() -> Option<&'a Shared<Footprint>>) -> Arc<Vec<crate::geom::box2::Box2I>> {
+        let held = |boxes: &&PadBoxes| std::ptr::eq(boxes.0.as_ptr(), footprint) && boxes.1 == max_error;
+        if let Some((_, _, boxes)) = self.pad_boxes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(held) {
+            return boxes.clone();
+        }
+        let boxes = Arc::new(footprint.pads.iter().map(|pad| crate::pcb::item_bbox::pad_bbox(pad, max_error)).collect::<Vec<_>>());
+        if let Some(shared) = shared() {
+            self.keep_pad_boxes(shared, max_error, boxes.clone());
+        }
+        boxes
+    }
+
+    fn keep_pad_boxes(&self, footprint: &Shared<Footprint>, max_error: i32, boxes: Arc<Vec<crate::geom::box2::Box2I>>) {
+        let footprint = Shared::downgrade(footprint);
+        let mut kept = self.pad_boxes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.retain(|(held, error, _)| held.strong_count() > 0 && !(held.ptr_eq(&footprint) && *error == max_error));
+        if kept.len() >= PAD_BOXES_KEPT {
+            kept.remove(0);
+        }
+        kept.push((footprint, max_error, boxes));
+    }
+
+    fn keep_built_pad_boxes(&self, slot: Slot, built: Option<Vec<Option<crate::geom::box2::Box2I>>>) {
+        let Some(built) = built else { return };
+        let board = self.pcb();
+        let footprint = &board.footprints[slot.index];
+        let max_error = board.design.max_error;
+        let boxes = footprint.pads.iter().zip(built).map(|(pad, bbox)| bbox.unwrap_or_else(|| crate::pcb::item_bbox::pad_bbox(pad, max_error))).collect();
+        self.keep_pad_boxes(footprint, max_error, Arc::new(boxes));
+    }
+
     pub(super) fn board_ref(&self, slot: Slot) -> BoardRef<'_> {
         let board = self.pcb();
         let index = slot.index;
@@ -827,7 +1027,11 @@ impl Design {
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {
-        self.uuid_index_mut().board = None;
+        self.uuid_index_mut().drop_board();
+        let connectivity = self.connectivity.as_mut().map(LiveConnectivity::get_mut);
+        if let Some(data) = connectivity {
+            data.algo.unsettle();
+        }
         self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)).zip(self.connectivity.as_mut().map(LiveConnectivity::get_mut))
     }
 
@@ -858,7 +1062,17 @@ impl Design {
         Some(changes)
     }
 
-    pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Item) {
+    pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Held) {
+        match (doc, item) {
+            (DocId::Board, Held::Footprint(footprint)) => {
+                self.pcb_items_mut().footprints.insert(index, footprint);
+                self.board_listed(Slot { list: List::Footprints, index });
+            }
+            (doc, held) => self.insert_item(doc, index, held.into_item()),
+        }
+    }
+
+    fn insert_item(&mut self, doc: DocId, index: usize, item: Item) {
         let list = item.list();
         match (doc, item) {
             (DocId::Screen(_), Item::Sch(item)) => self.screen_mut(doc).items.insert(index, item),
@@ -873,11 +1087,7 @@ impl Design {
                     BoardItem::Group(item) => board.groups.insert(index, item),
                     BoardItem::Generator(item) => board.generators.insert(index, item),
                 }
-                self.board_inserted(list, index);
-                let len = self.end_slot(doc, list).index;
-                if let Some((data, board)) = self.live() {
-                    pcb_commit::inserted(data, board, Slot { list, index }, len);
-                }
+                self.board_listed(Slot { list, index });
             }
             (DocId::Footprint(index), Item::Board(BoardItem::Footprint(footprint))) => {
                 let entry = &mut self.library_footprints[index];
@@ -888,66 +1098,73 @@ impl Design {
         }
     }
 
-    pub(super) fn take(&mut self, doc: DocId, slot: Slot) -> Item {
+    fn board_listed(&mut self, slot: Slot) {
+        self.board_inserted(slot.list, slot.index);
+        let len = self.end_slot(DocId::Board, slot.list).index;
+        let built = self.live().and_then(|(data, board)| pcb_commit::inserted(data, board, slot, len));
+        self.keep_built_pad_boxes(slot, built);
+    }
+
+    pub(super) fn take(&mut self, doc: DocId, slot: Slot) -> Held {
         let index = slot.index;
         match doc {
-            DocId::Screen(_) => Item::Sch(self.screen_mut(doc).items.remove(index)),
+            DocId::Screen(_) => Held::Item(Item::Sch(self.screen_mut(doc).items.remove(index))),
             DocId::DrawingSheet => panic!("a drawing sheet has no item slots"),
             DocId::Board => {
                 let len = self.end_slot(doc, slot.list).index;
                 if let Some((data, board)) = self.live() {
                     pcb_commit::removing(data, board, slot, len);
                 }
-                let id = self.board_ref(slot).uuid();
                 let board = self.pcb_items_mut();
-                let taken = Item::Board(match slot.list {
-                    List::Footprints => BoardItem::Footprint(board.footprints.remove(index).into_inner()),
-                    List::Drawings => BoardItem::Drawing(board.drawings.remove(index)),
-                    List::Tracks => BoardItem::Track(board.tracks.remove(index)),
-                    List::Zones => BoardItem::Zone(board.zones.remove(index)),
-                    List::Points => BoardItem::Point(board.points.remove(index)),
-                    List::Groups => BoardItem::Group(board.groups.remove(index)),
-                    List::Generators => BoardItem::Generator(board.generators.remove(index)),
+                let taken = match slot.list {
+                    List::Footprints => Held::Footprint(board.footprints.remove(index)),
+                    List::Drawings => Held::Item(Item::Board(BoardItem::Drawing(board.drawings.remove(index)))),
+                    List::Tracks => Held::Item(Item::Board(BoardItem::Track(board.tracks.remove(index)))),
+                    List::Zones => Held::Item(Item::Board(BoardItem::Zone(board.zones.remove(index)))),
+                    List::Points => Held::Item(Item::Board(BoardItem::Point(board.points.remove(index)))),
+                    List::Groups => Held::Item(Item::Board(BoardItem::Group(board.groups.remove(index)))),
+                    List::Generators => Held::Item(Item::Board(BoardItem::Generator(board.generators.remove(index)))),
                     List::Screen => panic!("a board has no screen list"),
-                });
-                self.board_taken(slot.list, index, id);
+                };
+                self.board_taken(slot.list, index, &taken);
                 taken
             }
-            DocId::Footprint(index) => Item::Board(BoardItem::Footprint(
+            DocId::Footprint(index) => Held::Item(Item::Board(BoardItem::Footprint(
                 self.library_footprints[index].footprint.take().expect("a library footprint document holds its footprint"),
-            )),
+            ))),
             DocId::SymbolLib(_) => panic!("{}", NO_DESIGN_ITEMS),
         }
     }
 
-    pub(super) fn swap(&mut self, doc: DocId, slot: Slot, item: Item) -> Item {
+    pub(super) fn swap(&mut self, doc: DocId, slot: Slot, item: Held) -> Held {
         let index = slot.index;
         match (doc, item) {
-            (DocId::Screen(_), Item::Sch(item)) => Item::Sch(std::mem::replace(&mut self.screen_mut(doc).items[index], item)),
-            (DocId::Board, Item::Board(item)) => {
+            (DocId::Screen(_), Held::Item(Item::Sch(item))) => Held::Item(Item::Sch(std::mem::replace(&mut self.screen_mut(doc).items[index], item))),
+            (DocId::Board, item) => {
                 if let Some((data, board)) = self.live() {
                     pcb_commit::changing(data, board, slot);
                 }
-                let old_id = self.board_ref(slot).uuid();
                 let board = self.pcb_items_mut();
-                let old = Item::Board(match item {
-                    BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item.into()).into_inner()),
-                    BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
-                    BoardItem::Track(item) => BoardItem::Track(std::mem::replace(&mut board.tracks[index], item)),
-                    BoardItem::Zone(item) => BoardItem::Zone(std::mem::replace(&mut board.zones[index], item)),
-                    BoardItem::Point(item) => BoardItem::Point(std::mem::replace(&mut board.points[index], item)),
-                    BoardItem::Group(item) => BoardItem::Group(std::mem::replace(&mut board.groups[index], item)),
-                    BoardItem::Generator(item) => BoardItem::Generator(std::mem::replace(&mut board.generators[index], item)),
-                });
-                self.board_swapped(slot, old_id);
-                if let Some((data, board)) = self.live() {
-                    pcb_commit::changed(data, board, slot);
-                }
+                let old = match slot.list {
+                    List::Footprints => Held::Footprint(std::mem::replace(&mut board.footprints[index], item.into_footprint())),
+                    _ => Held::Item(Item::Board(match item.into_board() {
+                        BoardItem::Footprint(_) => panic!("a footprint goes into the footprint list"),
+                        BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
+                        BoardItem::Track(item) => BoardItem::Track(std::mem::replace(&mut board.tracks[index], item)),
+                        BoardItem::Zone(item) => BoardItem::Zone(std::mem::replace(&mut board.zones[index], item)),
+                        BoardItem::Point(item) => BoardItem::Point(std::mem::replace(&mut board.points[index], item)),
+                        BoardItem::Group(item) => BoardItem::Group(std::mem::replace(&mut board.groups[index], item)),
+                        BoardItem::Generator(item) => BoardItem::Generator(std::mem::replace(&mut board.generators[index], item)),
+                    })),
+                };
+                self.board_swapped(slot, &old);
+                let built = self.live().and_then(|(data, board)| pcb_commit::changed(data, board, slot));
+                self.keep_built_pad_boxes(slot, built);
                 old
             }
-            (DocId::Footprint(index), Item::Board(BoardItem::Footprint(footprint))) => {
+            (DocId::Footprint(index), Held::Item(Item::Board(BoardItem::Footprint(footprint)))) => {
                 let held = self.library_footprints[index].footprint.as_mut().expect("a library footprint document holds its footprint");
-                Item::Board(BoardItem::Footprint(std::mem::replace(held, footprint)))
+                Held::Item(Item::Board(BoardItem::Footprint(std::mem::replace(held, footprint))))
             }
             _ => panic!("an item goes into a document of its own format"),
         }
@@ -1004,6 +1221,20 @@ impl Design {
     }
 
     pub(super) fn reader_ids_among(&self, doc: DocId, wanted: &[Kiid]) -> BTreeSet<Kiid> {
+        if doc == DocId::Board {
+            let top: Vec<bool> = wanted.iter().map(|&id| !self.indexed_slots(doc, id).is_empty()).collect();
+            let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let children = index.board_children.get_or_insert_with(|| {
+                let mut children = std::collections::HashMap::new();
+                for (_, item) in self.board_items() {
+                    for child in &pcb_item::ids(item)[1..] {
+                        *children.entry(*child).or_default() += 1;
+                    }
+                }
+                children
+            });
+            return wanted.iter().zip(top).filter(|(id, top)| *top || children.contains_key(id)).map(|(id, _)| *id).collect();
+        }
         let wanted: std::collections::HashSet<Kiid> = wanted.iter().copied().collect();
         self.reader_ids_where(doc, |id| wanted.contains(id))
     }

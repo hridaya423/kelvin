@@ -22,7 +22,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
-use super::pcb_item::{self, BoardItem};
+use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_select::item_bbox;
 use super::pcb_swap::position;
 use super::pcb_transform::{self, FlipContext};
@@ -104,6 +104,14 @@ pub(super) fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, Command
     }
 }
 
+fn board_view<'c>(commit: &'c Commit<'_>, id: Kiid) -> Result<BoardRef<'c>, CommandError> {
+    if commit.find(id)? != DocId::Board {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    let slot = commit.design().locate(DocId::Board, id).ok_or(CommandError::UnknownItem(id))?;
+    Ok(commit.design().board_ref(slot))
+}
+
 pub(super) fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut BoardItem)) -> Result<(), CommandError> {
     commit.modify(DocId::Board, id, |item| match item {
         Item::Board(item) => change(item),
@@ -115,25 +123,25 @@ fn direction(args: &Args, name: &str) -> FlipDirection {
     if args.text(name) == "left_right" { FlipDirection::LeftRight } else { FlipDirection::TopBottom }
 }
 
-fn centre(commit: &Commit, args: &Args, at_center: fn(&BoardItem) -> bool) -> Result<V2, CommandError> {
+fn centre(commit: &Commit, args: &Args, at_center: fn(BoardRef) -> bool) -> Result<V2, CommandError> {
     if let Some([x, y]) = args.opt_point("center") {
         let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument("center", "the point is out of range".to_string()));
         return Ok(V2::new(coordinate(x)?, coordinate(y)?));
     }
     let needs = || CommandError::argument("center", "several items, a group or a generator need a center".to_string());
     let [id] = args.ids("ids") else { return Err(needs()) };
-    let item = board_item(commit, *id)?;
-    if matches!(item, BoardItem::Group(_) | BoardItem::Generator(_)) {
+    let item = board_view(commit, *id)?;
+    if matches!(item, BoardRef::Group(_) | BoardRef::Generator(_)) {
         return Err(needs());
     }
-    let shape = match &item {
-        BoardItem::Drawing(Drawing::Shape(shape)) => Some(&shape.base),
-        BoardItem::Drawing(Drawing::TextBox(text_box)) => Some(&text_box.shape),
+    let shape = match item {
+        BoardRef::Drawing(Drawing::Shape(shape)) => Some(&shape.base),
+        BoardRef::Drawing(Drawing::TextBox(text_box)) => Some(&text_box.shape),
         _ => None,
     };
     match shape {
-        Some(shape) if at_center(&item) => Ok(shape.shape_center(commit.design().pcb().design.max_error)),
-        _ => pcb_item::position(item.as_ref()).ok_or_else(needs),
+        Some(shape) if at_center(item) => Ok(shape.shape_center(commit.design().pcb().design.max_error)),
+        _ => pcb_item::position(item).ok_or_else(needs),
     }
 }
 
@@ -150,7 +158,7 @@ pub(super) fn expanded(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, Comma
 
 fn refuse(commit: &Commit, ids: &[Kiid], angle: Option<EdaAngle>) -> Result<(), CommandError> {
     for &id in ids {
-        if let Some(reason) = pcb_transform::refusal(&board_item(commit, id)?, angle) {
+        if let Some(reason) = pcb_transform::refusal_of(board_view(commit, id)?, angle) {
             return Err(CommandError::Refused(format!("{id}: {reason}")));
         }
     }
@@ -162,9 +170,9 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let named = args.ids("ids");
     let ids = expanded(commit, named)?;
     refuse(commit, &ids, Some(angle))?;
-    let at_center = |item: &BoardItem| match item {
-        BoardItem::Drawing(Drawing::Shape(shape)) => matches!(shape.base.shape, ShapeType::Rectangle | ShapeType::Poly),
-        BoardItem::Drawing(Drawing::TextBox(_)) => true,
+    let at_center = |item: BoardRef| match item {
+        BoardRef::Drawing(Drawing::Shape(shape)) => matches!(shape.base.shape, ShapeType::Rectangle | ShapeType::Poly),
+        BoardRef::Drawing(Drawing::TextBox(_)) => true,
         _ => false,
     };
     let centre = centre(commit, args, at_center)?;
@@ -186,15 +194,15 @@ fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let named = args.ids("ids");
     let ids = expanded(commit, named)?;
     refuse(commit, &ids, None)?;
-    let at_center = |item: &BoardItem| match item {
-        BoardItem::Drawing(Drawing::Shape(shape)) => shape.base.shape == ShapeType::Rectangle,
-        BoardItem::Drawing(Drawing::TextBox(text_box)) => text_box.shape.shape == ShapeType::Rectangle,
+    let at_center = |item: BoardRef| match item {
+        BoardRef::Drawing(Drawing::Shape(shape)) => shape.base.shape == ShapeType::Rectangle,
+        BoardRef::Drawing(Drawing::TextBox(text_box)) => text_box.shape.shape == ShapeType::Rectangle,
         _ => false,
     };
     let centre = centre(commit, args, at_center)?;
     let context = FlipContext::new(commit.design().pcb());
     for id in ids {
-        if matches!(board_item(commit, id)?, BoardItem::Generator(_)) {
+        if matches!(board_view(commit, id)?, BoardRef::Generator(_)) {
             modify_board(commit, id, |item| {
                 if let BoardItem::Generator(generator) = item {
                     pcb_transform::flip_generator(generator, centre, direction, &context);

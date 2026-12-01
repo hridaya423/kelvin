@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 
 use super::commit::Picker;
-use super::design::{Design, DocId, Item};
+use super::design::{Design, DocId, Held};
 use super::pcb_item::BoardRef;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
-use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, track_bbox};
+use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox_with_pads, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, Lset, MARGIN};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
@@ -26,17 +26,17 @@ fn copper_reach(layers: Lset) -> Lset {
     if layers.contains(EDGE_CUTS) || layers.contains(MARGIN) { Lset::all_cu() } else { layers.copper_only() }
 }
 
-fn damages(board: &Board, item: BoardRef, zones: &mut BTreeSet<Kiid>) -> Vec<Damage> {
-    let max_error = board.design.max_error;
+fn damages(design: &Design, board: &Board, item: BoardRef, zones: &mut BTreeSet<Kiid>) -> Vec<Damage> {
     let mut list = Vec::new();
     match item {
         BoardRef::Footprint(footprint) => {
+            let pads = design.pad_boxes(footprint, board.design.max_error);
             if copper_reach(Lset::of(&[footprint.layer])).any()
-                && let Some(bbox) = footprint_bbox(board, footprint, true)
+                && let Some(bbox) = footprint_bbox_with_pads(board, footprint, true, &pads)
             {
                 list.push(Damage { bbox, layers: Lset::of(&[footprint.layer]) });
             }
-            list.extend(footprint.pads.iter().filter(|pad| copper_reach(pad.padstack.layer_set).any()).map(|pad| Damage { bbox: pad_bbox(pad, max_error), layers: pad.padstack.layer_set }));
+            list.extend(footprint.pads.iter().zip(pads.iter()).filter(|(pad, _)| copper_reach(pad.padstack.layer_set).any()).map(|(pad, &bbox)| Damage { bbox, layers: pad.padstack.layer_set }));
             list.extend(
                 footprint
                     .drawings
@@ -72,13 +72,21 @@ fn damages(board: &Board, item: BoardRef, zones: &mut BTreeSet<Kiid>) -> Vec<Dam
     list
 }
 
-fn stale_zones(board: &Board, zones: &[(&Zone, Box2I)], item: BoardRef, dirty: &mut BTreeSet<Kiid>) {
-    for damage in damages(board, item, dirty) {
+fn stale_zones(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], item: BoardRef, dirty: &mut BTreeSet<Kiid>) {
+    let found = damages(design, board, item, dirty);
+    let near: Vec<&(&Zone, Box2I)> = match found.iter().all(|damage| damage.bbox.is_valid()) {
+        true => {
+            let span = found.iter().fold(Box2I::default(), |mut span, damage| *span.merge(&damage.bbox));
+            zones.iter().filter(|(_, bbox)| bbox.intersects(&span)).collect()
+        }
+        false => zones.iter().collect(),
+    };
+    for damage in found {
         let layers = copper_reach(damage.layers);
         if !layers.any() {
             continue;
         }
-        for (zone, bbox) in zones {
+        for (zone, bbox) in &near {
             if zone.layers.and(layers).any() && bbox.intersects(&damage.bbox) {
                 dirty.insert(zone.uuid);
             }
@@ -91,17 +99,20 @@ pub(super) fn mark_dirty(design: &Design, pickers: &[Picker], dirty: &mut BTreeS
     let zones: Vec<(&Zone, Box2I)> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone))).collect();
     let after = |id: Kiid| design.locate(DocId::Board, id).map(|slot| design.board_ref(slot));
     for picker in pickers {
+        if let Picker::Deleted { doc: DocId::Board, item: Held::Footprint(footprint), .. } | Picker::Changed { doc: DocId::Board, item: Held::Footprint(footprint), .. } = picker {
+            design.held_pad_boxes(footprint, board.design.max_error);
+        }
         match picker {
             Picker::New { doc: DocId::Board, id, .. } => {
                 if let Some(item) = after(*id) {
-                    stale_zones(board, &zones, item, dirty);
+                    stale_zones(design, board, &zones, item, dirty);
                 }
             }
-            Picker::Deleted { doc: DocId::Board, item: Item::Board(item), .. } => stale_zones(board, &zones, item.as_ref(), dirty),
-            Picker::Changed { doc: DocId::Board, item: Item::Board(before), .. } => {
-                stale_zones(board, &zones, before.as_ref(), dirty);
-                if let Some(item) = after(before.as_ref().uuid()) {
-                    stale_zones(board, &zones, item, dirty);
+            Picker::Deleted { doc: DocId::Board, item, .. } => stale_zones(design, board, &zones, item.board_ref().expect("a board picker holds a board item"), dirty),
+            Picker::Changed { doc: DocId::Board, item: before, .. } => {
+                stale_zones(design, board, &zones, before.board_ref().expect("a board picker holds a board item"), dirty);
+                if let Some(item) = after(before.uuid()) {
+                    stale_zones(design, board, &zones, item, dirty);
                 }
             }
             _ => {}

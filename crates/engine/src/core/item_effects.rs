@@ -66,7 +66,7 @@ fn apply_label_shapes(commit: &mut Commit, doc: DocId, effects: &[Effect]) -> Re
             .map(|(_, new)| new.clone())
             .collect();
         for item in changed {
-            commit.modify(DocId::Screen(index), item.uuid(), |slot| *slot = Item::Sch(item))?;
+            commit.replace(DocId::Screen(index), item.uuid(), Item::Sch(item))?;
         }
     }
     Ok(())
@@ -96,7 +96,7 @@ fn apply_members(commit: &mut Commit, holder: Kiid, effects: &[Effect]) -> Resul
         })
         .collect();
     for track in changed {
-        commit.modify(DocId::Board, track.uuid(), |slot| *slot = Item::Board(BoardItem::Track(track)))?;
+        commit.replace(DocId::Board, track.uuid(), Item::Board(BoardItem::Track(track)))?;
     }
     Ok(())
 }

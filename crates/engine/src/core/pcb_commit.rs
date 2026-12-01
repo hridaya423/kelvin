@@ -1,14 +1,16 @@
 // Port of KiCad 10.0.8 pcbnew/board_commit.cpp: the connectivity part of BOARD_COMMIT::Push, with the connectivity
 // calls of BOARD::Add and BOARD::Remove.
 
+use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::algo::Holders;
 use crate::pcb::item::Drawing;
 use crate::pcb::track::BoardTrack;
 
 use super::commit::Picker;
-use super::design::{Design, DocId, Item, List, Slot};
+use super::design::{Design, DocId, Held, Item, List, Slot};
 use super::pcb_item::BoardItem;
 
 fn connected(board: &Board, slot: Slot) -> Vec<ItemRef> {
@@ -23,9 +25,13 @@ fn connected(board: &Board, slot: Slot) -> Vec<ItemRef> {
 }
 
 fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
-    if !matches!(list, List::Footprints | List::Tracks | List::Zones | List::Drawings) {
-        return;
-    }
+    let holders = match list {
+        List::Footprints => Holders::Footprints,
+        List::Tracks => Holders::Tracks,
+        List::Zones => Holders::Zones,
+        List::Drawings => Holders::Shapes,
+        _ => return,
+    };
     let from = from as u32;
     let step = |index: u32| if index >= from { index.wrapping_add_signed(delta) } else { index };
     let moved = |item: ItemRef| match (list, item) {
@@ -38,25 +44,29 @@ fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
     for item in &mut data.algo.list.items {
         item.parent = moved(item.parent);
     }
-    data.algo.item_map = std::mem::take(&mut data.algo.item_map).into_iter().map(|(item, ids)| (moved(item), ids)).collect();
+    match delta {
+        1 => data.algo.item_map.open(holders, from as usize),
+        -1 => data.algo.item_map.close(holders, from as usize - 1),
+        _ => unreachable!("a list grows or shrinks by one item"),
+    }
 }
 
-pub(super) fn inserted(data: &mut ConnectivityData, board: &Board, slot: Slot, len: usize) {
+pub(super) fn inserted(data: &mut ConnectivityData, board: &Board, slot: Slot, len: usize) -> Option<Vec<Option<Box2I>>> {
     if slot.index + 1 < len {
         shift(data, slot.list, slot.index, 1);
     }
-    add_connected(data, board, slot);
+    add_connected(data, board, slot)
 }
 
-fn add_connected(data: &mut ConnectivityData, board: &Board, slot: Slot) {
+fn add_connected(data: &mut ConnectivityData, board: &Board, slot: Slot) -> Option<Vec<Option<Box2I>>> {
     let items = connected(board, slot);
     if slot.list == List::Footprints {
-        data.add_footprint_pads(board, &items);
-    } else {
-        for item in items {
-            data.add(board, item);
-        }
+        return Some(data.add_footprint_pads(board, &items));
     }
+    for item in items {
+        data.add(board, item);
+    }
+    None
 }
 
 pub(super) fn removing(data: &mut ConnectivityData, board: &Board, slot: Slot, len: usize) {
@@ -74,8 +84,8 @@ pub(super) fn changing(data: &mut ConnectivityData, board: &Board, slot: Slot) {
     }
 }
 
-pub(super) fn changed(data: &mut ConnectivityData, board: &Board, slot: Slot) {
-    add_connected(data, board, slot);
+pub(super) fn changed(data: &mut ConnectivityData, board: &Board, slot: Slot) -> Option<Vec<Option<Box2I>>> {
+    add_connected(data, board, slot)
 }
 
 fn holder(item: ItemRef) -> Slot {
@@ -112,6 +122,6 @@ pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
             continue;
         }
         set_net(&mut item, at, net);
-        pickers.push(Picker::Changed { doc: DocId::Board, slot, item: Item::Board(item) });
+        pickers.push(Picker::Changed { doc: DocId::Board, slot, item: Held::Item(Item::Board(item)) });
     }
 }

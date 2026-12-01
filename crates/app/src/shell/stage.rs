@@ -71,8 +71,8 @@ impl State {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
         }
         let emphasis = self.board_emphasis();
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            let board = if pcb.indexes_board(board) { board.clone() } else { pcb.drawn_board() };
+        if let Some(pcb) = self.pcb.as_mut() {
+            let board = pcb.board().clone();
             pcb.select_footprints(&mut self.canvases[BOARD].scene, &board, &emphasis.selected);
         }
         if let Some(pcb) = self.pcb.as_mut() {
@@ -133,10 +133,8 @@ impl State {
     }
 
     pub fn highlight_net_selection(&mut self) {
-        let nets = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => pcb.selection_nets(board, &self.selected),
-            _ => return,
-        };
+        let Some(pcb) = &self.pcb else { return };
+        let nets = pcb.selection_nets(pcb.board(), &self.selected);
         match nets.first() {
             Some(&net) => {
                 self.set_net(Some(net));
@@ -162,10 +160,10 @@ impl State {
     }
 
     fn pick_net_at(&mut self, point: [f32; 2], toggle: bool) {
-        let (Some(pcb), Some((_, board))) = (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let Some(pcb) = &self.pcb else { return };
         let canvas = &self.canvases[BOARD];
         let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
-        let net = pcb.net_at(&canvas.scene, board, world(canvas, point), slop);
+        let net = pcb.net_at(&canvas.scene, pcb.board(), world(canvas, point), slop);
         self.set_net(if toggle && net == self.net { None } else { net });
     }
 

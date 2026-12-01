@@ -494,6 +494,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
     board_waiting: Option<BoardChange>,
+    board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
@@ -753,6 +754,7 @@ impl State {
             connecting: None,
             rebuilding: None,
             board_waiting: None,
+            board_view_replay: false,
             edit_tail: None,
             defer_refresh: false,
             net_colors: None,
@@ -871,6 +873,7 @@ impl State {
         self.finish_saving();
         self.rebuilding = None;
         self.board_waiting = None;
+        self.board_view_replay = false;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
             opened.sheet_ready = None;
@@ -969,12 +972,17 @@ impl State {
         }
     }
 
+    pub(crate) fn replay_board_view_after_rebuild(&mut self) {
+        self.board_view_replay |= self.rebuilding.is_some();
+    }
+
     pub fn show_layers(&mut self) {
-        self.settle_shown_board();
+        self.replay_board_view_after_rebuild();
         let theme = self.board_theme();
-        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        let Some(pcb) = self.pcb.as_mut() else { return };
+        let board = pcb.board().clone();
         let layers = visible_layers(&self.doc.layers);
-        pcb.show(&mut self.canvases[BOARD].scene, board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
+        pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
         self.read_layer_alphas();
     }
 
@@ -1065,9 +1073,13 @@ impl State {
         };
         self.connecting = None;
         let rules = self.ratsnest_rules();
-        let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let (Some(connected), Some(pcb)) = (connected, self.pcb.as_mut()) else { return false };
+        if !pcb.holds_board(&connected.board) {
+            return false;
+        }
+        let board = connected.board.clone();
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
-        pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
+        pcb.connect(&mut self.canvases[BOARD].scene, &board, connected);
         self.refresh_net_colors();
         true
     }
@@ -1132,6 +1144,11 @@ impl State {
         self.mark_board();
         self.emphasize();
         self.refresh_net_colors();
+        if self.board_view_replay {
+            self.board_view_replay = self.board_waiting.is_some();
+            self.show_layers();
+            self.show_appearance();
+        }
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
         }
@@ -2579,16 +2596,22 @@ pub fn frame_drawn(s: &mut State) {
     }
 }
 
-fn edit_key_on_shown_board(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
+fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
     if s.tools.active.is_some() {
         return false;
     }
     let shown_board_current = || match (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-        (Some(pcb), Some((_, board))) => s.ui.view == View::Board && pcb.indexes_board(board) && !s.shown_selection().is_empty(),
+        (Some(pcb), Some((_, board))) if s.ui.view == View::Board => match s.shown_selection()[..] {
+            [] => false,
+            _ if pcb.indexes_board(board) => true,
+            [id] => pcb::top_level(board, id) && s.selected.iter().all(|&other| other == id || s.doc.components.iter().any(|c| c.symbols.iter().any(|r| r.id == other))),
+            _ => false,
+        },
         _ => false,
     };
     match s.keymap.actions(ev, tx, s.area()).as_slice() {
         [Action::Undo | Action::Redo] => true,
+        [Action::HighContrastToggle | Action::HighContrastCycle | Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom] => s.ui.view == View::Board,
         [action] => edit_tail::defers(*action) && shown_board_current(),
         _ => false,
     }
@@ -2596,7 +2619,7 @@ fn edit_key_on_shown_board(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.finish_edit();
-    if !edit_key_on_shown_board(s, ev, tx) {
+    if !key_beside_rebuild(s, ev, tx) {
         s.finish_board_rebuild();
     }
     if confirm::on_key(s, ev, tx) {
@@ -2654,6 +2677,9 @@ impl Drop for Saving {
 }
 
 fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+    if let Some(old) = &pcb {
+        old.stop_fill();
+    }
     let carry = match (change, pcb.as_mut()) {
         (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, scene),
         _ => None,

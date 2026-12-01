@@ -233,7 +233,9 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
-        s.finish_board_rebuild();
+        if s.tools.active.is_some() {
+            s.finish_board_rebuild();
+        }
         s.tools.press = Some(*d);
     }
     dispatch(s, ToolEvent::Primary(*d), tx);

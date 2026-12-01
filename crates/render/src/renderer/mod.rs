@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(grow, 3, "the first textures fit the first size; growing by 700 points makes them twice more, once for 512 points");
         let shrink = reallocations((1000..=1700).rev().map(|w| (w, 800)));
         assert_eq!(shrink, 1, "a shrink of 700 points keeps the first textures");
-        assert_eq!(target_capacity(None, (1000, 800)), (1024, 1024), "the first textures have no room to grow");
+        assert_eq!(target_capacity(None, (1000, 800)), (1000, 800), "the first textures have the size of the canvas");
         let wiggle = reallocations((0..400).map(|k| (1400 + (k * 37) % 300, 900 + (k * 11) % 200)));
         assert!(wiggle <= 3, "a size that moves inside 300 points keeps one texture: {wiggle}");
     }

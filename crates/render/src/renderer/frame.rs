@@ -361,9 +361,9 @@ pub(super) fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> 
     let axis = |have: Option<u32>, need: u32| {
         let fit = need.div_ceil(TARGET_STEP) * TARGET_STEP;
         match have {
-            Some(have) if have >= fit && have <= fit + SHRINK_SLACK => have,
+            Some(have) if have >= need && have <= fit + SHRINK_SLACK => have,
             Some(_) => fit + TARGET_STEP,
-            None => fit,
+            None => need,
         }
     };
     (axis(current.map(|c| c.0), size.0), axis(current.map(|c| c.1), size.1))

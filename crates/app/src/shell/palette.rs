@@ -129,9 +129,15 @@ fn recency(s: &State, target: &Target) -> i32 {
 }
 
 fn hit(s: &State, r: Runnable, score: i32, matched: Vec<usize>) -> Hit {
-    let disabled = disabled(s, &r.target);
-    let meta = disabled.map_or(r.meta, str::to_owned);
-    Hit { target: r.target, label: r.label, matched, meta, score, disabled }
+    with_reason(s, Hit { target: r.target, label: r.label, matched, meta: r.meta, score, disabled: None })
+}
+
+fn with_reason(s: &State, mut hit: Hit) -> Hit {
+    hit.disabled = disabled(s, &hit.target);
+    if let Some(reason) = hit.disabled {
+        hit.meta = reason.to_owned();
+    }
+    hit
 }
 
 pub struct Group {
@@ -233,10 +239,11 @@ pub fn search(s: &State) -> Vec<Group> {
                 let (score, matched) = [fuzzy(q, &r.label), by_name, by_keyword].into_iter().flatten().reduce(|a, b| if b.0 > a.0 { b } else { a })?;
                 let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
                 let score = score + recency(s, &r.target) - engine;
-                Some(hit(s, r, score, matched))
+                Some(Hit { target: r.target, label: r.label, matched, meta: r.meta, score, disabled: None })
             })
             .collect();
-        groups.push(Group { title: "Commands".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
+        let hits = ranked(hits, if prefix.is_some() { 12 } else { 4 }).into_iter().map(|hit| with_reason(s, hit)).collect();
+        groups.push(Group { title: "Commands".to_owned(), hits });
     }
     if wants('@') {
         let hits = s
@@ -247,17 +254,16 @@ pub fn search(s: &State) -> Vec<Group> {
             .filter(|(_, p)| !schematic || !p.symbols.is_empty())
             .filter_map(|(index, p)| {
                 let label = format!("{} {}", p.reference, p.value);
-                fuzzy(q, &label).map(|(score, matched)| Hit {
-                    target: Target::Part(index),
-                    meta: part_meta(s, p),
-                    label,
-                    matched,
-                    score,
-                    disabled: None,
-                })
+                fuzzy(q, &label).map(|(score, matched)| Hit { target: Target::Part(index), meta: String::new(), label, matched, score, disabled: None })
             })
             .collect();
-        groups.push(Group { title: "Parts".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 5 }) });
+        let mut hits = ranked(hits, if prefix.is_some() { 12 } else { 5 });
+        for hit in &mut hits {
+            if let Target::Part(index) = hit.target {
+                hit.meta = part_meta(s, &s.doc.components[index]);
+            }
+        }
+        groups.push(Group { title: "Parts".to_owned(), hits });
     }
     if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
         let hits = s
@@ -266,10 +272,17 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter(|n| n.code > 0)
             .filter_map(|n| {
-                fuzzy(q, &n.label()).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.label(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
+                let label = n.label();
+                fuzzy(q, &label).map(|(score, matched)| Hit { target: Target::Net(n.code), label, matched, meta: String::new(), score, disabled: None })
             })
             .collect();
-        groups.push(Group { title: "Nets".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
+        let mut hits = ranked(hits, if prefix.is_some() { 12 } else { 4 });
+        for hit in &mut hits {
+            if let Some(n) = s.doc.nets.iter().find(|n| Target::Net(n.code) == hit.target) {
+                hit.meta = format!("{} pads \u{b7} {}", n.pads, n.class);
+            }
+        }
+        groups.push(Group { title: "Nets".to_owned(), hits });
     }
     if wants('!') {
         let hits = s
@@ -1028,6 +1041,40 @@ mod tests {
         s.ui.view = View::Board;
         let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
         assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL\u{2026}"));
+    }
+
+    #[test]
+    fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
+        let source = std::path::Path::new("C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard");
+        if !source.is_dir() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kelvin-palette-speed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file() && !entry.file_name().to_string_lossy().starts_with('~')) {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("jetson-agx-thor-baseboard.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.ui.palette_open = true;
+        let mut slow = Vec::new();
+        for query in ["a", "r", "g", "as", "rule area", "repeat layout", "@u", "#g"] {
+            s.ui.query = TextEdit::new(query);
+            assert!(!hits(&s).is_empty(), "{query:?} finds nothing");
+            let fastest = (0..5).map(|_| {
+                let started = std::time::Instant::now();
+                std::hint::black_box(hits(&s));
+                started.elapsed().as_secs_f64() * 1000.0
+            });
+            let fastest = fastest.fold(f64::MAX, f64::min);
+            if fastest > 6.0 {
+                slow.push(format!("{query:?} {fastest:.1} ms"));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(slow.is_empty(), "queries that take most of a frame: {slow:?}");
     }
 
     #[test]

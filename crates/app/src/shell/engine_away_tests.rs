@@ -40,10 +40,14 @@ fn send(rt: &mut rune::Runtime<State>, input: Input, at: (f32, f32)) {
     }
 }
 
+fn wait_frame(rt: &mut rune::Runtime<State>) {
+    rt.frame(if rt.state.away.is_some() { 1.0e-6 } else { 1.0 / 120.0 });
+}
+
 fn settle(rt: &mut rune::Runtime<State>) {
     let mut quiet = 0;
     for _ in 0..20_000 {
-        rt.frame(1.0 / 120.0);
+        wait_frame(rt);
         if rt.state.away.is_some() {
             quiet = 0;
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -184,7 +188,7 @@ fn drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inpu
     }
     let mut away = 0;
     for _ in 0..20_000 {
-        burst.frame(1.0 / 120.0);
+        wait_frame(&mut burst);
         if burst.state.away.is_some() {
             away += 1;
             std::thread::sleep(std::time::Duration::from_millis(1));

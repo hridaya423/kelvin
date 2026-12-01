@@ -23,7 +23,7 @@ fn switch(s: &State, c: &Colors) -> El {
     let mut indicator = (0.0, 0.0);
     let mut segments = Vec::new();
     for (view, name, help, w, action) in SEGMENTS {
-        let on = s.ui.view == view;
+        let on = !s.manager.shown && s.ui.view == view;
         if on {
             indicator = (x, w);
         }
@@ -40,6 +40,7 @@ fn switch(s: &State, c: &Colors) -> El {
                 .help_keys(s.keymap.caps(action))
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
+                    s.manager.shown = false;
                     s.run(action);
                 })
                 .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::AT_ONCE)),

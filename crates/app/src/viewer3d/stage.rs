@@ -155,11 +155,19 @@ pub fn stage(s: &State) -> El {
             .key("viewer3d-building")
             .gap(16.0)
             .items_center()
-            .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), format!("{}. Large boards take a while.", viewer.stage()), true))
+            .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), building_detail(&viewer.stage()), true))
             .child(cancel_button(s)),
     };
     let area = el().key("viewer3d-stage").w_full().h_full().fill(s.theme.c.ground);
     if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)) } else { area.center().child(content) }
+}
+
+fn building_detail(stage: &str) -> String {
+    match stage {
+        "" => "Large boards take a while.".to_owned(),
+        _ if stage.ends_with(['.', '…']) => format!("{stage} Large boards take a while."),
+        _ => format!("{stage}. Large boards take a while."),
+    }
 }
 
 const MISSING_LISTED: usize = 12;
@@ -197,4 +205,17 @@ pub fn status(s: &State) -> Option<El> {
         return Some(text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)));
     }
     (s.ui.view == View::Board3d).then_some(()).and(viewer.built.as_ref()).map(|_| text("Pad 00  Net 0000000000  Net class 0000000000").live_text(&viewer.hover).font(ty::LABEL).color(s.theme.c.ink))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::building_detail;
+
+    #[test]
+    fn the_building_line_never_stacks_dots() {
+        assert_eq!(building_detail("Building the board…"), "Building the board… Large boards take a while.");
+        assert_eq!(building_detail("Reading the models"), "Reading the models. Large boards take a while.");
+        assert!(!building_detail("Building the board…").contains("…."));
+        assert_eq!(building_detail(""), "Large boards take a while.");
+    }
 }

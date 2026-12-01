@@ -281,7 +281,8 @@ fn cell(s: &State, inspector: &NetInspector, column: Column, net: &NetRow, stron
     };
     let ink = if strong || column == Column::Name { c.ink } else { c.ink_muted };
     let font = if column.number() { ty::FIGURE } else if strong { ty::LABEL_STRONG } else { ty::LABEL };
-    let label = text(words).font(font).color(ink).truncate();
+    let nothing = column.number() && !matches!(column, Column::Vias | Column::Pads) && column.value(net) == 0;
+    let label = if nothing { text("\u{2014}").font(font).color(ink).help(words) } else { text(words).font(font).color(ink).truncate() };
     let slot = match column.width() {
         Some(width) => el().w(width).min_w(0.0),
         None => el().grow(1.0).min_w(0.0),

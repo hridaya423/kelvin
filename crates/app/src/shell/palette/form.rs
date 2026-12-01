@@ -16,7 +16,7 @@ use super::form_import::{self, ImportDraft};
 use super::form_alternates::{self, AlternatesDraft};
 use super::form_table::{self, TableDraft};
 pub use super::form_report::Details;
-use super::form_report::{counts, report_panel, summary};
+use super::form_report::{report_line, report_panel, summary};
 use super::super::chrome::{Weight, button, button_caps, caps};
 use super::super::model::{Units, field_length, length};
 use super::super::origin::OriginTransforms;
@@ -203,6 +203,20 @@ pub struct ExportSpec {
     pub choices: &'static [(&'static str, &'static [&'static str])],
 }
 
+fn friendly_label(name: &str) -> String {
+    match name {
+        "ids" => "Items".to_owned(),
+        "id" => "Item".to_owned(),
+        "dx" => "X offset".to_owned(),
+        "dy" => "Y offset".to_owned(),
+        _ => {
+            let spaced = name.replace('_', " ");
+            let mut letters = spaced.chars();
+            letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+        }
+    }
+}
+
 impl Field {
     fn has_picker(&self) -> bool {
         !self.pick_empty.is_empty() || !self.picks.is_empty()
@@ -210,7 +224,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: friendly_label(def.name), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -1150,6 +1164,7 @@ pub fn record_messages(s: &mut State) {
         .collect();
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
+        form.changed = Some(s.last_changed);
         form.details = details;
         form.targets = targets;
         form.checker = (form.name == "footprint.checker").then(|| Box::new(Checker { descriptions, ..Checker::default() }));
@@ -1603,7 +1618,7 @@ fn footer(s: &State, form: &Form) -> El {
             c.ink_muted,
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.command == "netclass.assign") && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
-        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (report_line(form), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| d.command == "board.import_layers") => ("Imports the board with these layers.".into(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {

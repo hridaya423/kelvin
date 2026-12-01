@@ -389,6 +389,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
         .child(input)
         .child(text(words).font(ty::LABEL).color(if failed { c.warning } else { c.ink_muted }).key("find-status"))
+        .child(caps(c, &["Enter".into()]))
         .child(icon_button("find-previous", "Find previous", &glyphs::CHEVRON_UP, c).on_press(|s: &mut State| search(s, false)))
         .child(icon_button("find-next", "Find next", &glyphs::CHEVRON_DOWN, c).on_press(|s: &mut State| search(s, true)))
         .child(chip("find-case", "Aa", o.match_case, c, |o| o.match_case = !o.match_case))

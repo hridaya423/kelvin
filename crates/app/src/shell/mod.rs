@@ -295,6 +295,8 @@ mod chooser_search_tests;
 #[cfg(test)]
 mod find_things_tests;
 #[cfg(test)]
+mod audit_fix_tests;
+#[cfg(test)]
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
@@ -595,6 +597,7 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
+    pub last_changed: usize,
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
@@ -860,6 +863,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
+            last_changed: 0,
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
@@ -1622,6 +1626,7 @@ impl State {
     fn engine_applied(&mut self, calls: &[Call], applied: Result<kelvin_engine::core::Applied, kelvin_engine::core::BatchError>) -> Result<Option<(String, usize)>, String> {
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
+                self.last_changed = 0;
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 if let [call] = calls
                     && let Some(title) = words::no_op_title(&call.command)
@@ -1635,6 +1640,7 @@ impl State {
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
+                self.last_changed = count;
                 self.refresh_later(applied.diff);
                 Ok(Some((applied.description, count)))
             }

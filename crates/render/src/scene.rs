@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
@@ -192,7 +193,10 @@ pub struct Scene {
     index: OnceLock<HitIndex>,
     damage: Option<Vec<(u32, (V2, V2))>>,
     moving: Option<Moving>,
+    pub(crate) id: u64,
 }
+
+static SCENES_MADE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 pub struct SlotsStamp(Arc<Vec<Slot>>);
@@ -290,6 +294,7 @@ impl Scene {
             index: OnceLock::new(),
             damage: None,
             moving: None,
+            id: SCENES_MADE.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -1110,6 +1115,7 @@ impl Clone for Scene {
             index: OnceLock::new(),
             damage: self.damage.clone(),
             moving: self.moving.clone(),
+            id: self.id,
         }
     }
 }

@@ -105,7 +105,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
             let seen = board.clone();
             let scene = std::thread::Builder::new()
                 .name("kelvin-board-scene".into())
-                .spawn(move || Pcb::new(&board, view, viewport, FIT_MARGIN))
+                .spawn(move || Pcb::opened(&board, view, viewport, FIT_MARGIN))
                 .expect("the board scene thread starts");
             (seen, scene)
         });
@@ -137,7 +137,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                 let (connected, (mut pcb, mut scene)) = std::thread::scope(|inner| {
                     let connected = built.map(|(_, connectivity)| inner.spawn(|| Connected::from_connectivity(&board, connectivity)));
                     let made = match scene {
-                        BoardScene::Later(view) => Pcb::new(&board, view, viewport, FIT_MARGIN),
+                        BoardScene::Later(view) => Pcb::opened(&board, view, viewport, FIT_MARGIN),
                         BoardScene::Started(early) => early.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
                     };
                     (connected.map(|connected| connected.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), made)
@@ -192,3 +192,7 @@ pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
         .expect("the open thread starts");
     Opening::Loading { path, result, gpu: Some(gpu) }
 }
+
+#[cfg(test)]
+#[path = "open_tests.rs"]
+mod tests;

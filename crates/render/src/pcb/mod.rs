@@ -24,7 +24,7 @@ use kelvin_engine::settings::color4d::Color4d;
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
 pub use page::BoardPage;
-pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
+pub use paint::{board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
 use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};
@@ -487,6 +487,24 @@ impl BoardScene {
     }
 
     fn commit_all(&mut self, items: &[ItemId], runs: &[Painted]) {
+        let entries = || {
+            let mut all: HashMap<ItemId, Entry> = HashMap::with_capacity(items.len());
+            let mut owners: Vec<Owner> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+            let mut next = 0u32;
+            for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+                let count = count as u32;
+                all.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps, bounds });
+                owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
+                next += count;
+            }
+            (all, owners)
+        };
+        let ((), (all, owners)) = rayon::join(|| self.insert_runs(runs), entries);
+        self.items = Arc::new(all);
+        self.owners = Arc::new(owners);
+    }
+
+    fn insert_runs(&mut self, runs: &[Painted]) {
         let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
         let mut last: Option<((i32, Paint), LayerId)> = None;
         for run in runs {
@@ -511,16 +529,6 @@ impl BoardScene {
         }
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);
-        let (owners, all) = (Arc::make_mut(&mut self.owners), Arc::make_mut(&mut self.items));
-        owners.reserve(inserts.len());
-        all.reserve(items.len());
-        let mut next = 0u32;
-        for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
-            let count = count as u32;
-            all.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps, bounds });
-            owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
-            next += count;
-        }
     }
 
     fn insert_painted(&mut self, painted: &Painted, handles: &mut Vec<Handle>) {

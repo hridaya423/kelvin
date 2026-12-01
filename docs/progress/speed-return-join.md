@@ -158,6 +158,44 @@ Not done. Measured, for the next item:
 
 A load-dependent test: `drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time` failed once at "the toasts" in a run of 172 tests beside 5 rustc and passed 4 times alone and in both whole-suite runs. Its burst runtime spends more frames (each 1/120 s of simulated time) waiting on the real command thread under load, so an early toast can expire there and not in the sequential runtime. That is A44's test design, not a change of the order of results.
 
+## Proof after the merge of dev (program `bin-j2`)
+
+After the usage limit, `dev` (three polish branches and later progress notes) was merged into the branch: merge commits `0236b85f0` and `ac546aefc` (the second changes `progress.md` only), no conflict. Reference program `bin-dev` = `dev` at `8d7987816`, built in this build directory. Drive D is under its floor, so all builds ran on drive C. The test of the toasts: see "The toast test" below.
+
+| Check | Result |
+| --- | --- |
+| `cargo check --profile perf --workspace --all-targets` | exit 0 |
+| `kelvin-app` suite, own watchdog (120 s per test) | 1,567 passed, 1 failed (`a_dropped_svg_...`, known), 2 more failed only because the test program ran outside cargo without `KELVIN_REF` (`import::...several_schematics...`, `net_collision::...`); both pass with `KELVIN_REF=D:/kelvin/ref`. 225.6 s. Tests over 60 s: `focus_tests::every_dialog_opens...`, `menu::edit::tests::the_context_menu_of_the_board...`, three `plot_tests` (polish branches, not this item); none over 120 s |
+| `kelvin-render` lib tests | 84 passed |
+| `xtask comments` | 0 forbidden in 0 files |
+| A44's 18 snapshot cases, `bin-dev` against `bin-j2` | RTX 18 of 18 with 0 different pixels. UHD 16 of 18 with 0; `drag` 92 (the known UHD noise of that case: 77, 107 and 27 in earlier runs); `click-end` 21,550 in that one run (the same one-run capture noise that `dropped` showed in the earlier end proof: 9 of 9 repeats had 0) |
+| Schematic pictures after each edit (ends 4.5, 5.8, 7.0, 8.3 of `seq_sch.py`), both adapters | 8 of 8 with 0 different pixels |
+| Action scripts with save (`seq_e.py`, `seq_sch.py`, `seq_i.py`, A39's script), both adapters | end pictures 8 of 8 with 0 different pixels; saved files equal except `power.kicad_sch` line 11,329 (the random table uuid) in the 6 of 8 runs that write it |
+| UHD `edit-click`, 40 runs of `bin-j2` against the `bin-dev` picture | 0 wrong of 40 |
+
+### The toast test
+
+`drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time` failed once on `dev` at its toast assert. The join did not remove it: the cause is in the test's loops. A toast lives 4 s of simulated time (`toasts::LIFETIME`, 480 frames of 1/120 s), and the test spent one simulated frame for each 1 ms of real waiting on the command thread, so a slow command under load (a debug command of 400 to 500 ms is 400 to 500 frames) let a toast expire in one runtime and not in the other. Fixed in the test only: `wait_frame` in `engine_away_tests.rs` steps 1 microsecond of simulated time while the engine is away and 1/120 s otherwise (`settle` and the burst loop use it). The 7 `engine_away` tests pass; 8 parallel copies of the 7 tests, one test thread each, passed 8 of 8 beside a compile. I could not make the old test fail on demand here, so the cause is the one found by reading the code, not by a reproduction.
+
+### Frame tables of the merged branch (3 rounds, 1 to 3 rustc of other streams beside; key frame / return frame / worst later frame [worst])
+
+Same columns as before. `seq_e.py` (A44's rows), `bin-dev` against `bin-j2`; medians, RTX then UHD:
+
+| Row | dev RTX | j2 RTX | dev UHD | j2 UHD |
+| --- | --- | --- | --- | --- |
+| drop | 2.2 / 29.8 | 1.6 / 7.5 | 2.9 / 29.6 | 3.7 / 9.6 |
+| undo (palette) | 2.3 / 35.1 | 1.7 / 19.8 | 4.5 / 31.4 | 4.3 / 12.6 |
+| redo (palette) | 1.7 / 25.5 | 2.1 / 11.2 | 3.1 / 28.0 | 2.8 / 10.9 |
+| delete U21 | 18.8 | 9.3 | 20.7 | 9.5 |
+| undo delete | 19.3 | 8.1 | 18.4 | 9.0 |
+| rotate form apply (return) | 6.3 | 6.5 | 8.0 | 8.3 |
+
+`seq_sch.py`: the schematic return frame of `dev` is 261 to 352 ms (rotate, undo, undo of delete) and 37 ms (delete), of `bin-j2` 10.2, 11.2, 7.2 and 18.4 ms on the RTX, 15.7, 14.0, 8.9 and 19.2 ms on the UHD. The delete frame stays over the bar (see "What remains"). `seq_disp.py` (A43's restyle rows) against A43's end program: the join is better than or equal in every row except noise (`delete U21` RTX return 26.4 → 9.1; `drop` worst frame 225.9 → 11.5).
+
+One row looked slower: the "later frame" of `sketch pads (palette)` on the RTX (dev 4.4 to 45.8 ms in 6 rounds, bimodal; `bin-j2` 13.2 to 38.9 ms, 5 of 6 rounds about 35 ms). Probes (`bin-p7`) show that this is not a frame of Kelvin: `install_board` takes 1.4 ms in total (`ib:inherit` 0.13, `ib:emphasize` 0.7, `ib:tail` 0.3), and the large number is the headless harness. `seqtab.py` subtracts the wall time of `kelvin: headless rebuild wait` from the frame's CPU time, while the display thread burns CPU in parallel during that wait, so the remainder is the thread's CPU time, which depends on whether the thread ends before or after the frame polls. The row measures the harness, in both programs, and the real install frame is the same code in both. A frame of 40 to 70 ms at simulated 2.5 s in the probe runs (`f:update` with none of my timers in it) is also there in `dev`; it is outside this item.
+
+Tried and reverted after the end proof: `drop_later` for the old sheet scene and the returned state (old `Sheets`) at the end of the refresh (`bin-j3`, 3 rounds against `bin-j2`): rotate 12.2 → 10.0 ms, undo 11.5 → 10.6, delete 17.3 → 18.8, undo of delete 7.2 → 8.8 on the RTX; no change outside the noise, so it is not in the branch.
+
 ## What remains
 
 1. The schematic return frame over the bar: rotate and undo on the RTX (10.8 to 11.5 ms), delete on both adapters (the board emphasis of a large deleted selection). The delete part, measured after the end proof with finer timers (`bin-p4`, RTX): `em:board` 11.1 to 15.2 ms is `set_selected_footprints` (`sf:set` 10.3 to 12.8 ms, the hit index 0.002 ms, `pcb.emphasize` 0.6 to 2.0 ms). The select-all set holds the footprints of the selected symbols (`set_selection` adds each component's `footprint_id`), so the delete deselects real footprints, and `BoardScene::set_selected_footprints` paints every visible field of those footprints again, glyphs included (`render/src/pcb/paint/text.rs`, `paint_text` sets `deps::SELECTION` on every field), although the selection changes only the field's LOD (`text_lod`, `force_show_fields_when_fp_selected`). An LOD-only update of those handles would remove most of it. That code is the board scene in `crates/render/src/pcb`, outside this item's paths, so it is the next item. Tried and reverted: keeping only footprint ids in the scene's set (`bin-g4`, `bin-p5`): `em:select_fp` stayed 12.5 to 14.5 ms, so the scan over all items was not the cost. Not tried: painting the board selection only when the board is shown, because many places (the palette, the menu bar, the footprint editor, the tools) set `ui.view` without `set_view` and a missed one would show stale fields.

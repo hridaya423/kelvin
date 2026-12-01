@@ -176,7 +176,7 @@ fn missing_models(s: &State) -> Option<El> {
     }
     let title = if missing.len() == 1 { "1 3D model not found".to_owned() } else { format!("{} 3D models not found", missing.len()) };
     Some(
-        row().key("viewer3d-missing").pin(Some(0.0), Some(space::EDGE + space::CONTROL + 8.0), Some(0.0), None).justify_center().child(
+        row().key("viewer3d-missing").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(
             crate::shell::chrome::pill(c)
                 .px(12.0)
                 .gap(8.0)

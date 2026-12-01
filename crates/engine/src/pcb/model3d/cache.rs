@@ -79,7 +79,7 @@ impl ModelCache {
 
     pub fn not_found(&self, file_name: &str, base_path: &str) -> Option<String> {
         let tried = self.resolver.expanded(file_name);
-        (!tried.starts_with("kicad-embed://") && self.resolver.resolve_for_load(file_name, base_path).is_none()).then_some(tried)
+        (!tried.starts_with("kicad-embed://") && self.resolver.resolve_for_load(file_name, base_path).is_none()).then(|| tried.replace('\\', "/"))
     }
 
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {

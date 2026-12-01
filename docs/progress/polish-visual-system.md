@@ -18,7 +18,7 @@ Pictures: `D:/kelvin/polish/visual/before/<group>/` (start commit, 1920x1080, 33
 | 8 | Weight and colour | done | pictures (F49 kept: bright is editable, grey is read-only; F62 count amber only when required) |
 | 9 | Rows that do not apply | done | `dialog_tests::the_dimension_inspector_holds_every_function_of_kicads_dimension_properties_dialog` (rows stay, quiet); pictures `inspect-zone`, `selection` |
 | 10 | First run | done | `start_wizard::tests::the_wizard_counts_the_steps_after_the_welcome_page` |
-| 11 | 3D view | done | pictures `3d` (loaded) |
+| 11 | 3D view | done | pictures `3d` (loaded); `viewer3d::export::tests::an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground` |
 | 12 | Motion | done | audit below |
 
 ## What changed, per item
@@ -27,13 +27,13 @@ Pictures: `D:/kelvin/polish/visual/before/<group>/` (start commit, 1920x1080, 33
 2. Dialogs. Form dialogs, About, the hotkey editor and the 26 classic dialogs share `space::DIALOG_HEADER_H` (48), `DIALOG_FOOTER_H` (56), `DIALOG_PAD` (16) and `BUTTON_GAP` (8). Dialogs are centred on the window. Footer order: secondary actions, status text, Cancel, primary. The primary shows an Enter keycap only where Enter runs it (form dialogs, About).
 3. Glyphs. U+21B5 became the keycap word "Enter"; the mono keycap style is only for one ASCII punctuation character. ▾ ▴ ▸ became drawn chevrons (`choice_mark`, `disclosure`, `sort_mark`), ⋅ became ·, ✔ became ✓, ➜ became →.
 4. Tokens. 66 radius literals moved to `radius::FULL`, `MARK`, `CHECK` and the existing tokens; plot colours moved to `theme::plot`; `text::SCRIPT` and `text::BODY_MEDIUM` added.
-5. Numbers. Lengths use KiCad's `MessageTextFromValue` rule (mm 4 decimals, mil 2, in 4) with the unit in muted ink. Orientation choices carry a degree sign. The 3D zoom reads as a percent.
+5. Numbers. Lengths use KiCad's `MessageTextFromValue` rule (mm 4 decimals, mil 2, in 4) with the unit in muted ink. Edit fields that the app fills (size card, vertices, repeat offset, preset points, import size) keep the old field format (`model::field_length`: mm 3 decimals, mil 1, in 4): a field that the user runs unchanged gives the command the same value as before, so no file changes. Orientation choices carry a degree sign. The 3D zoom reads as a percent.
 6. Truncation. Check rows show the whole message cut in the middle (start and differing end both stay). Footprint and symbol tree names and chooser names cut in the middle with a tooltip. Toast titles wrap to two lines. Pin table headers use the micro style and wrap. Hotkey descriptions have a tooltip when cut. Inspector labels stay on one line with a tooltip (two-line labels overflowed the fixed-height virtual rows: that was the clipping of F51). Context menus taller than the window scroll with an edge fade. The schematic tool strip keeps one row; tools that do not fit move to the top of the More menu.
 7. Targets and names. Layer swatch targets are 24x28 (were 22x28 and 22x10). Run ERC/DRC are 24 px tall. Form choice chips carry their label as name; the search pill is a named button; the Checks options have keys.
 8. Weight and colour. Value weight: bright ink is editable, muted is read-only, everywhere. The many-field count is amber only when the field is required.
 9. Rows. A row whose writability condition fails (hatch rows on a solid zone) stays, with its value in muted ink: KiCad shows these rows greyed (`SetWriteableFunc`, not `SetAvailableFunc`), and hiding them broke the dimension inspector's parity test. Empty text values show "Empty" in muted label style, as the symbol editor does.
 10. First run. The step label starts after Welcome ("Step 1 of 3"); Back is hidden on the first page. The import choice is never disabled: with no previous version found, the radio and the path field each waited on the other, so a user could not import from a typed path, and a scene could select the disabled radio (F65).
-11. 3D. When the 3D background colours are KiCad's defaults, the view uses the chrome ground colour. A user colour still wins; nothing is written to the settings.
+11. 3D. When the 3D background colours are KiCad's defaults, the view uses the chrome ground colour. A user colour still wins; nothing is written to the settings. Export Image and Copy to Clipboard draw over KiCad's stored colours, so an exported picture is the same as before (`viewer3d::export::tests::an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground`).
 12. Motion. See the audit.
 
 ## Motion audit (principles section 2)
@@ -58,6 +58,8 @@ Kept, and why:
 
 - Primary on the trailing edge, Cancel before it. This is the order most of the app already used, and Enter and Esc work regardless of order; the Windows order (OK left of Cancel) would have moved most dialogs.
 - One length rule for display: KiCad's `MessageTextFromValue` with the board scale. Area and time keep their own formats.
+- Dialogs with two or more secondary actions put them on a wrapping strip above the footer bar; the bar keeps the status text, Cancel and the primary. With one secondary action, the action stays in the bar.
+- The schematic tool strip drops a trailing separator when tools move into the More menu, so that two separators do not stand together.
 - The inspector keeps its 20-row cap: more visible rows cost UI pass time, and the edge fade shows that more rows exist.
 - Library table cells are text inputs and clip like inputs; they scroll when focused. Not changed.
 
@@ -67,6 +69,7 @@ Kept, and why:
 
 - Camera flights animate also when a key starts them (zoom to selection, fit). Principles section 2 asks for no motion there. Owner: A44 (tools and commands), PA (key routing).
 - Most classic dialogs do not run their primary on Enter (only Preferences, the pin, pad and fields tables, and the rule editor handle Enter). Owner: PA.
+- A prefilled edit field rounds to 0.001 mm (0.1 mil): a vertex or track width with a finer value loses its digits when the user runs the form unchanged. KiCad fills its fields with full precision. A fix changes command values, so it is outside this branch. Owner: A44 (edit call sites).
 - The status bar angle in `shell/mod.rs` does not use the shared formatting; that file belongs to A43.
 
 ## Text changes for PB
@@ -76,5 +79,9 @@ Kept, and why:
 - "Enter" is now a keycap word in footers and the palette; check that it reads well next to the labels.
 
 ## Proof
+
+Disk wait: on 2026-12-01 08:16, drive C had 12 GB free and drive D 45 GB free, both under the brief's floors (20 GB and 60 GB). The rebuild for the form footer strip (uncommitted in `crates/app/src/shell/palette/form.rs`) failed at that time, and no cargo command starts until both floors hold again.
+
+Done while waiting: `snaps.py` with the start binary on UHD and 4070 (16 of 16 cases exit 0; pictures in `C:/kelvin-build/tmp-polish-visual/measure/snaps/start-<adapter>`).
 
 Pending: after pictures, snaps.py on both adapters, px.sh, frame times, `cargo check --profile perf --workspace --all-targets`, the kelvin-app suite, the kelvin-render tests, the comments check.

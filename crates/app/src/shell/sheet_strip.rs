@@ -131,14 +131,27 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
     let fits = if room >= FULL_WIDTH * size / 28.0 { usize::MAX } else { (((room - 8.0) / (size + 2.0)).floor() as usize).max(4) - 2 };
     let mut items = vec![select];
     let mut hidden = Vec::new();
+    let mut ends_on_gap = false;
     for (i, slot) in toolbar_config::slots(s, ToolbarEditor::Schematic).into_iter().enumerate() {
         match slot {
             Slot::Action(action) if items.len() >= fits => hidden.push(action),
             _ if items.len() >= fits => {}
-            Slot::Gap => items.push(el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)),
-            Slot::Spacer(width) => items.push(el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0)),
-            Slot::Action(action) => items.push(button(action)),
+            Slot::Gap => {
+                items.push(el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
+                ends_on_gap = true;
+            }
+            Slot::Spacer(width) => {
+                items.push(el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0));
+                ends_on_gap = false;
+            }
+            Slot::Action(action) => {
+                items.push(button(action));
+                ends_on_gap = false;
+            }
         }
+    }
+    if ends_on_gap && !hidden.is_empty() {
+        items.pop();
     }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push(el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));

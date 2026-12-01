@@ -67,6 +67,7 @@ pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
     pub raytrace: raytrace::TraceInput,
+    pub kicad_background: [[f32; 4]; 2],
     pub scene_engine: i32,
     pub warning: Option<String>,
     pub seconds: f64,
@@ -169,7 +170,8 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
     adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
-    if adapter.bg_color_top == DEFAULT_BACKGROUND_TOP.map(|v| v as f32) && adapter.bg_color_bot == DEFAULT_BACKGROUND_BOT.map(|v| v as f32) {
+    let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
+    if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
     }
     let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
@@ -183,7 +185,7 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, scene_engine, warning, seconds: started.elapsed().as_secs_f64() })
+    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64() })
 }
 
 fn intersect(min: Vec3, max: Vec3, origin: Vec3, direction: Vec3) -> Option<f32> {

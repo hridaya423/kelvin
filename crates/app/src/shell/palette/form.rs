@@ -18,7 +18,7 @@ use super::form_table::{self, TableDraft};
 pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::{Weight, button, button_caps, caps};
-use super::super::model::{Units, length};
+use super::super::model::{Units, field_length, length};
 use super::super::origin::OriginTransforms;
 use super::super::{PREVIEW, State, View};
 use kelvin_app::canvas::CANVAS_MARK;
@@ -415,7 +415,7 @@ fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
             let listed = id.and_then(|id| s.engine.as_ref()?.query("board_item.vertices", &serde_json::json!({ "id": id })).ok());
             let text = listed.and_then(|listed| {
                 let vertices = listed["vertices"].as_array()?;
-                let at = |value: &Value| trim_zeros(&length(value.as_i64().unwrap_or(0), units).0);
+                let at = |value: &Value| trim_zeros(&field_length(value.as_i64().unwrap_or(0), units));
                 Some(vertices.iter().filter_map(|vertex| Some(format!("{}, {}", at(&vertex[0]), at(&vertex[1])))).collect::<Vec<_>>().join("; "))
             });
             if let (Some(text), Some(at)) = (text, field("vertices", fields))
@@ -442,7 +442,7 @@ fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
         "item.repeat" => {
             let settings = &s.ui.eeschema;
             let units = s.doc.cursor.units;
-            let offset = |mils: i32| trim_zeros(&length(i64::from(mils) * 25_400, units).0);
+            let offset = |mils: i32| trim_zeros(&field_length(i64::from(mils) * 25_400, units));
             let seeds = [("dx", offset(settings.drawing_default_repeat_offset_x)), ("dy", offset(settings.drawing_default_repeat_offset_y)), ("increment", settings.drawing_repeat_label_increment.to_string())];
             for (name, text) in seeds {
                 if let Some(at) = field(name, fields)
@@ -821,7 +821,7 @@ impl Form {
 
     pub fn preset_point(&mut self, name: &str, nm: [i64; 2]) {
         let units = self.units;
-        let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
+        let raw = nm.iter().map(|&v| trim_zeros(&field_length(v, units))).collect::<Vec<_>>().join(", ");
         if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             *edit = TextEdit::new(&raw);
         }
@@ -1620,12 +1620,9 @@ fn footer(s: &State, form: &Form) -> El {
         if dialog.default == Some(i) { main(format!("dialog-button-{i}"), b.label) } else { button(k, format!("dialog-button-{i}"), b.label, Weight::Secondary).on_press(b.press) }
     }).collect();
     let run = (!dialog.apply.is_empty()).then(|| if dialog.default.is_none() { main("dialog-apply".to_owned(), dialog.apply) } else { button(k, "dialog-apply", dialog.apply, Weight::Secondary).on_press(apply) });
-    if others.len() > 4 {
-        let mut others = others;
-        let rest = others.split_off(others.len().div_ceil(2));
-        let strip = |items: Vec<El>| row().gap(space::BUTTON_GAP).items_center().children(items);
-        let strips = col().gap(space::BUTTON_GAP).px(space::DIALOG_PAD).py(space::BUTTON_GAP).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(strip(others)).child(strip(rest));
-        return col().child(strips).child(bar.child(summary).child(cancel).children(run));
+    if others.len() >= 2 {
+        let strip = row().flex_wrap().gap(space::BUTTON_GAP).items_center().px(space::DIALOG_PAD).py(space::BUTTON_GAP).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(others);
+        return col().child(strip).child(bar.child(summary).child(cancel).children(run));
     }
     bar.children(others).child(summary).child(cancel).children(run)
 }

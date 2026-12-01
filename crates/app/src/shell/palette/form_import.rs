@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::form::{DIALOG_LABEL_W, FIELD_H, Form, Input, Outcome, text_field};
 use super::hotkeys::button;
 use super::super::State;
-use super::super::model::{Units, length};
+use super::super::model::{Units, field_length};
 use crate::theme::{Colors, motion, radius, text as ty};
 
 const RECENT_SHOWN: usize = 5;
@@ -88,7 +88,7 @@ fn refresh_size(form: &mut Form, skip: &str) {
     let Some(scale) = scale_of(form) else { return };
     for (name, native) in [("width", width), ("height", height)] {
         if name != skip {
-            let shown = trim(&length((native * scale).round() as i64, form.units).0);
+            let shown = trim(&field_length((native * scale).round() as i64, form.units));
             form.fill(name, &shown);
         }
     }
@@ -159,7 +159,7 @@ fn readout(form: &Form) -> Option<String> {
     let (width, height) = draft.native?;
     let scale = scale_of(form)?;
     let units = form.units;
-    let size = |nm: f64| trim(&length((nm * scale).round() as i64, units).0);
+    let size = |nm: f64| trim(&field_length((nm * scale).round() as i64, units));
     let unit = match units {
         Units::Mm => "mm",
         Units::Mil => "mil",

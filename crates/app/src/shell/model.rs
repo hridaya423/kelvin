@@ -447,6 +447,14 @@ pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     (message_text_from_value(&PCB_IU_SCALE, eda, nm as f64, false, EdaDataType::Distance), unit)
 }
 
+pub fn field_length(nm: i64, units: Units) -> String {
+    match units {
+        Units::Mm => format!("{:.3}", nm as f64 / 1e6),
+        Units::Mil => format!("{:.1}", nm as f64 / 25_400.0),
+        Units::Inch => format!("{:.4}", nm as f64 / 25_400_000.0),
+    }
+}
+
 pub fn length_text(nm: i64, units: Units) -> String {
     let (value, unit) = length(nm, units);
     format!("{value} {unit}")

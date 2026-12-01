@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, Key, KeyEvent, TextEdit, Tx, col, edit_access, el,
 use serde_json::json;
 
 use super::super::chrome::surface;
-use super::super::model::{Units, length};
+use super::super::model::{Units, field_length, length};
 use super::super::palette::form::length_nm;
 use super::super::{State, View};
 use super::route;
@@ -76,7 +76,7 @@ pub fn open(s: &mut State) {
     let Some(engine) = s.engine.as_ref() else { return };
     let sizes = engine.route_sizes();
     let units = s.doc.cursor.units;
-    let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
+    let shown = |nm: i32| TextEdit::new(&field_length(i64::from(nm), units));
     let mut width = shown(sizes.custom_track_width);
     width.set_selection(0, width.text.len());
     s.tools.pair_card = false;

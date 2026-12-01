@@ -2,7 +2,7 @@
 
 Branch `speed/shown-board` (from `dev` `e81513c6b`), worktree `t3-2322279e-9e19feda50d1cca1`. Start 2026-12-01, time limit 5 hours.
 
-Build directory `C:/kelvin-build/target-speed-undo`, profile `perf` only. Scratch and tools `C:/kelvin-build/tmp-speed-undo/a41`: `b.sh` (cargo guard), `ec.py` (A33's `edit-click` loop), `bin-start/kelvin-app.exe` (the start program), `jetson/` (a copy of the board).
+Build directory `C:/kelvin-build/target-speed-undo`, profile `perf` only. Scratch and tools `C:/kelvin-build/tmp-speed-undo/a41`: `b.sh` (cargo guard), `ec.py` (A33's `edit-click` loop), `snaps2.py` (`snaps.py` with six high contrast cases), `actions.py` with `seq_disp.py` (frame times of display changes), `pxall.sh`/`px2.sh` (60 `pcb_snap` pictures, the same flags for both programs), `bin-start/` and `bin-end/` (`kelvin-app.exe`, `pcb_snap.exe`), the probe tests that are not committed (`display_probe_tests.rs.keep`, `render_probe_tests.rs.keep`).
 
 ## Goal 1: the stale highlight in `edit-click`
 
@@ -67,3 +67,41 @@ Background path (a waker, as in the app): UI thread 2.8–13.2 ms per change, in
 | hide one layer | 367 | 399 |
 
 On the frame (no waker: tests, a tool active): high contrast on 1,590 / 396 ms (start 5,932 / 6,037), high contrast off 1,874 / 562 (start 4,050 / 3,534), hide one layer 226 / 138 (start 9,819 / 7,694), net colour mode 961–1,251 / 627–700 (start 2,573–3,738). Flip, sketch pads and zone modes are unchanged code (whole build on the UI thread): 541–1,225 ms in this run.
+
+### Frame times in the app (`actions.py`, `seq_disp.py`: drop U21, then display keys; worst CPU frame in ms, headless rebuild waits removed; one run per cell; at most two compilers of other agents beside)
+
+| Action | RTX start | RTX end | UHD start | UHD end |
+| --- | ---: | ---: | ---: | ---: |
+| high contrast dimmed (key frame) | 4,557 | 22.2 | 5,812 | 15.6 |
+| high contrast hidden | 3,307 | 13.6 | 3,144 | 18.7 |
+| next layer, hidden | 5,731 | 58.7 | 3,013 | 14.1 |
+| high contrast normal | 5,508 | 11.5 | 5,212 | 16.9 |
+| high contrast 100 ms after a delete | 11.6 | 6.2 | 23.5 | 17.7 |
+| install frame of a restyle (later frames) | – | 43.5–91.5 | – | 43.0–121.6 |
+
+The new look appears when the job installs: 170–570 ms after the key in this run (the logged headless waits at 2,108, 3,108, 4,100 and 5,100 ms; a wait of 0 ms means the job was done before the frame).
+
+## End proof (end `216cb3a2e` against start `e81513c6b`)
+
+| Check | Result |
+| --- | --- |
+| `cargo check --profile perf --workspace --all-targets` | passes (run before the last commit, which only removes the unused `settle_shown_board`; no caller exists in `crates/`) |
+| `cargo test --profile perf -p kelvin-app --bin kelvin-app` | 1,536 passed, 2 failed, 28 ignored: the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`, and the simulator timing test `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces`, which passes alone (run again: ok) |
+| `cargo test --profile perf -p kelvin-render --lib` | 84 passed, 0 failed (82 + A33's + the new in-place view test) |
+| `edit-click` counts | start program: UHD 0 of 100, RTX 0 of 30. End program: one run per adapter in `snaps2.py`, 0 pixels against the start |
+| `snaps.py` cases + 6 high contrast cases, RTX | 14 of 14 with 0 different pixels |
+| same, UHD | 13 of 14 with 0; `drag` 118 pixels (the known noise of the mid-drag frame) |
+| The high contrast cases differ from the plain board (the keys took effect) | `hc1` against `board` 453,900 pixels; `hc3` (four presses) equals `hc1` |
+| A31's action script, end picture | 0 different pixels on both adapters |
+| px (`pcb_snap`, 60 pictures, both adapters) | 60 of 60 with 0 different pixels, maximum channel delta 0 |
+| Comments check (`xtask.exe comments`) | 0 forbidden in 0 files |
+| Pictures judged by eye | `C:/kelvin-build/tmp-speed-undo/a41/snaps/end-UHD/hc-delete.png` (U21 deleted, F.Cu active, other layers dimmed, toast "Inactive Layer Display: Dimmed") |
+| Saved files | not checked: no change touches a writer |
+
+## Not met, and what remains
+
+- **Target under 300 ms for the new look: not met for high contrast and net colours.** Jobs took 191–1,402 ms in the probe (343–1,052 ms for high contrast) and 170–570 ms in the app run. The floor is the paint of every item that reads the active layer (~350,000 items, most of them footprint drawings) and the hit index that the thread builds again for the cloned scene. Next steps: record per item whether its painting reads the high contrast mode at all (most footprint drawings read it only for the locked-item shadow), and keep the hit index entries of unchanged slots.
+- **Install frame over 16.7 ms: 43–122 ms** in the app (0.4–11.7 ms without a GPU, so the rest is the upload or the redraw of the new scene; `inherit_upload` drops the damage list when the layer count changed, which forces a whole redraw). Not profiled further.
+- **Flip and display options** (sketch modes, zone modes, clearance and net name options) still rebuild the whole scene on the UI thread (541–1,225 ms on jetson). A background job for them needs the camera flip and `appearance.flipped` (pointer mapping) applied at the install, not at the key.
+- Goal 1: not reproduced (0 of 130); no asserting debug build was made.
+- Goal 2, item 2: not reproduced.

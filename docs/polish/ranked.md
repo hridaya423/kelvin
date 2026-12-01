@@ -52,7 +52,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | The first-run wizard counts its steps right and never selects a disabled choice | F64, F65 |
 | The 3D view fits the dark chrome by default | F47 |
 
-## Wave 4: tools answer at once (waits for the speed agents A43 and A44, same code)
+## Wave 4: tools answer at once (runs: PG)
 
 | Item | Source |
 | --- | --- |
@@ -65,7 +65,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | Every edit answers the same way (toast with Undo, or none for inspector edits: one rule) | F31 |
 | Frequent commands of the schematic (annotate, ERC, assign footprints) have a visible control | F22 |
 
-## Wave 5: find things (runs: PD)
+## Wave 5: find things (done: PD, merged 2026-12-01; dialogs that do not block: partial)
 
 | Item | Source |
 | --- | --- |
@@ -78,7 +78,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | DRC and ERC results: group by rule, exclude several at once, the marker's context menu holds the actions of the list | pain 25 |
 | A missing 3D model is marked on the footprint and in the 3D view | pain 16 |
 
-## Wave 6: feel (open; after waves 1 to 4)
+## Wave 6: feel (6a chrome runs: PH; 6b canvas waits for PG)
 
 The user's direction of 2026-12-01: extreme polish of interaction, with motion in the right amount. Every state of every control and every canvas interaction is judged frame by frame.
 

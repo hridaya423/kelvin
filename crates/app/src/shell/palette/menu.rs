@@ -981,9 +981,21 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
         .transition(motion::at_once());
     let items = col().padding(radius::SHEET_INSET).children(items);
     match room {
-        Some(room) if height(rows) > room => sheet.max_h(room).clip_rounded(radius::SHEET).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(ROW_H).child(items),
+        Some(room) if height(rows) > room => sheet.max_h(half_row_cut(rows, room)).clip_rounded(radius::SHEET).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(ROW_H).child(items),
         _ => sheet.padding(radius::SHEET_INSET).child(items.padding(0.0)),
     }
+}
+
+fn half_row_cut(rows: &[Row], room: f32) -> f32 {
+    let mut shown = radius::SHEET_INSET;
+    for row in rows {
+        let h = if *row == Row::Separator { RULE_H } else { ROW_H };
+        if shown + h + ROW_H / 2.0 > room {
+            break;
+        }
+        shown += h;
+    }
+    shown + ROW_H / 2.0
 }
 
 fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {

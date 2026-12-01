@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
 const OPTIONAL_STOCK_FOLDERS: [&str; 4] = ["3dmodels", "demos", "colors", "plugins"];
 const BUNDLE: &str = "Kelvin.app";
+const BUNDLE_ICON: &[u8] = include_bytes!("../../assets/Kelvin.icns");
 
 struct Options {
     folder: PathBuf,
@@ -75,7 +76,7 @@ fn license_folder(folder: &Path) -> PathBuf {
 
 fn info_plist() -> String {
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Editor</string>\n\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array>\n\t\t\t\t<string>pro</string>\n\t\t\t\t<string>kicad_pro</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>KiCad project file</string>\n\t\t\t<key>LSHandlerRank</key>\n\t\t\t<string>Owner</string>\n\t\t</dict>\n\t</array>\n\t<key>CFBundleName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleDisplayName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>dev.kelvin.Kelvin</string>\n\t<key>CFBundleExecutable</key>\n\t<string>kelvin-app</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n\t<key>NSHighResolutionCapable</key>\n\t<true/>\n\t<key>NSPrincipalClass</key>\n\t<string>NSApplication</string>\n</dict>\n</plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Editor</string>\n\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array>\n\t\t\t\t<string>pro</string>\n\t\t\t\t<string>kicad_pro</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>KiCad project file</string>\n\t\t\t<key>LSHandlerRank</key>\n\t\t\t<string>Owner</string>\n\t\t</dict>\n\t</array>\n\t<key>CFBundleName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleDisplayName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>dev.kelvin.Kelvin</string>\n\t<key>CFBundleIconFile</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleExecutable</key>\n\t<string>kelvin-app</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n\t<key>NSHighResolutionCapable</key>\n\t<true/>\n\t<key>NSPrincipalClass</key>\n\t<string>NSApplication</string>\n</dict>\n</plist>\n",
         version = env!("CARGO_PKG_VERSION")
     )
 }
@@ -155,6 +156,7 @@ fn stage(options: &Options) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         let bundle = options.folder.join(BUNDLE);
         fs::write(bundle.join("Contents").join("Info.plist"), info_plist()).map_err(io("write Info.plist"))?;
+        fs::write(bundle.join("Contents").join("Resources").join("Kelvin.icns"), BUNDLE_ICON).map_err(io("write icon"))?;
         let signed = Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&bundle).output().map_err(io("start codesign"))?;
         if !signed.status.success() {
             return Err(format!("codesign: {}", String::from_utf8_lossy(&signed.stderr)));

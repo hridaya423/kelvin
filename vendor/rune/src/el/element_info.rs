@@ -12,6 +12,7 @@ impl Default for ElementInfo {
             focusable: false,
             focused: false,
             focus_visible: false,
+            default_button: false,
             inert: false,
             exiting: false,
             path: String::new(),

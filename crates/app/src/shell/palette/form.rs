@@ -330,11 +330,7 @@ fn is_point_list(schema: &Value) -> bool {
 }
 
 pub(crate) fn exact_length(nm: i64, units: Units) -> String {
-    match units {
-        Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
-        Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
-        Units::Inch => trim_zeros(&format!("{:.6}", nm as f64 / 25_400_000.0)),
-    }
+    field_length(nm, units)
 }
 
 fn trim_zeros(number: &str) -> String {
@@ -1626,7 +1622,7 @@ fn footer(s: &State, form: &Form) -> El {
     let main = |key: String, label: &str| button_caps(k, c, key, label, vec!["Enter".to_owned()], Weight::Primary).on_press(enter).opacity(if ready { 1.0 } else { 0.4 });
     let Some(dialog) = form.dialog else {
         let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() });
-        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb));
+        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb).default_button());
     };
     let others: Vec<El> = dialog.buttons.iter().enumerate().map(|(i, b)| {
         if dialog.default == Some(i) { main(format!("dialog-button-{i}"), b.label).default_button() } else { button(k, format!("dialog-button-{i}"), b.label, Weight::Secondary).on_press(b.press) }
@@ -1716,6 +1712,20 @@ mod tests {
         assert_eq!(length_nm("100mil", Units::Mm), Some(2_540_000));
         assert_eq!(length_nm("1 + 1", Units::Mil), Some(50_800));
         assert_eq!(length_nm("abc", Units::Mm), None);
+    }
+
+    #[test]
+    fn a_prefilled_length_field_run_unchanged_sends_the_same_value_in_every_unit() {
+        static WIDTH: ArgDef = ArgDef::new("width", ArgKind::Integer, "A width in nanometres.");
+        let properties = schema(&[WIDTH])["properties"].clone();
+        for nm in [78_867_123_i64, 110_490_001, 1, 25_399, 123_456_789, -3_333_333, 0] {
+            for units in [Units::Mm, Units::Mil, Units::Inch] {
+                let mut field = Field::new(&WIDTH, properties["width"].clone());
+                field.input = Input::Text(TextEdit::new(&field_length(nm, units)));
+                assert_eq!(field.value(units), Some(json!(nm)), "{nm} nm in {units:?} reads {:?}", field_length(nm, units));
+            }
+        }
+        assert_eq!(field_length(78_867_123, Units::Mm), "78.867123");
     }
 
     #[test]

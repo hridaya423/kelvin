@@ -458,7 +458,7 @@ fn footer(s: &State, a: &Assign) -> El {
                 s.fp_save(true);
             }).build(&a.kit).key("fp-save-file"),
             Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_close()).build(&a.kit).key("fp-cancel"),
-            Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_save_and_close()).build(&a.kit).key("fp-ok"),
+            Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_save_and_close()).build(&a.kit).key("fp-ok").default_button(),
         ],
     };
     row().h(FOOTER_H)

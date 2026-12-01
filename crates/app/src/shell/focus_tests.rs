@@ -199,6 +199,34 @@ const DIALOG_SCENES: &[&str] = &[
     "embedded-files", "palette", "sheet-chooser", "move-exact", "create-array",
 ];
 
+const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
+    ("rule-editor", "Save is the default button and is disabled until a rule changes"),
+    ("pcm", "Apply Pending Changes is the default button and is disabled until a package is marked"),
+    ("image-converter", "Export to File is the default button and is disabled until an image is loaded"),
+    ("palette", "Enter runs the selected row of the list"),
+    ("sheet-chooser", "a chooser: its Enter belongs to the chooser pass of agent PD"),
+];
+
+#[test]
+fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
+    let Some(project) = project_copy() else { return };
+    let mut lacking = Vec::new();
+    for &name in DIALOG_SCENES {
+        let Some(rt) = open_scene(&project, name) else { continue };
+        let has = rt.elements().into_iter().any(|e| e.default_button && !e.exiting && !e.path.contains("canvas"));
+        let excused = NO_DEFAULT_ACTION.iter().any(|(scene, _)| *scene == name);
+        if !has && !excused {
+            lacking.push(name);
+        }
+        if has && excused {
+            lacking.push(name);
+            eprintln!("{name} has a default action; drop it from NO_DEFAULT_ACTION");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&project);
+    assert!(lacking.is_empty(), "dialogs without a default action: {lacking:?}");
+}
+
 fn destructive(label: &str) -> bool {
     ["delete", "remove", "discard", "clear", "erase", "revert", "overwrite"].iter().any(|word| label.to_lowercase().contains(word))
 }

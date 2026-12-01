@@ -765,7 +765,8 @@ pub fn view(s: &State) -> Option<rune::El> {
     let buttons = dialog.buttons.iter().zip(shown.buttons).map(|((reply, _), label)| {
         let reply = *reply;
         let variant = if dialog.default == Some(reply) { ButtonVariant::Submit } else { ButtonVariant::Ghost };
-        Button::new(label).variant(variant).disabled(reply != Reply::Cancel && dialog.nothing_marked()).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
+        let button = Button::new(label).variant(variant).disabled(reply != Reply::Cancel && dialog.nothing_marked()).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"));
+        if dialog.default == Some(reply) { button.default_button() } else { button }
     });
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()

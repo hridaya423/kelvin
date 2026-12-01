@@ -31,7 +31,7 @@ enum Step {
     Redo,
 }
 
-fn key_of(s: &State, id: &str) -> KeyEvent {
+pub(super) fn key_of(s: &State, id: &str) -> KeyEvent {
     let bind = s.keymap.binds.iter().find(|bind| bind.id == id && matches!(bind.scope, Scope::Board | Scope::Everywhere)).unwrap_or_else(|| panic!("{id} has a row"));
     let chord = bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
     let mut mods = Mods::default();
@@ -48,7 +48,15 @@ fn key_of(s: &State, id: &str) -> KeyEvent {
     KeyEvent { key: key.unwrap(), mods }
 }
 
+fn back(s: &mut State) {
+    while s.engine_running() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    s.take_engine_back();
+}
+
 fn send(s: &mut State, step: Step, footprint: &str) {
+    back(s);
     match step {
         Step::Move => s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 }) }),
         Step::Select => {
@@ -64,6 +72,7 @@ fn send(s: &mut State, step: Step, footprint: &str) {
 }
 
 fn settled(s: &mut State) {
+    back(s);
     s.finish_edit();
     s.finish_board_rebuild();
     while s.connecting.is_some() {
@@ -107,7 +116,7 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
     let mut deferred = 0;
     for step in steps {
         send(&mut fast, step, &footprint);
-        deferred += usize::from(fast.edit_tail_pending() != matches!(step, Step::Move | Step::Select));
+        deferred += usize::from((fast.edit_tail_pending() || fast.away.is_some()) != matches!(step, Step::Move | Step::Select));
         send(&mut one, step, &footprint);
         settled(&mut one);
     }
@@ -150,6 +159,7 @@ fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_o
         }
         for (n, id) in group.into_iter().enumerate() {
             send(&mut fast, Step::Key(id), "");
+            back(&mut fast);
             fast.finish_edit();
             assert!(fast.rebuilding.is_some(), "{id} rebuilds the board on a thread");
             assert_eq!(fast.board_waiting.is_some(), n > 0, "{id} waits beside the running rebuild without blocking");

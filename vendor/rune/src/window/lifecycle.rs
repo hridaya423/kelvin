@@ -169,6 +169,16 @@ impl<S: 'static> Host<S> {
     /// Applies everything other threads asked for since the last wake-up. A `wake` polls a
     /// hidden window first, so a reveal in the same turn sees what `poll` changed.
     pub(super) fn drain(&mut self, event_loop: &ActiveEventLoop, wake: bool) {
+        // During a hold, answers and updates wait: the wake only draws a frame, whose poll may
+        // end the hold. The app wakes again when it ends.
+        if self.rt.app_holds() {
+            match self.shown_win() {
+                Some(w) if wake => w.request_redraw(),
+                None if wake => { self.rt.poll_hidden(); }
+                _ => {}
+            }
+            return;
+        }
         let shown = self.shown_win().is_some();
         let stale_before = self.rt.needs_commit();
         let clipboard = self.clipboard.receive(&mut self.rt);

@@ -83,7 +83,7 @@ impl<S: 'static> Runtime<S> {
         // The release of a modifier key the app hears needs a frame, in order like a press.
         // So does one while state changed since the last frame (a covered window keeps it
         // changed until it uncovers): the focused handler is the new view's.
-        if self.modifier_pending(&event) || busy || self.dirty {
+        if self.modifier_pending(&event) || busy || self.dirty || self.app_holds() {
             self.queue.push(Action::Physical(event, None));
             return !busy;
         }

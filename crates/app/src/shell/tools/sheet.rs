@@ -16,7 +16,7 @@ use kelvin_engine::sch::shape::ShapeKind;
 use kelvin_render::Scene;
 
 use super::super::model::Units as ShownUnits;
-use super::super::sheets::Sheets;
+use super::super::sheets::{Sheets, SubItem};
 use super::super::{SHEET, State};
 use super::filter::{Row, SHEET_ROWS};
 use super::grid::Anchor;
@@ -28,6 +28,7 @@ const LINE_PIXELS: f64 = 6.0;
 struct Hit {
     index: usize,
     pin: Option<usize>,
+    field: bool,
     distance: f64,
     bounds: (V2, V2),
 }
@@ -153,13 +154,13 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
         }
         match hits.iter_mut().find(|hit| hit.index == index) {
             Some(hit) => hit.distance = hit.distance.min(distance),
-            None => hits.push(Hit { index, pin: None, distance, bounds: (at, at) }),
+            None => hits.push(Hit { index, pin: None, field: false, distance, bounds: (at, at) }),
         }
     }
     for index in 0..sheets.items.len() {
         let body = matches!(screen.items.get(index), Some(SchItem::Symbol(_) | SchItem::Sheet(_)));
         if body && !hits.iter().any(|h| h.index == index) && sheets.bounds_of(scene, index).is_some_and(|b| contains(b, at, (threshold / 2.0) as i32)) {
-            hits.push(Hit { index, pin: None, distance: f64::INFINITY, bounds: (at, at) });
+            hits.push(Hit { index, pin: None, field: false, distance: f64::INFINITY, bounds: (at, at) });
         }
     }
     for hit in &mut hits {
@@ -168,10 +169,11 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     let pin_floor = sheets.settings.pin_symbol_size / 4;
     let pins = pin_hits(sheets, screen, scene, &hits, at, (threshold as i32).max(pin_floor));
     hits.extend(pins);
+    hits.extend(field_hits(sheets, scene, at, threshold as i32));
     hits.sort_by_key(|h| (h.index, h.pin));
     let mut rejected = Vec::new();
     hits.retain(|h| {
-        let r = if h.pin.is_some() { Row::Pins } else { row(&screen.items[h.index]) };
+        let r = if h.field { Row::Text } else if h.pin.is_some() { Row::Pins } else { row(&screen.items[h.index]) };
         let passes = !s.tools.select.filter.is_off(SHEET, r);
         if !passes {
             rejected.push(r);
@@ -203,7 +205,7 @@ fn inside_item(sheets: &Sheets, scene: &Scene, at: V2, grow: i32) -> Option<Cand
     sheets
         .subs
         .iter()
-        .filter(|sub| sub.kind != "symbol pin")
+        .filter(|sub| sub.kind != "symbol pin" && sub.kind != "symbol field")
         .find(|sub| sub.cell.or_else(|| super::super::sheets::box_of(scene, &sub.handles)).is_some_and(|bounds| contains(bounds, at, if sub.cell.is_some() { 0 } else { grow })))
         .map(|sub| Candidate { id: sub.id, label: sub.label.clone(), handles: sub.handles.clone() })
 }
@@ -224,7 +226,20 @@ fn pin_hits(sheets: &Sheets, screen: &kelvin_engine::sch::screen::Screen, scene:
         .filter_map(|(sub_index, sub)| {
             let (index, _) = owners.iter().find(|(_, symbol)| symbol.pins.iter().any(|pin| pin.uuid == sub.id))?;
             let bounds = super::super::sheets::box_of(scene, &sub.handles).filter(|bounds| contains(*bounds, at, grow))?;
-            Some(Hit { index: *index, pin: Some(sub_index), distance: box_distance(bounds, at), bounds })
+            Some(Hit { index: *index, pin: Some(sub_index), field: false, distance: box_distance(bounds, at), bounds })
+        })
+        .collect()
+}
+
+fn field_hits(sheets: &Sheets, scene: &Scene, at: V2, grow: i32) -> Vec<Hit> {
+    sheets
+        .subs
+        .iter()
+        .enumerate()
+        .filter(|(_, sub)| sub.kind == "symbol field")
+        .filter_map(|(sub_index, sub)| {
+            let bounds = super::super::sheets::box_of(scene, &sub.handles).filter(|bounds| contains(*bounds, at, grow))?;
+            Some(Hit { index: sub.owner, pin: Some(sub_index), field: true, distance: box_distance(bounds, at), bounds })
         })
         .collect()
 }
@@ -244,13 +259,16 @@ fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {
         let bounds = sheets.groups.boxes.get(&id).copied().filter(|_| index != hit.index).unwrap_or(hit.bounds);
         match out.iter_mut().find(|found| found.index == index && found.pin.is_none()) {
             Some(found) => found.distance = found.distance.min(hit.distance),
-            None => out.push(Hit { index, pin: None, distance: hit.distance, bounds }),
+            None => out.push(Hit { index, pin: None, field: false, distance: hit.distance, bounds }),
         }
     }
     out
 }
 
 fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64, pin_floor: i32) -> bool {
+    if hit.field {
+        return contains(hit.bounds, at, 0);
+    }
     if hit.pin.is_some() {
         return contains(hit.bounds, at, pin_floor);
     }
@@ -280,6 +298,7 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
         let mut dominating = false;
         let dist = if exact_hits.contains(&(h.index, h.pin)) {
             match item {
+                _ if h.field => h.distance,
                 _ if h.pin.is_some() => {
                     closest = Some(k);
                     break;
@@ -403,7 +422,10 @@ impl Editor for SheetEditor {
         })).flatten();
         let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid) || tables.contains(&item.uuid) || pin_owner == Some(item.uuid)).collect();
         let carried: Vec<Kiid> = picked.iter().flat_map(|item| sheets.groups.descendants(item.uuid)).collect();
-        let handles = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
-        Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles, locked: 0 }
+        let handles: Vec<_> = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
+        let alone: Vec<&SubItem> = sheets.subs.iter().filter(|sub| sub.kind == "symbol field" && s.selected.contains(&sub.id) && !picked.iter().any(|item| item.uuid == sheets.items[sub.owner].uuid)).collect();
+        let handles = handles.into_iter().chain(alone.iter().flat_map(|sub| sub.handles.iter().copied())).collect();
+        let ids = picked.iter().map(|item| item.uuid).chain(alone.iter().map(|sub| sub.id)).collect();
+        Moving { ids, handles, locked: 0 }
     }
 }

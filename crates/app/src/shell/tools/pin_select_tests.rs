@@ -137,3 +137,47 @@ fn escape_during_pin_wire_removes_the_new_wires() {
     assert!(s.tools.active.is_none());
     assert_eq!(lines(&s), before, "cancel removes the wire stub");
 }
+
+fn symbol_field(s: &State, symbol: Kiid, index: usize) -> kelvin_engine::sch::field::Field {
+    let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(found) if found.uuid == symbol => Some(found.fields[index].clone()),
+        _ => None,
+    }).unwrap()
+}
+
+#[test]
+fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_and_the_symbol_stays() {
+    let Some(mut s) = opened() else { return };
+    let sheets = s.sheets.as_ref().unwrap();
+    let scene = &s.canvases[SHEET].scene;
+    let (symbol, field, at) = sheets
+        .subs
+        .iter()
+        .filter(|sub| sub.kind == "symbol field")
+        .find_map(|sub| {
+            let (lo, hi) = box_of(scene, &sub.handles)?;
+            let at = V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2);
+            let picked = point(&s, at, 6.0, Modifiers::default());
+            (picked.kept.len() == 1 && picked.kept[0].id == sub.id).then(|| (sheets.items[sub.owner].uuid, sub.id, at))
+        })
+        .expect("a symbol field that a click takes alone");
+    let index = (0..16).find(|&k| kelvin_engine::sch::field::symbol_field_item_id(symbol, k) == field).unwrap();
+    let picked = point(&s, at, 6.0, Modifiers::default());
+    assert!(picked.kept[0].label.starts_with("Field "), "{}", picked.kept[0].label);
+
+    s.set_selection(std::iter::once(field).collect());
+    let moving = SheetEditor.moving(&s);
+    assert_eq!(moving.ids, vec![field], "a move of a selected field moves the field alone");
+
+    let before = symbol_field(&s, symbol, index);
+    s.run(crate::shell::keymap::Action::Rotate);
+    let turned = symbol_field(&s, symbol, index);
+    assert_ne!(turned.text.angle, before.text.angle, "R turns the field text");
+    assert_eq!(turned.text.pos, before.text.pos, "and the field stays");
+
+    s.run(crate::shell::keymap::Action::Delete);
+    assert!(!symbol_field(&s, symbol, index).text.visible, "Delete hides the field");
+    let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());
+    assert!(screen.items.iter().any(|item| matches!(item, SchItem::Symbol(found) if found.uuid == symbol)), "the symbol stays");
+}

@@ -280,38 +280,55 @@ fn a_stepped_layer_opacity_stays_through_display_changes_edits_and_undo_in_the_d
     }
 }
 
-#[test]
-fn probe_opened_against_rebuilt() {
+fn pick_points(s: &State) -> Vec<kelvin_engine::geom::V2> {
     use kelvin_engine::geom::V2;
     use kelvin_engine::pcb::track::BoardTrack;
-    let (Some(a), Some(mut b)) = (board(false), board(false)) else { return };
-    b.rebuild_board(super::BoardChange::Whole);
-    b.finish_board_rebuild();
-    connect(&mut b);
+    let board = s.engine.as_ref().unwrap().design().pcb();
     let mut points: Vec<V2> = Vec::new();
-    {
-        let board = a.engine.as_ref().unwrap().design().pcb();
-        for fp in board.footprints.iter() {
-            points.push(fp.pos);
-            points.extend(fp.pads.iter().map(|pad| pad.pos));
-        }
-        for t in board.tracks.iter() {
-            match t {
-                BoardTrack::Via(v) => points.push(v.pos),
-                BoardTrack::Track(t) => points.push(V2::new((t.start.x + t.end.x) / 2, (t.start.y + t.end.y) / 2)),
-                _ => {}
-            }
+    for fp in board.footprints.iter() {
+        points.push(fp.pos);
+        points.extend(fp.pads.iter().map(|pad| pad.pos));
+    }
+    for item in board.tracks.iter() {
+        match item {
+            BoardTrack::Via(via) => points.push(via.pos),
+            BoardTrack::Track(track) => points.push(V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2)),
+            _ => {}
         }
     }
-    let (pa, pb) = (picks_at(&a, &points), picks_at(&b, &points));
-    let differing: Vec<usize> = (0..points.len()).filter(|&i| pa[i] != pb[i]).collect();
-    println!("PROBE points {} differing {}", points.len(), differing.len());
-    for &i in differing.iter().take(12) {
-        println!("PROBE opened   {}\nPROBE rebuilt  {}", pa[i], pb[i]);
+    points
+}
+
+#[test]
+fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edit_once_the_frame_has_set_the_zoom() {
+    let (Some(mut opened), Some(mut rebuilt)) = (board(false), board(false)) else { return };
+    rebuilt.rebuild_board(super::BoardChange::Whole);
+    rebuilt.finish_board_rebuild();
+    connect(&mut rebuilt);
+    let points = pick_points(&opened);
+    let lod = |s: &State| s.canvases[BOARD].scene.lod_scale;
+    assert_ne!(lod(&opened), lod(&rebuilt), "before a frame each scene draws the detail of the zoom that it was built at");
+    for s in [&mut opened, &mut rebuilt] {
+        assert!(s.repaint_board_detail(), "the frame sets the zoom of the canvas on the scene");
     }
-    let (ca, cb) = (&a.canvases[BOARD], &b.canvases[BOARD]);
-    println!("PROBE camera opened {:?} {} {:?} lod {} / rebuilt {:?} {} {:?} lod {}", ca.center, ca.points_per_nm, ca.viewport(), ca.scene.lod_scale, cb.center, cb.points_per_nm, cb.viewport(), cb.scene.lod_scale);
-    println!("PROBE digest equal {}", drawn_digest_of(&a) == drawn_digest_of(&b));
+    assert_eq!(lod(&opened), lod(&rebuilt), "after it both draw the detail of the zoom of the canvas");
+    let differing: Vec<usize> = picks_at(&opened, &points).iter().zip(picks_at(&rebuilt, &points)).enumerate().filter(|(_, (a, b))| *a != b).map(|(i, _)| i).collect();
+    assert!(differing.is_empty(), "{} of {} points pick differently, the first at {:?}", differing.len(), points.len(), differing.first().map(|&i| points[i]));
+
+    let footprint = opened.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    let rotate = Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprint] }) };
+    let (Some(mut shown), Some(mut foreground)) = (board(true), board(false)) else { return };
+    shown.engine_apply(rotate.clone()).unwrap();
+    foreground.engine_apply(rotate).unwrap();
+    foreground.finish_board_rebuild();
+    connect(&mut foreground);
+    assert!(shown.rebuilding.is_some(), "the rotate keeps the shown board while it rebuilds");
+    shown.pcb.as_mut().unwrap().complete_pick_data();
+    for s in [&mut shown, &mut foreground] {
+        s.repaint_board_detail();
+    }
+    let differing: Vec<usize> = picks_at(&shown, &points).iter().zip(picks_at(&foreground, &points)).enumerate().filter(|(_, (a, b))| *a != b).map(|(i, _)| i).collect();
+    assert!(differing.is_empty(), "after a rotate {} of {} points pick differently, the first at {:?}", differing.len(), points.len(), differing.first().map(|&i| points[i]));
 }
 
 fn drawn_digest_of(s: &State) -> Vec<u64> {

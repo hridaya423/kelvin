@@ -192,3 +192,7 @@ pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
         .expect("the open thread starts");
     Opening::Loading { path, result, gpu: Some(gpu) }
 }
+
+#[cfg(test)]
+#[path = "open_tests.rs"]
+mod tests;

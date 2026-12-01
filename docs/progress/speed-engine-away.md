@@ -81,7 +81,7 @@ Only the delete shows its change sooner. The others show it at about the same ti
 | Action script with save, both adapters | end picture 0 different pixels; 24 saved files equal except the known random uuid of `power.kicad_sch` line 11,329; the end runs went through the thread 8 times each, the start runs 0 times |
 | UHD `edit-click`, 40 runs | 0 of 40 differ from the start picture |
 | New tests (`engine_away_tests`, `edit_tail_tests`) | 4 of 4 pass; with the hold off (`hold = None`) the burst test fails on "the board" |
-| kelvin-app suite | see the last line of this file |
+| kelvin-app suite (final test binary, with the long-command test) | 1,530 passed, 2 failed, 26 ignored (277 s). The 2 failures are the same as in the earlier run: `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` (select_actions_tests.rs:182) and `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces` (simulator_tests.rs:929); the simulator test passes when run alone. Neither test touches an edit key or the hold. |
 | kelvin-render tests | 83 passed |
 | `cargo check --profile perf --workspace --all-targets` | passes on `a653b412a` |
 | Comments check (`xtask comments`) | 0 forbidden comments |

@@ -154,17 +154,8 @@ fn without_severity(message: &str) -> &str {
 }
 
 fn distinct_parts(messages: &[&str]) -> Vec<String> {
-    let first = messages[0];
-    if messages.iter().all(|message| *message == first) {
-        return vec![String::new(); messages.len()];
-    }
-    let common = messages.iter().skip(1).fold(first.len(), |len, message| {
-        let same = first.chars().zip(message.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>();
-        len.min(same)
-    });
-    let shared = &first[..common];
-    let cut = shared.rfind(' ').and_then(|last| shared[..last].rfind(' ')).map_or(0, |previous| previous + 1);
-    messages.iter().map(|message| if cut == 0 { (*message).to_owned() } else { format!("\u{2026}{}", &message[cut..]) }).collect()
+    let same = messages.iter().all(|message| *message == messages[0]);
+    messages.iter().map(|message| if same { String::new() } else { (*message).to_owned() }).collect()
 }
 
 pub struct Finished<T> {

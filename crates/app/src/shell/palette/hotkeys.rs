@@ -129,8 +129,8 @@ fn header(s: &State, c: &Colors) -> El {
             }
         })
     };
-    row().h(44.0)
-        .px(12.0)
+    row().h(space::DIALOG_HEADER_H)
+        .px(space::DIALOG_PAD)
         .gap(8.0)
         .items_center()
         .child(text("Hotkey List").font(ty::BODY_STRONG).color(c.ink))
@@ -168,7 +168,7 @@ fn filter(e: &Editor, c: &Colors) -> El {
             _ => false,
         });
     row().h(32.0)
-        .mx(12.0)
+        .mx(space::DIALOG_PAD)
         .px(10.0)
         .items_center()
         .fill(c.well)
@@ -194,7 +194,7 @@ fn row_key(at: Option<(usize, usize)>) -> String {
 fn columns_head(c: &Colors) -> El {
     let head = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
     row().h(ROW_H)
-        .px(20.0)
+        .px(24.0)
         .gap(12.0)
         .items_center()
         .child(el().w(COMMAND_W).child(head("Command (double-click to edit)")))
@@ -237,7 +237,7 @@ fn line(s: &State, index: usize) -> El {
                 .child(el().w(COMMAND_W).child(text(label).font(ty::BODY).color(c.ink).max_lines(1).truncate()))
                 .child(mono(key))
                 .child(mono(alt))
-                .child(el().grow(1.0).min_w(0.0).child(text(description).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(description.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).truncate().help_when_truncated(description)))
         }
     }
 }
@@ -260,11 +260,10 @@ fn list(e: &Editor, room: f32) -> El {
             line,
         )
         .virtual_rows_version(version);
-    col().key("hotkey-list").px(4.0).h(room).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    col().key("hotkey-list").px(8.0).h(room).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
 fn row_actions(e: &Editor, t: &crate::theme::Theme) -> El {
-    let c = &t.c;
     let at = e.selected;
     let act = |key: &str, label: &str, f: fn(&mut Editor, (usize, usize))| {
         button(key, label, false, &t.kit).opacity(if at.is_some() { 1.0 } else { 0.4 }).on_press(move |s: &mut State| {
@@ -360,9 +359,9 @@ fn conflict(e: &Editor, t: &crate::theme::Theme) -> Option<El> {
 fn footer(e: &Editor, t: &crate::theme::Theme) -> El {
     let c = &t.c;
     let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
-    row().h(space::CONTROL + 8.0)
-        .px(12.0)
-        .gap(6.0)
+    row().h(space::DIALOG_FOOTER_H)
+        .px(space::DIALOG_PAD)
+        .gap(space::BUTTON_GAP)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(button("hk-undo-all", "Undo All Changes", false, &t.kit).on_press(|s: &mut State| {
@@ -425,8 +424,8 @@ pub fn page(e: &Editor, t: &crate::theme::Theme) -> El {
         .child(filter(e, c))
         .child(columns_head(c))
         .child(list(e, PAGE_LIST_H))
-        .child(el().px(12.0).child(middle))
-        .child(el().px(12.0).child(buttons))
+        .child(el().px(space::DIALOG_PAD).child(middle))
+        .child(el().px(space::DIALOG_PAD).child(buttons))
 }
 
 pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
@@ -445,11 +444,11 @@ pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
         .w_full()
         .on_key(escape)
         .child(header(s, c))
-        .child(el().px(12.0).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
+        .child(el().px(space::DIALOG_PAD).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
         .child(filter(e, c))
         .child(columns_head(c).mt(6.0))
         .child(list(e, room))
-        .child(el().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(middle))
+        .child(el().px(space::DIALOG_PAD).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(middle))
         .child(footer(e, &s.theme))
 }
 

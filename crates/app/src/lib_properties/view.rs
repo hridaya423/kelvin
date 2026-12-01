@@ -12,9 +12,9 @@ use kelvin_engine::sch::connectivity::design::letter_sub_reference;
 
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 720.0;
-const HEADER_H: f32 = 48.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const TABS_H: f32 = 52.0;
-const FOOTER_H: f32 = 56.0;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const ROW_H: f32 = 36.0;
 const LABEL_W: f32 = 160.0;
 

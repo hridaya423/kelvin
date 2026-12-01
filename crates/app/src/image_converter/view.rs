@@ -11,8 +11,8 @@ use kelvin_engine::bitmap2component::image::{FOOTPRINT_LAYERS, SizeUnit};
 
 const WIDTH: f32 = 1040.0;
 const HEIGHT: f32 = 780.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
 const SLIDER_W: f32 = 300.0;

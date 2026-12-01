@@ -14,8 +14,8 @@ const WIDTH: f32 = 1320.0;
 const HEIGHT: f32 = 720.0;
 const MARK_W: f32 = 36.0;
 const COUNT_W: f32 = 64.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SUMMARY_H: f32 = 44.0;
 const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;
@@ -177,9 +177,9 @@ fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
 fn header(t: &PinTable, c: &Colors) -> El {
     let heads = COLUMNS.iter().enumerate().map(|(at, column)| {
         let title = if column.kind == Kind::Length { format!("{} ({})", column.label, t.length_unit()) } else { column.label.to_owned() };
-        sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate()), at)
+        sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::MICRO).color(c.ink).max_lines(2)), at)
     });
-    let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Count").font(ty::LABEL_STRONG).color(c.ink)));
+    let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Count").font(ty::MICRO).color(c.ink)));
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).child(el().w(MARK_W).shrink()).children(count).children(heads)
 }
 

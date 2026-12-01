@@ -504,7 +504,7 @@ fn list(s: &State) -> El {
             .h(ITEM_H)
             .radius(radius::SHEET_ROW)
             .fill(c.active)
-            .motion(motion::FAST)
+            .motion(motion::AT_ONCE)
     });
     let results = el()
         .key("palette-results")
@@ -596,8 +596,10 @@ pub fn view(s: &State, window_h: f32) -> El {
         .clip_rounded(radius::SHEET)
         .role("dialog")
         .label(label)
+        .transition(motion::at_once())
         .child(body);
     el().key("palette-scrim")
+        .transition(motion::at_once())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {

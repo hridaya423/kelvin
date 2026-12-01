@@ -52,8 +52,8 @@ use crate::theme::{Colors, radius, space, text as ty};
 const WIDTH: f32 = 1040.0;
 const HEIGHT: f32 = 620.0;
 const TREE_W: f32 = 220.0;
-const HEADER_H: f32 = 52.0;
-const FOOTER_H: f32 = 60.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

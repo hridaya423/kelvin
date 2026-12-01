@@ -629,7 +629,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         });
         base.pl(if member || chooser.grouped() { 28.0 } else { 8.0 })
             .children(lead)
-            .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
+            .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate_middle().help_when_truncated(hit.name.clone())))
             .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
     let header = super::chooser_columns::configurable(chooser).then(|| {

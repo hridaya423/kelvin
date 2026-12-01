@@ -16,7 +16,6 @@ fn skin(e: El, c: &Colors) -> El {
 pub enum Weight {
     Primary,
     Secondary,
-    Quiet,
 }
 
 impl Weight {
@@ -28,7 +27,6 @@ impl Weight {
         match self {
             Weight::Primary => ButtonVariant::Submit,
             Weight::Secondary => ButtonVariant::Neutral,
-            Weight::Quiet => ButtonVariant::Ghost,
         }
     }
 }
@@ -86,8 +84,6 @@ fn swap_face(glyph: &'static Icon, size: f32, color: Color, shown: bool) -> El {
         .opacity_motion(motion::flip(shown))
         .scale(if shown { 1.0 } else { 0.6 })
         .scale_motion(motion::FAST)
-        .blur(if shown { 0.0 } else { 2.0 })
-        .blur_motion(motion::FAST)
 }
 
 pub fn swap(a: &'static Icon, b: &'static Icon, show_b: bool, size: f32, color: Color) -> El {

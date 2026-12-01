@@ -12,8 +12,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1200.0;
 const HEIGHT: f32 = 620.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SUMMARY_H: f32 = 44.0;
 const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;

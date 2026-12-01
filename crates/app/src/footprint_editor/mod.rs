@@ -496,7 +496,7 @@ fn tree_row(s: &State, i: usize) -> El {
                     let file = s.footprint_library_file(&menu_of.0, Some(&menu_of.1));
                     crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.0.clone())))
                 })
-                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate_middle().help_when_truncated(name.clone())))
         }
     }
 }

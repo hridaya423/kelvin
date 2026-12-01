@@ -157,7 +157,8 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
-    let name = text(s.tr(&p.name).to_owned()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
+    let label = s.tr(&p.name).to_owned();
+    let name = text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().max_lines(1).truncate().help_when_truncated(label);
     let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
@@ -191,23 +192,11 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     col().w_full().child(line).children(message)
 }
 
-fn action_button(c: &Colors, action: ItemAction, reference: &str) -> El {
-    el().key(format!("inspector-{action:?}"))
+fn action_button(s: &State, action: ItemAction, reference: &str) -> El {
+    super::chrome::button(&s.theme.kit, format!("inspector-{action:?}"), action.label(), super::chrome::Weight::Secondary)
         .grow(1.0)
         .h(28.0)
-        .center()
-        .radius(radius::TIP)
-        .fill(c.well)
-        .border(0.5, c.edge)
-        .hover(c.hover)
-        .press(c.active)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("button")
-        .label(action.label())
         .help(action.help(reference))
-        .motion(motion::FAST)
-        .child(text(action.label()).font(ty::LABEL_STRONG).color(c.ink))
         .on_press(move |s: &mut State| s.item_action(action))
 }
 
@@ -310,7 +299,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         list.shrink().min_h(least).max_h(most).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
     });
     let actions = (!sel.actions.is_empty()).then(|| {
-        let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().gap(6.0).children(line.iter().map(|&a| action_button(c, a, &sel.reference))));
+        let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().gap(6.0).children(line.iter().map(|&a| action_button(s, a, &sel.reference))));
         col().gap(8.0).px(8.0).py(8.0).children(lines)
     });
     surface(c)

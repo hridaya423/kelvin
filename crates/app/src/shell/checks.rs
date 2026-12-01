@@ -141,7 +141,7 @@ fn filter(s: &State, k: &Kit, c: &Colors) -> El {
 fn options(s: &State, k: &Kit) -> El {
     let busy = s.checks.running.is_some();
     let option = |label: &str, on: bool, flip: fn(&mut State)| {
-        Checkbox::new(on).label(label).disabled(busy).on_toggle(move |s: &mut State| flip(s)).build(k)
+        Checkbox::new(on).label(label).disabled(busy).on_toggle(move |s: &mut State| flip(s)).build(k).key(format!("checks-option-{}", label.to_lowercase().replace(' ', "-")))
     };
     let options = col().px(space::ROW_PAD + 4.0).pb(4.0).gap(2.0);
     if s.checks.shown == Checker::Electrical {
@@ -212,7 +212,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(54.0))
-        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
+        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_middle().shrink())
 }
 
 fn subject(s: &State, v: &Violation) -> String {
@@ -242,10 +242,13 @@ fn page_tabs(s: &State, c: &Colors) -> El {
             .label(format!("{} {}", section.full_title(), s.checks.count(section)))
             .focusable(true)
             .help(section.full_title())
-            .on_press(move |s: &mut State| s.show_page(section))
+            .on_press_tx(move |s: &mut State, tx| {
+                tx.instant();
+                s.show_page(section);
+            })
             .child(text(section.title()).font(ty::MICRO).color(ink).px(6.0))
             .child(text(s.checks.count(section)).font(ty::FIGURE).color(ink).px(6.0))
-            .child(el().h(2.0).w_full().mt(2.0).radius(radius::FULL).fill(if on { c.accent } else { Color::TRANSPARENT }).motion(motion::FAST))
+            .child(el().h(2.0).w_full().mt(2.0).radius(radius::FULL).fill(if on { c.accent } else { Color::TRANSPARENT }).motion(motion::AT_ONCE))
     };
     row().key("checks-pages").px(space::ROW_PAD).pb(4.0).gap(4.0).role("tablist").children(s.checks.pages().iter().map(|&section| tab(section)))
 }

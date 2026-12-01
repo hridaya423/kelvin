@@ -34,12 +34,15 @@ fn switch(s: &State, c: &Colors) -> El {
                 .cursor(Cursor::Pointer)
                 .help(help)
                 .help_keys(s.keymap.caps(action))
-                .on_press(move |s: &mut State| s.run(action))
-                .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::FAST)),
+                .on_press_tx(move |s: &mut State, tx| {
+                    tx.instant();
+                    s.run(action);
+                })
+                .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::AT_ONCE)),
         );
     }
     el().key("view-switch")
-        .child(el().key("view-indicator").pin(Some(indicator.0), Some(0.0), None, None).size(indicator.1, space::ROW_H).radius(radius::ROW).fill(c.active).motion(motion::FAST))
+        .child(el().key("view-indicator").pin(Some(indicator.0), Some(0.0), None, None).size(indicator.1, space::ROW_H).radius(radius::ROW).fill(c.active).motion(motion::AT_ONCE))
         .child(row().children(segments))
 }
 
@@ -62,6 +65,8 @@ pub fn search_trigger(s: &State) -> El {
     let c = &s.theme.c;
     pill(c)
         .key("search")
+        .role("button")
+        .label("Search or run a command")
         .pl(12.0)
         .pr(8.0)
         .gap(10.0)

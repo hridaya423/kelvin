@@ -12,9 +12,9 @@ use kelvin_engine::project::pcm::PackageState;
 
 const WIDTH: f32 = 1180.0;
 const HEIGHT: f32 = 760.0;
-const HEADER_H: f32 = 48.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const TOOLBAR_H: f32 = 52.0;
-const FOOTER_H: f32 = 56.0;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SIDE_W: f32 = 200.0;
 const LIST_W: f32 = 380.0;
 const ROW_H: f32 = 28.0;

@@ -107,7 +107,7 @@ fn tree_row(s: &State, i: usize) -> El {
                     let file = s.symbol_library_file(&menu_of);
                     crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Symbol, menu_of.clone())))
                 })
-                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate_middle().help_when_truncated(name.clone())))
         }
     }
 }

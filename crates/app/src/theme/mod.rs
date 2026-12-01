@@ -63,7 +63,8 @@ pub fn kit(c: &Colors) -> Kit {
     kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };
     kit.motion = rune_kit::Motion { control: motion::FAST, overlay: motion::MODERATE, disclosure: motion::MODERATE };
     kit.ty.ui = text::BODY;
-    kit.ty.ui_medium = text::BODY_STRONG;
+    kit.ty.ui_medium = text::BODY_MEDIUM;
+    kit.c.bg_button_neutral = c.overlay;
     kit.ty.ui_compact = text::BODY;
     kit.ty.small = text::MICRO;
     kit.ty.small_medium = text::MICRO;

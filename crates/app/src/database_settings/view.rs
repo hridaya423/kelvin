@@ -9,8 +9,8 @@ use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 560.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const LABEL_W: f32 = 130.0;
 
 fn line(c: &Colors, label: &'static str, value: String, enabled: bool) -> El {

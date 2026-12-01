@@ -10,8 +10,8 @@ use crate::theme::{radius, space, text as ty};
 
 const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 420.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const LINE_H: f32 = 20.0;
 
 pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {

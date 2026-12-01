@@ -9,8 +9,8 @@ use crate::shell::chrome::caps;
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 520.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TOOLBAR_H: f32 = 48.0;
 const ROW_H: f32 = 32.0;
 const LIST_H: f32 = 240.0;

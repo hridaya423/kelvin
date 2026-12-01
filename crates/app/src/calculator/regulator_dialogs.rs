@@ -77,7 +77,7 @@ fn kind_option(s: &State, dialog: &RegulatorForm, option: usize, label: &str) ->
         .role("radio")
         .label(label.to_owned())
         .on_press(move |s: &mut State| dialog_mut(s).kind = option)
-        .child(el().size(14.0, 14.0).radius(radius::FULL).border(1.0, if on { c.accent } else { c.ink_muted }).center().child(el().size(8.0, 8.0).radius(4.0).fill(if on { c.accent } else { rune::Color::TRANSPARENT })))
+        .child(el().size(14.0, 14.0).radius(radius::FULL).border(1.0, if on { c.accent } else { c.ink_muted }).center().child(el().size(8.0, 8.0).radius(radius::FULL).fill(if on { c.accent } else { rune::Color::TRANSPARENT })))
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
 }
 

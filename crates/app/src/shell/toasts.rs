@@ -37,7 +37,7 @@ pub fn view(s: &State) -> El {
             .gap(GAP)
             .role("status")
             .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, 8.0))
-            .child(row().gap(8.0).items_center().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate().min_w(0.0).shrink().help(t.title.clone())).child(spacer()).children(t.undo.then(|| {
+            .child(row().gap(8.0).items_start().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).max_lines(2).min_w(0.0).shrink()).child(spacer()).children(t.undo.then(|| {
                 row().key(format!("toast-undo{}", t.id)).gap(6.0).items_center().child(text("Undo").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &s.keymap.caps(Action::Undo)))
             })))
             .child(text(t.detail.clone()).font(ty::LABEL).color(c.ink_muted).wrap())

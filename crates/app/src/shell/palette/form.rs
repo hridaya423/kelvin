@@ -1233,6 +1233,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
 
 pub(crate) fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
     el().key(key)
+        .label(label.clone())
         .h(28.0)
         .px(10.0)
         .center()

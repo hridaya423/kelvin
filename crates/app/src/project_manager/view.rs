@@ -162,7 +162,7 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         }))
 }
 
-fn launcher(s: &State, action: Action, help: &str, c: &Colors) -> El {
+fn launcher(s: &State, action: Action, help: &str) -> El {
     let binding = s.keymap.binding(action);
     let keys = s.keymap.caps(action).join(" ");
     let help = if keys.is_empty() { help.to_owned() } else { format!("{help} ({keys})") };
@@ -210,12 +210,12 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
-        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries", c))
-        .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
-        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries", c))
-        .child(launcher(s, Action::ViewGerber, "Preview Gerber files", c))
-        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs", c));
+        .child(launcher(s, Action::EditSchematic, "Edit the project schematic"))
+        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries"))
+        .child(launcher(s, Action::EditPcb, "Edit the project PCB design"))
+        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries"))
+        .child(launcher(s, Action::ViewGerber, "Preview Gerber files"))
+        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs"));
     face(col(), "pane-files").key("pane-files").h(height).child(header).child(launchers).child(body)
 }
 

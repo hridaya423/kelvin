@@ -10,8 +10,8 @@ use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 760.0;
 const HEIGHT: f32 = 640.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const MARKUP_W: f32 = 330.0;
 const ROW_H: f32 = 22.0;
 const BULLET: &str = "\u{2022}";

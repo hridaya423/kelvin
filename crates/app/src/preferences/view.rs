@@ -18,8 +18,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 980.0;
 const HEIGHT: f32 = 680.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TREE_W: f32 = 220.0;
 const LABEL_W: f32 = 340.0;
 const FIELD_W: f32 = 120.0;

@@ -298,21 +298,8 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
 }
 
 fn custom_button(s: &State, blocked: bool) -> El {
-    let c = &s.theme.c;
-    let button = row()
-        .key("size-custom-apply")
-        .h(FIELD_H)
-        .px(12.0)
-        .items_center()
-        .justify_center()
-        .radius(radius::ROW)
-        .role("button")
-        .disabled(blocked);
-    if blocked {
-        button.fill(c.well).border(0.5, c.edge).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.ink_muted))
-    } else {
-        button.fill(c.accent).cursor(Cursor::Pointer).on_press(apply).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.accent_ink))
-    }
+    let button = crate::shell::chrome::button_if(&s.theme.kit, "size-custom-apply", "Use custom values", crate::shell::chrome::Weight::Primary, !blocked);
+    if blocked { button } else { button.on_press(apply) }
 }
 
 pub fn view(s: &State, card: &SizeCard) -> Option<El> {

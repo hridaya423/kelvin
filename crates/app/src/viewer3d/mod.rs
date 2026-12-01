@@ -34,7 +34,7 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, RANGE_SCALE_3D};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_color_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
@@ -158,7 +158,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -169,6 +169,9 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
     adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    if adapter.bg_color_top == DEFAULT_BACKGROUND_TOP.map(|v| v as f32) && adapter.bg_color_bot == DEFAULT_BACKGROUND_BOT.map(|v| v as f32) {
+        (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
+    }
     let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
@@ -390,6 +393,7 @@ impl Viewer3d {
 
 impl State {
     pub fn start_3d_build(&mut self, force: bool) {
+        let chrome = self.theme.c.ground.premul_srgb(1.0);
         let viewer = &mut self.viewer3d;
         if viewer.running.is_some() || !(force || viewer.stale) {
             return;
@@ -414,7 +418,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, colors, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -567,7 +571,7 @@ impl State {
         let camera = &self.viewer3d.camera;
         let shown = self.viewer3d.built.is_some();
         self.cursor.set(if shown { format!("dx {:3.2}  dy {:3.2}", camera.camera_pos[0], camera.camera_pos[1]) } else { String::new() });
-        self.zoom.set(if shown { format!("{:3.2}", 1.0 / camera.zoom) } else { String::new() });
+        self.zoom.set(if shown { format!("{:.0}%", 100.0 / camera.zoom) } else { String::new() });
     }
 
     pub fn run_3d(&mut self, action: Action) -> bool {

@@ -82,9 +82,9 @@ fn slider(s: &State, id: i32, label: &str, opacity: f64) -> El {
             }
             s.show_appearance();
         })
-        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
-        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted).motion(motion::FAST))
-        .child(el().pin(Some(fill - 5.0), Some(space::ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink).motion(motion::FAST))
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(space::ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(radius::FULL).fill(c.ink_muted).motion(motion::FAST))
+        .child(el().pin(Some(fill - 5.0), Some(space::ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(radius::FULL).fill(c.ink).motion(motion::FAST))
 }
 
 fn eye(s: &State, id: i32, label: &str, visible: bool) -> El {
@@ -116,7 +116,7 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
     let swatch = object_color(s, id).map(|color| {
         el().key(swatch_key(id))
             .size(10.0, 10.0)
-            .radius(3.0)
+            .radius(radius::MARK)
             .fill(color)
             .opacity(if visible { 1.0 } else { 0.35 })
             .motion(motion::FAST)

@@ -233,7 +233,7 @@ fn sign_in(s: &State, c: &Colors) -> El {
             let key = input(&f.key, "clone-key", "Private key file", "No key: use the SSH agent", c)
                 .on_edit(|s: &mut State| &mut s.manager.cloning.key)
                 .on_input_change(|s: &mut State, _| s.manager.cloning.check_key());
-            let browse = button("clone-key-browse", "Browse\u{2026}", false, c).on_press_tx(|_: &mut State, tx| pick_key(tx));
+            let browse = button("clone-key-browse", "Browse\u{2026}", false, &s.theme.kit).on_press_tx(|_: &mut State, tx| pick_key(tx));
             let missing = (!f.key.text.trim().is_empty() && !f.key_readable).then(|| text("This file is missing or is not a private key.").font(ty::LABEL).color(c.error).wrap());
             let key_password = f.key_encrypted.then(|| {
                 field(
@@ -298,12 +298,12 @@ pub fn pane(s: &State, height: f32) -> El {
         s.manager.cloning.error = None;
     });
     let folder = input(&s.manager.folder, "clone-folder", "Folder", "", c).on_edit(|s: &mut State| &mut s.manager.folder);
-    let browse = button("clone-browse-folder", "Browse\u{2026}", false, c).on_press(|s: &mut State| super::ask_folder(s));
+    let browse = button("clone-browse-folder", "Browse\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| super::ask_folder(s));
     let shown = if s.manager.new_folder { target(s) } else { PathBuf::from(s.manager.folder.text.trim()) };
     let location = text(if f.name.text.trim().is_empty() && s.manager.new_folder { "Enter the address of the repository.".to_owned() } else { shown.display().to_string() }).font(ty::MICRO).color(c.ink_muted).truncate();
     let error = f.error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());
     let label = if f.busy() { "Cloning\u{2026}" } else { "Clone" };
-    let go = button("clone-start", label, true, c).on_press(|s: &mut State| start(s));
+    let go = button("clone-start", label, true, &s.theme.kit).on_press(|s: &mut State| start(s));
     let form = col()
         .key("clone-form")
         .grow(1.0)

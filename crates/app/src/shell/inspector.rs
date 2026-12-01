@@ -89,10 +89,15 @@ fn switch(on: Option<bool>, c: &Colors) -> El {
 fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
     match &p.value {
         PropValue::Text(t) if p.name == super::props::HIERARCHICAL_PATH => plain(t, ink).truncate_head(),
+        PropValue::Text(t) if t.is_empty() => text("Empty").font(ty::LABEL).color(c.ink_muted),
         PropValue::Text(t) => plain(t, ink),
-        PropValue::Distance { iu, schematic, area } => {
+        PropValue::Distance { iu, schematic, area: false } => {
+            let (figure, unit) = super::model::length(if *schematic { iu * 100 } else { *iu }, s.doc.cursor.units);
+            row().gap(4.0).items_center().child(text(figure).font(ty::FIGURE).color(ink)).child(text(unit).font(ty::LABEL).color(c.ink_muted))
+        }
+        PropValue::Distance { iu, schematic, area: true } => {
             let scale = if *schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE };
-            measure(scale, units_of(s.doc.cursor.units), *iu, if *area { EdaDataType::Area } else { EdaDataType::Distance }, ink, c)
+            measure(scale, units_of(s.doc.cursor.units), *iu, EdaDataType::Area, ink, c)
         }
         PropValue::Time { iu } => measure(&PCB_IU_SCALE, EdaUnits::Ps, *iu, EdaDataType::Time, ink, c),
         PropValue::Flag(on) if p.edit == Edit::Toggle => switch(Some(*on), c),
@@ -328,7 +333,7 @@ pub fn overlay(s: &State) -> Option<El> {
     match d.popup.as_ref()? {
         edit::Popup::Choice { .. } => choose::view(s, &cell_key(name), c),
         edit::Popup::Color(picker) => Some(
-            color::view(picker, c)
+            color::view(picker, &s.theme)
                 .anchored_fit(cell_key(name), Side::Bottom, Align::End, 4.0)
                 .modal_tx(true, |s: &mut State, tx| s.cancel_edit(tx)),
         ),

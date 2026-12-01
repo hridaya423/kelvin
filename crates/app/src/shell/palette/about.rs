@@ -103,7 +103,7 @@ pub fn view(s: &State, about: &About) -> El {
         .child(header(c))
         .child(el().px(12.0).pb(8.0).child(tabs))
         .child(body(about.tab, c))
-        .child(footer(about, c))
+        .child(footer(about, &s.theme))
 }
 
 fn header(c: &Colors) -> El {
@@ -132,8 +132,9 @@ fn body(tab: Tab, c: &Colors) -> El {
         .child(text(page(tab)).font(ty::LABEL).color(c.ink).wrap().w_full())
 }
 
-fn footer(about: &About, c: &Colors) -> El {
-    let copy = button("about-copy", if about.copied { COPIED } else { "Copy Version Info" }, false, c).on_press_tx(|s: &mut State, tx| {
+fn footer(about: &About, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
+    let copy = button("about-copy", if about.copied { COPIED } else { "Copy Version Info" }, false, &t.kit).on_press_tx(|s: &mut State, tx| {
         tx.copy(version_info_data(TITLE));
         if let Some(about) = about_state(s) {
             about.copied = true;
@@ -147,7 +148,7 @@ fn footer(about: &About, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(copy)
         .child(spacer())
-        .child(button("about-ok", "OK", true, c).on_press(|s: &mut State| {
+        .child(button("about-ok", "OK", true, &t.kit).on_press(|s: &mut State| {
             s.palette.about = None;
             s.ui.palette_open = false;
         }))

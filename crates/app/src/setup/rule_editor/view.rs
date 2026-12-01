@@ -468,7 +468,7 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
         .children((!custom).then(|| {
             let help = Button::new("Syntax help")
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut State| s.open_syntax_help(crate::syntax_help::Document::DrcRules))
                 .build(&e.kit)
                 .key("rule-syntax-help");
@@ -562,7 +562,7 @@ fn tree_row(s: &State, i: usize) -> El {
         .label(label.clone())
         .on_press(move |s: &mut State| s.select_rule_target(Some(target)))
         .child(text(label).font(font).color(if read_only { c.ink_muted } else { color }).max_lines(1).truncate().min_w(0.0).shrink())
-        .children(marker.map(|m| el().size(6.0, 6.0).radius(3.0).fill(m)))
+        .children(marker.map(|m| el().size(6.0, 6.0).radius(radius::FULL).fill(m)))
         .child(spacer())
         .children(count)
 }
@@ -648,7 +648,7 @@ fn footer(s: &State, e: &RuleEditor) -> El {
             .items_center()
             .min_w(0.0)
             .shrink()
-            .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
+            .child(el().size(6.0, 6.0).radius(radius::FULL).fill(dot))
             .child(text(line).font(ty::LABEL).color(c.ink).max_lines(3).wrap())
     });
     let can_save = e.draft().is_some_and(|d| !d.read_only && (d.edited || e.tree.rule(d.id).is_some_and(|r| r.data.base.is_new)));
@@ -667,12 +667,12 @@ fn footer(s: &State, e: &RuleEditor) -> El {
                 Some(Matches::Count(count)) => format!("Show Matches ({count})"),
                 Some(Matches::Failed) => "Show Matches (error)".to_string(),
             })
-            .variant(ButtonVariant::Outline)
+            .variant(ButtonVariant::Neutral)
             .disabled(!e.draft().is_some_and(|d| !d.read_only))
             .on_press(|s: &mut State| s.show_matches())
             .build(k),
         )
-        .child(Button::new("Close").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.close_rule_editor()).build(k))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_rule_editor()).build(k))
         .child(Button::new("Save").variant(ButtonVariant::Submit).disabled(!can_save).on_press(|s: &mut State| s.save_rule()).build(k))
 }
 
@@ -686,7 +686,7 @@ fn prompt(s: &State, e: &RuleEditor, p: &Prompt) -> El {
                 "Confirmation",
                 "Are you sure you want to delete?".to_string(),
                 vec![
-                    Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| editor(s).prompt = None).build(k),
+                    Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| editor(s).prompt = None).build(k),
                     Button::new("Delete").variant(ButtonVariant::Danger).on_press(move |s: &mut State| s.delete_rule(id)).build(k),
                 ],
             )
@@ -697,7 +697,7 @@ fn prompt(s: &State, e: &RuleEditor, p: &Prompt) -> El {
                 "Save Changes?",
                 format!("The following rules have unsaved changes:\n\n{list}\nDo you want to save your changes?"),
                 vec![
-                    Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| editor(s).prompt = None).build(k),
+                    Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| editor(s).prompt = None).build(k),
                     Button::new("No").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.answer_unsaved(false)).build(k),
                     Button::new("Yes").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.answer_unsaved(true)).build(k),
                 ],

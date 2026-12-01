@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::fields::{Length, input, units_label};
 use super::{Body, Fault, body_mut, dialog, toggle_menu};
 use crate::shell::State;
-use crate::theme::text as ty;
+use crate::theme::{radius, text as ty};
 
 const COPPER_COUNTS: [&str; 16] = ["2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"];
 const CORE_PREPREG: [&str; 2] = ["Core", "PrePreg"];
@@ -333,7 +333,7 @@ impl Draft {
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
         if let Some(picker) = s.ui.layer_picker.as_ref().filter(|picker| matches!(picker.host, Host::Stackup(..))) {
-            layer.push(row().key("stackup-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, c)));
+            layer.push(row().key("stackup-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme)));
         }
         let menu = s.setup.as_ref().and_then(|d| d.menu.clone());
         let is_open = |key: &str| menu.as_deref() == Some(key);
@@ -453,7 +453,7 @@ impl Draft {
                 .child(input(k, edit, "stackup-adjust".into(), false, THICKNESS_W, |s: &mut State| draft(s).adjust.as_mut().expect("the adjust field is open")))
                 .child(text(unit).font(ty::LABEL).color(c.ink_muted))
                 .child(Button::new("OK").variant(ButtonVariant::Ghost).on_press(apply_adjust).build(k))
-                .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| draft(s).adjust = None).build(k)),
+                .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| draft(s).adjust = None).build(k)),
         };
         col()
             .gap(10.0)
@@ -628,7 +628,7 @@ impl Draft {
         row()
             .gap(GAP)
             .items_center()
-            .child(cell(ICON_W, el().w(ICON_W).h(ICON_W).radius(2.0).fill(swatch(item, sub))))
+            .child(cell(ICON_W, el().w(ICON_W).h(ICON_W).radius(radius::MARK).fill(swatch(item, sub))))
             .child(cell(LAYER_W, text(name).font(ty::LABEL).color(c.ink).max_lines(1).truncate()))
             .child(cell(TYPE_W, kind))
             .child(cell(MATERIAL_CELL, material))

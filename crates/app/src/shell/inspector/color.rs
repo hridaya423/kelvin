@@ -259,23 +259,12 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
     row().gap(8.0).items_center().child(text(channel.label()).font(ty::LABEL).color(c.ink_muted).w(64.0)).child(input)
 }
 
-fn button(label: &str, key: &str, strong: bool, c: &Colors) -> El {
-    el().key(key.to_owned())
-        .h(28.0)
-        .px(12.0)
-        .center()
-        .radius(radius::TIP)
-        .fill(if strong { c.accent } else { c.well })
-        .border(0.5, c.edge)
-        .hover(if strong { c.accent } else { c.hover })
-        .press(c.active)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(label.to_owned())
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if strong { c.accent_ink } else { c.ink }))
+fn button(label: &str, key: &str, strong: bool, k: &rune_kit::Kit) -> El {
+    crate::shell::chrome::button(k, key, label, crate::shell::chrome::Weight::of(strong))
 }
 
-pub fn view(picker: &Picker, c: &Colors) -> El {
+pub fn view(picker: &Picker, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let host = picker.host;
     let preview = row()
         .gap(8.0)
@@ -320,15 +309,15 @@ pub fn view(picker: &Picker, c: &Colors) -> El {
     let buttons = row()
         .gap(8.0)
         .items_center()
-        .child(button(reset, "picker-reset", false, c).on_press(move |s: &mut State| {
+        .child(button(reset, "picker-reset", false, &t.kit).on_press(move |s: &mut State| {
             if let Some(picker) = picker_mut(s, host) {
                 let default = picker.default.clone();
                 picker.take(default);
             }
         }))
         .child(spacer())
-        .child(button("Cancel", "picker-cancel", false, c).on_press_tx(move |s: &mut State, tx| cancel(s, host, tx)))
-        .child(button("OK", "picker-ok", true, c).on_press_tx(move |s: &mut State, tx| ok(s, host, tx)));
+        .child(button("Cancel", "picker-cancel", false, &t.kit).on_press_tx(move |s: &mut State, tx| cancel(s, host, tx)))
+        .child(button("OK", "picker-ok", true, &t.kit).on_press_tx(move |s: &mut State, tx| ok(s, host, tx)));
     col().key("picker")
         .w(WIDTH)
         .padding(12.0)

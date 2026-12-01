@@ -358,13 +358,14 @@ fn layer_checklist(k: usize, names: &[String], on: &[kelvin_engine::pcb::layer::
     row().role("group").label(label.to_owned()).gap(28.0).items_start().grow(1.0).shrink().min_w(0.0).px(6.0).py(6.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(column(copper)).child(column(technical))
 }
 
-fn option_row(k: usize, field: &OptionField, c: &Colors) -> El {
+fn option_row(k: usize, field: &OptionField, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let label = field.label.clone();
     let chips = |children: Vec<El>| row().role("radiogroup").label(label.clone()).flex_wrap().gap(6.0).grow(1.0).shrink().min_w(0.0).children(children);
     let input = match &field.kind {
         Kind::Toggle => {
             let on = field.value.as_bool().unwrap_or(false);
-            button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, c).on_press(move |s: &mut State| change(s, k, true))
+            button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, &t.kit).on_press(move |s: &mut State| change(s, k, true))
         }
         Kind::Choice(choices) => chips(
             choices
@@ -504,7 +505,8 @@ fn log_panel(s: &State, editor: &Editor, destination: &kelvin_engine::jobs::jobs
     )
 }
 
-fn destination_row(i: usize, jobset: &Jobset, logged: bool, c: &Colors) -> El {
+fn destination_row(i: usize, jobset: &Jobset, logged: bool, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let destination = &jobset.destinations[i];
     let count = jobset.jobs_for_destination(destination).len();
     let kind = match destination.destination_type {
@@ -520,13 +522,13 @@ fn destination_row(i: usize, jobset: &Jobset, logged: bool, c: &Colors) -> El {
         .items_center()
         .child(col().shrink().child(text(name).font(ty::LABEL_STRONG).color(c.ink).truncate()).child(text(format!("{kind}: {} ({} {})", destination.output_path, count, if count == 1 { "job" } else { "jobs" })).font(ty::MICRO).color(c.ink_muted).truncate()))
         .child(spacer())
-        .children(logged.then(|| button(&format!("jobset-destination-log-{i}"), "Log", false, c).on_press({
+        .children(logged.then(|| button(&format!("jobset-destination-log-{i}"), "Log", false, &t.kit).on_press({
             let id = id.clone();
             move |s: &mut State| toggle_log(s, &id)
         })))
         .child(icon_button(format!("jobset-destination-edit-{i}"), &glyphs::FILE_CODE, "Edit the destination", true, c).on_press(move |s: &mut State| s.destination_edit(i)))
         .child(icon_button(format!("jobset-destination-remove-{i}"), &glyphs::CLOSE, "Remove the destination", true, c).on_press(move |s: &mut State| remove_destination(s, i)))
-        .child(button(&format!("jobset-generate-{i}"), "Generate", false, c).on_press(move |s: &mut State| run(s, Some(id.clone()))))
+        .child(button(&format!("jobset-generate-{i}"), "Generate", false, &t.kit).on_press(move |s: &mut State| run(s, Some(id.clone()))))
 }
 
 pub fn view(s: &State, editor: &Editor, height: f32) -> El {
@@ -540,14 +542,14 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(button("jobset-back", "Files", false, c).on_press(|s: &mut State| s.manager.pane = Pane::Files))
+        .child(button("jobset-back", "Files", false, &s.theme.kit).on_press(|s: &mut State| s.manager.pane = Pane::Files))
         .child(col().shrink().child(text(file_name(&editor.path)).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(if dirty { "Unsaved changes".to_owned() } else { editor.path.parent().map(|p| p.display().to_string()).unwrap_or_default() }).font(ty::MICRO).color(if dirty { c.warning } else { c.ink_muted }).truncate()))
         .child(spacer())
-        .child(button("jobset-add", "Add job", false, c).on_press(|s: &mut State| edit(s, |editor| editor.adding = !editor.adding)))
-        .child(button("jobset-save", "Save", false, c).on_press(|s: &mut State| {
+        .child(button("jobset-add", "Add job", false, &s.theme.kit).on_press(|s: &mut State| edit(s, |editor| editor.adding = !editor.adding)))
+        .child(button("jobset-save", "Save", false, &s.theme.kit).on_press(|s: &mut State| {
             save(s);
         }))
-        .child(button("jobset-run", if busy { "Running\u{2026}" } else { "Run all" }, true, c).on_press(|s: &mut State| run(s, None)));
+        .child(button("jobset-run", if busy { "Running\u{2026}" } else { "Run all" }, true, &s.theme.kit).on_press(|s: &mut State| run(s, None)));
     let count = editor.jobset.jobs.len();
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
@@ -557,7 +559,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
             _ => None,
         });
         let job_type = entry.job_type.clone();
-        let render = render.flatten().map(|label| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-job-dialog", label, false, c).on_press(move |s: &mut State| match job_type.as_str() {
+        let render = render.flatten().map(|label| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-job-dialog", label, false, &s.theme.kit).on_press(move |s: &mut State| match job_type.as_str() {
             "pcb_render" => s.render_job_open(i),
             "special_copyfiles" | "special_execute" => s.job_settings_open(i),
             _ => s.check_job_open(i),
@@ -571,7 +573,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
                 .flat_map(|(k, field)| {
                     let heading = field.section.filter(|title| !title.is_empty() && section != Some(*title)).map(|title| text(title).font(ty::LABEL_STRONG).color(c.ink).pt(12.0).pb(4.0));
                     section = field.section;
-                    heading.into_iter().chain(std::iter::once(option_row(k, field, c)))
+                    heading.into_iter().chain(std::iter::once(option_row(k, field, &s.theme)))
                 })
                 .collect();
             col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(rows)
@@ -584,7 +586,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         let destination = &editor.jobset.destinations[i];
         let logged = s.manager.run_logs.iter().any(|(path, kept)| *path == editor.path && kept.id == destination.id);
         let panel = editor.log.as_ref().filter(|(open, _)| *open == destination.id).and_then(|(_, selected)| log_panel(s, editor, destination, *selected, c));
-        std::iter::once(destination_row(i, &editor.jobset, logged, c)).chain(panel)
+        std::iter::once(destination_row(i, &editor.jobset, logged, &s.theme)).chain(panel)
     });
     let destination_types = editor.adding_destination.then(|| {
         col().key("jobset-destination-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children([DestinationType::Folder, DestinationType::Archive].map(|kind| {
@@ -605,7 +607,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         .children(jobs)
         .children(types)
         .child(el().h(12.0))
-        .child(row().items_center().child(section("Destinations", editor.jobset.destinations.len(), c)).child(spacer()).child(button("jobset-add-destination", "Add destination", false, c).on_press(|s: &mut State| edit(s, |editor| editor.adding_destination = !editor.adding_destination))))
+        .child(row().items_center().child(section("Destinations", editor.jobset.destinations.len(), c)).child(spacer()).child(button("jobset-add-destination", "Add destination", false, &s.theme.kit).on_press(|s: &mut State| edit(s, |editor| editor.adding_destination = !editor.adding_destination))))
         .children(destination_types)
         .children(no_destination)
         .children(destinations)

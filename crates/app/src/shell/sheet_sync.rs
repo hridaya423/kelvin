@@ -276,23 +276,8 @@ pub fn apply(s: &mut State, change: Change) {
 }
 
 fn button(s: &State, key: &'static str, label: &'static str, enabled: bool, change: Change) -> El {
-    let c = &s.theme.c;
-    let button = row()
-        .key(key)
-        .h(space::ROW_H + 4.0)
-        .px(10.0)
-        .items_center()
-        .justify_center()
-        .radius(radius::ROW)
-        .fill(c.well)
-        .role("button")
-        .label(label)
-        .child(text(label).font(ty::LABEL).color(if enabled { c.ink } else { c.ink_muted }).truncate());
-    if enabled {
-        button.cursor(Cursor::Pointer).hover(c.hover).motion(motion::FAST).on_press(move |s: &mut State| apply(s, change))
-    } else {
-        button.opacity(0.5)
-    }
+    let button = super::chrome::button_if(&s.theme.kit, key, label, super::chrome::Weight::Secondary, enabled);
+    if enabled { button.on_press(move |s: &mut State| apply(s, change)) } else { button }
 }
 
 fn pair_list(s: &State, pairs: &[Pair], on: &BTreeSet<usize>) -> El {

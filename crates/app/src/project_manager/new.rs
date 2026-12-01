@@ -94,20 +94,8 @@ pub(super) fn checkbox(on: bool, label: &str, c: &Colors) -> El {
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
 }
 
-pub fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
-    row().key(key.to_owned())
-        .h(space::CONTROL - 4.0)
-        .px(14.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if primary { c.accent } else { c.ink.alpha(0.05) })
-        .hover(if primary { c.accent.alpha(0.9) } else { c.hover })
-        .press(if primary { c.accent.alpha(0.8) } else { c.active })
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(label.to_owned())
-        .motion(motion::FAST)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if primary { c.accent_ink } else { c.ink }))
+pub fn button(key: &str, label: &str, primary: bool, k: &rune_kit::Kit) -> El {
+    crate::shell::chrome::button(k, key, label, crate::shell::chrome::Weight::of(primary))
 }
 
 fn location(s: &State, c: &Colors) -> El {
@@ -143,7 +131,7 @@ pub fn pane(s: &State, height: f32) -> El {
         .min_w(0.0)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.manager.folder);
-    let browse = button("browse-folder", "Browse\u{2026}", false, c).on_press(|s: &mut State| super::ask_folder(s));
+    let browse = button("browse-folder", "Browse\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| super::ask_folder(s));
     let error = s.manager.form_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());
     let form = col()
         .key("new-form")
@@ -163,7 +151,7 @@ pub fn pane(s: &State, height: f32) -> El {
                 .items_center()
                 .child(location(s, c).shrink().min_w(0.0))
                 .child(spacer())
-                .child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))),
+                .child(button("create-project", "Create", true, &s.theme.kit).on_press(|s: &mut State| create(s, false))),
         );
     face(row(), "pane-new").key("pane-new").h(height).child(super::template_list::column(s)).child(form)
 }

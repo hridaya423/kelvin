@@ -135,7 +135,7 @@ pub(super) fn panel(s: &State) -> Option<El> {
     let canceling = running.progress.is_cancelled();
     let cancel = Button::new(if canceling { "Canceling\u{2026}" } else { "Cancel" })
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .disabled(canceling)
         .on_press(|s: &mut State| s.run(Action::CancelAutoplace))
         .build(&k)

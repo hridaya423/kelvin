@@ -301,8 +301,8 @@ fn model_line(p: &ModelsPanel, c: &Colors, index: usize) -> El {
         let row = row_of(s, index);
         row.show = !row.show;
     });
-    let browse = Button::new("Select").variant(ButtonVariant::Outline).on_press(move |s: &mut State| panel(s).browse = Some(Browse::Replace(index))).build(&p.kit).key(format!("models-browse-{index}"));
-    let remove = Button::new("Remove").variant(ButtonVariant::Outline).on_press(move |s: &mut State| {
+    let browse = Button::new("Select").variant(ButtonVariant::Neutral).on_press(move |s: &mut State| panel(s).browse = Some(Browse::Replace(index))).build(&p.kit).key(format!("models-browse-{index}"));
+    let remove = Button::new("Remove").variant(ButtonVariant::Neutral).on_press(move |s: &mut State| {
         let panel = panel(s);
         panel.rows.remove(index);
         panel.selected = panel.selected.min(panel.rows.len().saturating_sub(1));
@@ -364,7 +364,7 @@ fn directories_line(s: &State, p: &ModelsPanel, c: &Colors, layer: &mut Vec<El>)
         .child(row().w(LABEL_W).items_center().child(text("Available paths").font(ty::LABEL).color(c.ink)))
         .child(choice)
         .child(spacer())
-        .child(Button::new("Configure Paths...").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.open_configure_paths()).build(&p.kit).key("models-configure-paths"))
+        .child(Button::new("Configure Paths...").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&p.kit).key("models-configure-paths"))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
@@ -403,9 +403,9 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .py(12.0)
         .gap(12.0)
         .items_center()
-        .child(Button::new("Add 3D model").variant(ButtonVariant::Outline).on_press(|s: &mut State| panel(s).browse = Some(Browse::Add)).build(&p.kit).key("models-add"))
+        .child(Button::new("Add 3D model").variant(ButtonVariant::Neutral).on_press(|s: &mut State| panel(s).browse = Some(Browse::Add)).build(&p.kit).key("models-add"))
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_footprint_models()).build(&p.kit).key("models-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_footprint_models()).build(&p.kit).key("models-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!valid).on_press(|s: &mut State| s.footprint_models_ok()).build(&p.kit).key("models-ok"));
     let title = format!("{TITLE} of {}", p.reference);
     let sheet = col()

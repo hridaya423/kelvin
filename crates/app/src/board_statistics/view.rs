@@ -55,7 +55,7 @@ fn body(p: &BoardStatistics, c: &Colors, room: f32) -> El {
         .on_submit(|s: &mut State, _| s.board_statistics_write())
         .build(&p.kit)
         .key("statistics-output");
-    let write = Button::new("Generate Report File").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.board_statistics_write()).build(&p.kit).key("statistics-write");
+    let write = Button::new("Generate Report File").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.board_statistics_write()).build(&p.kit).key("statistics-write");
     let toolbar = row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(text("Report file").font(ty::LABEL).color(c.ink_muted)).child(output.grow(1.0).min_w(0.0)).child(write);
     let lines = p.report.lines().count();
     let rows = col().key("statistics-rows").growth(GrowthSpec::default()).virtual_rows(lines, LINE_H, line_key, line);
@@ -75,7 +75,7 @@ fn footer(p: &BoardStatistics, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_board_statistics()).build(&p.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_board_statistics()).build(&p.kit))
 }
 
 pub fn view(s: &State, p: &BoardStatistics, window: [f32; 2]) -> El {

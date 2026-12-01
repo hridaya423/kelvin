@@ -181,7 +181,7 @@ pub fn view(s: &State, d: &Dialog, import: &Import) -> El {
                         .build(k),
                 )
                 .child(spacer())
-                .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| dialog(s).import = None).build(k))
+                .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| dialog(s).import = None).build(k))
                 .child(Button::new("Import Settings").variant(ButtonVariant::Submit).disabled(!ready).on_press(run).build(k)),
         );
     el().key("setup-import-scrim")

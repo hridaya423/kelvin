@@ -191,10 +191,10 @@ fn footer(t: &FpFields, c: &Colors) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
-        .child(Button::new("Add Field").variant(ButtonVariant::Outline).on_press_tx(|s: &mut State, tx| s.fp_fields_add(tx)).build(k).key("fpf-add"))
-        .child(Button::new("Delete Field").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fp_fields_delete()).build(k).key("fpf-delete"))
+        .child(Button::new("Add Field").variant(ButtonVariant::Neutral).on_press_tx(|s: &mut State, tx| s.fp_fields_add(tx)).build(k).key("fpf-add"))
+        .child(Button::new("Delete Field").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_fields_delete()).build(k).key("fpf-delete"))
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_fp_fields()).build(k).key("fpf-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_fp_fields()).build(k).key("fpf-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_fields_ok()).build(k).key("fpf-ok"))
 }
 

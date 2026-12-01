@@ -213,8 +213,8 @@ fn other_folder(s: &State, c: &Colors) -> El {
         Some(path) => (path.display().to_string(), true),
         None => ("No other folder".to_owned(), false),
     };
-    let browse = button("template-browse", "Browse\u{2026}", false, c).on_press(|s: &mut State| super::ask_template_folder(s));
-    let clear = button("template-clear", "Clear", false, c).opacity(if set { 1.0 } else { 0.4 }).on_press(|s: &mut State| clear_browsed(s));
+    let browse = button("template-browse", "Browse\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| super::ask_template_folder(s));
+    let clear = button("template-clear", "Clear", false, &s.theme.kit).opacity(if set { 1.0 } else { 0.4 }).on_press(|s: &mut State| clear_browsed(s));
     col().key("template-other")
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(group_label(c, "Other folder"))

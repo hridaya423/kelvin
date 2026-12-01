@@ -39,9 +39,9 @@ pub fn row_key(id: u32) -> String {
 
 pub fn severity_mark(severity: Severity, c: &Colors) -> El {
     match severity {
-        Severity::Error => el().size(8.0, 8.0).radius(4.0).fill(c.error),
-        Severity::Warning => el().size(7.0, 7.0).radius(1.5).fill(c.warning).rotate(std::f32::consts::FRAC_PI_4),
-        Severity::Exclusion => el().size(8.0, 8.0).radius(4.0).border(1.25, c.ink_muted),
+        Severity::Error => el().size(8.0, 8.0).radius(radius::FULL).fill(c.error),
+        Severity::Warning => el().size(7.0, 7.0).radius(radius::MARK).fill(c.warning).rotate(std::f32::consts::FRAC_PI_4),
+        Severity::Exclusion => el().size(8.0, 8.0).radius(radius::FULL).border(1.25, c.ink_muted),
     }
 }
 
@@ -121,7 +121,7 @@ fn filter(s: &State, k: &Kit, c: &Colors) -> El {
     });
     let action = if s.checks.shown == Checker::Design { Action::RunDrc } else { Action::RunErc };
     let run = Button::new(format!("Run {}", s.checks.shown.short()))
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .disabled(!available || s.checks.running.is_some())
         .help(s.action_name(action))
         .on_press(move |s: &mut State| s.run(action))
@@ -162,7 +162,7 @@ fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let phase = if phase.is_empty() { "Starting\u{2026}".to_owned() } else { phase };
     let cancel = Button::new(if running.progress.is_cancelled() { "Canceling\u{2026}" } else { "Cancel" })
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .disabled(running.progress.is_cancelled())
         .help(s.action_name(Action::CancelCheck))
         .on_press(|s: &mut State| s.run(Action::CancelCheck))
@@ -245,7 +245,7 @@ fn page_tabs(s: &State, c: &Colors) -> El {
             .on_press(move |s: &mut State| s.show_page(section))
             .child(text(section.title()).font(ty::MICRO).color(ink).px(6.0))
             .child(text(s.checks.count(section)).font(ty::FIGURE).color(ink).px(6.0))
-            .child(el().h(2.0).w_full().mt(2.0).radius(1.0).fill(if on { c.accent } else { Color::TRANSPARENT }).motion(motion::FAST))
+            .child(el().h(2.0).w_full().mt(2.0).radius(radius::FULL).fill(if on { c.accent } else { Color::TRANSPARENT }).motion(motion::FAST))
     };
     row().key("checks-pages").px(space::ROW_PAD).pb(4.0).gap(4.0).role("tablist").children(s.checks.pages().iter().map(|&section| tab(section)))
 }
@@ -261,7 +261,7 @@ fn ignored_row(s: &State, index: usize, c: &Colors) -> El {
         .hover(c.hover)
         .on_secondary_press(move |s: &mut State, at, _| edit::ignored_menu(s, index, [at.x, at.y]))
         .help("Right-click to change the severity of this test")
-        .child(el().size(10.0, 10.0).center().child(el().size(6.0, 1.5).radius(0.75).fill(c.ink_muted)))
+        .child(el().size(10.0, 10.0).center().child(el().size(6.0, 1.5).radius(radius::FULL).fill(c.ink_muted)))
         .child(text(title).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
 
@@ -303,8 +303,8 @@ fn comment_field(s: &State, v: &Violation, k: &Kit) -> Option<El> {
         })
         .build(k)
         .key(edit::COMMENT_FIELD);
-    let keep = Button::new(keep).control_size(ControlSize::Small).on_press(|s: &mut State| edit::commit_comment(s)).build(k).key("checks-comment-keep");
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.checks.comment = None).build(k).key("checks-comment-cancel");
+    let keep = Button::new(keep).control_size(ControlSize::Regular).on_press(|s: &mut State| edit::commit_comment(s)).build(k).key("checks-comment-keep");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.checks.comment = None).build(k).key("checks-comment-cancel");
     Some(col().gap(6.0).child(field).child(row().gap(4.0).child(keep).child(cancel)))
 }
 
@@ -312,7 +312,7 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     let id = v.id;
     let excluded = v.severity == Severity::Exclusion;
     let button = |key: &str, label: &str, pick: CheckPick| {
-        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
     };
     let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
@@ -373,11 +373,11 @@ pub(crate) fn follow(s: &mut State, target: &str) {
 pub(crate) fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     match block {
         Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
-        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
+        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(radius::FULL).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
         Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
         Block::Link { before, label, target } => {
             let target = target.clone();
-            let link = Button::new(label.clone()).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| follow(s, &target)).build(k);
+            let link = Button::new(label.clone()).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| follow(s, &target)).build(k);
             col().child(text(before.clone()).font(ty::LABEL).color(c.ink).wrap()).child(row().child(link))
         }
         Block::Gap => el().h(4.0),
@@ -418,9 +418,9 @@ fn blend_slider(blend: u8, c: &Colors) -> El {
             }
             s.set_visual_blend(((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as u8);
         })
-        .child(el().grow(f32::from(blend)).h(TRACK_H).radius(2.0).fill(c.ink_muted))
+        .child(el().grow(f32::from(blend)).h(TRACK_H).radius(radius::MARK).fill(c.ink_muted))
         .child(el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(c.ink))
-        .child(el().grow(f32::from(100 - blend)).h(TRACK_H).radius(2.0).fill(c.ink.alpha(0.1)));
+        .child(el().grow(f32::from(100 - blend)).h(TRACK_H).radius(radius::MARK).fill(c.ink.alpha(0.1)));
     row().gap(6.0).items_center().child(text("Board").font(ty::LABEL).color(c.ink_muted)).child(track).child(text("Library").font(ty::LABEL).color(c.ink_muted))
 }
 
@@ -428,8 +428,8 @@ fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let report = s.checks.inspection.as_ref()?;
     let page = report.shown()?;
     let close = Button::new("Close")
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
         .on_press(|s: &mut State| s.checks.inspection = None)
         .build(k)
         .key("checks-inspection-close");
@@ -499,7 +499,7 @@ fn status(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let line = if s.checks.rows.is_empty() { format!("{} {line}", empty_page(s)) } else { line };
     let exclusions = s.checks.badges().is_some_and(|badges| badges[2].0 > 0);
     let action = |key: &str, label: &str, pick: CheckPick| {
-        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
     };
     let actions = row()
         .flex_wrap()

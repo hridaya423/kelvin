@@ -244,8 +244,8 @@ fn toolbar(t: &LibFields, c: &Colors, layer: &mut Vec<El>) -> El {
             }
         })
         .build(k, layer);
-    let sidebar = Button::new("Fields").variant(ButtonVariant::Outline).control_size(ControlSize::Small).icon(&icons::SIDEBAR).help("Show or hide the list of fields.").on_press(|s: &mut State| s.lib_fields_sidebar()).build(k).key("libfields-sidebar");
-    let refresh = Button::new("Refresh").variant(ButtonVariant::Outline).control_size(ControlSize::Small).icon(&icons::REFRESH).help("Group the symbols again with the values that the table holds now.").on_press(|s: &mut State| s.lib_fields_regroup()).build(k).key("libfields-refresh");
+    let sidebar = Button::new("Fields").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).icon(&icons::SIDEBAR).help("Show or hide the list of fields.").on_press(|s: &mut State| s.lib_fields_sidebar()).build(k).key("libfields-sidebar");
+    let refresh = Button::new("Refresh").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).icon(&icons::REFRESH).help("Group the symbols again with the values that the table holds now.").on_press(|s: &mut State| s.lib_fields_regroup()).build(k).key("libfields-refresh");
     let grouping = Checkbox::new(t.grouping).on_toggle(|s: &mut State| s.lib_fields_grouping()).build(k).key("libfields-grouping").label("Group symbols");
     row().h(TOOLBAR_H).px(16.0).gap(16.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(sidebar).child(filter).child(scope).child(grouping).child(text("Group symbols").font(ty::LABEL).color(c.ink)).child(refresh)
 }
@@ -296,7 +296,7 @@ fn detail(t: &LibFields, column: &Column, c: &Colors) -> El {
     let error = t.field_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
     let remove = Button::new("Remove")
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .icon(&icons::REMOVE)
         .disabled(!user)
         .help(if user { "Every symbol loses this field when you apply." } else { "Mandatory and generated columns cannot be removed. Untick one to hide it." })
@@ -321,7 +321,7 @@ fn add_field(t: &LibFields, c: &Colors) -> El {
         .build(k)
         .key("libfields-new");
     let button = Button::new("Add field")
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .icon(&icons::ADD)
         .disabled(t.new_field.text.trim().is_empty())
         .help("Every symbol of the scope gets the field.")
@@ -351,8 +351,8 @@ fn footer(t: &LibFields, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_lib_fields()).build(&t.kit).key("libfields-cancel"))
-        .child(Button::new("Apply").variant(ButtonVariant::Outline).disabled(!t.dirty()).on_press(|s: &mut State| s.lib_fields_apply_and_stay()).build(&t.kit).key("libfields-apply"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_lib_fields()).build(&t.kit).key("libfields-cancel"))
+        .child(Button::new("Apply").variant(ButtonVariant::Neutral).disabled(!t.dirty()).on_press(|s: &mut State| s.lib_fields_apply_and_stay()).build(&t.kit).key("libfields-apply"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.lib_fields_ok()).build(&t.kit).key("libfields-ok"))
 }
 

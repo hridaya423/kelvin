@@ -67,7 +67,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], selected: &[String], sig
     let sweeps: Vec<usize> = run.traces.iter().enumerate().filter(|(_, trace)| trace.signal == signal).map(|(index, _)| index).collect();
     let swatch = match (at, sweeps.as_slice()) {
         (Some(_), [_, _, ..]) => row().w(SWEEP_SWATCH_W).h(10.0).children(sweeps.iter().map(|&index| el().w(SWEEP_SWATCH_W / sweeps.len() as f32).h(10.0).fill(trace_color(index)))),
-        _ => el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
+        _ => el().w(10.0).h(10.0).radius(radius::FULL).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
     };
     let (name, menu_name) = (signal.to_owned(), signal.to_owned());
     let selected_row = selected.iter().any(|name| name == signal);
@@ -127,12 +127,12 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
         .min_w(0.0);
     let command = if compact { command } else { command.autofocus() };
     let run = if simulator.running.is_some() {
-        Button::new("Stop Simulation").variant(ButtonVariant::Danger).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_stop()).build(k).key("sim-stop")
+        Button::new("Stop Simulation").variant(ButtonVariant::Danger).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_stop()).build(k).key("sim-stop")
     } else {
-        Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
+        Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
     };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
-    let edit = Button::new("Edit analysis").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
+    let edit = Button::new("Edit analysis").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(edit).child(run)
 }
 
@@ -338,8 +338,8 @@ fn format_form(s: &State, c: &Colors) -> El {
     }));
     let buttons = row()
         .gap(8.0)
-        .child(Button::new("Cancel").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_format_cancel()).build(k).key("sim-format-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_format_apply()).build(k).key("sim-format-ok"));
+        .child(Button::new("Cancel").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_format_cancel()).build(k).key("sim-format-cancel"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_format_apply()).build(k).key("sim-format-ok"));
     col().grow(1.0)
         .min_h(0.0)
         .px(12.0)
@@ -383,7 +383,7 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
     let editing = !measuring && simulator.editing_signal.is_some();
     let add = Button::new(if editing { "Update" } else { "Add" })
         .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .on_press(move |s: &mut State| if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() })
         .build(k)
         .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
@@ -592,9 +592,9 @@ fn tuner_slider(c: &Colors, tuner: &Tuner, track_w: f32) -> El {
             }
             s.simulator_tuner_slide(&slide, ((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as i32, d.phase == Phase::Up);
         })
-        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
-        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted))
-        .child(el().pin(Some(fill - 5.0), Some(TUNER_LINE_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink))
+        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(radius::FULL).fill(c.ink_muted))
+        .child(el().pin(Some(fill - 5.0), Some(TUNER_LINE_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(radius::FULL).fill(c.ink))
 }
 
 fn tuner_card(c: &Colors, k: &Kit, tuner: &Tuner, w: f32) -> El {
@@ -704,7 +704,7 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
         .key("sim-ngspice-path")
         .grow(1.0)
         .min_w(0.0);
-    let apply = Button::new("Use this path").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_use_path()).build(k).key("sim-ngspice-use");
+    let apply = Button::new("Use this path").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_use_path()).build(k).key("sim-ngspice-use");
     col().w(w)
         .h(h)
         .center()

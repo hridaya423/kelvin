@@ -17,7 +17,7 @@ use super::form_alternates::{self, AlternatesDraft};
 use super::form_table::{self, TableDraft};
 pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
-use super::super::chrome::caps;
+use super::super::chrome::{Weight, button, button_caps, caps};
 use super::super::model::{Units, length};
 use super::super::origin::OriginTransforms;
 use super::super::{PREVIEW, State, View};
@@ -1270,8 +1270,8 @@ fn choice_field(field: &Field, index: usize, chosen: Option<usize>, inline: Opti
 
 fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El {
     let lit = on == Some(true);
-    let knob = el().size(12.0, 12.0).radius(6.0).fill(if lit { c.accent_ink } else { c.ink_muted }).pin(Some(if lit { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST);
-    let track = el().size(28.0, 16.0).radius(8.0).fill(if lit { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(knob);
+    let knob = el().size(12.0, 12.0).radius(radius::FULL).fill(if lit { c.accent_ink } else { c.ink_muted }).pin(Some(if lit { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST);
+    let track = el().size(28.0, 16.0).radius(radius::FULL).fill(if lit { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(knob);
     let words = match on {
         Some(true) => "On",
         Some(false) => "Off",
@@ -1297,9 +1297,10 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
-fn field_view(form: &Form, index: usize, c: &Colors) -> El {
+fn field_view(form: &Form, index: usize, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let field = &form.fields[index];
-    if let Some(file) = form_import::file_row(form, index, c) {
+    if let Some(file) = form_import::file_row(form, index, t) {
         return file;
     }
     if let (Some(_), Input::Toggle(on)) = (&form.export, &field.input) {
@@ -1340,7 +1341,7 @@ fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
 pub(super) const PICKS_SHOWN: usize = 12;
 
 fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Colors) -> El {
-    let swatch = color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule));
+    let swatch = color.map(|color| el().size(10.0, 10.0).radius(radius::MARK).fill(color).border(0.5, c.rule));
     row().key(key)
         .h(24.0)
         .px(8.0)
@@ -1395,7 +1396,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
         .focusable(true)
         .role("button")
         .label("Show the choices")
-        .child(text(if open { "\u{25b4}" } else { "\u{25be}" }).font(ty::LABEL).color(c.ink_muted))
+        .child(super::super::chrome::choice_mark(c, open))
         .on_press(move |s: &mut State| {
             if let Some(form) = s.palette.form.as_mut() {
                 form.picker = if form.picker == Some(index) { None } else { Some(index) };
@@ -1463,7 +1464,7 @@ fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Col
     let state = chosen.unwrap_or(0);
     let words = field.choice_labels.get(state).cloned().unwrap_or_default();
     let mark = (state == 1).then(|| icon(&glyphs::CHECK_SMALL, 16.0).color(c.accent_ink));
-    let dash = (state == 0).then(|| el().size(8.0, 2.0).radius(1.0).fill(c.ink_muted));
+    let dash = (state == 0).then(|| el().size(8.0, 2.0).radius(radius::FULL).fill(c.ink_muted));
     let boxed = el().size(16.0, 16.0).radius(radius::KEYCAP).border(0.5, if state == 1 { c.accent } else { c.edge }).fill(if state == 1 { c.accent } else { c.well }).center().children(mark).children(dash);
     row().key(format!("arg-{name}"))
         .h(28.0)
@@ -1484,9 +1485,10 @@ fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Col
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
-pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, c: &Colors) -> El {
+pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let field = &form.fields[index];
-    if let Some(file) = form_import::file_row(form, index, c) {
+    if let Some(file) = form_import::file_row(form, index, t) {
         return file;
     }
     let control = match &field.input {
@@ -1500,13 +1502,13 @@ pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: 
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
     let control = match browse {
-        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, c).on_press(press)),
+        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, &t.kit).on_press(press)),
         None => control,
     };
     let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
     label = match &field.source {
-        Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),
+        Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(radius::MARK).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),
         None => label.child(text(field.label.clone()).font(ty::LABEL).color(c.ink).w_full().wrap()),
     };
     if let Some(height) = first_line {
@@ -1535,7 +1537,7 @@ fn page_preview(c: &Colors) -> El {
 
 fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
-    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(12.0).py(10.0).gap(8.0);
+    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(space::DIALOG_PAD).py(10.0).gap(8.0);
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
     for (i, control) in dialog.controls.iter().enumerate() {
@@ -1551,12 +1553,12 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
                 fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
             }
         }
-        fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, c));
+        fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, &s.theme));
     }
-    fields = fields.children(form_alternates::section(form, dialog, c));
+    fields = fields.children(form_alternates::section(form, dialog, &s.theme));
     let zones = crate::dialogs::pcb::zone_manager::order(s, form);
     if !form.rows.is_empty() {
-        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
+        fields = fields.child(super::form_zone::toolbar(&s.theme)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
         if form.cursor.is_some() {
             fields = fields.child(super::form_zone::preview(c));
         }
@@ -1575,7 +1577,8 @@ fn matching_count(n: usize) -> String {
     }
 }
 
-fn footer(form: &Form, c: &Colors) -> El {
+fn footer(s: &State, form: &Form) -> El {
+    let c = &s.theme.c;
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
         Outcome::Missing(names) => (
@@ -1603,44 +1606,27 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Failed(message) => (message.clone(), c.error),
     };
     let ready = matches!(form.outcome, Outcome::Preview(_) | Outcome::Ready(_)) || (form.export.is_some() && matches!(form.outcome, Outcome::Failed(_)));
-    let bar = row().h(space::CONTROL)
-        .px(12.0)
-        .gap(12.0)
-        .items_center()
-        .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2));
+    let k = &s.theme.kit;
+    let summary = text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2);
+    let bar = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
+    let cancel = button(k, "dialog-cancel", "Cancel", Weight::Secondary).on_press(close);
+    let main = |key: String, label: &str| button_caps(k, c, key, label, vec!["Enter".to_owned()], Weight::Primary).on_press(enter).opacity(if ready { 1.0 } else { 0.4 });
     let Some(dialog) = form.dialog else {
-        return bar.child(
-            row().gap(6.0)
-                .items_center()
-                .opacity(if ready { 1.0 } else { 0.4 })
-                .child(caps(c, &["\u{21b5}".into()]))
-                .child(text(form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() })).font(ty::LABEL).color(c.ink_muted)),
-        );
+        let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() });
+        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb));
     };
-    let enter_cap = || caps(c, &["\u{21b5}".into()]);
-    let others = dialog.buttons.iter().enumerate().map(|(i, b)| {
-        let press = b.press;
-        let primary = dialog.default == Some(i);
-        row().gap(6.0)
-            .items_center()
-            .children(primary.then(enter_cap))
-            .child(super::hotkeys::button(&format!("dialog-button-{i}"), b.label, primary, c).on_press(press))
-    });
-    let primary = dialog.default.is_none();
-    let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
-    if dialog.buttons.len() > 4 {
-        let mut others: Vec<El> = others.collect();
+    let others: Vec<El> = dialog.buttons.iter().enumerate().map(|(i, b)| {
+        if dialog.default == Some(i) { main(format!("dialog-button-{i}"), b.label) } else { button(k, format!("dialog-button-{i}"), b.label, Weight::Secondary).on_press(b.press) }
+    }).collect();
+    let run = (!dialog.apply.is_empty()).then(|| if dialog.default.is_none() { main("dialog-apply".to_owned(), dialog.apply) } else { button(k, "dialog-apply", dialog.apply, Weight::Secondary).on_press(apply) });
+    if others.len() > 4 {
+        let mut others = others;
         let rest = others.split_off(others.len().div_ceil(2));
-        let strip = |items: Vec<El>| row().gap(8.0).items_center().children(items);
-        let strips = col().gap(6.0).px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(strip(others)).child(strip(rest));
-        let bar = bar.border_sides([0.0; 4], c.rule);
-        return col().child(strips).child(bar.child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run)));
+        let strip = |items: Vec<El>| row().gap(space::BUTTON_GAP).items_center().children(items);
+        let strips = col().gap(space::BUTTON_GAP).px(space::DIALOG_PAD).py(space::BUTTON_GAP).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(strip(others)).child(strip(rest));
+        return col().child(strips).child(bar.child(summary).child(cancel).children(run));
     }
-    if dialog.apply.is_empty() {
-        return bar.children(others);
-    }
-    bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
+    bar.children(others).child(summary).child(cancel).children(run)
 }
 
 const ABOUT_H: f32 = 76.0;
@@ -1648,15 +1634,15 @@ const ABOUT_H: f32 = 76.0;
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()
-        .h(44.0)
-        .px(12.0)
+        .h(space::DIALOG_HEADER_H)
+        .px(space::DIALOG_PAD)
         .gap(12.0)
         .items_center()
         .child(text(s.tr(form.dialog.map_or(form.title, |d| d.title)).to_owned()).font(ty::BODY_STRONG).color(c.ink))
         .child(text(form.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(space::DIALOG_PAD).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
     let below_h = below.as_ref().map_or(0.0, |(_, height)| *height);
@@ -1665,11 +1651,11 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         Some(dialog) => dialog_fields(s, form, dialog, room - page_preview_height(dialog), c),
         None if reported => col().key("arg-fields"),
         None => {
-            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name)) && !(form.import.is_some() && form.fields[i].def.name == "document")).map(|i| field_view(form, i, c)));
+            let fields = col().key("arg-fields").px(space::DIALOG_PAD).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name)) && !(form.import.is_some() && form.fields[i].def.name == "document")).map(|i| field_view(form, i, &s.theme)));
             fields.max_h(room - below_h - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         }
     };
-    let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(space::DIALOG_PAD).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     let card = col().key("arg-form")
         .w_full()
         .child(header)
@@ -1677,10 +1663,10 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
         .children(form.dialog.filter(|dialog| crate::dialogs::page_settings::is_page_settings(dialog)).map(|_| page_preview(c)))
-        .children(below.map(|(line, _)| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
+        .children(below.map(|(line, _)| row().px(space::DIALOG_PAD).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
         .children(report_panel(form, room, c))
         .children(empty)
-        .child(footer(form, c))
+        .child(footer(s, form))
         .on_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();

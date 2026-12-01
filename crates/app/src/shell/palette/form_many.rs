@@ -53,7 +53,7 @@ fn item(key: String, label: &str, swatch: Option<Color>, on: bool, c: &Colors) -
         .label(label.to_owned())
         .motion(motion::FAST)
         .child(mark)
-        .child(el().size(8.0, 8.0).radius(4.0).fill(swatch.unwrap_or(Color::TRANSPARENT)))
+        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(swatch.unwrap_or(Color::TRANSPARENT)))
         .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 
@@ -177,7 +177,7 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
         .child(quick(format!("arg-{name}-none"), "None", none, c).on_press(move |s: &mut State| set_all(s, index, name, |_| false)))
         .children(field.movable.then(|| quick(format!("arg-{name}-stackup"), "Stackup order", false, c).on_press(move |s: &mut State| stackup_order(s, index, name))))
         .child(el().grow(1.0))
-        .child(text(format!("{count} of {}", ticked.len())).font(ty::FIGURE).color(if none && !field.movable { c.warning } else { c.ink_muted }));
+        .child(text(format!("{count} of {}", ticked.len())).font(ty::FIGURE).color(if none && field.def.required { c.warning } else { c.ink_muted }));
     if field.movable {
         let last = field.picks.len().saturating_sub(1);
         let rows = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {

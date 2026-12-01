@@ -52,7 +52,7 @@ pub fn identity(s: &State) -> El {
         .gap(10.0)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
-        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
         .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
@@ -95,11 +95,11 @@ fn cursor_sizing(s: &State) -> &'static str {
         _ => false,
     };
     if polar {
-        "X 00000.000  Y 00000.000  mil  r 00000.000  theta -000.000"
+        "X 00000.0000  Y 00000.0000  mil  r 00000.0000  theta -000.000"
     } else if s.local_origin() != V2::ZERO {
-        "X 00000.000  Y 00000.000  mil  dx 00000.000  dy 00000.000"
+        "X 00000.0000  Y 00000.0000  mil  dx 00000.0000  dy 00000.0000"
     } else {
-        "X 00000.000  Y 00000.000  mil"
+        "X 00000.0000  Y 00000.0000  mil"
     }
 }
 
@@ -124,7 +124,7 @@ pub fn status(s: &State) -> El {
         .children(board.then(|| {
             row().gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
+                .child(el().size(10.0, 10.0).radius(radius::MARK).fill(s.layer_color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink))
         }))
         .children(drawn.then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));

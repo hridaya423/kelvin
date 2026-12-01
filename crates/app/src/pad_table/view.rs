@@ -204,7 +204,7 @@ fn footer(t: &PadTable, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_pad_table()).build(k).key("pads-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_pad_table()).build(k).key("pads-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pad_table_ok()).build(k).key("pads-ok"))
 }
 

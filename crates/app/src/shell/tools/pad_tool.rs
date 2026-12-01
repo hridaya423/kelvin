@@ -20,7 +20,7 @@ use super::select::DRAG_SLOP;
 use super::{Active, editor, per_point, screen, world};
 use crate::dialogs::pcb::RENUMBER_PADS;
 use crate::shell::palette::form::Creating;
-use crate::theme::text as ty;
+use crate::theme::{radius, text as ty};
 
 const GHOST_ERROR: i32 = 5_000;
 const PICK_SLOP: f64 = 2.0;
@@ -324,7 +324,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
                 }
                 if let Some(label) = numbered {
                     let at = to_screen(pad.pos);
-                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(4.0).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 30.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
+                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(radius::KEYCAP).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 30.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
                 }
             }
         }

@@ -36,7 +36,7 @@ fn assign(s: &State) -> Option<&Assign> {
 }
 
 fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
-    let mark = el().w(14.0).h(14.0).radius(3.0).items_center().justify_center().border(1.0, if on { c.ink } else { c.ink_muted }).fill(if on { c.ink } else { Color::TRANSPARENT }).children(on.then(|| text("\u{2713}").font(ty::MICRO).color(c.raised)));
+    let mark = el().w(14.0).h(14.0).radius(radius::CHECK).items_center().justify_center().border(1.0, if on { c.ink } else { c.ink_muted }).fill(if on { c.ink } else { Color::TRANSPARENT }).children(on.then(|| text("\u{2713}").font(ty::MICRO).color(c.raised)));
     row().key(format!("fp-pill-{key}"))
         .h(28.0)
         .px(10.0)
@@ -57,7 +57,7 @@ fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn
 }
 
 fn button(a: &Assign, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
-    Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&a.kit).key(key)
+    Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&a.kit).key(key)
 }
 
 fn move_cursor(s: &mut State, down: bool, symbols: bool) {
@@ -299,13 +299,13 @@ fn loading_pane(c: &Colors, a: &Assign) -> El {
                 .label(a.loading_line())
                 .child(text("Load Footprint Libraries").font(ty::BODY_STRONG).color(c.ink))
                 .child(text(a.loading_line()).font(ty::LABEL).color(c.ink_muted))
-                .child(el().w(track_w).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().w(fill).h(4.0).radius(2.0).fill(c.ink_muted)))
+                .child(el().w(track_w).h(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().w(fill).h(4.0).radius(radius::FULL).fill(c.ink_muted)))
                 .child(text("The symbols stay usable while the libraries load. Footprints appear here when the list is ready.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(360.0)),
         )
 }
 
 fn small(a: &Assign, key: String, title: &'static str, enabled: bool, press: impl Fn(&mut State) + 'static) -> El {
-    Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&a.kit).key(key)
+    Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&a.kit).key(key)
 }
 
 fn browse_equ(_: &mut State, tx: &mut Tx) {
@@ -367,7 +367,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
                 .items_center()
                 .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
                 .child(el().grow(1.0).min_w(0.0).child(input))
-                .child(Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
+                .child(Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
                 .child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())),
         )
 }
@@ -441,23 +441,23 @@ fn footer(s: &State, a: &Assign) -> El {
     };
     let buttons = match a.ask {
         Some(Ask::DeleteAll) => vec![
-            Button::new("Keep").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
+            Button::new("Keep").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
             Button::new("Delete All").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_delete_all()).build(&a.kit).key("fp-confirm-delete-all"),
         ],
         Some(Ask::Discard) => vec![
-            Button::new("Keep Editing").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
+            Button::new("Keep Editing").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_keep_editing()).build(&a.kit).key("fp-keep"),
             Button::new("Discard").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_discard()).build(&a.kit).key("fp-discard"),
         ],
         None => vec![
-            Button::new("Undo").variant(ButtonVariant::Outline).disabled(!a.model.can_undo()).on_press(|s: &mut State| s.fp_undo(false)).build(&a.kit).key("fp-undo"),
-            Button::new("Redo").variant(ButtonVariant::Outline).disabled(!a.model.can_redo()).on_press(|s: &mut State| s.fp_undo(true)).build(&a.kit).key("fp-redo"),
-            Button::new("Save to Schematic").variant(ButtonVariant::Outline).on_press(|s: &mut State| {
+            Button::new("Undo").variant(ButtonVariant::Neutral).disabled(!a.model.can_undo()).on_press(|s: &mut State| s.fp_undo(false)).build(&a.kit).key("fp-undo"),
+            Button::new("Redo").variant(ButtonVariant::Neutral).disabled(!a.model.can_redo()).on_press(|s: &mut State| s.fp_undo(true)).build(&a.kit).key("fp-redo"),
+            Button::new("Save to Schematic").variant(ButtonVariant::Neutral).on_press(|s: &mut State| {
                 s.fp_save(false);
             }).build(&a.kit).key("fp-save"),
-            Button::new("Save to Schematic and File").variant(ButtonVariant::Outline).on_press(|s: &mut State| {
+            Button::new("Save to Schematic and File").variant(ButtonVariant::Neutral).on_press(|s: &mut State| {
                 s.fp_save(true);
             }).build(&a.kit).key("fp-save-file"),
-            Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fp_close()).build(&a.kit).key("fp-cancel"),
+            Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_close()).build(&a.kit).key("fp-cancel"),
             Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_save_and_close()).build(&a.kit).key("fp-ok"),
         ],
     };

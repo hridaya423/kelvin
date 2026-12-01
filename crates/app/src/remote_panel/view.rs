@@ -19,7 +19,7 @@ fn header(p: &RemotePanel, c: &Colors) -> El {
         .opacity(if p.selected.is_some() && p.phase != Phase::Preparing { 1.0 } else { 0.4 })
         .help("Reload current provider page")
         .on_press(|s: &mut State| s.remote_panel_show());
-    let configure = Button::new("Configure...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.remote_panel_configure()).build(&p.kit).key("remote-configure");
+    let configure = Button::new("Configure...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.remote_panel_configure()).build(&p.kit).key("remote-configure");
     row().h(space::CONTROL).pl(12.0).pr(8.0).gap(4.0).items_center().child(text(TITLE).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(reload).child(configure)
 }
 
@@ -58,7 +58,7 @@ fn body(p: &RemotePanel, c: &Colors) -> El {
     };
     match p.phase {
         Phase::Idle => message(c, &format!("Browse {}", title_of(entry)), "The page of the provider loads in this panel when you choose Show page. Nothing is sent before.").child(
-            Button::new("Show page").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.remote_panel_show()).build(&p.kit).key("remote-show"),
+            Button::new("Show page").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.remote_panel_show()).build(&p.kit).key("remote-show"),
         ),
         Phase::Preparing => message(c, &format!("Contacting {}", host_of(&entry.metadata_url)), "Loading the details of the provider."),
         Phase::Showing => {

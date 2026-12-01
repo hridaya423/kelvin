@@ -39,7 +39,7 @@ fn step_summary(page: Page) -> &'static str {
 }
 
 fn step_row(c: &Colors, number: usize, page: Page) -> El {
-    let badge = el().w(24.0).h(24.0).radius(12.0).fill(c.active).center().child(text(number.to_string()).font(ty::LABEL).color(c.ink));
+    let badge = el().w(24.0).h(24.0).radius(radius::FULL).fill(c.active).center().child(text(number.to_string()).font(ty::LABEL).color(c.ink));
     row().gap(12.0)
         .items_center()
         .child(badge)
@@ -85,7 +85,7 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
 fn settings(p: &StartWizard, c: &Colors) -> El {
     let previous = if p.found.is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
     let import = RadioGroup::new()
-        .item(RadioItem::new(previous, p.import_settings).disabled(p.found.is_empty() && p.path.text.trim().is_empty()).on_select(|s: &mut State| s.start_wizard_import(true)))
+        .item(RadioItem::new(previous, p.import_settings).disabled(!p.can_import_settings()).on_select(|s: &mut State| s.start_wizard_import(true)))
         .build(&p.kit);
     let defaults = RadioGroup::new().item(RadioItem::new("Start with default settings", !p.import_settings).on_select(|s: &mut State| s.start_wizard_import(false))).build(&p.kit);
     let path = TextInput::new(&p.path)
@@ -98,7 +98,7 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
         .on_edit(|s: &mut State| super::path_edit(s))
         .build(&p.kit)
         .key("wizard-path");
-    let browse = Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
+    let browse = Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
     let error = (p.import_settings && !p.path_is_valid()).then(|| text("The selected path does not contain valid Kelvin settings.").font(ty::LABEL).color(c.error));
     col().gap(12.0)
         .child(heading(c, "How would you like to configure Kelvin?"))
@@ -184,19 +184,19 @@ fn asking(p: &StartWizard, c: &Colors) -> El {
         .child(
             row().gap(8.0)
                 .child(Button::new("Keep going").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.start_wizard_keep_going()).build(&p.kit).key("wizard-keep-going"))
-                .child(Button::new("Use default settings").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.start_wizard_cancel()).build(&p.kit).key("wizard-use-defaults")),
+                .child(Button::new("Use default settings").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.start_wizard_cancel()).build(&p.kit).key("wizard-use-defaults")),
         )
 }
 
 fn footer(p: &StartWizard, c: &Colors) -> El {
-    let back = Button::new("Back").variant(ButtonVariant::Outline).disabled(p.at == 0 || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_back()).build(&p.kit).key("wizard-back");
+    let back = (p.at > 0).then(|| Button::new("Back").variant(ButtonVariant::Neutral).disabled(p.asking_cancel).on_press(|s: &mut State| s.start_wizard_back()).build(&p.kit).key("wizard-back"));
     let go = if p.last() {
         Button::new("Finish").variant(ButtonVariant::Submit).disabled(!p.can_go_on() || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_finish()).build(&p.kit).key("wizard-finish")
     } else {
         Button::new("Next").variant(ButtonVariant::Submit).disabled(!p.can_go_on() || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_next()).build(&p.kit).key("wizard-next")
     };
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).disabled(p.asking_cancel).on_press(|s: &mut State| s.start_wizard_ask_cancel()).build(&p.kit).key("wizard-cancel");
-    row().h(FOOTER_H).px(16.0).gap(8.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(cancel).child(spacer()).child(back).child(go)
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).disabled(p.asking_cancel).on_press(|s: &mut State| s.start_wizard_ask_cancel()).build(&p.kit).key("wizard-cancel");
+    row().h(FOOTER_H).px(16.0).gap(8.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(cancel).child(spacer()).children(back).child(go)
 }
 
 pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
@@ -207,8 +207,8 @@ pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let page = p.page();
-    let step = text(format!("Step {} of {}", p.at + 1, p.pages.len())).font(ty::LABEL).color(c.ink_muted);
-    let title = row().h(HEADER_H).px(16.0).gap(12.0).items_center().child(text(format!("{TITLE}: {}", page_title(page))).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(step);
+    let step = p.step().map(|(at, of)| text(format!("Step {at} of {of}")).font(ty::LABEL).color(c.ink_muted));
+    let title = row().h(HEADER_H).px(16.0).gap(12.0).items_center().child(text(format!("{TITLE}: {}", page_title(page))).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).children(step);
     let content = match page {
         Page::Welcome => welcome(p, c),
         Page::Settings => settings(p, c),

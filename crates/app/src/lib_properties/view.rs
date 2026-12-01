@@ -83,7 +83,7 @@ fn field_row(p: &LibProperties, c: &Colors, at: usize) -> El {
     };
     let size = input(p, &draft.size, format!("libprops-field-size-{at}"), "Text size", Some(fields_w::SIZE), move |s| fields::size_edit(s, at));
     let actions = row().w(fields_w::ACTIONS).shrink().gap(2.0).items_center().children((!draft.mandatory).then(|| {
-        let small = |label: &'static str, key: &'static str, press: fn(&mut State, usize)| Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| press(s, at)).build(&p.kit).key(format!("{key}-{at}"));
+        let small = |label: &'static str, key: &'static str, press: fn(&mut State, usize)| Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| press(s, at)).build(&p.kit).key(format!("{key}-{at}"));
         row()
             .gap(2.0)
             .child(small("Up", "libprops-field-up", |s, at| s.lib_properties_move_field(at, false)))
@@ -152,8 +152,8 @@ fn fields_tab(p: &LibProperties, c: &Colors) -> El {
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(Button::new("Add field").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_properties_add_field()).build(&p.kit).key("libprops-add-field"))
-        .child(Button::new("Edit Simulation Model…").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_properties_edit_sim_model()).build(&p.kit).key("libprops-sim-model"));
+        .child(Button::new("Add field").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.lib_properties_add_field()).build(&p.kit).key("libprops-add-field"))
+        .child(Button::new("Edit Simulation Model…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.lib_properties_edit_sim_model()).build(&p.kit).key("libprops-sim-model"));
     col().grow(1.0).min_h(0.0).child(heads).child(rows).child(add)
 }
 
@@ -165,7 +165,7 @@ fn list(p: &LibProperties, c: &Colors, which: &'static str, edits: &[rune::TextE
             .items_center()
             .min_h(ROW_H)
             .child(input(p, edit, format!("libprops-{which}-edit-{at}"), label, Some(460.0), move |s| edit_of(s, at)))
-            .child(Button::new("Delete").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| s.lib_properties_list(which, false, at)).build(&p.kit).key(format!("libprops-{which}-delete-{at}")))
+            .child(Button::new("Delete").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.lib_properties_list(which, false, at)).build(&p.kit).key(format!("libprops-{which}-delete-{at}")))
     });
     col()
         .gap(4.0)
@@ -173,7 +173,7 @@ fn list(p: &LibProperties, c: &Colors, which: &'static str, edits: &[rune::TextE
         .py(12.0)
         .children(hint.map(|hint| text(hint).font(ty::LABEL).color(c.ink_muted)))
         .children(rows)
-        .child(row().py(6.0).child(Button::new(add_label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.lib_properties_list(which, true, 0)).build(&p.kit).key(format!("libprops-{which}-add"))))
+        .child(row().py(6.0).child(Button::new(add_label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.lib_properties_list(which, true, 0)).build(&p.kit).key(format!("libprops-{which}-add"))))
 }
 
 fn units(p: &LibProperties, c: &Colors) -> El {
@@ -247,7 +247,7 @@ fn footer(p: &LibProperties, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_lib_properties()).build(&p.kit).key("libprops-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_lib_properties()).build(&p.kit).key("libprops-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.lib_properties_ok()).build(&p.kit).key("libprops-ok"))
 }
 

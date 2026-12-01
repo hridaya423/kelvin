@@ -49,7 +49,7 @@ pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_symbol_checker()).build(&p.kit).key("symbol-checker-close"));
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_symbol_checker()).build(&p.kit).key("symbol-checker-close"));
     let sheet = col()
         .key("symbol-checker")
         .w(w)

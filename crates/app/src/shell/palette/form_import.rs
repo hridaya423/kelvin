@@ -331,14 +331,15 @@ fn recent_chip(at: usize, file: &str, c: &Colors) -> El {
         .child(text(name).font(ty::LABEL).color(c.ink_muted))
 }
 
-pub fn file_row(form: &Form, index: usize, c: &Colors) -> Option<El> {
+pub fn file_row(form: &Form, index: usize, t: &crate::theme::Theme) -> Option<El> {
+    let c = &t.c;
     let draft = form.import.as_ref()?;
     let field = &form.fields[index];
     let Input::Text(edit) = &field.input else { return None };
     if field.def.name != draft.field {
         return None;
     }
-    let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, c).on_press(toggle_browse);
+    let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, &t.kit).on_press(toggle_browse);
     let input = row().gap(8.0).items_center().w_full().child(text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0)).child(browse);
     let status = match (&field.error, readout(form)) {
         (Some(error), _) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),

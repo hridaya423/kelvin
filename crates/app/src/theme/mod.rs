@@ -3,8 +3,11 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 mod colors;
 mod layers;
 pub mod motion;
+pub mod plot;
 pub mod schematic;
 pub mod text;
+#[cfg(test)]
+mod tests;
 
 pub use colors::Colors;
 pub use layers::LayerPalette;
@@ -18,6 +21,9 @@ pub mod radius {
     pub const SHEET_ROW: f32 = SHEET - SHEET_INSET;
     pub const TIP: f32 = 6.0;
     pub const KEYCAP: f32 = 4.0;
+    pub const MARK: f32 = 2.0;
+    pub const CHECK: f32 = KEYCAP;
+    pub const FULL: f32 = 1000.0;
 }
 
 pub mod space {
@@ -27,15 +33,21 @@ pub mod space {
     pub const ROW_H: f32 = 28.0;
     pub const ROW_PAD: f32 = 8.0;
     pub const STATUS_H: f32 = 28.0;
+    pub const DIALOG_HEADER_H: f32 = 48.0;
+    pub const DIALOG_FOOTER_H: f32 = 56.0;
+    pub const DIALOG_PAD: f32 = 16.0;
+    pub const BUTTON_GAP: f32 = 8.0;
 }
 
 pub struct Theme {
     pub c: Colors,
+    pub kit: Kit,
 }
 
 impl Theme {
     pub fn cold() -> Theme {
-        Theme { c: Colors::cold() }
+        let c = Colors::cold();
+        Theme { kit: kit(&c), c }
     }
 }
 
@@ -43,6 +55,9 @@ pub fn kit(c: &Colors) -> Kit {
     let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
     kit.c.submit_fg = c.accent_ink;
     kit.c.submit_icon = c.accent_ink;
+    kit.c.bg_icon_button_contrast = c.accent;
+    kit.c.submit_highlight = rune::Color::TRANSPARENT;
+    kit.elevation.button_contrast = Vec::new();
     kit.c.text_muted = c.ink_muted;
     kit.c.icon_muted = c.ink_muted;
     kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };

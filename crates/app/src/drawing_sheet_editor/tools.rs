@@ -150,7 +150,7 @@ pub fn grid_overlay(s: &State) -> Option<El> {
 }
 
 pub fn grid_label(s: &State) -> String {
-    format!("{:.2} mm", f64::from(grid(s)) / IU_PER_MM)
+    crate::shell::model::length_text((f64::from(grid(s)) / IU_PER_MM * 1e6).round() as i64, crate::shell::model::Units::Mm)
 }
 
 pub fn step_grid(s: &mut State, finer: bool) {

@@ -437,9 +437,17 @@ fn stackup_rank(id: LayerId) -> (u8, u8) {
 }
 
 pub fn length(nm: i64, units: Units) -> (String, &'static str) {
-    match units {
-        Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
-        Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),
-        Units::Inch => (format!("{:.4}", nm as f64 / 25_400_000.0), "in"),
-    }
+    use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+    use kelvin_engine::properties::units::message_text_from_value;
+    let (eda, unit) = match units {
+        Units::Mm => (EdaUnits::Mm, "mm"),
+        Units::Mil => (EdaUnits::Mils, "mil"),
+        Units::Inch => (EdaUnits::Inch, "in"),
+    };
+    (message_text_from_value(&PCB_IU_SCALE, eda, nm as f64, false, EdaDataType::Distance), unit)
+}
+
+pub fn length_text(nm: i64, units: Units) -> String {
+    let (value, unit) = length(nm, units);
+    format!("{value} {unit}")
 }

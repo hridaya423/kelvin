@@ -160,7 +160,7 @@ fn outcome(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let offer = o.force_push.then(|| {
         row().gap(8.0)
             .child(spacer())
-            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.vcs.outcome = None).build(k).key("vcs-force-cancel"))
+            .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.vcs.outcome = None).build(k).key("vcs-force-cancel"))
             .child(
                 Button::new("Force push")
                     .variant(ButtonVariant::Danger)
@@ -287,7 +287,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         row().gap(8.0)
             .items_center()
             .child(col().grow(1.0).min_w(0.0).child(quiet("The open design has edits that no save wrote. The commit takes the files as saved.", c)))
-            .child(Button::new("Save").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.run(crate::shell::keymap::Action::Save)).build(k).key("vcs-save"))
+            .child(Button::new("Save").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.run(crate::shell::keymap::Action::Save)).build(k).key("vcs-save"))
     });
     col().child(head)
         .child(list)
@@ -359,7 +359,7 @@ fn history(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
             .child(text(selected.map_or_else(String::new, Snapshot::details)).font(ty::FIGURE).color(c.ink).wrap());
         let hash = selected.map(|snapshot| snapshot.hash.clone());
         let restore = Button::new("Restore")
-            .variant(ButtonVariant::Outline)
+            .variant(ButtonVariant::Neutral)
             .disabled(hash.is_none() || s.vcs.busy.is_some() || s.doc.dirty)
             .help(if s.doc.dirty { SAVE_FIRST } else { "Restore project files from the selected snapshot" })
             .on_press(move |s: &mut State| {
@@ -423,7 +423,7 @@ fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let typed = v.new_branch.text.trim().to_owned();
     let exists = info.all_branches.iter().any(|b| b.name == typed);
     let create = Button::new(if exists { "Switch" } else { "Add" })
-        .variant(ButtonVariant::Outline)
+        .variant(ButtonVariant::Neutral)
         .disabled(typed.is_empty() || typed == info.branch || dirty || v.busy.is_some())
         .help(if dirty { SAVE_FIRST } else if exists { "Switch to this branch" } else { "Create this branch and switch to it" })
         .on_press(|s: &mut State| {
@@ -518,7 +518,7 @@ fn remote(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .build(k)
         .key("vcs-remote-key");
     let browse = Button::new("Browse")
-        .variant(ButtonVariant::Outline)
+        .variant(ButtonVariant::Neutral)
         .disabled(busy)
         .help("Choose the private key file")
         .on_press_tx(|s: &mut State, tx| s.vcs_pick(tx))
@@ -694,12 +694,12 @@ fn repositories(v: &Vcs, k: &Kit, c: &Colors) -> El {
                     .items_center()
                     .child(Checkbox::new(repository.active).label("Active").on_toggle(move |s: &mut State| s.vcs_repository_toggle_active(index)).build(k).key(format!("vcs-repository-active-{index}")))
                     .child(spacer())
-                    .child(Button::new("Edit").variant(ButtonVariant::Outline).on_press(move |s: &mut State| s.vcs_repository_form(Some(index))).build(k).key(format!("vcs-repository-edit-{index}")))
-                    .child(Button::new("Remove").variant(ButtonVariant::Outline).on_press(move |s: &mut State| s.vcs_repository_remove(index)).build(k).key(format!("vcs-repository-remove-{index}"))),
+                    .child(Button::new("Edit").variant(ButtonVariant::Neutral).on_press(move |s: &mut State| s.vcs_repository_form(Some(index))).build(k).key(format!("vcs-repository-edit-{index}")))
+                    .child(Button::new("Remove").variant(ButtonVariant::Neutral).on_press(move |s: &mut State| s.vcs_repository_remove(index)).build(k).key(format!("vcs-repository-remove-{index}"))),
             )
     });
     let head = if list.is_empty() { Some(quiet("No repository has a saved sign-in yet.", c)) } else { None };
-    let add = row().child(spacer()).child(Button::new("Add repository").variant(ButtonVariant::Outline).disabled(v.repository_form.is_some()).on_press(|s: &mut State| s.vcs_repository_form(None)).build(k).key("vcs-repository-add"));
+    let add = row().child(spacer()).child(Button::new("Add repository").variant(ButtonVariant::Neutral).disabled(v.repository_form.is_some()).on_press(|s: &mut State| s.vcs_repository_form(None)).build(k).key("vcs-repository-add"));
     col().gap(8.0).children(v.repository_form.as_deref().map(|form| repository_form(form, k, c))).children(head).children(rows).child(add)
 }
 
@@ -736,7 +736,7 @@ fn repository_form(form: &RepositoryForm, k: &Kit, c: &Colors) -> El {
         .child(
             row().gap(8.0)
                 .child(spacer())
-                .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.vcs.repository_form = None).build(k).key("vcs-repository-cancel"))
+                .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.vcs.repository_form = None).build(k).key("vcs-repository-cancel"))
                 .child(Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.vcs_repository_save()).build(k).key("vcs-repository-save")),
         )
         .child(rule(c))
@@ -783,7 +783,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
     let k = kit(c);
     let body = match (&s.vcs.info, &s.vcs.load_error) {
         (_, Some(error)) => col().child(note("Git did not answer", error.clone(), c)).child(
-            row().px(PAD).pb(PAD).child(spacer()).child(Button::new("Try again").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.vcs_refresh()).build(&k)),
+            row().px(PAD).pb(PAD).child(spacer()).child(Button::new("Try again").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.vcs_refresh()).build(&k)),
         ),
         (None, None) => note("Reading the repository", "Git is reading the status of the project files.", c),
         (Some(info), None) if info.git_off || info.integration_disabled => col().child(git_off(s, info, &k, c)).children(outcome(s, &k, c)),

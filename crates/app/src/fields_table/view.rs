@@ -234,7 +234,7 @@ fn footer(t: &FieldsTable, c: &Colors) -> El {
         None => (line, c.ink_muted),
     };
     let undo = t.status.as_ref().is_some_and(|status| status.undo).then(|| {
-        Button::new("Undo").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("Ctrl+Z").on_press(|s: &mut State| s.fields_table_history(false)).build(&t.kit).key("fields-undo")
+        Button::new("Undo").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).shortcut("Ctrl+Z").on_press(|s: &mut State| s.fields_table_history(false)).build(&t.kit).key("fields-undo")
     });
     row().h(FOOTER_H)
         .px(16.0)
@@ -244,7 +244,7 @@ fn footer(t: &FieldsTable, c: &Colors) -> El {
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .children(undo)
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
 }
 
 pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {

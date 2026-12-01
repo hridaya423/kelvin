@@ -268,7 +268,7 @@ fn footer(s: &State, v: &Viewer) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(line).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.sv_close()).build(&v.kit).key("sv-close"))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.sv_close()).build(&v.kit).key("sv-close"))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> El {

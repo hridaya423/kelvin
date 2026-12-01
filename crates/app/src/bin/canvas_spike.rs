@@ -188,7 +188,7 @@ fn view(s: &Spike, _: &mut Cx<Spike>) -> El {
         .key("panel")
         .gap(6.0)
         .padding(14.0)
-        .radius(12.0)
+        .radius(radius::PANEL)
         .fill(t.card.alpha(0.82))
         .border(1.0, t.card_border)
         .shadow(8.0, 24.0, t.shadow)

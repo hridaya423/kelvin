@@ -244,7 +244,7 @@ fn toolbar(s: &State, v: &Viewer) -> El {
     let c = &s.theme.c;
     let selected = v.footprint_index();
     let last = v.footprints.len().saturating_sub(1);
-    let button = |key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)| Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&v.kit).key(key);
+    let button = |key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)| Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&v.kit).key(key);
     row().h(TOOLBAR_H)
         .px(16.0)
         .gap(6.0)
@@ -270,7 +270,7 @@ fn footer(s: &State, v: &Viewer) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(line).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fpv_close()).build(&v.kit).key("fpv-close"))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fpv_close()).build(&v.kit).key("fpv-close"))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> El {

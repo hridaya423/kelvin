@@ -60,8 +60,8 @@ fn toolbar(p: &ConfigurePaths, c: &Colors) -> El {
         .px(16.0)
         .gap(8.0)
         .items_center()
-        .child(Button::new("Add").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.configure_paths_add()).build(&p.kit).key("paths-add"))
-        .child(Button::new("Remove").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!removable).on_press(|s: &mut State| s.configure_paths_remove()).build(&p.kit).key("paths-remove"))
+        .child(Button::new("Add").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.configure_paths_add()).build(&p.kit).key("paths-add"))
+        .child(Button::new("Remove").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!removable).on_press(|s: &mut State| s.configure_paths_remove()).build(&p.kit).key("paths-remove"))
         .child(spacer())
         .child(text("Variables that the system defines take precedence over this table.").font(ty::LABEL).color(c.ink_muted))
 }
@@ -75,7 +75,7 @@ fn footer(p: &ConfigurePaths, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_configure_paths()).build(&p.kit).key("paths-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_configure_paths()).build(&p.kit).key("paths-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.configure_paths_ok()).build(&p.kit).key("paths-ok"))
 }
 

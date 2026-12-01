@@ -94,7 +94,7 @@ pub fn strip(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
             let button = |label: &'static str, key: &'static str, help: &'static str, disabled: bool, action: Option<Action>| {
                 Button::new(label)
                     .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Regular)
                     .disabled(disabled)
                     .help(help)
                     .on_press(move |s: &mut State| match action {
@@ -137,8 +137,8 @@ pub fn strip(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
                 .key("fields-variant-name")
                 .autofocus();
             let empty = entry.input.text.trim().is_empty() && entry.action != Action::Description;
-            let ok = Button::new("OK").control_size(ControlSize::Small).disabled(empty).on_press(|s: &mut State| s.fields_table_variant_commit()).build(k).key("fields-variant-ok");
-            let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.fields_table_variant_cancel()).build(k).key("fields-variant-cancel");
+            let ok = Button::new("OK").control_size(ControlSize::Regular).disabled(empty).on_press(|s: &mut State| s.fields_table_variant_commit()).build(k).key("fields-variant-ok");
+            let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.fields_table_variant_cancel()).build(k).key("fields-variant-cancel");
             let error = entry.error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink());
             line.child(input.grow(1.0).min_w(0.0)).child(ok).child(cancel).children(error)
         }

@@ -644,7 +644,7 @@ fn buttons(s: &State, chooser: &Chooser) -> El {
     let k = kit(&s.theme.c);
     let keep = Checkbox::new(chooser.keep).label("Place repeated copies").on_toggle(|s: &mut State| flip(s, true)).build(&k).key("chooser-keep").help("Keep the symbol selected for subsequent clicks.");
     let units = Checkbox::new(chooser.all_units).label("Place all units").on_toggle(|s: &mut State| flip(s, false)).build(&k).key("chooser-all-units").help("Sequentially place all units of the symbol.");
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| close(s)).build(&k).key("chooser-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| close(s)).build(&k).key("chooser-cancel");
     let ok = Button::new("OK").variant(ButtonVariant::Submit).disabled(chooser.hit().is_none_or(|hit| hit.lib_id.is_empty())).on_press(|s: &mut State| pick(s, None)).build(&k).key("chooser-ok");
     row().key("chooser-buttons").h(space::CONTROL).px(8.0).gap(24.0).items_center().child(keep).child(units).child(spacer()).child(cancel).child(ok)
 }

@@ -25,7 +25,7 @@ const SECTION_W: f32 = 22.0;
 const CHOICE_W: f32 = WIDTH - 8.0 - 16.0;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
-    let e = el().size(10.0, 10.0).radius(3.0);
+    let e = el().size(10.0, 10.0).radius(radius::MARK);
     let e = if copper { e.fill(color) } else { e.border(1.5, color) };
     e.opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
@@ -44,7 +44,7 @@ fn section(c: &Colors, color: Color, index: usize, core: &std::ops::RangeInclusi
         let bottom = if index == *core.end() { half } else { 0.0 };
         el().pin(Some(0.0), Some(top), Some(0.0), Some(bottom)).fill(c.ink.alpha(0.06))
     });
-    let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(1.0).fill(color);
+    let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(radius::MARK).fill(color);
     el().size(SECTION_W, space::ROW_H).items_center().children(core).child(bar.opacity(if visible { 1.0 } else { 0.3 }).motion(motion::FAST))
 }
 
@@ -145,7 +145,7 @@ pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>,
     let c = &s.theme.c;
     let mark = el().size(14.0, 14.0)
         .center()
-        .radius(4.0)
+        .radius(radius::CHECK)
         .border(1.0, if on { c.ink } else { c.ink_muted })
         .fill(if on { c.ink } else { Color::TRANSPARENT })
         .motion(motion::FAST)

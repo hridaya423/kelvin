@@ -27,6 +27,13 @@ fn open_and_type(rt: &mut rune::Runtime<State>, word: &str) -> (f64, Vec<f64>) {
         typed.push(ms(at));
     }
     assert_eq!(rt.state.chooser.as_ref().unwrap().filter.text.trim(), word.trim());
+    let rows_typed = rt.state.chooser.as_ref().unwrap().hits.len();
+    let waiting = Instant::now();
+    while super::chooser::loading(&rt.state) && waiting.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    println!("TIMING list of {word:?}: {rows_typed} rows after the last key, {} rows {:.1} ms later when the libraries were loaded", rt.state.chooser.as_ref().unwrap().hits.len(), ms(waiting));
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     for _ in 0..3 {
         rt.frame(1.0 / 60.0);

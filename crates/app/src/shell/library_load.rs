@@ -54,7 +54,8 @@ pub fn start(s: &mut State, then: Then) {
 
 impl State {
     pub(super) fn take_libraries(&mut self) -> bool {
-        let Some(load) = &self.library_load else { return false };
+        let previewed = chooser::take_preview(self);
+        let Some(load) = &self.library_load else { return previewed };
         let received = if rune::is_headless() { load.result.recv().map_err(|_| TryRecvError::Disconnected) } else { load.result.try_recv() };
         let manager = match received {
             Err(TryRecvError::Empty) => return false,

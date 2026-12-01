@@ -51,6 +51,7 @@ pub struct Chooser {
     pub footprint_drawn: bool,
     pub units_open: Vec<String>,
     previewed: Option<(String, i32, bool)>,
+    preview_due: u8,
 }
 
 pub struct Blocks {
@@ -67,7 +68,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), previewed: None }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), previewed: None, preview_due: 0 }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -238,8 +239,19 @@ pub fn search_again(s: &mut State) {
         chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
     }
     chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
-    refresh_preview(s);
+    chooser.preview_due = PREVIEW_AFTER_POLLS;
 }
+
+pub fn take_preview(s: &mut State) -> bool {
+    let Some(chooser) = s.chooser.as_mut().filter(|chooser| chooser.preview_due > 0) else { return false };
+    chooser.preview_due -= 1;
+    if chooser.preview_due == 0 {
+        refresh_preview(s);
+    }
+    true
+}
+
+const PREVIEW_AFTER_POLLS: u8 = 2;
 
 fn ensure_loading(s: &mut State, kind: LibraryKind) {
     let Some(engine) = s.engine.as_ref() else { return };

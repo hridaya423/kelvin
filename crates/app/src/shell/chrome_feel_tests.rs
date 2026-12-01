@@ -252,3 +252,31 @@ fn two_toasts_never_overlap_while_one_leaves_and_the_next_moves_into_its_place()
     }
     assert!(worst <= 1.0, "two toasts overlapped by {worst} points");
 }
+
+#[test]
+fn the_checks_list_keeps_its_selected_row_and_scroll_position_when_the_list_updates() {
+    let Some((mut rt, _)) = board() else { return };
+    rt.update(|s: &mut State, _| super::checks::scene(s, "drc"));
+    settle(&mut rt, 0.5);
+    let mut chosen = None;
+    rt.update(|s: &mut State, _| {
+        chosen = s.doc.violations.last().map(|v| v.id);
+        s.ui.selected_violation = chosen;
+    });
+    let Some(chosen) = chosen else { return };
+    let list = rt.elements().iter().find(|e| e.key.as_deref() == Some("violations")).map(|e| e.rect);
+    if let Some(list) = list {
+        let at = centre(list);
+        rt.pointer_move(at.0, at.1);
+        rt.wheel(at.0, at.1, 400.0);
+        settle(&mut rt, 0.6);
+    }
+    let offset = |rt: &rune::Runtime<State>| rt.elements().iter().find(|e| e.key.as_deref() == Some("violations")).map_or(0.0, |e| e.scrolled[1]);
+    let before = offset(&rt);
+    rt.update(|s: &mut State, _| s.sync_checks());
+    settle(&mut rt, 0.3);
+    let mut after = None;
+    rt.update(|s: &mut State, _| after = s.ui.selected_violation);
+    assert_eq!(after, Some(chosen), "the selected row stays selected");
+    assert_eq!(offset(&rt), before, "the list keeps its scroll position");
+}

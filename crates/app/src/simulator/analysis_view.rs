@@ -194,8 +194,8 @@ pub fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
         .gap(8.0)
         .items_center()
         .child(spacer())
-        .child(Button::new("Cancel").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_cancel()).build(k).key("sim-analysis-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_apply()).build(k).key("sim-analysis-ok"));
+        .child(Button::new("Cancel").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_analysis_cancel()).build(k).key("sim-analysis-cancel"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_analysis_apply()).build(k).key("sim-analysis-ok"));
     let body = col().px(16.0).py(12.0).gap(10.0).child(text(f.title.clone()).font(ty::BODY_STRONG).color(c.ink)).children(kinds).children(page(s, c)).children(settings(s, c)).children(error);
     col().w(w)
         .h(h)

@@ -12,7 +12,7 @@ const GAUGE_WIDTH: f32 = 96.0;
 const LIST_WIDTH: f32 = 300.0;
 
 fn gauge(c: &Colors, key: String, width: f32, fraction: f32) -> El {
-    el().h(4.0).w(width).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key(key).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width * fraction).radius(2.0).fill(c.ink_muted))
+    el().h(4.0).w(width).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width * fraction).radius(radius::FULL).fill(c.ink_muted))
 }
 
 pub fn status_item(s: &State) -> Option<El> {

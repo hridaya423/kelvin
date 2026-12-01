@@ -12,8 +12,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1360.0;
 const HEIGHT: f32 = 620.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SUMMARY_H: f32 = 44.0;
 const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;
@@ -191,10 +191,10 @@ fn footer(t: &FpFields, c: &Colors) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
-        .child(Button::new("Add Field").variant(ButtonVariant::Outline).on_press_tx(|s: &mut State, tx| s.fp_fields_add(tx)).build(k).key("fpf-add"))
-        .child(Button::new("Delete Field").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.fp_fields_delete()).build(k).key("fpf-delete"))
+        .child(Button::new("Add Field").variant(ButtonVariant::Neutral).on_press_tx(|s: &mut State, tx| s.fp_fields_add(tx)).build(k).key("fpf-add"))
+        .child(Button::new("Delete Field").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.fp_fields_delete()).build(k).key("fpf-delete"))
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_fp_fields()).build(k).key("fpf-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_fp_fields()).build(k).key("fpf-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.fp_fields_ok()).build(k).key("fpf-ok"))
 }
 

@@ -37,16 +37,16 @@ pub fn view(s: &State, p: &DestinationDialog, window: [f32; 2]) -> El {
     let title = p.title();
     let head = row().h(48.0).px(20.0).gap(16.0).items_center().child(text(title.clone()).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let description = TextInput::new(&p.description).width(None).label("Description").text_style(ty::LABEL).height(ROW_H + 4.0).on_edit(|s: &mut State| &mut form(s).description).build(&p.kit).key("destination-description");
-    let browse = Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(|s: &mut State, tx| s.destination_browse(tx)).build(&p.kit).key("destination-browse");
+    let browse = Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.destination_browse(tx)).build(&p.kit).key("destination-browse");
     let path = TextInput::new(&p.path).width(None).label("Destination path").text_style(ty::LABEL).height(ROW_H + 4.0).on_edit(|s: &mut State| &mut form(s).path).build(&p.kit).key("destination-path");
     let archive = (p.destination.destination_type == DestinationType::Archive).then(|| line(c, "Format", text("Zip").font(ty::LABEL).color(c.ink_muted)));
     let relative = p.relative.is_some().then(|| {
-        let yes = Button::new("Yes").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.destination_use_relative(true)).build(&p.kit).key("destination-relative-yes");
-        let no = Button::new("No").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.destination_use_relative(false)).build(&p.kit).key("destination-relative-no");
+        let yes = Button::new("Yes").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.destination_use_relative(true)).build(&p.kit).key("destination-relative-yes");
+        let no = Button::new("No").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.destination_use_relative(false)).build(&p.kit).key("destination-relative-no");
         row().key("destination-relative").px(20.0).py(4.0).gap(8.0).items_center().child(text("Use a path relative to the project folder?").font(ty::LABEL).color(c.ink)).child(spacer()).child(no).child(yes)
     });
     let error = p.error.clone().map(|message| row().px(20.0).py(4.0).child(text(message).font(ty::LABEL).color(c.error).wrap()));
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.destination_close()).build(&p.kit).key("destination-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.destination_close()).build(&p.kit).key("destination-cancel");
     let ok = Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.destination_ok()).build(&p.kit).key("destination-ok");
     let sheet = col()
         .key("destination")

@@ -196,9 +196,7 @@ fn a_run_of_one_rule_shows_what_tells_its_markers_apart() {
         "The current configuration does not include the footprint library 'Capacitor_THT'",
         "The current configuration does not include the footprint library 'Resistor_THT'",
     ];
-    assert_eq!(distinct_parts(&library), ["\u{2026}library 'Capacitor_THT'", "\u{2026}library 'Resistor_THT'"]);
-    let clearance = ["Clearance violation (board minimum clearance 0.3000 mm; actual 0.2000 mm)", "Clearance violation (board minimum clearance 0.3000 mm; actual 0.2296 mm)"];
-    assert_eq!(distinct_parts(&clearance), ["\u{2026}actual 0.2000 mm)", "\u{2026}actual 0.2296 mm)"]);
+    assert_eq!(distinct_parts(&library), library, "a row keeps the start of its message; the row cuts it in the middle");
     assert_eq!(distinct_parts(&["Same", "Same"]), ["", ""]);
     assert_eq!(without_severity("Excluded warning: A"), without_severity("Warning: A"));
 }

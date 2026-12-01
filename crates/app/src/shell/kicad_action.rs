@@ -95,7 +95,7 @@ impl State {
         match self.engine.as_ref()?.query("board.expand_connection", &args) {
             Ok(result) => Some(result["ids"].as_array()?.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect()),
             Err(error) => {
-                self.toast("Select Connection", error.to_string(), false);
+                self.toast("Select Connection", self.refusal_words(&error), false);
                 None
             }
         }

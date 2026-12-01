@@ -22,6 +22,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
+use super::pcb_footprint_children as children;
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_select::item_bbox;
 use super::pcb_swap::position;
@@ -35,7 +36,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
     description: "Rotates board items about a point; a positive angle turns counterclockwise on screen. Rotating a group \
                   or a generator rotates its members. Without a center, one item turns about its position (a rectangle, \
                   a polygon or a text box about its center), as KiCad's rotate does; several items need a center. \
-                  Locked items turn too.",
+                  Locked items turn too. A footprint field or text turns inside its footprint; a pad stands for its                   footprint unless free pads are allowed.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The board items to rotate.").required(),
         ArgDef::new("angle", ArgKind::Number, "The angle in degrees.").default("90"),
@@ -50,7 +51,7 @@ pub(super) const ITEM_FLIP: CommandDef = CommandDef {
     title: "Change side",
     description: "Flips board items to the other side of the board: each layer becomes its pair, text is mirrored, and \
                   a footprint flips with all its children. Without a center, one item flips about its position (a \
-                  rectangle about its center); several items need a center.",
+                  rectangle about its center); several items need a center. A footprint field or text flips inside                   its footprint; a pad stands for its footprint unless free pads are allowed.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The board items to flip.").required(),
         ArgDef::new("direction", ArgKind::Text, "The flip: left_right mirrors x, top_bottom mirrors y.").default("\"top_bottom\"").values(DIRECTIONS),
@@ -123,13 +124,16 @@ fn direction(args: &Args, name: &str) -> FlipDirection {
     if args.text(name) == "left_right" { FlipDirection::LeftRight } else { FlipDirection::TopBottom }
 }
 
-fn centre(commit: &Commit, args: &Args, at_center: fn(BoardRef) -> bool) -> Result<V2, CommandError> {
+fn centre(commit: &Commit, args: &Args, named: &[Kiid], inside: &[children::Child], at_center: fn(BoardRef) -> bool) -> Result<V2, CommandError> {
     if let Some([x, y]) = args.opt_point("center") {
         let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument("center", "the point is out of range".to_string()));
         return Ok(V2::new(coordinate(x)?, coordinate(y)?));
     }
     let needs = || CommandError::argument("center", "several items, a group or a generator need a center".to_string());
-    let [id] = args.ids("ids") else { return Err(needs()) };
+    if let ([], [child]) = (named, inside) {
+        return children::position(commit, *child).ok_or_else(needs);
+    }
+    let ([id], []) = (named, inside) else { return Err(needs()) };
     let item = board_view(commit, *id)?;
     if matches!(item, BoardRef::Group(_) | BoardRef::Generator(_)) {
         return Err(needs());
@@ -167,16 +171,19 @@ fn refuse(commit: &Commit, ids: &[Kiid], angle: Option<EdaAngle>) -> Result<(), 
 
 fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let angle = EdaAngle(args.number("angle"));
-    let named = args.ids("ids");
-    let ids = expanded(commit, named)?;
+    let (named, inside) = children::split(commit, args.ids("ids"), true)?;
+    let ids = expanded(commit, &named)?;
     refuse(commit, &ids, Some(angle))?;
     let at_center = |item: BoardRef| match item {
         BoardRef::Drawing(Drawing::Shape(shape)) => matches!(shape.base.shape, ShapeType::Rectangle | ShapeType::Poly),
         BoardRef::Drawing(Drawing::TextBox(_)) => true,
         _ => false,
     };
-    let centre = centre(commit, args, at_center)?;
+    let centre = centre(commit, args, &named, &inside, at_center)?;
     let max_error = commit.design().pcb().design.max_error;
+    for child in inside {
+        children::rotate(commit, child, centre, angle)?;
+    }
     for id in ids {
         let top = named.contains(&id);
         modify_board(commit, id, |item| {
@@ -191,16 +198,19 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let direction = direction(args, "direction");
-    let named = args.ids("ids");
-    let ids = expanded(commit, named)?;
+    let (named, inside) = children::split(commit, args.ids("ids"), true)?;
+    let ids = expanded(commit, &named)?;
     refuse(commit, &ids, None)?;
     let at_center = |item: BoardRef| match item {
         BoardRef::Drawing(Drawing::Shape(shape)) => shape.base.shape == ShapeType::Rectangle,
         BoardRef::Drawing(Drawing::TextBox(text_box)) => text_box.shape.shape == ShapeType::Rectangle,
         _ => false,
     };
-    let centre = centre(commit, args, at_center)?;
+    let centre = centre(commit, args, &named, &inside, at_center)?;
     let context = FlipContext::new(commit.design().pcb());
+    for child in inside {
+        children::flip(commit, child, centre, direction, &context)?;
+    }
     for id in ids {
         if matches!(board_view(commit, id)?, BoardRef::Generator(_)) {
             modify_board(commit, id, |item| {
@@ -273,7 +283,7 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let direction = direction(args, "flip");
     let named = args.ids("ids");
     refuse(commit, &expanded(commit, named)?, None)?;
-    let centre = centre(commit, args, |_| false)?;
+    let centre = centre(commit, args, args.ids("ids"), &[], |_| false)?;
     let context = FlipContext::new(commit.design().pcb());
     let mut done = Vec::new();
     for &id in named {

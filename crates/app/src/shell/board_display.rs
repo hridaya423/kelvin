@@ -159,7 +159,7 @@ impl State {
         if !self.board_view_after_rebuild() && !self.restyle_later() {
             self.refresh_net_colors();
         }
-        self.toast("Net colour mode", self.appearance.net_color_mode.name(), false);
+        self.toast("Net color mode", self.appearance.net_color_mode.name(), false);
     }
 
     pub fn net_in_ratsnest(&mut self, hide: bool) {
@@ -268,9 +268,6 @@ impl State {
         } else {
             self.ui.pcbnew.editing_magnetic_all_layers = all;
             save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
-        }
-        if self.ui.common.input_hotkey_feedback {
-            self.toast("Object Snapping", if all { "All Layers" } else { "Active Layer" }, false);
         }
     }
 

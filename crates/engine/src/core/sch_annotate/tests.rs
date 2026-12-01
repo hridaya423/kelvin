@@ -17,7 +17,7 @@ fn messages(engine: &mut Engine, command: &str, args: Value) -> Vec<String> {
 
 #[test]
 fn annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones() {
-    let (_dir, mut engine) = project("annotate");
+    let (dir, mut engine) = project("annotate");
     engine
         .apply_batch(&[
             call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [50_800_000, 25_400_000] })),
@@ -27,16 +27,18 @@ fn annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones() {
         .unwrap();
     engine.save().unwrap();
     assert!(engine.modified().is_empty());
+    let saved = std::fs::read(dir.join("p.kicad_sch")).unwrap();
     let unchanged = run(&mut engine, "schematic.annotate", json!({}));
-    assert_eq!(unchanged, (vec!["Annotation complete.".to_string()], 0, 3), "KiCad's commit records every symbol of the scope");
-    assert!(!engine.modified().is_empty(), "an annotation that changes nothing marks the schematic modified");
-    assert_eq!(engine.undo().map(|undone| undone.diff.modified.len()), Some(3), "and makes an undo entry");
+    assert_eq!(unchanged, (vec!["Annotation complete.".to_string()], 0, 0), "only symbols whose reference changes are recorded");
+    assert!(engine.modified().is_empty(), "an annotation that changes nothing leaves the schematic unmodified");
+    engine.save().unwrap();
+    assert_eq!(std::fs::read(dir.join("p.kicad_sch")).unwrap(), saved, "and the file keeps its bytes");
 
     let (lines, changed, recorded) = run(&mut engine, "annotation.clear", json!({}));
     assert_eq!(lines, ["Cleared annotation for R.", "Cleared annotation for R.", "Cleared annotation for 74LS00 (unit A)."]);
     assert_eq!((changed, recorded), (3, 3));
     let (lines, changed, recorded) = run(&mut engine, "annotation.clear", json!({}));
-    assert_eq!((lines.len(), changed, recorded), (0, 0, 3), "a cleared schematic: no message, no change, every symbol recorded");
+    assert_eq!((lines.len(), changed, recorded), (0, 0, 0), "a cleared schematic: no message, no change, nothing recorded");
 
     let (lines, changed, _) = run(&mut engine, "schematic.annotate", json!({}));
     assert_eq!(lines, ["Annotated R as R1.", "Annotated R as R2.", "Annotated 74LS00 (unit A) as U1A.", "Annotation complete."]);

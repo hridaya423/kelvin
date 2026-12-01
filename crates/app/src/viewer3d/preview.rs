@@ -129,6 +129,7 @@ impl State {
             viewer.cfg = appearance::load_settings();
             viewer.settings_loaded = true;
         }
+        let chrome = self.theme.c.ground.premul_srgb(1.0);
         let Some(engine) = &self.engine else { return };
         let footprint = match footprint {
             Some(Ok(footprint)) => footprint,
@@ -152,7 +153,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-footprint-3d".into())
             .spawn(move || {
-                let _ = send.send(build(Arc::new(board), project, cfg, colors, &cache, &AtomicU8::new(0)));
+                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, &AtomicU8::new(0)));
                 if let Some(waker) = waker {
                     waker();
                 }

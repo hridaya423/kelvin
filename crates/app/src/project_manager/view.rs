@@ -162,11 +162,11 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         }))
 }
 
-fn launcher(s: &State, action: Action, help: &str, c: &Colors) -> El {
+fn launcher(s: &State, action: Action, help: &str) -> El {
     let binding = s.keymap.binding(action);
     let keys = s.keymap.caps(action).join(" ");
     let help = if keys.is_empty() { help.to_owned() } else { format!("{help} ({keys})") };
-    button(&format!("files-{action:?}"), &binding.name, false, c).help(help).on_press(move |s: &mut State| s.run(action))
+    button(&format!("files-{action:?}"), &binding.name, false, &s.theme.kit).help(help).on_press(move |s: &mut State| s.run(action))
 }
 
 fn files_pane(s: &State, files: &Files, height: f32) -> El {
@@ -182,9 +182,9 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate().help(files.watcher_info().unwrap_or_default())))
         .child(spacer())
-        .child(button("files-browse", "Browse", false, c).help(s.action_name(Action::BrowseProject)).on_press(|s: &mut State| s.run(Action::BrowseProject)))
-        .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
-        .child(button("files-close", "Close", false, c).help(s.action_name(Action::CloseProject)).on_press(|s: &mut State| s.run(Action::CloseProject)));
+        .child(button("files-browse", "Browse", false, &s.theme.kit).help(s.action_name(Action::BrowseProject)).on_press(|s: &mut State| s.run(Action::BrowseProject)))
+        .child(button("files-archive", "Archive\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
+        .child(button("files-close", "Close", false, &s.theme.kit).help(s.action_name(Action::CloseProject)).on_press(|s: &mut State| s.run(Action::CloseProject)));
     let body = if !files.exists {
         col().padding(16.0).child(text("The project file is missing.").font(ty::BODY).color(c.ink_muted))
     } else if count == 0 {
@@ -210,12 +210,12 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
-        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries", c))
-        .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
-        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries", c))
-        .child(launcher(s, Action::ViewGerber, "Preview Gerber files", c))
-        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs", c));
+        .child(launcher(s, Action::EditSchematic, "Edit the project schematic"))
+        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries"))
+        .child(launcher(s, Action::EditPcb, "Edit the project PCB design"))
+        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries"))
+        .child(launcher(s, Action::ViewGerber, "Preview Gerber files"))
+        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs"));
     face(col(), "pane-files").key("pane-files").h(height).child(header).child(launchers).child(body)
 }
 
@@ -260,8 +260,8 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
             ),
             vec![
-                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
-                button("prompt-anyway", "Open Anyway", true, c).on_press(|s: &mut State| {
+                button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-anyway", "Open Anyway", true, &s.theme.kit).on_press(|s: &mut State| {
                     if let Some(Prompt::Locked { file, .. }) = s.manager.prompt.take() {
                         super::open(s, &file, true);
                     }
@@ -272,33 +272,33 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
             "Confirm".into(),
             format!("Similar files already exist in the destination folder.\n\nOverwriting files:\n{}", files.join("\n")),
             vec![
-                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
-                button("prompt-overwrite", "Overwrite", true, c).on_press(|s: &mut State| super::new::create(s, true)),
+                button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-overwrite", "Overwrite", true, &s.theme.kit).on_press(|s: &mut State| super::new::create(s, true)),
             ],
         ),
         Prompt::Missing { file } => (
             "Project Not Found".into(),
             format!("Cannot open project file '{file}'.\nIt may have been moved or deleted."),
             vec![
-                button("prompt-forget", "Remove from Recent", false, c).on_press(|s: &mut State| {
+                button("prompt-forget", "Remove from Recent", false, &s.theme.kit).on_press(|s: &mut State| {
                     if let Some(Prompt::Missing { file }) = s.manager.prompt.take() {
                         let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": file }));
                         s.manager.load_recent();
                     }
                 }),
-                button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-ok", "OK", true, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
             ],
         ),
         Prompt::UnsavedJobset { file, next } => (
             "Unsaved changes".into(),
             format!("Save the changes to {file} before opening {}?", next.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
             vec![
-                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| {
+                button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| {
                     s.manager.prompt = None;
                     s.manager.pane = Pane::Jobset;
                 }),
-                button("prompt-discard", "Discard changes", false, c).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, false)),
-                button("prompt-save", "Save", true, c).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, true)),
+                button("prompt-discard", "Discard changes", false, &s.theme.kit).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, false)),
+                button("prompt-save", "Save", true, &s.theme.kit).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, true)),
             ],
         ),
         Prompt::Name { kind, path } => {
@@ -324,8 +324,8 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
             let error = s.manager.entry_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());
             let verb = if *kind == super::NameKind::Rename { "Rename" } else { "Create" };
             return name_card(title, words, boxed, error, vec![
-                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
-                button("prompt-ok", verb, true, c).on_press(super::tree_ops::commit_name),
+                button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
+                button("prompt-ok", verb, true, &s.theme.kit).on_press(super::tree_ops::commit_name),
             ], c);
         }
         Prompt::ChooseEditor { files } => {
@@ -334,8 +334,8 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 "Select Preferred Editor".into(),
                 "No default editor found, you must choose one.".into(),
                 vec![
-                    button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
-                    button("prompt-ok", "Choose Editor...", true, c).on_press(move |s: &mut State| {
+                    button("prompt-cancel", "Cancel", false, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None),
+                    button("prompt-ok", "Choose Editor...", true, &s.theme.kit).on_press(move |s: &mut State| {
                         s.manager.editing = files.clone();
                         s.manager.prompt = None;
                         s.manager.ask = Some(super::Ask::Editor);
@@ -343,7 +343,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 ],
             )
         }
-        Prompt::Failed { title, message } => (title.clone(), message.clone(), vec![button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None)]),
+        Prompt::Failed { title, message } => (title.clone(), message.clone(), vec![button("prompt-ok", "OK", true, &s.theme.kit).on_press(|s: &mut State| s.manager.prompt = None)]),
     };
     let card = col()
         .key("prompt")

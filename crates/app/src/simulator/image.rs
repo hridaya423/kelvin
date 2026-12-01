@@ -128,7 +128,7 @@ pub fn png(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>]) -> Vec<u8
     let drawing = plot::drawing(c, run, look, cursors, WIDTH, HEIGHT);
     let mut raster = Raster::new((WIDTH * SCALE) as usize, (HEIGHT * SCALE) as usize, c.raised);
     if let Some(well) = drawing.well {
-        raster.rectangle(well, color::oklch(0.12, 0.0, 0.0));
+        raster.rectangle(well, crate::theme::plot::well());
     }
     for stroke in &drawing.strokes {
         raster.polyline(&stroke.points, stroke.closed, stroke.width, matches!(stroke.cap, LineCap::Round), stroke.color);

@@ -43,6 +43,7 @@ mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
 mod engine_away;
+pub(crate) mod words;
 pub use engine_away::{holds, holds_input};
 mod history;
 mod hud;
@@ -105,6 +106,8 @@ mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
 #[cfg(test)]
+mod palette_rank_tests;
+#[cfg(test)]
 mod right_drag_tests;
 #[cfg(test)]
 mod mouse_drag_tests;
@@ -129,6 +132,9 @@ mod sheet_image;
 mod import_sheet;
 #[cfg(test)]
 mod find_board_tests;
+#[cfg(test)]
+mod focus_tests;
+mod status_flash;
 #[cfg(test)]
 mod import_board_tests;
 #[cfg(test)]
@@ -445,6 +451,7 @@ pub struct Ui {
     pub toasts: Vec<Toast>,
     pub next_toast: u64,
     pub now: f64,
+    pub status_flash: Option<(status_flash::Field, f64)>,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
     pub pointer_window: Option<[f32; 2]>,
@@ -714,6 +721,7 @@ impl State {
                 toasts: Vec::new(),
                 next_toast: 1,
                 now: 0.0,
+                status_flash: None,
                 marquee: None,
                 pointer: None,
                 pointer_window: None,
@@ -1445,11 +1453,18 @@ impl State {
     }
 
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+        self.push_toast(title.into(), detail.into(), undo, None);
+    }
+
+    pub(crate) fn toast_with_action(&mut self, title: impl Into<String>, detail: impl Into<String>, action: (&'static str, Action)) {
+        self.push_toast(title.into(), detail.into(), false, Some(action));
+    }
+
+    fn push_toast(&mut self, title: String, detail: String, undo: bool, action: Option<(&'static str, Action)>) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
-        let title = title.into();
         self.ui.toasts.retain(|t| t.title != title);
-        self.ui.toasts.push(Toast { id, title, detail: detail.into(), undo, born: self.ui.now });
+        self.ui.toasts.push(Toast { id, title, detail, undo, action, born: self.ui.now });
         if self.ui.toasts.len() > 3 {
             self.ui.toasts.remove(0);
         }
@@ -1604,6 +1619,11 @@ impl State {
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
+                if let [call] = calls
+                    && let Some(title) = words::no_op_title(&call.command)
+                {
+                    self.toast(title, words::NOTHING_CHANGED, false);
+                }
                 Ok(None)
             }
             Ok(applied) => {
@@ -1614,7 +1634,7 @@ impl State {
                 self.refresh_later(applied.diff);
                 Ok(Some((applied.description, count)))
             }
-            Err(error) => Err(error.error.to_string()),
+            Err(error) => Err(self.command_error_words(&error.command, &error.error)),
         }
     }
 
@@ -1737,7 +1757,7 @@ impl State {
             }
             match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
                 Ok(files) => written.extend(files),
-                Err(error) => return self.toast("Not saved", error.to_string(), false),
+                Err(error) => return self.toast("Not saved", words::save_failure(&error.to_string(), false), false),
             }
         }
         if written.is_empty() {
@@ -1826,7 +1846,7 @@ impl State {
                 self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
             }
             Err(error) => {
-                self.toast("Not saved", error.to_string(), false);
+                self.toast_save_failed(&error.to_string());
                 false
             }
         }
@@ -1853,7 +1873,7 @@ impl State {
                 engine.mark_unsaved(doc);
             }
         }
-        self.toast("Not saved", error, false);
+        self.toast_save_failed(&error);
     }
 
     fn take_saved(&mut self) -> bool {
@@ -1880,6 +1900,14 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
+        let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
+        self.run_unflashed(a);
+        if let Some(before) = before {
+            status_flash::note(self, &before);
+        }
+    }
+
+    fn run_unflashed(&mut self, a: Action) {
         if a != Action::Revert {
             self.revert_armed = false;
         }
@@ -2311,7 +2339,6 @@ impl State {
                     _ => first,
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
-                self.grid_feedback();
             }
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64;
@@ -2364,7 +2391,6 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
-                self.grid_feedback();
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
@@ -2643,24 +2669,6 @@ impl State {
         self.local_origins[self.ui.view.canvas()]
     }
 
-    pub fn grid_feedback(&mut self) {
-        if self.ui.view != View::Schematic || !self.ui.common.input_hotkey_feedback {
-            return;
-        }
-        let units = self.doc.cursor.units;
-        let current = self.ui.grid[SHEET];
-        let list: Vec<String> = self.ui.grids[SHEET]
-            .iter()
-            .enumerate()
-            .map(|(index, &nm)| {
-                let (value, unit) = model::length(nm, units);
-                format!("{}{value} {unit}", if index == current { "> " } else { "  " })
-            })
-            .collect();
-        self.toast("Grid", list.join("
-"), false);
-    }
-
     pub fn grid(&self) -> i64 {
         let index = grid_slot(self.ui.view);
         self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
@@ -2733,6 +2741,18 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = modal_open(s);
+    if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && tx.focused().is_some_and(|key| !key.starts_with("canvas")) && let Some(canvas) = canvas_key(s) {
+        tx.focus(canvas, tx.focus_visible());
+        return true;
+    }
+    let plain_tab = ev.key == rune::Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd;
+    let tab_is_a_tool_key = s.tools.active.is_some()
+        || s.appearance.switcher.is_some()
+        || (s.ui.view == View::Schematic && s.net_navigator.is_some())
+        || (ev.mods.shift && s.ui.view == View::Board && !layers_panel::viewports::mru(s).is_empty());
+    if plain_tab && (!tab_is_a_tool_key || tx.focused().is_some_and(|key| !key.starts_with("canvas"))) {
+        return false;
+    }
     s.auto_repeat.released();
     if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
         return true;
@@ -2895,7 +2915,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
-    let flashed = s.tick_cross_flash(now);
+    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
     let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
@@ -3036,6 +3056,14 @@ fn right(s: &State, room: f32) -> El {
     column
 }
 
+fn chrome_stop(region: El, rank: i32) -> El {
+    region.tab_index(rank).preserve_focus_on_press(true)
+}
+
+pub(super) fn canvas_key(s: &State) -> Option<String> {
+    (s.ui.view != View::Board3d).then(|| format!("canvas{}", s.ui.view.canvas()))
+}
+
 fn top_center(s: &State) -> Option<El> {
     let session = s.doc.agent.session.as_ref()?;
     Some(col().gap(8.0).items_center().child(agent::presence(s, session)).children(s.doc.agent.proposal.as_ref().map(|p| agent::proposal(s, p))))
@@ -3046,6 +3074,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return drawing_sheet_editor::view(s, cx);
     }
     cx.help_look(tooltip(&s.theme));
+    cx.web_focus();
+    cx.focus_ring(2.0, 1.0, s.theme.c.accent);
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
@@ -3056,28 +3086,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if manager.is_some() {
         let identity = if s.engine.is_some() { hud::identity(s) } else { crate::project_manager::identity(s) };
-        root = root.children(manager).child(identity.pin(Some(e), Some(e), None, None)).child(hud::search_trigger(s).pin(None, Some(e), Some(e), None));
+        root = root.children(manager).child(chrome_stop(identity, 1).pin(Some(e), Some(e), None, None)).child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None));
     } else if s.ui.panels {
         root = root
-            .child(hud::identity(s).pin(Some(e), Some(e), None, None))
-            .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
-            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s, window_h - right_top - bottom).pin(None, Some(right_top), Some(e), None))
-            .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
+            .child(chrome_stop(hud::identity(s), 1).pin(Some(e), Some(e), None, None))
+            .child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None))
+            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
+            .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e), None))
+            .children(history::view(s).map(|h| chrome_stop(row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h), 7)));
     }
     let strips = s.ui.panels && !s.manager.shown;
-    root.children(strips.then(|| symbol_editor::tool_strip(s)).flatten())
-        .children(strips.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
-        .children(strips.then(|| board_strip::row_of(s)).flatten())
-        .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
-        .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
-        .children(find_bar::view(s))
+    root.children(strips.then(|| symbol_editor::tool_strip(s)).flatten().map(|strip| chrome_stop(strip, 2)))
+        .children(strips.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten().map(|strip| chrome_stop(strip, 2)))
+        .children(strips.then(|| board_strip::row_of(s)).flatten().map(|strip| chrome_stop(strip, 2)))
+        .children(strips.then(|| gerbview::strip::row_of(s)).flatten().map(|strip| chrome_stop(strip, 2)))
+        .children(strips.then(|| viewer3d::strip::row_of(s)).flatten().map(|strip| chrome_stop(strip, 2)))
+        .children(find_bar::view(s).map(|bar| bar.tab_index(2)))
         .children(console::view(s))
         .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
-        .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .child(chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))

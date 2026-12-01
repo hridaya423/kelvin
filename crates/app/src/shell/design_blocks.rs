@@ -54,7 +54,7 @@ impl Panel {
 }
 
 const HISTORY: usize = 7;
-const RECENT: &str = "-- Recently Used --";
+const RECENT: &str = "Recently Used";
 
 pub fn toggle(s: &mut State) {
     if let Some(panel) = s.design_blocks.take() {
@@ -311,24 +311,8 @@ fn button(s: &State, key: &str, label: &str, enabled: bool, press: impl Fn(&mut 
 }
 
 fn sized_button(s: &State, key: &str, label: &str, enabled: bool, width: f32, press: impl Fn(&mut State) + 'static) -> El {
-    let c = &s.theme.c;
-    let button = row()
-        .key(format!("design-blocks-{key}"))
-        .w(width)
-        .h(space::ROW_H + 4.0)
-        .px(8.0)
-        .items_center()
-        .justify_center()
-        .radius(radius::ROW)
-        .fill(c.well)
-        .role("button")
-        .label(label.to_owned())
-        .child(text(label.to_owned()).font(ty::LABEL).color(if enabled { c.ink } else { c.ink_muted }).truncate());
-    if enabled {
-        button.cursor(Cursor::Pointer).hover(c.hover).motion(motion::FAST).on_press(move |s: &mut State| press(s))
-    } else {
-        button.opacity(0.5)
-    }
+    let button = super::chrome::button_if(&s.theme.kit, format!("design-blocks-{key}"), label, super::chrome::Weight::Secondary, enabled).w(width);
+    if enabled { button.on_press(move |s: &mut State| press(s)) } else { button }
 }
 
 fn actions(s: &State, panel: &Panel) -> El {

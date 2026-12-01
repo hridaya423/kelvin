@@ -1436,10 +1436,10 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
     s.library_tables_ok();
     assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
-    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library must have a nickname."));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Row {}: Library must have a nickname.", added + 1).as_str()), "the message names the row of the marked cell");
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("a:b"));
     s.library_tables_ok();
-    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Illegal character ':' in nickname 'a:b'."));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Row {}: Illegal character ':' in nickname 'a:b'.", added + 1).as_str()));
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
     s.library_tables_select(added);
     s.library_tables_move(true);
@@ -1448,7 +1448,7 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     let duplicate = s.library_tables.as_ref().unwrap().side().unwrap().entries[added].cells[0].text.clone();
     crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(duplicate.clone()));
     s.library_tables_ok();
-    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Multiple libraries cannot share the same nickname ('{duplicate}').").as_str()));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Row {}: Multiple libraries cannot share the same nickname ('{duplicate}').", added + 1).as_str()));
     crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
     s.library_tables_toggle(new, true);
     s.library_tables_ok();

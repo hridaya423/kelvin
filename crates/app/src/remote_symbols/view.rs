@@ -29,7 +29,7 @@ fn message(c: &Colors, error: Option<&str>, hint: &str) -> El {
 }
 
 fn small(p: &RemoteSymbols, label: &'static str, key: &'static str, enabled: bool, on: fn(&mut State)) -> El {
-    Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(on).build(&p.kit).key(key)
+    Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(on).build(&p.kit).key(key)
 }
 
 fn provider_row(p: &RemoteSymbols, c: &Colors, at: usize) -> El {
@@ -105,13 +105,13 @@ fn adding(p: &RemoteSymbols, c: &Colors) -> El {
         .on_submit(|s: &mut State, _| s.remote_symbols_add())
         .build(&p.kit)
         .key("remote-address");
-    let add = Button::new("Add provider").variant(ButtonVariant::Submit).control_size(ControlSize::Small).disabled(p.address.text.trim().is_empty()).on_press(|s: &mut State| s.remote_symbols_add()).build(&p.kit).key("remote-add");
+    let add = Button::new("Add provider").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).disabled(p.address.text.trim().is_empty()).on_press(|s: &mut State| s.remote_symbols_add()).build(&p.kit).key("remote-add");
     let error = p.address_error.clone().map(|value| row().px(20.0).pb(4.0).child(text(value).font(ty::MICRO).color(c.error)));
     col().child(row().px(20.0).py(8.0).gap(8.0).items_center().child(address.grow(1.0).min_w(0.0)).child(add)).children(error)
 }
 
 fn libraries(p: &RemoteSymbols, c: &Colors) -> El {
-    let browse = Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(|s: &mut State, tx| s.remote_symbols_browse(tx)).build(&p.kit).key("remote-browse");
+    let browse = Button::new("Browse...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.remote_symbols_browse(tx)).build(&p.kit).key("remote-browse");
     let folder = TextInput::new(&p.destination).width(None).label("Folder").text_style(ty::LABEL).height(ROW_H + 4.0).invalid(p.destination_error.is_some()).on_edit(|s: &mut State| &mut dialog(s).destination).build(&p.kit).key("remote-destination");
     let prefix = TextInput::new(&p.prefix).width(None).label("Library prefix").text_style(ty::LABEL).height(ROW_H + 4.0).invalid(p.prefix_error.is_some()).on_edit(|s: &mut State| &mut dialog(s).prefix).build(&p.kit).key("remote-prefix");
     let table = SegmentedControl::new(&["This project", "All projects"], Some(usize::from(p.global))).label("Add libraries to").width(Some(260.0)).on_pick(|s: &mut State, at, _| s.remote_symbols_global(at == 1)).build(&p.kit).key("remote-table");
@@ -127,7 +127,7 @@ pub fn view(s: &State, p: &RemoteSymbols, window: [f32; 2]) -> El {
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let title = row().h(48.0).px(20.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let reset = small(p, "Reset folder and prefix", "remote-reset", true, |s| s.remote_symbols_reset());
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_remote_symbols()).build(&p.kit).key("remote-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_remote_symbols()).build(&p.kit).key("remote-cancel");
     let save = Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.remote_symbols_ok()).build(&p.kit).key("remote-save");
     let sheet = col()
         .key("remote-symbols")

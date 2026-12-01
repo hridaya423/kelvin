@@ -22,6 +22,7 @@ mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
+mod pcb_footprint_children;
 mod pcb_edit_attributes;
 mod pcb_increment;
 mod pcb_global_teardrops;
@@ -893,6 +894,13 @@ impl Engine {
 
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
+    }
+
+    pub fn apply_without_undo(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        let depth = self.undo.len();
+        let applied = self.apply_batch(calls)?;
+        self.undo.truncate(depth);
+        Ok(applied)
     }
 
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {

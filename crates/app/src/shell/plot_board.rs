@@ -44,7 +44,7 @@ const ARGS: [ArgDef; 45] = [
     ArgDef::new("polygon_mode", ArgKind::Bool, "Unchecked, graphic items plot as their center lines").default("true"),
     ArgDef::new("dxf_stroke_font", ArgKind::Bool, "Check to use KiCad stroke font. Uncheck to plot single-line ASCII texts as editable text (using DXF font)").default("true"),
     ArgDef::new("single_file", ArgKind::Bool, "").default("false"),
-    ArgDef::new("background_color", ArgKind::Text, "A CSS colour, such as #ffffff or rgba(255,255,255,1); transparent when it is left as it is").default("\"rgba(0,0,0,0)\""),
+    ArgDef::new("background_color", ArgKind::Text, "A CSS color, such as #ffffff or rgba(255,255,255,1); transparent when it is left as it is").default("\"rgba(0,0,0,0)\""),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "Document properties from the AUTHOR and SUBJECT text variables").default("true"),
     ArgDef::new("front_fp_property_popups", ArgKind::Bool, "").default("true"),
     ArgDef::new("back_fp_property_popups", ArgKind::Bool, "").default("true"),
@@ -74,7 +74,7 @@ pub(super) const JOB: JobSpec = JobSpec {
     title: "Plot",
     name: "pcb.plot",
     args: &ARGS,
-    output: "Output directory",
+    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice,
@@ -274,9 +274,9 @@ const ALERT_H: f32 = 64.0;
 
 fn run_drc_line(s: &State, c: &Colors) -> Option<(El, f32)> {
     let running = s.checks.running.is_some();
-    let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC..." }, false, c).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
+    let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC..." }, false, &s.theme.kit).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
     let counts = drc_summary(s).map(|summary| text(summary).font(ty::LABEL).color(c.ink_muted));
-    let drill = button("plot-generate-drill", "Generate Drill Files...", false, c).on_press(generate_drill_files);
+    let drill = button("plot-generate-drill", "Generate Drill Files...", false, &s.theme.kit).on_press(generate_drill_files);
     let line = row().gap(12.0).items_center().child(run).children(counts).child(el().grow(1.0)).child(drill);
     let alert = mask_alert(s, c);
     let height = LINE_H + if alert.is_some() { ALERT_H } else { 0.0 };
@@ -291,7 +291,7 @@ pub(super) fn mask_alert_shown(s: &State) -> bool {
 
 fn mask_alert(s: &State, c: &Colors) -> Option<El> {
     mask_alert_shown(s).then(|| {
-        let setup = button("plot-board-setup", "Board setup", false, c).on_press(|s: &mut State| super::setup_page(s, super::Action::BoardSetup, "Solder Mask/Paste"));
+        let setup = button("plot-board-setup", "Board setup", false, &s.theme.kit).on_press(|s: &mut State| super::setup_page(s, super::Action::BoardSetup, "Solder Mask/Paste"));
         row().gap(12.0).items_center().child(
             col().grow(1.0).min_w(0.0).gap(2.0)
                 .child(text("Global solder mask minimum width and/or margin are not set to 0.").font(ty::LABEL).color(c.warning))

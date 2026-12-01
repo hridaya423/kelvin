@@ -244,7 +244,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .gap(12.0)
         .items_center()
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_export_dialog()).build(&d.kit).key("export3d-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_export_dialog()).build(&d.kit).key("export3d-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(d.valid_size().is_none()).on_press(|s: &mut State| s.export_dialog_ok()).build(&d.kit).key("export3d-ok"));
     let sheet = col()
         .key("export3d")

@@ -141,7 +141,7 @@ impl State {
 }
 
 fn tool(p: &LibraryTables, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
-    Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&p.kit).key(key)
+    Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&p.kit).key(key)
 }
 
 fn choice_row(c: &Colors, options: &Options, index: usize) -> El {
@@ -216,7 +216,7 @@ pub fn view(p: &LibraryTables, c: &Colors, window: [f32; 2]) -> Option<El> {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.options_cancel()).build(&p.kit).key("options-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.options_cancel()).build(&p.kit).key("options-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("options-ok"));
     let card = col().key("library-options").w(w).h(h).fill(c.raised).radius(radius::SHEET).border(0.5, c.edge).shadow(24.0, 64.0, c.shadow).clip_rounded(radius::SHEET).role("dialog").label("Library options").child(title).child(body).child(footer);
     Some(el().key("library-options-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(c.scrim).modal_tx(false, |s: &mut State, tx| {

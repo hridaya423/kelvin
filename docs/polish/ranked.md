@@ -4,7 +4,7 @@ Written by the orchestrator on 2026-12-01 from three inputs: the audit of the ap
 
 A wave is one agent with its own paths. State: `open`, `runs`, `done`, `waits`.
 
-## Wave 1: input goes where the user means it (runs: PA)
+## Wave 1: input goes where the user means it (done: PA, merged 2026-12-01)
 
 The keyboard must never do something that the user did not ask for.
 
@@ -17,7 +17,7 @@ The keyboard must never do something that the user did not ask for.
 | A single key that changes a setting silently shows what it changed, at once and near the pointer or in the status bar (grid, layer, line mode, units) | pain 7 |
 | Tooltips go away on click and on key press | F15 |
 
-## Wave 2: words and messages (runs: PB)
+## Wave 2: words and messages (done: PB, merged 2026-12-01)
 
 Every message says what happened, to which item, and what to do next, in the user's words.
 
@@ -36,7 +36,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | A no-op reports that nothing changed and does not mark the file as edited (annotate on an annotated design; opening a library footprint) | F8, F38 |
 | Jargon out of settings and tools (environment variable names, "Load OpenGL") | F66 |
 
-## Wave 3: one visual system (runs: PC)
+## Wave 3: one visual system (done: PC, merged 2026-12-01)
 
 | Item | Source |
 | --- | --- |
@@ -65,7 +65,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | Every edit answers the same way (toast with Undo, or none for inspector edits: one rule) | F31 |
 | Frequent commands of the schematic (annotate, ERC, assign footprints) have a visible control | F22 |
 
-## Wave 5: find things (open)
+## Wave 5: find things (runs: PD)
 
 | Item | Source |
 | --- | --- |

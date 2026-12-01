@@ -104,7 +104,8 @@ impl El {
         focus.opt_out = !enabled;
         self
     }
-    /// Positive overrides precede document order (0); negative values skip Tab only.
+    /// Positive overrides precede document order (0); negative values skip Tab only. A positive
+    /// value on a container ranks the controls inside it that set none of their own.
     pub fn tab_index(mut self, order: i32) -> Self {
         if order != 0 || !self.cold.focus.is_empty() {
             self.cold_mut().focus.order = order;
@@ -211,7 +212,9 @@ impl El {
     }
     /// The control a [`El::modal`] focuses when it opens, as HTML's `autofocus` attribute in a
     /// dialog: a Cancel button, say. Without one the modal focuses its first text field, else
-    /// its first Tab stop, or itself under [`Cx::web_focus`](crate::Cx::web_focus).
+    /// its default button, else itself. Outside a modal, the element takes the focus in the
+    /// commit that first shows it (a find bar that opens). On a container, the first control
+    /// inside it takes the focus.
     pub fn autofocus(mut self) -> Self {
         self.cold_mut().focus.autofocus = true;
         self

@@ -59,7 +59,7 @@ const LABELS: &[(&str, &str)] = &[
     ("color_theme", "Color theme"),
     ("drawing_sheet", "Drawing sheet"),
     ("output_filename", "Output file"),
-    ("output_dir", "Output directory"),
+    ("output_dir", "Output folder"),
     ("background_color", "Background color"),
     ("use_global_settings", "Use global settings"),
     ("exclude_dnp", "Exclude DNP footprints"),

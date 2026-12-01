@@ -246,7 +246,7 @@ pub fn next(s: &mut State, reversed: bool) {
     let mut matches: Vec<Value> = match engine.query("schematic.find", &query(&s.ui.eeschema, s.find.net_names)) {
         Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
         Err(error) => {
-            s.toast("Find", error.to_string(), false);
+            s.toast("Find", s.refusal_words(&error), false);
             return;
         }
     };

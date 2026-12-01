@@ -10,7 +10,7 @@ use rune_kit::glyphs;
 use super::super::chrome::{face, icon_button, surface};
 use super::super::{State, icons};
 use crate::dialogs::{app_settings, save_app_settings};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{motion, radius, space, text as ty};
 
 const NAMELESS_PROJECT: &str = "noname";
 const MAX_COPPER: i32 = 32;
@@ -142,19 +142,8 @@ impl State {
     }
 }
 
-pub(super) fn button(c: &Colors, key: &str, label: &str, primary: bool, on_press: impl Fn(&mut State) + 'static) -> El {
-    let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (c.ink.alpha(0.06), c.ink) };
-    row().key(key.to_owned())
-        .h(space::ROW_H)
-        .px(12.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(fill)
-        .hover(if primary { Color::WHITE.alpha(0.12) } else { c.hover })
-        .press(if primary { Color::BLACK.alpha(0.08) } else { c.active })
-        .cursor(Cursor::Pointer)
-        .on_press(on_press)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(ink))
+pub(super) fn button(k: &rune_kit::Kit, key: &str, label: &str, primary: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    crate::shell::chrome::button(k, key, label, crate::shell::chrome::Weight::of(primary)).on_press(on_press)
 }
 
 fn layer_row(s: &State, index: usize, layer: i32) -> El {
@@ -229,13 +218,13 @@ pub fn panel(s: &State, room: f32) -> Option<El> {
     let list = col().px(4.0).children(rows).max_h((room - fixed).max(space::ROW_H * 3.0)).scroll(ScrollSpec { stick_bottom: false });
     let question = export.known.as_ref().map(|(_, known)| {
         col().mx(8.0).px(8.0).py(8.0).gap(8.0).radius(radius::ROW).fill(c.accent_wash).child(text(format!("Gerbers with known layers: {known}")).font(ty::LABEL_STRONG).color(c.ink)).child(
-            row().gap(8.0).items_center().child(text("Assign to matching PCB layers?").font(ty::LABEL).color(c.ink_muted)).child(spacer()).child(button(c, "gerber-export-assign", "Assign", true, |s: &mut State| s.assign_known())),
+            row().gap(8.0).items_center().child(text("Assign to matching PCB layers?").font(ty::LABEL).color(c.ink_muted)).child(spacer()).child(button(&s.theme.kit, "gerber-export-assign", "Assign", true, |s: &mut State| s.assign_known())),
         )
     });
     let stored_row = row().px(8.0).pt(4.0).gap(8.0).items_center()
-        .child(button(c, "gerber-export-store", "Store choice", false, |s: &mut State| s.store_choice()).help("Keep this layer choice for the next export"))
+        .child(button(&s.theme.kit, "gerber-export-store", "Store choice", false, |s: &mut State| s.store_choice()).help("Keep this layer choice for the next export"))
         .children(s.gerbview.stored_map.is_some().then(|| {
-            button(c, "gerber-export-get", "Get stored choice", false, |s: &mut State| {
+            button(&s.theme.kit, "gerber-export-get", "Get stored choice", false, |s: &mut State| {
                 s.gerbview.get_layer_map();
             })
             .help("Use the layer choice that was stored")
@@ -246,13 +235,13 @@ pub fn panel(s: &State, room: f32) -> Option<El> {
     let footer = row().px(8.0).pt(4.0).pb(8.0).gap(8.0).items_center()
         .child(text(file.display().to_string()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(file.display().to_string()).min_w(0.0).shrink())
         .child(spacer())
-        .child(button(c, "gerber-export-reset", "Reset", false, |s: &mut State| {
+        .child(button(&s.theme.kit, "gerber-export-reset", "Reset", false, |s: &mut State| {
             if let Some(export) = s.gerbview.export.as_mut() {
                 export.mapping.iter_mut().for_each(|l| *l = UNSELECTED_LAYER);
                 export.picking = None;
             }
         }))
-        .child(button(c, "gerber-export-run", if replace { "Replace" } else { "Export" }, true, |s: &mut State| s.run_export()).help(if replace { format!("{file_name} exists. Export replaces it.") } else { format!("Write {file_name}") }));
+        .child(button(&s.theme.kit, "gerber-export-run", if replace { "Replace" } else { "Export" }, true, |s: &mut State| s.run_export()).help(if replace { format!("{file_name} exists. Export replaces it.") } else { format!("Write {file_name}") }));
     Some(
         surface(c)
             .key("gerber-export")

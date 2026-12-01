@@ -104,6 +104,10 @@ impl StartWizard {
         is_settings_path_valid(Path::new(self.path.text.trim()))
     }
 
+    pub fn step(&self) -> Option<(usize, usize)> {
+        (self.at > 0).then(|| (self.at, self.pages.len() - 1))
+    }
+
     pub fn can_go_on(&self) -> bool {
         self.page() != Page::Settings || !self.import_settings || self.path_is_valid()
     }

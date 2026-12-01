@@ -12,8 +12,8 @@ use crate::theme::{Colors, radius, space, text as ty};
 const WIDTH: f32 = 1080.0;
 const LIBRARY_PATH_CHARS: usize = 34;
 const HEIGHT: f32 = 700.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
 const SIDE_LIST_ROWS: usize = 16;
@@ -56,8 +56,8 @@ fn source_switch(d: &SimModelDialog) -> El {
     let library = text_of(&d.view, "source") == "library";
     let pick = |label: &'static str, key: &'static str, on: bool, source: &'static str| {
         Button::new(label)
-            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline })
-            .control_size(ControlSize::Small)
+            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral })
+            .control_size(ControlSize::Regular)
             .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_source", "source": source })))
             .build(&d.kit)
             .key(key)
@@ -117,7 +117,7 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).help(d.library.text.clone()).items_center().child(field))
-        .child(Button::new("Browse").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
+        .child(Button::new("Browse").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
     let embed_label = if matches!(d.target, SimTarget::Library { .. }) { "Embed the file in the library symbol" } else { "Embed the file in the schematic" };
     let embed_box = Checkbox::new(d.embed).label(embed_label).on_toggle(|s: &mut State| s.sim_model_toggle_embed()).build(&d.kit).key("sim-library-embed");
     let library = &d.view["library"];
@@ -202,8 +202,8 @@ fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> E
         let (label, value) = (choice.to_owned(), choice.to_owned());
         let param_name = name.clone();
         Button::new(label)
-            .variant(if choice == current { ButtonVariant::Submit } else { ButtonVariant::Outline })
-            .control_size(ControlSize::Small)
+            .variant(if choice == current { ButtonVariant::Submit } else { ButtonVariant::Neutral })
+            .control_size(ControlSize::Regular)
             .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_param", "name": param_name, "value": value })))
             .build(&d.kit)
             .key(format!("sim-param-{name}-{position}"))
@@ -238,8 +238,8 @@ fn ibis_block(d: &SimModelDialog, c: &Colors) -> El {
         let on = waveform["selected"] == true;
         let edit = json!({ "op": "choose_waveform", "type": waveform["index"] });
         Button::new(text_of(waveform, "description").to_owned())
-            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline })
-            .control_size(ControlSize::Small)
+            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral })
+            .control_size(ControlSize::Regular)
             .on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
             .build(&d.kit)
             .key(format!("sim-ibis-waveform-{position}"))
@@ -267,7 +267,6 @@ fn params_list(d: &SimModelDialog, c: &Colors) -> El {
     for group in d.view["groups"].as_array().into_iter().flatten() {
         let title = text_of(group, "title").to_owned();
         let open = d.open_group(group);
-        let mark = if open { "\u{25be}" } else { "\u{25b8}" };
         let heading_title = title.clone();
         let heading = row()
             .key(format!("sim-group-{title}"))
@@ -280,7 +279,7 @@ fn params_list(d: &SimModelDialog, c: &Colors) -> El {
             .role("button")
             .label(title.clone())
             .on_press(move |s: &mut State| s.sim_model_toggle_group(&heading_title))
-            .child(text(mark).font(ty::MICRO).color(c.ink_muted))
+            .child(crate::shell::chrome::disclosure(c, open))
             .child(text(title.clone()).font(ty::MICRO).color(c.ink_muted));
         sections.push(heading);
         for param in group["params"].as_array().into_iter().flatten() {
@@ -321,8 +320,8 @@ fn pins(d: &SimModelDialog, c: &Colors) -> El {
                 let chosen_pin = number.clone();
                 pills.push(
                     Button::new(*label)
-                        .variant(if assigned == Some(index as u64) { ButtonVariant::Submit } else { ButtonVariant::Outline })
-                        .control_size(ControlSize::Small)
+                        .variant(if assigned == Some(index as u64) { ButtonVariant::Submit } else { ButtonVariant::Neutral })
+                        .control_size(ControlSize::Regular)
                         .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": chosen_pin, "model_pin": index })))
                         .build(&d.kit)
                         .key(format!("sim-pin-{number}-{index}")),
@@ -331,8 +330,8 @@ fn pins(d: &SimModelDialog, c: &Colors) -> El {
             let none_pin = number.clone();
             pills.push(
                 Button::new("Not Connected")
-                    .variant(if assigned.is_none() { ButtonVariant::Submit } else { ButtonVariant::Outline })
-                    .control_size(ControlSize::Small)
+                    .variant(if assigned.is_none() { ButtonVariant::Submit } else { ButtonVariant::Neutral })
+                    .control_size(ControlSize::Regular)
                     .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": none_pin, "model_pin": null })))
                     .build(&d.kit)
                     .key(format!("sim-pin-{number}-none")),
@@ -386,8 +385,8 @@ fn footer(d: &SimModelDialog, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(if d.error.is_some() { c.error } else { c.ink_muted }).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_sim_model_dialog()).build(&d.kit).key("sim-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.apply_sim_model_dialog()).build(&d.kit).key("sim-ok"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_sim_model_dialog()).build(&d.kit).key("sim-cancel"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.apply_sim_model_dialog()).build(&d.kit).key("sim-ok").default_button())
 }
 
 pub fn view(s: &State, d: &SimModelDialog, window: [f32; 2]) -> El {

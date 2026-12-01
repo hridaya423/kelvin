@@ -10,7 +10,6 @@ impl State {
             return;
         }
         self.ui.grid[slot] = index.clamp(0, count as i64 - 1) as usize;
-        self.grid_feedback();
     }
 
     pub fn zoom_to_preset(&mut self, index: usize) {

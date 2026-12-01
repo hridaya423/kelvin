@@ -136,7 +136,7 @@ pub fn view(s: &State, p: &RenderJob, window: [f32; 2]) -> El {
     let mut layer = Vec::new();
     let w = (2.0 * COLUMN_W + 2.0 * space::ROW_PAD).min(window[0] - 2.0 * space::EDGE);
     let title = row().h(48.0).px(20.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.render_job_close()).build(&p.kit).key("render-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.render_job_close()).build(&p.kit).key("render-cancel");
     let ok = Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.render_job_ok()).build(&p.kit).key("render-ok");
     let body = row().px(12.0).gap(8.0).child(left(p, c, &mut layer)).child(right(p, c, &mut layer));
     let sheet = col()

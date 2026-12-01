@@ -116,7 +116,7 @@ static CONTROLS: [Control; NAMES] = [
     toggle("chamfer_top_right", "Chamfer top right", "Shape"),
     toggle("chamfer_bottom_left", "Chamfer bottom left", "Shape"),
     toggle("chamfer_bottom_right", "Chamfer bottom right", "Shape"),
-    length("offset_x", "Offset shape from hole X", "Shape").help("0 keeps the shape centred on the hole."),
+    length("offset_x", "Offset shape from hole X", "Shape").help("0 keeps the shape centered on the hole."),
     length("offset_y", "Offset shape from hole Y", "Shape"),
     Control::new(ArgDef::new("primitives", ArgKind::Text, ""), "Custom shape primitives", "Shape").help(pad_primitives::HELP),
     choice("hole_shape", &["round", "oblong"], &["Round", "Oblong"], "Hole shape", "Hole"),

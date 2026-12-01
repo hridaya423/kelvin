@@ -308,7 +308,7 @@ fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_fl
     assert!(!s.ui.pcbnew.editing_magnetic_all_layers, "KiCad snaps to the active layer by default");
     s.run(Action::MagneticSnapAllLayers);
     assert!(s.ui.pcbnew.editing_magnetic_all_layers);
-    assert!(s.ui.toasts.iter().any(|t| t.title == "Object Snapping" && t.detail == "All Layers"));
+    assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(super::status_flash::Field::Snap), "the status bar shows the new snapping scope");
     s.run(Action::MagneticSnapToggle);
     assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
     s.run(Action::MagneticSnapToggle);

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::form::{DIALOG_LABEL_W, FIELD_H, Form, Input, Outcome, text_field};
 use super::hotkeys::button;
 use super::super::State;
-use super::super::model::{Units, length};
+use super::super::model::{Units, field_length};
 use crate::theme::{Colors, motion, radius, text as ty};
 
 const RECENT_SHOWN: usize = 5;
@@ -88,7 +88,7 @@ fn refresh_size(form: &mut Form, skip: &str) {
     let Some(scale) = scale_of(form) else { return };
     for (name, native) in [("width", width), ("height", height)] {
         if name != skip {
-            let shown = trim(&length((native * scale).round() as i64, form.units).0);
+            let shown = trim(&field_length((native * scale).round() as i64, form.units));
             form.fill(name, &shown);
         }
     }
@@ -159,7 +159,7 @@ fn readout(form: &Form) -> Option<String> {
     let (width, height) = draft.native?;
     let scale = scale_of(form)?;
     let units = form.units;
-    let size = |nm: f64| trim(&length((nm * scale).round() as i64, units).0);
+    let size = |nm: f64| trim(&field_length((nm * scale).round() as i64, units));
     let unit = match units {
         Units::Mm => "mm",
         Units::Mil => "mil",
@@ -331,14 +331,15 @@ fn recent_chip(at: usize, file: &str, c: &Colors) -> El {
         .child(text(name).font(ty::LABEL).color(c.ink_muted))
 }
 
-pub fn file_row(form: &Form, index: usize, c: &Colors) -> Option<El> {
+pub fn file_row(form: &Form, index: usize, t: &crate::theme::Theme) -> Option<El> {
+    let c = &t.c;
     let draft = form.import.as_ref()?;
     let field = &form.fields[index];
     let Input::Text(edit) = &field.input else { return None };
     if field.def.name != draft.field {
         return None;
     }
-    let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, c).on_press(toggle_browse);
+    let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, &t.kit).on_press(toggle_browse);
     let input = row().gap(8.0).items_center().w_full().child(text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0)).child(browse);
     let status = match (&field.error, readout(form)) {
         (Some(error), _) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),

@@ -10,8 +10,8 @@ use crate::theme::{radius, space, text as ty};
 
 const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 420.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const LINE_H: f32 = 20.0;
 
 pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {
@@ -49,7 +49,7 @@ pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_symbol_checker()).build(&p.kit).key("symbol-checker-close"));
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_symbol_checker()).build(&p.kit).key("symbol-checker-close"));
     let sheet = col()
         .key("symbol-checker")
         .w(w)

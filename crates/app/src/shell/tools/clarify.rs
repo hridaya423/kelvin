@@ -161,5 +161,5 @@ pub fn view(s: &State, menu: &Menu) -> El {
         .child(items)
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .child(entry(s, Choice::All, "Select All".into(), Some("A".into())))
-        .children((!menu.picked.more.is_empty()).then(|| entry(s, Choice::More, "Show More Choices...".into(), Some("M".into()))))
+        .children((!menu.picked.more.is_empty()).then(|| entry(s, Choice::More, "Show More Choices\u{2026}".into(), Some("M".into()))))
 }

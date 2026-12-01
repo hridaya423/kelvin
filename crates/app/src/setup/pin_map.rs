@@ -41,9 +41,9 @@ fn draft(s: &mut State) -> &mut Draft {
 
 fn mark(level: u8, c: &Colors) -> El {
     match level {
-        2 => el().size(8.0, 8.0).radius(4.0).fill(c.error),
-        1 => el().size(7.0, 7.0).radius(1.5).fill(c.warning).rotate(std::f32::consts::FRAC_PI_4),
-        _ => el().size(6.0, 6.0).radius(3.0).border(1.0, c.ink_muted),
+        2 => el().size(8.0, 8.0).radius(radius::FULL).fill(c.error),
+        1 => el().size(7.0, 7.0).radius(radius::MARK).fill(c.warning).rotate(std::f32::consts::FRAC_PI_4),
+        _ => el().size(6.0, 6.0).radius(radius::FULL).border(1.0, c.ink_muted),
     }
 }
 

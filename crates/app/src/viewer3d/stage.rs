@@ -99,7 +99,7 @@ fn canvas() -> El {
             s.hover_3d();
             tx.live_only();
         })
-        .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT));
+        .transition(motion::at_once());
     if !cfg!(target_os = "macos") {
         return slot;
     }

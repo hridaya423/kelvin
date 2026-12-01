@@ -32,7 +32,7 @@ const FIELDS: &[FieldSpec] = &[
     FieldSpec::input("Current (I):", "", Units::Fixed, "1").suffix("A"),
     FieldSpec::input("Temperature rise (\u{394}T):", "", Units::Fixed, "10").suffix("\u{b0}C"),
     FieldSpec::input("Conductor length:", "", Units::Length, "20"),
-    FieldSpec::output("Copper resistivity:", "", Units::Fixed).suffix("\u{3a9}\u{22c5}m"),
+    FieldSpec::output("Copper resistivity:", "", Units::Fixed).suffix("\u{3a9}\u{b7}m"),
     FieldSpec::input("Track width (W):", "", Units::Length, "0.2"),
     FieldSpec::input("Track thickness (H):", "", Units::Thickness, "35"),
     FieldSpec::input("Track width (W):", "", Units::Length, "0.2"),

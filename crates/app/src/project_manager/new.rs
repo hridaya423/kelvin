@@ -25,6 +25,15 @@ pub fn load_templates(s: &mut State) {
     s.manager.form_error = None;
 }
 
+pub(super) fn missing(s: &State) -> Option<&'static str> {
+    match (s.manager.name.text.trim().is_empty(), s.manager.folder.text.trim().is_empty()) {
+        (true, true) => Some("Enter a project name and choose a folder."),
+        (true, false) => Some("Enter a project name."),
+        (false, true) => Some("Choose a folder."),
+        (false, false) => None,
+    }
+}
+
 fn chosen_file(s: &State) -> Option<PathBuf> {
     let name = s.manager.name.text.trim();
     let folder = s.manager.folder.text.trim();
@@ -39,10 +48,7 @@ pub fn create(s: &mut State, overwrite: bool) {
         s.manager.form_error = Some("Choose a template.".into());
         return;
     };
-    let Some(file) = chosen_file(s) else {
-        s.manager.form_error = Some("Enter a project name and a folder.".into());
-        return;
-    };
+    let Some(file) = chosen_file(s) else { return };
     let existing = overwritten_files(&template, &file);
     if !existing.is_empty() && !overwrite {
         let files = existing.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
@@ -78,7 +84,7 @@ pub(super) fn field(label: &str, input: El, c: &Colors) -> El {
 }
 
 pub(super) fn well(c: &Colors) -> El {
-    row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge)
+    row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge).focus_within_ring(1.0, -1.0, c.accent)
 }
 
 pub(super) fn checkbox(on: bool, label: &str, c: &Colors) -> El {
@@ -94,24 +100,17 @@ pub(super) fn checkbox(on: bool, label: &str, c: &Colors) -> El {
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
 }
 
-pub fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
-    row().key(key.to_owned())
-        .h(space::CONTROL - 4.0)
-        .px(14.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if primary { c.accent } else { c.ink.alpha(0.05) })
-        .hover(if primary { c.accent.alpha(0.9) } else { c.hover })
-        .press(if primary { c.accent.alpha(0.8) } else { c.active })
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(label.to_owned())
-        .motion(motion::FAST)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if primary { c.accent_ink } else { c.ink }))
+pub fn button(key: &str, label: &str, primary: bool, k: &rune_kit::Kit) -> El {
+    crate::shell::chrome::button(k, key, label, crate::shell::chrome::Weight::of(primary))
+}
+
+fn create_button(ready: bool, k: &rune_kit::Kit) -> El {
+    let shown = button("create-project", "Create", true, k);
+    if ready { shown.on_press(|s: &mut State| create(s, false)) } else { shown.disabled(true).opacity(0.4) }
 }
 
 fn location(s: &State, c: &Colors) -> El {
-    let shown = chosen_file(s).map_or_else(|| "Enter a project name.".to_owned(), |f| f.display().to_string());
+    let shown = missing(s).map_or_else(|| chosen_file(s).map(|f| f.display().to_string()).unwrap_or_default(), str::to_owned);
     text(shown).font(ty::MICRO).color(c.ink_muted).truncate()
 }
 
@@ -123,7 +122,7 @@ pub fn pane(s: &State, height: f32) -> El {
         .single_line()
         .autofocus()
         .grow(1.0)
-        .placeholder("my-board", c.ink_muted)
+        .placeholder("Name, for example my-board", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.manager.name)
         .on_input_change(|s: &mut State, _| s.manager.form_error = None)
@@ -143,7 +142,7 @@ pub fn pane(s: &State, height: f32) -> El {
         .min_w(0.0)
         .caret(c.accent, c.accent_wash)
         .on_edit(|s: &mut State| &mut s.manager.folder);
-    let browse = button("browse-folder", "Browse\u{2026}", false, c).on_press(|s: &mut State| super::ask_folder(s));
+    let browse = button("browse-folder", "Browse\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| super::ask_folder(s));
     let error = s.manager.form_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());
     let form = col()
         .key("new-form")
@@ -163,7 +162,7 @@ pub fn pane(s: &State, height: f32) -> El {
                 .items_center()
                 .child(location(s, c).shrink().min_w(0.0))
                 .child(spacer())
-                .child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))),
+                .child(create_button(missing(s).is_none(), &s.theme.kit)),
         );
     face(row(), "pane-new").key("pane-new").h(height).child(super::template_list::column(s)).child(form)
 }

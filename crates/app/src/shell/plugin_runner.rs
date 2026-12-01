@@ -198,7 +198,7 @@ fn plugin_directories() -> [String; 3] {
 
 impl State {
     fn runner(&self, arguments: &[&str]) -> Result<Command, String> {
-        let package = package_folder().ok_or("The Python package pcbnew of Kelvin is not found: set KELVIN_PCBNEW_PATH.")?;
+        let package = package_folder().ok_or("Python plugins need the pcbnew package of Kelvin, and this installation does not have it.")?;
         let [bundle, user, third_party] = plugin_directories();
         #[cfg(test)]
         let third_party = self.plugins.third_party.as_ref().map_or(third_party, |folder| folder.to_string_lossy().into_owned());

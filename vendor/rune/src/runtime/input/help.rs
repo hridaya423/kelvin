@@ -34,6 +34,9 @@ pub(super) struct HelpState {
     /// The host shows system tooltips from `help_regions`.
     native: bool,
     regions: Vec<([f32; 4], String)>,
+    /// The box of the element a press, scroll or key hid the tooltip of: while the pointer stays
+    /// in it, no tooltip opens there, even when the press rebuilt the element under it.
+    hidden_over: Option<[f32; 4]>,
 }
 
 /// A help element, or one link of its text, by path.
@@ -287,6 +290,12 @@ impl<S: 'static> Runtime<S> {
 
     /// A scroll or key: hide the tooltip until the pointer leaves its element.
     pub(super) fn dismiss_help(&mut self) {
+        let under = self.pointer.and_then(|(x, y)| self.help_under(x, y));
+        self.help.hidden_over = under.map(|(i, ..)| self.drawn_box(i));
+        if self.help.state.target().is_none() && let Some((i, link, _)) = under {
+            self.help.state = Tip::Suppressed { target: Target { path: self.nodes[i].path.clone(), link } };
+            return;
+        }
         if self.help.state.target().is_some() { self.step_help(Event::Dismiss); }
     }
 
@@ -374,7 +383,13 @@ impl<S: 'static> Runtime<S> {
             self.help.leaving = None;
             return;
         }
-        let (over, under) = self.help_over();
+        let (mut over, under) = self.help_over();
+        let inside = |r: [f32; 4], (x, y): (f32, f32)| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+        match (&self.help.state, self.help.hidden_over, self.pointer) {
+            (Tip::Suppressed { target }, Some(r), Some(at)) if inside(r, at) => over = Over::Help(target.clone()),
+            (Tip::Suppressed { .. }, ..) => {}
+            _ => self.help.hidden_over = None,
+        }
         self.step_help(Event::Frame { over, now: self.clock });
         self.help.tip = None;
         let look = self.help_look();

@@ -464,8 +464,8 @@ fn columns(s: &State, pane: &SearchPane) -> El {
     let c = &s.theme.c;
     let mut line = row().h(ROW_H).px(8.0).pr(16.0).gap(8.0).items_center();
     for (index, name) in pane.columns.iter().enumerate() {
-        let arrow = if pane.sort == Some(index) { if pane.ascending { " \u{25b4}" } else { " \u{25be}" } } else { "" };
-        let label = text(format!("{name}{arrow}")).font(ty::LABEL_STRONG).color(if pane.sort == Some(index) { c.ink } else { c.ink_muted }).truncate();
+        let sorted = pane.sort == Some(index);
+        let label = row().gap(2.0).items_center().min_w(0.0).child(text(name.clone()).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).truncate().min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, pane.ascending)));
         line = line.child(slot(pane.view, pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));
     }
     line

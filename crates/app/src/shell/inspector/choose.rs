@@ -76,7 +76,7 @@ pub fn options(s: &State, list: ChoiceList, filter: &str, mixed: bool) -> Vec<Ch
         return fonts(filter);
     }
     match (list, board(s)) {
-        (ChoiceList::Fixed(entries), _) => entries.iter().map(|&(value, label)| Choice { value, label: label.to_owned(), layer: false }).collect(),
+        (ChoiceList::Fixed(entries), _) => entries.iter().map(|&(value, label)| Choice { value, label: crate::shell::props::choice_label(entries, label), layer: false }).collect(),
         (ChoiceList::Layers { copper }, Some(board)) => {
             let set = if copper { board.enabled_layers.copper_only() } else { board.enabled_layers };
             set.ui_order().into_iter().map(|id| layer(board, id)).collect()

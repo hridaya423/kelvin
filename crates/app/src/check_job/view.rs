@@ -58,7 +58,7 @@ pub fn view(s: &State, p: &CheckJob, window: [f32; 2]) -> El {
     let output = TextInput::new(&p.output).width(None).label("Output file").text_style(ty::LABEL).height(ROW_H + 4.0).on_edit(|s: &mut State| &mut s.check_job.as_mut().expect("open").output).build(&p.kit).key("check-output");
     let format = SegmentedControl::new(&FORMATS, Some(p.format)).label("Format").width(Some(180.0)).on_pick(|s: &mut State, at, _| s.check_job_format(at)).build(&p.kit).key("check-format");
     let rest = if p.kind == Kind::Stats { statistics(p, c) } else { rules_check(p, c) };
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.check_job_close()).build(&p.kit).key("check-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.check_job_close()).build(&p.kit).key("check-cancel");
     let ok = Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.check_job_ok()).build(&p.kit).key("check-ok");
     let sheet = col()
         .key("check-job")

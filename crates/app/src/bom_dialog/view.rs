@@ -11,8 +11,8 @@ use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 920.0;
 const HEIGHT: f32 = 560.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const LIST_W: f32 = 280.0;
 const ROW_H: f32 = 32.0;
 const FIELD_LABEL_H: f32 = 24.0;
@@ -50,8 +50,8 @@ fn list(d: &BomDialog, c: &Colors) -> El {
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(Button::new("Add").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_generator).build(&d.kit).key("bom-add"))
-        .child(Button::new("Remove").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(d.selected.is_none()).on_press(|s: &mut State| s.bom_dialog_remove()).build(&d.kit).key("bom-remove"));
+        .child(Button::new("Add").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(choose_generator).build(&d.kit).key("bom-add"))
+        .child(Button::new("Remove").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(d.selected.is_none()).on_press(|s: &mut State| s.bom_dialog_remove()).build(&d.kit).key("bom-remove"));
     let rows = d.entries.iter().enumerate().map(|(index, entry)| entry_row(d, c, index, entry));
     col()
         .w(LIST_W)
@@ -134,8 +134,8 @@ fn asking(d: &BomDialog, c: &Colors) -> Option<El> {
             .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
             .child(text(DUPLICATE_SHEETS).font(ty::LABEL).color(c.ink))
             .child(spacer())
-            .child(Button::new("Cancel").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_continue(false)).build(&d.kit).key("bom-duplicate-cancel"))
-            .child(Button::new("Continue").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_continue(true)).build(&d.kit).key("bom-duplicate-continue"))
+            .child(Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_continue(false)).build(&d.kit).key("bom-duplicate-cancel"))
+            .child(Button::new("Continue").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_continue(true)).build(&d.kit).key("bom-duplicate-continue"))
     })
 }
 
@@ -153,8 +153,8 @@ fn adding(d: &BomDialog, c: &Colors) -> Option<El> {
             .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).child(input))
             .child(text(adding.path.clone()).font(ty::MICRO).color(c.ink_muted).truncate().min_w(0.0).shrink())
             .child(spacer())
-            .child(Button::new("Cancel").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_cancel_add()).build(&d.kit).key("bom-add-cancel"))
-            .child(Button::new("Add generator").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_add()).build(&d.kit).key("bom-add-ok")),
+            .child(Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_cancel_add()).build(&d.kit).key("bom-add-cancel"))
+            .child(Button::new("Add generator").variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_add()).build(&d.kit).key("bom-add-ok")),
     )
 }
 
@@ -166,13 +166,13 @@ fn footer(d: &BomDialog, c: &Colors) -> El {
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(Button::new("Reset to Defaults").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.bom_dialog_reset()).build(&d.kit).key("bom-reset"))
-        .child(Button::new(if d.help { "Hide help" } else { "Help" }).variant(ButtonVariant::Outline).on_press(|s: &mut State| s.bom_dialog_toggle_help()).build(&d.kit).key("bom-help-toggle"))
+        .child(Button::new("Reset to Defaults").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.bom_dialog_reset()).build(&d.kit).key("bom-reset"))
+        .child(Button::new(if d.help { "Hide help" } else { "Help" }).variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.bom_dialog_toggle_help()).build(&d.kit).key("bom-help-toggle"))
         .child(text(d.error.clone().unwrap_or_default()).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
-        .children(d.needs_annotation.then(|| Button::new("Annotate...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
+        .children(d.needs_annotation.then(|| Button::new("Annotate...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_bom_dialog()).build(&d.kit).key("bom-close"))
-        .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate"))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_bom_dialog()).build(&d.kit).key("bom-close"))
+        .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate").default_button())
 }
 
 pub fn view(s: &State, d: &BomDialog, window: [f32; 2]) -> El {

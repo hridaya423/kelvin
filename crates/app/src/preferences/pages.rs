@@ -418,20 +418,20 @@ static FP_GRIDS: [Row; 13] = [
 static PCB_COLORS: [Row; 1] = [Row::LayerColors];
 static SCH_COLORS: [Row; 1] = [Row::SchematicColors];
 static GERBER_THEME: [Row; 3] = [
-    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
-    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
+    Row::Name("Color theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the color theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
     Row::GerberColors,
 ];
 static EDITOR_THEME: [Row; 3] = [
-    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
-    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. New Theme gives this program a theme file of its own, and the swatches edit that file."),
+    Row::Name("Color theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the color theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. New Theme gives this program a theme file of its own, and the swatches edit that file."),
     Row::FootprintColors,
 ];
 
 static HOTKEYS: [Row; 1] = [Row::Hotkeys];
 
 static DS_COLORS: [Row; 2] = [
-    Row::Note("The Drawing Sheet Editor draws with the colour theme of the PCB editor. The swatches of that theme are on the PCB Editor page."),
+    Row::Note("The Drawing Sheet Editor draws with the color theme of the PCB editor. The swatches of that theme are on the PCB Editor page."),
     Row::SheetColors,
 ];
 

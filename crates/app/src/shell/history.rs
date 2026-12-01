@@ -4,7 +4,7 @@ use serde_json::json;
 use super::{BoardChange, State};
 use super::chrome::{caps, pill};
 use super::keymap::Action;
-use crate::theme::{motion, text as ty};
+use crate::theme::{motion, radius, text as ty};
 
 const STEP: f32 = 14.0;
 const MAX_TRACK: f32 = 320.0;
@@ -67,10 +67,10 @@ pub fn view(s: &State) -> Option<El> {
     let track_w = step * n as f32;
     let dots = entries.iter().enumerate().map(|(i, _)| {
         let on = i < applied;
-        let dot = el().size(6.0, 6.0).radius(3.0).pin(Some(step * i as f32 + step / 2.0 - 3.0), Some(7.0), None, None);
+        let dot = el().size(6.0, 6.0).radius(radius::FULL).pin(Some(step * i as f32 + step / 2.0 - 3.0), Some(7.0), None, None);
         if on { dot.fill(c.ink_muted) } else { dot.border(1.0, c.ink_muted.alpha(0.6)) }
     });
-    let knob = el().key("history-knob").pin(Some(step * applied as f32 - 1.0), Some(2.0), None, None).size(2.0, 16.0).radius(1.0).fill(c.accent).motion(motion::FAST);
+    let knob = el().key("history-knob").pin(Some(step * applied as f32 - 1.0), Some(2.0), None, None).size(2.0, 16.0).radius(radius::FULL).fill(c.accent).motion(motion::FAST);
     let track = el()
         .key("history-track")
         .size(track_w, 20.0)

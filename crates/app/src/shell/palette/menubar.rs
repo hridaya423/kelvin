@@ -1011,7 +1011,7 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         if name == PCB_DESIGN_BLOCK_PANEL && !s.ui.advanced.enable_pcb_design_blocks {
             continue;
         }
-        let label = format!("{path}{}", s.tr(menu_label));
+        let label = format!("{path}{}", crate::shell::chrome::ellipsis(s.tr(menu_label)));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if matches!(item, ViewAsPng) { Target::Command(Action::FootprintExportView) } else if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);

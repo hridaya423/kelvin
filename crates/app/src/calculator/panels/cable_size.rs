@@ -34,7 +34,7 @@ const STORED_LENGTH: usize = 2;
 const FIELDS: &[FieldSpec] = &[
     FieldSpec::input("Diameter:", "", Units::Length, ""),
     FieldSpec::input("Area:", "", Units::Fixed, "").suffix("mm\u{b2}"),
-    FieldSpec::input("Conductor resistivity:", "Specific resistance in Ohm*m at 20 deg C", Units::Fixed, "1.72e-8").suffix("\u{3a9}\u{22c5}m"),
+    FieldSpec::input("Conductor resistivity:", "Specific resistance in Ohm*m at 20 deg C", Units::Fixed, "1.72e-8").suffix("\u{3a9}\u{b7}m"),
     FieldSpec::input("Temperature Coefficient:", "Thermal coefficient at 20 deg C", Units::Fixed, "3.93e-3"),
     FieldSpec::input("Linear resistance:", "", Units::LinearResistance, ""),
     FieldSpec::input("Frequency for 100% skin depth:", "", Units::Frequency, ""),

@@ -34,7 +34,7 @@ static CONTROLS: [Control; 20] = [
     Control::new(ArgDef::new("stagger_along", ArgKind::Text, "").values(&["rows", "columns"]).default("\"rows\""), "Stagger along", STAGGER)
         .choices(&["Rows", "Columns"]),
     Control::new(ArgDef::new("position", ArgKind::Text, "").values(&["in_place", "centred"]).default("\"centred\""), "Position", POSITION)
-        .choices(&["Source items remain in place", "Centre on source items"]),
+        .choices(&["Source items remain in place", "Center on source items"]),
     Control::new(ArgDef::new("centre_x", ArgKind::Integer, LENGTH).default("0"), "Center pos X", CENTRE).coord(CoordType::AbsX),
     Control::new(ArgDef::new("centre_y", ArgKind::Integer, LENGTH).default("0"), "Center pos Y", CENTRE).coord(CoordType::AbsY),
     Control::new(ArgDef::new("full_circle", ArgKind::Bool, "").default("false"), "Full circle", DUPLICATION),

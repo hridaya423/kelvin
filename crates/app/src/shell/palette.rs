@@ -624,6 +624,7 @@ pub fn view(s: &State, window_h: f32) -> El {
                 s.ui.palette_open = false;
             }
         })
+        .on_wheel(|s: &mut State, e: rune::WheelEvent, tx: &mut rune::Tx| s.palette.form.is_some() && super::stage::wheel_under_dialog(s, &e, tx))
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
 }
 

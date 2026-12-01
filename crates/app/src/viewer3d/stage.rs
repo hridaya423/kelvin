@@ -159,7 +159,36 @@ pub fn stage(s: &State) -> El {
             .child(cancel_button(s)),
     };
     let area = el().key("viewer3d-stage").w_full().h_full().fill(s.theme.c.ground);
-    if viewer.built.is_some() && has_board { area.child(content) } else { area.center().child(content) }
+    if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)) } else { area.center().child(content) }
+}
+
+const MISSING_LISTED: usize = 12;
+
+fn missing_models(s: &State) -> Option<El> {
+    let missing = &s.viewer3d.built.as_ref()?.missing;
+    if missing.is_empty() {
+        return None;
+    }
+    let c = &s.theme.c;
+    let mut lines: Vec<String> = missing.iter().take(MISSING_LISTED).map(|(reference, tried)| format!("{reference}: {tried}")).collect();
+    if missing.len() > MISSING_LISTED {
+        lines.push(format!("and {} more", missing.len() - MISSING_LISTED));
+    }
+    let title = if missing.len() == 1 { "1 3D model not found".to_owned() } else { format!("{} 3D models not found", missing.len()) };
+    Some(
+        row().key("viewer3d-missing").pin(Some(0.0), Some(space::EDGE + space::CONTROL + 8.0), Some(0.0), None).justify_center().child(
+            crate::shell::chrome::pill(c)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .help(lines.join("
+"))
+                .role("status")
+                .label(title.clone())
+                .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+                .child(text(title).font(ty::LABEL).color(c.ink)),
+        ),
+    )
 }
 
 pub fn status(s: &State) -> Option<El> {

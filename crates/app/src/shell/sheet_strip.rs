@@ -14,7 +14,8 @@ const RIGHT_PANEL: f32 = 320.0;
 fn right_panel(s: &State) -> f32 {
     if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) { crate::simulator::DOCK_W } else { RIGHT_PANEL }
 }
-const FULL_WIDTH: f32 = 820.0;
+const FULL_WIDTH: f32 = 916.0;
+const STEPS: [(Action, &Icon); 3] = [(Action::Annotate, &icons::ANNOTATE), (Action::RunErc, &icons::CHECKS), (Action::AssignFootprints, &icons::ASSIGN_FOOTPRINTS)];
 const MORE: &str = "sch-tool-more";
 
 pub(super) const SHEET_FLYOUT: [(&str, &[&str]); 9] = [
@@ -135,6 +136,12 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
             Slot::Action(action) => (false, button(action)),
         });
     }
+    items.push((true, el().key("sch-tools-gap-steps").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
+    for (action, glyph) in STEPS {
+        let shown = s.action_name(action);
+        let key = format!("sch-step-{}", s.keymap.binding(action).name);
+        items.push((false, action_button(c, key, Some(glyph), &shown, size, false).label(shown.clone()).help(shown).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action))));
+    }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push((true, el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
     items.push((
@@ -142,7 +149,8 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
-            .on_press(|s: &mut State| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..])),
+            .on_press(|s: &mut State| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..]))
+            .on_secondary_press(|s: &mut State, _, _| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..])),
     ));
     let room = window_w - LEFT_PANEL - right_panel(s);
     if room >= FULL_WIDTH * size / 28.0 {

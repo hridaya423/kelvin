@@ -290,6 +290,8 @@ mod footprint_chooser_tests;
 #[cfg(test)]
 mod chooser_search_tests;
 #[cfg(test)]
+mod find_things_tests;
+#[cfg(test)]
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;

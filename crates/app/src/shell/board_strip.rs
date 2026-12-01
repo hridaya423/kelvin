@@ -258,7 +258,8 @@ pub fn strip(s: &State) -> Option<El> {
         tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
-            .on_press(move |s: &mut State| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] })),
+            .on_press(move |s: &mut State| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] }))
+            .on_secondary_press(move |s: &mut State, _, _| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] })),
     );
     Some(pill(c).key("board-tools").px(4.0).gap(2.0).children(items))
 }

@@ -267,6 +267,7 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    s.palette.alt_down = None;
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         if s.tools.active.is_some() {
@@ -348,6 +349,7 @@ pub fn show_context_menu(s: &mut State) {
 }
 
 fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
+    s.palette.alt_down = None;
     if s.agents.pending.is_some() {
         return;
     }

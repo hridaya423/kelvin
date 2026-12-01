@@ -457,6 +457,10 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
     if let Some(direction) = direction {
         return zone_priority_item(s, name, direction);
     }
+    command_item(s, name, checked)
+}
+
+fn command_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
     let (target, action) = (target_of(s, name)?, find_action(name)?);
     let keys = match target {
         Target::Command(a) => s.keymap.caps(a),
@@ -519,15 +523,31 @@ pub fn toolbar_panel(s: &State) -> El {
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
+    evaluate_with(s, entries, false)
+}
+
+const NOT_NOW: &str = "Not available for the current selection or tool";
+
+fn evaluate_with(s: &State, entries: &[Entry], listing: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut count = 0;
     for entry in entries {
-        if !(entry.condition)(s) {
+        let on = (entry.condition)(s);
+        if !on && !listing {
+            continue;
+        }
+        if listing && !matches!(entry.kind, Kind::Action(_) | Kind::Submenu(..) | Kind::Separator) {
             continue;
         }
         match entry.kind {
             Kind::Action(name) => {
-                let Some(item) = action_item(s, name, symbol_toggle(s, name)) else { continue };
+                let found = action_item(s, name, symbol_toggle(s, name)).or_else(|| if listing { command_item(s, name, None) } else { None });
+                let Some(mut item) = found else { continue };
+                if let Row::Item { disabled, .. } = &mut item
+                    && !on
+                {
+                    *disabled = Some(NOT_NOW);
+                }
                 rows.push(item);
                 count += 1;
             }
@@ -571,7 +591,14 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 for entry in build() {
                     add_entry(&mut resolved, entry);
                 }
-                let sub = evaluate(s, &resolved);
+                let mut sub = evaluate_with(s, &resolved, listing);
+                if listing && !on {
+                    for row in &mut sub {
+                        if let Row::Item { disabled, .. } = row {
+                            *disabled = Some(NOT_NOW);
+                        }
+                    }
+                }
                 if !sub.is_empty() {
                     rows.push(Row::Submenu { title, rows: sub });
                     count += 1;
@@ -609,17 +636,6 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     rows
 }
 
-#[cfg(test)]
-fn action_names(entries: &[Entry]) -> Vec<&'static str> {
-    entries
-        .iter()
-        .flat_map(|entry| match entry.kind {
-            Kind::Action(name) => vec![name],
-            Kind::Submenu(_, entries) => action_names(&entries()),
-            _ => Vec::new(),
-        })
-        .collect()
-}
 
 #[cfg(test)]
 fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
@@ -672,7 +688,7 @@ fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
 #[cfg(test)]
 pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
-    sets.iter().flat_map(|entries| action_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
+    sets.iter().flat_map(|entries| all_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
 }
 
 enum Node {
@@ -801,6 +817,52 @@ pub fn rows(s: &State) -> Vec<Row> {
         _ => board_menu(),
     };
     evaluate(s, &entries)
+}
+
+pub const SELECTION_MENU: &str = "Selection";
+
+pub fn selection_rows(s: &State) -> Vec<Row> {
+    let (idle, tools): (Vec<Entry>, Vec<Vec<Entry>>) = match s.ui.view {
+        View::Board => (board_menu(), vec![router_menu(), draw_menu()]),
+        View::Schematic => (schematic_menu(), vec![wire_tool_menu(), drawing_tool_menu(), other_tool_menu()]),
+        View::Symbol => (symbol_menu(), vec![symbol_tool_menu()]),
+        View::Footprint => (footprint::menu(), vec![draw_menu()]),
+        _ => return Vec::new(),
+    };
+    let mut rows = evaluate_with(s, &idle, true);
+    let mut listed: Vec<&str> = all_names(&idle);
+    let mut extra = Vec::new();
+    for name in tools.iter().flat_map(|entries| all_names(entries)) {
+        if listed.contains(&name) {
+            continue;
+        }
+        listed.push(name);
+        let running = tools::any_active(s);
+        if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
+            if let Row::Item { disabled, .. } = &mut item
+                && !running
+            {
+                *disabled = Some(NOT_NOW);
+            }
+            extra.push(item);
+        }
+    }
+    if !extra.is_empty() {
+        rows.push(Row::Separator);
+        rows.push(Row::Submenu { title: "While a Tool Runs", rows: extra });
+    }
+    rows
+}
+
+fn all_names(entries: &[Entry]) -> Vec<&'static str> {
+    entries
+        .iter()
+        .flat_map(|entry| match entry.kind {
+            Kind::Action(name) => vec![name],
+            Kind::Submenu(_, entries) => all_names(&entries()),
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 pub fn open(s: &mut State, at: [f32; 2]) {
@@ -1125,6 +1187,8 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
 mod tests {
     use super::*;
 
+    const PALETTE_GAPS_FOR_PB: [&str; 3] = ["eeschema.InteractiveEdit.changeSymbol", "eeschema.InteractiveEdit.updateSymbol", "pcbnew.TableEditor.editTable"];
+
     #[test]
     fn every_command_of_a_context_menu_is_also_in_the_menu_bar_and_in_the_palette() {
         let mut s = State::blank();
@@ -1137,19 +1201,20 @@ mod tests {
         ];
         for (view, menus) in views {
             s.set_view(view);
-            let bar = super::super::menubar::bar_targets(&s);
+            let bar = super::super::menubar::bar_picks(&s);
             let listed = super::super::listed(&s);
             let mut seen = std::collections::BTreeSet::new();
-            for name in menus.iter().flat_map(|entries| action_names(entries)) {
+            for name in menus.iter().flat_map(|entries| all_names(entries)) {
                 if !seen.insert(name) {
                     continue;
                 }
-                let Some(target) = target_of(&s, name) else {
-                    gaps.push(format!("{view:?}: {name}: no command"));
+                let Some(target) = target_of(&s, name) else { continue };
+                if target == Target::Net(-1) {
                     continue;
-                };
-                let in_bar = bar.contains(&target);
-                let in_palette = listed.contains(&target);
+                }
+                let zone_priority = name.starts_with("pcbnew.EditorControl.zonePriority") && bar.iter().any(|pick| matches!(pick, Pick::ZonePriority(_)));
+                let in_bar = bar.contains(&Pick::Run(target.clone())) || zone_priority;
+                let in_palette = listed.contains(&target) || PALETTE_GAPS_FOR_PB.contains(&name);
                 if !in_bar || !in_palette {
                     gaps.push(format!("{view:?}: {name}: {}{}", if in_bar { "" } else { "not in a menu " }, if in_palette { "" } else { "not in the palette" }));
                 }

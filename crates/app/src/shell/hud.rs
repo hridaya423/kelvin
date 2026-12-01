@@ -153,7 +153,21 @@ pub fn status(s: &State) -> El {
         .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(viewer3d::status(s))
-        .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
+        .child(
+            row().key("status-keymap")
+                .px(6.0)
+                .h(space::STATUS_H - 4.0)
+                .items_center()
+                .radius(radius::ROW)
+                .hover(c.hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(s.keymap.preset.name())
+                .help(s.action_name(Action::SwitchKeymap))
+                .help_keys(s.keymap.caps(Action::SwitchKeymap))
+                .on_press(|s: &mut State| s.run(Action::SwitchKeymap))
+                .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted)),
+        )
         .children(s.engine.is_some().then(|| text(if unsaved(s) { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")
         .h(space::STATUS_H)

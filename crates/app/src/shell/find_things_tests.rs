@@ -1,0 +1,114 @@
+use rune::{Key, KeyEvent, Modifier, Mods, PointerButton};
+
+use super::keymap::Preset;
+use super::palette::menubar::BUTTON;
+use super::right_drag_tests::board;
+use super::{BOARD, State, View};
+
+fn press(rt: &mut rune::Runtime<State>, key: &str) {
+    let rect = super::layout_tests::rect_of(rt, key);
+    let at = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
+    rt.button_down(at.0, at.1, PointerButton::Primary);
+    rt.button_up(at.0, at.1, PointerButton::Primary);
+    rt.frame(1.0 / 60.0);
+}
+
+fn on_screen(rt: &rune::Runtime<State>, key: &str) -> bool {
+    rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
+}
+
+fn bar_open(rt: &rune::Runtime<State>) -> bool {
+    rt.state.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(BUTTON))
+}
+
+fn alt(pressed: bool) -> KeyEvent {
+    KeyEvent { key: Key::Modifier { modifier: Modifier::AltLeft, pressed }, mods: Mods { alt: pressed, ..Mods::default() } }
+}
+
+#[test]
+fn the_menu_button_alt_and_f10_open_the_menu_bar_and_the_keyboard_walks_it() {
+    let Some((mut rt, _)) = board() else { return };
+    press(&mut rt, BUTTON);
+    assert!(bar_open(&rt), "the menu button opens the menus");
+    let titles: Vec<String> = rt.state.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let super::palette::menu::Row::Submenu { title, .. } = row { Some((*title).to_owned()) } else { None }).collect();
+    assert!(titles.iter().any(|t| t == "Help") && titles.iter().any(|t| t == "Selection"), "{titles:?}");
+    press(&mut rt, BUTTON);
+    assert!(!bar_open(&rt));
+
+    rt.key(alt(true));
+    rt.key(alt(false));
+    rt.frame(1.0 / 60.0);
+    assert!(bar_open(&rt), "a tap of Alt opens the menus");
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.palette.menu.as_ref().unwrap().open.is_some(), "Right opens the focused menu");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert!(!bar_open(&rt), "Escape closes the menus");
+
+    rt.key(KeyEvent { key: Key::Function(10), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert!(bar_open(&rt), "F10 opens the menus");
+    rt.key(KeyEvent { key: Key::Function(10), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+
+    rt.key(alt(true));
+    rt.key(KeyEvent { key: Key::Text("x".into()), mods: Mods { alt: true, ..Mods::default() } });
+    rt.key(alt(false));
+    rt.frame(1.0 / 60.0);
+    assert!(!bar_open(&rt), "Alt held for a shortcut opens nothing");
+}
+
+#[test]
+fn the_wheel_zooms_the_board_under_an_open_dialog_and_the_dialog_stays() {
+    let Some((mut rt, _)) = board() else { return };
+    rt.update(|s: &mut State, _| {
+        s.ui.palette_open = true;
+        super::palette::open_form(s, "board.add_text");
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.palette.form.is_some());
+    let before = rt.state.canvases[BOARD].points_per_nm;
+    rt.wheel_event(rune::WheelEvent::new(0.0, 10.0).at(60.0, 450.0));
+    rt.frame(1.0 / 60.0);
+    assert_ne!(rt.state.canvases[BOARD].points_per_nm, before, "the wheel zooms the canvas below the dialog");
+    assert!(rt.state.palette.form.is_some(), "the dialog stays open");
+}
+
+#[test]
+fn the_status_bar_says_which_keys_are_on_and_a_click_switches_them() {
+    let Some((mut rt, _)) = board() else { return };
+    let before = rt.state.keymap.preset;
+    press(&mut rt, "status-keymap");
+    assert_ne!(rt.state.keymap.preset, before);
+    assert!(matches!(rt.state.keymap.preset, Preset::Kelvin | Preset::KiCad));
+    press(&mut rt, "status-keymap");
+    assert_eq!(rt.state.keymap.preset, before);
+}
+
+#[test]
+fn the_schematic_strip_has_annotate_erc_and_assign_footprints_and_the_empty_gerber_view_offers_open() {
+    let Some((mut rt, _)) = board() else { return };
+    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    let steps = rt.elements().iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with("sch-step-")).count();
+    assert_eq!(steps, 3, "annotate, ERC and assign footprints have buttons");
+    rt.update(|s: &mut State, _| s.set_view(View::Gerber));
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(on_screen(&rt, "gerber-open"), "the empty Gerber view offers Open");
+}
+
+#[test]
+fn footprint_properties_names_the_path_it_tried_for_a_missing_model() {
+    let Some((rt, _)) = board() else { return };
+    let tried = rt.state.model_not_found("${KIPRJMOD}/models/not-there.step").expect("the model is missing");
+    assert!(tried.ends_with("not-there.step") && !tried.contains("${"), "{tried}");
+    assert_eq!(rt.state.model_not_found(""), None);
+}

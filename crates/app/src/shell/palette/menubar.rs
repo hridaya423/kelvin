@@ -1047,13 +1047,13 @@ fn language_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
 pub const BUTTON: &str = "menu-bar";
 
 #[cfg(test)]
-pub(crate) fn bar_targets(s: &State) -> Vec<Target> {
-    fn walk_rows(rows: &[Row], out: &mut Vec<Target>) {
+pub(crate) fn bar_picks(s: &State) -> Vec<Pick> {
+    fn walk_rows(rows: &[Row], out: &mut Vec<Pick>) {
         for row in rows {
             match row {
-                Row::Item { pick: Pick::Run(target), .. } => out.push(target.clone()),
+                Row::Item { pick, .. } => out.push(pick.clone()),
                 Row::Submenu { rows, .. } => walk_rows(rows, out),
-                _ => {}
+                Row::Separator => {}
             }
         }
     }
@@ -1123,7 +1123,13 @@ fn menu_rows(s: &State, items: &'static [Item]) -> Vec<Row> {
 }
 
 pub fn bar_rows(s: &State) -> Vec<Row> {
-    bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect()
+    let mut rows: Vec<Row> = bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect();
+    let selection = super::menu::selection_rows(s);
+    if !selection.is_empty() {
+        let edit = rows.iter().position(|row| matches!(row, Row::Submenu { title: "Edit", .. })).map_or(rows.len(), |at| at + 1);
+        rows.insert(edit, Row::Submenu { title: super::menu::SELECTION_MENU, rows: selection });
+    }
+    rows
 }
 
 pub fn groups(s: &State, q: &str) -> Vec<Group> {

@@ -81,6 +81,10 @@ impl FilenameResolver {
         self.find_in_alias(alias, rel_path)
     }
 
+    pub fn expanded(&self, file_name: &str) -> String {
+        self.expand(file_name)
+    }
+
     pub fn resolve_for_load(&self, file_name: &str, working_path: &str) -> Option<PathBuf> {
         self.resolve_path(file_name, working_path).or_else(|| {
             if !self.substitute_missing_wrl || !is_wrl_extension(file_name) {

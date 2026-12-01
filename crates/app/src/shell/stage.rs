@@ -439,6 +439,24 @@ pub(super) fn auto_pan(s: &mut State, index: usize, point: [f32; 2]) {
     canvas.set_auto_pan(direction, acceleration);
 }
 
+pub(super) fn wheel_under_dialog(s: &mut State, e: &rune::WheelEvent, tx: &mut Tx) -> bool {
+    let index = match s.ui.view {
+        View::Board if s.board_drawn() => BOARD,
+        View::Schematic if s.sheets.is_some() => SHEET,
+        _ => return false,
+    };
+    let settings = scroll(s);
+    for gesture in settings.gestures(e) {
+        let canvas = &mut s.canvases[index];
+        match gesture {
+            canvas::Gesture::Zoom(rotation) => canvas.zoom_by_rotation([f64::from(e.x), f64::from(e.y)], rotation, settings.zoom, tx.clock()),
+            canvas::Gesture::Pan(dx, dy) => canvas.pan_by(dx, dy),
+        }
+    }
+    tx.live_only();
+    true
+}
+
 pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {

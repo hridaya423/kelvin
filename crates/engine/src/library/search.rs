@@ -165,10 +165,12 @@ fn word_level(word: &str, name: &str, keywords: &str, description: &str) -> u8 {
         2
     } else if name.starts_with(word) {
         3
-    } else if whole_word(description, word) {
+    } else if name.contains(word) {
         4
-    } else {
+    } else if whole_word(description, word) {
         5
+    } else {
+        6
     }
 }
 

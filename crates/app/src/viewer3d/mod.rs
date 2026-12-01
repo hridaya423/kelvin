@@ -70,6 +70,7 @@ pub struct Built {
     pub scene_engine: i32,
     pub warning: Option<String>,
     pub seconds: f64,
+    pub missing: Vec<(String, String)>,
 }
 
 struct Running {
@@ -175,12 +176,26 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     stage.store(2, Ordering::Relaxed);
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
+    let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, scene_engine, warning, seconds: started.elapsed().as_secs_f64() })
+    Ok(Built { adapter, lists, raytrace, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
+}
+
+fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
+    let mut missing = Vec::new();
+    for footprint in &board.footprints {
+        let base_path = cache.footprint_library_path(footprint);
+        for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
+            if let Some(tried) = cache.not_found(&model.filename, &base_path) {
+                missing.push((footprint.reference().to_owned(), tried));
+            }
+        }
+    }
+    missing
 }
 
 fn intersect(min: Vec3, max: Vec3, origin: Vec3, direction: Vec3) -> Option<f32> {
@@ -810,6 +825,28 @@ mod tests {
         too_far[3][2] *= 1000.0;
         viewer.apply_matrix(too_far);
         assert_eq!(viewer.camera.zoom, viewer.camera.max_zoom, "a stored view beyond the zoom limit is held at the limit");
+    }
+
+    #[test]
+    fn the_3d_view_lists_each_model_it_did_not_find_with_the_path_it_tried() {
+        let path = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = crate::shell::State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let engine = s.engine.as_ref().unwrap();
+        let mut found = engine.libraries().footprint("Package_TO_SOT_THT:TO-92_Inline").expect("the stock library has the footprint");
+        let mut lost = found.clone();
+        lost.models[0].filename = "${KIPRJMOD}/models/not-there.step".into();
+        found.models.truncate(1);
+        let mut board = Board::default();
+        board.footprints.push(found.into());
+        board.footprints.push(lost.into());
+        let cache = ModelCache::new(engine.project.as_ref(), Path::new(""));
+        let missing = missing_models(&board, &cache);
+        assert_eq!(missing.len(), 1, "{missing:?}");
+        assert!(missing[0].1.ends_with("not-there.step") && !missing[0].1.contains("${"), "{missing:?}");
     }
 
     #[test]

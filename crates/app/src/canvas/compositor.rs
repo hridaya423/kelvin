@@ -125,6 +125,9 @@ impl<S: 'static> CanvasCompositor<S> {
             self.moving |= canvas.step(clock);
             let Some(rect) = slot else { continue };
             let renderer = renderer.get_or_insert_with(|| Renderer::new(device));
+            if canvas.stager.as_ref().is_none_or(|stager| !renderer.makes(stager)) {
+                canvas.stager = Some(renderer.stager(device, queue));
+            }
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
             let synced = Instant::now();

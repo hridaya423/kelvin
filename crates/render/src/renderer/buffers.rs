@@ -45,7 +45,7 @@ impl Grown {
         }
         match dirty {
             Some(ranges) if !grew => {
-                for r in ranges {
+                for r in joined(ranges, (WRITE_GAP / item) as u32) {
                     let end = (r.end as usize).min(items.len());
                     if (r.start as usize) < end {
                         queue.write_buffer(&self.buffer, u64::from(r.start) * item, bytemuck::cast_slice(&items[r.start as usize..end]));
@@ -60,6 +60,19 @@ impl Grown {
         }
         grew
     }
+}
+
+const WRITE_GAP: u64 = 64 << 10;
+
+fn joined(ranges: Vec<Range<u32>>, gap: u32) -> Vec<Range<u32>> {
+    let mut spans: Vec<Range<u32>> = Vec::with_capacity(ranges.len());
+    for r in ranges {
+        match spans.last_mut() {
+            Some(last) if r.start >= last.start && r.start <= last.end.saturating_add(gap) => last.end = last.end.max(r.end),
+            _ => spans.push(r),
+        }
+    }
+    spans
 }
 
 pub(super) fn is_lean(kind: u32) -> bool {

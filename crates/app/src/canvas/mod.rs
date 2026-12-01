@@ -4,7 +4,7 @@ mod timer;
 mod wheel;
 
 use kelvin_engine::geom::V2;
-use kelvin_render::{Camera, Renderer, Scene};
+use kelvin_render::{Camera, Renderer, Scene, Stager};
 use rune::compose::DeviceKey;
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
@@ -69,6 +69,7 @@ pub struct Canvas {
     pub scene: Scene,
     pub gpu: Option<GpuParts>,
     pub prepared: Option<Prepared>,
+    pub stager: Option<Stager>,
     pub center: [f64; 2],
     pub points_per_nm: f64,
     pub timing: Timing,
@@ -93,6 +94,7 @@ impl Canvas {
             scene,
             gpu: None,
             prepared: None,
+            stager: None,
             center,
             points_per_nm,
             timing: Timing::default(),

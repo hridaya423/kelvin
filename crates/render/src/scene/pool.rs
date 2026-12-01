@@ -130,6 +130,13 @@ impl<T: Pod + Zeroable> Pool<T> {
         true
     }
 
+    pub(crate) fn unshared(&self) -> u64 {
+        match &self.base {
+            Some((_, ranges)) => ranges.iter().map(|r| u64::from(r.end.saturating_sub(r.start))).sum(),
+            None => self.items.len() as u64,
+        }
+    }
+
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
         merge_dirty(std::mem::take(&mut self.dirty))
     }

@@ -40,10 +40,14 @@ fn send(rt: &mut rune::Runtime<State>, input: Input, at: (f32, f32)) {
     }
 }
 
+fn wait_frame(rt: &mut rune::Runtime<State>) {
+    rt.frame(if rt.state.away.is_some() { 1.0e-6 } else { 1.0 / 120.0 });
+}
+
 fn settle(rt: &mut rune::Runtime<State>) {
     let mut quiet = 0;
     for _ in 0..20_000 {
-        rt.frame(1.0 / 120.0);
+        wait_frame(rt);
         if rt.state.away.is_some() {
             quiet = 0;
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -184,7 +188,7 @@ fn drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inpu
     }
     let mut away = 0;
     for _ in 0..20_000 {
-        burst.frame(1.0 / 120.0);
+        wait_frame(&mut burst);
         if burst.state.away.is_some() {
             away += 1;
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -255,4 +259,111 @@ fn schematic_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_on
     assert_eq!(depth(&burst), depth(&one), "the undo depth");
     let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
     assert_eq!(toasts(&burst), toasts(&one), "the toasts");
+}
+
+type Shown = ((Vec<u64>, usize, usize), Vec<Option<(kelvin_engine::geom::V2, kelvin_engine::geom::V2)>>);
+
+fn shown(s: &mut State) -> Shown {
+    let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.len();
+    let pcb = s.pcb.as_mut().unwrap();
+    let boxes = (0..footprints).map(|f| pcb.footprint_box(f, true)).collect();
+    (pcb.drawn_digest(&mut s.canvases[super::BOARD].scene), boxes)
+}
+
+fn dropped(keep: bool) -> Option<(Shown, Shown)> {
+    let (mut rt, at) = board()?;
+    editing(&mut rt);
+    rt.state.ui.common.input_mouse_left = -1;
+    enter(&mut rt, Entry::Move(40.0, 25.0), at);
+    rt.frame(1.0 / 120.0);
+    assert!(rt.state.away.is_some(), "the drop went to the command thread");
+    if keep {
+        rt.state.keep_shown_board();
+    }
+    let mut handed = false;
+    for _ in 0..20_000 {
+        rt.frame(1.0 / 120.0);
+        if rt.state.away.is_some() {
+            handed |= rt.state.pcb.is_none();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if !rt.state.edit_tail_pending() {
+            break;
+        }
+    }
+    assert_eq!(handed, !keep, "the shown board went to the command thread");
+    assert!(rt.state.rebuilding.is_some(), "the carried board is shown while the rebuild runs");
+    let carried = shown(&mut rt.state);
+    rt.state.finish_board_rebuild();
+    Some((carried, shown(&mut rt.state)))
+}
+
+#[test]
+fn a_move_drop_carried_on_the_command_thread_draws_what_a_carry_on_the_frame_draws() {
+    let (Some(thread), Some(frame)) = (dropped(false), dropped(true)) else { return };
+    assert_eq!(thread.0, frame.0, "the carried scene and footprint boxes");
+    assert_eq!(thread.1, frame.1, "the rebuilt scene and footprint boxes");
+}
+
+#[test]
+fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
+    let Some((mut rt, _)) = board() else { return };
+    editing(&mut rt);
+    let footprint = rt.state.selected.iter().next().copied().unwrap();
+    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+    let then = seen.clone();
+    let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
+    rt.state.engine_send(call, super::engine_away::Preview::None, move |s| {
+        let board = s.engine.as_ref().unwrap().design().board_snapshot();
+        let refreshed = matches!((&s.doc_board, &board), (Some(doc), Some(now)) if std::sync::Arc::ptr_eq(doc, now));
+        then.set(Some(refreshed && !s.edit_tail_pending()));
+    });
+    assert!(rt.state.away.is_some(), "the call went to the command thread");
+    settle(&mut rt);
+    assert_eq!(seen.get(), Some(true), "the rest ran once, on the refreshed document");
+}
+
+const SHEET_PROJECTS: [&str; 3] = [
+    "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro",
+    "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
+    "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
+];
+
+type SheetDrawn = (Vec<u64>, Vec<(kelvin_engine::kiid::Kiid, Vec<kelvin_render::Handle>)>);
+
+fn sheet_drawn(s: &State) -> SheetDrawn {
+    let items = s.sheets.as_ref().map_or_else(Vec::new, |sheets| sheets.items.iter().map(|item| (item.uuid, item.handles.clone())).collect());
+    (s.canvases[super::SHEET].scene.digest_drawn(), items)
+}
+
+#[test]
+fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild() {
+    for project in SHEET_PROJECTS {
+        if !std::path::Path::new(project).is_file() {
+            continue;
+        }
+        let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(super::View::Board);
+        });
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let at = sheet_editing(&mut rt);
+        let middle = rt.state.sheets.as_ref().and_then(|sheets| sheets.items.get(sheets.items.len() / 2)).map(|item| item.uuid).unwrap();
+        rt.state.set_selection(HashSet::from([middle]));
+        rt.frame(1.0 / 120.0);
+        let mut away = 0;
+        for input in SHEET_INPUTS {
+            enter(&mut rt, input, at);
+            rt.frame(1.0 / 120.0);
+            away += usize::from(rt.state.away.is_some());
+            settle(&mut rt);
+            let edited = sheet_drawn(&rt.state);
+            rt.state.rebuild_sheet();
+            assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
+        }
+        assert!(away > 0, "{project}: the edits went to the command thread");
+    }
 }

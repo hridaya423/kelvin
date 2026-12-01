@@ -194,6 +194,7 @@ pub struct Scene {
     damage: Option<Vec<(u32, (V2, V2))>>,
     moving: Option<Moving>,
     pub(crate) id: u64,
+    pub(crate) staged: Option<crate::renderer::Staged>,
 }
 
 static SCENES_MADE: AtomicU64 = AtomicU64::new(1);
@@ -295,6 +296,7 @@ impl Scene {
             damage: None,
             moving: None,
             id: SCENES_MADE.fetch_add(1, Ordering::Relaxed),
+            staged: None,
         }
     }
 
@@ -1033,6 +1035,27 @@ impl Scene {
         });
     }
 
+    pub(crate) fn mark_whole(&mut self, layers: impl Iterator<Item = usize>) {
+        for i in layers {
+            if let Some(layer) = self.layers.get_mut(i) {
+                layer.prims.dirty = vec![0..layer.prims.items.len() as u32];
+                layer.tris.dirty = vec![0..layer.tris.items.len() as u32];
+                layer.palette_dirty = true;
+            }
+        }
+    }
+
+    pub(crate) fn staged_written(&mut self) {
+        if let Some(staged) = &self.staged {
+            for i in staged.layers() {
+                let layer = &mut self.layers[i];
+                layer.prims.dirty.clear();
+                layer.tris.dirty.clear();
+                layer.palette_dirty = false;
+            }
+        }
+    }
+
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
         let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.looks.inherit(&mut uploaded.looks), self.look_of.inherit(&mut uploaded.look_of)].iter().all(|&kept| kept);
         exact &= self.layers.len() == uploaded.layers.len();
@@ -1045,6 +1068,10 @@ impl Scene {
             layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
             exact &= same_images && layer.palette == old.palette;
         }
+        if let Some(lost) = uploaded.staged.take() {
+            self.mark_whole(lost.layers());
+        }
+        self.staged_written();
         match (exact, self.damage.as_mut(), uploaded.damage.as_ref()) {
             (true, Some(list), Some(pending)) => {
                 list.extend(pending.iter().copied());
@@ -1116,6 +1143,7 @@ impl Clone for Scene {
             damage: self.damage.clone(),
             moving: self.moving.clone(),
             id: self.id,
+            staged: None,
         }
     }
 }

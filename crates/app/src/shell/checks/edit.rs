@@ -47,6 +47,8 @@ pub enum CheckPick {
     Inspect(u32),
     DeleteAll(bool),
     Save,
+    ExcludeMany(Vec<u32>),
+    IncludeMany(Vec<u32>),
 }
 
 pub struct Subject {
@@ -143,6 +145,17 @@ pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
     let Some(subject) = s.checks.subject(id) else { return };
     s.ui.selected_violation = Some(id);
     let mut rows = Vec::new();
+    let picked = if s.checks.picked.contains(&id) { s.checks.picked.clone() } else { Vec::new() };
+    if picked.len() > 1 {
+        let (excluded, open): (Vec<u32>, Vec<u32>) = picked.iter().partition(|id| s.checks.subject(**id).is_some_and(|subject| subject.excluded));
+        if !open.is_empty() {
+            rows.push(item(format!("Exclude {} violations", open.len()), CheckPick::ExcludeMany(open)));
+        }
+        if !excluded.is_empty() {
+            rows.push(item(format!("Remove {} exclusions", excluded.len()), CheckPick::IncludeMany(excluded)));
+        }
+        rows.push(Row::Separator);
+    }
     if subject.excluded {
         rows.push(item("Remove exclusion for this violation", CheckPick::RemoveExclusion(id)));
         rows.push(item("Edit exclusion comment", CheckPick::Comment(id)));
@@ -215,6 +228,8 @@ fn run_pick(s: &mut State, choice: &CheckPick) {
         CheckPick::Inspect(id) => s.inspect_violation(*id),
         CheckPick::DeleteAll(with_exclusions) => delete_all(s, *with_exclusions),
         CheckPick::Save => s.checks.save_asked = true,
+        CheckPick::ExcludeMany(ids) => each_of(s, ids, true),
+        CheckPick::IncludeMany(ids) => each_of(s, ids, false),
     }
 }
 
@@ -267,12 +282,15 @@ fn include(s: &mut State, id: u32) {
 
 fn each_of_rule(s: &mut State, id: u32, exclude: bool) {
     let Some(rule) = s.checks.subject(id).and_then(|subject| subject.rule) else { return };
+    let ids = s.checks.rule_ids(&rule);
+    each_of(s, &ids, exclude);
+}
+
+fn each_of(s: &mut State, ids: &[u32], exclude: bool) {
     let checker = s.checks.shown;
-    let calls = s
-        .checks
-        .rule_ids(&rule)
-        .into_iter()
-        .filter_map(|id| s.checks.subject(id))
+    let calls = ids
+        .iter()
+        .filter_map(|id| s.checks.subject(*id))
         .filter(|subject| subject.excluded != exclude)
         .map(|subject| if exclude { exclude_call(checker, &subject.key, "") } else { include_call(checker, &subject.key) })
         .collect::<Vec<_>>();
@@ -481,4 +499,32 @@ impl super::Checks {
 
 pub fn comment_of(s: &State, id: u32) -> Option<&CommentEdit> {
     s.checks.comment.as_ref().filter(|c| c.id == id)
+}
+
+pub fn press_row(s: &mut State, id: u32, toggle: bool, range: bool) {
+    let anchor = s.ui.selected_violation.filter(|_| range);
+    if !toggle && !range {
+        s.checks.picked.clear();
+        s.click_violation(id);
+        return;
+    }
+    if s.checks.picked.is_empty() {
+        s.checks.picked.extend(s.ui.selected_violation);
+    }
+    let markers: Vec<u32> = s.checks.rows.iter().filter_map(|row| if let super::Row::Marker(id) = row { Some(*id) } else { None }).collect();
+    let at = |id: u32| markers.iter().position(|m| *m == id);
+    match anchor.and_then(at).zip(at(id)) {
+        Some((a, b)) => s.checks.picked = markers[a.min(b)..=a.max(b)].to_vec(),
+        None if s.checks.picked.contains(&id) => s.checks.picked.retain(|m| *m != id),
+        None => s.checks.picked.push(id),
+    }
+    if !range {
+        s.ui.selected_violation = Some(id);
+    }
+}
+
+pub fn pick_group(s: &mut State, first: u32, count: u32) {
+    let markers = s.checks.rows.iter().filter_map(|row| if let super::Row::Marker(id) = row { Some(*id) } else { None });
+    s.checks.picked = markers.skip_while(|id| *id != first).take(count as usize).collect();
+    s.ui.selected_violation = Some(first);
 }

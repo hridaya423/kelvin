@@ -188,6 +188,12 @@ fn group_row(s: &State, first: u32, count: u32, c: &Colors) -> El {
         .pb(2.0)
         .role("heading")
         .label(format!("{title}, {count}"))
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State| edit::pick_group(s, first, count))
+        .on_secondary_press_local(move |s: &mut State, at, _| {
+            edit::pick_group(s, first, count);
+            edit::marker_menu(s, first, edit::row_rect(at))
+        })
         .child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate().shrink())
         .child(spacer())
         .child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))
@@ -195,7 +201,7 @@ fn group_row(s: &State, first: u32, count: u32, c: &Colors) -> El {
 
 fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
     let id = v.id;
-    let selected = s.ui.selected_violation == Some(id);
+    let selected = s.ui.selected_violation == Some(id) || s.checks.picked.contains(&id);
     row().key(row_key(id))
         .h(space::ROW_H)
         .px(space::ROW_PAD)
@@ -207,7 +213,10 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .focusable(true)
         .label(format!("{}, {}", v.rule, subject(s, v)))
-        .on_press(move |s: &mut State| s.click_violation(id))
+        .on_press_tx(move |s: &mut State, tx| {
+            let mods = tx.mods();
+            edit::press_row(s, id, mods.cmd, mods.shift)
+        })
         .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))

@@ -29,6 +29,7 @@ Agent PB wrote this file on 2026-12-01 (polish phase, wave 2). It gives one form
 | Reset to Defaults | A whole page or dialog (preferences, calculator, BOM) | | KiCad's name. |
 | Generate Drill Files | The dialog title | | The File menu entry stays KiCad's "Drill Files (.drl)…"; both are KiCad's texts for one task. |
 | Layer names | Everywhere a layer is shown to a person: Layers panel, plot and print lists, inspector | F.SilkS, F.CrtYd (the old canonical names) | The board's own name of the layer, as KiCad's `GetLayerName`: the user name when the board has one (top_layer), else the standard name (F.Silkscreen, F.Courtyard). Files and agent arguments keep the canonical names. |
+| Search keywords | The palette (`KEYWORDS` in `crates/app/src/shell/palette.rs`) | | Extra words that find a KiCad command without renaming it: ERC finds Electrical Rules Checker, DRC finds Design Rules Checker, Add Symbol (KiCad's legacy hotkey name) finds Place Symbols, Rotate finds the R-key rotate. |
 | Engine command | The palette tag of a command that the engine offers as a form for agents | Engine · symbol.assign_footprints | Ranks below every human command. |
 | Nothing changed | The answer of a bulk command that changed nothing (annotate, update PCB, fill zones, cleanup) | "124 items changed" for a no-op | |
 | Not saved | The toast title of a failed save; the detail names the file and the cause and offers Save As… | | |

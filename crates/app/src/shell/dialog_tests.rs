@@ -1448,7 +1448,7 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     let duplicate = s.library_tables.as_ref().unwrap().side().unwrap().entries[added].cells[0].text.clone();
     crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(duplicate.clone()));
     s.library_tables_ok();
-    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Row {}: Multiple libraries cannot share the same nickname ('{duplicate}').", new + 1).as_str()));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Row {}: Multiple libraries cannot share the same nickname ('{duplicate}').", added + 1).as_str()));
     crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
     s.library_tables_toggle(new, true);
     s.library_tables_ok();

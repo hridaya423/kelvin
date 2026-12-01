@@ -921,7 +921,7 @@ pub fn check(s: &mut State) {
             };
             match (at, failure.error) {
                 (Some(i), CommandError::Argument { reason, .. }) => {
-                    form.fields[i].error = Some(crate::shell::words::refusal(&crate::shell::words::Names { components, design: Some(engine.design()) }, &reason));
+                    form.fields[i].error = Some(crate::shell::words::field_note(&crate::shell::words::Names { components, design: Some(engine.design()) }, &reason));
                     Outcome::Invalid
                 }
                 (_, error) => {

@@ -105,6 +105,11 @@ pub(crate) fn refusal(names: &Names, message: &str) -> String {
     sentence(&clean(names, message))
 }
 
+pub(crate) fn field_note(names: &Names, message: &str) -> String {
+    let note = clean(names, message);
+    if message.trim_end().ends_with('.') { format!("{note}.") } else { note }
+}
+
 fn io_reason(reason: &str) -> String {
     let reason = reason.split(" (os error").next().unwrap_or(reason).trim().trim_end_matches('.');
     let lower = reason.to_lowercase();

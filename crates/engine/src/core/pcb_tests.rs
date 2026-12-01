@@ -2156,7 +2156,7 @@ fn rotate_flip_and_delete_take_a_footprint_field_inside_its_footprint_as_kicad_d
     const REFERENCE: &str = "cccccccc-0000-4000-8000-000000000004";
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
     let mut engine = board("child-edits", &footprint(&pad));
-    let (position, orient, field_at) = (the_footprint(&engine).pos, the_footprint(&engine).orient, the_footprint(&engine).fields[0].text.base.pos);
+    let (position, orient, field_at, fields) = (the_footprint(&engine).pos, the_footprint(&engine).orient, the_footprint(&engine).fields[0].text.base.pos, the_footprint(&engine).fields.len());
     engine.apply_batch(&[call("board_item.rotate", json!({ "ids": [REFERENCE], "angle": 90 }))]).unwrap();
     let footprint = the_footprint(&engine);
     assert_eq!((footprint.pos, footprint.orient), (position, orient), "the footprint stays");
@@ -2167,7 +2167,7 @@ fn rotate_flip_and_delete_take_a_footprint_field_inside_its_footprint_as_kicad_d
     assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::F_CU, "the footprint keeps its side");
     engine.apply_batch(&[call("item.delete", json!({ "ids": [REFERENCE] }))]).unwrap();
     assert!(!the_footprint(&engine).fields[0].text.base.visible, "a deleted field is hidden");
-    assert_eq!(the_footprint(&engine).fields.len(), 2);
+    assert_eq!(the_footprint(&engine).fields.len(), fields, "and stays in the footprint");
     engine.apply_batch(&[call("board_item.rotate", json!({ "ids": [PAD], "angle": 90 }))]).unwrap();
     assert_eq!(the_footprint(&engine).orient, orient + EdaAngle(90.0), "a pad stands for its footprint");
     let deleted = engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap();

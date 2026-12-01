@@ -595,8 +595,8 @@ fn theme_row(s: &State) -> El {
         .py((space::ROW_H - FIELD_H) / 2.0)
         .gap(8.0)
         .items_start()
-        .child(row().w(LABEL_W).h(FIELD_H).items_center().child(text("Colours").font(ty::LABEL).color(c.ink_muted)))
-        .child(col().grow(1.0).gap(2.0).role("radiogroup").label("Colours").children(themes))
+        .child(row().w(LABEL_W).h(FIELD_H).items_center().child(text("Colors").font(ty::LABEL).color(c.ink_muted)))
+        .child(col().grow(1.0).gap(2.0).role("radiogroup").label("Colors").children(themes))
 }
 
 fn append_rows(s: &State) -> Vec<El> {

@@ -31,6 +31,8 @@ const GROUP_H: f32 = space::ROW_H;
 const RECENT: usize = 5;
 const ENGINE_META: &str = "Engine command";
 const ENGINE_RANK: i32 = 10_000;
+const KEYWORD_BONUS: i32 = 20;
+const KEYWORDS: [(Action, &str); 4] = [(Action::RunErc, "ERC"), (Action::RunDrc, "DRC"), (Action::PlaceSymbol, "Add Symbol"), (Action::Rotate, "Rotate")];
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
@@ -225,12 +227,9 @@ pub fn search(s: &State) -> Vec<Group> {
         let hits = all
             .into_iter()
             .filter_map(|r| {
-                let by_label = fuzzy(q, &r.label);
                 let by_name = r.name.and_then(|name| fuzzy(q, name)).map(|(score, _)| (score - 10, Vec::new()));
-                let (score, matched) = match (by_label, by_name) {
-                    (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
-                    (a, b) => a.or(b)?,
-                };
+                let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).filter_map(|(_, word)| fuzzy(q, word)).map(|(score, _)| (score + KEYWORD_BONUS, Vec::new())).max_by_key(|(score, _)| *score);
+                let (score, matched) = [fuzzy(q, &r.label), by_name, by_keyword].into_iter().flatten().reduce(|a, b| if b.0 > a.0 { b } else { a })?;
                 let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
                 let score = score + recency(s, &r.target) - engine;
                 Some(hit(s, r, score, matched))
@@ -983,6 +982,7 @@ mod tests {
         let _ = std::fs::remove_file(&sheet);
         let views = [(View::Board, false), (View::Schematic, false), (View::Symbol, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
         for (label, target) in rows.into_iter().chain(commands) {
+            let label = crate::shell::chrome::ellipsis(&label);
             let reached = views.into_iter().any(|(view, manager)| {
                 s.ui.view = view;
                 s.manager.shown = manager;
@@ -1017,7 +1017,7 @@ mod tests {
         s.ui.query = TextEdit::new("/export step");
         s.ui.view = View::Board;
         let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
-        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL..."));
+        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL\u{2026}"));
     }
 
     #[test]

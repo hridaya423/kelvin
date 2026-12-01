@@ -12,6 +12,7 @@ mod polytree;
 mod rectclip;
 mod ring_index;
 mod scanbeam;
+mod split_scan;
 mod stripe;
 
 pub use build::ClipperD;

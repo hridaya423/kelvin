@@ -52,7 +52,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | The first-run wizard counts its steps right and never selects a disabled choice | F64, F65 |
 | The 3D view fits the dark chrome by default | F47 |
 
-## Wave 4: tools answer at once (runs: PG)
+## Wave 4: tools answer at once (done: PG, merged 2026-12-01; open: via ring one frame late, tool started from the strip has no pointer, both in PK)
 
 | Item | Source |
 | --- | --- |
@@ -78,7 +78,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | DRC and ERC results: group by rule, exclude several at once, the marker's context menu holds the actions of the list | pain 25 |
 | A missing 3D model is marked on the footprint and in the 3D view | pain 16 |
 
-## Wave 6: feel (6a chrome runs: PH; 6b canvas waits for PG)
+## Wave 6: feel (6a chrome done: PH, merged 2026-12-01, leftovers run: PL; 6b canvas runs: PK)
 
 The user's direction of 2026-12-01: extreme polish of interaction, with motion in the right amount. Every state of every control and every canvas interaction is judged frame by frame.
 

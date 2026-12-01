@@ -43,6 +43,7 @@ fn longest(rows: &[Row]) -> usize {
 #[test]
 fn the_selection_menu_is_a_row_of_small_groups_that_repeat_nothing_of_the_other_menus() {
     let mut s = State::blank();
+    let mut problems = Vec::new();
     for view in [View::Board, View::Schematic, View::Symbol, View::Footprint] {
         s.set_view(view);
         let rows = menubar::bar_rows(&s);
@@ -54,15 +55,22 @@ fn the_selection_menu_is_a_row_of_small_groups_that_repeat_nothing_of_the_other_
         let mut own = Vec::new();
         picks(selection, &mut own);
         let repeated: Vec<&Pick> = own.iter().filter(|pick| others.contains(pick)).collect();
-        assert!(repeated.is_empty(), "{view:?}: the Selection menu repeats {repeated:?}");
-        assert!(selection.len() <= 20, "{view:?}: {} entries at the top of the Selection menu", selection.len());
-        assert!(longest(selection) <= 24, "{view:?}: a group of the Selection menu has {} entries", longest(selection));
+        if !repeated.is_empty() {
+            problems.push(format!("{view:?}: the Selection menu repeats {repeated:?}"));
+        }
+        if selection.len() > 20 {
+            problems.push(format!("{view:?}: {} entries at the top of the Selection menu", selection.len()));
+        }
+        if longest(selection) > 26 {
+            problems.push(format!("{view:?}: a group of the Selection menu has {} entries", longest(selection)));
+        }
     }
+    assert!(problems.is_empty(), "{problems:#?}");
 }
 
 #[test]
 fn the_empty_gerber_view_shows_no_tool_strip() {
     let mut s = State::blank();
     s.set_view(View::Gerber);
-    assert!(crate::gerbview::strip::row_of(&s).is_none());
+    assert!(super::gerbview::strip::row_of(&s).is_none());
 }

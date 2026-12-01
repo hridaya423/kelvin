@@ -822,10 +822,20 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub const SELECTION_MENU: &str = "Selection";
 
+fn split_before(mut entries: Vec<Entry>, name: &str) -> (Vec<Entry>, Vec<Entry>) {
+    let at = entries.iter().position(|entry| matches!(entry.kind, Kind::Action(action) if action == name)).unwrap_or(entries.len());
+    let tail = entries.split_off(at);
+    (entries, tail)
+}
+
 fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
+    let (moving, rest) = split_before(edit::tool_entries(), "pcbnew.InteractiveEdit.rotateCcw");
+    let (editing, clipboard) = split_before(rest, "pcbnew.EditorControl.EditFpInFpEditor");
     [
         ("Select", board_tools::selection_tool_entries()),
-        ("Edit Items", edit::tool_entries()),
+        ("Move and Route", moving),
+        ("Edit Items", editing),
+        ("Footprints and Clipboard", clipboard),
         ("Pads", board_tools::pad_tool_entries()),
         ("Corners and Points", board_tools::point_editor_entries()),
         ("Board", board_tools::board_editor_control_entries()),
@@ -889,11 +899,18 @@ fn without(rows: Vec<Row>, elsewhere: &[Pick]) -> Vec<Row> {
 }
 
 pub fn selection_rows(s: &State, elsewhere: &[Pick]) -> Vec<Row> {
-    let (groups, tools): (Vec<(&'static str, Vec<Entry>)>, Vec<Vec<Entry>>) = match s.ui.view {
-        View::Board => (board_groups(), vec![router_menu(), draw_menu()]),
-        View::Schematic => (schematic_groups(), vec![wire_tool_menu(), drawing_tool_menu(), other_tool_menu()]),
-        View::Symbol => (vec![("Symbol", symbol_menu())], vec![symbol_tool_menu()]),
-        View::Footprint => (vec![("Footprint", footprint::menu())], vec![draw_menu()]),
+    let (groups, tools): (Vec<(&'static str, Vec<Entry>)>, Vec<(&'static str, Vec<Entry>)>) = match s.ui.view {
+        View::Board => (board_groups(), vec![("While Routing", router_menu()), ("While Drawing", draw_menu())]),
+        View::Schematic => (
+            schematic_groups(),
+            vec![("While Drawing Wires", wire_tool_menu()), ("While Drawing Shapes", drawing_tool_menu()), ("While Placing", other_tool_menu())],
+        ),
+        View::Symbol => (vec![("Symbol", symbol_menu())], vec![("While a Tool Runs", symbol_tool_menu())]),
+        View::Footprint => {
+            let (moving, rest) = split_before(footprint::menu(), "pcbnew.InteractiveEdit.rotateCcw");
+            let (editing, clipboard) = split_before(rest, "common.Interactive.cut");
+            (vec![("Select and Move", moving), ("Edit Items", editing), ("Clipboard and Pads", clipboard)], vec![("While a Tool Runs", draw_menu())])
+        }
         _ => return Vec::new(),
     };
     let mut rows: Vec<Row> = Vec::new();
@@ -905,26 +922,32 @@ pub fn selection_rows(s: &State, elsewhere: &[Pick]) -> Vec<Row> {
             rows.push(Row::Submenu { title: *title, rows: own });
         }
     }
-    let mut extra = Vec::new();
-    for name in tools.iter().flat_map(|entries| all_names(entries)) {
-        if listed.contains(&name) {
-            continue;
-        }
-        listed.push(name);
-        let running = tools::any_active(s);
-        if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
-            if let Row::Item { disabled, .. } = &mut item
-                && !running
-            {
-                *disabled = Some(NOT_NOW);
+    let running = tools::any_active(s);
+    let mut while_running: Vec<Row> = Vec::new();
+    for (title, entries) in &tools {
+        let mut extra = Vec::new();
+        for name in all_names(entries) {
+            if listed.contains(&name) {
+                continue;
             }
-            extra.push(item);
+            listed.push(name);
+            if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
+                if let Row::Item { disabled, .. } = &mut item
+                    && !running
+                {
+                    *disabled = Some(NOT_NOW);
+                }
+                extra.push(item);
+            }
+        }
+        let extra = without(extra, elsewhere);
+        if !extra.is_empty() {
+            while_running.push(Row::Submenu { title: *title, rows: extra });
         }
     }
-    let extra = without(extra, elsewhere);
-    if !extra.is_empty() {
+    if !while_running.is_empty() {
         rows.push(Row::Separator);
-        rows.push(Row::Submenu { title: "While a Tool Runs", rows: extra });
+        rows.extend(while_running);
     }
     rows
 }

@@ -167,3 +167,78 @@ fn a_connectivity_result_for_an_older_board_is_dropped_and_not_applied_by_index(
     assert!(!applied, "the result of the board before the delete is dropped");
     assert_eq!(drawn(&mut s), drawn_before);
 }
+
+fn picks_at(s: &State, points: &[kelvin_engine::geom::V2]) -> Vec<String> {
+    let listed = |c: &[super::tools::select::Candidate]| c.iter().map(|c| format!("{} {}", c.id, c.label)).collect::<Vec<_>>();
+    points
+        .iter()
+        .map(|&at| {
+            let picked = super::tools::board::point(s, at, 1000.0, super::tools::Modifiers::default());
+            format!("{at:?}: {:?} / {:?}", listed(&picked.kept), listed(&picked.more))
+        })
+        .collect()
+}
+
+fn filled(s: &State) {
+    let pcb = s.pcb.as_ref().unwrap();
+    pcb.geometry().fill(pcb.board(), || true);
+}
+
+fn probe_points(s: &State, largest: usize, old_box: (kelvin_engine::geom::V2, kelvin_engine::geom::V2)) -> Vec<kelvin_engine::geom::V2> {
+    use kelvin_engine::geom::V2;
+    let pcb = s.pcb.as_ref().unwrap();
+    let grid = |(lo, hi): (V2, V2)| (0..=6).flat_map(move |i| (0..=6).map(move |j| V2::new(lo.x + (hi.x - lo.x) / 6 * i, lo.y + (hi.y - lo.y) / 6 * j)));
+    let centers = (0..pcb.board().footprints.len()).filter_map(|f| pcb.footprint_box(f, false)).map(|(lo, hi)| V2::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2));
+    let pads = pcb.board().footprints[largest].pads.iter().map(|pad| pad.pos).collect::<Vec<_>>();
+    centers.chain(grid(old_box)).chain(grid(pcb.footprint_box(largest, false).unwrap())).chain(pads).collect()
+}
+
+fn picks_as_complete_pick_data(s: &mut State, points: &[kelvin_engine::geom::V2], state: &str) {
+    let shown = picks_at(s, points);
+    s.pcb.as_mut().unwrap().complete_pick_data();
+    assert_eq!(shown, picks_at(s, points), "{state}");
+}
+
+#[test]
+fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_after_an_edit_stops_it_and_after_the_rebuild_installs() {
+    let Some(mut reference) = board(false) else { return };
+    let (largest, id) = {
+        let board = reference.engine.as_ref().unwrap().design().pcb();
+        let f = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
+        (f, board.footprints[f].uuid)
+    };
+    let old_box = reference.pcb.as_ref().unwrap().footprint_box(largest, false).unwrap();
+    let opened = probe_points(&reference, largest, old_box);
+    let rotate = Call { command: "board_item.rotate".into(), args: json!({ "ids": [id.to_string()] }) };
+    reference.engine_apply(rotate.clone()).unwrap();
+    reference.finish_board_rebuild();
+    let rotated = probe_points(&reference, largest, old_box);
+    assert!(picks_at(&reference, &rotated).iter().any(|picked| picked.contains(&id.to_string())), "the probe points reach the rotated footprint");
+
+    picks_as_complete_pick_data(&mut board(true).unwrap(), &opened, "a click before the pick fill starts");
+    let mut running = board(true).unwrap();
+    super::frame_drawn(&mut running);
+    picks_as_complete_pick_data(&mut running, &opened, "a click while the pick fill runs");
+
+    for fill in ["not started", "running", "complete"] {
+        let mut s = board(true).unwrap();
+        match fill {
+            "running" => super::frame_drawn(&mut s),
+            "complete" => filled(&s),
+            _ => {}
+        }
+        s.engine_apply(rotate.clone()).unwrap();
+        assert!(s.rebuilding.is_some() && s.pcb.is_some(), "the rotate keeps the shown board while it rebuilds");
+        picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rotate stops a fill that was {fill}"));
+        let mut s = board(true).unwrap();
+        match fill {
+            "running" => super::frame_drawn(&mut s),
+            "complete" => filled(&s),
+            _ => {}
+        }
+        s.engine_apply(rotate.clone()).unwrap();
+        s.finish_board_rebuild();
+        connect(&mut s);
+        picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rebuild installs, the fill {fill} before the rotate"));
+    }
+}

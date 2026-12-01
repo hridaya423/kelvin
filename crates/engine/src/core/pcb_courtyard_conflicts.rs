@@ -57,7 +57,15 @@ pub(super) struct Cached {
     largest: i32,
     footprint_bboxes: Vec<Box2I>,
     displaced: Vec<usize>,
-    pub(super) last: Option<(Vec<Kiid>, V2, bool, Value)>,
+    shifted: Vec<(usize, V2)>,
+    pub(super) last: Option<(Vec<Kiid>, V2, bool, Vec<Conflict>)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conflict {
+    pub item: Kiid,
+    pub kind: &'static str,
+    pub outlines: Vec<Vec<V2>>,
 }
 
 #[derive(Default)]
@@ -110,21 +118,31 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: 
         largest,
         footprint_bboxes,
         displaced: Vec::new(),
+        shifted: Vec::new(),
         last: None,
     }
 }
 
 fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let source = engine.design().pcb();
     let offset = args.opt_point("offset").map_or(V2::ZERO, |[x, y]| V2::new(x as i32, y as i32));
+    let conflicts = moving_conflicts(engine, args.ids("items"), offset, args.bool("highlight_moved")).map_err(|id| CommandError::argument("items", format!("{id} is not a footprint of the board")))?;
+    let conflicts: Vec<Value> = conflicts.into_iter().map(|conflict| json!({ "item": conflict.item.to_string(), "kind": conflict.kind, "outlines": conflict.outlines.iter().map(|outline| points(outline)).collect::<Vec<_>>() })).collect();
+    Ok(json!({ "conflicts": conflicts }))
+}
+
+fn translatable(footprint: &crate::pcb::footprint::Footprint) -> bool {
+    !footprint.drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Dimension(_)))
+}
+
+pub(super) fn moving_conflicts(engine: &Engine, items: &[Kiid], offset: V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
+    let source = engine.design().pcb();
     let mut moving = Vec::new();
-    for &id in args.ids("items") {
+    for &id in items {
         let Some(index) = source.footprints.iter().position(|footprint| footprint.uuid == id) else {
-            return Err(CommandError::argument("items", format!("{id} is not a footprint of the board")));
+            return Err(id);
         };
         moving.push(index);
     }
-    let highlight_moved = args.bool("highlight_moved");
     let rules_path = engine.design().file(DocId::Board).with_extension("kicad_dru");
     let mut guard = engine.courtyard_cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stamp = rules_stamp(&rules_path);
@@ -132,18 +150,22 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         *guard = Some(fresh(engine.revision(), source, engine.project.as_ref().map(|project| &project.file), &rules_path));
     }
     let cached = guard.as_mut().expect("the cache was just filled");
-    let key = (args.ids("items").to_vec(), offset, highlight_moved);
-    if let Some((items, at, highlight, value)) = &cached.last
-        && (items, *at, *highlight) == (&key.0, key.1, key.2)
+    if let Some((ids, at, highlight, conflicts)) = &cached.last
+        && (ids.as_slice(), *at, *highlight) == (items, offset, highlight_moved)
     {
-        return Ok(value.clone());
+        return Ok(conflicts.clone());
     }
     let touched: Vec<usize> = cached.displaced.iter().chain(&moving).copied().collect();
+    let distinct = moving.iter().enumerate().all(|(at, index)| !moving[..at].contains(index));
+    let shifted_by = |index: usize| cached.shifted.iter().find(|(shifted, _)| *shifted == index).map(|&(_, by)| by);
+    let kept: Vec<Option<V2>> = moving.iter().map(|&index| shifted_by(index).filter(|_| distinct && translatable(&source.footprints[index]))).collect();
     for &index in &touched {
-        cached.board.footprints[index] = source.footprints[index].clone();
+        if !moving.iter().zip(&kept).any(|(&kept_index, by)| kept_index == index && by.is_some()) {
+            cached.board.footprints[index] = source.footprints[index].clone();
+        }
     }
-    for &index in &moving {
-        move_footprint(&mut cached.board.footprints[index], offset);
+    for (&index, by) in moving.iter().zip(&kept) {
+        move_footprint(&mut cached.board.footprints[index], offset - by.unwrap_or(V2::ZERO));
     }
     let state = cached.state.take().expect("the cache holds the rule state");
     let mut expr = ExprBoard::with_state(&cached.board, &cached.design, &cached.net_settings, &cached.connectivity, state);
@@ -154,38 +176,35 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     for &index in &moving {
         footprint_bboxes[index] = expr.bounding_box(ItemId::Footprint(index as u32));
     }
+    let found = courtyard_conflicts_of(&expr, &moving, cached.largest, &footprint_bboxes);
     let mut conflicts = Vec::new();
-    for item in courtyard_conflicts_of(&expr, &moving, cached.largest, &footprint_bboxes) {
+    for item in found {
         match item {
             ItemId::Footprint(index) if highlight_moved || !moving.contains(&(index as usize)) => {
-                let outlines: Vec<Vec<[i32; 2]>> = [F_CRTYD, B_CRTYD]
+                let outlines: Vec<Vec<V2>> = [F_CRTYD, B_CRTYD]
                     .into_iter()
                     .flat_map(|layer| {
                         let courtyard = expr.courtyard(index as usize, layer);
-                        (0..courtyard.outline_count()).map(|outline| points(courtyard.coutline(outline).cpoints())).collect::<Vec<_>>()
+                        (0..courtyard.outline_count()).map(|outline| courtyard.coutline(outline).cpoints().to_vec()).collect::<Vec<_>>()
                     })
                     .collect();
-                conflicts.push(conflict(cached.board.footprints[index as usize].uuid, "footprint", outlines));
+                conflicts.push(Conflict { item: cached.board.footprints[index as usize].uuid, kind: "footprint", outlines });
             }
             ItemId::Zone(index) => {
                 let outline = expr.zone_outline(item);
-                let outlines = if outline.outline_count() > 0 { vec![points(outline.coutline(0).cpoints())] } else { Vec::new() };
-                conflicts.push(conflict(cached.board.zones[index as usize].uuid, "zone", outlines));
+                let outlines = if outline.outline_count() > 0 { vec![outline.coutline(0).cpoints().to_vec()] } else { Vec::new() };
+                conflicts.push(Conflict { item: cached.board.zones[index as usize].uuid, kind: "zone", outlines });
             }
             _ => {}
         }
     }
     cached.state = Some(expr.into_state());
+    cached.shifted = if distinct { moving.iter().map(|&index| (index, offset)).collect() } else { Vec::new() };
     cached.displaced = moving;
-    let value = json!({ "conflicts": conflicts });
-    cached.last = Some((key.0, key.1, key.2, value.clone()));
-    Ok(value)
+    cached.last = Some((items.to_vec(), offset, highlight_moved, conflicts.clone()));
+    Ok(conflicts)
 }
 
 fn points(chain: &[V2]) -> Vec<[i32; 2]> {
     chain.iter().map(|point| [point.x, point.y]).collect()
-}
-
-fn conflict(uuid: Kiid, kind: &str, outlines: Vec<Vec<[i32; 2]>>) -> Value {
-    json!({ "item": uuid.to_string(), "kind": kind, "outlines": outlines })
 }

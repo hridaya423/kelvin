@@ -218,14 +218,14 @@ impl LiveConnectivity {
         self.ready.get_mut().expect("connectivity is ready")
     }
 
-    fn rebuild_ratsnest_later(&mut self, board: Arc<Board>) {
+    fn rebuild_ratsnest_later(&mut self, board: Arc<Board>, stale: crate::pcb::connectivity::StaleNetRefs) {
         self.get();
         let mut data = self.ready.take().expect("connectivity is ready");
         let computing = std::thread::Builder::new()
             .name("kelvin-ratsnest".into())
             .spawn(move || {
                 let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &board, wrote: false };
-                data.rebuild_ratsnest(&mut shared);
+                data.rebuild_ratsnest_after(stale, &mut shared);
                 assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
                 data
             })
@@ -244,6 +244,48 @@ pub(super) fn board_connectivity(board: &mut Arc<Board>) -> ConnectivityData {
         false => data,
         true => build_connectivity(Arc::make_mut(board)),
     }
+}
+
+type UuidSlots = std::collections::HashMap<Kiid, Vec<Slot>>;
+
+#[derive(Debug, Default)]
+struct UuidIndex {
+    board: Option<UuidSlots>,
+    screens: std::collections::HashMap<usize, UuidSlots>,
+}
+
+fn scan_rank(slot: &Slot) -> (u8, usize) {
+    let list = match slot.list {
+        List::Screen => 0,
+        List::Footprints => 1,
+        List::Drawings => 2,
+        List::Tracks => 3,
+        List::Zones => 4,
+        List::Points => 5,
+        List::Groups => 6,
+        List::Generators => 7,
+    };
+    (list, slot.index)
+}
+
+fn add_slot(slots: &mut UuidSlots, id: Kiid, slot: Slot) {
+    let entry = slots.entry(id).or_default();
+    let at = entry.partition_point(|held| scan_rank(held) < scan_rank(&slot));
+    entry.insert(at, slot);
+}
+
+fn drop_slot(slots: &mut UuidSlots, id: Kiid, slot: Slot) {
+    let entry = slots.get_mut(&id).expect("an indexed item has its slot in the index");
+    entry.retain(|held| *held != slot);
+    if entry.is_empty() {
+        slots.remove(&id);
+    }
+}
+
+fn move_slot(slots: &mut UuidSlots, id: Kiid, from: Slot, to: Slot) {
+    let entry = slots.get_mut(&id).expect("an indexed item has its slot in the index");
+    let held = entry.iter_mut().find(|held| **held == from).expect("an indexed item has its slot in the index");
+    *held = to;
 }
 
 #[derive(Debug)]
@@ -271,6 +313,7 @@ pub struct Design {
     pub libraries: Vec<LibraryDoc>,
     pub keep_nets_on_commit: bool,
     pub ratsnest_later: bool,
+    uuid_index: std::sync::Mutex<UuidIndex>,
 }
 
 impl Design {
@@ -314,6 +357,7 @@ impl Design {
             libraries: Vec::new(),
             keep_nets_on_commit: false,
             ratsnest_later: false,
+            uuid_index: Default::default(),
         }
     }
 
@@ -518,7 +562,91 @@ impl Design {
     }
 
     pub(super) fn pcb_mut(&mut self) -> &mut Board {
+        self.uuid_index_mut().board = None;
+        self.pcb_items_mut()
+    }
+
+    fn pcb_items_mut(&mut self) -> &mut Board {
         std::sync::Arc::make_mut(&mut self.board.as_mut().expect("the board document belongs to a loaded board").1)
+    }
+
+    fn uuid_index_mut(&mut self) -> &mut UuidIndex {
+        self.uuid_index.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn schematic_mut(&mut self) -> &mut Schematic {
+        self.uuid_index_mut().screens.clear();
+        self.schematic.as_mut().expect("the document belongs to a loaded schematic")
+    }
+
+    fn indexed_slots(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
+        let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slots = match doc {
+            DocId::Board => index.board.get_or_insert_with(|| {
+                let mut slots = UuidSlots::new();
+                for (slot, item) in self.board_items() {
+                    slots.entry(item.uuid()).or_default().push(slot);
+                }
+                slots
+            }),
+            DocId::Screen(screen) => index.screens.entry(screen).or_insert_with(|| {
+                let mut slots = UuidSlots::new();
+                for (index, item) in self.screen(doc).items.iter().enumerate() {
+                    slots.entry(item.uuid()).or_default().push(Slot { list: List::Screen, index });
+                }
+                slots
+            }),
+            _ => unreachable!("only boards and screens are indexed"),
+        };
+        slots.get(&id).cloned().unwrap_or_default()
+    }
+
+    fn board_inserted(&mut self, list: List, index: usize) {
+        if self.uuid_index_mut().board.is_none() {
+            return;
+        }
+        let len = self.end_slot(DocId::Board, list).index;
+        let ids: Vec<Kiid> = (index..len).map(|at| self.board_ref(Slot { list, index: at }).uuid()).collect();
+        let slots = self.uuid_index_mut().board.as_mut().expect("the board index was just checked");
+        for at in (index + 1..len).rev() {
+            move_slot(slots, ids[at - index], Slot { list, index: at - 1 }, Slot { list, index: at });
+        }
+        add_slot(slots, ids[0], Slot { list, index });
+    }
+
+    fn board_taken(&mut self, list: List, index: usize, id: Kiid) {
+        if self.uuid_index_mut().board.is_none() {
+            return;
+        }
+        let len = self.end_slot(DocId::Board, list).index;
+        let ids: Vec<Kiid> = (index..len).map(|at| self.board_ref(Slot { list, index: at }).uuid()).collect();
+        let slots = self.uuid_index_mut().board.as_mut().expect("the board index was just checked");
+        drop_slot(slots, id, Slot { list, index });
+        for at in index..len {
+            move_slot(slots, ids[at - index], Slot { list, index: at + 1 }, Slot { list, index: at });
+        }
+    }
+
+    fn board_swapped(&mut self, slot: Slot, old: Kiid) {
+        let new = self.board_ref(slot).uuid();
+        let Some(slots) = self.uuid_index_mut().board.as_mut() else { return };
+        if new != old {
+            drop_slot(slots, old, slot);
+            add_slot(slots, new, slot);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn uuid_index_is_current(&self) -> bool {
+        let index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let scanned = |doc: DocId| {
+            let mut slots = UuidSlots::new();
+            for (slot, id) in self.uuids(doc) {
+                slots.entry(id).or_default().push(slot);
+            }
+            slots
+        };
+        index.board.as_ref().is_none_or(|slots| *slots == scanned(DocId::Board)) && index.screens.iter().all(|(&screen, slots)| *slots == scanned(DocId::Screen(screen)))
     }
 
     pub fn board_snapshot(&self) -> Option<std::sync::Arc<Board>> {
@@ -533,6 +661,9 @@ impl Design {
     }
 
     fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
+        if let DocId::Screen(index) = doc {
+            self.uuid_index_mut().screens.remove(&index);
+        }
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
             DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => panic!("{doc:?} is not a screen"),
@@ -578,18 +709,7 @@ impl Design {
 
     fn slots_of(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
         match doc {
-            DocId::Screen(_) => matching(&self.screen(doc).items, List::Screen, |item| item.uuid() == id),
-            DocId::Board => {
-                let board = self.pcb();
-                let mut slots = matching(&board.footprints, List::Footprints, |footprint| BoardRef::Footprint(footprint).uuid() == id);
-                slots.extend(matching(&board.drawings, List::Drawings, |drawing| BoardRef::Drawing(drawing).uuid() == id));
-                slots.extend(matching(&board.tracks, List::Tracks, |track| BoardRef::Track(track).uuid() == id));
-                slots.extend(matching(&board.zones, List::Zones, |zone| BoardRef::Zone(zone).uuid() == id));
-                slots.extend(matching(&board.points, List::Points, |point| BoardRef::Point(point).uuid() == id));
-                slots.extend(matching(&board.groups, List::Groups, |group| BoardRef::Group(group).uuid() == id));
-                slots.extend(matching(&board.generators, List::Generators, |generator| BoardRef::Generator(generator).uuid() == id));
-                slots
-            }
+            DocId::Screen(_) | DocId::Board => self.indexed_slots(doc, id),
             _ => self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| slot).collect(),
         }
     }
@@ -629,6 +749,9 @@ impl Design {
     }
 
     pub fn locate(&self, doc: DocId, id: Kiid) -> Option<Slot> {
+        if matches!(doc, DocId::Board | DocId::Screen(_)) {
+            return self.indexed_slots(doc, id).first().copied();
+        }
         self.uuids(doc).find(|(_, uuid)| *uuid == id).map(|(slot, _)| slot)
     }
 
@@ -652,6 +775,21 @@ impl Design {
             }
             DocId::Footprint(_) => Item::Board(BoardItem::Footprint(self.footprint(doc).clone())),
             DocId::SymbolLib(_) => panic!("{}", NO_DESIGN_ITEMS),
+        }
+    }
+
+    pub(super) fn board_ref(&self, slot: Slot) -> BoardRef<'_> {
+        let board = self.pcb();
+        let index = slot.index;
+        match slot.list {
+            List::Footprints => BoardRef::Footprint(&board.footprints[index]),
+            List::Drawings => BoardRef::Drawing(&board.drawings[index]),
+            List::Tracks => BoardRef::Track(&board.tracks[index]),
+            List::Zones => BoardRef::Zone(&board.zones[index]),
+            List::Points => BoardRef::Point(&board.points[index]),
+            List::Groups => BoardRef::Group(&board.groups[index]),
+            List::Generators => BoardRef::Generator(&board.generators[index]),
+            List::Screen => panic!("a board has no screen list"),
         }
     }
 
@@ -689,6 +827,7 @@ impl Design {
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {
+        self.uuid_index_mut().board = None;
         self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)).zip(self.connectivity.as_mut().map(LiveConnectivity::get_mut))
     }
 
@@ -705,15 +844,16 @@ impl Design {
         let (live, (_, board)) = self.connectivity.as_mut().zip(self.board.as_mut())?;
         let data = live.get_mut();
         data.algo.keep_nets = keep_nets;
-        if later {
-            data.propagate_nets(Arc::make_mut(board));
+        let stale = if later {
+            Some(data.propagate_nets_before_ratsnest(Arc::make_mut(board)))
         } else {
             data.recalculate_ratsnest(Arc::make_mut(board));
-        }
+            None
+        };
         data.algo.keep_nets = false;
         let changes = std::mem::take(&mut data.algo.net_changes);
-        if later {
-            live.rebuild_ratsnest_later(board.clone());
+        if let Some(stale) = stale {
+            live.rebuild_ratsnest_later(board.clone(), stale);
         }
         Some(changes)
     }
@@ -723,7 +863,7 @@ impl Design {
         match (doc, item) {
             (DocId::Screen(_), Item::Sch(item)) => self.screen_mut(doc).items.insert(index, item),
             (DocId::Board, Item::Board(item)) => {
-                let board = self.pcb_mut();
+                let board = self.pcb_items_mut();
                 match item {
                     BoardItem::Footprint(item) => board.footprints.insert(index, item.into()),
                     BoardItem::Drawing(item) => board.drawings.insert(index, item),
@@ -733,6 +873,7 @@ impl Design {
                     BoardItem::Group(item) => board.groups.insert(index, item),
                     BoardItem::Generator(item) => board.generators.insert(index, item),
                 }
+                self.board_inserted(list, index);
                 let len = self.end_slot(doc, list).index;
                 if let Some((data, board)) = self.live() {
                     pcb_commit::inserted(data, board, Slot { list, index }, len);
@@ -757,8 +898,9 @@ impl Design {
                 if let Some((data, board)) = self.live() {
                     pcb_commit::removing(data, board, slot, len);
                 }
-                let board = self.pcb_mut();
-                Item::Board(match slot.list {
+                let id = self.board_ref(slot).uuid();
+                let board = self.pcb_items_mut();
+                let taken = Item::Board(match slot.list {
                     List::Footprints => BoardItem::Footprint(board.footprints.remove(index).into_inner()),
                     List::Drawings => BoardItem::Drawing(board.drawings.remove(index)),
                     List::Tracks => BoardItem::Track(board.tracks.remove(index)),
@@ -767,7 +909,9 @@ impl Design {
                     List::Groups => BoardItem::Group(board.groups.remove(index)),
                     List::Generators => BoardItem::Generator(board.generators.remove(index)),
                     List::Screen => panic!("a board has no screen list"),
-                })
+                });
+                self.board_taken(slot.list, index, id);
+                taken
             }
             DocId::Footprint(index) => Item::Board(BoardItem::Footprint(
                 self.library_footprints[index].footprint.take().expect("a library footprint document holds its footprint"),
@@ -784,7 +928,8 @@ impl Design {
                 if let Some((data, board)) = self.live() {
                     pcb_commit::changing(data, board, slot);
                 }
-                let board = self.pcb_mut();
+                let old_id = self.board_ref(slot).uuid();
+                let board = self.pcb_items_mut();
                 let old = Item::Board(match item {
                     BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item.into()).into_inner()),
                     BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
@@ -794,6 +939,7 @@ impl Design {
                     BoardItem::Group(item) => BoardItem::Group(std::mem::replace(&mut board.groups[index], item)),
                     BoardItem::Generator(item) => BoardItem::Generator(std::mem::replace(&mut board.generators[index], item)),
                 });
+                self.board_swapped(slot, old_id);
                 if let Some((data, board)) = self.live() {
                     pcb_commit::changed(data, board, slot);
                 }
@@ -854,14 +1000,23 @@ impl Design {
     }
 
     pub fn reader_ids(&self, doc: DocId) -> BTreeSet<Kiid> {
+        self.reader_ids_where(doc, |_| true)
+    }
+
+    pub(super) fn reader_ids_among(&self, doc: DocId, wanted: &[Kiid]) -> BTreeSet<Kiid> {
+        let wanted: std::collections::HashSet<Kiid> = wanted.iter().copied().collect();
+        self.reader_ids_where(doc, |id| wanted.contains(id))
+    }
+
+    fn reader_ids_where(&self, doc: DocId, keep: impl Fn(&Kiid) -> bool) -> BTreeSet<Kiid> {
         match doc {
-            DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
-            DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).collect(),
+            DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).filter(keep).collect(),
+            DocId::Board => self.board_items().flat_map(|(_, item)| pcb_item::ids(item)).filter(keep).collect(),
             DocId::DrawingSheet => BTreeSet::new(),
             DocId::Footprint(index) => {
-                self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).collect()
+                self.library_footprints[index].footprint.iter().flat_map(|footprint| pcb_item::ids(BoardRef::Footprint(footprint))).filter(keep).collect()
             }
-            DocId::SymbolLib(_) => self.lib(doc).symbols.iter().flat_map(|symbol| symbol.items.iter().map(LibItem::uuid)).collect(),
+            DocId::SymbolLib(_) => self.lib(doc).symbols.iter().flat_map(|symbol| symbol.items.iter().map(LibItem::uuid)).filter(keep).collect(),
         }
     }
 
@@ -873,7 +1028,7 @@ impl Design {
     }
 
     pub(super) fn push_screen(&mut self, screen: Screen) -> usize {
-        let schematic = self.schematic.as_mut().expect("a new screen belongs to a loaded schematic");
+        let schematic = self.schematic_mut();
         schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen: screen.into() });
         schematic.sheet_screens.push(Vec::new());
         schematic.screens.len() - 1
@@ -885,7 +1040,7 @@ impl Design {
     }
 
     pub(super) fn swap_screen_settings(&mut self, index: usize, settings: ScreenSettings) -> ScreenSettings {
-        let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
+        let schematic = self.schematic_mut();
         let screen = &mut schematic.screens[index].screen;
         let old = ScreenSettings {
             page: std::mem::replace(&mut screen.page, settings.page),
@@ -897,7 +1052,7 @@ impl Design {
     }
 
     pub(super) fn swap_screen_file(&mut self, index: usize, file: PathBuf) -> PathBuf {
-        let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
+        let schematic = self.schematic_mut();
         std::mem::replace(&mut schematic.screens[index].file, file)
     }
 
@@ -938,7 +1093,7 @@ impl Design {
     }
 
     pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {
-        let schematic = self.schematic.as_mut().expect("schematic variants belong to a loaded schematic");
+        let schematic = self.schematic_mut();
         std::mem::replace(&mut schematic.variants, variants)
     }
 
@@ -964,7 +1119,7 @@ impl Design {
         &mut self,
         (files, embedded_fonts): (crate::sch::embedded::EmbeddedFiles, bool),
     ) -> (crate::sch::embedded::EmbeddedFiles, bool) {
-        let schematic = self.schematic.as_mut().expect("embedded files belong to a loaded schematic");
+        let schematic = self.schematic_mut();
         (std::mem::replace(&mut schematic.embedded_files, files), std::mem::replace(&mut schematic.embedded_fonts, embedded_fonts))
     }
 
@@ -1031,6 +1186,10 @@ impl Design {
     }
 
     pub(super) fn relink_sheets(&mut self) {
+        if self.schematic.is_none() {
+            return;
+        }
+        self.uuid_index_mut().screens.clear();
         let Some(schematic) = &mut self.schematic else { return };
         for (parent, loaded) in schematic.screens.iter().enumerate() {
             schematic.sheet_screens[parent] = loaded
@@ -1051,11 +1210,6 @@ pub struct ScreenSettings {
 }
 
 const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };
-
-fn matching<T: Sync>(items: &[T], list: List, hit: impl Fn(&T) -> bool + Sync) -> Vec<Slot> {
-    use rayon::prelude::*;
-    items.par_iter().enumerate().filter(|(_, item)| hit(item)).map(|(index, _)| Slot { list, index }).collect()
-}
 
 fn link(parent: usize, sheet: &Sheet) -> SheetLink {
     SheetLink { parent, uuid: sheet.uuid, file_name: sheet.file_name().to_string() }

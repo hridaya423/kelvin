@@ -107,12 +107,64 @@ fn child_view(footprint: &mut Footprint, id: Kiid) -> Option<ItemMut<'_>> {
     footprint.drawings.iter_mut().find_map(|drawing| drawing_view(drawing, id))
 }
 
+#[derive(Clone, Copy)]
+enum Child {
+    Field(usize),
+    Pad(usize),
+    Zone(usize),
+    Group(usize),
+    Point(usize),
+    Drawing(usize),
+}
+
+struct Children(std::collections::HashMap<Kiid, Child>);
+
+impl Children {
+    fn of(footprint: &Footprint) -> Children {
+        let mut at = std::collections::HashMap::new();
+        let mut first = |id: Kiid, child: Child| {
+            at.entry(id).or_insert(child);
+        };
+        footprint.fields.iter().enumerate().for_each(|(index, field)| first(field.text.uuid, Child::Field(index)));
+        footprint.pads.iter().enumerate().for_each(|(index, pad)| first(pad.uuid, Child::Pad(index)));
+        footprint.zones.iter().enumerate().for_each(|(index, zone)| first(zone.uuid, Child::Zone(index)));
+        footprint.groups.iter().enumerate().for_each(|(index, group)| first(group.uuid, Child::Group(index)));
+        footprint.points.iter().enumerate().for_each(|(index, point)| first(point.uuid, Child::Point(index)));
+        for (index, drawing) in footprint.drawings.iter().enumerate() {
+            first(drawing.uuid(), Child::Drawing(index));
+            if let Drawing::Table(table) = drawing {
+                table.cells.iter().for_each(|cell| first(cell.textbox.uuid, Child::Drawing(index)));
+            }
+        }
+        Children(at)
+    }
+
+    fn view<'a>(&self, footprint: &'a mut Footprint, id: Kiid) -> Option<ItemMut<'a>> {
+        Some(match *self.0.get(&id)? {
+            Child::Field(at) => ItemMut::PcbField(&mut footprint.fields[at]),
+            Child::Pad(at) => ItemMut::Pad(&mut footprint.pads[at]),
+            Child::Zone(at) => ItemMut::Zone(&mut footprint.zones[at]),
+            Child::Group(at) => ItemMut::PcbGroup(&mut footprint.groups[at]),
+            Child::Point(at) => ItemMut::Point(&mut footprint.points[at]),
+            Child::Drawing(at) => return drawing_view(&mut footprint.drawings[at], id),
+        })
+    }
+}
+
 fn view(item: &mut BoardItem, id: Kiid) -> Option<(ItemMut<'_>, bool)> {
+    view_with(item, id, None)
+}
+
+fn view_with<'a>(item: &'a mut BoardItem, id: Kiid, children: Option<&Children>) -> Option<(ItemMut<'a>, bool)> {
     if item.as_ref().uuid() == id {
         return Some((board_view(item), false));
     }
     match item {
-        BoardItem::Footprint(footprint) => child_view(footprint, id).map(|view| (view, true)),
+        BoardItem::Footprint(footprint) => match children {
+            Some(children) => children.view(footprint, id),
+            None => child_view(footprint, id),
+        }
+        .map(|view| (view, true)),
         BoardItem::Drawing(drawing) => drawing_view(drawing, id).map(|view| (view, false)),
         _ => None,
     }
@@ -414,7 +466,11 @@ pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool
 }
 
 fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Result<(), CommandError> {
-    let (mut item, in_footprint) = view(owner, id).ok_or(CommandError::UnknownItem(id))?;
+    set_locked_with(board, owner, id, lock, None)
+}
+
+fn set_locked_with(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool, children: Option<&Children>) -> Result<(), CommandError> {
+    let (mut item, in_footprint) = view_with(owner, id, children).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(board, in_footprint);
     if properties::get(&cx, &item.as_ref(), "Locked").is_err() {
         return Ok(());
@@ -423,7 +479,7 @@ fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Res
     let BoardItem::Footprint(footprint) = owner else { return Ok(()) };
     let Some(group) = footprint.groups.iter().find(|group| group.uuid == id) else { return Ok(()) };
     for member in group.members.clone() {
-        set_locked(board, owner, member, lock)?;
+        set_locked_with(board, owner, member, lock, children)?;
     }
     Ok(())
 }
@@ -476,8 +532,10 @@ fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let design = commit.design();
         let mut changed = top_item(design, owner_id)?;
         if !lock && owner_id == id && matches!(changed, BoardItem::Footprint(_)) {
+            let BoardItem::Footprint(footprint) = &changed else { unreachable!("the owner was just matched as a footprint") };
+            let children = Children::of(footprint);
             for child in pcb_item::ids(changed.as_ref()).into_iter().skip(1) {
-                set_locked(design.pcb(), &mut changed, child, false)?;
+                set_locked_with(design.pcb(), &mut changed, child, false, Some(&children))?;
             }
             commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(changed))?;
         }

@@ -6,7 +6,6 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::layer_ids::LAYER_CONFLICTS_SHADOW;
 use rune::{El, Shape, Tx, canvas};
-use serde_json::json;
 
 use super::super::{BOARD, State, View};
 use super::{editor, screen};
@@ -17,20 +16,12 @@ pub fn shades(s: &State, ids: &[Kiid], offset: (i64, i64), highlight_moved: bool
     }
     let Some(engine) = s.engine.as_ref() else { return Vec::new() };
     let Some((_, board)) = engine.design().board.as_ref() else { return Vec::new() };
-    let footprints: Vec<String> = ids.iter().filter(|id| board.footprints.iter().any(|footprint| footprint.uuid == **id)).map(Kiid::to_string).collect();
+    let footprints: Vec<Kiid> = ids.iter().filter(|id| board.footprints.iter().any(|footprint| footprint.uuid == **id)).copied().collect();
     if footprints.is_empty() {
         return Vec::new();
     }
-    let args = json!({ "items": footprints, "offset": [offset.0, offset.1], "highlight_moved": highlight_moved });
-    let Ok(output) = engine.query("pcb.courtyard_conflicts", &args) else { return Vec::new() };
-    let point = |value: &serde_json::Value| V2::new(value[0].as_i64().unwrap_or(0) as i32, value[1].as_i64().unwrap_or(0) as i32);
-    output["conflicts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|conflict| conflict["outlines"].as_array().into_iter().flatten())
-        .map(|outline| outline.as_array().into_iter().flatten().map(point).collect())
-        .collect()
+    let Ok(conflicts) = engine.courtyard_conflicts(&footprints, V2::new(offset.0 as i32, offset.1 as i32), highlight_moved) else { return Vec::new() };
+    conflicts.into_iter().flat_map(|conflict| conflict.outlines).collect()
 }
 
 pub fn init(s: &State, ids: &[Kiid]) {
@@ -49,10 +40,7 @@ pub fn overlay(s: &State, shades: &[Vec<V2>]) -> Vec<El> {
 pub fn conflicting_pair(s: &State) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_ref()?;
     let footprints = &engine.design().pcb().footprints;
-    let conflicts = |moving: Kiid, offset: V2| {
-        let args = json!({ "items": [moving.to_string()], "offset": [offset.x, offset.y], "highlight_moved": false });
-        engine.query("pcb.courtyard_conflicts", &args).is_ok_and(|output| output["conflicts"].as_array().is_some_and(|found| !found.is_empty()))
-    };
+    let conflicts = |moving: Kiid, offset: V2| engine.courtyard_conflicts(&[moving], offset, false).is_ok_and(|found| !found.is_empty());
     let candidates: Vec<_> = footprints.iter().take(12).collect();
     candidates.iter().find_map(|a| candidates.iter().find(|b| a.uuid != b.uuid && conflicts(a.uuid, b.pos - a.pos)).map(|b| (a.uuid, a.pos, b.pos)))
 }

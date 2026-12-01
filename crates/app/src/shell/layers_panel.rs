@@ -354,7 +354,9 @@ pub fn collapsed(s: &State) -> El {
 
 impl State {
     pub fn show_appearance(&mut self) {
-        self.replay_board_view_after_rebuild();
+        if self.board_view_after_rebuild() {
+            return;
+        }
         let Some(pcb) = self.pcb.as_mut() else { return };
         let board = pcb.board().clone();
         let a = &self.appearance;

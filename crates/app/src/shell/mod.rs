@@ -972,12 +972,15 @@ impl State {
         }
     }
 
-    pub(crate) fn replay_board_view_after_rebuild(&mut self) {
+    pub(crate) fn board_view_after_rebuild(&mut self) -> bool {
         self.board_view_replay |= self.rebuilding.is_some();
+        self.rebuilding.is_some()
     }
 
     pub fn show_layers(&mut self) {
-        self.replay_board_view_after_rebuild();
+        if self.board_view_after_rebuild() {
+            return;
+        }
         let theme = self.board_theme();
         let Some(pcb) = self.pcb.as_mut() else { return };
         let board = pcb.board().clone();
@@ -1144,8 +1147,8 @@ impl State {
         self.mark_board();
         self.emphasize();
         self.refresh_net_colors();
-        if self.board_view_replay {
-            self.board_view_replay = self.board_waiting.is_some();
+        if self.board_view_replay && self.board_waiting.is_none() {
+            self.board_view_replay = false;
             self.show_layers();
             self.show_appearance();
         }

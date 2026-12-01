@@ -12,8 +12,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TABS_H: f32 = 52.0;
 const GRID_HEAD_H: f32 = 30.0;
 const ROW_H: f32 = 36.0;
@@ -42,7 +42,7 @@ fn tab(p: &LibraryTables, c: &Colors, index: usize, title: &str) -> El {
 }
 
 fn tool(p: &LibraryTables, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
-    Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&p.kit).key(key)
+    Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!enabled).on_press(press).build(&p.kit).key(key)
 }
 
 fn toolbar(p: &LibraryTables, c: &Colors) -> El {
@@ -61,7 +61,7 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
         .children(p.nested.iter().enumerate().map(|(at, title)| tab(p, c, at + 2, title)))
         .child(spacer())
         .child(TextInput::new(&p.filter).width(Some(220.0)).label("Filter libraries").placeholder("Filter libraries").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("library-filter"))
-        .child(Button::new("Add Existing").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!has_table).on_press_tx(add_existing).build(&p.kit).key("library-add-existing"))
+        .child(Button::new("Add Existing").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!has_table).on_press_tx(add_existing).build(&p.kit).key("library-add-existing"))
         .child(tool(p, "library-add", "Add Row", has_table, |s| s.library_tables_add()))
         .child(tool(p, "library-up", "Move Up", movable && p.selected != Some(0), |s| s.library_tables_move(true)))
         .child(tool(p, "library-down", "Move Down", movable && p.selected.is_some_and(|row| row + 1 < rows), |s| s.library_tables_move(false)))
@@ -179,15 +179,15 @@ fn ok(s: &mut State, tx: &mut Tx) {
 
 fn question(p: &LibraryTables, c: &Colors, words: &str) -> El {
     let button = |key: &'static str, title: &'static str, yes: bool| {
-        Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.library_tables_answer(yes)).build(&p.kit).key(key)
+        Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.library_tables_answer(yes)).build(&p.kit).key(key)
     };
     row().gap(8.0).items_center().min_w(0.0).shrink().child(text(words.to_owned()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).shrink()).child(button("library-answer-yes", "Yes", true)).child(button("library-answer-no", "No", false))
 }
 
 fn footer(p: &LibraryTables, c: &Colors) -> El {
     let message = p.status.clone().unwrap_or_default();
-    let migrate = Button::new("Migrate Libraries").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.library_tables_migrate()).build(&p.kit).key("library-migrate");
-    let reset = Button::new("Reset Libraries").variant(ButtonVariant::Outline).disabled(p.tab != 0).on_press(|s: &mut State| s.library_tables_reset()).build(&p.kit).key("library-reset");
+    let migrate = Button::new("Migrate Libraries").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.library_tables_migrate()).build(&p.kit).key("library-migrate");
+    let reset = Button::new("Reset Libraries").variant(ButtonVariant::Neutral).disabled(p.tab != 0).on_press(|s: &mut State| s.library_tables_reset()).build(&p.kit).key("library-reset");
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
@@ -200,7 +200,7 @@ fn footer(p: &LibraryTables, c: &Colors) -> El {
             None => text(message).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink(),
         })
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_library_tables()).build(&p.kit).key("library-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_library_tables()).build(&p.kit).key("library-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("library-ok").default_button())
 }
 

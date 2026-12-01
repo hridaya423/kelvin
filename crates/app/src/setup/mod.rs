@@ -38,7 +38,7 @@ use kelvin_engine::core::{Author, Call, Transaction};
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::project::project_file::ProjectFile;
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{Button, ButtonVariant, Kit};
 use serde_json::{Value, json};
 
 pub use import::Import;
@@ -47,13 +47,13 @@ use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::confirm;
 use crate::shell::model::Units;
 use crate::shell::{List, State};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 1040.0;
 const HEIGHT: f32 = 620.0;
 const TREE_W: f32 = 220.0;
-const HEADER_H: f32 = 52.0;
-const FOOTER_H: f32 = 60.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -134,16 +134,7 @@ pub fn units_of(units: Units) -> EdaUnits {
     }
 }
 
-fn kit(c: &Colors) -> Kit {
-    let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
-    kit.c.submit_fg = c.accent_ink;
-    kit.c.submit_icon = c.accent_ink;
-    kit.c.text_muted = c.ink_muted;
-    kit.c.icon_muted = c.ink_muted;
-    kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };
-    kit.motion = rune_kit::Motion { control: motion::FAST, overlay: motion::MODERATE, disclosure: motion::MODERATE };
-    kit
-}
+use crate::theme::kit;
 
 impl Dialog {
     pub fn page_index(&self, title: &str) -> usize {
@@ -556,7 +547,7 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
                 })
                 .child(text(page.title).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(if current { c.ink } else { c.ink_muted }))
                 .children(faulted.then(spacer))
-                .children(faulted.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.error))),
+                .children(faulted.then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.error))),
         );
         pages_at.push(Some(index));
     }
@@ -602,7 +593,7 @@ fn footer(d: &Dialog, c: &Colors) -> El {
             .items_center()
             .min_w(0.0)
             .shrink()
-            .child(el().size(6.0, 6.0).radius(3.0).fill(c.error))
+            .child(el().size(6.0, 6.0).radius(radius::FULL).fill(c.error))
             .child(text(f.message.clone()).font(ty::LABEL).color(c.ink).max_lines(2).wrap())
     });
     row()
@@ -616,7 +607,7 @@ fn footer(d: &Dialog, c: &Colors) -> El {
         .children(reset_button(d))
         .child(spacer())
         .children(message)
-        .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.setup = None).build(k))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.setup = None).build(k))
         .child(
             Button::new("OK")
                 .variant(ButtonVariant::Submit)

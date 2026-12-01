@@ -21,11 +21,11 @@ use objects::{OBJECT_SETTINGS, SPACER_H, object_row};
 pub use appearance::{Appearance, save_local, sync_visible_items};
 
 pub const WIDTH: f32 = 240.0;
-const SECTION_W: f32 = 22.0;
+const SECTION_W: f32 = 24.0;
 const CHOICE_W: f32 = WIDTH - 8.0 - 16.0;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
-    let e = el().size(10.0, 10.0).radius(3.0);
+    let e = el().size(10.0, 10.0).radius(radius::MARK);
     let e = if copper { e.fill(color) } else { e.border(1.5, color) };
     e.opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
@@ -44,7 +44,7 @@ fn section(c: &Colors, color: Color, index: usize, core: &std::ops::RangeInclusi
         let bottom = if index == *core.end() { half } else { 0.0 };
         el().pin(Some(0.0), Some(top), Some(0.0), Some(bottom)).fill(c.ink.alpha(0.06))
     });
-    let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(1.0).fill(color);
+    let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(radius::MARK).fill(color);
     el().size(SECTION_W, space::ROW_H).items_center().children(core).child(bar.opacity(if visible { 1.0 } else { 0.3 }).motion(motion::FAST))
 }
 
@@ -83,7 +83,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
             if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
                 section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
             } else {
-                el().w(SECTION_W).center().child(swatch(s.layer_color(id), false, l.visible))
+                el().size(SECTION_W, space::ROW_H).center().child(swatch(s.layer_color(id), false, l.visible))
             }
             .key(colors::swatch_key(i32::from(id.0)))
             .help("Double click or middle click for color change")
@@ -127,7 +127,7 @@ pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open:
 fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chosen: usize, pick: fn(&mut State, usize)) -> El {
     let c = &s.theme.c;
     let cell = CHOICE_W / labels.len() as f32;
-    let mark = el().key(format!("{key}-mark")).pin(Some(chosen as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::FAST);
+    let mark = el().key(format!("{key}-mark")).pin(Some(chosen as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::AT_ONCE);
     let cells = labels.into_iter().enumerate().map(|(i, (label, tip))| {
         el().key(format!("{key}-{i}"))
             .w(cell)
@@ -135,7 +135,10 @@ fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chose
             .center()
             .cursor(Cursor::Pointer)
             .help(tip)
-            .on_press(move |s: &mut State| pick(s, i))
+            .on_press_tx(move |s: &mut State, tx| {
+                tx.instant();
+                pick(s, i);
+            })
             .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, i == chosen, if i == chosen { c.ink } else { c.ink_muted }))
     });
     row().key(key.to_owned()).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
@@ -145,7 +148,7 @@ pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>,
     let c = &s.theme.c;
     let mark = el().size(14.0, 14.0)
         .center()
-        .radius(4.0)
+        .radius(radius::CHECK)
         .border(1.0, if on { c.ink } else { c.ink_muted })
         .fill(if on { c.ink } else { Color::TRANSPARENT })
         .motion(motion::FAST)

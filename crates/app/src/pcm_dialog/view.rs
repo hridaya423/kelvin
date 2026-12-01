@@ -12,9 +12,9 @@ use kelvin_engine::project::pcm::PackageState;
 
 const WIDTH: f32 = 1180.0;
 const HEIGHT: f32 = 760.0;
-const HEADER_H: f32 = 48.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const TOOLBAR_H: f32 = 52.0;
-const FOOTER_H: f32 = 56.0;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SIDE_W: f32 = 200.0;
 const LIST_W: f32 = 380.0;
 const ROW_H: f32 = 28.0;
@@ -143,7 +143,7 @@ fn list(p: &Pcm, c: &Colors) -> El {
         };
         body = body.child(row().px(16.0).py(16.0).child(text(message).font(ty::LABEL).color(c.ink_muted).wrap()));
     }
-    let update_all = Button::new(format!("Update All ({updatable})")).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(updatable == 0).on_press(|s: &mut State| s.pcm_update_all()).build(&p.kit).key("pcm-update-all");
+    let update_all = Button::new(format!("Update All ({updatable})")).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(updatable == 0).on_press(|s: &mut State| s.pcm_update_all()).build(&p.kit).key("pcm-update-all");
     let header = row().h(40.0).px(16.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(text(p.category.label()).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).children((p.category != Category::Pending).then_some(update_all));
     col().w(LIST_W).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(header).child(body)
 }
@@ -181,7 +181,7 @@ fn versions(p: &Pcm, c: &Colors, entry: &Row) -> El {
                 .child(cell(version.version.clone(), 90.0, c.ink, current))
                 .child(cell(size(version.download_size), 80.0, c.ink, current))
                 .child(cell(size(version.install_size), 80.0, c.ink, current))
-                .child(cell(if version.compatible { "\u{2714}".into() } else { String::new() }, 80.0, c.ink, current))
+                .child(cell(if version.compatible { "\u{2713}".into() } else { String::new() }, 80.0, c.ink, current))
                 .child(cell(status_name(version.status).into(), 90.0, c.ink, current)),
         );
     }
@@ -217,8 +217,8 @@ fn details(p: &Pcm, c: &Colors) -> El {
     let action = p.action_for(entry, &version);
     let compatible = package.versions.iter().find(|v| v.version == version).is_some_and(|v| v.compatible);
     let label = action.map_or("Pending", Kind::label);
-    let run = Button::new(label).variant(ButtonVariant::Submit).control_size(ControlSize::Small).disabled(action.is_none()).on_press(|s: &mut State| s.pcm_run_action(false)).build(&p.kit).key("pcm-action");
-    let download = Button::new("Download").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(version.is_empty()).on_press_tx(|s: &mut State, tx| s.pcm_choose_download(tx)).build(&p.kit).key("pcm-download");
+    let run = Button::new(label).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).disabled(action.is_none()).on_press(|s: &mut State| s.pcm_run_action(false)).build(&p.kit).key("pcm-action");
+    let download = Button::new("Download").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(version.is_empty()).on_press_tx(|s: &mut State, tx| s.pcm_choose_download(tx)).build(&p.kit).key("pcm-download");
     let show_all = Checkbox::new(p.show_all_versions).label("Show all versions").on_toggle(|s: &mut State| s.pcm_show_all_versions()).build(&p.kit).key("pcm-show-all");
     let installed = matches!(entry.state, PackageState::Installed | PackageState::UpdateAvailable);
     let pin = Checkbox::new(entry.pinned).label("Pin this version").on_toggle(|s: &mut State| s.pcm_pin()).build(&p.kit).key("pcm-pin");
@@ -234,7 +234,7 @@ fn pending_list(p: &Pcm, c: &Colors) -> Option<El> {
     }
     let mut table = col().key("pcm-pending").mx(20.0).my(8.0).border(0.5, c.edge).radius(radius::ROW).clip_rounded(radius::ROW);
     for (index, action) in p.pending.iter().enumerate() {
-        let version = if action.kind == Kind::Update { format!("{} \u{279c} {}", action.from, action.version) } else { action.version.clone() };
+        let version = if action.kind == Kind::Update { format!("{} \u{2192} {}", action.from, action.version) } else { action.version.clone() };
         table = table.child(
             row().h(ROW_H + 4.0)
                 .px(10.0)
@@ -243,7 +243,7 @@ fn pending_list(p: &Pcm, c: &Colors) -> Option<El> {
                 .child(text(action.kind.label()).font(ty::LABEL_STRONG).color(c.ink).w(80.0))
                 .child(text(action.package.name.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate())
                 .child(text(version).font(ty::FIGURE).color(c.ink_muted))
-                .child(Button::new("Discard").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.pcm_discard(Some(index))).build(&p.kit).key(format!("pcm-discard-{index}"))),
+                .child(Button::new("Discard").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.pcm_discard(Some(index))).build(&p.kit).key(format!("pcm-discard-{index}"))),
         );
     }
     Some(table)
@@ -271,10 +271,10 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
             }
         })
         .build(&p.kit, layer);
-    let refresh = Button::new("Refresh").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(p.repositories.is_empty() || p.loading).on_press(|s: &mut State| s.pcm_load(true)).build(&p.kit).key("pcm-refresh");
-    let manage = Button::new("Manage...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pcm_manage_open()).build(&p.kit).key("pcm-manage");
-    let from_file = Button::new("Install from File...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(|s: &mut State, tx| s.pcm_choose_archive(tx)).build(&p.kit).key("pcm-from-file");
-    let directory = Button::new("Open Package Directory").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| {
+    let refresh = Button::new("Refresh").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(p.repositories.is_empty() || p.loading).on_press(|s: &mut State| s.pcm_load(true)).build(&p.kit).key("pcm-refresh");
+    let manage = Button::new("Manage...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pcm_manage_open()).build(&p.kit).key("pcm-manage");
+    let from_file = Button::new("Install from File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.pcm_choose_archive(tx)).build(&p.kit).key("pcm-from-file");
+    let directory = Button::new("Open Package Directory").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| {
         if let Some(p) = s.pcm.as_mut() {
             let path = p.setup.third_party.clone();
             p.status = if path.is_dir() { crate::project_manager::files::launch(&path); None } else { Some((format!("Package directory '{}' does not exist.", path.display()), true)) };
@@ -301,7 +301,7 @@ fn footer(p: &Pcm, c: &Colors) -> El {
     };
     let pending = p.pending.len();
     let apply = Button::new(if pending == 0 { "Apply Pending Changes".to_owned() } else { format!("Apply Pending Changes ({pending})") }).variant(ButtonVariant::Submit).disabled(pending == 0).on_press(|s: &mut State| s.pcm_apply()).build(&p.kit).key("pcm-apply");
-    let discard = Button::new("Discard Pending Changes").variant(ButtonVariant::Outline).disabled(pending == 0).on_press(|s: &mut State| s.pcm_discard(None)).build(&p.kit).key("pcm-discard-all");
+    let discard = Button::new("Discard Pending Changes").variant(ButtonVariant::Neutral).disabled(pending == 0).on_press(|s: &mut State| s.pcm_discard(None)).build(&p.kit).key("pcm-discard-all");
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
@@ -311,7 +311,7 @@ fn footer(p: &Pcm, c: &Colors) -> El {
         .child(spacer())
         .child(discard)
         .child(apply)
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_pcm()).build(&p.kit).key("pcm-close"))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_pcm()).build(&p.kit).key("pcm-close"))
 }
 
 fn card(c: &Colors, key: &str, width: f32, label: &str) -> El {
@@ -323,7 +323,7 @@ fn scrim(c: &Colors, key: &str, sheet: El) -> El {
 }
 
 fn gauge(c: &Colors, key: &str, fraction: f32) -> El {
-    el().h(4.0).mx(20.0).my(4.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(2.0).fill(c.accent).motion(motion::FAST))
+    el().h(4.0).mx(20.0).my(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(radius::FULL).fill(c.accent).motion(motion::FAST))
 }
 
 fn progress(p: &Pcm, c: &Colors) -> Option<El> {
@@ -379,7 +379,7 @@ fn confirm_close(p: &Pcm, c: &Colors) -> Option<El> {
     if !p.confirm_close {
         return None;
     }
-    let keep = Button::new("Keep Open").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.pcm_keep_open()).build(&p.kit).key("pcm-keep");
+    let keep = Button::new("Keep Open").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.pcm_keep_open()).build(&p.kit).key("pcm-keep");
     let close = Button::new("Close and Discard").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_pcm()).build(&p.kit).key("pcm-close-discard");
     let sheet = card(c, "pcm-confirm", 420.0, TITLE)
         .child(row().h(HEADER_H).px(20.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)))
@@ -420,14 +420,14 @@ fn repositories(p: &Pcm, m: &Manage, c: &Colors) -> El {
         .on_submit(|s: &mut State, _| s.pcm_manage_add(None))
         .build(&p.kit)
         .key("pcm-repository-url");
-    let small = |label: &'static str, key: &'static str, on: fn(&mut State)| Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(m.busy).on_press(on).build(&p.kit).key(key);
+    let small = |label: &'static str, key: &'static str, on: fn(&mut State)| Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(m.busy).on_press(on).build(&p.kit).key(key);
     let tools = row()
         .px(20.0)
         .py(8.0)
         .gap(8.0)
         .items_center()
         .child(url.grow(1.0).min_w(0.0))
-        .child(Button::new(if m.busy { "Reading..." } else { "Add" }).variant(ButtonVariant::Submit).control_size(ControlSize::Small).disabled(m.busy).on_press(|s: &mut State| s.pcm_manage_add(None)).build(&p.kit).key("pcm-repository-add"))
+        .child(Button::new(if m.busy { "Reading..." } else { "Add" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).disabled(m.busy).on_press(|s: &mut State| s.pcm_manage_add(None)).build(&p.kit).key("pcm-repository-add"))
         .child(small("Add Default Repository", "pcm-repository-default", |s| s.pcm_manage_add_default()));
     let order = row()
         .px(20.0)
@@ -437,7 +437,7 @@ fn repositories(p: &Pcm, m: &Manage, c: &Colors) -> El {
         .child(small("Move Down", "pcm-repository-down", |s| s.pcm_manage_move(true)))
         .child(small("Remove", "pcm-repository-remove", |s| s.pcm_manage_remove()));
     let error = m.error.clone().map(|message| row().px(20.0).child(text(message).font(ty::LABEL).color(c.error).wrap()));
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.pcm_manage_cancel()).build(&p.kit).key("pcm-repository-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.pcm_manage_cancel()).build(&p.kit).key("pcm-repository-cancel");
     let save = Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pcm_manage_save()).build(&p.kit).key("pcm-repository-save");
     let sheet = card(c, "pcm-manage-sheet", 720.0, "Manage Repositories")
         .child(row().h(HEADER_H).px(20.0).items_center().child(text("Manage Repositories").font(ty::BODY_STRONG).color(c.ink)))

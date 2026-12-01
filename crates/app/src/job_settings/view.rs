@@ -80,7 +80,7 @@ fn execute(p: &JobSettings, c: &Colors) -> Vec<El> {
     let completion_row = (!completions.is_empty()).then(|| {
         row().px(20.0).pl(20.0 + LABEL_W + 8.0).gap(4.0).flex_wrap().children(completions.into_iter().enumerate().map(|(at, (name, start))| {
             let label = name.clone();
-            Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.job_settings_complete(start, &name)).build(&p.kit).key(format!("job-complete-{at}"))
+            Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.job_settings_complete(start, &name)).build(&p.kit).key(format!("job-complete-{at}"))
         }))
     });
     let mut rows = vec![
@@ -100,7 +100,7 @@ pub fn view(s: &State, p: &JobSettings, window: [f32; 2]) -> El {
     let title = row().h(48.0).px(20.0).gap(16.0).items_center().child(text(p.kind.title()).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let body = if p.kind == Kind::Execute { execute(p, c) } else { copy_files(p, c) };
     let error = p.error.clone().map(|message| row().px(20.0).py(4.0).child(text(message).font(ty::LABEL).color(c.error).wrap()));
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.job_settings_close()).build(&p.kit).key("job-cancel");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.job_settings_close()).build(&p.kit).key("job-cancel");
     let ok = Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.job_settings_ok()).build(&p.kit).key("job-ok");
     let sheet = col()
         .key("job-settings")

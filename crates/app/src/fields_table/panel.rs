@@ -114,7 +114,7 @@ fn detail(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
         .key("fields-down");
     let remove = Button::new("Remove")
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .icon(&icons::REMOVE)
         .disabled(!user)
         .help(if user { "Every symbol loses this field. Undo brings it back." } else { "Mandatory and generated columns cannot be removed. Untick Show to hide one." })
@@ -139,7 +139,7 @@ fn add_field(t: &FieldsTable, c: &Colors) -> El {
         .build(k)
         .key("fields-new");
     let button = Button::new("Add field")
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .icon(&icons::ADD)
         .disabled(t.new_field.text.is_empty())
         .help("Every symbol gets the field, and the column shows in the table.")
@@ -286,14 +286,14 @@ pub fn presets(t: &FieldsTable, list: &PresetList, c: &Colors) -> El {
         None => {
             let save = Button::new("Save as preset...")
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .help(format!("Keep this {} in the project under a name.", kind.noun()))
                 .on_press(move |s: &mut State| kind.begin(s))
                 .build(k)
                 .key(format!("{}-save", kind.key()));
             let delete = Button::new("Delete preset")
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .icon(&icons::REMOVE)
                 .disabled(!user)
                 .help(if user { "Undo brings the preset back." } else { "A built-in preset cannot be deleted." })
@@ -326,7 +326,7 @@ pub fn presets(t: &FieldsTable, list: &PresetList, c: &Colors) -> El {
                 .build(k)
                 .key(format!("{}-name", kind.key()))
                 .autofocus();
-            let save = Button::new("Save").control_size(ControlSize::Small).disabled(edit.text.trim().is_empty()).on_press(move |s: &mut State| kind.save(s)).build(k).key(format!("{}-ok", kind.key()));
+            let save = Button::new("Save").control_size(ControlSize::Regular).disabled(edit.text.trim().is_empty()).on_press(move |s: &mut State| kind.save(s)).build(k).key(format!("{}-ok", kind.key()));
             row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(save)
         }
     };

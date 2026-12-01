@@ -38,12 +38,15 @@ fn switch(s: &State, c: &Colors) -> El {
                 .cursor(Cursor::Pointer)
                 .help(help)
                 .help_keys(s.keymap.caps(action))
-                .on_press(move |s: &mut State| s.run(action))
-                .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::FAST)),
+                .on_press_tx(move |s: &mut State, tx| {
+                    tx.instant();
+                    s.run(action);
+                })
+                .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::AT_ONCE)),
         );
     }
     el().key("view-switch")
-        .child(el().key("view-indicator").pin(Some(indicator.0), Some(0.0), None, None).size(indicator.1, space::ROW_H).radius(radius::ROW).fill(c.active).motion(motion::FAST))
+        .child(el().key("view-indicator").pin(Some(indicator.0), Some(0.0), None, None).size(indicator.1, space::ROW_H).radius(radius::ROW).fill(c.active).motion(motion::AT_ONCE))
         .child(row().role("tablist").label("Views").focus_group().children(segments))
 }
 
@@ -56,7 +59,7 @@ pub fn identity(s: &State) -> El {
         .gap(10.0)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
-        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
         .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
@@ -66,6 +69,8 @@ pub fn search_trigger(s: &State) -> El {
     let c = &s.theme.c;
     pill(c)
         .key("search")
+        .role("button")
+        .label("Search or run a command")
         .pl(12.0)
         .pr(8.0)
         .gap(10.0)
@@ -99,11 +104,11 @@ fn cursor_sizing(s: &State) -> &'static str {
         _ => false,
     };
     if polar {
-        "X 00000.000  Y 00000.000  mil  r 00000.000  theta -000.000"
+        "X 00000.0000  Y 00000.0000  mil  r 00000.0000  theta -000.000"
     } else if s.local_origin() != V2::ZERO {
-        "X 00000.000  Y 00000.000  mil  dx 00000.000  dy 00000.000"
+        "X 00000.0000  Y 00000.0000  mil  dx 00000.0000  dy 00000.0000"
     } else {
-        "X 00000.000  Y 00000.000  mil"
+        "X 00000.0000  Y 00000.0000  mil"
     }
 }
 
@@ -128,7 +133,7 @@ pub fn status(s: &State) -> El {
         .children(board.then(|| {
             let layer = row().gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
+                .child(el().size(10.0, 10.0).radius(radius::MARK).fill(s.layer_color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink));
             mark(layer, lit(s, Field::Layer), c).key("status-layer")
         }))

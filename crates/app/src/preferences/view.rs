@@ -18,8 +18,8 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 980.0;
 const HEIGHT: f32 = 680.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TREE_W: f32 = 220.0;
 const LABEL_W: f32 = 340.0;
 const FIELD_W: f32 = 120.0;
@@ -61,7 +61,7 @@ fn tree(p: &Preferences, c: &Colors) -> El {
                 .label(page.title)
                 .motion(motion::FAST)
                 .child(text(page.title).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-                .children(broken.then(|| el().w(6.0).h(6.0).radius(3.0).fill(c.error)))
+                .children(broken.then(|| el().w(6.0).h(6.0).radius(radius::FULL).fill(c.error)))
                 .on_press(move |s: &mut State| s.preferences_page(index)),
         );
     }
@@ -91,7 +91,8 @@ fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, wid
     row().gap(8.0).items_center().child(input).children((!unit.is_empty()).then(|| text(unit).font(ty::LABEL).color(c.ink_muted))).children(invalid.then(|| text("Enter a number.").font(ty::LABEL).color(c.error)))
 }
 
-fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
+fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El {
+    let c = &t.c;
     let (page, index) = at;
     let file = PAGES[page].file;
     let item = &PAGES[page].rows[index];
@@ -161,7 +162,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::DataSources => super::data_sources::view(p, c),
         Row::FieldNames => super::field_names::view(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
-        Row::Hotkeys => p.hotkeys.as_ref().map_or_else(el, |editor| crate::shell::palette::hotkeys::page(editor, c)),
+        Row::Hotkeys => p.hotkeys.as_ref().map_or_else(el, |editor| crate::shell::palette::hotkeys::page(editor, t)),
         Row::Adapter => {
             let chips = p.adapter_choices().into_iter().enumerate().map(|(n, (name, choice))| {
                 let on = choice == p.adapter;
@@ -438,10 +439,11 @@ pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
     }
     s.preferences.as_ref()?;
     let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
-    Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
+    Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme)))
 }
 
-fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {
+fn found(p: &Preferences, t: &crate::theme::Theme, hits: &[(usize, usize)]) -> Vec<El> {
+    let c = &t.c;
     if hits.is_empty() {
         return vec![text("No setting matches the search.").font(ty::LABEL).color(c.ink_muted).px(space::ROW_PAD).py(8.0)];
     }
@@ -452,15 +454,15 @@ fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {
             page = at.0;
             rows.push(group_label(c, &format!("{}: {}", PAGES[page].group, PAGES[page].title)).mt(10.0));
         }
-        rows.push(body_row(p, at, c));
+        rows.push(body_row(p, at, t));
     }
     rows
 }
 
-fn body(p: &Preferences, c: &Colors, room: f32) -> El {
+fn body(p: &Preferences, t: &crate::theme::Theme, room: f32) -> El {
     let rows = match p.matches() {
-        Some(hits) => found(p, c, &hits),
-        None => (0..PAGES[p.page].rows.len()).map(|index| body_row(p, (p.page, index), c)).collect(),
+        Some(hits) => found(p, t, &hits),
+        None => (0..PAGES[p.page].rows.len()).map(|index| body_row(p, (p.page, index), t)).collect(),
     };
     col().grow(1.0).min_w(0.0).h(room).child(col().key("preferences-rows").grow(1.0).min_h(0.0).py(8.0).gap(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
 }
@@ -491,7 +493,7 @@ fn footer(p: &Preferences, c: &Colors) -> El {
         .children(note)
         .children(notice)
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_preferences()).build(&p.kit).key("preferences-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_preferences()).build(&p.kit).key("preferences-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!p.invalid.is_empty()).on_press(|s: &mut State| s.preferences_ok()).build(&p.kit).key("preferences-ok").default_button())
 }
 
@@ -513,7 +515,7 @@ pub fn view(s: &State, p: &Preferences, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(row().h(room).child(tree(p, c).h(room)).child(body(p, c, room)))
+        .child(row().h(room).child(tree(p, c).h(room)).child(body(p, &s.theme, room)))
         .child(footer(p, c))
         .on_key(|s: &mut State, ev, tx| {
             let broken = s.preferences.as_ref().is_some_and(|p| !p.invalid.is_empty());

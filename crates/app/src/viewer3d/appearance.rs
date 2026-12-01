@@ -389,7 +389,7 @@ pub fn overlay(s: &State) -> Option<El> {
     if !s.ui.panels || s.ui.view != View::Board3d {
         return None;
     }
-    Some(color::view(picker, &s.theme.c).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+    Some(color::view(picker, &s.theme).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
 fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>) -> El {

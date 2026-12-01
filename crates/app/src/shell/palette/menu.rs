@@ -7,7 +7,7 @@ use kelvin_engine::action::find_action;
 use kelvin_engine::core::{COMMANDS, DocId};
 use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE, SCH_IU_SCALE};
 use kelvin_engine::properties::units::message_text_from_value;
-use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
 
 use super::super::chrome::caps;
 use super::super::keymap::{Action, Scope, command_scope};
@@ -515,7 +515,7 @@ pub fn toolbar_panel(s: &State) -> El {
     let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i]) >= half).unwrap_or(rows.len());
     let (left, right) = rows.split_at(split);
     let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
-    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0)).child(sheet(s, "sym-actions-right".into(), right, None, 0))
+    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0, None)).child(sheet(s, "sym-actions-right".into(), right, None, 0, None))
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
@@ -831,6 +831,19 @@ pub fn toggle_flyout(s: &mut State, anchor: &'static str, groups: &[(&'static st
     s.palette.menu = Some(Menu { at: [0.0, 0.0], rows, open: None, open_sub: None, clear: None, anchor: Some(anchor) });
 }
 
+pub fn toggle_flyout_after(s: &mut State, anchor: &'static str, first: &[Action], groups: &[(&'static str, &[&'static str])]) {
+    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor)) {
+        s.palette.menu = None;
+        return;
+    }
+    let mut rows: Vec<Row> = first.iter().map(|&a| Row::Item { label: s.action_name(a), keys: s.keymap.caps(a), pick: Pick::Run(Target::Command(a)), disabled: None, checked: None }).collect();
+    if !rows.is_empty() {
+        rows.push(Row::Separator);
+    }
+    rows.extend(flyout_rows(s, groups));
+    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows, open: None, open_sub: None, clear: None, anchor: Some(anchor) });
+}
+
 pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
     s.symbol_editor.actions_open = false;
@@ -901,7 +914,7 @@ fn height(rows: &[Row]) -> f32 {
     rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { ROW_H }).sum::<f32>() + 2.0 * radius::SHEET_INSET
 }
 
-fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8) -> El {
+fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, room: Option<f32>) -> El {
     let c = &s.theme.c;
     let sheet_width = width(rows);
     let items = rows.iter().enumerate().map(|(i, r)| match r {
@@ -958,16 +971,31 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8) -
                 .child(icon(&icons::FORWARD, 14.0).color(c.ink_muted))
         }
     }).collect::<Vec<_>>();
-    col().key(key)
+    let sheet = col().key(key)
         .w(sheet_width)
-        .padding(radius::SHEET_INSET)
         .fill(c.raised)
         .radius(radius::SHEET)
         .border(0.5, c.edge)
         .shadow(12.0, 32.0, c.shadow)
         .role("menu")
-        .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
-        .children(items)
+        .transition(motion::at_once());
+    let items = col().padding(radius::SHEET_INSET).children(items);
+    match room {
+        Some(room) if height(rows) > room => sheet.max_h(half_row_cut(rows, room)).clip_rounded(radius::SHEET).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(ROW_H).child(items),
+        _ => sheet.padding(radius::SHEET_INSET).child(items.padding(0.0)),
+    }
+}
+
+fn half_row_cut(rows: &[Row], room: f32) -> f32 {
+    let mut shown = radius::SHEET_INSET;
+    for row in rows {
+        let h = if *row == Row::Separator { RULE_H } else { ROW_H };
+        if shown + h + ROW_H / 2.0 > room {
+            break;
+        }
+        shown += h;
+    }
+    shown + ROW_H / 2.0
 }
 
 fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
@@ -992,7 +1020,8 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
     };
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
-    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0).pin(Some(x), Some(y), None, None);
+    let room = window[1] - 2.0 * space::EDGE;
+    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None);
     let mut sub = Vec::new();
     if let Some((i, Row::Submenu { rows, .. })) = menu.open.map(|i| (i, &menu.rows[i])) {
         let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
@@ -1001,14 +1030,14 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
         let right = x + menu_width - 4.0;
         let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
         let top = top.min(window[1] - sub_h - space::EDGE).max(space::EDGE);
-        sub.push(sheet(s, "context-submenu".into(), rows, menu.open_sub, 1).pin(Some(left), Some(top), None, None));
+        sub.push(sheet(s, "context-submenu".into(), rows, menu.open_sub, 1, Some(room)).pin(Some(left), Some(top), None, None));
         if let Some((j, Row::Submenu { rows: nested, .. })) = menu.open_sub.and_then(|j| rows.get(j).map(|row| (j, row))) {
             let nested_top = top + radius::SHEET_INSET + height(&rows[..j]) - 2.0 * radius::SHEET_INSET;
             let nested_h = height(nested);
             let nested_width = width(nested);
             let nested_right = left + sub_width - 4.0;
             let nested_left = if nested_right + nested_width > window[0] - space::EDGE { left - nested_width + 4.0 } else { nested_right };
-            sub.push(sheet(s, "context-subsubmenu".into(), nested, None, 2).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
+            sub.push(sheet(s, "context-subsubmenu".into(), nested, None, 2, Some(room)).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
         }
     }
     Some(

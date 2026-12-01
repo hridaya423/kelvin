@@ -279,8 +279,8 @@ pub fn commit_blurred(s: &mut State) -> bool {
 }
 
 fn toggle(on: bool, c: &Colors) -> El {
-    el().w(28.0).h(16.0).radius(8.0).fill(if on { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(
-        el().size(12.0, 12.0).radius(6.0).fill(if on { c.accent_ink } else { c.ink_muted }).pin(Some(if on { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST),
+    el().w(28.0).h(16.0).radius(radius::FULL).fill(if on { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(
+        el().size(12.0, 12.0).radius(radius::FULL).fill(if on { c.accent_ink } else { c.ink_muted }).pin(Some(if on { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST),
     )
 }
 
@@ -312,7 +312,7 @@ fn control(s: &State, tab: Tab, i: usize, field: &Field, open: bool) -> El {
                 ed.open_choice = if ed.open_choice == Some((tab, i)) { None } else { Some((tab, i)) };
             })
             .child(text(field.row.choice()).font(ty::LABEL).color(c.ink).grow(1.0).truncate())
-            .child(text(if open { "\u{25b4}" } else { "\u{25be}" }).font(ty::MICRO).color(c.ink_muted)),
+            .child(crate::shell::chrome::choice_mark(c, open)),
         _ => {
             let input = text_input(&field.edit, ty::FIGURE)
                 .key(format!("ds-field-{}-{name}", tab as usize))
@@ -501,7 +501,7 @@ pub fn identity(s: &State) -> El {
         .gap(10.0)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(text(name).font(ty::LABEL_STRONG).color(c.ink))
-        .children(s.doc.dirty.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .children(s.doc.dirty.then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
 }
 
 pub fn search_trigger(s: &State) -> El {

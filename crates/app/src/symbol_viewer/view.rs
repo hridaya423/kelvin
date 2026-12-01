@@ -14,9 +14,9 @@ use kelvin_app::canvas::CANVAS_MARK;
 
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
-const HEADER_H: f32 = 48.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const TOOLBAR_H: f32 = 52.0;
-const FOOTER_H: f32 = 56.0;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 250.0;
 const SYMBOL_W: f32 = 330.0;
@@ -268,7 +268,7 @@ fn footer(s: &State, v: &Viewer) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(line).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.sv_close()).build(&v.kit).key("sv-close"))
+        .child(Button::new("Close").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.sv_close()).build(&v.kit).key("sv-close"))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> El {

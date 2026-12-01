@@ -192,14 +192,14 @@ fn below(s: &State, c: &Colors) -> Option<(El, f32)> {
     let list = exporters(s);
     let chips = list.iter().enumerate().map(|(index, (name, _))| {
         let on = *name == title;
-        Button::new(name.clone()).variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline }).control_size(ControlSize::Small).on_press(move |s: &mut State| s.netlist_pick_exporter(index)).build(&kit).key(format!("netlist-exporter-{index}"))
+        Button::new(name.clone()).variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral }).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.netlist_pick_exporter(index)).build(&kit).key(format!("netlist-exporter-{index}"))
     });
     let known = list.iter().any(|(name, _)| *name == title);
     let buttons = row()
         .gap(8.0)
-        .child(Button::new("Add Exporter").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.netlist_add_exporter()).build(&kit).key("netlist-add-exporter"))
-        .child(Button::new("Remove Exporter").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!known).on_press(|s: &mut State| s.netlist_remove_exporter()).build(&kit).key("netlist-remove-exporter"))
-        .child(Button::new("Browse Scripts...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(browse_scripts).build(&kit).key("netlist-browse-scripts"));
+        .child(Button::new("Add Exporter").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.netlist_add_exporter()).build(&kit).key("netlist-add-exporter"))
+        .child(Button::new("Remove Exporter").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!known).on_press(|s: &mut State| s.netlist_remove_exporter()).build(&kit).key("netlist-remove-exporter"))
+        .child(Button::new("Browse Scripts...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(browse_scripts).build(&kit).key("netlist-browse-scripts"));
     let label = if list.is_empty() { "No exporter is saved yet.".to_owned() } else { "Exporters".to_owned() };
     let line = col().gap(8.0).w_full().child(text(label).font(ty::LABEL).color(c.ink_muted)).child(row().gap(6.0).wrap().children(chips)).child(buttons);
     Some((line, 96.0))

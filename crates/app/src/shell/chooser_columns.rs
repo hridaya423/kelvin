@@ -166,13 +166,13 @@ pub fn view(s: &State, form: &ColumnsForm) -> El {
         .child(
             row()
                 .gap(6.0)
-                .child(Button::new("Move Up").variant(ButtonVariant::Outline).on_press(|s: &mut State| move_by(s, false)).build(&k).key("chooser-columns-up"))
-                .child(Button::new("Move Down").variant(ButtonVariant::Outline).on_press(|s: &mut State| move_by(s, true)).build(&k).key("chooser-columns-down")),
+                .child(Button::new("Move Up").variant(ButtonVariant::Neutral).on_press(|s: &mut State| move_by(s, false)).build(&k).key("chooser-columns-up"))
+                .child(Button::new("Move Down").variant(ButtonVariant::Neutral).on_press(|s: &mut State| move_by(s, true)).build(&k).key("chooser-columns-down")),
         )
         .child(
             row()
                 .gap(6.0)
-                .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| cancel(s)).build(&k).key("chooser-columns-cancel"))
+                .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| cancel(s)).build(&k).key("chooser-columns-cancel"))
                 .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| ok(s)).build(&k).key("chooser-columns-ok")),
         )
 }

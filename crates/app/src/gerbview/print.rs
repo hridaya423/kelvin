@@ -133,7 +133,7 @@ pub fn panel(s: &State) -> Option<El> {
             }
         }
     };
-    let select = row().px(8.0).py(4.0).gap(8.0).items_center().child(button(c, "gerber-print-all", "Select all", false, all(true))).child(button(c, "gerber-print-none", "Deselect all", false, all(false)));
+    let select = row().px(8.0).py(4.0).gap(8.0).items_center().child(button(&s.theme.kit, "gerber-print-all", "Select all", false, all(true))).child(button(&s.theme.kit, "gerber-print-none", "Deselect all", false, all(false)));
     let mirror = choice_row(s, "gerber-print-mirror".into(), "Print mirrored", print.mirror, false, |s: &mut State| {
         if let Some(print) = s.gerbview.print.as_mut() {
             print.mirror = !print.mirror;
@@ -183,7 +183,7 @@ pub fn panel(s: &State) -> Option<El> {
         .items_center()
         .child(text(file.display().to_string()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(file.display().to_string()).min_w(0.0).shrink())
         .child(spacer())
-        .child(button(c, "gerber-print-run", "Print", true, |s: &mut State| s.run_gerber_print()).help("Write one PDF page for each checked layer"));
+        .child(button(&s.theme.kit, "gerber-print-run", "Print", true, |s: &mut State| s.run_gerber_print()).help("Write one PDF page for each checked layer"));
     Some(
         surface(c).key("gerber-print").w(super::inspect::WIDTH).clip_rounded(radius::PANEL).motion(motion::MODERATE).child(
             face(col(), "gerber-print-face")

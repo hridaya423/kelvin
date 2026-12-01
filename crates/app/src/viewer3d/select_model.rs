@@ -266,7 +266,7 @@ fn tree(s: &State, select: &SelectModel) -> El {
     let c = &s.theme.c;
     let rows = col().key("select-model-rows").growth(GrowthSpec::default()).virtual_rows(select.rows.len(), ROW_H, line_key, line);
     let empty = select.rows.is_empty().then(|| col().px(12.0).py(4.0).child(text("This folder holds no 3D model file.").font(ty::LABEL).color(c.ink_muted).wrap()));
-    let up = Button::new("Parent folder").variant(ButtonVariant::Outline).disabled(select.root.parent().is_none()).on_press(|s: &mut State| s.select_model_up()).build(&select.kit).key("select-model-up");
+    let up = Button::new("Parent folder").variant(ButtonVariant::Neutral).disabled(select.root.parent().is_none()).on_press(|s: &mut State| s.select_model_up()).build(&select.kit).key("select-model-up");
     let head = row().px(8.0).py(6.0).gap(8.0).items_center().child(up).child(text(select.root.display().to_string()).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink());
     col().grow(1.0)
         .min_h(0.0)
@@ -327,7 +327,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .items_center()
         .child(text("Available paths").font(ty::LABEL).color(c.ink))
         .child(paths)
-        .child(Button::new("Configure Paths...").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.open_configure_paths()).build(&select.kit).key("select-model-configure-paths"));
+        .child(Button::new("Configure Paths...").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.open_configure_paths()).build(&select.kit).key("select-model-configure-paths"));
     let footer = row()
         .px(16.0)
         .py(12.0)
@@ -336,7 +336,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .child(Checkbox::new(select.embed).on_toggle(|s: &mut State| s.select_model_embed()).build(&select.kit).key("select-model-embed").label("Embed model"))
         .child(text("Embed model").font(ty::LABEL).color(c.ink))
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.select_model_close()).build(&select.kit).key("select-model-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.select_model_close()).build(&select.kit).key("select-model-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(select.selected.is_none()).on_press(|s: &mut State| s.select_model_ok()).build(&select.kit).key("select-model-ok"));
     let sheet = col()
         .key("select-model")

@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, Key, KeyEvent, TextEdit, Tx, col, edit_access, el,
 use serde_json::json;
 
 use super::super::chrome::surface;
-use super::super::model::{Units, length};
+use super::super::model::{Units, field_length, length};
 use super::super::palette::form::length_nm;
 use super::super::{State, View};
 use super::route;
@@ -76,7 +76,7 @@ pub fn open(s: &mut State) {
     let Some(engine) = s.engine.as_ref() else { return };
     let sizes = engine.route_sizes();
     let units = s.doc.cursor.units;
-    let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
+    let shown = |nm: i32| TextEdit::new(&field_length(i64::from(nm), units));
     let mut width = shown(sizes.custom_track_width);
     width.set_selection(0, width.text.len());
     s.tools.pair_card = false;
@@ -298,21 +298,8 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
 }
 
 fn custom_button(s: &State, blocked: bool) -> El {
-    let c = &s.theme.c;
-    let button = row()
-        .key("size-custom-apply")
-        .h(FIELD_H)
-        .px(12.0)
-        .items_center()
-        .justify_center()
-        .radius(radius::ROW)
-        .role("button")
-        .disabled(blocked);
-    if blocked {
-        button.fill(c.well).border(0.5, c.edge).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.ink_muted))
-    } else {
-        button.fill(c.accent).cursor(Cursor::Pointer).on_press(apply).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.accent_ink))
-    }
+    let button = crate::shell::chrome::button_if(&s.theme.kit, "size-custom-apply", "Use custom values", crate::shell::chrome::Weight::Primary, !blocked);
+    if blocked { button } else { button.on_press(apply) }
 }
 
 pub fn view(s: &State, card: &SizeCard) -> Option<El> {

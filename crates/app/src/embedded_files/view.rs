@@ -9,8 +9,8 @@ use crate::shell::chrome::caps;
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 520.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const TOOLBAR_H: f32 = 48.0;
 const ROW_H: f32 = 32.0;
 const LIST_H: f32 = 240.0;
@@ -60,9 +60,9 @@ fn toolbar(d: &EmbeddedFilesDialog, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(Button::new("Add File...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(add_file).build(&d.kit).key("embedded-add"))
-        .child(Button::new("Remove File").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(none).on_press(|s: &mut State| s.embedded_files_remove()).build(&d.kit).key("embedded-remove"))
-        .child(Button::new("Extract File...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(none).on_press_tx(extract_file).build(&d.kit).key("embedded-extract"))
+        .child(Button::new("Add File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(add_file).build(&d.kit).key("embedded-add"))
+        .child(Button::new("Remove File").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(none).on_press(|s: &mut State| s.embedded_files_remove()).build(&d.kit).key("embedded-remove"))
+        .child(Button::new("Extract File...").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(none).on_press_tx(extract_file).build(&d.kit).key("embedded-extract"))
 }
 
 pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {
@@ -90,7 +90,7 @@ pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_embedded_files()).build(&d.kit).key("embedded-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_embedded_files()).build(&d.kit).key("embedded-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_embedded_files_ok()).build(&d.kit).key("embedded-ok").default_button());
     let sheet = col()
         .key("embedded-files")

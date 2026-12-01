@@ -1,11 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (ROUTER_TOOL::InlineBreakTrack: the confirmation for a locked item).
 
-use rune::{Cursor, El, Key, KeyEvent, Tx, col, row, spacer, text};
+use rune::{El, Key, KeyEvent, Tx, col, row, spacer, text};
 
 use super::super::chrome::surface;
 use super::super::{State, View};
 use super::route;
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{motion, space, text as ty};
 use kelvin_engine::kiid::Kiid;
 
 const CARD_W: f32 = 300.0;
@@ -50,9 +50,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn button(s: &State, key: &'static str, label: &'static str, primary: bool, press: fn(&mut State)) -> El {
-    let c = &s.theme.c;
-    let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (c.hover, c.ink) };
-    row().key(key).h(28.0).px(space::ROW_PAD).items_center().justify_center().radius(radius::ROW).fill(fill).cursor(Cursor::Pointer).role("button").on_press(press).child(text(label).font(ty::LABEL_STRONG).color(ink))
+    crate::shell::chrome::button(&s.theme.kit, key, label, crate::shell::chrome::Weight::of(primary)).on_press(press)
 }
 
 pub fn view(s: &State) -> Option<El> {

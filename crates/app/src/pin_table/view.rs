@@ -14,8 +14,8 @@ const WIDTH: f32 = 1320.0;
 const HEIGHT: f32 = 720.0;
 const MARK_W: f32 = 36.0;
 const COUNT_W: f32 = 64.0;
-const HEADER_H: f32 = 48.0;
-const FOOTER_H: f32 = 56.0;
+const HEADER_H: f32 = space::DIALOG_HEADER_H;
+const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const SUMMARY_H: f32 = 44.0;
 const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;
@@ -177,9 +177,9 @@ fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
 fn header(t: &PinTable, c: &Colors) -> El {
     let heads = COLUMNS.iter().enumerate().map(|(at, column)| {
         let title = if column.kind == Kind::Length { format!("{} ({})", column.label, t.length_unit()) } else { column.label.to_owned() };
-        sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate()), at)
+        sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::MICRO).color(c.ink).max_lines(2)), at)
     });
-    let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Count").font(ty::LABEL_STRONG).color(c.ink)));
+    let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Count").font(ty::MICRO).color(c.ink)));
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).child(el().w(MARK_W).shrink()).children(count).children(heads)
 }
 
@@ -222,8 +222,8 @@ fn filters(t: &PinTable, c: &Colors) -> El {
     let k = &t.kit;
     let group = Checkbox::new(t.by_name).label("Group by name").on_toggle(|s: &mut State| s.pin_table_group_by_name()).build(k).key("pins-group-name");
     let selected = Button::new("Group selected pins")
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
         .disabled(t.marked.len() < 2)
         .on_press(|s: &mut State| s.pin_table_group_selected())
         .build(k)
@@ -261,7 +261,7 @@ fn transfer(t: &PinTable, c: &Colors) -> El {
         .on_pick(|s: &mut State, index, _| table(s).import_replace = index == 0)
         .build(k)
         .key("pins-import-mode");
-    let small = |label: &'static str, key: &'static str, press: fn(&mut State, &mut Tx)| Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(press).build(k).key(key);
+    let small = |label: &'static str, key: &'static str, press: fn(&mut State, &mut Tx)| Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(press).build(k).key(key);
     row()
         .h(48.0)
         .px(16.0)
@@ -296,8 +296,8 @@ fn pending(t: &PinTable, c: &Colors) -> Option<El> {
             .label("Errors")
             .child(text(messages.clone()).font(ty::LABEL).color(c.error).min_w(0.0).shrink().truncate().help_when_truncated(messages))
             .child(spacer())
-            .child(Button::new("Import anyway").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pin_table_import_answer(true)).build(k).key("pins-import-anyway"))
-            .child(Button::new("Cancel import").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pin_table_import_answer(false)).build(k).key("pins-import-discard")),
+            .child(Button::new("Import anyway").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pin_table_import_answer(true)).build(k).key("pins-import-anyway"))
+            .child(Button::new("Cancel import").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pin_table_import_answer(false)).build(k).key("pins-import-discard")),
     )
 }
 
@@ -313,11 +313,11 @@ fn footer(t: &PinTable, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(Button::new("Add pin").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.pin_table_add()).build(k).key("pins-add"))
-        .child(Button::new("Delete pin").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.pin_table_delete()).build(k).key("pins-delete"))
+        .child(Button::new("Add pin").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.pin_table_add()).build(k).key("pins-add"))
+        .child(Button::new("Delete pin").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.pin_table_delete()).build(k).key("pins-delete"))
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_pin_table()).build(k).key("pins-cancel"))
+        .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.close_pin_table()).build(k).key("pins-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pin_table_ok()).build(k).key("pins-ok"))
 }
 

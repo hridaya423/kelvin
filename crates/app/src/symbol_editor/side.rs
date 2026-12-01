@@ -74,26 +74,15 @@ fn save(s: &State) -> Option<El> {
     let editor = &s.symbol_editor;
     let library = editor.open.as_deref()?.split_once(':')?.0;
     editor.edited.then(|| {
-        row().key("sym-save")
-            .h(space::ROW_H)
+        let label = if editor.schematic_symbol.is_some() { "Save to schematic".to_owned() } else { format!("Save library {library}") };
+        crate::shell::chrome::button_caps(&s.theme.kit, c, "sym-save", &label, s.keymap.caps(Action::Save), crate::shell::chrome::Weight::Primary)
             .mx(12.0)
             .mt(4.0)
-            .pl(12.0)
-            .pr(5.0)
-            .gap(10.0)
-            .items_center()
-            .radius(radius::ROW)
-            .fill(c.accent)
-            .hover(Color::WHITE.alpha(0.12))
-            .press(Color::BLACK.alpha(0.08))
-            .cursor(Cursor::Pointer)
             .on_press(|s: &mut State| {
                 if s.commit_symbol_field() {
                     s.run(Action::Save);
                 }
             })
-            .child(el().grow(1.0).min_w(0.0).child(text(if editor.schematic_symbol.is_some() { "Save to schematic".to_owned() } else { format!("Save library {library}") }).font(ty::LABEL_STRONG).color(c.accent_ink).truncate()))
-            .child(keycaps(c, &s.keymap.caps(Action::Save), c.accent_ink, c.accent_ink.alpha(0.12)))
     })
 }
 

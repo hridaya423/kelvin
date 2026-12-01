@@ -425,7 +425,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .gap(16.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .children(selected.map(|h| hint(&["\u{21b5}"], verb(s, h))))
+        .children(selected.map(|h| hint(&["Enter"], verb(s, h))))
         .child(hint(&["\u{2191}", "\u{2193}"], "Move".into()))
         .children(reason.map(|r| text(r).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(spacer())
@@ -514,7 +514,7 @@ fn list(s: &State) -> El {
             .h(ITEM_H)
             .radius(radius::SHEET_ROW)
             .fill(c.active)
-            .motion(motion::FAST)
+            .motion(motion::AT_ONCE)
     });
     let results = el()
         .key("palette-results")
@@ -581,31 +581,35 @@ pub fn view(s: &State, window_h: f32) -> El {
     let c = &s.theme.c;
     let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
     let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
-        _ if s.palette.about.is_some() => (s.palette.about.as_ref().map_or_else(el, |about| about::view(s, about)), "About", about::WIDTH, window_h * 0.12),
-        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
+        _ if s.palette.about.is_some() => (s.palette.about.as_ref().map_or_else(el, |about| about::view(s, about)), "About", about::WIDTH, None),
+        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, None),
         (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
-            let top = window_h * DIALOG_TOP;
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, top)
+            (form::view(s, form, window_h - 2.0 * space::EDGE - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, None)
         }
         (None, Some(form)) => {
             let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, Some(top))
         }
-        (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, None) => (list(s), "Command palette", WIDTH, Some((window_h * 0.12).max(window_h * 0.5 - 220.0))),
     };
+    let listed = s.palette.form.is_none() && s.palette.hotkeys.is_none() && s.palette.about.is_none();
     let sheet = col()
         .key("palette")
         .w(width)
         .max_w(window_w - 2.0 * space::EDGE)
-        .padding(radius::SHEET_INSET)
+        .max_h(window_h - 2.0 * space::EDGE)
+        .padding(if listed { radius::SHEET_INSET } else { 0.0 })
         .fill(c.raised)
         .radius(radius::SHEET)
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
+        .clip_rounded(radius::SHEET)
         .role("dialog")
         .label(label)
+        .transition(motion::at_once())
         .child(body);
     el().key("palette-scrim")
+        .transition(motion::at_once())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
@@ -625,7 +629,10 @@ pub fn view(s: &State, window_h: f32) -> El {
                 s.ui.palette_open = false;
             }
         })
-        .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
+        .child(match top {
+            Some(top) => el().w_full().pt(top).justify_center().items_start().child(sheet),
+            None => el().w_full().h_full().center().child(sheet),
+        })
 }
 
 pub mod scenes {

@@ -275,7 +275,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
         let rows = col().key(ROWS).growth(GrowthSpec::default()).virtual_rows(p.rows.len(), ROW_H, grid_key, grid_row);
         col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
-    let close = Button::new("Close").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.toggle_vertex_pane()).build(&k).key("vertex-pane-close");
+    let close = Button::new("Close").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.toggle_vertex_pane()).build(&k).key("vertex-pane-close");
     let title = row().h(40.0).px(12.0).items_center().child(text("Edit Corners").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(close);
     let status = p.status.as_ref().map(|message| row().px(12.0).py(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap()));
     let sheet = surface(c).key("vertex-pane").w(WIDTH).h(HEIGHT).role("dialog").label("Edit Corners").child(title).child(header).child(body).children(status);

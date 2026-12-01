@@ -101,13 +101,13 @@ pub fn view(s: &State, about: &About) -> El {
             close
         })
         .child(header(c))
-        .child(el().px(12.0).pb(8.0).child(tabs))
+        .child(el().px(space::DIALOG_PAD).pb(8.0).child(tabs))
         .child(body(about.tab, c))
-        .child(footer(about, c))
+        .child(footer(about, &s.theme))
 }
 
 fn header(c: &Colors) -> El {
-    row().px(12.0)
+    row().px(space::DIALOG_PAD)
         .py(12.0)
         .gap(12.0)
         .items_center()
@@ -123,7 +123,7 @@ fn header(c: &Colors) -> El {
 
 fn body(tab: Tab, c: &Colors) -> El {
     el().key("about-page")
-        .mx(12.0)
+        .mx(space::DIALOG_PAD)
         .padding(12.0)
         .h(220.0)
         .radius(radius::ROW)
@@ -132,22 +132,23 @@ fn body(tab: Tab, c: &Colors) -> El {
         .child(text(page(tab)).font(ty::LABEL).color(c.ink).wrap().w_full())
 }
 
-fn footer(about: &About, c: &Colors) -> El {
-    let copy = button("about-copy", if about.copied { COPIED } else { "Copy Version Info" }, false, c).on_press_tx(|s: &mut State, tx| {
+fn footer(about: &About, t: &crate::theme::Theme) -> El {
+    let c = &t.c;
+    let copy = button("about-copy", if about.copied { COPIED } else { "Copy Version Info" }, false, &t.kit).on_press_tx(|s: &mut State, tx| {
         tx.copy(version_info_data(TITLE));
         if let Some(about) = about_state(s) {
             about.copied = true;
         }
     });
-    row().h(space::CONTROL + 8.0)
-        .px(12.0)
+    row().h(space::DIALOG_FOOTER_H)
+        .px(space::DIALOG_PAD)
         .mt(8.0)
-        .gap(6.0)
+        .gap(space::BUTTON_GAP)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(copy)
         .child(spacer())
-        .child(button("about-ok", "OK", true, c).on_press(|s: &mut State| {
+        .child(super::super::chrome::button_caps(&t.kit, c, "about-ok", "OK", vec!["Enter".to_owned()], super::super::chrome::Weight::Primary).on_press(|s: &mut State| {
             s.palette.about = None;
             s.ui.palette_open = false;
         }))

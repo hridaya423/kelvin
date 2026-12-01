@@ -183,19 +183,7 @@ pub fn view(s: &State) -> Option<El> {
         .children(warning)
         .child(add)
         .child(
-            row()
-                .key("pair-done")
-                .h(28.0)
-                .mx(space::ROW_PAD)
-                .my(6.0)
-                .items_center()
-                .justify_center()
-                .radius(radius::ROW)
-                .fill(c.accent)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .on_press(close)
-                .child(text("Done").font(ty::LABEL_STRONG).color(c.accent_ink)),
+            crate::shell::chrome::button(&s.theme.kit, "pair-done", "Done", crate::shell::chrome::Weight::Primary).mx(space::ROW_PAD).my(6.0).on_press(close),
         );
     Some(row().key("pair-card-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
 }

@@ -89,10 +89,15 @@ fn switch(on: Option<bool>, c: &Colors) -> El {
 fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
     match &p.value {
         PropValue::Text(t) if p.name == super::props::HIERARCHICAL_PATH => plain(t, ink).truncate_head(),
+        PropValue::Text(t) if t.is_empty() => text("Empty").font(ty::LABEL).color(c.ink_muted),
         PropValue::Text(t) => plain(t, ink),
-        PropValue::Distance { iu, schematic, area } => {
+        PropValue::Distance { iu, schematic, area: false } => {
+            let (figure, unit) = super::model::length(if *schematic { iu * 100 } else { *iu }, s.doc.cursor.units);
+            row().gap(4.0).items_center().child(text(figure).font(ty::FIGURE).color(ink)).child(text(unit).font(ty::LABEL).color(c.ink_muted))
+        }
+        PropValue::Distance { iu, schematic, area: true } => {
             let scale = if *schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE };
-            measure(scale, units_of(s.doc.cursor.units), *iu, if *area { EdaDataType::Area } else { EdaDataType::Distance }, ink, c)
+            measure(scale, units_of(s.doc.cursor.units), *iu, EdaDataType::Area, ink, c)
         }
         PropValue::Time { iu } => measure(&PCB_IU_SCALE, EdaUnits::Ps, *iu, EdaDataType::Time, ink, c),
         PropValue::Flag(on) if p.edit == Edit::Toggle => switch(Some(*on), c),
@@ -152,7 +157,8 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
-    let name = text(s.tr(&p.name).to_owned()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
+    let label = s.tr(&p.name).to_owned();
+    let name = text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().max_lines(1).truncate().help_when_truncated(label);
     let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
@@ -186,23 +192,11 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     col().w_full().child(line).children(message)
 }
 
-fn action_button(c: &Colors, action: ItemAction, reference: &str) -> El {
-    el().key(format!("inspector-{action:?}"))
+fn action_button(s: &State, action: ItemAction, reference: &str) -> El {
+    super::chrome::button(&s.theme.kit, format!("inspector-{action:?}"), action.label(), super::chrome::Weight::Secondary)
         .grow(1.0)
         .h(28.0)
-        .center()
-        .radius(radius::TIP)
-        .fill(c.well)
-        .border(0.5, c.edge)
-        .hover(c.hover)
-        .press(c.active)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("button")
-        .label(action.label())
         .help(action.help(reference))
-        .motion(motion::FAST)
-        .child(text(action.label()).font(ty::LABEL_STRONG).color(c.ink))
         .on_press(move |s: &mut State| s.item_action(action))
 }
 
@@ -305,7 +299,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         list.shrink().min_h(least).max_h(most).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
     });
     let actions = (!sel.actions.is_empty()).then(|| {
-        let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().gap(6.0).children(line.iter().map(|&a| action_button(c, a, &sel.reference))));
+        let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().gap(6.0).children(line.iter().map(|&a| action_button(s, a, &sel.reference))));
         col().gap(8.0).px(8.0).py(8.0).children(lines)
     });
     surface(c)
@@ -328,7 +322,7 @@ pub fn overlay(s: &State) -> Option<El> {
     match d.popup.as_ref()? {
         edit::Popup::Choice { .. } => choose::view(s, &cell_key(name), c),
         edit::Popup::Color(picker) => Some(
-            color::view(picker, c)
+            color::view(picker, &s.theme)
                 .anchored_fit(cell_key(name), Side::Bottom, Align::End, 4.0)
                 .modal_tx(true, |s: &mut State, tx| s.cancel_edit(tx)),
         ),

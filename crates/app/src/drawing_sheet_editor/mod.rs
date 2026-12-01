@@ -477,7 +477,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let cursor = match s.ui.pointer {
         Some(p) => {
             let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
-            format!("X {:.3}  Y {:.3}  mm", w[0] / 1e4, w[1] / 1e4)
+            format!("X {}  Y {}  mm", crate::shell::model::length((w[0] * 100.0).round() as i64, crate::shell::model::Units::Mm).0, crate::shell::model::length((w[1] * 100.0).round() as i64, crate::shell::model::Units::Mm).0)
         }
         None => String::new(),
     };

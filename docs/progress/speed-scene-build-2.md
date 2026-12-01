@@ -65,3 +65,39 @@ Tried and reverted: make the coverage target on the open thread (`GpuParts::uplo
 - `cargo test --profile perf -p kelvin-render`: 83 passed, 0 failed.
 - Scene digests (`t9/dg.sh`, tag `fin` against `s`): equal on all six boards.
 - px (`t9/pxallb.sh`, 60 pictures, both adapters): 0 different pixels on all 60.
+- `cargo test --profile perf -p kelvin-app --bin kelvin-app`: 1,530 passed, 1 failed (the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`), 26 ignored. The Goal 0 test passes.
+- `cargo test --profile perf -p kelvin-engine --lib core::`: 805 passed, 0 failed, 2 ignored.
+- `xtask comments`: 0 forbidden.
+- Snapshot cases (`t9/snaps.py`, start `s38` against `n38a`): RTX 14 of 14 with 0 different pixels; UHD 13 of 14 with 0, `drag` 43 pixels. The start app against itself also differs in `drag` by 43 pixels (`s-UHD` against `s2-UHD`), and the new app against itself by 26: the known noise.
+- Early input (click, hover and Cmd+F at 0.5, 2.0 and 6.0 s, `t9/early.py`): on both adapters every picture equals the 6.0 s picture, and each new picture equals the start app's picture (0 pixels).
+
+### Final numbers
+
+Scene build (`pcb_bench --digest --builds 1`, which makes 2 builds; 5 processes for each binary, start and new in turn, 2 to 19 compilers beside, mostly 5 to 7):
+
+| Board | Start first builds | Start best / median | New first builds | New best / median | New, all 10 builds: best / median |
+| --- | --- | --- | --- | --- | --- |
+| jetson | 876, 847, 752, 740, 888 | 740 / 847 ms | 488, 383, 326, 419, 404 | 326 / 404 ms | 324 / 394 ms |
+| vme-wren | 1456, 1360, 1540, 1321, 1394 | 1,321 / 1,394 ms | 292, 361, 279, 347, 360 | 279 / 347 ms | 279 / 338 ms |
+
+The goal (under 400 ms on a quiet machine): vme-wren meets it. jetson meets it in the best run and in 5 of 10 builds, but its median is 394 to 404 ms; at 2 compilers it took 404 and 405 ms. Not met with margin.
+
+App open, first full frame (`t9/openrt.py`, 1440x900, 5 runs each, start and new in turn, 8 to 11 compilers beside):
+
+| Adapter, board | Start runs | Start best / median | New runs | New best / median |
+| --- | --- | --- | --- | --- |
+| RTX, jetson | 2330, 2274, 1943, 1565, 2551 | 1,565 / 2,274 ms | 1572, 1200, 1312, 1216, 1155 | 1,155 / 1,216 ms |
+| RTX, vme-wren | 2404, 2219, 2384, 2935, 2666 | 2,219 / 2,404 ms | 2030, 1996, 2129, 1776, 1734 | 1,734 / 1,996 ms |
+| UHD, jetson | 1954, 3372, 2617, 3037, 1688 | 1,688 / 2,617 ms | 1271, 1363, 1295, 1836, 1628 | 1,271 / 1,363 ms |
+| UHD, vme-wren | 2615, 2513, 2253, 2790, 2591 | 2,253 / 2,591 ms | 1925, 3304, 2567, 2583, 1940 | 1,925 / 2,567 ms |
+
+The engine open is now most of the time to the first full frame (new runs: jetson 860 to 1,343 ms, vme-wren 1,376 to 2,255 ms).
+
+The install frame (Goal 2) is not met: the longest UI frame in the new runs is 46 to 81 ms on the RTX and 118 to 1,265 ms on the UHD (start: 43 to 113 ms and 124 to 1,343 ms).
+
+## What remains (measured cause)
+
+- Goal 2, the install frame: `Coverage::new` of the coverage target (36 to 247 ms on the UHD) and the UI layout and composite (7 to 97 ms). See the Goal 2 section for the failed attempt and what a correct cut needs.
+- jetson scene build: the paint of the other items is the critical path (the rest of the runs end at 170 to 225 ms with 4 compilers; thread sums are 2.3 times the one-thread time), then the commit (inserts about 32 ms, `insert_all` about 65 ms serial).
+- vme-wren `connect` repaint: 4,318 items, about 206 ms under load, almost all in `Scene::remove` and `insert_more` (about 1 µs for each handle), in A36's `scene.rs`.
+- The engine open (zone triangulation and connectivity) is the critical path of the app open; it is outside this item's paths.

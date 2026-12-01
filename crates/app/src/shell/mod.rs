@@ -291,6 +291,10 @@ mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
 #[cfg(test)]
+mod chooser_search_tests;
+#[cfg(test)]
+mod find_things_tests;
+#[cfg(test)]
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
@@ -2727,6 +2731,9 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if palette::menu::bar_key(s, ev, tx) {
+        return true;
+    }
     s.finish_edit();
     if !key_beside_rebuild(s, ev, tx) {
         s.finish_board_rebuild();
@@ -2976,8 +2983,11 @@ fn right(s: &State, room: f32) -> El {
     let room = room - toasts::lane(s);
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
+    let violation_owns = checks_shown && violation_owns_selection(s);
     if let Some(sel) = s.doc.selection.as_ref() {
-        column = column.child(if s.ui.inspector_open {
+        column = column.child(if violation_owns {
+            collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector).on_press(|s: &mut State| s.ui.selected_violation = None)
+        } else if s.ui.inspector_open {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
                 (false, _) => 0.0,
@@ -3001,6 +3011,10 @@ fn right(s: &State, room: f32) -> El {
         });
     }
     column
+}
+
+fn violation_owns_selection(s: &State) -> bool {
+    s.ui.checks_open && s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id)).is_some_and(|v| !v.ids.is_empty() && v.ids.iter().all(|id| s.selected.contains(id)))
 }
 
 fn chrome_stop(region: El, rank: i32) -> El {

@@ -7,7 +7,7 @@ use serde_json::json;
 use super::super::super::keymap::Action;
 use super::super::super::open;
 use super::super::super::{State, View};
-use super::super::edit::{CheckPick, Level, exclude, pick_now};
+use super::super::edit::{CheckPick, Level, exclude, marker_menu, pick_now, press_row};
 use super::{Checker, Section, Severity};
 
 const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
@@ -190,14 +190,26 @@ fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
 }
 
 #[test]
-fn a_run_of_one_rule_shows_what_tells_its_markers_apart() {
-    use super::{distinct_parts, without_severity};
+fn a_row_keeps_the_start_of_its_message_so_the_kind_of_problem_is_never_cut() {
+    use super::{grouped, without_severity};
+    let violation = |id: u32, message: &str| crate::shell::model::Violation {
+        id,
+        severity: crate::shell::model::Severity::Warning,
+        rule: "Footprint link issues".into(),
+        message: format!("Warning: {message}"),
+        items: Vec::new(),
+        ids: Vec::new(),
+        place: crate::shell::model::Place::Board { marker: true },
+        at: kelvin_engine::geom::V2::ZERO,
+        sheets: Vec::new(),
+    };
     let library = [
-        "The current configuration does not include the footprint library 'Capacitor_THT'",
-        "The current configuration does not include the footprint library 'Resistor_THT'",
+        violation(1, "The current configuration does not include the footprint library 'Capacitor_THT'"),
+        violation(2, "The current configuration does not include the footprint library 'Resistor_THT'"),
     ];
-    assert_eq!(distinct_parts(&library), library, "a row keeps the start of its message; the row cuts it in the middle");
-    assert_eq!(distinct_parts(&["Same", "Same"]), ["", ""]);
+    let (_, texts) = grouped(&[1, 2], &library);
+    assert_eq!(texts[1], "The current configuration does not include the footprint library 'Capacitor_THT'");
+    assert!(texts[1..].iter().all(|text| text.starts_with("The current configuration")));
     assert_eq!(without_severity("Excluded warning: A"), without_severity("Warning: A"));
 }
 
@@ -301,5 +313,86 @@ fn the_markers_choice_of_the_delete_items_dialog_deletes_the_markers_of_the_boar
     form::apply(&mut s);
     assert!(s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
     assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), tracks);
+    let _ = fs::remove_dir_all(dir);
+}
+
+fn listed_markers(s: &State) -> Vec<u32> {
+    s.checks.rows.iter().filter_map(|row| if let super::Row::Marker(id) = row { Some(*id) } else { None }).collect()
+}
+
+fn menu_pick(s: &State, label: &str) -> CheckPick {
+    let rows = &s.palette.menu.as_ref().expect("a menu opens").rows;
+    rows.iter()
+        .find_map(|row| match row {
+            super::super::super::palette::menu::Row::Item { label: l, pick: super::super::super::palette::menu::Pick::Check(pick), .. } if l == label => Some(pick.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the menu lists {label}"))
+}
+
+#[test]
+fn ctrl_and_shift_pick_several_rows_and_one_menu_choice_excludes_them_all_as_one_undo_step() {
+    let (mut s, dir) = opened("many");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let rows = listed_markers(&s);
+    assert!(rows.len() >= 4, "{rows:?}");
+    let before = counts(&s);
+
+    press_row(&mut s, rows[0], false, false);
+    press_row(&mut s, rows[2], true, false);
+    assert_eq!(s.checks.picked, vec![rows[0], rows[2]]);
+    press_row(&mut s, rows[2], true, false);
+    assert_eq!(s.checks.picked, vec![rows[0]]);
+    press_row(&mut s, rows[1], false, false);
+    press_row(&mut s, rows[3], false, true);
+    assert_eq!(s.checks.picked, rows[1..=3].to_vec());
+
+    marker_menu(&mut s, rows[2], [0.0; 4]);
+    let pick = menu_pick(&s, "Exclude 3 violations");
+    pick_now(&mut s, pick);
+    let after = counts(&s);
+    assert_eq!(after[2], before[2] + 3);
+    s.run(Action::Undo);
+    assert_eq!(counts(&s), before, "one undo takes back every exclusion of the choice");
+    press_row(&mut s, rows[0], false, false);
+    assert!(s.checks.picked.is_empty(), "a plain click picks one row again");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_right_click_on_a_marker_of_the_canvas_opens_the_menu_of_its_row() {
+    let (mut s, dir) = opened("canvas-menu");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    s.canvases[super::super::super::SHEET].set_viewport([1200.0, 800.0]);
+    let id = listed_markers(&s)[0];
+    s.click_violation(id);
+    let v = s.doc.violations.iter().find(|v| v.id == id).unwrap().clone();
+    let on = super::super::super::tools::screen(&s, v.at + kelvin_engine::geom::V2::new(1500, 1500));
+    assert_eq!(super::super::super::tools::marker_at(&s, on), Some(id));
+    let off = super::super::super::tools::screen(&s, v.at - kelvin_engine::geom::V2::new(50_000, 50_000));
+    assert_eq!(super::super::super::tools::marker_at(&s, off), None);
+    marker_menu(&mut s, id, [0.0; 4]);
+    menu_pick(&s, "Exclude this violation");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_click_on_a_violation_frames_it_with_its_surroundings_and_keeps_the_list_and_message_on_screen() {
+    let (mut s, dir) = opened("go-to");
+    s.set_view(View::Board);
+    s.canvases[super::super::super::BOARD].set_viewport([1200.0, 800.0]);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    let id = listed_markers(&s).into_iter().find(|id| s.doc.violations.iter().any(|v| v.id == *id && !v.ids.is_empty())).expect("a violation names an item");
+    s.click_violation(id);
+    let (_, scale) = s.canvases[super::super::super::BOARD].destination();
+    let shown_mm = 800.0 / scale / 1e6;
+    assert!(shown_mm >= 10.0, "the view shows {shown_mm:.2} mm around the violation");
+    assert!(s.ui.selected_violation == Some(id) && s.ui.checks_open);
+    assert!(super::super::super::violation_owns_selection(&s), "the inspector folds and the full list stays in the right column");
+    s.set_selection(Default::default());
+    assert!(!super::super::super::violation_owns_selection(&s));
     let _ = fs::remove_dir_all(dir);
 }

@@ -266,6 +266,20 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: the messages, the `changed` count and the saved file are KiCad's. A symbol whose reference changes is recorded as before.
 - Decided: the polish brief of the orchestrator, 2026-12-01.
 
+## Polish wave 5
+
+### Symbol and footprint choosers: ranking and loading
+
+- Lane: polish find (agent PD)
+- Reason class: none of the three; the orchestrator's polish brief of 2026-12-01 (Wave 5, pains 8 and 21) orders it. The orchestrator confirms the entry.
+- KiCad source: `common/lib_tree_model.cpp` (`LIB_TREE_NODE::AssignIntrinsicRanks`, `SortNodes`, `UpdateScore`), `common/lib_tree_model_adapter.cpp` (`UpdateSearchString`)
+- KiCad does: the chooser loads every library before it opens, scores each item by KiCad's matchers and sorts by score, then by name. A plain query such as "cap", "capacitor" or "0603" puts a part whose description or a longer name matches before the basic device.
+- Kelvin does: the chooser opens at once and lists what is loaded; the libraries load in the background and the list completes when they are loaded (`chooser_search` in `crates/engine/src/library/search.rs`). Items pass KiCad's matcher filter, then rank by the worst level of the typed words: the whole query is the name, a word is the name, a whole word in the name, a whole word in the keywords, a name prefix, a part of the name, a whole word in the description, anything else; then by the shorter name, KiCad's score, and KiCad's name order. The matched letters of the name are marked. KiCad's `search` stays as it was for every other caller.
+- Why: the user of a chooser types the basic part ("r", "cap", "led", "0603") and expects it first; the old chooser blocked the window for up to 0.8 s at the first key.
+- Test: `chooser_search_tests::the_choosers_put_the_exact_and_the_whole_word_match_first_and_the_basic_part_for_a_plain_query` (40 queries), `chooser_search_tests::a_chooser_row_marks_each_typed_word_in_the_name`.
+- Outputs: none. No file and no command output changes; only the order of the chooser's list on screen.
+- Decided: 2026-12-01, the orchestrator's polish brief.
+
 ## Results that KiCad itself does not repeat
 
 These are not choices of Kelvin. KiCad orders some results by the heap addresses of its objects, so two runs of KiCad can give different results, and no program outside KiCad can give the same order. Kelvin uses a fixed order. A gate may take such a result as equal apart from order only with the proof of rule 28 (f) of `docs/briefs/lanes.md`: two runs of KiCad that differ on the same input. This part of the file is the one place where an order in an output can differ; each entry names the proof.

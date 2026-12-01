@@ -457,6 +457,10 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
     if let Some(direction) = direction {
         return zone_priority_item(s, name, direction);
     }
+    command_item(s, name, checked)
+}
+
+fn command_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
     let (target, action) = (target_of(s, name)?, find_action(name)?);
     let keys = match target {
         Target::Command(a) => s.keymap.caps(a),
@@ -519,15 +523,31 @@ pub fn toolbar_panel(s: &State) -> El {
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
+    evaluate_with(s, entries, false)
+}
+
+const NOT_NOW: &str = "Not available for the current selection or tool";
+
+fn evaluate_with(s: &State, entries: &[Entry], listing: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut count = 0;
     for entry in entries {
-        if !(entry.condition)(s) {
+        let on = (entry.condition)(s);
+        if !on && !listing {
+            continue;
+        }
+        if listing && !matches!(entry.kind, Kind::Action(_) | Kind::Submenu(..) | Kind::Separator) {
             continue;
         }
         match entry.kind {
             Kind::Action(name) => {
-                let Some(item) = action_item(s, name, symbol_toggle(s, name)) else { continue };
+                let found = action_item(s, name, symbol_toggle(s, name)).or_else(|| if listing { command_item(s, name, None) } else { None });
+                let Some(mut item) = found else { continue };
+                if let Row::Item { disabled, .. } = &mut item
+                    && !on
+                {
+                    *disabled = Some(NOT_NOW);
+                }
                 rows.push(item);
                 count += 1;
             }
@@ -571,7 +591,14 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 for entry in build() {
                     add_entry(&mut resolved, entry);
                 }
-                let sub = evaluate(s, &resolved);
+                let mut sub = evaluate_with(s, &resolved, listing);
+                if listing && !on {
+                    for row in &mut sub {
+                        if let Row::Item { disabled, .. } = row {
+                            *disabled = Some(NOT_NOW);
+                        }
+                    }
+                }
                 if !sub.is_empty() {
                     rows.push(Row::Submenu { title, rows: sub });
                     count += 1;
@@ -609,17 +636,6 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     rows
 }
 
-#[cfg(test)]
-fn action_names(entries: &[Entry]) -> Vec<&'static str> {
-    entries
-        .iter()
-        .flat_map(|entry| match entry.kind {
-            Kind::Action(name) => vec![name],
-            Kind::Submenu(_, entries) => action_names(&entries()),
-            _ => Vec::new(),
-        })
-        .collect()
-}
 
 #[cfg(test)]
 fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
@@ -672,7 +688,7 @@ fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
 #[cfg(test)]
 pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
-    sets.iter().flat_map(|entries| action_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
+    sets.iter().flat_map(|entries| all_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
 }
 
 enum Node {
@@ -803,6 +819,52 @@ pub fn rows(s: &State) -> Vec<Row> {
     evaluate(s, &entries)
 }
 
+pub const SELECTION_MENU: &str = "Selection";
+
+pub fn selection_rows(s: &State) -> Vec<Row> {
+    let (idle, tools): (Vec<Entry>, Vec<Vec<Entry>>) = match s.ui.view {
+        View::Board => (board_menu(), vec![router_menu(), draw_menu()]),
+        View::Schematic => (schematic_menu(), vec![wire_tool_menu(), drawing_tool_menu(), other_tool_menu()]),
+        View::Symbol => (symbol_menu(), vec![symbol_tool_menu()]),
+        View::Footprint => (footprint::menu(), vec![draw_menu()]),
+        _ => return Vec::new(),
+    };
+    let mut rows = evaluate_with(s, &idle, true);
+    let mut listed: Vec<&str> = all_names(&idle);
+    let mut extra = Vec::new();
+    for name in tools.iter().flat_map(|entries| all_names(entries)) {
+        if listed.contains(&name) {
+            continue;
+        }
+        listed.push(name);
+        let running = tools::any_active(s);
+        if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
+            if let Row::Item { disabled, .. } = &mut item
+                && !running
+            {
+                *disabled = Some(NOT_NOW);
+            }
+            extra.push(item);
+        }
+    }
+    if !extra.is_empty() {
+        rows.push(Row::Separator);
+        rows.push(Row::Submenu { title: "While a Tool Runs", rows: extra });
+    }
+    rows
+}
+
+fn all_names(entries: &[Entry]) -> Vec<&'static str> {
+    entries
+        .iter()
+        .flat_map(|entry| match entry.kind {
+            Kind::Action(name) => vec![name],
+            Kind::Submenu(_, entries) => all_names(&entries()),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
@@ -866,6 +928,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
                 tx.focus_when_shown(key, false);
             }
         }
+        Pick::Run(Target::Language(index)) => s.select_language(*index),
+        Pick::Run(Target::Plugin(index)) => s.run_plugin(*index),
         Pick::Run(_) => {}
         Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
@@ -902,6 +966,85 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     }
 }
 
+pub fn toggle_bar(s: &mut State, tx: Option<&mut rune::Tx>) {
+    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::menubar::BUTTON)) {
+        s.palette.menu = None;
+        return;
+    }
+    let rows = super::menubar::bar_rows(s);
+    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows, open: None, open_sub: None, clear: None, anchor: Some(super::menubar::BUTTON) });
+    if let Some(tx) = tx {
+        tx.focus_when_shown(format!("{}-0", SHEETS[0]), true);
+    }
+}
+
+pub fn bar_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    let alt = |modifier: &rune::Modifier| matches!(modifier, rune::Modifier::AltLeft | rune::Modifier::AltRight);
+    match &ev.key {
+        rune::Key::Modifier { modifier, pressed: true } if alt(modifier) && !ev.mods.ctrl && !ev.mods.shift && !ev.mods.logo => {
+            s.palette.alt_down = Some(tools::now_ms() as i64);
+            true
+        }
+        rune::Key::Modifier { modifier, pressed: false } if alt(modifier) => {
+            let alone = s.palette.alt_down.take().is_some_and(|at| tools::now_ms() as i64 - at < ALT_TAP_MS);
+            if alone && !s.ui.palette_open {
+                toggle_bar(s, Some(tx));
+            }
+            true
+        }
+        rune::Key::Modifier { .. } => {
+            s.palette.alt_down = None;
+            true
+        }
+        rune::Key::Function(10) if !ev.mods.ctrl && !ev.mods.alt && !ev.mods.shift && !s.ui.palette_open => {
+            s.palette.alt_down = None;
+            toggle_bar(s, Some(tx));
+            true
+        }
+        _ => {
+            s.palette.alt_down = None;
+            false
+        }
+    }
+}
+
+const ALT_TAP_MS: i64 = 800;
+const SHEETS: [&str; 3] = ["context-menu", "context-submenu", "context-subsubmenu"];
+
+fn first_item(rows: &[Row]) -> usize {
+    rows.iter().position(|row| matches!(row, Row::Submenu { .. } | Row::Item { disabled: None, .. })).unwrap_or(0)
+}
+
+fn open_level(s: &mut State, level: u8, i: usize, tx: &mut rune::Tx) {
+    let Some(menu) = s.palette.menu.as_mut() else { return };
+    let rows = if level == 0 {
+        menu.open = Some(i);
+        menu.open_sub = None;
+        &menu.rows
+    } else {
+        menu.open_sub = Some(i);
+        match menu.open.and_then(|open| menu.rows.get(open)) {
+            Some(Row::Submenu { rows, .. }) => rows,
+            _ => return,
+        }
+    };
+    if let Some(Row::Submenu { rows: inner, .. }) = rows.get(i) {
+        tx.focus_when_shown(format!("{}-{}", SHEETS[level as usize + 1], first_item(inner)), true);
+    }
+}
+
+fn close_level(s: &mut State, level: u8, tx: &mut rune::Tx) -> bool {
+    let Some(menu) = s.palette.menu.as_mut() else { return false };
+    let parent = if level == 1 { menu.open.take() } else { menu.open_sub.take() };
+    if level == 1 {
+        menu.open_sub = None;
+    }
+    if let Some(parent) = parent {
+        tx.focus_when_shown(format!("{}-{parent}", SHEETS[level as usize - 1]), true);
+    }
+    parent.is_some()
+}
+
 fn width(rows: &[Row]) -> f32 {
     let wanted = rows.iter().map(|r| match r {
         Row::Item { label, keys, .. } => label.chars().count() as f32 * CHAR_W + 52.0 + keys.iter().map(|k| k.chars().count() as f32 * CHAR_W + 14.0).sum::<f32>(),
@@ -932,6 +1075,9 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .role("menuitem")
                 .label(crate::shell::chrome::ellipsis(label))
                 .disabled(off)
+                .focusable(!off)
+                .focus_fill(c.hover)
+                .no_focus_ring()
                 .child(mark)
                 .child(text(crate::shell::chrome::ellipsis(label)).font(ty::BODY).color(if off { c.ink_muted } else { c.ink }).max_lines(1).truncate().grow(1.0).min_w(0.0))
                 .child(caps(c, keys));
@@ -954,6 +1100,16 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
                 .label(*title)
                 .fill(if open { c.active } else { Color::TRANSPARENT })
                 .hover(c.hover)
+                .focusable(true)
+                .focus_fill(c.hover)
+                .no_focus_ring()
+                .on_key(move |s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+                    let opens = matches!(&ev.key, rune::Key::Right | rune::Key::Enter) || ev.key == rune::Key::Text(" ".into());
+                    if opens && level < 2 {
+                        open_level(s, level, i, tx);
+                    }
+                    opens
+                })
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State| {
                     if let Some(menu) = s.palette.menu.as_mut() {
@@ -978,6 +1134,8 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
         .border(0.5, c.edge)
         .shadow(12.0, 32.0, c.shadow)
         .role("menu")
+        .focus_group()
+        .on_key(move |s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| level > 0 && matches!(ev.key, rune::Key::Left | rune::Key::Escape) && close_level(s, level, tx))
         .transition(motion::at_once());
     let items = col().padding(radius::SHEET_INSET).children(items);
     match room {
@@ -1015,13 +1173,13 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
     let h = height(&menu.rows);
     let menu_width = width(&menu.rows);
     let at = match anchor.filter(|_| menu.anchor.is_some()) {
-        Some([left, top, w, h_anchor]) => [left + w - menu_width, top + h_anchor + 6.0],
+        Some([left, top, w, h_anchor]) => [if left + w / 2.0 < window[0] / 2.0 { left } else { left + w - menu_width }, top + h_anchor + 6.0],
         None => placement(menu, window, menu_width, h),
     };
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let room = window[1] - 2.0 * space::EDGE;
-    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None);
+    let main = sheet(s, SHEETS[0].into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None);
     let mut sub = Vec::new();
     if let Some((i, Row::Submenu { rows, .. })) = menu.open.map(|i| (i, &menu.rows[i])) {
         let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
@@ -1030,14 +1188,14 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
         let right = x + menu_width - 4.0;
         let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
         let top = top.min(window[1] - sub_h - space::EDGE).max(space::EDGE);
-        sub.push(sheet(s, "context-submenu".into(), rows, menu.open_sub, 1, Some(room)).pin(Some(left), Some(top), None, None));
+        sub.push(sheet(s, SHEETS[1].into(), rows, menu.open_sub, 1, Some(room)).pin(Some(left), Some(top), None, None));
         if let Some((j, Row::Submenu { rows: nested, .. })) = menu.open_sub.and_then(|j| rows.get(j).map(|row| (j, row))) {
             let nested_top = top + radius::SHEET_INSET + height(&rows[..j]) - 2.0 * radius::SHEET_INSET;
             let nested_h = height(nested);
             let nested_width = width(nested);
             let nested_right = left + sub_width - 4.0;
             let nested_left = if nested_right + nested_width > window[0] - space::EDGE { left - nested_width + 4.0 } else { nested_right };
-            sub.push(sheet(s, "context-subsubmenu".into(), nested, None, 2, Some(room)).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
+            sub.push(sheet(s, SHEETS[2].into(), nested, None, 2, Some(room)).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
         }
     }
     Some(
@@ -1055,6 +1213,44 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PALETTE_GAPS_FOR_PB: [&str; 3] = ["eeschema.InteractiveEdit.changeSymbol", "eeschema.InteractiveEdit.updateSymbol", "pcbnew.TableEditor.editTable"];
+
+    #[test]
+    fn every_command_of_a_context_menu_is_also_in_the_menu_bar_and_in_the_palette() {
+        let mut s = State::blank();
+        let mut gaps = Vec::new();
+        let views: [(View, Vec<Vec<Entry>>); 4] = [
+            (View::Board, vec![board_menu(), router_menu(), draw_menu()]),
+            (View::Schematic, vec![schematic_menu(), wire_tool_menu(), drawing_tool_menu(), other_tool_menu()]),
+            (View::Symbol, vec![symbol_menu(), symbol_tool_menu()]),
+            (View::Footprint, vec![footprint::menu(), draw_menu()]),
+        ];
+        for (view, menus) in views {
+            s.set_view(view);
+            let bar = super::super::menubar::bar_picks(&s);
+            let listed = super::super::listed(&s);
+            let mut seen = std::collections::BTreeSet::new();
+            for name in menus.iter().flat_map(|entries| all_names(entries)) {
+                if !seen.insert(name) {
+                    continue;
+                }
+                let Some(target) = target_of(&s, name) else { continue };
+                if target == Target::Net(-1) {
+                    continue;
+                }
+                let zone_priority = name.starts_with("pcbnew.EditorControl.zonePriority") && bar.iter().any(|pick| matches!(pick, Pick::ZonePriority(_)));
+                let in_bar = bar.contains(&Pick::Run(target.clone())) || zone_priority;
+                let in_palette = listed.contains(&target) || PALETTE_GAPS_FOR_PB.contains(&name);
+                if !in_bar || !in_palette {
+                    gaps.push(format!("{view:?}: {name}: {}{}", if in_bar { "" } else { "not in a menu " }, if in_palette { "" } else { "not in the palette" }));
+                }
+            }
+        }
+        assert!(gaps.is_empty(), "{} gaps:
+{}", gaps.len(), gaps.join("
+"));
+    }
 
     #[test]
     fn the_select_menu_of_the_board_is_the_select_menu_of_kicad() {

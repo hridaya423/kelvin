@@ -180,6 +180,42 @@ fn canvas(s: &State) -> &Canvas {
     &s.canvases[grid_view::frame(s).0]
 }
 
+const MARKER_HIT_POINTS: f64 = 6.0;
+const MARKER_BODY: f64 = 13.0;
+const SCH_MARKER_SCALE: f64 = 1500.0;
+const BOARD_MARKER_SCALE_NM: f64 = 162_500.0;
+
+pub(super) fn marker_at(s: &State, local: [f32; 2]) -> Option<u32> {
+    let board = match s.ui.view {
+        View::Board => true,
+        View::Schematic => false,
+        _ => return None,
+    };
+    if (s.checks.shown == super::checks::Checker::Design) != board {
+        return None;
+    }
+    let points_per_nm = canvas(s).points_per_nm;
+    let scale = if board { BOARD_MARKER_SCALE_NM / (points_per_nm * 25.4e6 / 72.0).sqrt() } else { SCH_MARKER_SCALE };
+    let (body, pad) = (MARKER_BODY * scale, MARKER_HIT_POINTS / points_per_nm);
+    let sheet = s.sheets.as_ref().and_then(|sheets| sheets.entries.get(sheets.current)).map(|entry| entry.path.as_str());
+    let at = world(s, local);
+    let listed = |id: u32| s.checks.rows.iter().any(|row| matches!(row, super::checks::Row::Marker(m) if *m == id));
+    s.doc
+        .violations
+        .iter()
+        .filter(|v| match &v.place {
+            super::model::Place::Board { marker } => board && *marker,
+            super::model::Place::Sheet(path) => !board && Some(path.as_str()) == sheet,
+        })
+        .filter(|v| listed(v.id))
+        .filter_map(|v| {
+            let (dx, dy) = (f64::from(at.x - v.at.x), f64::from(at.y - v.at.y));
+            (dx.abs() <= body + pad && dy >= -pad && dy <= body + pad).then_some((v.id, dx.hypot(dy)))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
 pub fn world(s: &State, point: [f32; 2]) -> V2 {
     let w = canvas(s).world_at([f64::from(point[0]), f64::from(point[1])]);
     V2::new(w[0].round() as i32, w[1].round() as i32)
@@ -231,6 +267,7 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    s.palette.alt_down = None;
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         if s.tools.active.is_some() {
@@ -312,6 +349,7 @@ pub fn show_context_menu(s: &mut State) {
 }
 
 fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
+    s.palette.alt_down = None;
     if s.agents.pending.is_some() {
         return;
     }
@@ -325,6 +363,10 @@ fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
         return;
     }
     tx.instant();
+    if s.tools.active.is_none() && let Some(id) = marker_at(s, local) {
+        super::checks::edit::marker_menu(s, id, [window[0], window[1], window[0], window[1]]);
+        return;
+    }
     if s.tools.active.is_none() {
         select::secondary(s, local);
         super::palette::menu::open(s, window);

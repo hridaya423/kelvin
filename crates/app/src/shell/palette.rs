@@ -77,6 +77,7 @@ pub struct Session {
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
+    pub alt_down: Option<i64>,
     pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     pub import_layers: Option<ImportLayers>,
 }
@@ -122,6 +123,11 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
         meta: ENGINE_META.to_owned(),
     });
     actions.chain(commands).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn listed(s: &State) -> Vec<Target> {
+    runnables(s, |scope| scope.applies(s.area())).into_iter().map(|r| r.target).collect()
 }
 
 fn recency(s: &State, target: &Target) -> i32 {
@@ -629,6 +635,7 @@ pub fn view(s: &State, window_h: f32) -> El {
                 s.ui.palette_open = false;
             }
         })
+        .on_wheel(|s: &mut State, e: rune::WheelEvent, tx: &mut rune::Tx| s.palette.form.is_some() && super::stage::wheel_under_dialog(s, &e, tx))
         .child(match top {
             Some(top) => el().w_full().pt(top).justify_center().items_start().child(sheet),
             None => el().w_full().h_full().center().child(sheet),

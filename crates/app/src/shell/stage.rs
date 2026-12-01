@@ -340,6 +340,24 @@ impl State {
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
 
+    pub fn go_to(&mut self, lo: V2, hi: V2, animate: bool) {
+        if hi.x < lo.x || hi.y < lo.y {
+            return;
+        }
+        let insets = self.panel_insets(self.ui.view);
+        let context = if self.ui.view == View::Schematic { GO_TO_CONTEXT_NM / super::SCH_IU_NM } else { GO_TO_CONTEXT_NM };
+        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let viewport = canvas.viewport();
+        let free = [(viewport[0] - insets[0] - insets[2]).max(1.0), (viewport[1] - insets[1] - insets[3]).max(1.0)];
+        let size = [f64::from((hi.x - lo.x).max(1)), f64::from((hi.y - lo.y).max(1))];
+        let framed = (free[0] / (GO_TO_SHARE * size[0])).min(free[1] / (GO_TO_SHARE * size[1]));
+        let target = framed.min(free[0].min(free[1]) / f64::from(context));
+        let now = canvas.points_per_nm;
+        let scale = if now <= target && now >= target / GO_TO_KEEP { now } else { target };
+        let target = (canvas.centring(lo, hi, insets, scale), scale);
+        if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
+    }
+
     pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
         let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
@@ -421,6 +439,24 @@ pub(super) fn auto_pan(s: &mut State, index: usize, point: [f32; 2]) {
     canvas.set_auto_pan(direction, acceleration);
 }
 
+pub(super) fn wheel_under_dialog(s: &mut State, e: &rune::WheelEvent, tx: &mut Tx) -> bool {
+    let index = match s.ui.view {
+        View::Board if s.board_drawn() => BOARD,
+        View::Schematic if s.sheets.is_some() => SHEET,
+        _ => return false,
+    };
+    let settings = scroll(s);
+    for gesture in settings.gestures(e) {
+        let canvas = &mut s.canvases[index];
+        match gesture {
+            canvas::Gesture::Zoom(rotation) => canvas.zoom_by_rotation([f64::from(e.x), f64::from(e.y)], rotation, settings.zoom, tx.clock()),
+            canvas::Gesture::Pan(dx, dy) => canvas.pan_by(dx, dy),
+        }
+    }
+    tx.live_only();
+    true
+}
+
 pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
@@ -468,6 +504,10 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
             tx.live_only();
         })
 }
+
+const GO_TO_CONTEXT_NM: i32 = 10_000_000;
+const GO_TO_SHARE: f64 = 3.0;
+const GO_TO_KEEP: f64 = 2.0;
 
 pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;

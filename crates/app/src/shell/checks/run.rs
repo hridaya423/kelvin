@@ -138,10 +138,9 @@ fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
         } else {
             rows.push(Row::Group { first: run[0].id, count: run.len() as u32 });
             texts.push(String::new());
-            let messages: Vec<&str> = run.iter().map(|v| without_severity(&v.message)).collect();
-            for (v, text) in run.iter().zip(distinct_parts(&messages)) {
+            for v in run {
                 rows.push(Row::Marker(v.id));
-                texts.push(text);
+                texts.push(without_severity(&v.message).to_owned());
             }
         }
         start = end;
@@ -151,11 +150,6 @@ fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
 
 fn without_severity(message: &str) -> &str {
     ["Excluded warning: ", "Excluded error: ", "Warning: ", "Error: "].iter().find_map(|prefix| message.strip_prefix(prefix)).unwrap_or(message)
-}
-
-fn distinct_parts(messages: &[&str]) -> Vec<String> {
-    let same = messages.iter().all(|message| *message == messages[0]);
-    messages.iter().map(|message| if same { String::new() } else { (*message).to_owned() }).collect()
 }
 
 pub struct Finished<T> {
@@ -192,6 +186,7 @@ pub struct Checks {
     pub comment: Option<CommentEdit>,
     pub inspection: Option<super::inspect::Inspection>,
     pub(super) save_asked: bool,
+    pub picked: Vec<u32>,
 }
 
 impl Default for Checks {
@@ -212,6 +207,7 @@ impl Default for Checks {
             comment: None,
             inspection: None,
             save_asked: false,
+            picked: Vec::new(),
         }
     }
 }
@@ -569,6 +565,7 @@ impl State {
         if self.ui.selected_violation.is_some_and(|id| !violations.iter().any(|v| v.id == id)) {
             self.ui.selected_violation = None;
         }
+        self.checks.picked.retain(|id| violations.iter().any(|v| v.id == *id));
         self.checks.rows = rows;
         self.checks.row_text = row_text;
         self.doc.violations = violations;
@@ -667,10 +664,10 @@ impl State {
             return;
         }
         match self.selection_bounds() {
-            Some((lo, hi)) => self.probe_to(lo, hi, true),
+            Some((lo, hi)) => self.go_to(lo, hi, true),
             None => {
                 let reach = V2::new(reach_nm, reach_nm);
-                self.probe_to(v.at - reach, v.at + reach, true);
+                self.go_to(v.at - reach, v.at + reach, true);
             }
         }
     }

@@ -17,6 +17,9 @@ macro_rules! glyph {
 glyph!(LAYERS, "kelvin-layers", r#"<path d="M8 2.5L13.5 5.5L8 8.5L2.5 5.5Z"/><path d="M2.5 8.5L8 11.5L13.5 8.5"/><path d="M2.5 11L8 14L13.5 11"/>"#);
 glyph!(CHECKS, "kelvin-checks", r#"<circle cx="8" cy="8" r="5.5"/><path d="M5.6 8.2L7.2 9.8L10.4 6.4"/>"#);
 glyph!(INSPECT, "kelvin-inspect", r#"<path d="M2.5 5H13.5M2.5 11H13.5"/><circle cx="6" cy="5" r="1.5" fill="currentColor"/><circle cx="10" cy="11" r="1.5" fill="currentColor"/>"#);
+glyph!(MENU, "kelvin-menu", r#"<path d="M3 4.5H13M3 8H13M3 11.5H13"/>"#);
+glyph!(ANNOTATE, "kelvin-annotate", r#"<path d="M2.5 4.5H9.75L13.25 8L9.75 11.5H2.5Z"/><path d="M5.5 6L5 10M7.5 6L7 10M4.25 7.25H8.25M4 8.75H8"/>"#);
+glyph!(ASSIGN_FOOTPRINTS, "kelvin-assign-footprints", r#"<rect x="5" y="3" width="6" height="10" rx="1"/><path d="M2.75 5.5H5M2.75 8H5M2.75 10.5H5M11 5.5H13.25M11 8H13.25M11 10.5H13.25"/>"#);
 glyph!(MARK, "kelvin-mark", r#"<circle cx="8" cy="8" r="5.25" stroke-width="1.5"/><circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none"/>"#);
 glyph!(PART, "kelvin-part", r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><circle cx="6" cy="6" r="0.75" fill="currentColor" stroke="none"/>"#);
 glyph!(NET, "kelvin-net", r#"<circle cx="3.75" cy="8" r="1.5"/><circle cx="12.25" cy="4.5" r="1.5"/><circle cx="12.25" cy="11.5" r="1.5"/><path d="M5.25 8H8.5L10.75 4.5M8.5 8L10.75 11.5"/>"#);

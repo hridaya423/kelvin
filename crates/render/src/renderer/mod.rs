@@ -129,6 +129,7 @@ pub struct Renderer {
     overview_rest: Vec<u8>,
     overview_colours: Vec<u8>,
     overview_outdated: bool,
+    scene_id: u64,
 }
 
 struct Lit {
@@ -537,10 +538,26 @@ impl Renderer {
             overview_rest: Vec::new(),
             overview_colours: Vec::new(),
             overview_outdated: false,
+            scene_id: 0,
         }
     }
 
     pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &mut Scene) {
+        if scene.id != self.scene_id {
+            self.scene_id = scene.id;
+            self.upload(device, queue, scene);
+            scene.take_damage();
+            scene.emphasis.take_dirty();
+            scene.looks.take_dirty();
+            scene.look_of.take_dirty();
+            for layer in &mut scene.layers {
+                layer.prims.take_dirty();
+                layer.tris.take_dirty();
+                layer.images_dirty = false;
+                layer.palette_dirty = false;
+            }
+            return;
+        }
         match (scene.take_damage(), &mut self.damage) {
             (Some(list), Some(mine)) => mine.extend(list),
             _ => self.damage = None,

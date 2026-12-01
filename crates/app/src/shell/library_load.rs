@@ -11,6 +11,7 @@ pub enum Then {
     SymbolEditor,
     FootprintEditor,
     Chooser,
+    Search(LibraryKind),
 }
 
 pub struct LibraryLoad {
@@ -24,7 +25,11 @@ pub fn start(s: &mut State, then: Then) {
         return;
     }
     let Some(engine) = &s.engine else { return };
-    let kind = if matches!(then, Then::SymbolEditor) { LibraryKind::Symbol } else { LibraryKind::Footprint };
+    let kind = match then {
+        Then::SymbolEditor => LibraryKind::Symbol,
+        Then::Search(kind) => kind,
+        Then::FootprintEditor | Then::Chooser => LibraryKind::Footprint,
+    };
     let manager = engine.libraries().fork();
     let total = manager.load_count(kind);
     let job = s.background_jobs.create(if kind == LibraryKind::Symbol { "Loading symbol libraries" } else { "Loading footprint libraries" });
@@ -49,7 +54,8 @@ pub fn start(s: &mut State, then: Then) {
 
 impl State {
     pub(super) fn take_libraries(&mut self) -> bool {
-        let Some(load) = &self.library_load else { return false };
+        let previewed = chooser::take_preview(self);
+        let Some(load) = &self.library_load else { return previewed };
         let received = if rune::is_headless() { load.result.recv().map_err(|_| TryRecvError::Disconnected) } else { load.result.try_recv() };
         let manager = match received {
             Err(TryRecvError::Empty) => return false,
@@ -64,6 +70,7 @@ impl State {
             Then::SymbolEditor => self.expanded_all_symbol_libraries(),
             Then::FootprintEditor => self.expanded_all_footprint_libraries(),
             Then::Chooser => chooser::expanded_all(self),
+            Then::Search(_) => chooser::search_again(self),
         }
         true
     }

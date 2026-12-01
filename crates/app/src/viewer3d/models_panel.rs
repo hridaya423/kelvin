@@ -256,6 +256,15 @@ impl State {
         FilenameResolver::new(crate::library_tables::environment(self), project_dir.as_deref()).available_directories()
     }
 
+    pub(crate) fn model_not_found(&self, filename: &str) -> Option<String> {
+        let engine = self.engine.as_ref()?;
+        let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
+        let project_dir = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::Path::to_path_buf));
+        let resolver = FilenameResolver::new(environment, project_dir.as_deref());
+        let tried = resolver.expanded(filename.trim());
+        (!filename.trim().is_empty() && !tried.starts_with("kicad-embed://") && resolver.resolve_for_load(filename.trim(), "").is_none()).then_some(tried)
+    }
+
     pub(crate) fn shorten_model_path(&self, full_path: &str) -> String {
         let Some(engine) = self.engine.as_ref() else { return full_path.replace('\\', "/") };
         let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
@@ -375,7 +384,19 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let list = if p.rows.is_empty() {
         col().px(space::ROW_PAD).child(text("This footprint has no 3D model.").font(ty::LABEL).color(c.ink_muted))
     } else {
-        col().gap(4.0).children((0..p.rows.len()).map(|index| model_line(p, c, index)))
+        col().gap(4.0).children((0..p.rows.len()).map(|index| {
+            let tried = s.model_not_found(&p.rows[index].filename.text);
+            col().child(model_line(p, c, index)).children(tried.map(|tried| {
+                row()
+                    .key(format!("models-missing-{index}"))
+                    .gap(8.0)
+                    .items_center()
+                    .px(space::ROW_PAD)
+                    .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+                    .child(text(format!("Not found: {tried}")).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
+                    .help(tried)
+            }))
+        }))
     };
     let models = col().gap(4.0).child(group_label(c, "3D models")).child(list);
     let detail = p.rows.get(p.selected).map(|model| {

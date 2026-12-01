@@ -35,10 +35,58 @@ The Clipper union: sweep 126 ms (of it `process_horz_joins` 72 ms for 4,010 join
 
 `open_times open`, start and new in turn (11 to 14 compilers beside): jetson 1,543 / 808 / 772 → 1,049 / 803 / 715 ms (connectivity ready 60 to 160 ms later); vme-wren 1,336 / 1,403 / 2,938 → 1,113 / 1,203 / 1,491 ms. In these runs the triangulation took 355 to 437 ms (jetson) and 622 to 870 ms (vme-wren): the machine was loaded (the shim's all-fills run took 410 to 463 ms on jetson at the same moment).
 
+3. **Items beside the triangulation** (`430eb908c`). A zone-layer item takes its id, box, layer and R-tree slot from the zone outline and the number of fill outlines; only its `ZoneLayer` (triangle index) needs the triangulation, and the connection search is its first reader. `ConnectivityAlgo::build` now runs `build_items` (zone-layer slots, tracks, pads, copper shapes, in the old order) on one side of a `rayon::join` and `zone_layers_in_parallel` on the other, then attaches each zone layer to its slot (it asserts one item for each fill outline). `Engine::open` no longer calls `cache_zone_triangulations` first; every full build (DRC load, cleanup, autoplace) gets the overlap. Timers (8 to 10 compilers): the items end at 57 to 84 ms, the zone layers at 330 to 670 ms; after them the search and the propagation take 35 to 70 ms. `open_times open`, start and new in turn: jetson 1,595 / 869 / 760 → 760 / 711 / 689 ms (connectivity ready 39 to 63 ms later); vme-wren 1,921 / 1,325 / 1,480 → 1,098 / 978 / 838 ms.
+
 ## Decisions
 
 - **The connectivity build stays eager in the open.** A lazy build is exact only if it can write no net, because the open returns the board. Net writes come from two places: the propagation over clusters without zones (decidable without zones), and `search_connections`, where a changeable via that touches only zones takes the lowest zone net when none of its zones has its own net. Ruling that out needs the via-to-zone contact, that is the zone geometry the lazy build should defer. A conservative test by bounding boxes fails on every board with a plane of another net. So the triangulation stays on the open path, and the cuts go into its kernel, which the DRC load and the fill share.
 
+## Proof (head `430eb908c`, binaries `a42/fin/{kelvin,xtask}.exe`, logs `D:/kelvin/build/run-speed-open/a42/gates`)
+
+- `connectivity-digest`, `triangulation-digest`, `triangulation-digest --unpartitioned` on the 27 boards of `boards27.txt`: every per-board file equal to E7's final digests (`D:/kelvin/build/run-speed-fill/e7/dig`, which equal E7's start), all threads and `RAYON_NUM_THREADS=1`.
+- `zones-digest`: 26 of 26 equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt` (digest and board), all threads (40 s) and one thread (102 s).
+- `zones-compare demos`: boards 17 equal, 0 different; zones 773 equal, 0 different, 0 open.
+- `drc-compare`: equal 301, different 0, no oracle 6, errors 0.
+- `pcb-roundtrip`: identical 602 (4 of them up to KiCad's heap-address order), identical to the kicad-cli re-save only 47, rejected by both 3, different 0, error 0.
+- Engine tests (`a42/etest/summary.txt`): library 2,815 passed, 0 failed, 19 ignored (the new ratsnest test and A38's `a_board_whose_connectivity_writes_a_net_opens_as_the_plain_engine_open_does` among them); the 12 integration test programs 100 passed, 0 failed.
+- Clipper oracle (`a42/clip/oracle.log`, E7's harness over the new `clipper`): 109,560 cases, 0 mismatches.
+- px (`a42/px42.txt`, A38's `n38a` app against `a42/fin`): UHD 770 and RTX 4070 Ti, 6 cases each, 60 of 60 pictures with 0 different pixels.
+- Snapshot cases (`a42/snaps.py`, `n38a` against `a42/fin`, 14 cases, every run exit 0): RTX 14 of 14 with 0 different pixels; UHD 13 of 14 with 0, `drag` 118 pixels at the crosshair and the hovered pad. Control runs of `drag` on the UHD: new against new 75 pixels, start against new 43, start against start 0. This is the timing noise of the case that A38 measured (43 and 26 pixels).
+
+## Incidents
+
+- 04:38: the engine test build started at 20 GB free on drive C (the command printed the free space and I misread it); the brief's start floor is 21 GB. The repository's build guard let it run; drive C was at 21 GB a minute later. From then on each cargo command waits for 21 GB.
+- Later, the build of the render examples (`pcb_snap`, `pcb_bench`) started at 20 GB free. Once more, a `guard && cd ... ; cargo` chain ran cargo after a failed guard; that cargo stopped at the target selection and built nothing. The guard is now an `if guard; then ...; fi` block. After 05:00 drive C stayed at 20 GB, so the app tests and `cargo check --workspace --all-targets` wait for 21 GB.
+
+## Quiet measurement (`open_times`, start `a42/bin-s` and new in turn, 0 compilers beside)
+
+- `open`, 5 runs: jetson start 495 / 400 / 397 / 456 / 376 (best 376, median 400) → new 403 / 448 / 338 / 358 / 359 (best 338, median 359) ms; vme-wren start 758 / 916 / 1,005 / 1,236 / 1,118 (best 758, median 1,005) → new 577 / 715 / 844 / 745 / 711 (best 577, median 715) ms.
+- `conn` (the connectivity build with the triangulation, before the ratsnest; the engine's own open after the parse): jetson 186 to 233 ms; vme-wren 418 to 552 ms.
+- Batch on vme-wren (`a42/bt.sh`, `cli-s` and `fin` in turn, 0 compilers): `kelvin pcb drc` 4,690 / 4,407 / 4,306 → 3,621 / 3,988 / 3,484 ms; Gerber plot 3,249 / 3,859 / 2,759 → 3,144 / 3,097 / 2,873 ms. The DRC reports are equal apart from the date line.
+
+## Targets
+
+- Engine open, jetson under 300 ms: met (186 to 233 ms).
+- Engine open, vme-wren under 400 ms: **not met** (418 to 552 ms).
+- App open to the first full frame, RTX under 1,000 ms: jetson met (median 800 ms; 807 ms with A38's app in the same session), vme-wren **not met** (1,127 ms).
+- App open, UHD under 1,500 ms: jetson met (median 994 ms), vme-wren **not met** (1,634 ms, with 9 to 10 compilers beside in 3 of the 5 runs).
+
+## App open timeline (`a42/openrt.py`, `--realtime`, 1440x900, start `n38a` and new `a42/fin` in turn, 5 runs each, `a42/openrt42.txt`)
+
+The start app is A38's final build (`n38a`, `speed/scene-build-2` `0f3b14c80`). It is not this branch's start: `dev` `4a68587fe` also holds the merges of `speed-edit-command`, `speed-pick-panic` and `speed-shown-board` (changes in `crates/app/src/shell` and `core/design.rs`). So this table measures those merges together with the three cuts; the clean before and after of the cuts alone is the engine measurement above (`a42/bin-s` is built from `4a68587fe`). No app was built from `4a68587fe`: drive C was under the floor.
+
+| Board, adapter | start: first full frame (median) | new | start: engine step | new: engine step | compilers beside |
+| --- | --- | --- | --- | --- | --- |
+| jetson, RTX 4070 Ti | 807 / 749 / 793 / 846 / 821 (807) | 790 / 783 / 800 / 839 / 897 (800) | 537 to 653 | 563 to 663 | 0 to 2 |
+| vme-wren, RTX 4070 Ti | 1,200 / 1,292 / 1,231 / 1,420 / 1,367 (1,292) | 1,110 / 1,116 / 1,199 / 1,127 / 1,157 (1,127) | 944 to 1,118 | 835 to 900 | 0 to 3 |
+| jetson, UHD 770 | 965 / 858 / 840 / 939 / 1,388 (939) | 958 / 796 / 994 / 1,109 / 3,911 (994) | 596 to 941 | 533 to 745 | 0 to 2 |
+| vme-wren, UHD 770 | 6,363 / 1,205 / 1,988 / 1,712 / 1,910 (1,910) | 1,071 / 1,346 / 1,634 / 1,744 / 1,708 (1,634) | 881 to 1,391 | 772 to 1,267 | 1 to 10 |
+
+vme-wren gains 120 to 270 ms on both adapters. jetson does not move: its engine step in the app stays at 530 to 700 ms, while `open_times open` (the plain `Engine::open`, no early hook) went from 400 to 359 ms. So in the app the jetson open is bound by the work beside the connectivity (the early hook with the scene build and `Sheets::new`, the schematic, the libraries), not by the connectivity. Not measured further.
+
 ## What remains
 
-(Being updated.)
+- vme-wren's engine open is bound by its largest fill (In6.Cu, one outline of 167,342 points); the other 132 fills finish before it. Its chain after cut 1 (timers, 1 thread for it): `split_collinear_outlines` 18 to 26 ms; the Clipper union about 120 ms, of it the sweep about 45 ms and `process_horz_joins` 65 ms (point-in-polygon tests 39 ms, relink 19 ms, fix 4 ms), the polytree about 10 ms; the hole bridging 16 to 34 ms; `split_self_touching_outlines` 31 to 56 ms; the partition about 106 ms (two Clipper intersections with the cell masks on two threads, then `fracture` of each). Each of these is serial inside one fill. The next cuts: the partition's intersections on more than two threads (one per cell band, if the output order can be kept), and the point tests of `process_horz_joins`.
+- jetson in the app: find which part of `Engine::open_early` beside the connectivity bounds the 530 to 700 ms engine step (A38's `early.py` with the app's timers).
+- The app tests (`cargo test --profile perf -p kelvin-app --bin kelvin-app`) and `cargo check --profile perf --workspace --all-targets` did not run: drive C stayed at 20 GB free from 05:00 to the end of the slice, under the 21 GB start floor. The code that they would check: only `crates/engine` changed (no app change); the engine library, the examples and the app binary built at the head `430eb908c` (`a42/fin`).
+- `TriangleIndex::new` sorts with unique keys (the id is the last key part), so `par_sort_unstable_by_key` gives the same order; not done, because drive C stayed under 21 GB and no build could prove it.

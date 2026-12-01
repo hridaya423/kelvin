@@ -44,6 +44,13 @@ RTX, `bin-p2`, 5 to 6 rustc beside (rebuild waits of 300 to 500 ms show the load
 
 Restyle install frames (A41's `seq_disp.py`, RTX, `bin-p2`, 6 rustc): 65 to 171 ms, of it `renderer.sync` 41 to 153 ms: the restyle changes whole layers (layer 4: 290,915 primitives, 11.4 ms; layers 20, 22, 65, 69, 71, 97, 100: 2 to 15 ms each). Design: the compositor publishes a `Stager` on the canvas (device, queue, the renderer's layouts and serial); the rebuild and restyle threads call `stager.stage(&mut scene)` after `share_with`, which writes each layer with 32,768 or more changed items into new GPU buffers and keeps them on the scene (`Scene.staged`). `inherit_upload` clears the dirty ranges of those layers (the new buffers hold the whole layer); `Renderer::sync` adopts the buffers, or marks the layers whole when the staged buffers belong to another renderer, and a scene replaced before its staged buffers were adopted marks those layers whole in its successor.
 
+After cut 4 (RTX, `bin-p4`/`bin-p5` with timers inside `sync`, 3 rustc): adoption of the staged layers 0.07 to 0.19 ms; the restyle install frames 25 to 101 ms, of it the shared buffers 12 to 36 ms and the layers 6 to 47 ms. The shared buffers are `look_of` (one entry per primitive, 2.3 million): the restyle changes 1.3 to 1.8 million of them in 312 to 745 ranges, and each range is one `write_buffer` call (12.5 to 19 ms); one write of the whole buffer takes 2.6 to 4.7 ms.
+
+## Cut 5 (in progress): one write for nearby dirty ranges
+
+`Grown::write` joins dirty ranges whose gap is 64 KiB or less into one `write_buffer` call. The items in a gap hold on the CPU what the GPU buffer already holds (the dirty ranges are the only differences), so the buffer gets the same bytes.
+
 ## For the orchestrator
 
 - 2026-12-01 04:40: drive C at 20.0 to 20.6 GB free, under the 21 GB floor; my cargo commands wait. I pruned my build folder's artifacts older than 3 hours (rule 15).
+- 2026-12-01 04:49: the probed build `p4` refused (drive C under 21 GB). 05:03: drive C 19.4 GB free, still refused; drive D 69.8 GB free. 05:26: drive C 27.8 GB free; the build ran again.

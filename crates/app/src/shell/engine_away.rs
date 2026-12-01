@@ -41,6 +41,7 @@ impl EngineCommand {
 pub(super) enum Returned {
     Call(Vec<Call>, Result<Applied, BatchError>),
     History(bool, Option<Applied>),
+    PutBack(Option<Applied>, Vec<Call>, Result<Applied, BatchError>),
 }
 
 pub(crate) enum Preview {
@@ -63,7 +64,7 @@ pub fn holds(s: &State) -> bool {
 }
 
 pub fn holds_input(s: &State) -> bool {
-    s.run_next.is_some()
+    s.next_step.is_some()
 }
 
 impl State {
@@ -81,18 +82,29 @@ impl State {
 
     pub(crate) fn run_soon(&mut self, action: Action) {
         if edit_tail::defers(action) && self.may_go_away() {
-            self.run_next = Some(action);
-            if let Some(wake) = &self.waker {
-                wake();
-            }
-            return;
+            return self.next_frame(move |s| s.run_deferred(action));
         }
         self.run(action);
     }
 
+    pub(crate) fn send_soon(&mut self, call: Call, then: impl FnOnce(&mut State) + 'static) {
+        if self.may_go_away() {
+            return self.next_frame(move |s| s.engine_send(call, Preview::None, then));
+        }
+        self.engine_call(call);
+        then(self);
+    }
+
+    fn next_frame(&mut self, step: impl FnOnce(&mut State) + 'static) {
+        self.next_step = Some(Box::new(step));
+        if let Some(wake) = &self.waker {
+            wake();
+        }
+    }
+
     pub(super) fn run_queued(&mut self) -> bool {
-        let Some(action) = self.run_next.take() else { return false };
-        self.run_deferred(action);
+        let Some(step) = self.next_step.take() else { return false };
+        step(self);
         self.away.is_some()
     }
 
@@ -114,6 +126,20 @@ impl State {
                 then(self);
             }
         }
+    }
+
+    pub(crate) fn engine_send_after_undo(&mut self, call: Call, then: impl FnOnce(&mut State) + 'static) -> bool {
+        if !self.may_go_away() || self.history_ready().is_err() {
+            return false;
+        }
+        let calls = vec![call];
+        let Ok(command) = self.engine_command(&calls, false) else { return false };
+        self.send_away(Preview::None, Some(Box::new(then)), move |engine| {
+            let undone = engine.undo();
+            let applied = command.run(engine);
+            Returned::PutBack(undone, calls, applied)
+        });
+        true
     }
 
     fn undo_preview(&mut self, preview: Preview) {
@@ -205,6 +231,12 @@ impl State {
             Returned::History(redo, applied) => {
                 let applied = self.history_applied(applied);
                 self.history_toast(redo, applied);
+            }
+            Returned::PutBack(undone, calls, applied) => {
+                let _ = self.history_applied(undone);
+                self.set_selection(std::collections::HashSet::new());
+                let applied = self.engine_applied(&calls, applied);
+                self.toast_applied(applied);
             }
         }
         if let Some(then) = then {

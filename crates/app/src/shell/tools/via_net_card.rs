@@ -36,7 +36,7 @@ fn pick(s: &mut State, index: usize) {
     let Some(net) = card.nets.get(index) else { return };
     let mut args = super::draw::via_args(s, card.at);
     args["net"] = json!(net);
-    s.engine_call(Call { command: "board.add_via".into(), args });
+    s.engine_send(Call { command: "board.add_via".into(), args }, crate::shell::engine_away::Preview::None, |_| {});
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {

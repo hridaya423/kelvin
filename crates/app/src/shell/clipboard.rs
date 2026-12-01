@@ -174,13 +174,14 @@ impl State {
             args["at"] = json!([i64::from(at.x) * nm_per_iu, i64::from(at.y) * nm_per_iu]);
         }
         let call = Call { command: "clipboard.paste".into(), args };
-        self.engine_call(call.clone());
-        let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
-        if !added.is_empty() {
-            self.set_selection(added);
-            if let Some(at) = pointer.filter(|_| !cells) {
-                tools::carry_pasted(self, call, at);
+        self.engine_send(call.clone(), super::engine_away::Preview::None, move |s| {
+            let added: std::collections::HashSet<_> = std::mem::take(&mut s.last_added).into_iter().collect();
+            if !added.is_empty() {
+                s.set_selection(added);
+                if let Some(at) = pointer.filter(|_| !cells) {
+                    tools::carry_pasted(s, call, at);
+                }
             }
-        }
+        });
     }
 }

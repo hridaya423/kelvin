@@ -503,7 +503,7 @@ pub struct State {
     board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
-    run_next: Option<Action>,
+    next_step: Option<engine_away::Then>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
@@ -765,7 +765,7 @@ impl State {
             board_view_replay: false,
             edit_tail: None,
             away: None,
-            run_next: None,
+            next_step: None,
             defer_refresh: false,
             net_colors: None,
             saving: None,
@@ -1553,7 +1553,9 @@ impl State {
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         let command = self.engine_command(calls, append_undo)?;
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        let started = std::time::Instant::now();
         let applied = command.run(engine);
+        eprintln!("kelvin: engine command {:.1} ms on the frame ({})", started.elapsed().as_secs_f64() * 1000.0, calls.first().map_or("", |call| call.command.as_str()));
         self.engine_applied(calls, applied)
     }
 
@@ -2794,7 +2796,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.engine_running() {
         return false;
     }
-    let queued = s.run_next.is_some();
+    let queued = s.next_step.is_some();
     if s.run_queued() {
         return true;
     }

@@ -1049,23 +1049,29 @@ pub fn apply(s: &mut State) {
     if wizard {
         s.last_output = Default::default();
     }
-    s.engine_call(call);
-    if delete_markers {
-        s.delete_board_markers();
+    let then = move |s: &mut State| {
+        if delete_markers {
+            s.delete_board_markers();
+        }
+        if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
+            s.open_library_footprint(lib_id, true);
+        }
+        if let Some((shows_layer, layer)) = placed {
+            select_placed(s, shows_layer.then_some(layer).flatten());
+        }
+        if was_placed && carries_with_cursor(&carried.command) && s.ui.view == View::Board {
+            crate::shell::tools::carry_placed(s, carried);
+        }
+        if modeless {
+            record_messages(s);
+            check(s);
+        }
+    };
+    if modeless || call.command.starts_with("design_block.") {
+        s.engine_call(call);
+        return then(s);
     }
-    if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
-        s.open_library_footprint(lib_id, true);
-    }
-    if let Some((shows_layer, layer)) = placed {
-        select_placed(s, shows_layer.then_some(layer).flatten());
-    }
-    if was_placed && carries_with_cursor(&carried.command) && s.ui.view == View::Board {
-        crate::shell::tools::carry_placed(s, carried);
-    }
-    if modeless {
-        record_messages(s);
-        check(s);
-    }
+    s.send_soon(call, then);
 }
 
 fn carries_with_cursor(command: &str) -> bool {

@@ -124,3 +124,90 @@ fn keys_and_clicks_sent_while_the_engine_is_away_wait_and_end_as_inputs_sent_one
     let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
     assert_eq!(toasts(&burst), toasts(&one), "the toasts");
 }
+
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Drag((f32, f32), (f32, f32)),
+    Key(&'static str),
+    Palette(&'static str),
+    Click(f32, f32),
+}
+
+const ENTRIES: [Entry; 7] = [
+    Entry::Drag((0.0, 0.0), (40.0, 25.0)),
+    Entry::Key("pcbnew.InteractiveEdit.rotateCcw"),
+    Entry::Palette("undo"),
+    Entry::Drag((40.0, 25.0), (-30.0, 10.0)),
+    Entry::Click(0.0, 0.0),
+    Entry::Key("common.Interactive.delete"),
+    Entry::Key("common.Interactive.undo"),
+];
+
+fn selected_at(rt: &rune::Runtime<State>) -> (f32, f32) {
+    let s = &rt.state;
+    let id = *s.selected.iter().next().unwrap();
+    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.uuid == id).unwrap().pos;
+    let at = super::tools::screen(s, footprint);
+    (at[0], at[1])
+}
+
+fn enter(rt: &mut rune::Runtime<State>, entry: Entry, at: (f32, f32), from: (f32, f32)) {
+    match entry {
+        Entry::Drag((ox, oy), (dx, dy)) => {
+            let from = (from.0 + ox, from.1 + oy);
+            rt.pointer_move(from.0, from.1);
+            rt.pointer_down(from.0, from.1);
+            for step in 1..=6 {
+                let f = step as f32 / 6.0;
+                rt.pointer_move(from.0 + dx * f, from.1 + dy * f);
+            }
+            rt.pointer_up(from.0 + dx, from.1 + dy);
+        }
+        Entry::Key(id) => send(rt, Input::Key(id), at),
+        Entry::Click(dx, dy) => send(rt, Input::Click(dx, dy), at),
+        Entry::Palette(text) => {
+            let open = key_of(&rt.state, "kelvin.Shell.palette");
+            rt.key(open);
+            for c in text.chars() {
+                rt.key(rune::KeyEvent { key: rune::Key::Text(c.to_string()), mods: rune::Mods::default() });
+            }
+            rt.key(rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() });
+        }
+    }
+}
+
+#[test]
+fn drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time() {
+    let (Some((mut burst, at)), Some((mut one, _))) = (board(), board()) else { return };
+    editing(&mut burst);
+    editing(&mut one);
+    let from = selected_at(&burst);
+    for entry in ENTRIES {
+        enter(&mut burst, entry, at, from);
+    }
+    let mut away = 0;
+    for _ in 0..20_000 {
+        burst.frame(1.0 / 120.0);
+        if burst.state.away.is_some() {
+            away += 1;
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if burst.state.next_step.is_none() && !burst.state.edit_tail_pending() {
+            settle(&mut burst);
+            break;
+        }
+    }
+    assert!(away > 0, "the drop took the engine to its thread");
+    for entry in ENTRIES {
+        enter(&mut one, entry, at, from);
+        settle(&mut one);
+        settle(&mut one);
+    }
+    assert_eq!(board_text(&burst), board_text(&one), "the board");
+    assert_eq!(burst.state.selected, one.state.selected, "the selection");
+    assert_eq!(burst.state.doc.components, one.state.doc.components, "the components");
+    let depth = |rt: &rune::Runtime<State>| rt.state.engine.as_ref().unwrap().undo_depth();
+    assert_eq!(depth(&burst), depth(&one), "the undo depth");
+    assert!(depth(&one) >= 2, "the drops moved the footprint");
+    let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
+    assert_eq!(toasts(&burst), toasts(&one), "the toasts");
+}

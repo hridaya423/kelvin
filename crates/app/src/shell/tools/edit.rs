@@ -284,15 +284,16 @@ pub fn duplicate(s: &mut State) {
         _ => "board_item.duplicate",
     };
     let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
-    s.engine_call(call.clone());
-    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
-    if added.is_empty() {
-        return;
-    }
-    s.set_selection(added);
-    if let Some(at) = super::pointer_snapped(s) {
-        carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
-    }
+    s.engine_send(call.clone(), Preview::None, move |s| {
+        let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+        if added.is_empty() {
+            return;
+        }
+        s.set_selection(added);
+        if let Some(at) = super::pointer_snapped(s) {
+            carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+        }
+    });
 }
 
 pub fn carry_pin_wires(s: &mut State, call: Call, at: V2) {
@@ -337,6 +338,47 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         net_collision: Default::default(),
         boxes: None,
     }));
+}
+
+fn place_after_undo(s: &mut State, m: &Move, placing: &Placing, at: V2) -> bool {
+    let select_added = |s: &mut State| {
+        let added = std::mem::take(&mut s.last_added).into_iter().collect();
+        s.set_selection(added);
+    };
+    match placing {
+        Placing::Footprint(lib_id) => s.engine_send_after_undo(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) }, super::footprint_place::wait),
+        Placing::Command(call) => {
+            let mut call = call.clone();
+            call.args["at"] = json!([at.x, at.y]);
+            let command = call.command.clone();
+            s.engine_send_after_undo(call, move |s| {
+                select_added(s);
+                s.ui.palette_open = true;
+                super::super::palette::open_form(s, &command);
+            })
+        }
+        Placing::Duplicate(call, _) | Placing::PinWire(call) => {
+            let (dx, dy) = offset(s, m);
+            let mut call = call.clone();
+            call.args["dx"] = json!(dx);
+            call.args["dy"] = json!(dy);
+            let pin_wire = matches!(placing, Placing::PinWire(_));
+            s.engine_send_after_undo(call, move |s| {
+                if !pin_wire {
+                    return select_added(s);
+                }
+                let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+                s.set_selection(added);
+            })
+        }
+        Placing::Paste(call) => {
+            let mut call = call.clone();
+            let nm = editor(s).nm_per_iu();
+            call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
+            s.engine_send_after_undo(call, select_added)
+        }
+        Placing::Symbol(_) => false,
+    }
 }
 
 fn put_back(s: &mut State) {
@@ -681,8 +723,11 @@ pub(in crate::shell) fn commit(s: &mut State) {
     let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
     m.boxes = None;
     if let Some(placing) = &m.placing {
-        put_back(s);
         let at = m.origin + m.shown;
+        if s.ui.view == View::Board && place_after_undo(s, &m, placing, at) {
+            return;
+        }
+        put_back(s);
         match placing {
             Placing::Footprint(lib_id) => {
                 s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });

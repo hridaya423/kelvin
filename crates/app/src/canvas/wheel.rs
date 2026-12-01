@@ -107,20 +107,24 @@ impl Scroll {
 
     pub fn gestures(&self, e: &WheelEvent) -> Vec<Gesture> {
         let mut gestures = Vec::new();
+        let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
+        let modifiers = held.iter().filter(|(down, _)| *down).count();
+        let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
+        let dy = f64::from(e.dy);
+        let touchpad = cfg!(target_os = "macos") && e.precise && self.zoom_modifier == 0;
+        if touchpad && modifiers == 0 {
+            if e.dx != 0.0 || e.dy != 0.0 {
+                gestures.push(Gesture::Pan(f64::from(e.dx), dy));
+            }
+            return gestures;
+        }
         if e.dx != 0.0 && self.horizontal_pan {
             gestures.push(Gesture::Pan(f64::from(e.dx), 0.0));
         }
-        if e.dy == 0.0 {
+        if e.dy == 0.0 || modifiers > 1 {
             return gestures;
         }
-        let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
-        let modifiers = held.iter().filter(|(down, _)| *down).count();
-        if modifiers > 1 {
-            return gestures;
-        }
-        let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
-        let dy = f64::from(e.dy);
-        gestures.push(if modifier == self.zoom_modifier {
+        gestures.push(if modifier == if touchpad { CONTROL } else { self.zoom_modifier } {
             let rotation = (dy * ROTATION_PER_POINT).round() as i32;
             Gesture::Zoom(if self.reverse_zoom { -rotation } else { rotation })
         } else if modifier == self.pan_horizontal_modifier {
@@ -155,6 +159,16 @@ mod tests {
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_precise_scroll_pans_and_command_scroll_zooms_on_macos_while_a_notched_wheel_keeps_the_scroll_settings() {
+        let precise = |dx: f32, dy: f32, mods: Mods| WheelEvent::new(dx, dy).mods(mods).precise(true);
+        let command = Mods { cmd: true, ..Mods::default() };
+        assert_eq!(Scroll::MOUSE.gestures(&precise(3.0, 10.0, Mods::default())), [Gesture::Pan(3.0, 10.0)]);
+        assert_eq!(Scroll::MOUSE.gestures(&precise(0.0, 10.0, command)), [Gesture::Zoom(30)]);
+        assert_eq!(Scroll::MOUSE.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(30)]);
     }
 
     #[test]

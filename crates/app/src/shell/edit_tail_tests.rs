@@ -167,3 +167,70 @@ fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_o
         assert_eq!(fast.selected, one.selected, "the selection after {group:?}");
     }
 }
+
+#[test]
+fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let pcb = one.engine.as_ref().unwrap().design().pcb();
+    let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
+    let groups = [
+        ["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw"],
+        ["pcbnew.EditorControl.toggleLock", "pcbnew.EditorControl.toggleLock", "pcbnew.InteractiveEdit.rotateCcw"],
+        ["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw", "common.Interactive.delete"],
+    ];
+    for group in groups {
+        for s in [&mut fast, &mut one] {
+            s.set_selection(HashSet::from([footprint]));
+        }
+        for (n, id) in group.into_iter().enumerate() {
+            send(&mut fast, Step::Key(id), "");
+            fast.finish_edit();
+            assert!(fast.rebuilding.is_some(), "{id} rebuilds the board on a thread");
+            assert_eq!(fast.board_waiting.is_some(), n > 0, "key {n} ({id}) waits beside the running rebuild without blocking");
+            send(&mut one, Step::Key(id), "");
+            settled(&mut one);
+        }
+        settled(&mut fast);
+        let drawn = |s: &mut State| {
+            let scene = &mut s.canvases[super::BOARD].scene;
+            s.pcb.as_mut().unwrap().drawn_digest(scene)
+        };
+        assert_eq!(drawn(&mut fast), drawn(&mut one), "the drawn scene after {group:?}");
+        assert_eq!(board_text(&fast), board_text(&one), "the board after {group:?}");
+        assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints after {group:?}");
+        assert_eq!(fast.selected, one.selected, "the selection after {group:?}");
+    }
+}
+
+#[test]
+fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time() {
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let pcb = one.engine.as_ref().unwrap().design().pcb();
+    let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
+    for s in [&mut fast, &mut one] {
+        s.set_selection(HashSet::from([footprint]));
+    }
+    let rotate = "pcbnew.InteractiveEdit.rotateCcw";
+    let press = |s: &mut State, id: &'static str| match id {
+        "h" => assert!(super::on_key(s, &KeyEvent { key: Key::Text("h".into()), mods: Mods::default() }, &mut Tx::default()), "h is taken"),
+        _ => send(s, Step::Key(id), ""),
+    };
+    for keys in [&[rotate, "h"][..], &[rotate, "h", rotate, "h"], &[rotate, "h", "h"]] {
+        for (n, &id) in keys.iter().enumerate() {
+            press(&mut fast, id);
+            fast.finish_edit();
+            assert!(fast.rebuilding.is_some(), "key {n} ({id}) leaves the first rebuild running");
+            press(&mut one, id);
+            settled(&mut one);
+        }
+        settled(&mut fast);
+        let drawn = |s: &mut State| {
+            let scene = &mut s.canvases[super::BOARD].scene;
+            s.pcb.as_mut().unwrap().drawn_digest(scene)
+        };
+        assert_eq!(fast.appearance.high_contrast, one.appearance.high_contrast);
+        assert_eq!(drawn(&mut fast), drawn(&mut one), "the drawn scene after {keys:?}");
+        assert_eq!(board_text(&fast), board_text(&one));
+        assert_eq!(drawn_footprints(&fast), drawn_footprints(&one));
+    }
+}

@@ -132,8 +132,10 @@ impl State {
 
     pub fn refresh_net_colors(&mut self) {
         let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
-        let Some((_, board)) = engine.design().board.as_ref() else { return };
-        let board = if pcb.indexes_board(board) { board.clone() } else { pcb.drawn_board() };
+        if engine.design().board.is_none() {
+            return;
+        }
+        let board = pcb.board().clone();
         let mode = self.appearance.net_color_mode;
         let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine, &mut self.net_colors) };
         pcb.set_net_colors(&mut self.canvases[BOARD].scene, &board, mode, colors);
@@ -149,10 +151,8 @@ impl State {
     }
 
     pub fn net_in_ratsnest(&mut self, hide: bool) {
-        let nets = match (&self.pcb, self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => pcb.selection_nets(board, &self.selected),
-            _ => return,
-        };
+        let Some(pcb) = &self.pcb else { return };
+        let nets = pcb.selection_nets(pcb.board(), &self.selected);
         for net in self.doc.nets.iter().filter(|net| net.code > 0 && nets.contains(&net.code)) {
             if hide {
                 self.appearance.hidden_nets.insert(net.name.clone());
@@ -164,8 +164,9 @@ impl State {
     }
 
     pub fn local_ratsnest_click(&mut self, ids: &[kelvin_engine::kiid::Kiid]) {
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())) {
-            pcb.toggle_local_ratsnest(&mut self.canvases[BOARD].scene, board, ids);
+        if let Some(pcb) = self.pcb.as_mut() {
+            let board = pcb.board().clone();
+            pcb.toggle_local_ratsnest(&mut self.canvases[BOARD].scene, &board, ids);
         }
     }
 

@@ -99,12 +99,13 @@ pub fn host(s: &State) -> Option<Host<'_>> {
         let fe = &s.footprint_editor;
         return Some(Host { pcb: fe.pcb.as_ref()?, board: fe.board.as_ref()?, canvas: FOOTPRINT, footprint_editor: true, free_pads: false });
     }
-    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
-    Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false, free_pads: s.ui.pcbnew.editing_allow_free_pads })
+    s.engine.as_ref()?.design().board.as_ref()?;
+    let pcb = s.pcb.as_ref()?;
+    Some(Host { pcb, board: pcb.board(), canvas: BOARD, footprint_editor: false, free_pads: s.ui.pcbnew.editing_allow_free_pads })
 }
 
 pub fn item_by_uuid(s: &State, host: &Host, id: &Kiid) -> Option<ItemId> {
-    match s.engine.as_ref().filter(|_| !host.footprint_editor) {
+    match s.engine.as_ref().filter(|engine| !host.footprint_editor && std::ptr::eq(engine.design().pcb(), host.board)) {
         Some(engine) => engine.board_item(id),
         None => kelvin_engine::pcb::expr::item::find_by_uuid(host.board, id),
     }
@@ -230,7 +231,7 @@ pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
     if !host.footprint_editor
         && let Some((_, item)) = s.engine.as_ref()?.design().board_items().find(|(_, item)| item.uuid() == id)
     {
-        return Some((item.kind().to_owned(), pcb_item::label(item, board)));
+        return Some((item.kind().to_owned(), pcb_item::label(item, s.engine.as_ref()?.design().pcb())));
     }
     let child = host.pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
     let kind = KICAD_T.iter().find(|&&(t, _)| t == kicad_t(&child.view(board))).map_or("", |&(_, name)| name);

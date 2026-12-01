@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -63,6 +64,7 @@ pub struct Pcb {
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     geometry: Arc<PickGeometry>,
+    fill_stopped: Arc<AtomicBool>,
     snapshot: Arc<Board>,
     carried_to: Option<Arc<Board>>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
@@ -81,7 +83,7 @@ pub fn board_page_sheet(project: Option<&kelvin_engine::project::Project>) -> Op
     sheet.map(std::sync::Arc::new)
 }
 
-fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: PickGeometry) -> Arc<PickGeometry> {
+fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: PickGeometry, stopped: Arc<AtomicBool>) -> Arc<PickGeometry> {
     let geometry = Arc::new(geometry);
     let (filling, board) = (geometry.clone(), snapshot.clone());
     std::thread::Builder::new()
@@ -89,7 +91,7 @@ fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usi
         .spawn(move || {
             let started = Instant::now();
             owners.get_or_init(|| footprint_owners(&board));
-            filling.fill(&board, || Arc::strong_count(&filling) > 1);
+            filling.fill(&board, || Arc::strong_count(&filling) > 1 && !stopped.load(Ordering::Relaxed));
             eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         })
         .expect("the pick fill thread starts");
@@ -129,13 +131,14 @@ pub fn spawn_pick_warm(pcb: &Pcb, items: Vec<kelvin_engine::pcb::expr::item::Ite
 }
 
 pub struct Connected {
+    pub board: Arc<Board>,
     inputs: Inputs,
     edges: Vec<UnconnectedEdge>,
 }
 
 impl Connected {
-    pub fn from_connectivity(board: &Board, connectivity: &ConnectivityData) -> Connected {
-        Connected { inputs: Inputs::from_connectivity(board, connectivity), edges: connectivity.unconnected_edges() }
+    pub fn from_connectivity(board: &Arc<Board>, connectivity: &ConnectivityData) -> Connected {
+        Connected { board: board.clone(), inputs: Inputs::from_connectivity(board, connectivity), edges: connectivity.unconnected_edges() }
     }
 }
 
@@ -156,7 +159,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
             let inputs = Inputs::from_connectivity(board, &connectivity);
             let edges = connectivity.unconnected_edges();
             eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());
-            let _ = send.send(Connected { inputs, edges });
+            let _ = send.send(Connected { board: snapshot.clone(), inputs, edges });
             if let Some(waker) = waker {
                 waker();
             }
@@ -384,7 +387,8 @@ impl Pcb {
             scene.build_hit_index();
         }
         let owners = carried.owners;
-        let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
+        let fill_stopped = Arc::new(AtomicBool::new(false));
+        let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry, fill_stopped.clone());
         let pcb = Pcb {
             builder,
             inputs,
@@ -410,6 +414,7 @@ impl Pcb {
             extent,
             footprint_boxes: carried.footprint_boxes,
             geometry,
+            fill_stopped,
             snapshot: snapshot.clone(),
             carried_to: None,
             owners,
@@ -855,6 +860,10 @@ impl Pcb {
         &self.geometry
     }
 
+    pub fn stop_fill(&self) {
+        self.fill_stopped.store(true, Ordering::Relaxed);
+    }
+
     pub fn holds(&self, geometry: &Arc<PickGeometry>) -> bool {
         Arc::ptr_eq(&self.geometry, geometry)
     }
@@ -911,8 +920,8 @@ impl Pcb {
         self.holds_board(board) || self.carried_to.as_ref().is_some_and(|carried| std::ptr::eq(&**carried, board))
     }
 
-    pub fn drawn_board(&self) -> Arc<Board> {
-        self.carried_to.clone().unwrap_or_else(|| self.snapshot.clone())
+    pub fn board(&self) -> &Arc<Board> {
+        self.carried_to.as_ref().unwrap_or(&self.snapshot)
     }
 
     #[cfg(test)]
@@ -1070,6 +1079,10 @@ fn added_items(old: &Board, board: &Board) -> Vec<ItemId> {
         items.extend(footprint_items(board, f).filter(|item| !matches!(item, ItemId::FpZone(..))));
     }
     items
+}
+
+pub fn top_level(board: &Board, id: Kiid) -> bool {
+    top_level_ids(board).any(|top| top == id)
 }
 
 fn top_level_ids(board: &Board) -> impl Iterator<Item = Kiid> + '_ {

@@ -175,6 +175,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         Phase::Move if s.tools.select.cells.is_some() => update_cells(s, world(s, [d.x, d.y])),
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
+            s.finish_board_rebuild();
             let start = [d.start_x, d.start_y];
             if !mods.any() && super::point_edit::begin(s, start) {
                 super::moved(s, [d.x, d.y], tx);
@@ -379,6 +380,7 @@ pub fn click(s: &mut State, point: [f32; 2], double: bool) {
 }
 
 fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
+    s.finish_board_rebuild();
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);
     }

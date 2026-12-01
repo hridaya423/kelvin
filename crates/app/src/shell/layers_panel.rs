@@ -354,12 +354,15 @@ pub fn collapsed(s: &State) -> El {
 
 impl State {
     pub fn show_appearance(&mut self) {
-        self.settle_shown_board();
-        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        if self.board_view_after_rebuild() {
+            return;
+        }
+        let Some(pcb) = self.pcb.as_mut() else { return };
+        let board = pcb.board().clone();
         let a = &self.appearance;
         let mut hidden = a.hidden.clone();
         hidden.remove(&kelvin_engine::settings::layer_ids::LAYER_RATSNEST);
-        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &hidden, a.opacities(), a.high_contrast, 1.0 - self.ui.common.appearance_hicontrast_dimming_factor);
+        pcb.appear(&mut self.canvases[super::BOARD].scene, &board, &hidden, a.opacities(), a.high_contrast, 1.0 - self.ui.common.appearance_hicontrast_dimming_factor);
         let codes = self.doc.nets.iter().filter(|net| a.hidden_nets.contains(&net.name) || a.hidden_netclasses.contains(&net.class)).map(|net| net.code).collect();
         pcb.hide_nets(&mut self.canvases[super::BOARD].scene, codes);
         let rules = super::ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: a.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };

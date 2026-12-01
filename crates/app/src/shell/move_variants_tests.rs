@@ -180,3 +180,21 @@ fn move_on_a_selected_footprint_text_moves_the_text_alone_and_one_undo_takes_it_
     s.run(Action::Undo);
     assert_eq!(field(&s).2, from, "one undo takes the text back");
 }
+
+#[test]
+fn a_selected_footprint_drags_its_own_texts_and_a_selected_text_drags_only_itself() {
+    use super::tools::{Editor, editor};
+    use std::collections::HashSet;
+    let Some(mut s) = loaded() else { return };
+    let (footprint, text) = {
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
+        (footprint.uuid, footprint.fields[0].text.uuid)
+    };
+    s.set_selection([footprint].into_iter().collect());
+    let whole: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
+    s.set_selection([text].into_iter().collect());
+    let alone: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
+    assert!(!alone.is_empty(), "the text has something to draw while it moves");
+    assert!(alone.is_subset(&whole), "the footprint carries its text along");
+    assert!(whole.len() > alone.len(), "the footprint moves more than its text");
+}

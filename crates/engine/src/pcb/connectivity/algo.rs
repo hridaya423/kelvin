@@ -238,12 +238,26 @@ impl ConnectivityAlgo {
             self.mark_net_as_dirty(zone.net);
         }
         let jobs = zone_layer_jobs(board);
-        for (&(zi, _), zitems) in jobs.iter().zip(zone_layers_in_parallel(board, &jobs)) {
+        let (slots, zone_layers) = rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs));
+        for (slots, zitems) in slots.into_iter().zip(zone_layers) {
+            assert_eq!(slots.len(), zitems.len(), "a zone layer has one item for each outline of its fill");
+            for (id, zitem) in slots.zip(zitems) {
+                self.list.items[id].zone = Some(zitem);
+            }
+        }
+    }
+
+    fn build_items(&mut self, board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<std::ops::Range<ItemId>> {
+        let mut slots = Vec::with_capacity(jobs.len());
+        for &(zi, layer) in jobs {
             let parent = ItemRef::Zone(zi as u32);
-            for zitem in zitems {
-                let id = self.list.add_zone_layer(board, parent, zitem);
+            let outlines = board.zones[zi].fills.get(&layer).map_or(0, |fill| fill.outlines.len());
+            let first = self.list.items.len();
+            for _ in 0..outlines {
+                let id = self.list.add_zone_layer_slot(board, parent, layer);
                 self.item_map.entry(parent).or_default().push(id);
             }
+            slots.push(first..self.list.items.len());
         }
         for ti in 0..board.tracks.len() {
             self.add(board, ItemRef::Track(ti as u32));
@@ -262,6 +276,7 @@ impl ConnectivityAlgo {
                 }
             }
         }
+        slots
     }
 
     pub fn add(&mut self, board: &Board, item: ItemRef) -> bool {

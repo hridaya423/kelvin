@@ -63,6 +63,13 @@ fn main() {
                 drop(engine);
                 println!("open {open:.0} connectivity ready {ready:.0} ({ratsnest:?} unconnected) drop {:.0}", ms(started));
             }
+            "conn" => {
+                let pcb = project.with_extension("kicad_pcb");
+                let mut board = kelvin_engine::pcb::parse_board(&String::from_utf8_lossy(&std::fs::read(&pcb).expect("the board reads"))).expect("the board parses");
+                let started = Instant::now();
+                let (data, _) = ConnectivityData::build_before_ratsnest(&mut board);
+                println!("connectivity with triangulation, before the ratsnest {:.0} ({} items)", ms(started), data.algo.list.size());
+            }
             _ => stages(project),
         }
     }

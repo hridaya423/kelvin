@@ -712,10 +712,7 @@ impl Engine {
                 Some(project) => LibraryManager::for_project(project),
                 None => LibraryManager::for_directory(Some(&dir)),
             };
-            let connectivity = board.as_mut().map(|(_, board)| {
-                crate::pcb::connectivity::algo::cache_zone_triangulations(board);
-                design::board_connectivity(board)
-            });
+            let connectivity = board.as_mut().map(|(_, board)| design::board_connectivity(board));
             (early.map(|early| early.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), connectivity, library_manager)
         });
         drop(seen);

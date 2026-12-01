@@ -497,11 +497,16 @@ impl CnList {
     }
 
     pub fn add_zone_layer(&mut self, board: &Board, parent: ItemRef, zone_layer: Arc<ZoneLayer>) -> ItemId {
+        let id = self.add_zone_layer_slot(board, parent, zone_layer.layer);
+        self.items[id].zone = Some(zone_layer);
+        id
+    }
+
+    pub fn add_zone_layer_slot(&mut self, board: &Board, parent: ItemRef, layer: PcbLayerId) -> ItemId {
         let Item::Zone(zone) = board.item(parent) else { unreachable!() };
         let mut item = CnItem::new(board, parent, PCB_ZONE_T, false);
         item.bbox = zone_bbox(zone);
-        item.set_layers(zone_layer.layer, zone_layer.layer);
-        item.zone = Some(zone_layer);
+        item.set_layers(layer, layer);
         let id = self.push_item(item);
         self.add_item_to_tree(id);
         id

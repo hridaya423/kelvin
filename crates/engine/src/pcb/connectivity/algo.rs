@@ -248,11 +248,13 @@ impl ConnectivityAlgo {
         for ti in 0..board.tracks.len() {
             self.add(board, ItemRef::Track(ti as u32));
         }
-        for (fi, footprint) in board.footprints.iter().enumerate() {
-            for pi in 0..footprint.pads.len() {
-                self.add(board, ItemRef::Pad { footprint: fi as u32, pad: pi as u32 });
-            }
-        }
+        let pads: Vec<ItemRef> = board
+            .footprints
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, footprint)| (0..footprint.pads.len()).map(move |pi| ItemRef::Pad { footprint: fi as u32, pad: pi as u32 }))
+            .collect();
+        self.add_footprint_pads(board, &pads);
         for (di, drawing) in board.drawings.iter().enumerate() {
             if let Drawing::Shape(shape) = drawing {
                 if shape.layer.is_copper() {

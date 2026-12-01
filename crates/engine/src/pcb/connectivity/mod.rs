@@ -133,6 +133,13 @@ impl ConnectivityData {
         data
     }
 
+    pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {
+        let mut data = ConnectivityData::default();
+        data.algo.build(board.board());
+        let stale = data.propagate_nets_before_ratsnest(board);
+        (data, stale)
+    }
+
     pub fn local_build(board: &mut impl NetTarget, local_items: &[ItemRef]) -> ConnectivityData {
         let mut data = ConnectivityData::default();
         for &item in local_items.iter().filter(|i| !matches!(i, ItemRef::Zone(_))) {

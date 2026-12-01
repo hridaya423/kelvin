@@ -720,8 +720,12 @@ impl Engine {
         });
         drop(seen);
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
+        let (connectivity, stale) = connectivity.unzip();
         let board = board.zip(connectivity).map(|((file, board), connectivity)| (file, board, connectivity));
         let mut design = Design::new(dir, schematic, board, library_manager);
+        if let Some(stale) = stale {
+            design.rebuild_ratsnest_after_open(stale);
+        }
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {

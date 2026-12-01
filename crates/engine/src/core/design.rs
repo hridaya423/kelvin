@@ -13,7 +13,7 @@ use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::layer::Lset;
 use crate::pcb::plot::PlotParams;
 use crate::pcb::setup::DesignSettings;
-use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
+use crate::pcb::connectivity::ConnectivityData;
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::autoplace_fields::AutoplaceOptions;
 use crate::sch::bounding_box::DrawingSettings;
@@ -234,15 +234,15 @@ impl LiveConnectivity {
     }
 }
 
-pub(super) fn board_connectivity(board: &mut Arc<Board>) -> ConnectivityData {
+pub(super) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, crate::pcb::connectivity::StaleNetRefs) {
     if let Some(board) = Arc::get_mut(board) {
-        return build_connectivity(board);
+        return ConnectivityData::build_before_ratsnest(board);
     }
     let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &**board, wrote: false };
-    let data = ConnectivityData::build(&mut shared);
+    let built = ConnectivityData::build_before_ratsnest(&mut shared);
     match shared.wrote {
-        false => data,
-        true => build_connectivity(Arc::make_mut(board)),
+        false => built,
+        true => ConnectivityData::build_before_ratsnest(Arc::make_mut(board)),
     }
 }
 
@@ -358,6 +358,12 @@ impl Design {
             keep_nets_on_commit: false,
             ratsnest_later: false,
             uuid_index: Default::default(),
+        }
+    }
+
+    pub(super) fn rebuild_ratsnest_after_open(&mut self, stale: crate::pcb::connectivity::StaleNetRefs) {
+        if let (Some(live), Some((_, board))) = (self.connectivity.as_mut(), self.board.as_ref()) {
+            live.rebuild_ratsnest_later(board.clone(), stale);
         }
     }
 

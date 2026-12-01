@@ -191,6 +191,10 @@ impl Sheets {
         self.op_values = values;
     }
 
+    pub fn is_background(&self, handle: Handle) -> bool {
+        self.backgrounds.contains(&handle)
+    }
+
     pub fn item_of(&self, handle: Handle) -> Option<usize> {
         self.owner.get(&handle.0).copied()
     }

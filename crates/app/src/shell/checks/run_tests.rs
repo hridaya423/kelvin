@@ -298,3 +298,23 @@ fn the_zone_refill_of_a_run_happens_on_the_check_thread_and_a_changed_board_drop
     finish(&mut s);
     assert_eq!(history_len(&s), 2, "an edit during the run makes the fills stale and they are not kept");
 }
+
+#[test]
+fn a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides() {
+    let mut s = opened();
+    s.canvases[super::super::super::BOARD].set_viewport([1440.0, 900.0]);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    let ids = s.checks.page_ids();
+    let (first, last) = (ids[0], *ids.last().unwrap());
+    let settled = |s: &State| {
+        let canvas = &s.canvases[super::super::super::BOARD];
+        canvas.destination() == (canvas.center, canvas.points_per_nm)
+    };
+    s.ui.by_key = true;
+    s.click_violation(first);
+    s.ui.by_key = false;
+    assert!(settled(&s), "a jump that a key started lands in the same frame");
+    s.click_violation(last);
+    assert!(!settled(&s), "a jump that the pointer started glides");
+}

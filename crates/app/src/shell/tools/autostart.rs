@@ -94,7 +94,7 @@ pub fn cursor(s: &State) -> Cursor {
         Some(Kind::Wire) => Cursor::Image(WIRE_CURSOR),
         Some(Kind::Bus) => Cursor::Image(BUS_CURSOR),
         Some(Kind::Line) => Cursor::Image(LINE_CURSOR),
-        _ => Cursor::Crosshair,
+        _ => Cursor::Default,
     }
 }
 

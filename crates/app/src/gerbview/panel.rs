@@ -220,7 +220,7 @@ pub fn stage(s: &State) -> El {
                 .mt(6.0),
         )
     } else {
-        slot(GERBER)
+        slot(s, GERBER)
     };
     let centered = s.gerbview.loaded() == 0;
     let area = el().key("gerber-stage").w_full().h_full().on_drop_files(|s: &mut State, files, _| s.drop_gerbers(files));

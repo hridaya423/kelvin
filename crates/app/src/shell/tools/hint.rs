@@ -44,16 +44,27 @@ fn leaves_the_item_free(s: &State) -> bool {
 }
 
 pub fn watch(s: &mut State) -> bool {
+    if s.tools.active.is_some() {
+        super::hover::clear(s);
+    }
     let now = if s.tools.active.is_some() { split(s).map(|(name, _)| name) } else { None };
     if now == s.tools.hint.running {
         return false;
     }
+    let started = now.is_some() && s.tools.hint.running.is_none();
     let hint = &mut s.tools.hint;
     hint.engaged = false;
     if let Some(name) = &now {
         *hint.uses.entry(name.clone()).or_default() += 1;
     }
     hint.running = now;
+    if started && s.ui.pointer.is_none() {
+        let point = s.ui.pointer_held.unwrap_or_else(|| {
+            let viewport = super::canvas(s).viewport();
+            [viewport[0] as f32 / 2.0, viewport[1] as f32 / 2.0]
+        });
+        super::dispatch(s, super::ToolEvent::Moved(point), &mut rune::Tx::default());
+    }
     true
 }
 

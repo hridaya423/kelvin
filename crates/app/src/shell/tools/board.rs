@@ -534,6 +534,11 @@ fn single_footprint_of(pcb: &Pcb, board: &Board, selected: &[Kiid]) -> Option<us
     single
 }
 
+pub(super) fn footprint_family(board: &Board, f: usize) -> Vec<Painted> {
+    let fields = (0..board.footprints[f].fields.len()).map(|k| Painted::FpField(f, k));
+    footprint_parts(board, f).chain(fields).collect()
+}
+
 fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {
     let fp = &board.footprints[f];
     let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));

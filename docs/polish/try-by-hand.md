@@ -27,3 +27,20 @@ No agent saw a live window. These are the interactions to try in the live app (a
 23. **Select a tool, then press Escape.** The tool buttons, the status bar and the cursor all say which tool is active, and Escape returns to Select with no motion.
 24. **Leave the app alone for ten seconds with a board open.** The window draws no frame (the GPU load goes to zero). Nothing blinks, pulses or loops.
 25. **Pan and drag on the largest board with the pointer.** The canvas follows the hand as before; this branch changes nothing there.
+
+# Try by hand: the feel of the canvas
+
+Agent PK, branch `polish/feel-canvas`. Open a board with footprints and tracks, and a schematic. Each line says what to do and what you should feel.
+
+1. **Move the pointer slowly over a footprint in the Board view, with nothing selected.** A thin accent outline appears round the whole footprint in the frame after the pointer enters it. It goes in the frame after the pointer leaves. It never covers the pads.
+2. **Move the pointer along a track.** A soft accent halo lies along the track, a little wider than the copper. Move to a via or a pad: the outline jumps to that item, with no fade.
+3. **Hover a wire, a symbol and a label in the schematic.** The same thin outline sits round the item. Move over empty sheet: it goes.
+4. **Select an item, then hover another.** The selection stays white; the hovered item gets the outline.
+5. **Start a drag with a press on a footprint and move less than 4 points.** Nothing moves: it is a click and selects. Move more than 4 points: the footprint follows the pointer and keeps the distance it had from the pointer at the press. Try the same with a wire, a symbol, a track segment, a text and an empty press (which draws the selection box).
+6. **Look at the pointer in the select tool.** It is an arrow, also over the canvas. Press W (wire) or Ctrl+Shift+L (line): it is a cross. Press Ctrl+Shift+T (text): it is the text bar. Start Move (M): the move cross. Zoom to Area: the magnifier. Esc: the arrow again.
+7. **Pan with the middle button or the right button.** The pointer becomes the grabbing hand for the length of the pan, then the arrow.
+8. **Zoom with the wheel while an item is hovered.** The outline goes at the first wheel step, so it never sits at the old place.
+9. **Select one rectangle or circle on the board.** Its handles show at once as small squares. Move over a handle: it grows by one point and fills with the accent colour, and the pointer shows the resize arrows (side, up and down, or diagonal). Press it: the handle stays filled while you drag.
+10. **Draw a line with Ctrl+Shift+L and move the pointer near a pad, a track end or a via.** The small snap mark shows the kind: end, centre, middle, corner, on the item. Move away: it goes in the same frame.
+11. **Click a tool in the tool strip, then move the pointer onto the canvas.** The ghost or the cross is at the last place that the pointer had on the canvas, or at the middle of the canvas if it was never there.
+12. **Click a violation in the Checks list with the pointer: the view glides there. Focus a row with Tab and press Enter, or press the next-marker key: the view jumps.**

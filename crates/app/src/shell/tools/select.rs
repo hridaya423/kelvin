@@ -116,6 +116,10 @@ pub struct Select {
     pub filter_open: bool,
     pub entered: Option<Kiid>,
     pub autostart: Option<super::sheet_draw::Kind>,
+    pub cursor: rune::Cursor,
+    pub hover: Option<super::hover::Hovered>,
+    pub panning: bool,
+    pub grip: Option<super::point_edit::Target>,
     pending: Option<Pending>,
 }
 
@@ -127,6 +131,10 @@ impl Select {
         self.area = None;
         self.lasso = None;
         self.clarify = None;
+    }
+
+    pub fn at_rest(&self) -> bool {
+        self.press.is_none() && self.pending.is_none() && self.cells.is_none() && self.area.is_none() && self.lasso.is_none() && self.clarify.is_none()
     }
 
     pub fn press_due(&self) -> Option<f64> {
@@ -339,10 +347,13 @@ pub fn lasso_key(s: &mut State, ev: &KeyEvent) -> bool {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2]) -> bool {
+    let hover_moved = super::hover::update(s, point);
+    let grip = super::point_edit::hovered(s);
+    let grip_changed = std::mem::replace(&mut s.tools.select.grip, grip) != grip;
     let hover = super::autostart::hover(s, point);
     let hover_changed = std::mem::replace(&mut s.tools.select.autostart, hover) != hover;
     if s.tools.select.lasso.is_none() {
-        return hover_changed;
+        return hover_changed || grip_changed || hover_moved;
     }
     let at = world(s, point);
     if let Some(lasso) = s.tools.select.lasso.as_mut() {
@@ -795,6 +806,7 @@ fn cells_overlay(s: &State) -> Vec<El> {
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else {
         let mut out = cells_overlay(s);
+        out.extend(super::hover::overlay(s));
         out.extend(super::point_edit::overlay(s));
         return out;
     };
@@ -1148,5 +1160,84 @@ mod tests {
         let after = table(&s);
         assert_eq!((after.cells[columns + 1].textbox.text.text.as_str(), after.cells[columns + 2].textbox.text.text.as_str()), ("c0", "c1"), "the cells go into the block of the selected cell");
         assert!(s.tools.active.is_none(), "a paste into cells does not follow the pointer");
+    }
+
+    fn ready(view: View) -> Option<State> {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        s.canvases[crate::shell::SHEET].set_viewport([1200.0, 800.0]);
+        s.set_view(view);
+        Some(s)
+    }
+
+    fn item_point(s: &State) -> [f32; 2] {
+        if s.ui.view == View::Schematic {
+            let sheets = s.sheets.as_ref().unwrap();
+            let scene = &s.canvases[crate::shell::SHEET].scene;
+            let item = sheets.items.iter().find(|item| sheets.item_of(item.handles[0]).is_some() && !sheets.groups.is_group(item.uuid)).unwrap();
+            let (lo, hi) = crate::shell::sheets::box_of(scene, item.handles.iter()).unwrap();
+            return screen(s, V2::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2));
+        }
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        screen(s, board.footprints.iter().find_map(|f| f.pads.first().map(|p| p.pos)).unwrap())
+    }
+
+    #[test]
+    fn the_pointer_over_an_item_hovers_it_in_both_editors_and_leaving_it_clears_the_hover() {
+        for view in [View::Board, View::Schematic] {
+            let Some(mut s) = ready(view) else { return };
+            let over = item_point(&s);
+            let found = [[0.0, 0.0], [0.0, 3.0], [3.0, 0.0], [-3.0, 0.0], [0.0, -3.0]].into_iter().any(|[dx, dy]| {
+                super::super::hover::update(&mut s, [over[0] + dx, over[1] + dy]);
+                s.tools.select.hover.is_some()
+            });
+            assert!(found, "the item under the pointer is hovered in {view:?}");
+            assert!(super::super::hover::overlay(&s).is_some(), "the hover has a look in {view:?}");
+            assert!(super::super::hover::update(&mut s, [-5000.0, -5000.0]) && s.tools.select.hover.is_none(), "a pointer away from every item clears the hover in {view:?}");
+        }
+    }
+
+    #[test]
+    fn a_tool_that_starts_hides_the_hover_of_the_select_tool() {
+        let Some(mut s) = ready(View::Board) else { return };
+        let over = item_point(&s);
+        super::super::hover::update(&mut s, over);
+        assert!(s.tools.select.hover.is_some());
+        s.tools.active = Some(super::super::Active::Delete);
+        super::super::hover::update(&mut s, over);
+        assert!(s.tools.select.hover.is_none(), "a running tool owns the canvas");
+    }
+
+    #[test]
+    fn a_press_that_moves_under_the_slop_is_a_click_and_one_that_moves_over_it_starts_a_drag_in_both_editors() {
+        for view in [View::Board, View::Schematic] {
+            let Some(mut s) = ready(view) else { return };
+            s.ui.common.input_mouse_left = DRAG_ANY;
+            let at = item_point(&s);
+            let drag = |phase, dx: f32| {
+                let mut d = Drag::at_point(phase, at[0], at[1], 1200.0, 800.0, 1);
+                d.x += dx;
+                d.dx = dx;
+                d
+            };
+            let started = |s: &State| s.tools.active.is_some() || s.ui.marquee.is_some();
+            let mut tx = Tx::default();
+            primary(&mut s, &drag(Phase::Down, 0.0), &mut tx);
+            primary(&mut s, &drag(Phase::Move, DRAG_SLOP - 1.0), &mut tx);
+            assert!(!started(&s), "a move of {} points is no drag in {view:?}", DRAG_SLOP - 1.0);
+            primary(&mut s, &drag(Phase::Up, DRAG_SLOP - 1.0), &mut tx);
+            assert!(!s.tools.select.press_due().is_none() || !s.selected.is_empty() || s.tools.select.pending.is_some(), "the release is a click in {view:?}");
+            s.tools.select.cancel();
+            s.set_selection(HashSet::new());
+
+            primary(&mut s, &drag(Phase::Down, 0.0), &mut tx);
+            primary(&mut s, &drag(Phase::Move, DRAG_SLOP + 2.0), &mut tx);
+            assert!(started(&s), "a move of {} points starts a drag in {view:?}", DRAG_SLOP + 2.0);
+        }
     }
 }

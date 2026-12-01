@@ -823,7 +823,7 @@ pub fn stage(s: &State) -> El {
     let stage = el().key("sym-stage").w_full().h_full();
     if editor.open.is_some() {
         if editor.drawn {
-            return stage.child(slot(SYMBOL));
+            return stage.child(slot(s, SYMBOL));
         }
         let detail = "This unit and body style have no draw items. Step to another unit or body style at the right.".to_owned();
         return stage.center().child(notice(s, "sym-notice", format!("{} draws nothing", editor.open.as_deref().unwrap_or_default()), detail, false));

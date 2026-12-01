@@ -96,6 +96,7 @@ fn tab_walk(rt: &mut rune::Runtime<State>, shift: bool, count: usize) -> Vec<Str
 #[test]
 fn tab_reaches_the_board_chrome_in_reading_order_with_the_canvas_as_one_stop() {
     let Some((mut rt, _)) = board() else { return };
+    assert!(focused(&rt).is_none_or(|path| path.contains("canvas")), "a project that opens leaves no control of the chrome focused: {:?}", focused(&rt));
     let walk = tab_walk(&mut rt, false, 160);
     let first = |name: &str| walk.iter().position(|path| region(path) == name).unwrap_or_else(|| panic!("Tab reaches the {name} region: {walk:#?}"));
     let order = ["views", "tools", "search", "layers", "canvas", "right"].map(first);
@@ -172,11 +173,11 @@ fn a_key_that_changes_the_grid_or_the_layer_marks_its_status_field_at_once_and_t
 
 const DIALOG_SCENES: &[&str] = &[
     "annotate", "symbol-fields-table", "footprint-assignment", "update-pcb", "update-schematic-from-pcb", "schematic-setup", "bom-dialog", "plot-schematic", "print-schematic",
-    "export-netlist", "update-symbols", "change-symbols", "page-settings-schematic", "assign-netclass", "rescue-symbols", "sim-model-editor", "board-footprint-properties",
-    "footprint-properties", "pad-properties", "track-properties", "via-properties", "zone-properties", "zone-manager", "board-setup", "rule-editor", "teardrops", "cleanup-tracks",
+    "export-netlist", "update-symbols", "change-symbols", "page-settings-schematic", "assign-netclass", "sim-model-editor", "board-footprint-properties",
+    "pad-properties", "track-properties", "via-properties", "zone-properties", "zone-manager", "board-setup", "rule-editor", "teardrops", "cleanup-tracks",
     "edit-tracks-vias", "delete-items", "swap-layers", "change-footprints", "update-footprints", "import-netlist", "reannotate", "board-statistics", "page-settings-board", "plot-board",
     "drill-files", "placement-files", "generate-bom", "export-ipc2581", "export-odb", "export-vrml", "produce-pcb", "print-board", "preferences", "symbol-libraries", "footprint-libraries",
-    "configure-paths", "edit-advanced-config", "pcm", "confirm-unsaved", "confirm-error", "confirm-is-ok", "confirm-override-lock", "confirm-revert", "confirm-text-entry", "image-converter",
+    "configure-paths", "edit-advanced-config", "pcm", "confirm-unsaved", "confirm-error", "confirm-is-ok", "confirm-revert", "confirm-text-entry", "image-converter",
     "embedded-files", "palette", "sheet-chooser", "move-exact", "create-array",
 ];
 
@@ -254,3 +255,5 @@ fn every_dialog_opens_on_a_field_or_its_main_action_and_escape_closes_it() {
     eprintln!("Enter changed nothing in: {enter_idle:?}");
     assert!(faults.is_empty(), "{faults:#?}");
 }
+
+

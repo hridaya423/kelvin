@@ -199,7 +199,7 @@ fn footer(p: &LibraryTables, c: &Colors) -> El {
         })
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_library_tables()).build(&p.kit).key("library-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("library-ok"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("library-ok").default_button())
 }
 
 pub fn view(s: &State, p: &LibraryTables, window: [f32; 2]) -> El {

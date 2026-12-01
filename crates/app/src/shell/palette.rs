@@ -65,6 +65,7 @@ pub struct Hit {
 #[derive(Default)]
 pub struct Session {
     pub form: Option<form::Form>,
+    pub form_from_list: bool,
     pub recent: Vec<Target>,
     pub spare: TextEdit,
     pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
@@ -368,6 +369,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
     }
     if let Target::Engine(name) = hit.target {
         open_form(s, name);
+        s.palette.form_from_list = true;
         if let Some(key) = s.palette.form.as_ref().and_then(form::Form::first_focus) {
             tx.focus_when_shown(key, false);
         }
@@ -392,6 +394,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn open_form(s: &mut State, name: &str) {
+    s.palette.form_from_list = false;
     if let Some(dialog) = Dialog::of_command(name) {
         crate::dialogs::open(s, dialog);
         return;

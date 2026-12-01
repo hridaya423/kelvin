@@ -627,7 +627,8 @@ fn footer(d: &Dialog, c: &Colors) -> El {
                         tx.focus_when_shown(fault.field.clone(), true);
                     }
                 })
-                .build(k),
+                .build(k)
+                .default_button(),
         )
 }
 

@@ -1156,7 +1156,8 @@ pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
     crate::dialogs::pcb::zone_manager::cancelled(s);
     let creating = s.palette.form.as_ref().is_some_and(|f| f.creating.is_some());
-    if s.palette.form.take().is_some_and(|f| f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
+    let from_list = std::mem::take(&mut s.palette.form_from_list);
+    if s.palette.form.take().is_some_and(|f| !from_list || f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
         s.ui.palette_open = false;
     }
     if creating {
@@ -1625,10 +1626,10 @@ fn footer(form: &Form, c: &Colors) -> El {
         row().gap(6.0)
             .items_center()
             .children(primary.then(enter_cap))
-            .child(super::hotkeys::button(&format!("dialog-button-{i}"), b.label, primary, c).on_press(press))
+            .child(main_action(super::hotkeys::button(&format!("dialog-button-{i}"), b.label, primary, c).on_press(press), primary))
     });
     let primary = dialog.default.is_none();
-    let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    let run = main_action(super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply), primary).opacity(if ready { 1.0 } else { 0.4 });
     if dialog.buttons.len() > 4 {
         let mut others: Vec<El> = others.collect();
         let rest = others.split_off(others.len().div_ceil(2));
@@ -1641,6 +1642,10 @@ fn footer(form: &Form, c: &Colors) -> El {
         return bar.children(others);
     }
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
+}
+
+fn main_action(button: El, primary: bool) -> El {
+    if primary { button.default_button() } else { button }
 }
 
 const ABOUT_H: f32 = 76.0;

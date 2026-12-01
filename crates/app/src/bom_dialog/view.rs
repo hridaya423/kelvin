@@ -172,7 +172,7 @@ fn footer(d: &BomDialog, c: &Colors) -> El {
         .children(d.needs_annotation.then(|| Button::new("Annotate...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
         .child(spacer())
         .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_bom_dialog()).build(&d.kit).key("bom-close"))
-        .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate"))
+        .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate").default_button())
 }
 
 pub fn view(s: &State, d: &BomDialog, window: [f32; 2]) -> El {

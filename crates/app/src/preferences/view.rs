@@ -492,7 +492,7 @@ fn footer(p: &Preferences, c: &Colors) -> El {
         .children(notice)
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_preferences()).build(&p.kit).key("preferences-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!p.invalid.is_empty()).on_press(|s: &mut State| s.preferences_ok()).build(&p.kit).key("preferences-ok"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!p.invalid.is_empty()).on_press(|s: &mut State| s.preferences_ok()).build(&p.kit).key("preferences-ok").default_button())
 }
 
 pub fn view(s: &State, p: &Preferences, window: [f32; 2]) -> El {

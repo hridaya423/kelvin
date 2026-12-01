@@ -287,14 +287,12 @@ fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_in
     s.ui.common.input_hotkey_feedback = true;
     let before = s.ui.grid[super::SHEET];
     s.run(Action::GridNext);
-    let list = toast(&s, "Grid").expect("the grid hotkey shows the list of grids");
-    let marked: Vec<&str> = list.lines().filter(|line| line.starts_with("> ")).collect();
-    assert_eq!(marked.len(), 1, "one grid is marked");
+    assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(Field::Grid), "the grid hotkey marks the grid field");
     assert_ne!(s.ui.grid[super::SHEET], before);
-    s.ui.toasts.clear();
+    s.ui.status_flash = None;
     s.ui.common.input_hotkey_feedback = false;
     s.run(Action::GridNext);
-    assert_eq!(toast(&s, "Grid"), None);
+    assert_eq!(s.ui.status_flash, None);
 }
 
 #[test]

@@ -475,6 +475,7 @@ impl<S: 'static> Runtime<S> {
         };
         let mut scope = self.nodes[at].parent;
         while let Some(s) = scope {
+            if self.nodes[s].parent.is_none() { break; }
             if at_new(s).is_some() {
                 let end = (s + 1..self.nodes.len()).find(|&j| !within(j, s)).unwrap_or(self.nodes.len());
                 // Then the container itself, when it takes focus (a list row whose comment box

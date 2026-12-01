@@ -266,28 +266,38 @@ fn shown(s: &mut State) -> Shown {
     (pcb.drawn_digest(&mut s.canvases[super::BOARD].scene), boxes)
 }
 
-#[test]
-fn a_move_drop_carried_on_the_command_thread_shows_the_moved_items_where_the_rebuild_draws_them() {
-    let Some((mut rt, at)) = board() else { return };
+fn dropped(keep: bool) -> Option<(Shown, Shown)> {
+    let (mut rt, at) = board()?;
     editing(&mut rt);
     rt.state.ui.common.input_mouse_left = -1;
     enter(&mut rt, Entry::Move(40.0, 25.0), at);
-    let (mut away, mut handed) = (0, false);
+    rt.frame(1.0 / 120.0);
+    assert!(rt.state.away.is_some(), "the drop went to the command thread");
+    if keep {
+        rt.state.keep_shown_board();
+    }
+    let mut handed = false;
     for _ in 0..20_000 {
         rt.frame(1.0 / 120.0);
         if rt.state.away.is_some() {
-            away += 1;
             handed |= rt.state.pcb.is_none();
             std::thread::sleep(std::time::Duration::from_millis(1));
-        } else if away > 0 && !rt.state.edit_tail_pending() {
+        } else if !rt.state.edit_tail_pending() {
             break;
         }
     }
-    assert!(away > 0 && handed, "the drop went to the command thread with the shown board");
+    assert_eq!(handed, !keep, "the shown board went to the command thread");
     assert!(rt.state.rebuilding.is_some(), "the carried board is shown while the rebuild runs");
     let carried = shown(&mut rt.state);
     rt.state.finish_board_rebuild();
-    assert_eq!(carried, shown(&mut rt.state), "the carried scene and footprint boxes");
+    Some((carried, shown(&mut rt.state)))
+}
+
+#[test]
+fn a_move_drop_carried_on_the_command_thread_draws_what_a_carry_on_the_frame_draws() {
+    let (Some(thread), Some(frame)) = (dropped(false), dropped(true)) else { return };
+    assert_eq!(thread.0, frame.0, "the carried scene and footprint boxes");
+    assert_eq!(thread.1, frame.1, "the rebuilt scene and footprint boxes");
 }
 
 #[test]
@@ -306,4 +316,50 @@ fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
     assert!(rt.state.away.is_some(), "the call went to the command thread");
     settle(&mut rt);
     assert_eq!(seen.get(), Some(true), "the rest ran once, on the refreshed document");
+}
+
+const SHEET_PROJECTS: [&str; 3] = [
+    "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro",
+    "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
+    "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
+];
+
+type SheetDrawn = (Vec<u64>, Vec<(kelvin_engine::kiid::Kiid, Vec<kelvin_render::Handle>)>);
+
+fn sheet_drawn(s: &State) -> SheetDrawn {
+    let items = s.sheets.as_ref().map_or_else(Vec::new, |sheets| sheets.items.iter().map(|item| (item.uuid, item.handles.clone())).collect());
+    (s.canvases[super::SHEET].scene.digest_drawn(), items)
+}
+
+#[test]
+fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild() {
+    for project in SHEET_PROJECTS {
+        if !std::path::Path::new(project).is_file() {
+            continue;
+        }
+        let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(super::View::Board);
+        });
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let at = sheet_editing(&mut rt);
+        let middle = rt.state.sheets.as_ref().and_then(|sheets| sheets.items.get(sheets.items.len() / 2)).map(|item| item.uuid).unwrap();
+        rt.state.set_selection(HashSet::from([middle]));
+        rt.frame(1.0 / 120.0);
+        let mut away = 0;
+        for input in SHEET_INPUTS {
+            enter(&mut rt, input, at);
+            rt.frame(1.0 / 120.0);
+            away += usize::from(rt.state.away.is_some());
+            settle(&mut rt);
+            let edited = sheet_drawn(&rt.state);
+            rt.state.rebuild_sheet();
+            assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
+        }
+        assert!(away > 0, "{project}: the edits went to the command thread");
+    }
 }

@@ -142,7 +142,7 @@ pub fn holds(s: &State) -> bool {
 }
 
 pub fn holds_input(s: &State) -> bool {
-    s.next_step.is_some()
+    s.next_step.is_some() || s.then_waits()
 }
 
 impl State {
@@ -255,6 +255,13 @@ impl State {
         self.away = Some(Away { running, since: std::time::Instant::now(), preview, then, shown: Some(hand) });
         if let Some(wake) = &self.waker {
             wake();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn keep_shown_board(&mut self) {
+        if let Some(away) = self.away.as_mut() {
+            away.shown = None;
         }
     }
 

@@ -46,6 +46,10 @@ impl State {
         self.refresh_after(&diff);
     }
 
+    pub(crate) fn then_waits(&self) -> bool {
+        self.edit_tail.as_ref().is_some_and(|tail| tail.then.is_some())
+    }
+
     pub(crate) fn edit_tail_pending(&self) -> bool {
         self.edit_tail.is_some()
     }

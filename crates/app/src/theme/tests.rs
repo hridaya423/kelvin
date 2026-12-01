@@ -98,6 +98,26 @@ fn buttons_take_one_of_the_three_weights_at_full_size() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+fn ellipsis_faults(line: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for call in ["Button::new(\"", "Button { label: \"", "button(\""] {
+        if let Some(at) = line.find(call) {
+            let rest = &line[at + call.len()..];
+            if rest.split('"').next().is_some_and(|label| label.contains("...")) {
+                found.push("three dots in a button label");
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn button_labels_use_the_single_ellipsis_character() {
+    let faults = faults(ellipsis_faults, "write the ellipsis character");
+    assert!(faults.is_empty(), "{}", faults.join("
+"));
+}
+
 #[test]
 fn dialog_bars_take_their_heights_from_the_theme() {
     let faults = faults(dialog_faults, "use space::DIALOG_HEADER_H or space::DIALOG_FOOTER_H");

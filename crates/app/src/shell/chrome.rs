@@ -32,16 +32,16 @@ impl Weight {
 }
 
 pub fn button(k: &Kit, key: impl Into<String>, label: &str, weight: Weight) -> El {
-    Button::new(label).variant(weight.variant()).build(k).key(key.into())
+    Button::new(ellipsis(label)).variant(weight.variant()).build(k).key(key.into())
 }
 
 pub fn button_if(k: &Kit, key: impl Into<String>, label: &str, weight: Weight, enabled: bool) -> El {
-    Button::new(label).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
+    Button::new(ellipsis(label)).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
 }
 
 pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight) -> El {
-    let (owned, c) = (label.to_owned(), *c);
-    Button::new(label)
+    let (owned, c) = (ellipsis(label), *c);
+    Button::new(owned.clone())
         .variant(weight.variant())
         .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(text(owned).font(font).color(ink).truncate().min_w(0.0)).child(keycaps(&c, &caps, ink, ink.alpha(0.12))))
         .build(k)

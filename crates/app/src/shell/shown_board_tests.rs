@@ -96,7 +96,7 @@ fn hidden_nets_stay_hidden_when_an_edit_rebuilds_the_board() {
 #[test]
 fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_frame() {
     let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
-    let steps: [(&str, fn(&mut State)); 7] = [
+    let steps: [(&str, fn(&mut State)); 11] = [
         ("high contrast", |s| s.run(Action::HighContrastToggle)),
         ("next layer", |s| s.run(Action::LayerNext)),
         ("high contrast cycle", |s| s.run(Action::HighContrastCycle)),
@@ -110,6 +110,13 @@ fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_fra
             s.run(Action::NetColorMode);
         }),
         ("opacity", |s| s.run(Action::OpacityDown)),
+        ("sketch pads", |s| s.run(Action::SketchPads)),
+        ("zone outline", |s| s.run(Action::ZoneOutline)),
+        ("sketch pads and high contrast", |s| {
+            s.run(Action::SketchPads);
+            s.run(Action::HighContrastToggle);
+        }),
+        ("zone filled", |s| s.run(Action::ZoneFilled)),
     ];
     for (name, step) in steps {
         step(&mut shown);
@@ -119,4 +126,7 @@ fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_fra
     }
     background.run(Action::HighContrastToggle);
     assert!(background.rebuilding.is_some(), "a high contrast change is drawn on a thread");
+    background.finish_board_rebuild();
+    background.run(Action::ZoneOutline);
+    assert!(background.rebuilding.is_some(), "a zone display change is drawn on a thread");
 }

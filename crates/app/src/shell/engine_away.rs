@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Applied, BatchError, Call, Engine};
@@ -69,7 +70,7 @@ pub fn holds_input(s: &State) -> bool {
 
 impl State {
     pub(crate) fn may_go_away(&self) -> bool {
-        self.waker.is_some() && self.first_frame && self.ui.view == View::Board && self.engine.is_some() && self.away.is_none()
+        self.waker.is_some() && self.first_frame && matches!(self.ui.view, View::Board | View::Schematic) && self.engine.is_some() && self.away.is_none()
     }
 
     fn may_send_away(&mut self) -> bool {
@@ -128,18 +129,20 @@ impl State {
         }
     }
 
-    pub(crate) fn engine_send_after_undo(&mut self, call: Call, then: impl FnOnce(&mut State) + 'static) -> bool {
-        if !self.may_go_away() || self.history_ready().is_err() {
-            return false;
-        }
+    pub(crate) fn engine_send_after_undo(&mut self, call: Call, then: impl FnOnce(&mut State) + 'static) {
+        let command = if self.may_go_away() && self.history_ready().is_ok() { self.engine_command(std::slice::from_ref(&call), false).ok() } else { None };
+        let Some(command) = command else {
+            let _ = self.history_apply(false);
+            self.set_selection(HashSet::new());
+            self.engine_call(call);
+            return then(self);
+        };
         let calls = vec![call];
-        let Ok(command) = self.engine_command(&calls, false) else { return false };
         self.send_away(Preview::None, Some(Box::new(then)), move |engine| {
             let undone = engine.undo();
             let applied = command.run(engine);
             Returned::PutBack(undone, calls, applied)
         });
-        true
     }
 
     fn undo_preview(&mut self, preview: Preview) {
@@ -203,7 +206,7 @@ impl State {
     }
 
     fn hide_deleted(&mut self, call: &Call) -> bool {
-        let Some(pcb) = self.pcb.as_mut().filter(|_| call.command == "item.delete" && self.tools.active.is_none()) else { return false };
+        let Some(pcb) = self.pcb.as_mut().filter(|_| call.command == "item.delete" && self.tools.active.is_none() && self.ui.view == View::Board) else { return false };
         let ids: Vec<Kiid> = call.args["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
         pcb.hide(&mut self.canvases[BOARD].scene, &ids);
         true
@@ -234,7 +237,7 @@ impl State {
             }
             Returned::PutBack(undone, calls, applied) => {
                 let _ = self.history_applied(undone);
-                self.set_selection(std::collections::HashSet::new());
+                self.set_selection(HashSet::new());
                 let applied = self.engine_applied(&calls, applied);
                 self.toast_applied(applied);
             }

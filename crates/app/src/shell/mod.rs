@@ -993,9 +993,23 @@ impl State {
         self.read_layer_alphas();
     }
 
+    fn view_in_background(&self) -> bool {
+        self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some()
+    }
+
+    pub(crate) fn display_later(&mut self) -> bool {
+        if !self.view_in_background() {
+            return false;
+        }
+        let options = self.board_display_options();
+        let Some(pcb) = self.pcb.as_deref() else { return false };
+        let done = pcb::spawn_display(pcb.clone(), self.canvases[BOARD].scene.clone(), options, self.waker.clone());
+        self.rebuilding = Some((done, self.ui.now));
+        true
+    }
+
     pub(crate) fn restyle_later(&mut self) -> bool {
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none();
-        if !in_background || self.pcb.is_none() {
+        if !self.view_in_background() {
             return false;
         }
         let (net_color_mode, net_colors) = self.board_net_colors();

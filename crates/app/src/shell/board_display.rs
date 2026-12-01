@@ -89,10 +89,12 @@ impl State {
     }
 
     pub fn apply_board_display(&mut self) {
-        self.finish_board_rebuild();
-        let options = self.board_display_options();
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.display(&mut self.canvases[BOARD].scene, board, options);
+        if !self.display_later() {
+            self.finish_board_rebuild();
+            let options = self.board_display_options();
+            if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+                pcb.display(&mut self.canvases[BOARD].scene, board, options);
+            }
         }
         let options = self.footprint_display_options();
         let editor = &mut self.footprint_editor;

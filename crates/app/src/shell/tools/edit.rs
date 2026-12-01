@@ -340,47 +340,6 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
     }));
 }
 
-fn place_after_undo(s: &mut State, m: &Move, placing: &Placing, at: V2) -> bool {
-    let select_added = |s: &mut State| {
-        let added = std::mem::take(&mut s.last_added).into_iter().collect();
-        s.set_selection(added);
-    };
-    match placing {
-        Placing::Footprint(lib_id) => s.engine_send_after_undo(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) }, super::footprint_place::wait),
-        Placing::Command(call) => {
-            let mut call = call.clone();
-            call.args["at"] = json!([at.x, at.y]);
-            let command = call.command.clone();
-            s.engine_send_after_undo(call, move |s| {
-                select_added(s);
-                s.ui.palette_open = true;
-                super::super::palette::open_form(s, &command);
-            })
-        }
-        Placing::Duplicate(call, _) | Placing::PinWire(call) => {
-            let (dx, dy) = offset(s, m);
-            let mut call = call.clone();
-            call.args["dx"] = json!(dx);
-            call.args["dy"] = json!(dy);
-            let pin_wire = matches!(placing, Placing::PinWire(_));
-            s.engine_send_after_undo(call, move |s| {
-                if !pin_wire {
-                    return select_added(s);
-                }
-                let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
-                s.set_selection(added);
-            })
-        }
-        Placing::Paste(call) => {
-            let mut call = call.clone();
-            let nm = editor(s).nm_per_iu();
-            call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
-            s.engine_send_after_undo(call, select_added)
-        }
-        Placing::Symbol(_) => false,
-    }
-}
-
 fn put_back(s: &mut State) {
     let _ = s.history_apply(false);
     s.set_selection(HashSet::new());
@@ -722,29 +681,25 @@ fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
 pub(in crate::shell) fn commit(s: &mut State) {
     let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
     m.boxes = None;
-    if let Some(placing) = &m.placing {
+    if let Some(placing) = m.placing.take() {
         let at = m.origin + m.shown;
-        if s.ui.view == View::Board && place_after_undo(s, &m, placing, at) {
-            return;
-        }
-        put_back(s);
+        let select_added = |s: &mut State| {
+            let added = std::mem::take(&mut s.last_added).into_iter().collect();
+            s.set_selection(added);
+        };
         match placing {
-            Placing::Footprint(lib_id) => {
-                s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
-                super::footprint_place::wait(s);
-            }
-            Placing::Command(call) => {
-                let mut call = call.clone();
+            Placing::Footprint(lib_id) => s.engine_send_after_undo(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) }, super::footprint_place::wait),
+            Placing::Command(mut call) => {
                 call.args["at"] = json!([at.x, at.y]);
                 let command = call.command.clone();
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
-                s.ui.palette_open = true;
-                super::super::palette::open_form(s, &command);
+                s.engine_send_after_undo(call, move |s| {
+                    select_added(s);
+                    s.ui.palette_open = true;
+                    super::super::palette::open_form(s, &command);
+                });
             }
-            Placing::Symbol(call) => {
-                let mut call = call.clone();
+            Placing::Symbol(mut call) => {
+                put_back(s);
                 call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
                 let again = call.command == "lib_text.add";
                 s.symbol_call(&call.command, call.args);
@@ -753,31 +708,25 @@ pub(in crate::shell) fn commit(s: &mut State) {
                     super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
                 }
             }
-            Placing::Duplicate(call, _) => {
+            Placing::Duplicate(mut call, _) => {
                 let (dx, dy) = offset(s, &m);
-                let mut call = call.clone();
                 call.args["dx"] = json!(dx);
                 call.args["dy"] = json!(dy);
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, select_added);
             }
-            Placing::PinWire(call) => {
+            Placing::PinWire(mut call) => {
                 let (dx, dy) = offset(s, &m);
-                let mut call = call.clone();
                 call.args["dx"] = json!(dx);
                 call.args["dy"] = json!(dy);
-                s.engine_call(call);
-                let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, |s| {
+                    let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+                    s.set_selection(added);
+                });
             }
-            Placing::Paste(call) => {
-                let mut call = call.clone();
+            Placing::Paste(mut call) => {
                 let nm = editor(s).nm_per_iu();
                 call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
-                s.engine_call(call);
-                let added = std::mem::take(&mut s.last_added).into_iter().collect();
-                s.set_selection(added);
+                s.engine_send_after_undo(call, select_added);
             }
         }
         return;

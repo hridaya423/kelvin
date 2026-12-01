@@ -10,7 +10,7 @@ pub(crate) struct EditTail {
 
 pub(crate) fn defers(action: Action) -> bool {
     match action {
-        Action::Undo | Action::Redo | Action::Delete => true,
+        Action::Undo | Action::Redo | Action::Delete | Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV => true,
         Action::BoardEdit(edit) => matches!(edit, Edit::RotateCcw | Edit::RotateCw | Edit::Flip | Edit::ToggleLock),
         Action::Command(id) => edit_keys::of_id(id).is_some_and(|edit| matches!(edit, Edit::RotateCcw | Edit::RotateCw | Edit::Flip | Edit::ToggleLock)),
         _ => false,

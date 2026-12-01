@@ -167,7 +167,10 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
-        let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
+        let started = std::time::Instant::now();
+        let applied = engine.apply(tx).map_err(|error| refused(&error.error));
+        eprintln!("kelvin: engine command {:.1} ms on the frame (inspector)", started.elapsed().as_secs_f64() * 1000.0);
+        let applied = applied?;
         if !applied.diff.is_empty() {
             self.refresh_after(&applied.diff);
         }

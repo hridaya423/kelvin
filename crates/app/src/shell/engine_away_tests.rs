@@ -1,0 +1,94 @@
+use std::collections::HashSet;
+
+use kelvin_engine::core::DocId;
+
+use super::State;
+use super::edit_tail_tests::key_of;
+use super::right_drag_tests::board;
+
+#[derive(Clone, Copy, Debug)]
+enum Input {
+    Key(&'static str),
+    Click(f32, f32),
+}
+
+const INPUTS: [Input; 9] = [
+    Input::Key("pcbnew.InteractiveEdit.rotateCcw"),
+    Input::Key("pcbnew.InteractiveEdit.flip"),
+    Input::Key("pcbnew.EditorControl.toggleLock"),
+    Input::Key("common.Interactive.undo"),
+    Input::Click(0.0, 0.0),
+    Input::Key("common.Interactive.delete"),
+    Input::Key("common.Interactive.undo"),
+    Input::Key("common.Interactive.undo"),
+    Input::Key("common.Interactive.redo"),
+];
+
+fn send(rt: &mut rune::Runtime<State>, input: Input, at: (f32, f32)) {
+    match input {
+        Input::Key(id) => {
+            let event = key_of(&rt.state, id);
+            rt.key(event);
+        }
+        Input::Click(dx, dy) => {
+            let (x, y) = (at.0 + dx, at.1 + dy);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        }
+    }
+}
+
+fn settle(rt: &mut rune::Runtime<State>) {
+    let mut quiet = 0;
+    for _ in 0..20_000 {
+        rt.frame(1.0 / 120.0);
+        if rt.state.away.is_some() {
+            quiet = 0;
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        quiet += 1;
+        if quiet == 10 {
+            rt.state.finish_board_rebuild();
+            return;
+        }
+    }
+    panic!("the engine came back");
+}
+
+fn editing(rt: &mut rune::Runtime<State>) {
+    rt.state.first_frame = true;
+    let footprint = rt.state.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
+    rt.state.set_selection(HashSet::from([footprint]));
+    rt.frame(1.0 / 120.0);
+}
+
+fn board_text(rt: &rune::Runtime<State>) -> String {
+    rt.state.engine.as_ref().unwrap().design().render(DocId::Board)
+}
+
+#[test]
+fn keys_and_clicks_sent_while_the_engine_is_away_wait_and_end_as_inputs_sent_one_at_a_time() {
+    let (Some((mut burst, at)), Some((mut one, _))) = (board(), board()) else { return };
+    editing(&mut burst);
+    editing(&mut one);
+    for input in INPUTS {
+        send(&mut burst, input, at);
+    }
+    burst.frame(1.0 / 120.0);
+    assert!(burst.state.away.is_some(), "the first key took the engine to its thread");
+    settle(&mut burst);
+    for input in INPUTS {
+        send(&mut one, input, at);
+        settle(&mut one);
+    }
+    assert_eq!(board_text(&burst), board_text(&one), "the board");
+    assert_eq!(burst.state.selected, one.state.selected, "the selection");
+    assert_eq!(burst.state.doc.components, one.state.doc.components, "the components");
+    assert_eq!(burst.state.doc.nets, one.state.doc.nets, "the nets");
+    let depth = |rt: &rune::Runtime<State>| rt.state.engine.as_ref().unwrap().undo_depth();
+    assert_eq!(depth(&burst), depth(&one), "the undo depth");
+    let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
+    assert_eq!(toasts(&burst), toasts(&one), "the toasts");
+}

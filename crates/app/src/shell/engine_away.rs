@@ -1,9 +1,10 @@
 use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Applied, BatchError, Call, Engine};
+use kelvin_engine::kiid::Kiid;
 use serde_json::json;
 
-use super::{State, View};
+use super::{BOARD, State, View};
 
 const COMMAND_STACK: usize = 8 << 20;
 
@@ -42,6 +43,7 @@ enum Returned {
 pub(crate) struct Away {
     running: JoinHandle<(Engine, Returned, f64)>,
     since: std::time::Instant,
+    hid: bool,
 }
 
 pub fn holds(s: &State) -> bool {
@@ -57,7 +59,7 @@ impl State {
         away
     }
 
-    fn send_away(&mut self, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
+    fn send_away(&mut self, hid: bool, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
         let Some(mut engine) = self.engine.take() else { return };
         let wake = self.waker.clone();
         let running = std::thread::Builder::new()
@@ -73,7 +75,7 @@ impl State {
                 (engine, returned, ran_ms)
             })
             .expect("the engine command thread starts");
-        self.away = Some(Away { running, since: std::time::Instant::now() });
+        self.away = Some(Away { running, since: std::time::Instant::now(), hid });
     }
 
     pub(crate) fn send_call_away(&mut self, call: &Call) -> bool {
@@ -82,10 +84,13 @@ impl State {
         }
         let calls = vec![call.clone()];
         match self.engine_command(&calls, false) {
-            Ok(command) => self.send_away(move |engine| {
-                let applied = command.run(engine);
-                Returned::Call(calls, applied)
-            }),
+            Ok(command) => {
+                let hid = self.hide_deleted(call);
+                self.send_away(hid, move |engine| {
+                    let applied = command.run(engine);
+                    Returned::Call(calls, applied)
+                });
+            }
             Err(error) => self.toast("Not done", error, false),
         }
         true
@@ -96,9 +101,16 @@ impl State {
             return false;
         }
         match self.history_ready() {
-            Ok(()) => self.send_away(move |engine| Returned::History(redo, if redo { engine.redo() } else { engine.undo() })),
+            Ok(()) => self.send_away(false, move |engine| Returned::History(redo, if redo { engine.redo() } else { engine.undo() })),
             Err(reason) => self.history_toast(redo, Err(reason)),
         }
+        true
+    }
+
+    fn hide_deleted(&mut self, call: &Call) -> bool {
+        let Some(pcb) = self.pcb.as_mut().filter(|_| call.command == "item.delete" && self.tools.active.is_none()) else { return false };
+        let ids: Vec<Kiid> = call.args["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+        pcb.hide(&mut self.canvases[BOARD].scene, &ids);
         true
     }
 
@@ -107,7 +119,7 @@ impl State {
     }
 
     pub(crate) fn take_engine_back(&mut self) -> bool {
-        let Some(Away { running, since }) = self.away.take() else { return false };
+        let Some(Away { running, since, hid }) = self.away.take() else { return false };
         let waited = std::time::Instant::now();
         let (engine, returned, ran_ms) = running.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if rune::is_headless() {
@@ -115,6 +127,9 @@ impl State {
         }
         eprintln!("kelvin: engine command {ran_ms:.1} ms, back after {:.1} ms", since.elapsed().as_secs_f64() * 1000.0);
         self.engine = Some(engine);
+        if hid && let Some(pcb) = self.pcb.as_mut() {
+            pcb.hide(&mut self.canvases[BOARD].scene, &[]);
+        }
         match returned {
             Returned::Call(calls, applied) => {
                 let applied = self.engine_applied(&calls, applied);

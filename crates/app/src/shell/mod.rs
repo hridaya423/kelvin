@@ -252,6 +252,8 @@ mod board_rebuild_tests;
 #[cfg(test)]
 mod edit_tail_tests;
 #[cfg(test)]
+mod engine_away_tests;
+#[cfg(test)]
 mod cross_probing_tests;
 mod cross_flash;
 #[cfg(test)]

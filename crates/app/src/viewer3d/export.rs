@@ -234,6 +234,12 @@ mod tests {
         assert!(corner.iter().zip([204u8, 204, 229]).all(|(a, b)| a.abs_diff(b) <= 3), "the exported corner {corner:?} is KiCad's background start colour");
         let built = s.viewer3d.built.as_ref().unwrap();
         assert_eq!([built.adapter.bg_color_top, built.adapter.bg_color_bot], screen, "the view keeps the chrome ground after the export");
+        let swatches = crate::shell::viewer3d::appearance::colors_as_drawn(&built.adapter);
+        let chrome = s.theme.c.ground.premul_srgb(1.0);
+        for (layer, drawn) in [(kelvin_engine::settings::layer_ids::LAYER_3D_BACKGROUND_TOP, chrome), (kelvin_engine::settings::layer_ids::LAYER_3D_BACKGROUND_BOTTOM, chrome)] {
+            let swatch = &swatches[&layer];
+            assert_eq!([swatch.r as f32, swatch.g as f32, swatch.b as f32, swatch.a as f32], drawn, "the background swatch shows what the view shows");
+        }
     }
 
     #[test]

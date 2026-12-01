@@ -83,9 +83,8 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
 }
 
 fn settings(p: &StartWizard, c: &Colors) -> El {
-    let previous = if p.found.is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
     let import = RadioGroup::new()
-        .item(RadioItem::new(previous, p.import_settings).on_select(|s: &mut State| s.start_wizard_import(true)))
+        .item(RadioItem::new(p.previous_version_label(), p.import_settings).on_select(|s: &mut State| s.start_wizard_import(true)))
         .build(&p.kit);
     let defaults = RadioGroup::new().item(RadioItem::new("Start with default settings", !p.import_settings).on_select(|s: &mut State| s.start_wizard_import(false))).build(&p.kit);
     let path = TextInput::new(&p.path)

@@ -316,6 +316,19 @@ pub fn display_error_message(s: &mut State, text: &str, extra_info: &str) {
     show(s, Dialog::new("Error", text, |_, _| {}).icon(Icon::Error).extra(extra_info));
 }
 
+pub fn display_save_error(s: &mut State, message: &str) {
+    show(
+        s,
+        Dialog::new("Error", message, |s, a| {
+            if a.reply == Reply::Yes {
+                s.run(super::keymap::Action::SaveAs);
+            }
+        })
+        .icon(Icon::Error)
+        .buttons(&[(Reply::Cancel, "Close"), (Reply::Yes, "Save As\u{2026}")], Some(Reply::Yes)),
+    );
+}
+
 pub fn html_message_box(s: &mut State, title: &str, text: &str) {
     show(s, Dialog::new(title, "", |_, _| {}).html(text));
 }
@@ -803,7 +816,7 @@ pub fn scene(s: &mut State, kind: &str) {
     let ignore = |_: &mut State, _: bool| {};
     match kind {
         "is-ok" => is_ok(s, "Delete the selected 3 items?", ignore),
-        "error" => display_error_message(s, "pic_programmer.kicad_pcb was not saved.", "The file or its folder is read-only, or another program holds the file. Save it to another folder with Save As\u{2026}"),
+        "error" => display_save_error(s, &super::words::save_failure("pic_programmer.kicad_pcb: Access is denied. (os error 5)", false)),
         "override-lock" => ask_override_lock(s, "The board file is open in another instance (user 'pcb' on 'workshop').", ignore),
         "revert" => confirm_revert(s, "Revert \"pic_programmer.kicad_pcb\" to the last saved state?", ignore),
         "unsaved" => unsaved_changes(s, "Save changes to \"pic_programmer.kicad_pcb\" before closing?", true, |_, _, _| {}),

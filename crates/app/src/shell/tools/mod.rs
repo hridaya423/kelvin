@@ -91,7 +91,7 @@ pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Lasso, Mode, Modifiers, Picked, select_poly};
-pub use sheet::SheetEditor;
+pub use sheet::{SheetEditor, label_of as sheet_item_label};
 pub use symbol::SymbolEditor;
 
 pub trait Editor {

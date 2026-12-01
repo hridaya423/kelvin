@@ -7,6 +7,7 @@ pub mod form_import;
 pub mod form_table;
 pub mod form_alternates;
 pub mod form_report;
+mod form_names;
 mod form_zone;
 pub mod hotkeys;
 pub mod menu;

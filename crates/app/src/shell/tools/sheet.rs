@@ -55,6 +55,12 @@ fn units(s: &State) -> Units {
     }
 }
 
+pub fn label_of(s: &State, id: Kiid) -> Option<String> {
+    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let item = s.sheets.as_ref()?.screen(schematic).items.iter().find(|item| item.uuid() == id)?;
+    Some(description(s, item))
+}
+
 fn description(s: &State, item: &SchItem) -> String {
     let units = units(s);
     let length = |a: V2, b: V2| units.message_text(f64::hypot(f64::from(b.x - a.x), f64::from(b.y - a.y)));

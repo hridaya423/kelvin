@@ -5,7 +5,7 @@
 
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{
-    BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, LEGACY_COLORS, LEGACY_PRESET_FLAG, LayerFlags,
+    BoardAdapter, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, LEGACY_COLORS, LEGACY_PRESET_FLAG, LayerFlags,
 };
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::color4d::Color4d;
@@ -367,7 +367,7 @@ impl State {
             self.toast("Colors from the board stackup", "Uncheck 'Use board stackup colors' to allow color editing.", false);
             return;
         }
-        let current = adapter.layer_colors().get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
+        let current = colors_as_drawn(adapter).get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
         let default = BoardAdapter::default_colors(&adapter.color_settings).get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
         self.ui.layer_picker = Some(Box::new(Picker::new(current, default, Host::Viewer3d(layer))));
     }
@@ -377,6 +377,16 @@ impl State {
         let Host::Viewer3d(layer) = picker.host else { return };
         self.set_layer_color_3d(layer, picker.color());
     }
+}
+
+pub fn colors_as_drawn(adapter: &BoardAdapter) -> std::collections::BTreeMap<i32, Color4d> {
+    let mut colors = adapter.layer_colors();
+    for (layer, default, drawn) in [(LAYER_3D_BACKGROUND_TOP, DEFAULT_BACKGROUND_TOP, adapter.bg_color_top), (LAYER_3D_BACKGROUND_BOTTOM, DEFAULT_BACKGROUND_BOT, adapter.bg_color_bot)] {
+        if colors.get(&layer).is_some_and(|color| [color.r as f32, color.g as f32, color.b as f32, color.a as f32] == default.map(|v| v as f32)) {
+            colors.insert(layer, Color4d::new(f64::from(drawn[0]), f64::from(drawn[1]), f64::from(drawn[2]), f64::from(drawn[3])));
+        }
+    }
+    colors
 }
 
 fn row_key(layer: i32) -> String {
@@ -542,7 +552,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
     let built = s.viewer3d.built.as_ref()?;
     let adapter = &built.adapter;
     let visible = adapter.visible_layers();
-    let colors = adapter.layer_colors();
+    let colors = colors_as_drawn(adapter);
     let rows = rows(adapter);
     let height: f32 = rows.iter().map(|row| if matches!(row, Row::Spacer) { SPACER_H } else { space::ROW_H }).sum();
     let header = row()

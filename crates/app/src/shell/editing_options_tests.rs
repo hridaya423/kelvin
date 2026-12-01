@@ -246,3 +246,42 @@ fn an_edit_hands_the_autoplace_options_of_the_editor_to_the_engine() {
     let options = s.engine.as_ref().unwrap().design().autoplace_options;
     assert!(!options.allow_rejustify && !options.align_to_grid);
 }
+
+#[test]
+fn an_engine_form_shows_the_names_of_the_selected_items_and_sends_their_ids() {
+    use super::palette::form::Input;
+    let Some(mut s) = board() else { return };
+    let (id, reference) = {
+        let footprint = &s.engine.as_ref().unwrap().design().pcb().footprints[0];
+        (footprint.uuid.to_string(), footprint.reference().to_owned())
+    };
+    s.set_selection(std::iter::once(footprint_id(&s)).collect());
+    let form = Form::new(&s, find_command("item.move").unwrap());
+    let shown = form.fields.iter().find(|field| field.def.name == "ids").map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    });
+    assert_eq!(shown.as_deref(), Some(reference.as_str()), "the field shows the reference and no id");
+    assert_eq!(form.call().args["ids"], serde_json::json!([id]), "the command still gets the id");
+}
+
+fn footprint_id(s: &State) -> kelvin_engine::kiid::Kiid {
+    s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid
+}
+
+#[test]
+fn a_camera_flight_that_a_key_starts_lands_at_once_and_one_that_the_pointer_starts_flies() {
+    use super::keymap::Action;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Board);
+    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
+    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 1e-5));
+    s.run(Action::ZoomFit);
+    assert!(s.canvases[super::BOARD].flying(), "a command from a menu or button keeps its short flight");
+    s.canvases[super::BOARD].land();
+    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 1e-5));
+    s.run_deferred(Action::ZoomFit);
+    assert!(!s.canvases[super::BOARD].flying(), "the same command from a key lands in the same frame");
+    let (_, scale) = s.canvases[super::BOARD].destination();
+    assert!(scale != 1e-5, "and it did frame the board");
+}

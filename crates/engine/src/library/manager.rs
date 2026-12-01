@@ -149,6 +149,21 @@ impl LibraryManager {
         cached(&self.footprints, row, || directory_stamp(&row.path), FootprintLibrary::load)
     }
 
+    pub fn loaded_symbol_library(&self, nickname: &str) -> Option<Arc<SymbolLibrary>> {
+        peek(&self.symbols, nickname)
+    }
+
+    pub fn loaded_footprint_library(&self, nickname: &str) -> Option<Arc<FootprintLibrary>> {
+        peek(&self.footprints, nickname)
+    }
+
+    pub fn all_loaded(&self, kind: LibraryKind) -> bool {
+        match kind {
+            LibraryKind::Symbol => loaded_all(&self.symbols, self.chooser_rows(kind)),
+            LibraryKind::Footprint => loaded_all(&self.footprints, self.chooser_rows(kind)),
+        }
+    }
+
     pub fn load_all(&self, kind: LibraryKind) {
         self.load_all_counting(kind, &AtomicUsize::new(0));
     }
@@ -223,6 +238,15 @@ fn forget_changed_rows<T>(cache: &mut BTreeMap<String, Cached<T>>, old: &[Librar
     for row in old.iter().filter(|row| !new.contains(row)) {
         cache.remove(&row.nickname);
     }
+}
+
+fn peek<T>(cache: &Cache<T>, nickname: &str) -> Option<Arc<T>> {
+    cache.lock().expect("a library load does not panic").get(nickname).and_then(|entry| entry.result.as_ref().ok().cloned())
+}
+
+fn loaded_all<'a, T>(cache: &Cache<T>, mut rows: impl Iterator<Item = &'a LibraryRow>) -> bool {
+    let cache = cache.lock().expect("a library load does not panic");
+    rows.all(|row| cache.contains_key(&row.nickname))
 }
 
 fn cached<T>(

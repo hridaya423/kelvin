@@ -115,7 +115,7 @@ fn main() {
         hold_input: Some(shell::holds_input),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
     };
-    let app = rune::App::new(spec);
+    let app = rune::App::new(spec).modifier_keys();
     #[cfg(windows)]
     let app = {
         let handle = app.handle();

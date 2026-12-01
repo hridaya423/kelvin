@@ -4,11 +4,11 @@ use kelvin_engine::action::find_action;
 use kelvin_engine::i18n::DEFAULT_LABEL;
 use kelvin_render::pcb::HighContrastMode;
 
-use super::super::keymap::Action;
+use super::super::keymap::{Action, Preset, kicad_caps};
 use super::super::language;
 use super::super::model::Units;
 use super::super::{State, View};
-use super::menu::target_of;
+use super::menu::{Pick, Row, target_of};
 use super::{Group, Hit, Target, disabled, fuzzy};
 
 #[derive(Clone, Copy)]
@@ -1042,6 +1042,88 @@ fn language_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
         let meta = if s.is_selected_language(language) { "On" } else { "Off" }.to_owned();
         hits.push(Hit { target: Target::Language(index), label, matched, meta, score, disabled: None });
     }
+}
+
+pub const BUTTON: &str = "menu-bar";
+
+#[cfg(test)]
+pub(crate) fn bar_targets(s: &State) -> Vec<Target> {
+    fn walk_rows(rows: &[Row], out: &mut Vec<Target>) {
+        for row in rows {
+            match row {
+                Row::Item { pick: Pick::Run(target), .. } => out.push(target.clone()),
+                Row::Submenu { rows, .. } => walk_rows(rows, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk_rows(&bar_rows(s), &mut out);
+    out
+}
+
+fn shown(s: &State, name: &str) -> bool {
+    !(EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes) && !(name == PCB_DESIGN_BLOCK_PANEL && !s.ui.advanced.enable_pcb_design_blocks)
+}
+
+fn item_row(s: &State, label: String, target: Target, checked: Option<bool>) -> Row {
+    let keys = match target {
+        Target::Command(action) => s.keymap.caps(action),
+        Target::Menu(name) if s.keymap.preset == Preset::KiCad => kicad_caps(name),
+        _ => Vec::new(),
+    };
+    Row::Item { label, keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked }
+}
+
+fn menu_rows(s: &State, items: &'static [Item]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for item in items {
+        match *item {
+            Sep if !matches!(rows.last(), None | Some(Row::Separator)) => rows.push(Row::Separator),
+            Sep => {}
+            S(title, sub) => {
+                let sub = menu_rows(s, sub);
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                }
+            }
+            Language => {
+                let languages = language::languages()
+                    .map(|(index, language)| {
+                        let shown = if language == DEFAULT_LABEL { s.tr(language).to_owned() } else { language.to_owned() };
+                        item_row(s, shown, Target::Language(index), Some(s.is_selected_language(language)))
+                    })
+                    .collect();
+                rows.push(Row::Submenu { title: "Set Language", rows: languages });
+            }
+            Plugins => {
+                for (entry, _) in crate::shell::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins) {
+                    rows.push(item_row(s, entry.name.clone(), Target::Plugin(entry.index), None));
+                }
+            }
+            ViewAsPng => rows.push(item_row(s, s.tr("View as PNG...").to_owned(), Target::Command(Action::FootprintExportView), None)),
+            _ => {
+                let Some((name, label)) = label_of(item) else { continue };
+                if !shown(s, name) {
+                    continue;
+                }
+                let target = target_of(s, name).unwrap_or(Target::Menu(name));
+                let checked = match target {
+                    Target::Command(action) if CHECKS.contains(&name) => checked(s, action),
+                    _ => None,
+                };
+                rows.push(item_row(s, s.tr(label).to_owned(), target, checked));
+            }
+        }
+    }
+    if rows.last() == Some(&Row::Separator) {
+        rows.pop();
+    }
+    rows
+}
+
+pub fn bar_rows(s: &State) -> Vec<Row> {
+    bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect()
 }
 
 pub fn groups(s: &State, q: &str) -> Vec<Group> {

@@ -288,6 +288,8 @@ mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
 #[cfg(test)]
+mod chooser_search_tests;
+#[cfg(test)]
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
@@ -2712,6 +2714,9 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if palette::menu::bar_key(s, ev, tx) {
+        return true;
+    }
     s.finish_edit();
     if !key_beside_rebuild(s, ev, tx) {
         s.finish_board_rebuild();

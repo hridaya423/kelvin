@@ -3,7 +3,7 @@
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::library::search::{SearchHit, search};
+use kelvin_engine::library::search::{SearchHit, chooser_search};
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::sch::lib_symbol::{PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
@@ -50,6 +50,7 @@ pub struct Chooser {
     pub footprint_status: &'static str,
     pub footprint_drawn: bool,
     pub units_open: Vec<String>,
+    previewed: Option<(String, i32, bool)>,
 }
 
 pub struct Blocks {
@@ -66,7 +67,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new() }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), previewed: None }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -88,6 +89,10 @@ impl Chooser {
     fn tree(&self) -> bool {
         self.grouped() || self.browsing()
     }
+
+    fn kind(&self) -> LibraryKind {
+        if self.footprints { LibraryKind::Footprint } else { LibraryKind::Symbol }
+    }
 }
 
 pub fn open(s: &mut State, power: bool) {
@@ -96,6 +101,7 @@ pub fn open(s: &mut State, power: bool) {
     }
     tools::selection_tool(s);
     s.chooser = Some(Chooser::new(power));
+    check_libraries(s, LibraryKind::Symbol);
     search_again(s);
 }
 
@@ -106,6 +112,7 @@ pub fn open_footprints(s: &mut State) {
     let mut chooser = Chooser::new(false);
     chooser.footprints = true;
     s.chooser = Some(chooser);
+    check_libraries(s, LibraryKind::Footprint);
     search_again(s);
 }
 
@@ -117,6 +124,7 @@ pub fn open_for_field(s: &mut State, field: &'static str) {
     chooser.footprints = true;
     chooser.for_field = Some(field);
     s.chooser = Some(chooser);
+    check_libraries(s, LibraryKind::Footprint);
     search_again(s);
 }
 
@@ -201,6 +209,10 @@ pub fn open_unfold(s: &mut State) {
 }
 
 pub fn search_again(s: &mut State) {
+    let searched = s.chooser.as_ref().filter(|chooser| chooser.blocks.is_none() && chooser.unfold.is_none() && !chooser.filter.text.trim().is_empty()).map(Chooser::kind);
+    if let Some(kind) = searched {
+        ensure_loading(s, kind);
+    }
     let (Some(chooser), Some(engine)) = (s.chooser.as_mut(), s.engine.as_ref()) else { return };
     let text = chooser.filter.text.trim().to_owned();
     if let Some(blocks) = &chooser.blocks {
@@ -218,8 +230,7 @@ pub fn search_again(s: &mut State) {
         chooser.hits = grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded);
         chooser.total = chooser.hits.len();
     } else {
-        let kind = if chooser.footprints { LibraryKind::Footprint } else { LibraryKind::Symbol };
-        let result = search(engine.libraries(), kind, &text, LIMIT, None);
+        let result = chooser_search(engine.libraries(), chooser.kind(), &text, LIMIT);
         chooser.hits = result.hits;
         chooser.total = result.total;
     }
@@ -228,6 +239,29 @@ pub fn search_again(s: &mut State) {
     }
     chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
     refresh_preview(s);
+}
+
+fn ensure_loading(s: &mut State, kind: LibraryKind) {
+    let Some(engine) = s.engine.as_ref() else { return };
+    if engine.libraries().all_loaded(kind) {
+        return;
+    }
+    if s.waker.is_none() {
+        engine.libraries().load_all(kind);
+    } else if s.library_load.is_none() {
+        super::library_load::start(s, super::library_load::Then::Search(kind));
+    }
+}
+
+fn check_libraries(s: &mut State, kind: LibraryKind) {
+    match s.engine.as_ref() {
+        Some(engine) if engine.libraries().all_loaded(kind) => engine.libraries().load_all(kind),
+        _ => ensure_loading(s, kind),
+    }
+}
+
+pub fn loading(s: &State) -> bool {
+    s.library_load.is_some() && s.chooser.as_ref().is_some_and(|chooser| s.engine.as_ref().is_some_and(|engine| !engine.libraries().all_loaded(chooser.kind())))
 }
 
 fn units_of(libraries: &LibraryManager, hit: &SearchHit) -> i32 {
@@ -441,9 +475,15 @@ fn refresh_block_preview(s: &mut State, block: Option<String>) {
 }
 
 fn refresh_preview(s: &mut State) {
-    let Some(chooser) = s.chooser.as_ref() else { return };
+    let Some(chooser) = s.chooser.as_mut() else { return };
     let lib_id = chooser.hit().map(|hit| hit.lib_id.clone()).filter(|id| !id.is_empty() && chooser.unfold.is_none());
     let unit = chooser.hit().map_or(1, |hit| hit.unit.max(1));
+    let shown = lib_id.as_ref().map(|lib_id| (lib_id.clone(), unit, chooser.tab3d));
+    if shown.is_some() && shown == chooser.previewed && chooser.blocks.is_none() {
+        return;
+    }
+    chooser.previewed = shown;
+    let chooser = &*chooser;
     if chooser.blocks.is_some() {
         refresh_block_preview(s, lib_id);
         return;
@@ -627,10 +667,20 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             let (id, open) = (hit.lib_id.clone(), chooser.units_open.contains(&hit.lib_id));
             cell.key(format!("chooser-units-{i}")).cursor(Cursor::Pointer).role("button").label(if open { "Hide units" } else { "Show units" }).on_press(move |s: &mut State| toggle_units(s, &id)).child(icon(if open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted))
         });
+        let count = (hit.pins > 0 && hit.unit == 0 && chooser.unfold.is_none() && chooser.blocks.is_none()).then(|| {
+            let noun = match (chooser.footprints, hit.pins == 1) {
+                (true, true) => "pad",
+                (true, false) => "pads",
+                (false, true) => "pin",
+                (false, false) => "pins",
+            };
+            el().w(56.0).justify_end().child(text(format!("{} {noun}", hit.pins)).font(ty::FIGURE).color(c.ink_muted))
+        });
         base.pl(if member || chooser.grouped() { 28.0 } else { 8.0 })
             .children(lead)
-            .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
+            .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(marked_name(&hit.name, &chooser.filter.text, c).truncate()))
             .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
+            .children(count)
     });
     let header = super::chooser_columns::configurable(chooser).then(|| {
         let name_w = el().w(200.0).child(text("Item").font(ty::LABEL).color(c.ink_muted));
@@ -638,6 +688,21 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         if with_description { header.child(el().grow(1.0).min_w(0.0).child(text("Description").font(ty::LABEL).color(c.ink_muted))) } else { header.child(el().grow(1.0)) }
     });
     col().key("chooser-rows").gap(2.0).children(header).children(list)
+}
+
+pub(super) fn marks(name: &str, filter: &str) -> Vec<(usize, usize)> {
+    let lowered = name.to_lowercase();
+    if lowered.len() != name.len() {
+        return Vec::new();
+    }
+    let mut marks: Vec<(usize, usize)> = filter.split_whitespace().map(str::to_lowercase).filter_map(|word| lowered.find(&word).map(|at| (at, at + word.len()))).collect();
+    marks.sort_unstable();
+    marks
+}
+
+fn marked_name(name: &str, filter: &str, c: &crate::theme::Colors) -> El {
+    let spans = marks(name, filter).into_iter().map(|(start, end)| rune::Span { start: start as u32, end: end as u32, color: Some(c.accent), ..rune::Span::default() }).collect();
+    rune::rich(name.to_owned(), spans).font(ty::LABEL).color(c.ink)
 }
 
 fn buttons(s: &State, chooser: &Chooser) -> El {
@@ -753,6 +818,7 @@ fn detail(s: &State, chooser: &Chooser) -> El {
         (Some(hit), _) if chooser.unfold.is_some() => format!("{} · a wire and a label of this name, from the bus", hit.lib_id),
         (Some(_), _) if chooser.browsing() => "Open a library to see its footprints, or type a name, a package such as 0603, or a keyword.".to_owned(),
         (Some(_), _) if chooser.grouped() => "Open a library to see its symbols, or type a name, a value such as 10k, or a keyword.".to_owned(),
+        (_, false) if loading(s) => "Loading the libraries: the list completes when they are loaded.".to_owned(),
         (Some(_), _) if chooser.total > SHOWN => format!("{} more match; type to narrow the list.", chooser.total - SHOWN),
         (Some(_), _) => String::new(),
         (None, true) if chooser.footprints => "Type a name, a package such as 0603, or a keyword.".to_owned(),

@@ -49,12 +49,19 @@ fn switch(s: &State, c: &Colors) -> El {
 
 pub fn identity(s: &State) -> El {
     let c = &s.theme.c;
+    let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::palette::menubar::BUTTON));
+    let menus = super::chrome::icon_button(c, super::palette::menubar::BUTTON.into(), &icons::MENU, space::ROW_H, open)
+        .role("button")
+        .label("Menus")
+        .help("Menus")
+        .help_keys(["Alt"])
+        .on_press(|s: &mut State| super::palette::menu::toggle_bar(s, None));
     pill(c)
         .key("identity")
-        .pl(10.0)
+        .pl(4.0)
         .pr(4.0)
-        .gap(10.0)
-        .child(icon(&icons::MARK, 16.0).color(c.ink))
+        .gap(8.0)
+        .child(menus)
         .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
         .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
         .children(crate::vcs::branch_pill(s))

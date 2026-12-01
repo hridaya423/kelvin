@@ -90,9 +90,15 @@ The bar (every frame under 8.33 ms on the RTX and 16.7 ms on the UHD) is not met
 
 | Check | Result |
 | --- | --- |
-| `engine_away_tests`, `shown_board_tests`, `edit_tail_tests` | 11 of 11 pass. New: the move drop, palette picks, keys and a click sent while the engine is away end as inputs sent one at a time (board, selection, components, undo depth, toasts); the same on the schematic; A41's view test extended with sketch pads, zone outline, sketch pads with high contrast, zone filled. A41's two edit-tail tests failed on this branch, and by reading they fail at the start commit too (the same code path: their keys go to A39's thread since A39's merge; not run on the start program); they now take the engine back before they look at the rebuild |
+| `engine_away_tests`, `shown_board_tests`, `edit_tail_tests` | 11 of 11 pass. New: the move drop, palette picks, keys and a click sent while the engine is away end as inputs sent one at a time (board, selection, components, undo depth, toasts); the same on the schematic; A41's view test extended with sketch pads, zone outline, sketch pads with high contrast, zone filled. A41's two edit-tail tests (`a_third_edit_key_on_one_selected_item_...`, `a_view_key_sent_while_a_rebuild_runs_...`) fail at the start commit (run on the start sources at 06:54: both fail at the same lines): their keys go to A39's thread since A39's merge. They now take the engine back before they look at the rebuild |
 | Snapshots: A41's 14 cases and 4 new (`e-drop-undo`, `e-sketch`, `e-form-rotate`, `e-drop-delete`), start against end | RTX 0 different pixels in all 18; UHD 0 different pixels in all 18 |
 | Saved files (`SAVE=1 KEEP=1`), start against end | `seq_e` (both adapters), `seq_sch`, `seq_i`: every board and schematic file equal, except one table `uuid` in `power.kicad_sch`, which the loader makes at random for a table without one (two start runs differ in the same way: `8886431f` and `d26c7eff`). `.history` differs by commit time |
+| UHD `edit-click`, 40 runs of the end program against the start program's picture | 0 wrong pictures of 40 |
+| `cargo check --profile perf --workspace --all-targets` | passes |
+| `cargo run --profile perf -p xtask -- comments` | 0 forbidden |
+| `cargo test --profile perf -p kelvin-app --bin kelvin-app` | 1,540 passed, 2 failed, 26 ignored (188 s). The known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`, and `board_rebuild_tests::a_selected_footprint_deleted_while_a_rebuild_runs_is_described_from_the_shown_board_without_a_panic` ("a click picks from the drawn board", line 148). That test fails at the start commit too (run on the start sources at 06:54, same line, 3 of 3 runs alone): it is not this branch's. It uses `engine_apply` with no key and no new entry point; my diff does not touch its path |
+| `cargo test --profile perf -p kelvin-render --lib` | 84 passed, 0 failed |
+| `px.sh` | not run: it compares the render crate's `pcb_snap` program, and this branch changes 0 lines in `crates/render` and `crates/engine` |
 
 ## Waiting on the disk
 

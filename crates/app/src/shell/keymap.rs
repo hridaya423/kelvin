@@ -1600,7 +1600,7 @@ mod tests {
         let mut key = None;
         for part in chord.split('+') {
             match part {
-                "mod" => (mods.cmd, mods.ctrl) = (true, true),
+                "mod" => (mods.cmd, mods.ctrl, mods.logo) = (true, !cfg!(target_os = "macos"), cfg!(target_os = "macos")),
                 "alt" => mods.alt = true,
                 "shift" => mods.shift = true,
                 text => key = Some(rune::Key::Text(text.to_owned())),

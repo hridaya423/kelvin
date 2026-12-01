@@ -37,7 +37,7 @@ fn event(chord: &str) -> KeyEvent {
     let mut key = None;
     for part in chord.split('+') {
         match part {
-            "mod" => (mods.cmd, mods.ctrl) = (true, true),
+            "mod" => (mods.cmd, mods.ctrl, mods.logo) = (true, !cfg!(target_os = "macos"), cfg!(target_os = "macos")),
             "alt" => mods.alt = true,
             "shift" => mods.shift = true,
             "delete" => key = Some(Key::Delete),

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_multichannel_repeat_layout.cpp (DIALOG_MULTICHANNEL_REPEAT_LAYOUT: the reference rule area, the anchor footprint, the target rule areas with their compatibility and the copy options).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key, unchanged};
@@ -79,13 +80,18 @@ fn listed_areas(s: &State) -> Vec<Value> {
     listed["areas"].as_array().cloned().unwrap_or_default()
 }
 
-fn selected_reference(s: &State, areas: &[Value]) -> Vec<String> {
+fn selected_with_members(s: &State) -> Vec<Kiid> {
     let mut selected = s.shown_selection();
     if let Some(engine) = s.engine.as_ref() {
         let groups = &engine.design().pcb().groups;
         let members: Vec<_> = groups.iter().filter(|group| selected.contains(&group.uuid)).flat_map(|group| group.members.iter().copied()).collect();
         selected.extend(members);
     }
+    selected
+}
+
+fn selected_reference(s: &State, areas: &[Value]) -> Vec<String> {
+    let selected = selected_with_members(s);
     areas.iter().filter_map(|area| area["id"].as_str()).filter(|id| selected.iter().any(|picked| picked.to_string() == *id)).map(str::to_owned).collect()
 }
 
@@ -93,13 +99,15 @@ pub fn needs_reference(s: &State) -> bool {
     selected_reference(s, &listed_areas(s)).len() != 1
 }
 
-pub fn is_reference_area(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
+pub fn is_reference_area(s: &State, id: Kiid) -> bool {
     listed_areas(s).iter().any(|area| area["id"].as_str() == Some(id.to_string().as_str()))
 }
 
 pub fn why_not(s: &State) -> Option<&'static str> {
-    let areas = listed_areas(s);
-    if selected_reference(s, &areas).len() != 1 {
+    let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return None };
+    let areas: Vec<Kiid> = board.zones.iter().filter(|zone| zone.is_rule_area && zone.placement_enabled).map(|zone| zone.uuid).collect();
+    let selected = selected_with_members(s);
+    if areas.iter().filter(|area| selected.contains(area)).count() != 1 {
         None
     } else if areas.len() < 2 {
         Some(NO_TARGETS)

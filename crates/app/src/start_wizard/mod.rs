@@ -100,6 +100,10 @@ impl StartWizard {
         self.at + 1 == self.pages.len()
     }
 
+    pub fn previous_version_label(&self) -> &'static str {
+        if self.found.is_empty() && self.path.text.trim().is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" }
+    }
+
     pub fn path_is_valid(&self) -> bool {
         is_settings_path_valid(Path::new(self.path.text.trim()))
     }

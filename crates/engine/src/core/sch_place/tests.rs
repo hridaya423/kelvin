@@ -200,3 +200,66 @@ fn a_symbol_placed_with_autoplace_off_keeps_the_field_positions_of_the_library()
     };
     assert_ne!(field_positions("autoplace-on", true), field_positions("autoplace-off", false));
 }
+
+const SYMBOL: &str = "cccccccc-0000-4000-8000-0000000000a1";
+
+fn engine_with_symbol(name: &str, orientation: i32) -> Engine {
+    let file = dir(name).join("t.kicad_sch");
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) \
+             (symbol (lib_id \"Device:R\") (at 50.8 50.8 {orientation}) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+             (uuid \"{SYMBOL}\") \
+             (property \"Reference\" \"R1\" (at 53.34 49.53 0) (effects (font (size 1.27 1.27)) (justify left))) \
+             (property \"Value\" \"10k\" (at 53.34 52.07 0) (effects (font (size 1.27 1.27)) (justify left)))) \
+             (embedded_fonts no))\n"
+        ),
+    )
+    .unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn the_symbol(engine: &Engine) -> crate::sch::symbol::Symbol {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) => Some(symbol.clone()),
+        _ => None,
+    }).unwrap()
+}
+
+#[test]
+fn a_field_moves_turns_mirrors_and_hides_alone_as_kicad_does_and_the_symbol_stays() {
+    for orientation in [0, 90] {
+        let mut engine = engine_with_symbol(&format!("field-items-{orientation}"), orientation);
+        let before = the_symbol(&engine);
+        let reference = crate::sch::field::symbol_field_item_id(before.uuid, 0).to_string();
+        let value = crate::sch::field::symbol_field_item_id(before.uuid, 1).to_string();
+
+        edit(&mut engine, "item.move", json!({ "ids": [reference.clone()], "dx": nm(2 * G), "dy": 0 }));
+        let moved = the_symbol(&engine);
+        assert_eq!((moved.position, moved.transform), (before.position, before.transform), "the symbol stays");
+        let drawn = |symbol: &crate::sch::symbol::Symbol, at: usize| crate::sch::bounding_box::field_drawn_pos(symbol, symbol.fields[at].text.pos);
+        assert_eq!(drawn(&moved, 0), drawn(&before, 0) + V2::new(2 * G, 0), "the field follows the move in the drawing ({orientation})");
+        assert_eq!(moved.fields[1].text.pos, before.fields[1].text.pos, "the other field stays");
+        assert!(!moved.fields_autoplaced, "a moved field is placed by hand");
+
+        edit(&mut engine, "item.rotate", json!({ "ids": [value.clone()] }));
+        let turned = the_symbol(&engine);
+        assert_eq!(turned.fields[1].text.angle, 90.0, "one field turns its text");
+        assert_eq!(turned.fields[1].text.pos, moved.fields[1].text.pos, "and stays where it is");
+        assert_eq!(turned.fields[0].text.angle, moved.fields[0].text.angle);
+        assert_eq!(turned.transform, before.transform);
+
+        edit(&mut engine, "item.mirror", json!({ "ids": [value.clone()], "flip": "left_right" }));
+        let mirrored = the_symbol(&engine);
+        assert_ne!(mirrored.fields[1].text.h_align, turned.fields[1].text.h_align, "the justification flips");
+
+        edit(&mut engine, "item.delete", json!({ "ids": [reference] }));
+        let hidden = the_symbol(&engine);
+        assert!(!hidden.fields[0].text.visible && hidden.fields.len() == before.fields.len(), "a deleted field is hidden and stays");
+        assert!(hidden.fields[1].text.visible);
+        assert_eq!(hidden.uuid, before.uuid);
+    }
+}

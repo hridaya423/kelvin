@@ -58,6 +58,7 @@ pub struct Field {
     pub three_state: bool,
     pub read_only: bool,
     pub(crate) coordinate: Option<(OriginTransforms, CoordType)>,
+    pub(super) named: super::form_names::Named,
 }
 
 pub struct Pick {
@@ -225,7 +226,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: friendly_label(def.name), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: friendly_label(def.name), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None, named: Vec::new() };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -330,7 +331,12 @@ impl Field {
             Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
             Input::Many(ticked) => Some(Value::Array(self.picks.iter().zip(ticked).filter(|(_, on)| **on).map(|(pick, _)| Value::String(pick.value.clone())).collect())),
             Input::Text(edit) => {
-                let raw = edit.text.trim();
+                let mapped;
+                let mut raw = edit.text.trim();
+                if !self.named.is_empty() {
+                    mapped = super::form_names::ids_of(&self.named, raw);
+                    raw = &mapped;
+                }
                 if let Some(pick) = self.by_label.then(|| self.picks.iter().find(|pick| pick.label == raw)).flatten() {
                     return Some(Value::String(pick.value.clone()));
                 }
@@ -345,11 +351,7 @@ fn is_point_list(schema: &Value) -> bool {
 }
 
 pub(crate) fn exact_length(nm: i64, units: Units) -> String {
-    match units {
-        Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
-        Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
-        Units::Inch => trim_zeros(&format!("{:.6}", nm as f64 / 25_400_000.0)),
-    }
+    field_length(nm, units)
 }
 
 fn trim_zeros(number: &str) -> String {
@@ -491,7 +493,13 @@ impl Form {
                     ("symbol", Some("string"), _) if open_symbol.is_some() => open_symbol.map_or("", |(_, name)| name).to_owned(),
                     _ => String::new(),
                 };
-                if let Input::Text(edit) = &mut field.input {
+                let ids = field.holds_ids() || (field.kind() == Some("string") && field.schema.get("format").and_then(Value::as_str) == Some("uuid"));
+                if ids && !selected.is_empty() && prefill == selected.join(", ") {
+                    field.named = super::form_names::named_selection(s, &selected);
+                    if let Input::Text(edit) = &mut field.input {
+                        *edit = TextEdit::new(&super::form_names::shown(&field.named));
+                    }
+                } else if let Input::Text(edit) = &mut field.input {
                     *edit = TextEdit::new(&prefill);
                 }
                 field
@@ -1671,7 +1679,7 @@ fn footer(s: &State, form: &Form) -> El {
     let main = |key: String, label: &str| button_caps(k, c, key, label, vec!["Enter".to_owned()], Weight::Primary).on_press(enter).opacity(if ready { 1.0 } else { 0.4 });
     let Some(dialog) = form.dialog else {
         let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() });
-        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb));
+        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb).default_button());
     };
     let others: Vec<El> = dialog.buttons.iter().enumerate().map(|(i, b)| {
         if dialog.default == Some(i) { main(format!("dialog-button-{i}"), b.label).default_button() } else { button(k, format!("dialog-button-{i}"), b.label, Weight::Secondary).on_press(b.press) }
@@ -1761,6 +1769,20 @@ mod tests {
         assert_eq!(length_nm("100mil", Units::Mm), Some(2_540_000));
         assert_eq!(length_nm("1 + 1", Units::Mil), Some(50_800));
         assert_eq!(length_nm("abc", Units::Mm), None);
+    }
+
+    #[test]
+    fn a_prefilled_length_field_run_unchanged_sends_the_same_value_in_every_unit() {
+        static WIDTH: ArgDef = ArgDef::new("width", ArgKind::Integer, "A width in nanometres.");
+        let properties = schema(&[WIDTH])["properties"].clone();
+        for nm in [78_867_123_i64, 110_490_001, 1, 25_399, 123_456_789, -3_333_333, 0] {
+            for units in [Units::Mm, Units::Mil, Units::Inch] {
+                let mut field = Field::new(&WIDTH, properties["width"].clone());
+                field.input = Input::Text(TextEdit::new(&field_length(nm, units)));
+                assert_eq!(field.value(units), Some(json!(nm)), "{nm} nm in {units:?} reads {:?}", field_length(nm, units));
+            }
+        }
+        assert_eq!(field_length(78_867_123, Units::Mm), "78.867123");
     }
 
     #[test]

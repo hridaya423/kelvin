@@ -300,7 +300,7 @@ fn footer(p: &Pcm, c: &Colors) -> El {
         None => (String::new(), c.ink_muted),
     };
     let pending = p.pending.len();
-    let apply = Button::new(if pending == 0 { "Apply Pending Changes".to_owned() } else { format!("Apply Pending Changes ({pending})") }).variant(ButtonVariant::Submit).disabled(pending == 0).on_press(|s: &mut State| s.pcm_apply()).build(&p.kit).key("pcm-apply");
+    let apply = Button::new(if pending == 0 { "Apply Pending Changes".to_owned() } else { format!("Apply Pending Changes ({pending})") }).variant(ButtonVariant::Submit).disabled(pending == 0).on_press(|s: &mut State| s.pcm_apply()).build(&p.kit).key("pcm-apply").default_button();
     let discard = Button::new("Discard Pending Changes").variant(ButtonVariant::Neutral).disabled(pending == 0).on_press(|s: &mut State| s.pcm_discard(None)).build(&p.kit).key("pcm-discard-all");
     row().h(FOOTER_H)
         .px(16.0)
@@ -350,7 +350,7 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
         kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
         kelvin_engine::project::archiver::Report::Error(message) => text(error_words(p, message)).font(ty::LABEL).color(c.error).wrap(),
     }));
-    let close = Button::new("Close").variant(ButtonVariant::Submit).disabled(!progress.finished).on_press(|s: &mut State| s.pcm_finish_progress()).build(&p.kit).key("pcm-progress-close");
+    let close = Button::new("Close").variant(ButtonVariant::Submit).disabled(!progress.finished).on_press(|s: &mut State| s.pcm_finish_progress()).build(&p.kit).key("pcm-progress-close").default_button();
     let sheet = card(c, "pcm-progress", 460.0, "Applying Package Changes")
         .child(row().h(HEADER_H).px(20.0).items_center().child(text("Applying Package Changes").font(ty::BODY_STRONG).color(c.ink)))
         .child(steps)
@@ -439,7 +439,7 @@ fn repositories(p: &Pcm, m: &Manage, c: &Colors) -> El {
         .child(small("Remove", "pcm-repository-remove", |s| s.pcm_manage_remove()));
     let error = m.error.clone().map(|message| row().px(20.0).child(text(message).font(ty::LABEL).color(c.error).wrap()));
     let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.pcm_manage_cancel()).build(&p.kit).key("pcm-repository-cancel");
-    let save = Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pcm_manage_save()).build(&p.kit).key("pcm-repository-save");
+    let save = Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pcm_manage_save()).build(&p.kit).key("pcm-repository-save").default_button();
     let sheet = card(c, "pcm-manage-sheet", 720.0, "Manage Repositories")
         .child(row().h(HEADER_H).px(20.0).items_center().child(text("Manage Repositories").font(ty::BODY_STRONG).color(c.ink)))
         .child(rows)

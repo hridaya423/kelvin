@@ -192,6 +192,7 @@ pub mod sch_create;
 pub mod sch_label_orientation;
 pub mod sch_cvpcb;
 pub mod sch_delete;
+mod sch_field_items;
 pub mod sch_drag;
 pub mod sch_draw;
 mod sch_import_graphics;

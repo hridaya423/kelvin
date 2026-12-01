@@ -57,8 +57,14 @@ impl State {
     pub(crate) fn run_deferred(&mut self, action: Action) {
         self.defer_refresh = defers(action);
         self.ui.by_key = true;
+        let flying: Vec<bool> = self.canvases.iter().map(|canvas| canvas.flying()).collect();
         self.run(action);
         self.ui.by_key = false;
         self.defer_refresh = false;
+        for (canvas, was) in self.canvases.iter_mut().zip(flying) {
+            if !was {
+                canvas.land();
+            }
+        }
     }
 }

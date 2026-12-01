@@ -7,6 +7,8 @@ use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem, glyphs};
 
+use super::chrome::{Weight, button_caps_if, button_if};
+
 use super::State;
 use super::confirm_html::{self, Block};
 use super::reorderable::Reorderable;
@@ -314,6 +316,23 @@ pub fn display_error(s: &mut State, text: &str) {
 
 pub fn display_error_message(s: &mut State, text: &str, extra_info: &str) {
     show(s, Dialog::new("Error", text, |_, _| {}).icon(Icon::Error).extra(extra_info));
+}
+
+pub(crate) fn destructive(label: &str) -> bool {
+    ["delete", "remove", "discard", "clear", "erase", "revert", "overwrite"].iter().any(|word| label.to_lowercase().contains(word))
+}
+
+pub fn display_save_error(s: &mut State, message: &str) {
+    show(
+        s,
+        Dialog::new("Error", message, |s, a| {
+            if a.reply == Reply::Yes {
+                s.run(super::keymap::Action::SaveAs);
+            }
+        })
+        .icon(Icon::Error)
+        .buttons(&[(Reply::Cancel, "Close"), (Reply::Yes, "Save As\u{2026}")], Some(Reply::Yes)),
+    );
 }
 
 pub fn html_message_box(s: &mut State, title: &str, text: &str) {
@@ -764,24 +783,45 @@ pub fn view(s: &State) -> Option<rune::El> {
     }
     let buttons = dialog.buttons.iter().zip(shown.buttons).map(|((reply, _), label)| {
         let reply = *reply;
-        let variant = if dialog.default == Some(reply) { ButtonVariant::Submit } else { ButtonVariant::Ghost };
-        Button::new(label).variant(variant).disabled(reply != Reply::Cancel && dialog.nothing_marked()).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
+        let key = format!("confirm-{reply:?}");
+        let enabled = reply == Reply::Cancel || !dialog.nothing_marked();
+        let button = if dialog.default == Some(reply) && destructive(&label) {
+            button_if(k, key, &label, Weight::Primary, enabled)
+        } else if dialog.default == Some(reply) {
+            button_caps_if(k, c, key, &label, vec!["Enter".to_owned()], Weight::Primary, enabled).default_button()
+        } else {
+            button_if(k, key, &label, Weight::Secondary, enabled)
+        };
+        button.on_press(move |s: &mut State| answer(s, reply))
     });
-    let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
+    let heading = if shown.title.is_empty() {
+        match dialog.icon {
+            Icon::Error => "Error",
+            Icon::Warning => "Warning",
+            Icon::Information => "Information",
+            Icon::Question => "Question",
+            Icon::None => "Confirm",
+        }
+        .to_owned()
+    } else {
+        shown.title.clone()
+    };
+    let header = row().h(space::DIALOG_HEADER_H).px(space::DIALOG_PAD).items_center().child(text(heading).font(ty::BODY_STRONG).color(c.ink));
+    let footer = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(spacer()).children(buttons);
     let card = col()
         .key("confirm-card")
         .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 || dialog.list.is_some() || dialog.reorder.is_some() { CARD_W_MANY_BUTTONS } else { CARD_W })
-        .padding(20.0)
-        .gap(16.0)
         .fill(c.overlay)
         .radius(radius::PANEL)
         .border(0.5, c.edge)
         .shadow(16.0, 48.0, c.shadow)
+        .clip_rounded(radius::PANEL)
         .role("alertdialog")
         .label(shown.title)
-        .children(title)
-        .child(row().gap(space::ROW_PAD + 4.0).items_start().children(glyph(c, dialog.icon)).child(body))
-        .child(row().gap(8.0).child(spacer()).children(buttons));
+        .child(header)
+        .child(el().h(0.5).fill(c.rule))
+        .child(row().gap(space::ROW_PAD + 4.0).items_start().px(space::DIALOG_PAD).py(space::DIALOG_PAD).children(glyph(c, dialog.icon)).child(body))
+        .child(footer);
     let escape = dialog.escape_reply();
     Some(
         el().key("confirm-scrim")
@@ -802,7 +842,7 @@ pub fn scene(s: &mut State, kind: &str) {
     let ignore = |_: &mut State, _: bool| {};
     match kind {
         "is-ok" => is_ok(s, "Delete the selected 3 items?", ignore),
-        "error" => display_error_message(s, "pic_programmer.kicad_pcb was not saved.", "The file or its folder is read-only, or another program holds the file. Save it to another folder with Save As\u{2026}"),
+        "error" => display_save_error(s, &super::words::save_failure("pic_programmer.kicad_pcb: Access is denied. (os error 5)", false)),
         "override-lock" => ask_override_lock(s, "The board file is open in another instance (user 'pcb' on 'workshop').", ignore),
         "revert" => confirm_revert(s, "Revert \"pic_programmer.kicad_pcb\" to the last saved state?", ignore),
         "unsaved" => unsaved_changes(s, "Save changes to \"pic_programmer.kicad_pcb\" before closing?", true, |_, _, _| {}),

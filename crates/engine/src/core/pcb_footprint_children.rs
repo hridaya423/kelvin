@@ -79,6 +79,44 @@ pub(super) fn split(commit: &Commit, ids: &[Kiid], pads_stand_for_footprint: boo
     Ok((top, children))
 }
 
+pub(super) fn split_texts(commit: &Commit, ids: &[Kiid]) -> (Vec<Kiid>, Vec<Child>) {
+    let mut others = Vec::new();
+    let mut texts: Vec<Child> = Vec::new();
+    for &id in ids {
+        let child = match commit.find(id) {
+            Err(CommandError::InsideItem { id, parent }) => footprint_of(commit, parent).and_then(|footprint| kind_in(footprint, id)).filter(|&kind| kind != Kind::Pad).map(|kind| Child { footprint: parent, id, kind }),
+            _ => None,
+        };
+        match child {
+            Some(child) if !texts.contains(&child) => texts.push(child),
+            Some(_) => {}
+            None => others.push(id),
+        }
+    }
+    texts.retain(|child| !others.contains(&child.footprint));
+    (others, texts)
+}
+
+pub(super) fn move_by(commit: &mut Commit, child: Child, delta: V2) -> Result<(), CommandError> {
+    modify(commit, child, |footprint| match child.kind {
+        Kind::Field => {
+            if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == child.id) {
+                field.text.base.pos = field.text.base.pos + delta;
+            }
+        }
+        Kind::Text => {
+            for drawing in &mut footprint.drawings {
+                if let Drawing::Text(text) = drawing
+                    && text.uuid == child.id
+                {
+                    text.base.pos = text.base.pos + delta;
+                }
+            }
+        }
+        Kind::Pad => {}
+    })
+}
+
 pub(super) fn position(commit: &Commit, child: Child) -> Option<V2> {
     let footprint = footprint_of(commit, child.footprint)?;
     match child.kind {

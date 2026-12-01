@@ -11,6 +11,8 @@ pub struct ElementInfo {
     pub focusable: bool,
     pub focused: bool,
     pub focus_visible: bool,
+    /// Return presses it: an `El::default_button` with an `on_press`.
+    pub default_button: bool,
     pub inert: bool,
     /// Playing its exit transition, or inside an element that is. Lookups by key treat it
     /// as gone; it stays listed so tools can watch the exit.
@@ -307,6 +309,7 @@ impl<S: 'static> Runtime<S> {
                     focusable: self.can_focus(i),
                     focused: self.focus.path() == Some(&n.path),
                     focus_visible: self.focus.keyboard() && self.focus.path() == Some(&n.path),
+                    default_button: n.focus.default && n.handlers.on_press.is_some(),
                     inert: !self.allowed(i) || exiting,
                     exiting,
                     path: n.path.clone(),
@@ -364,7 +367,7 @@ impl<S: 'static> Runtime<S> {
                 trace_name: None,
                 trace_namespace: None,
                 loop_phase: None,
-                focusable: false, focused: false, focus_visible: false, inert: true, exiting: false,
+                focusable: false, focused: false, focus_visible: false, default_button: false, inert: true, exiting: false,
                 key: Some(path.clone()), path, role: "text", label: None, text: None,
                 rect: [r.x, r.y, r.w, r.h], target: [t.x, t.y, t.w, t.h],
                 opacity: f.source_alpha, scale: 1.0, blur: 0.0, radius: 0.0, fill: Color::TRANSPARENT, text_color: None,

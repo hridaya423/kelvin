@@ -2178,6 +2178,21 @@ fn rotate_flip_and_delete_take_a_footprint_field_inside_its_footprint_as_kicad_d
 }
 
 #[test]
+fn move_takes_a_footprint_field_alone_as_kicad_does() {
+    const REFERENCE: &str = "cccccccc-0000-4000-8000-000000000004";
+    let mut engine = board("child-moves", &footprint(""));
+    let (position, field_at) = (the_footprint(&engine).pos, the_footprint(&engine).fields[0].text.base.pos);
+    let other = the_footprint(&engine).fields[1].text.base.pos;
+    engine.apply_batch(&[call("item.move", json!({ "ids": [REFERENCE], "dx": 2_540_000, "dy": -1_270_000 }))]).unwrap();
+    let footprint = the_footprint(&engine);
+    assert_eq!(footprint.pos, position, "the footprint stays");
+    assert_eq!(footprint.fields[0].text.base.pos, field_at + V2::new(2_540_000, -1_270_000), "the field moves alone");
+    assert_eq!(footprint.fields[1].text.base.pos, other, "the other field stays");
+    engine.undo().unwrap();
+    assert_eq!(the_footprint(&engine).fields[0].text.base.pos, field_at, "one undo restores it");
+}
+
+#[test]
 fn place_footprint_applies_the_default_styles_of_the_board_only_for_the_kinds_that_are_switched_on() {
     let mut engine = project_with_library();
     let library = engine.design().dir.join("test.pretty");

@@ -9,6 +9,7 @@ use kelvin_engine::project::Project;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::bounding_box::text_box_bbox;
+use kelvin_engine::sch::field::{FieldId, symbol_field_item_id};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::lib_symbol::LibItem;
@@ -16,7 +17,7 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
-    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
+    Connectivity, FIELD_PART_BASE, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
     build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
@@ -44,6 +45,7 @@ pub struct SubItem {
     pub label: String,
     pub handles: Vec<Handle>,
     pub cell: Option<(V2, V2)>,
+    pub owner: usize,
 }
 
 pub struct Sheets {
@@ -334,7 +336,7 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
         .flatten()
         .map(|(at, index, pin)| {
             let handles = parts.iter().find(|part| part.item == at && part.part as usize == index).map(|part| part.handles.clone()).unwrap_or_default();
-            SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles, cell: None }
+            SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles, cell: None, owner: at }
         })
         .collect();
     parts
@@ -350,9 +352,14 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
                     let bounds = text_box_bbox(cell, 0);
                     (cell.uuid, "table cell", "Table Cell".to_owned(), Some((bounds.origin(), bounds.end())))
                 }
+                SchItem::Symbol(symbol) => {
+                    let index = part.part.checked_sub(FIELD_PART_BASE)? as usize;
+                    let field = symbol.fields.get(index)?;
+                    (symbol_field_item_id(symbol.uuid, index), "symbol field", format!("Field {} of {}", field.display_name(), symbol.fields.iter().find(|f| f.id == FieldId::Reference).map_or("", |f| f.text.text.as_str())), None)
+                }
                 _ => return None,
             };
-            Some(SubItem { id, kind, label, handles: part.handles, cell })
+            Some(SubItem { id, kind, label, handles: part.handles, cell, owner: part.item })
         })
         .chain(pins)
         .collect()

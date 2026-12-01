@@ -56,7 +56,7 @@ pub(crate) struct Names<'a> {
 }
 
 impl Names<'_> {
-    fn reference(&self, id: Kiid) -> Option<String> {
+    pub(crate) fn reference(&self, id: Kiid) -> Option<String> {
         if let Some(component) = self.components.iter().find(|c| c.footprint_id == Some(id) || c.symbols.iter().any(|r| r.id == id)) {
             return Some(component.reference.clone());
         }
@@ -100,7 +100,7 @@ impl State {
 
     pub(crate) fn toast_save_failed(&mut self, error: &str) {
         eprintln!("kelvin: save failed: {error}");
-        self.toast_with_action("Not saved", save_failure(error, true), ("Save As\u{2026}", super::keymap::Action::SaveAs));
+        super::confirm::display_save_error(self, &save_failure(error, false));
     }
 
     pub(crate) fn toast_refusal(&mut self, title: &str, command: &str, error: &CommandError) {

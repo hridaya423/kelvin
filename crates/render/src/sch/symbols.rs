@@ -20,7 +20,7 @@ use kelvin_engine::settings::layer_ids::*;
 
 use super::context::Owner;
 use super::dangling::transform_coordinate;
-use super::gal::{Prim, tag_part};
+use super::gal::{FIELD_PART_BASE, Prim, tag_part};
 use super::painter::Painter;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
@@ -443,6 +443,8 @@ impl Painter<'_> {
                     self.draw_field(out, item, field, FieldOwner::Symbol(symbol, cached), layer, dnp);
                     if self.settings.tag_parts {
                         tag_part(out, start, lib.items.len() + k);
+                    } else if self.settings.tag_pins {
+                        tag_part(out, start, FIELD_PART_BASE as usize + k);
                     }
                 }
             }

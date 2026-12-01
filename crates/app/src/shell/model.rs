@@ -448,11 +448,14 @@ pub fn length(nm: i64, units: Units) -> (String, &'static str) {
 }
 
 pub fn field_length(nm: i64, units: Units) -> String {
-    match units {
-        Units::Mm => format!("{:.3}", nm as f64 / 1e6),
-        Units::Mil => format!("{:.1}", nm as f64 / 25_400.0),
-        Units::Inch => format!("{:.4}", nm as f64 / 25_400_000.0),
-    }
+    use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+    use kelvin_engine::properties::units::string_from_value;
+    let eda = match units {
+        Units::Mm => EdaUnits::Mm,
+        Units::Mil => EdaUnits::Mils,
+        Units::Inch => EdaUnits::Inch,
+    };
+    string_from_value(&PCB_IU_SCALE, eda, nm as f64, false, EdaDataType::Distance)
 }
 
 pub fn length_text(nm: i64, units: Units) -> String {

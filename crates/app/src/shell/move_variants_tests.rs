@@ -158,3 +158,43 @@ fn copy_with_reference_puts_the_picked_point_at_the_origin_of_the_copied_text() 
     let referenced = s.selection_text_at(Some(at)).unwrap();
     assert_ne!(plain, referenced, "the reference point changes where the copied footprint sits");
 }
+
+#[test]
+fn move_on_a_selected_footprint_text_moves_the_text_alone_and_one_undo_takes_it_back() {
+    let Some(mut s) = loaded() else { return };
+    let field = |s: &State| {
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
+        (footprint.pos, footprint.fields[0].text.uuid, footprint.fields[0].text.base.pos)
+    };
+    let (footprint_at, id, from) = field(&s);
+    s.set_selection([id].into_iter().collect());
+    s.ui.pointer = Some(point(&s, from));
+    s.run(Action::Move);
+    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the move tool starts on the selected text");
+    move_cursor(&mut s, from + V2::new(STEP, 2 * STEP));
+    super::tools::commit_move(&mut s);
+    let (after_footprint, _, after) = field(&s);
+    assert_eq!(after_footprint, footprint_at, "the footprint stays");
+    let moved = after - from;
+    assert!((moved.x - STEP).abs() < STEP / 4 && (moved.y - 2 * STEP).abs() < STEP / 4, "the text follows the cursor to the grid: {moved:?}");
+    s.run(Action::Undo);
+    assert_eq!(field(&s).2, from, "one undo takes the text back");
+}
+
+#[test]
+fn a_selected_footprint_drags_its_own_texts_and_a_selected_text_drags_only_itself() {
+    use super::tools::{Editor, editor};
+    use std::collections::HashSet;
+    let Some(mut s) = loaded() else { return };
+    let (footprint, text) = {
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
+        (footprint.uuid, footprint.fields[0].text.uuid)
+    };
+    s.set_selection([footprint].into_iter().collect());
+    let whole: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
+    s.set_selection([text].into_iter().collect());
+    let alone: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
+    assert!(!alone.is_empty(), "the text has something to draw while it moves");
+    assert!(alone.is_subset(&whole), "the footprint carries its text along");
+    assert!(whole.len() > alone.len(), "the footprint moves more than its text");
+}

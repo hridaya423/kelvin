@@ -121,7 +121,8 @@ fn output_directory(engine: &Engine) -> Option<String> {
 }
 
 pub(super) fn unsaved(engine: &Engine) -> bool {
-    engine.query("summary", &json!({})).ok().is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true))))
+    let documents = engine.design().documents();
+    engine.modified().iter().any(|doc| documents.contains(doc))
 }
 
 struct Snapshot {

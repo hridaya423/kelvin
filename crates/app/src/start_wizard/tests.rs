@@ -121,6 +121,17 @@ fn a_found_previous_version_fills_the_path_and_selects_the_import() {
 }
 
 #[test]
+fn none_found_reads_true_only_while_no_path_is_typed() {
+    let (mut s, _) = open("none-found", vec![]);
+    assert!(s.start_wizard.as_ref().unwrap().previous_version_label().contains("none found"));
+    s.start_wizard_import(true);
+    super::path_edit(&mut s).text = "C:/typed/by/the/user".to_owned();
+    assert!(!s.start_wizard.as_ref().unwrap().previous_version_label().contains("none found"));
+    super::path_edit(&mut s).text.clear();
+    assert!(s.start_wizard.as_ref().unwrap().previous_version_label().contains("none found"));
+}
+
+#[test]
 fn the_privacy_page_keeps_both_update_choices() {
     let (mut s, dir) = open("privacy", vec![]);
     for _ in 0..3 {

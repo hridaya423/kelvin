@@ -84,7 +84,10 @@ fn sources(s: &State) -> Vec<Value> {
 }
 
 pub fn why_not(s: &State) -> Option<&'static str> {
-    (sources(s).len() <= 1).then_some(TOO_FEW)
+    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board);
+    let mut sheets = board.into_iter().flat_map(|board| board.footprints.iter().map(|footprint| footprint.sheetname.as_str()));
+    let several_sheets = sheets.next().is_some_and(|first| sheets.any(|sheet| sheet != first));
+    (!several_sheets && sources(s).len() <= 1).then_some(TOO_FEW)
 }
 
 fn load(s: &State, form: &mut Form) {

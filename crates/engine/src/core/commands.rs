@@ -710,7 +710,9 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let board_ids = sch_delete::delete_schematic_items(commit, args.ids("ids"))?;
+    let (ids, fields) = super::sch_field_items::split(commit.design(), args.ids("ids"));
+    super::sch_field_items::hide(commit, &fields)?;
+    let board_ids = sch_delete::delete_schematic_items(commit, &ids)?;
     let (board_ids, inside) = super::pcb_footprint_children::split(commit, &board_ids, false)?;
     for child in inside {
         super::pcb_footprint_children::delete(commit, child)?;
@@ -724,7 +726,17 @@ fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let (pads, others): (Vec<Kiid>, Vec<Kiid>) = args.ids("ids").iter().partition(|&&id| pcb_item::pad_owner(commit.design(), id).is_some());
+    let (ids, texts) = super::pcb_footprint_children::split_texts(commit, args.ids("ids"));
+    let (ids, fields) = super::sch_field_items::split(commit.design(), &ids);
+    if let Some(first) = fields.first() {
+        let delta = commit.design().offset(first.doc, args.int("dx"), args.int("dy"))?;
+        super::sch_field_items::move_by(commit, &fields, delta)?;
+    }
+    for child in texts {
+        let delta = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+        super::pcb_footprint_children::move_by(commit, child, delta)?;
+    }
+    let (pads, others): (Vec<Kiid>, Vec<Kiid>) = ids.iter().partition(|&&id| pcb_item::pad_owner(commit.design(), id).is_some());
     for (doc, id) in commit.expand_groups(&others)? {
         let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
         commit.modify(doc, id, |item| item.move_by(delta))?;

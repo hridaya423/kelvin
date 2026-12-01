@@ -590,3 +590,52 @@ pub fn table_normalize(table: &mut Table) {
 
 #[cfg(test)]
 mod tests;
+
+pub fn symbol_field_toggle_angle(symbol: &mut Symbol, index: usize) {
+    let Some(field) = symbol.fields.get_mut(index) else { return };
+    field.text.angle = if is_horizontal(field.text.angle) { 90.0 } else { 0.0 };
+    symbol.fields_autoplaced = false;
+}
+
+pub fn symbol_field_rotate(symbol: &mut Symbol, index: usize, centre: V2, ccw: bool, parent_selected: bool) {
+    let Some(drawn) = symbol.fields.get(index).map(|field| field_drawn_pos(symbol, field.text.pos)) else { return };
+    let pos = field_text_pos(symbol, rotated(drawn, centre, ccw));
+    let field = &mut symbol.fields[index];
+    let text = &mut field.text;
+    if is_vertical(text.angle) {
+        if ccw {
+            flip_h_justify(text);
+        }
+        text.angle = 0.0;
+    } else if is_horizontal(text.angle) {
+        if !ccw {
+            flip_h_justify(text);
+        }
+        text.angle = 90.0;
+    }
+    text.pos = pos;
+    if !parent_selected {
+        symbol.fields_autoplaced = false;
+    }
+}
+
+pub fn symbol_field_mirror(symbol: &mut Symbol, index: usize, vertical: bool) {
+    let Some(field) = symbol.fields.get_mut(index) else { return };
+    if vertical {
+        field.text.v_align = match field.text.v_align {
+            VAlign::Top => VAlign::Bottom,
+            VAlign::Bottom => VAlign::Top,
+            VAlign::Center => VAlign::Center,
+        };
+    } else {
+        flip_h_justify(&mut field.text);
+    }
+    symbol.fields_autoplaced = false;
+}
+
+pub fn symbol_field_move(symbol: &mut Symbol, index: usize, delta: V2) {
+    let inverse = field_text_pos(symbol, symbol.position + delta) - symbol.position;
+    let Some(field) = symbol.fields.get_mut(index) else { return };
+    field.text.pos = field.text.pos + inverse;
+    symbol.fields_autoplaced = false;
+}

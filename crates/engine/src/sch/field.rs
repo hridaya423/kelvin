@@ -67,6 +67,10 @@ pub enum FieldParent {
     GlobalLabel,
 }
 
+pub fn symbol_field_item_id(symbol: crate::kiid::Kiid, index: usize) -> crate::kiid::Kiid {
+    crate::kiid::Kiid::from_name(&format!("{symbol}/field/{index}"))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub id: FieldId,

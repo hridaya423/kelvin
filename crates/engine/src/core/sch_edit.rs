@@ -85,7 +85,7 @@ pub(super) fn grid() -> i32 {
     mils_to_iu(50.0)
 }
 
-fn nearest_half_grid(point: V2) -> V2 {
+pub(super) fn nearest_half_grid(point: V2) -> V2 {
     let size = f64::from(grid()) / 2.0;
     let x = ki_round(f64::from(point.x) / size);
     let y = ki_round(f64::from(point.y) / size);
@@ -626,7 +626,14 @@ fn promote_table_cells(commit: &Commit, ids: &[Kiid]) -> Vec<Kiid> {
 fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let clockwise = args.bool("clockwise");
     let ccw = !clockwise;
-    let (doc, targets) = selection(commit, &promote_table_cells(commit, args.ids("ids")))?;
+    let (ids, fields) = super::sch_field_items::split(commit.design(), args.ids("ids"));
+    if !fields.is_empty() {
+        super::sch_field_items::rotate(commit, &fields, ids.is_empty(), clockwise)?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+    }
+    let (doc, targets) = selection(commit, &promote_table_cells(commit, &ids))?;
     let mut work = Work::new(commit.design(), doc);
     let mut no_connects = Vec::new();
     let symbols = selected_symbols(&work, &targets);
@@ -740,7 +747,14 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let vertical = args.text("flip") == "top_bottom";
     let direction = if vertical { FlipDirection::TopBottom } else { FlipDirection::LeftRight };
     let axis = |point: V2| if vertical { point.y } else { point.x };
-    let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let (ids, fields) = super::sch_field_items::split(commit.design(), args.ids("ids"));
+    if !fields.is_empty() {
+        super::sch_field_items::mirror(commit, &fields, vertical)?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+    }
+    let (doc, targets) = selection(commit, &ids)?;
     let mut work = Work::new(commit.design(), doc);
     let mut no_connects = Vec::new();
     let mut connections = false;

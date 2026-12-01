@@ -40,9 +40,14 @@ pub fn button_if(k: &Kit, key: impl Into<String>, label: &str, weight: Weight, e
 }
 
 pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight) -> El {
+    button_caps_if(k, c, key, label, caps, weight, true)
+}
+
+pub fn button_caps_if(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight, enabled: bool) -> El {
     let (owned, c) = (ellipsis(label), *c);
     Button::new(owned.clone())
         .variant(weight.variant())
+        .disabled(!enabled)
         .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(text(owned).font(font).color(ink).truncate().min_w(0.0)).child(keycaps(&c, &caps, ink, ink.alpha(0.12))))
         .build(k)
         .key(key.into())

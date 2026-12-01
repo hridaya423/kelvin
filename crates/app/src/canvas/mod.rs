@@ -167,6 +167,17 @@ impl Canvas {
         self.points_per_nm = points_per_nm;
     }
 
+    pub fn flying(&self) -> bool {
+        self.flight.is_some()
+    }
+
+    pub fn land(&mut self) {
+        if let Some(flight) = self.flight.take() {
+            self.velocity = [0.0; 2];
+            (self.center, self.points_per_nm) = flight.to;
+        }
+    }
+
     pub fn destination(&self) -> ([f64; 2], f64) {
         self.flight.map_or((self.center, self.points_per_nm), |flight| flight.to)
     }

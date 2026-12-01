@@ -110,6 +110,24 @@ fn tab_reaches_the_board_chrome_in_reading_order_with_the_canvas_as_one_stop() {
 }
 
 #[test]
+fn a_start_screen_field_that_tab_reaches_draws_a_ring_around_its_box() {
+    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| s.manager.shown = true);
+    frames(&mut rt, 2);
+    let walk = tab_walk(&mut rt, false, 60);
+    assert!(walk.iter().any(|path| path.ends_with("template-search")), "Tab reaches the template search field: {walk:#?}");
+    while !focused(&rt).is_some_and(|path| path.ends_with("template-search")) {
+        press(&mut rt, Key::Tab, false);
+    }
+    let [x, y, w, h] = super::layout_tests::rect_of(&rt, "template-search");
+    let ringed = rt.instances.iter().any(|i| {
+        let [rx, ry, rw, rh] = i.rect;
+        i.fill == [0.0; 4] && i.border[3] == 1.0 && rx <= x && ry <= y && rx + rw >= x + w && ry + rh >= y + h && rh < h + 24.0
+    });
+    assert!(ringed, "an opaque ring surrounds the focused field's box");
+}
+
+#[test]
 fn a_click_on_the_tool_strip_keeps_the_focus_on_the_canvas_and_escape_brings_it_back_from_a_control() {
     let Some((mut rt, at)) = board() else { return };
     rt.pointer_move(at.0, at.1);

@@ -2981,7 +2981,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     cx.help_look(tooltip(&s.theme));
     cx.web_focus();
-    cx.focus_ring(2.0, -2.0, s.theme.c.accent);
+    cx.focus_ring(2.0, 1.0, s.theme.c.accent);
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;

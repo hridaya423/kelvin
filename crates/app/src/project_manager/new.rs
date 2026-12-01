@@ -78,7 +78,7 @@ pub(super) fn field(label: &str, input: El, c: &Colors) -> El {
 }
 
 pub(super) fn well(c: &Colors) -> El {
-    row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge)
+    row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge).focus_within_ring(1.0, -1.0, c.accent)
 }
 
 pub(super) fn checkbox(on: bool, label: &str, c: &Colors) -> El {

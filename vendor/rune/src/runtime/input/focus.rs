@@ -208,10 +208,9 @@ impl<S: 'static> Runtime<S> {
         if !self.focus.keyboard() { return None; }
         let i = self.focused_index()?;
         let n = &self.nodes[i];
-        // A focused link shows its focus with its own hover look. A text field shows its caret,
-        // and under `Cx::web_focus` the ring too, as a browser's `:focus-visible` does.
+        // A focused link shows its focus with its own hover look.
         // A modal that holds focus itself (`Cx::web_focus`) shows none, as a web dialog doesn't.
-        if (n.input.is_some() && !self.defaults.web_focus) || n.focus.highlight.is_some() || self.link_focused(i) || !self.can_focus(i) { return None; }
+        if n.input.is_some() || n.focus.highlight.is_some() || self.link_focused(i) || !self.can_focus(i) { return None; }
         if self.group(i).is_some_and(|g| LIST_ROLES.contains(&self.nodes[g].role) || VERTICAL_ROLES.contains(&self.nodes[g].role)) {
             return None;
         }
@@ -225,7 +224,7 @@ impl<S: 'static> Runtime<S> {
     pub(super) fn forced_default_ring(&self, i: usize) -> bool {
         if !self.defaults.force_focus_rings || !self.can_focus(i) { return false; }
         let n = &self.nodes[i];
-        if (n.input.is_some() && !self.defaults.web_focus) || n.focus.highlight.is_some() || self.link_count(i) > 0 { return false; }
+        if n.input.is_some() || n.focus.highlight.is_some() || self.link_count(i) > 0 { return false; }
         if self.group(i).is_some_and(|g| LIST_ROLES.contains(&self.nodes[g].role) || VERTICAL_ROLES.contains(&self.nodes[g].role)) {
             return false;
         }

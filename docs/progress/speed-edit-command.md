@@ -40,6 +40,59 @@ Net recalculation parts: invalid net references 1.2–2.2, jumper pads 0.3–0.5
 
 Tried and reverted: the bounding boxes of zone damage in parallel. Median 5.7 ms, but tails up to 1.4 s while compilers ran beside.
 
-## What remains
+## Before and after (engine frame A)
 
-(in progress)
+The test program of the start commit (`e19ec16fc` with only the timing test added) and of the head, run in alternation, three runs each, three rounds per run: 9 samples per command and side. 5 to 8 compilers of other streams ran beside. Binaries: `D:/kelvin/build/run-speed-command/bin/{start,end}/engine-tests.exe`. Summary script: `C:/kelvin-build/tmp-speed-worker/a32/timesum.py`.
+
+| Command | start median ms | end median ms | start min | end min |
+| --- | ---: | ---: | ---: | ---: |
+| move | 49.0 | 38.0 | 33.5 | 28.5 |
+| rotate | 51.7 | 37.2 | 37.1 | 22.6 |
+| flip | 54.6 | 36.4 | 37.7 | 21.5 |
+| undo | 17.9 | 17.6 | 11.9 | 11.4 |
+| redo | 17.6 | 15.8 | 10.6 | 9.1 |
+| lock toggle that unlocks U21 | 250.1 | 124.6 | 156.4 | 75.9 |
+| lock toggle that locks U21 | 46.5 | 29.2 | 30.7 | 19.7 |
+| delete U21 | 26.8 | 19.9 | 21.0 | 11.3 |
+| undo of the delete | 15.0 | 17.4 | 11.7 | 8.5 |
+| track delete (middle) | 21.5 | 18.6 | 19.1 | 11.2 |
+| track delete (first) | 21.9 | 23.4 | 16.2 | 12.1 |
+| undo of the track delete | 18.9 | 24.4 | 13.5 | 18.0 |
+| add line | 77.5 | 49.0 | 72.9 | 41.2 |
+| undo of the line | 7.5 | 5.5 | 6.2 | 4.7 |
+| redo of the line | 9.6 | 6.0 | 7.6 | 4.3 |
+
+The drag's courtyard query: 1.3 to 1.8 ms per frame at the median before and after under the same load; the parts are the move of the copy (0.87 ms), its bounding box (0.67 ms), the courtyards (0.33 ms) and the conflict test (0.34 ms), so the clone was not the main cost.
+
+App frames (`actions.py`, the action frame max, one sample per action and run, two runs per side and adapter, 5 to 8 compilers beside): the spread between two runs of the same binary is larger than the difference between the binaries (for example the drop on the 4070: start 306 and 189 ms, end 192 and 52 ms; on the UHD: start 42 and 53 ms, end 82 and 57 ms). No verdict from these numbers.
+
+## Proof (head `bf8c34d9b` plus this file)
+
+- `cargo check --profile perf --workspace --all-targets`: passed.
+- Engine tests (the test program run directly with the environment of `.cargo/config.toml`): 2813 passed, 0 failed, 19 ignored.
+- `edit_speed` tests, including the ignored ones on jetson: 5 of 5 passed (index equals scan after each step on two corpus projects; cluster search equals the old sequential search after each step on three corpus projects and on jetson; the courtyard shades of a 40-position drag equal those of a fresh cache, 34 positions in conflict).
+- kelvin-app tests: 1527 passed, 1 failed (the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`), 26 ignored. A24's `edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time` passed. (Two more failed in the first run because my runner had not set `KELVIN_REF`; both pass with the environment of `.cargo/config.toml`.)
+- kelvin-render tests: 82 passed, 0 failed.
+- Gates, the head's `perf` `xtask.exe` with the environment of `.cargo/config.toml`, 6 to 12 compilers beside:
+  - `comments`: 0 forbidden in 0 files.
+  - `zones-digest`: 26 of 26 equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt` (digest and board name).
+  - `pcb-roundtrip`: identical 602 (4 of them up to KiCad's heap-address order), identical to the `kicad-cli` re-save only 47, rejected by both 3, different 0, error 0.
+  - `drc-compare`: boards equal 301, different 0, no oracle 6, errors 0; the differences file is empty.
+  - `connectivity-digest` on the 27 boards of `C:/kelvin-build/tmp-speed-ui/a20-conn-boards.txt`: 27 of 27 equal to `C:/kelvin-build/tmp-bench/clip/proof/con.out` (the recorded proof of an earlier item, not a run of the start commit).
+- `snaps.py`, start against end (`D:/kelvin/build/run-speed-command/snaps`): 4070 8 of 8 identical; UHD 7 of 8 identical, `drag` 118 different pixels (the known UHD drag noise). Judged by eye: end `dropped` (4070) and `drag` (UHD, with the red courtyard shades).
+- `actions.py` with save, start against end: the end pictures are identical on both adapters (0 different pixels). The saved files are identical except one line of `power.kicad_sch`: the uuid of a table that has no uuid in the source file (format 20250114), which the load makes at random; two runs of the start binary differ in the same line.
+
+## Incidents
+
+- Both worktrees (head and start) shared `C:/kelvin-build/target-speed-worker`. Cargo gives the same artifact hashes to both, and after the start build it called the start engine fresh for the head: the first head app build linked the start engine and failed to compile, and the first head test program was the start one (built in 0.99 s). Fixed with `cargo clean --profile perf -p kelvin-engine -p kelvin-render -p kelvin-app -p xtask` and a rebuild; each head binary was checked for a text that only the head has (`the board index was just checked`), and each start binary for its absence.
+- While I stopped my own build chain (about 00:10 on 2026-12-01), my command-line pattern `cargo test --profile perf -p kelvin-engine` also matched another stream's `cargo test --profile perf -p kelvin-engine --lib core::` (process ids 59056 and 41760), and I stopped it. That stream must run that command again.
+
+## What remains (not met)
+
+- The goal of 4 ms per edit frame on jetson is not met. The end medians are 15 to 125 ms under load.
+- Regression: undo of a track delete is slower (median 18.9 to 24.4 ms, min 13.5 to 18.0 ms), and undo of the footprint delete slightly (15.0 to 17.4 ms median, but min 11.7 to 8.5 ms). Candidates, not measured: the shift of the uuid index for an insert in the middle of the 25,386 tracks (about 12,700 entries move), and the tails of the parallel cluster search under load.
+- Zone damage: 6 to 25 ms, nearly all in `pad_bbox` (`build_effective_shapes`) for the 699 pads of U21. The connectivity builds the same shapes; zone damage could reuse them.
+- The footprint modify makes two deep copies of the footprint (5 to 16 ms on U21), because a picker holds an owned `Footprint`. A picker that holds `Shared<Footprint>` would remove one.
+- The unlock of U21 still costs 75 to 125 ms: `properties::get` and `properties::set` for each of the 11,500 children.
+- Not done: chunked or per-item copy-on-write of the board lists; incremental net propagation (only the parallel cluster search and the deferred removal of invalid net references were done).
+- `search_connections` varies from 0.5 to 54 ms with the load.

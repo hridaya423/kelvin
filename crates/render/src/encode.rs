@@ -13,6 +13,7 @@ pub(crate) const KIND_CROSS: u32 = 6;
 pub(crate) const CORNERS_SHIFT: u32 = 8;
 pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
 pub(crate) const ARC_WIDE: u32 = 1 << 13;
+const PARALLEL_POLYGON_POINTS: usize = 20_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -150,17 +151,23 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
         let (start, len) = ring_of[k as usize];
         start + (k - start + 1) % len
     };
-    let mut directed: Vec<(V2, V2)> = (0..flat.len() as u32).map(|k| (flat[k as usize], flat[next(k) as usize])).collect();
-    directed.sort_unstable();
-    let slit_after: Vec<bool> = (0..flat.len() as u32).map(|k| directed.binary_search(&(flat[next(k) as usize], flat[k as usize])).is_ok()).collect();
+    let slits = || {
+        let mut directed: Vec<(V2, V2)> = (0..flat.len() as u32).map(|k| (flat[k as usize], flat[next(k) as usize])).collect();
+        directed.sort_unstable();
+        (0..flat.len() as u32).map(|k| directed.binary_search(&(flat[next(k) as usize], flat[k as usize])).is_ok()).collect::<Vec<bool>>()
+    };
+    let cut = || {
+        let mut indices: Vec<u32> = Vec::new();
+        earcut::Earcut::new().earcut(points, &starts, &mut indices);
+        indices
+    };
+    let (indices, slit_after) = if flat.len() >= PARALLEL_POLYGON_POINTS { rayon::join(cut, slits) } else { (cut(), slits()) };
     for k in 0..flat.len() as u32 {
         if !slit_after[k as usize] {
             let (a, b) = (flat[k as usize], flat[next(k) as usize]);
             prims.push(GpuPrim { p0: [a.x, a.y], p1: [b.x, b.y], kind: KIND_EDGE, shape: id, ..GpuPrim::default() });
         }
     }
-    let mut indices: Vec<u32> = Vec::new();
-    earcut::Earcut::new().earcut(points, &starts, &mut indices);
     let boundary = |i: u32, j: u32| {
         if ring_of[i as usize].0 != ring_of[j as usize].0 {
             false

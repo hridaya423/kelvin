@@ -31,6 +31,32 @@ The pick geometry and the footprint boxes of a `Pcb` belong to `Pcb::board()` at
 - `board_rebuild_tests::a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_after_an_edit_stops_it_and_after_the_rebuild_installs`: compares the picks at the box centres of all footprints, a 7 x 7 grid over the old and the new box of the largest footprint, and its pads, against a board in the same state whose geometry is filled to the end. States: fill not started; fill running; after a rotate that stops a fill that had not started, that ran, and that was complete; after the rebuild installs in each case.
 - A35's test is unchanged: it now picks from the box of the rotated footprint.
 
-## Proof
+The new test compares each state with the same state after `Pcb::complete_pick_data` (a test-only function: fresh footprint boxes and a pick geometry filled to the end, both from `Pcb::board()`). A first form compared with a second board that reached the same state through a foreground rebuild. It also differed on NPTH pads, on a pad against its footprint and on a via against a track, at footprints that did not change. Those differences come from the scene (an opened scene with the appearance applied against a scene of `Pcb::rebuilt`), not from the pick data. See "Found, not fixed".
 
-(pending)
+## The join of A35 and A38
+
+- A38 (no fill before the first full frame of an open): holds. `Pcb::opened` sets `fill_waits`; `frame_drawn` starts the fill once the opening is `Ready` and a frame is drawn. `Pcb::new` and `Pcb::rebuilt` start it at once (A38's choice). A click before the fill starts computes what it needs lazily; the results equal a complete fill (test).
+- A35 (a stopped fill costs nothing; no stale result): the stop flag works for the running fill (`going()` between jobs), and `install_board` drops the old `Pcb`, which ends a fill that no other holder keeps. Two gaps, both fixed here: a stopped `Pcb` whose fill still waited could start it (now `start_pick_fill` checks the flag), and the carried board read old-board pick data (the cause above). A fill thread that runs after the stop writes only into the old geometry, which `PickGeometry::carried` maps by kept items, so no entry of a changed item reaches the new board.
+- Left as it was: `PickGeometry::fill` builds the text hit boxes before its first `going()` check, so a stop during that step does not cut it short.
+
+## Proof (end `3d88fe8b0` against start `f45265044`)
+
+| Check | Result |
+| --- | --- |
+| A35's test at the start | fails at `board_rebuild_tests.rs:148` |
+| New test on the start's app code (with only the test hook added) | fails: "a click after the rotate stops a fill that was not started", 11 of 203 probe points differ; P3 (the rotated footprint) is not picked at its new place |
+| `board_rebuild_tests` at the end | 6 passed, 0 failed |
+| `cargo test --profile perf -p kelvin-app --bin kelvin-app` | 1,540 passed, 1 failed (the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`), 26 ignored |
+| `cargo check --profile perf --workspace --all-targets` | passes |
+| `cargo run --profile perf -p xtask -- comments` | 0 forbidden |
+| `snaps.py`, both adapters | not run: the 2-hour limit (drive C was under 21 GB from about 04:45 to 05:26, and no cargo command could start). The change reads the same board as before whenever the shown `Pcb` is not carried (`Pcb::board()` is the snapshot then), and it does not touch the scene or the renderer. |
+
+## Found, not fixed
+
+- **Opened scene against rebuilt scene.** On `pic_programmer`, after one rotate of P3, a click at the centre of the mounting holes P101 to P106 lists the NPTH pad in "more" on the shown board (the scene of the open, repainted by the carry) and not on a board rebuilt by a foreground rebuild; at JP1 and at a via on `/DATA-RB7` the kept item differs too. The scene differs (layer visibility, connectivity marks or level of detail); not looked into further.
+- **Cost of the carry.** `PickGeometry::carried` now runs in `Pcb::carry` (in `carry_over`, joined in the edit frame), not on the rebuild thread. It no longer copies the geometry there (before, the shown `Pcb` always held it, so the rebuild thread always copied it), but it maps footprint lists and the text boxes on the carry path. Not measured on jetson.
+
+## Remaining
+
+- `snaps.py` on both adapters against `f45265044`.
+- A frame-time measure of a rotate on jetson (the cost of the carry).

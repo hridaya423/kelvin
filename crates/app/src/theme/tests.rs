@@ -4,7 +4,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("the source folder reads") {
         let path = entry.expect("an entry").path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "theme" && name != "tests") {
+            if path.file_name().is_some_and(|name| name != "theme" && name != "tests" && name != "bin") {
                 sources(&path, out);
             }
         } else if path.extension().is_some_and(|e| e == "rs") && !path.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| stem == "tests" || stem.ends_with("_tests")) {

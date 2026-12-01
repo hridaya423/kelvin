@@ -2,7 +2,7 @@
 
 Branch `speed/return-join` (from `dev` `d1bd33d44`), worktree `t3-d778efe9-c51ee93b91bbda7f`. Start 2026-12-01 09:03 (local), time limit 6 hours (15:03).
 
-Build directory `C:/kelvin-build/target-speed-drag`, profile `perf` only. Scratch and tools `C:/kelvin-build/tmp-speed-drag/a46`: `b.sh <cargo args>` (21 GB guard, 590 s limit), `probes.py` and `probes_sch.py` (temporary timers, never committed), A44's `actions.py`, `seq_*.py`, `snaps.py`, `ec.py`, `rounds.sh`, `frames.py` with paths under `D:/kelvin/build/run-return-join`.
+Build directory `C:/kelvin-build/target-speed-drag`, profile `perf` only. Scratch and tools `C:/kelvin-build/tmp-speed-drag/a46`: `b.sh <cargo args>` (21 GB guard, 590 s limit), `probes.py` and `probes_sch.py` (temporary timers, never committed), A44's `actions.py`, `seq_*.py`, `snaps.py`, `ec.py`, `rounds.sh`, `seqtab.py`, `final.sh`, `proof.sh`, `snaps_g3.sh`, `drop_rep.py` with paths under `D:/kelvin/build/run-return-join`.
 
 ## Goal 1: the join
 
@@ -31,7 +31,8 @@ A44 ran `then` after the toast, and the refresh ran in the same return. A43 move
 
 ### Other changes of the join
 
-- A44's display thread (`pcb::spawn_display`) takes A43's `Stager`, as the rebuild and restyle threads do.
+- `065116ec4` gave A44's display thread (`pcb::spawn_display`) A43's `Stager`, as the rebuild and restyle threads have. `005a953ab` took it out again: in 2 of 3 rounds the sketch-pads row had one RTX frame of 25.9 to 27.2 ms about 100 ms after the pick (the thread's whole-layer writes contend with the UI frame for the queue), and the display install frame never needed it (it stayed under 8 ms in A44's program). The display thread is A44's again.
+- A45's `Pcb::carry` (footprint boxes and pick geometry) runs on the command thread through the same `carry_over`; the drop test compares the footprint boxes of a thread carry with those of a frame carry, and A45's `board_rebuild_tests` pass.
 
 ### Waiters checked
 
@@ -121,6 +122,45 @@ A schematic edit's refresh on the UI thread took 240 to 290 ms: `Sheets::new` (t
 
 The time from the key to the shown change does not shrink: the command (340 to 500 ms for a rotate of the selection) and `fresh_sheets` (136 to 231 ms) run on the thread, and the frames in between are drawn.
 
-## Proof
+### Three more rounds (`bin-g2` = `ad624b21b`, rounds 3 to 5, 1 to 3 rustc)
 
-(in progress)
+| Action | Join RTX | `bin-g2` RTX | Join UHD | `bin-g2` UHD |
+| --- | --- | --- | --- | --- |
+| rotate (sch) | 2.3 / 301.9 / 1.7 [542.8] | 1.8 / 11.5 / 1.6 [11.6] | 3.2 / 296.9 / 4.1 [813.5] | 2.2 / 13.3 / 4.0 [16.1] |
+| undo (sch) | 1.5 / 279.0 / 1.8 [421.7] | 1.7 / 10.8 / 1.6 [12.5] | 2.9 / 285.1 / 8.4 [291.2] | 2.4 / 13.0 / 6.5 [16.2] |
+| delete (sch) | 1.7 / 59.1 / 1.6 [328.8] | 1.8 / 15.1 / 1.8 [16.9] | 3.3 / 33.8 / 8.7 [40.9] | 2.6 / 20.7 / 6.6 [22.0] |
+| undo del (sch) | 1.8 / 298.9 / 1.8 [316.7] | 1.3 / 7.8 / 1.7 [7.8] | 3.1 / 295.7 / 8.5 [305.9] | 2.4 / 8.2 / 8.3 [10.5] |
+
+Parts of the return frame with cut 3 (`bin-p3`, timers, RTX, 5 rustc beside): rotate 14.0 ms = refresh 4.1 ms (prepared sheets and document 0.6, scene 0.6, sheet emphasis 1.4, selection 0.9), upload of the staged scene 2.6 ms (`s:layers` 2.1), the rest Rune's view build, layout and the present. The delete of the select-all set: 21.7 ms, of it 13.5 ms in the board part of `State::emphasize` (`em:board`) that `rebuild_sheet` calls: the footprints of the deleted symbols leave the board selection (`select_footprints`, `build_hit_index`). Removing that call would move the same work to `set_selection` right after it, so it stays.
+
+**Not met:** the bar of 8.33 ms (RTX) holds only for the undo of the delete (7.8 ms); rotate (11.5), undo (10.8) and delete (15.1) are over it. On the UHD (16.7 ms) rotate (13.3), undo (13.0) and undo of delete (8.2) meet it; delete (20.7) does not. The cut from 240 to 300 ms to 8 to 21 ms is the measured gain.
+
+## Goal 3
+
+Not done. Measured, for the next item:
+
+- Rune's commit split (`RUNE_COMMIT_BUDGET_MS=3`, `seq_e.py`, `bin-g3`, RTX): ordinary commits 3.3 to 6.9 ms (view 1.7 to 5.2, layout 0.5 to 2.3, apply 0.5 to 0.7). The worst UI frames of `seq_e.py` are the first typing frame of each palette query (52 to 65 ms at 1.3, 2.5, 3.7, 4.9 and 5.9 s, 0.3 s before each palette action), 95 % in the view phase: the palette's view, which is PB's palette ranking work now. Not changed here.
+- Restyle installs (`seq_disp.py`, three rounds, unprobed A43 end against `bin-g2`): the join is better than or equal to A43's end in every row (high contrast dimmed later frame 14.2 → 4.5 ms RTX median, 31.4 → 24.0 UHD), so no batching was added. Staging more layers on a thread is not free: the display-thread case above shows that whole-layer writes from a thread can delay a UI frame on the RTX.
+
+## End proof (final program `bin-g3` = `005a953ab`)
+
+| Check | Result |
+| --- | --- |
+| `cargo check --profile perf --workspace --all-targets` | exit 0 |
+| `kelvin-app` suite | 1,545 passed, 1 failed (`a_dropped_svg_...`, known), 26 ignored, 170.1 s; no test over 60 s |
+| `kelvin-render` lib tests | 84 passed |
+| `xtask comments` (built in `perf`) | 0 forbidden in 0 files |
+| A44's 18 snapshot cases, `bin-start` against `bin-g3` | RTX 18 of 18 with 0 different pixels. UHD 16 of 18 with 0; `drag` 27 (the known UHD noise of that case, A43 recorded 107); `dropped` 22,890 in that run, of which 60,150 channel differences are 1 of 255 and the largest is 10, spread over the whole frame. The `dropped` case run again 3 times for each of `bin-start`, `bin-g2` and `bin-g3` on the UHD: 9 of 9 with 0 different pixels against the first start picture, so the one run was capture noise |
+| Schematic pictures (`seq_sch.py` stopped after rotate, undo, delete, undo of delete; `bin-start` against `bin-g2`; the schematic path of `bin-g3` is the same code) | 8 of 8 with 0 different pixels (4 per adapter) |
+| Action scripts with save (`SAVE=1 KEEP=1`): `seq_e.py`, `seq_sch.py`, `seq_i.py` (A44) and A39's script (A43's `save_actions.py`), both adapters, `bin-start` against `bin-g2` | end pictures 8 of 8 with 0 different pixels; every saved file equal except `power.kicad_sch` in 6 of 8 runs, each time only line 11,329 (the random uuid of a table that the loader makes; it differs between two start runs too) |
+| UHD `edit-click`, 40 runs of `bin-g2` against the start program's picture | 0 wrong of 40 |
+| Sketch pads row after `005a953ab` (`seq_e.py`, rounds 6 to 8, A44 end against `bin-g3`) | RTX later frame median 18.9 → 14.8 ms, UHD 19.1 → 15.0; single frames of 10 to 26 ms after the pick in both programs, one pick frame of 57.0 ms in one `bin-g3` round. Every other row: medians better or equal (drop later frame 23.6 → 8.6 RTX, 28.8 → 9.6 UHD; delete return 29.1 → 8.5 RTX) |
+
+A load-dependent test: `drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time` failed once at "the toasts" in a run of 172 tests beside 5 rustc and passed 4 times alone and in both whole-suite runs. Its burst runtime spends more frames (each 1/120 s of simulated time) waiting on the real command thread under load, so an early toast can expire there and not in the sequential runtime. That is A44's test design, not a change of the order of results.
+
+## What remains
+
+1. The schematic return frame over the bar: rotate and undo on the RTX (10.8 to 11.5 ms), delete on both adapters (the board emphasis of a large deleted selection).
+2. The time from a schematic key to its shown change is unchanged: the command (340 to 500 ms for a rotate of the select-all set on jetson) and `fresh_sheets` (136 to 231 ms, KiCad's connection graph of the whole schematic, built again by `sheet_nets` although the engine's command built it too).
+3. The palette's first typing frame (52 to 65 ms, view phase), for PB or a later item.
+4. The PutBack return (drop of a carried placement) refreshes on the UI thread as before: its two refreshes (the undo of the carried item, then the call) would need two prepared states.

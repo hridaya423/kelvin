@@ -248,6 +248,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod shown_board_tests;
+#[cfg(test)]
 mod edit_tail_tests;
 #[cfg(test)]
 mod cross_probing_tests;
@@ -982,7 +984,7 @@ impl State {
     }
 
     pub fn show_layers(&mut self) {
-        if self.board_view_after_rebuild() {
+        if self.board_view_after_rebuild() || self.restyle_later() {
             return;
         }
         let theme = self.board_theme();
@@ -991,6 +993,34 @@ impl State {
         let layers = visible_layers(&self.doc.layers);
         pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
         self.read_layer_alphas();
+    }
+
+    pub(crate) fn restyle_later(&mut self) -> bool {
+        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none();
+        if !in_background || self.pcb.is_none() {
+            return false;
+        }
+        let (net_color_mode, net_colors) = self.board_net_colors();
+        let a = &self.appearance;
+        let look = pcb::Look {
+            layers: visible_layers(&self.doc.layers),
+            active: i32::from(self.doc.active_layer.0),
+            palette: self.ui.layer_colors.board(),
+            theme: self.board_theme(),
+            hidden: self.hidden_view_layers(),
+            opacity: a.opacities(),
+            mode: a.high_contrast,
+            hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor,
+            hidden_nets: self.hidden_net_codes(),
+            rules: self.ratsnest_rules(),
+            net_color_mode,
+            net_colors,
+        };
+        let Some(pcb) = self.pcb.as_deref() else { return false };
+        let scene = &self.canvases[BOARD].scene;
+        let job = pcb::Restyle { pcb: pcb.clone(), scene: scene.clone(), uploaded: scene.clone(), look };
+        self.rebuilding = Some((pcb::spawn_restyle(job, self.waker.clone()), self.ui.now));
+        true
     }
 
     fn read_layer_alphas(&mut self) {
@@ -1150,11 +1180,20 @@ impl State {
         self.read_layer_alphas();
         self.mark_board();
         self.emphasize();
-        self.refresh_net_colors();
-        if self.board_view_replay && self.board_waiting.is_none() {
+        let codes = self.hidden_net_codes();
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.hide_nets(&mut self.canvases[BOARD].scene, codes);
+        }
+        let replay = self.board_view_replay && self.board_waiting.is_none();
+        if replay {
             self.board_view_replay = false;
-            self.show_layers();
-            self.show_appearance();
+        }
+        if !(replay && self.restyle_later()) {
+            self.refresh_net_colors();
+            if replay {
+                self.show_layers();
+                self.show_appearance();
+            }
         }
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
@@ -1283,6 +1322,7 @@ impl State {
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let rules = self.ratsnest_rules();
+        let hidden_nets = self.hidden_net_codes();
         let emphasis = self.board_emphasis();
         if in_background {
             let board = board.clone();
@@ -1298,7 +1338,7 @@ impl State {
             self.pcb = pcb;
             let canvas = &mut self.canvases[BOARD];
             canvas.scene = scene;
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, emphasis, uploaded: canvas.scene.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone() };
             self.connecting = None;
             return Some(job);
         }
@@ -1314,7 +1354,8 @@ impl State {
                 None
             }
         };
-        let (pcb, scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);
+        let (mut pcb, mut scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);
+        pcb.hide_nets(&mut scene, hidden_nets);
         drop_later(std::mem::replace(&mut canvas.scene, scene));
         self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
@@ -2312,6 +2353,9 @@ impl State {
                 self.layer_changed();
             }
             Action::OpacityUp | Action::OpacityDown => {
+                if self.rebuilding.is_some() {
+                    self.finish_board_rebuild();
+                }
                 let layer = i32::from(self.doc.active_layer.0);
                 let stepped = self.pcb.as_mut().is_some_and(|pcb| pcb.step_layer_alpha(&mut self.canvases[BOARD].scene, layer, a == Action::OpacityUp));
                 if stepped {

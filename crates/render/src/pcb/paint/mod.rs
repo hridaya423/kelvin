@@ -141,6 +141,7 @@ pub mod deps {
     pub const VISIBILITY: u8 = 2;
     pub const NET_COLORS: u8 = 4;
     pub const SELECTION: u8 = 8;
+    pub const ELEMENTS: u8 = 16;
 }
 
 pub fn view_scale(pixels_per_nm: f64) -> f64 {

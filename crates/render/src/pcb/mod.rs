@@ -573,12 +573,26 @@ impl BoardScene {
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
         let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
-        let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
-        self.repainted.extend(items.iter().copied());
-        for (item, painted) in items.into_iter().zip(painted) {
+        let changed: Vec<(ItemId, Painted)> = items
+            .par_iter()
+            .filter_map(|&item| {
+                let painted = self.painted(board, inputs, item);
+                (!self.drawn_as(&self.items[&item], &painted)).then_some((item, painted))
+            })
+            .collect();
+        for (item, painted) in changed {
+            self.repainted.insert(item);
             self.release(item);
             self.commit(item, painted);
         }
+    }
+
+    fn drawn_as(&self, entry: &Entry, painted: &Painted) -> bool {
+        let (_, deps, bounds) = painted.items[0];
+        painted.images.is_empty()
+            && (entry.deps, entry.bounds) == (deps, bounds)
+            && self.fits(entry, painted)
+            && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| self.scene.holds_encoded(h, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color)))
     }
 
     fn restyle(&mut self) {
@@ -605,8 +619,9 @@ impl BoardScene {
         if visibility == self.view.visibility {
             return;
         }
+        let read = if visibility.hidden_elements == self.view.visibility.hidden_elements { deps::VISIBILITY } else { deps::VISIBILITY | deps::ELEMENTS };
         self.view.visibility = visibility;
-        self.repaint_where(board, inputs, |e| e.deps & deps::VISIBILITY != 0);
+        self.repaint_where(board, inputs, |e| e.deps & read != 0);
         self.restyle();
     }
 

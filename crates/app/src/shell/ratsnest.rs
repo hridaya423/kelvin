@@ -85,7 +85,7 @@ pub struct Rules {
     pub curved: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Local {
     base: bool,
     overrides: HashMap<Kiid, bool>,

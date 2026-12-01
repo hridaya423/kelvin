@@ -39,6 +39,7 @@ pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8
 const MARKER_SCALE_NM: f64 = 162_500.0;
 const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
 
+#[derive(Clone)]
 pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
@@ -251,8 +252,50 @@ pub struct Rebuild {
     pub margin: f64,
     pub carry: Option<Carry>,
     pub rules: Rules,
+    pub hidden_nets: HashSet<i32>,
     pub emphasis: BoardEmphasis,
     pub uploaded: Scene,
+}
+
+pub struct Look {
+    pub layers: Lset,
+    pub active: i32,
+    pub palette: Palette,
+    pub theme: Option<Theme>,
+    pub hidden: HashSet<i32>,
+    pub opacity: Opacities,
+    pub mode: HighContrastMode,
+    pub hi_contrast_factor: f64,
+    pub hidden_nets: HashSet<i32>,
+    pub rules: Rules,
+    pub net_color_mode: NetColorMode,
+    pub net_colors: HashMap<i32, [f32; 4]>,
+}
+
+pub struct Restyle {
+    pub pcb: Pcb,
+    pub scene: Scene,
+    pub uploaded: Scene,
+    pub look: Look,
+}
+
+pub fn spawn_restyle(job: Restyle, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
+    let (send, done) = channel();
+    std::thread::Builder::new()
+        .name("kelvin-board-restyle".into())
+        .spawn(move || {
+            let Restyle { mut pcb, mut scene, uploaded, look } = job;
+            pcb.restyle(&mut scene, look);
+            scene.build_hit_index();
+            scene.share_with(&uploaded);
+            drop(uploaded);
+            let _ = send.send((pcb, scene));
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the board restyle thread starts");
+    done
 }
 
 pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
@@ -263,6 +306,7 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
             let connecting = spawn_connectivity(job.snapshot.clone(), None);
             let carried = job.carry.map(|carry| carry.carried(&job.snapshot));
             let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, carried);
+            pcb.hide_nets(&mut scene, job.hidden_nets);
             if let Ok(connected) = connecting.recv() {
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
                 pcb.connect(&mut scene, &job.snapshot, connected);
@@ -673,6 +717,13 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    pub fn ratsnest_drawn(&self, scene: &Scene) -> Vec<String> {
+        let mut v: Vec<String> = self.ratsnest_shapes.iter().map(|&(h, l)| format!("{:?} {:?}", scene.layer_style(l), scene.bounds(h))).collect();
+        v.sort();
+        v
+    }
+
+    #[cfg(test)]
     pub fn ratsnest_lines(&self) -> usize {
         self.ratsnest_shapes.len()
     }
@@ -783,6 +834,15 @@ impl Pcb {
         for (id, layer) in self.marker_layers.into_iter().zip(MARKER_LAYERS) {
             scene.set_layer_style(id, view_layer_style(&self.builder, layer));
         }
+    }
+
+    fn restyle(&mut self, scene: &mut Scene, look: Look) {
+        let board = self.board().clone();
+        self.show(scene, &board, look.layers, look.active, look.palette, look.theme);
+        self.appear(scene, &board, &look.hidden, look.opacity, look.mode, look.hi_contrast_factor);
+        self.hide_nets(scene, look.hidden_nets);
+        self.set_ratsnest_rules(scene, look.rules);
+        self.set_net_colors(scene, &board, look.net_color_mode, look.net_colors);
     }
 
     pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode, hi_contrast_factor: f64) {

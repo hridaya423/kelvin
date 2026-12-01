@@ -102,7 +102,7 @@ pub fn shape_hatch_lines(shape: &EdaShape, max_error: i32) -> Vec<(V2, V2)> {
 impl Painter<'_> {
     pub fn paint_zone(&mut self, zone: &Zone, fp: Option<&Footprint>) {
         self.class = if zone.teardrop_type != TeardropType::None { ItemClass::Teardrop } else { ItemClass::Zone };
-        self.deps |= deps::VISIBILITY | deps::ACTIVE_LAYER;
+        self.deps |= deps::ELEMENTS;
         let lod = self.zone_lod(zone, fp);
         if lod == LOD_HIDE {
             return;

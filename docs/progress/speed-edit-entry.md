@@ -43,7 +43,7 @@ Not run yet.
 
 ## Waiting on the disk
 
-04:58: drive C at 20 GB (other agents' builds); the test build waits for 21 GB. I pruned my build folder's stale artifacts (`libkelvin_engine-4b0732a2f9b7dd12`, A41's test binary `kelvin_app-24faa42548f5c85c`, 470 MB).
+Drive C under the 21 GB floor from 04:30 to at least 05:10 (19.3 to 20.6 GB, other agents' builds; one short peak to 21.2 GB at 04:40 let one test build run). Every cargo command waited. I pruned my build folder's stale artifacts (`libkelvin_engine-4b0732a2f9b7dd12`, A41's test binary `kelvin_app-24faa42548f5c85c`, 470 MB). Rule 33 (a build on drive D after 30 minutes) was not used: drive D had 69.8 GB free against its 60 GB floor, and a new perf tree takes about 10 GB.
 
 ## What remains
 

@@ -125,6 +125,9 @@ fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_fra
         assert_eq!(settled(&mut background), settled(&mut shown), "{name} draws the same content");
     }
     background.run(Action::HighContrastToggle);
+    assert!(background.rebuilding.is_none(), "after an opacity step a high contrast change is drawn on the frame");
+    background.show_layers();
+    background.run(Action::HighContrastToggle);
     assert!(background.rebuilding.is_some(), "a high contrast change is drawn on a thread");
     background.finish_board_rebuild();
     background.run(Action::ZoneOutline);

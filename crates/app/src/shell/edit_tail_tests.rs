@@ -194,6 +194,7 @@ fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_th
         }
         for (n, id) in group.into_iter().enumerate() {
             send(&mut fast, Step::Key(id), "");
+            back(&mut fast);
             fast.finish_edit();
             assert!(fast.rebuilding.is_some(), "{id} rebuilds the board on a thread");
             assert_eq!(fast.board_waiting.is_some(), n > 0, "key {n} ({id}) waits beside the running rebuild without blocking");
@@ -228,6 +229,7 @@ fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_k
     for keys in [&[rotate, "h"][..], &[rotate, "h", rotate, "h"], &[rotate, "h", "h"]] {
         for (n, &id) in keys.iter().enumerate() {
             press(&mut fast, id);
+            back(&mut fast);
             fast.finish_edit();
             assert!(fast.rebuilding.is_some(), "key {n} ({id}) leaves the first rebuild running");
             press(&mut one, id);

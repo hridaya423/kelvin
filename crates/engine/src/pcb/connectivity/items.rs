@@ -8,7 +8,7 @@ use crate::geom::rtree::RTree;
 use crate::geom::shape::{Shape as GeomShape, ShapeRef};
 use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::{TriRef, TriangulatedPolygon};
+use crate::geom::shape_poly_set::TriRef;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
@@ -49,9 +49,9 @@ pub enum ItemGeometry {
 pub struct ZoneLayer {
     pub layer: PcbLayerId,
     pub subpoly_index: i32,
-    pub outline: ShapeLineChain,
+    fill: Arc<ShapePolySet>,
     teardrop: bool,
-    triangulated: Vec<TriangulatedPolygon>,
+    triangulated: Vec<u32>,
     index: TriangleIndex,
 }
 
@@ -59,7 +59,7 @@ const INDEX_FANOUT: usize = 16;
 
 #[derive(Default)]
 struct TriangleIndex {
-    levels: Vec<Vec<[i32; 4]>>,
+    upper: Vec<Vec<[i32; 4]>>,
     ids: Vec<usize>,
 }
 
@@ -84,27 +84,38 @@ impl TriangleIndex {
                 .collect();
             levels.push(next);
         }
-        TriangleIndex { levels, ids }
+        levels.remove(0);
+        TriangleIndex { upper: levels, ids }
     }
 
-    fn any(&self, query: [i32; 4], mut hit: impl FnMut(usize) -> bool) -> bool {
-        let Some(top) = self.levels.len().checked_sub(1) else {
-            return false;
-        };
-        self.any_in(top, 0..self.levels[top].len(), &query, &mut hit)
+    fn level_len(&self, level: usize) -> usize {
+        if level == 0 { self.ids.len() } else { self.upper[level - 1].len() }
     }
 
-    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], hit: &mut impl FnMut(usize) -> bool) -> bool {
-        let boxes = &self.levels[level];
+    fn box_at(&self, level: usize, i: usize, leaf: &impl Fn(usize) -> [i32; 4]) -> [i32; 4] {
+        if level == 0 { leaf(self.ids[i]) } else { self.upper[level - 1][i] }
+    }
+
+    fn top_overlaps(&self, query: &[i32; 4], leaf: &impl Fn(usize) -> [i32; 4]) -> bool {
+        let top = self.upper.len();
+        (0..self.level_len(top)).any(|i| boxes_overlap(&self.box_at(top, i, leaf), query))
+    }
+
+    fn any(&self, query: [i32; 4], leaf: &impl Fn(usize) -> [i32; 4], mut hit: impl FnMut(usize) -> bool) -> bool {
+        let top = self.upper.len();
+        self.any_in(top, 0..self.level_len(top), &query, leaf, &mut hit)
+    }
+
+    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], leaf: &impl Fn(usize) -> [i32; 4], hit: &mut impl FnMut(usize) -> bool) -> bool {
         for i in range {
-            if !boxes_overlap(&boxes[i], query) {
+            if !boxes_overlap(&self.box_at(level, i, leaf), query) {
                 continue;
             }
             let found = if level == 0 {
                 hit(self.ids[i])
             } else {
-                let below = self.levels[level - 1].len();
-                self.any_in(level - 1, i * INDEX_FANOUT..((i + 1) * INDEX_FANOUT).min(below), query, hit)
+                let below = self.level_len(level - 1);
+                self.any_in(level - 1, i * INDEX_FANOUT..((i + 1) * INDEX_FANOUT).min(below), query, leaf, hit)
             };
             if found {
                 return true;
@@ -115,20 +126,19 @@ impl TriangleIndex {
 }
 
 impl ZoneLayer {
-    pub fn new(fill: &ShapePolySet, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
-        let outline = if subpoly_index < fill.outline_count() { fill.coutline(subpoly_index).clone() } else { ShapeLineChain::new() };
-        let mut zl = ZoneLayer { layer, subpoly_index, outline, teardrop, triangulated: Vec::new(), index: TriangleIndex::default() };
+    pub fn new(fill: &Arc<ShapePolySet>, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
+        let mut zl = ZoneLayer { layer, subpoly_index, fill: fill.clone(), teardrop, triangulated: Vec::new(), index: TriangleIndex::default() };
         if teardrop {
             return zl;
         }
         for ii in 0..fill.triangulated_poly_count() {
             let tri_poly = fill.triangulated_polygon(ii as i32);
             if tri_poly.get_source_outline_index() == subpoly_index {
-                zl.triangulated.push(tri_poly.clone());
+                zl.triangulated.push(ii as u32);
             }
         }
-        let mut entries = Vec::with_capacity(zl.triangulated.iter().map(|t| t.triangles().len()).sum());
-        for (pi, tri_poly) in zl.triangulated.iter().enumerate() {
+        let mut entries = Vec::with_capacity(zl.triangulated.iter().map(|&t| fill.triangulated_polygon(t as i32).triangles().len()).sum());
+        for (pi, tri_poly) in zl.triangulated.iter().map(|&t| fill.triangulated_polygon(t as i32)).enumerate() {
             for (ti, tri) in tri_poly.tri_refs().enumerate() {
                 let bbox = tri.bbox(0);
                 entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], (pi << 32) | ti));
@@ -139,38 +149,47 @@ impl ZoneLayer {
     }
 
     fn tri(&self, id: usize) -> TriRef<'_> {
-        let poly = &self.triangulated[id >> 32];
+        let poly = self.fill.triangulated_polygon(self.triangulated[id >> 32] as i32);
         TriRef { tri: poly.triangles()[id & 0xffff_ffff], parent: poly }
+    }
+
+    fn tri_box(&self, id: usize) -> [i32; 4] {
+        let bbox = self.tri(id).bbox(0);
+        [bbox.x(), bbox.y(), bbox.right(), bbox.bottom()]
     }
 
     pub fn may_touch_track(&self, track_bbox: Box2I) -> bool {
         let query = [track_bbox.x(), track_bbox.y(), track_bbox.right(), track_bbox.bottom()];
-        self.teardrop || self.index.levels.last().is_some_and(|top| top.iter().any(|b| boxes_overlap(b, &query)))
+        self.teardrop || self.index.top_overlaps(&query, &|id| self.tri_box(id))
+    }
+
+    pub fn outline(&self) -> &ShapeLineChain {
+        self.fill.coutline(self.subpoly_index)
     }
 
     pub fn has_valid_outline(&self) -> bool {
-        self.outline.point_count() > 0
+        self.outline().point_count() > 0
     }
 
     pub fn contains_point(&self, p: V2) -> bool {
-        if self.outline.point_count() == 0 {
+        if self.outline().point_count() == 0 {
             return false;
         }
         if self.teardrop {
-            return self.outline.collide_point(p, 0, None, None);
+            return self.outline().collide_point(p, 0, None, None);
         }
-        self.index.any([p.x, p.y, p.x, p.y], |id| ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None))
+        self.index.any([p.x, p.y, p.x, p.y], &|id| self.tri_box(id), |id| ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None))
     }
 
     pub fn collide(&self, shape: ShapeRef<'_>) -> bool {
-        if self.outline.point_count() == 0 {
+        if self.outline().point_count() == 0 {
             return false;
         }
         if self.teardrop {
-            return shape.collide(&ShapeRef::LineChain(&self.outline), 0, None, None);
+            return shape.collide(&ShapeRef::LineChain(self.outline()), 0, None, None);
         }
         let bbox = shape.bbox(0);
-        self.index.any([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], |id| shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None))
+        self.index.any([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], &|id| self.tri_box(id), |id| shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None))
     }
 }
 
@@ -289,7 +308,7 @@ impl CnItem {
             return 0;
         }
         if let Some(zone) = &self.zone {
-            return if zone.has_valid_outline() && zone.outline.point_count() > 0 { 1 } else { 0 };
+            return if zone.has_valid_outline() && zone.outline().point_count() > 0 { 1 } else { 0 };
         }
         match self.kicad_type {
             PCB_TRACE_T | PCB_ARC_T => 2,
@@ -303,7 +322,7 @@ impl CnItem {
             return V2::default();
         }
         if let Some(zone) = &self.zone {
-            return if zone.has_valid_outline() { zone.outline.cpoint(0) } else { V2::default() };
+            return if zone.has_valid_outline() { zone.outline().cpoint(0) } else { V2::default() };
         }
         match board.item(self.parent) {
             Item::Pad(pad) => pad.pos,
@@ -508,7 +527,7 @@ impl CnList {
     }
 
     pub fn add_zone_layer_anchors(&mut self, id: ItemId) {
-        let points: Vec<V2> = self.items[id].zone.as_ref().map(|z| z.outline.cpoints().to_vec()).unwrap_or_default();
+        let points: Vec<V2> = self.items[id].zone.as_ref().map(|z| z.outline().cpoints().to_vec()).unwrap_or_default();
         for p in points {
             self.add_anchor(id, p);
         }

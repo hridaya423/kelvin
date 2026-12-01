@@ -1007,7 +1007,7 @@ impl State {
         }
         let options = self.board_display_options();
         let Some(pcb) = self.pcb.as_deref() else { return false };
-        let done = pcb::spawn_display(pcb.clone(), self.canvases[BOARD].scene.clone(), options, self.canvases[BOARD].stager.clone(), self.waker.clone());
+        let done = pcb::spawn_display(pcb.clone(), self.canvases[BOARD].scene.clone(), options, self.waker.clone());
         self.rebuilding = Some((done, self.ui.now));
         true
     }

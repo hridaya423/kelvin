@@ -296,7 +296,7 @@ pub fn spawn_restyle(job: Restyle, waker: Option<Waker>) -> Receiver<(Pcb, Scene
     done
 }
 
-pub fn spawn_display(mut pcb: Pcb, mut scene: Scene, options: DisplayOptions, stager: Option<Stager>, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
+pub fn spawn_display(mut pcb: Pcb, mut scene: Scene, options: DisplayOptions, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
     let (send, done) = channel();
     let uploaded = scene.clone();
     std::thread::Builder::new()
@@ -306,9 +306,6 @@ pub fn spawn_display(mut pcb: Pcb, mut scene: Scene, options: DisplayOptions, st
             pcb.display(&mut scene, &board, options);
             scene.share_with(&uploaded);
             drop(uploaded);
-            if let Some(stager) = stager {
-                stager.stage(&mut scene);
-            }
             let _ = send.send((pcb, scene));
             if let Some(waker) = waker {
                 waker();

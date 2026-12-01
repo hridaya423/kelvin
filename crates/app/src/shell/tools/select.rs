@@ -390,6 +390,12 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     }
     let shown = s.shown_selection();
     if let [id] = shown.as_slice()
+        && let Some((_, name)) = lone_field(s, *id)
+    {
+        crate::dialogs::sch::field_properties::open_field(s, &name);
+        return;
+    }
+    if let [id] = shown.as_slice()
         && let Some(name) = field_at(s, *id, world(s, point))
     {
         crate::dialogs::sch::field_properties::open_field(s, &name);
@@ -406,6 +412,16 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     }
 }
 
+pub fn lone_field(s: &State, id: Kiid) -> Option<(Kiid, String)> {
+    use kelvin_engine::sch::screen::SchItem;
+    let design = s.engine.as_ref()?.design();
+    let screen = s.sheets.as_ref()?.screen(design.schematic.as_ref()?);
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) => symbol.fields.iter().enumerate().find(|&(index, _)| kelvin_engine::sch::field::symbol_field_item_id(symbol.uuid, index) == id).map(|(_, field)| (symbol.uuid, field.display_name())),
+        _ => None,
+    })
+}
+
 fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
     use kelvin_engine::sch::bounding_box::{field_shown_text, label_field_bbox, sheet_field_bbox, symbol_field_bbox};
     use kelvin_engine::sch::field::FieldParent;
@@ -416,7 +432,8 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
     }
     let design = s.engine.as_ref()?.design();
     let sheets = s.sheets.as_ref()?;
-    match sheets.screen(design.schematic.as_ref()?).items.iter().find(|item| item.uuid() == id)? {
+    let screen = sheets.screen(design.schematic.as_ref()?);
+    match screen.items.iter().find(|item| item.uuid() == id)? {
         SchItem::Symbol(symbol) => symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name()),
         SchItem::Sheet(sheet) => sheet
             .fields

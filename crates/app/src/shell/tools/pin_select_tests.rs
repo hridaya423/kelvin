@@ -181,3 +181,13 @@ fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_an
     let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());
     assert!(screen.items.iter().any(|item| matches!(item, SchItem::Symbol(found) if found.uuid == symbol)), "the symbol stays");
 }
+
+#[test]
+fn the_field_dialog_opens_for_a_lone_selected_field_and_the_selection_stays_the_field() {
+    let Some(mut s) = opened() else { return };
+    let field = s.sheets.as_ref().unwrap().subs.iter().find(|sub| sub.kind == "symbol field").expect("a symbol field").id;
+    s.set_selection(std::iter::once(field).collect());
+    crate::dialogs::sch::field_properties::open_field(&mut s, "Value");
+    assert!(s.palette.form.is_some(), "the field dialog opens for the symbol of the selected field");
+    assert_eq!(s.shown_selection(), vec![field], "the selection stays the field");
+}

@@ -202,6 +202,14 @@ fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
 
 pub fn open(s: &mut State) {
     let ids = s.shown_selection();
+    if let [id] = ids.as_slice()
+        && let Some((owner, _)) = crate::shell::tools::owner_of_field(s, *id)
+    {
+        s.set_selection([owner].into_iter().collect());
+        open(s);
+        s.set_selection([*id].into_iter().collect());
+        return;
+    }
     let [id] = ids.as_slice() else {
         s.toast(FIELD_PROPERTIES.title, "Select one symbol, sheet or label first.", false);
         return;

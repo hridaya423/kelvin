@@ -158,8 +158,9 @@ fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_sel
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
         let symbol = screen.items.iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.fields.iter().any(|f| f.text.text == "DB9-FEMAL") => {
-                let field = symbol.fields.iter().find(|f| f.text.text == "DB9-FEMAL")?;
-                Some((symbol.uuid, symbol_field_bbox(symbol, field, &field.text.text).centre(), field.display_name()))
+                let index = symbol.fields.iter().position(|f| f.text.text == "DB9-FEMAL")?;
+                let field = &symbol.fields[index];
+                Some((kelvin_engine::sch::field::symbol_field_item_id(symbol.uuid, index), symbol_field_bbox(symbol, field, &field.text.text).centre(), field.display_name()))
             }
             _ => None,
         });
@@ -179,7 +180,7 @@ fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_sel
         s.canvases[super::SHEET].jump_to(([f64::from(center.x), f64::from(center.y)], 3e-4));
         s.ui.pointer = Some(tools::screen(&s, center));
         s.run(Action::CursorDblClick);
-        assert_eq!(s.shown_selection(), vec![id], "the double click selects the item under the field");
+        assert_eq!(s.shown_selection(), vec![id], "the double click selects the field under the cursor, a symbol field alone");
         let form = s.palette.form.as_ref().expect("the form of Text Item Properties is open");
         assert_eq!(form.values()["field"], name, "the form shows the field under the cursor");
     }

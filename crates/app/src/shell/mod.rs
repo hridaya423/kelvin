@@ -2574,7 +2574,13 @@ pub fn grid_slot(view: View) -> usize {
 }
 
 pub fn frame_drawn(s: &mut State) {
-    if s.first_frame || !matches!(s.opening, Opening::Ready) {
+    if !matches!(s.opening, Opening::Ready) {
+        return;
+    }
+    if let Some(pcb) = s.pcb.as_mut() {
+        pcb.start_pick_fill();
+    }
+    if s.first_frame {
         return;
     }
     s.first_frame = true;

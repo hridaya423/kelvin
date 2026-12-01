@@ -20,6 +20,8 @@ use kelvin_engine::pcb::board_connected_item::ItemRef;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
+use kelvin_engine::pcb::pad::PadAttrib;
+use kelvin_engine::pcb::padstack::UnconnectedLayerMode;
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::color::{takes_net_color, HighContrastMode, ItemClass, Paint};
@@ -95,6 +97,18 @@ pub struct Inputs {
     pub unconnected: HashSet<(Kiid, PcbLayerId)>,
     pub clearance: HashMap<(Kiid, PcbLayerId), i32>,
     pub net_names: HashMap<i32, String>,
+}
+
+pub fn flash_reads_connectivity(board: &Board, item: ItemId) -> bool {
+    let reads = |mode: UnconnectedLayerMode| !matches!(mode, UnconnectedLayerMode::KeepAll | UnconnectedLayerMode::StartEndOnly);
+    match item {
+        ItemId::Track(t) => matches!(&board.tracks[t], BoardTrack::Via(via) if reads(via.padstack.unconnected_layer_mode)),
+        ItemId::FpPad(f, p) => {
+            let pad = &board.footprints[f].pads[p];
+            pad.attribute == PadAttrib::Pth && reads(pad.padstack.unconnected_layer_mode)
+        }
+        _ => false,
+    }
 }
 
 impl Inputs {

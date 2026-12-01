@@ -21,7 +21,7 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, footprint_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, flash_reads_connectivity, footprint_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -68,6 +68,7 @@ pub struct Pcb {
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     picks: Arc<Picks>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
+    fill_waits: bool,
 }
 
 pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet>>, String) {
@@ -81,8 +82,7 @@ pub fn board_page_sheet(project: Option<&kelvin_engine::project::Project>) -> Op
     sheet.map(std::sync::Arc::new)
 }
 
-fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: PickGeometry) -> Arc<PickGeometry> {
-    let geometry = Arc::new(geometry);
+fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: &Arc<PickGeometry>) {
     let (filling, board) = (geometry.clone(), snapshot.clone());
     std::thread::Builder::new()
         .name("kelvin-pick-fill".into())
@@ -93,7 +93,6 @@ fn spawn_pick_fill(snapshot: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usi
             eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         })
         .expect("the pick fill thread starts");
-    geometry
 }
 
 pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &PickGeometry) -> T + Send + 'static, waker: Option<Waker>) -> (Receiver<T>, Arc<PickGeometry>) {
@@ -352,11 +351,25 @@ impl Pcb {
     }
 
     pub fn new(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
+        let (mut pcb, scene) = Pcb::opened(snapshot, view, viewport, margin);
+        pcb.start_pick_fill();
+        (pcb, scene)
+    }
+
+    pub fn opened(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
         Pcb::built(snapshot, view, viewport, margin, None, false)
     }
 
     pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carried: Option<Carried>) -> (Pcb, Scene) {
-        Pcb::built(snapshot, view, viewport, margin, carried, true)
+        let (mut pcb, scene) = Pcb::built(snapshot, view, viewport, margin, carried, true);
+        pcb.start_pick_fill();
+        (pcb, scene)
+    }
+
+    pub fn start_pick_fill(&mut self) {
+        if std::mem::take(&mut self.fill_waits) {
+            spawn_pick_fill(&self.snapshot, self.owners.clone(), &self.geometry);
+        }
     }
 
     fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>, indexed: bool) -> (Pcb, Scene) {
@@ -384,7 +397,7 @@ impl Pcb {
             scene.build_hit_index();
         }
         let owners = carried.owners;
-        let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
+        let geometry = Arc::new(carried.geometry);
         let pcb = Pcb {
             builder,
             inputs,
@@ -415,6 +428,7 @@ impl Pcb {
             owners,
             picks: carried.picks,
             nets: carried.nets,
+            fill_waits: true,
         };
         if restyle {
             pcb.style_view_layers(&mut scene);
@@ -522,7 +536,10 @@ impl Pcb {
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         let before = std::mem::replace(&mut self.inputs, connected.inputs);
         let stripped: HashSet<Kiid> = self.inputs.unconnected.symmetric_difference(&before.unconnected).map(|&(uuid, _)| uuid).collect();
-        let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
+        let items: Vec<ItemId> = board_items(board)
+            .into_iter()
+            .filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item))
+            .collect();
         self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
         self.edges = connected
             .edges

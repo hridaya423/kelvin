@@ -24,7 +24,7 @@ use kelvin_engine::settings::color4d::Color4d;
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
 pub use page::BoardPage;
-pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
+pub use paint::{board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
 use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};

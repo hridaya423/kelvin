@@ -5,7 +5,7 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{footprint_items, BoardScene, Inputs, ItemId, ViewOptions};
 use kelvin_render::{render_timings, Camera, Scene};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then delete REF, and compare BoardScene::patched with a whole build: drawn digests and times, no GPU)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then delete REF, and compare BoardScene::patched with a whole build: drawn digests and times, no GPU)] [--connect (with --digest: build without connectivity, then repaint the vias and pads whose flashing follows the connectivity marks, as the app's open does)]";
 
 fn mm_box(value: &str) -> (V2, V2) {
     let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
@@ -115,6 +115,7 @@ fn main() {
     let mut first = false;
     let mut keep: Option<(V2, V2)> = None;
     let mut rebuild: Option<String> = None;
+    let mut connect = false;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -144,6 +145,10 @@ fn main() {
             }
             "--trace" => {
                 trace = true;
+                i -= 1;
+            }
+            "--connect" => {
+                connect = true;
                 i -= 1;
             }
             "--dim" => {
@@ -181,11 +186,41 @@ fn main() {
     }
     let mut builds = Vec::new();
     let mut built = None;
+    let marked: Vec<ItemId> = if connect {
+        let uuids: std::collections::HashSet<kelvin_engine::kiid::Kiid> = inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
+        let flashed = |item: ItemId| match item {
+            ItemId::Track(t) => match &board.tracks[t] {
+                kelvin_engine::pcb::track::BoardTrack::Via(via) => Some(via.uuid),
+                kelvin_engine::pcb::track::BoardTrack::Track(_) => None,
+            },
+            ItemId::FpPad(f, p) => Some(board.footprints[f].pads[p].uuid),
+            _ => None,
+        };
+        kelvin_render::pcb::board_items(&board)
+            .into_iter()
+            .filter(|&item| flashed(item).is_some_and(|uuid| uuids.contains(&uuid)) && kelvin_render::pcb::flash_reads_connectivity(&board, item))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut repaints = Vec::new();
     for _ in 0..=build_count.max(2) {
         drop(built.take());
         let started = Instant::now();
-        built = Some(BoardScene::build(&board, &inputs, options.clone(), camera.pixels_per_nm));
+        if connect {
+            let mut opened = BoardScene::build(&board, &Inputs::default(), options.clone(), camera.pixels_per_nm);
+            let repaint = Instant::now();
+            opened.update_items(&board, &inputs, &marked);
+            repaints.push(repaint.elapsed().as_secs_f64() * 1e3);
+            built = Some(opened);
+        } else {
+            built = Some(BoardScene::build(&board, &inputs, options.clone(), camera.pixels_per_nm));
+        }
         builds.push(started.elapsed().as_secs_f64() * 1e3);
+    }
+    if connect {
+        repaints.remove(0);
+        println!("repaint of {} marked vias and pads: {repaints:.1?} ms", marked.len());
     }
     builds.remove(0);
     let mut scene = built.expect("a scene is built");

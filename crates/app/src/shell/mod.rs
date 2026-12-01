@@ -299,6 +299,8 @@ mod find_things_tests;
 #[cfg(test)]
 mod audit_fix_tests;
 #[cfg(test)]
+mod tools_answer_tests;
+#[cfg(test)]
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
@@ -464,6 +466,7 @@ pub struct Ui {
     pub by_key: bool,
     pub control_states: bool,
     pub pointer: Option<[f32; 2]>,
+    pub pointer_held: Option<[f32; 2]>,
     pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
@@ -713,7 +716,7 @@ impl State {
                 inspector_rows: usize::MAX,
                 library_tree_open: true,
                 focus_properties: false,
-                checks_open: true,
+                checks_open: false,
                 hierarchy_open: true,
                 hierarchy_collapsed: HashSet::new(),
                 technical_open: false,
@@ -736,6 +739,7 @@ impl State {
                 by_key: false,
                 control_states: false,
                 pointer: None,
+                pointer_held: None,
                 pointer_window: None,
                 advanced: Default::default(),
                 bounding_boxes: false,
@@ -1513,7 +1517,11 @@ impl State {
         }
         self.set_selection(ids);
         self.probe_other = true;
-        self.cross_probe(animate);
+        self.start_cross_flash();
+        match self.selection_bounds() {
+            Some((lo, hi)) => self.go_to(lo, hi, animate),
+            None => self.cross_probe(animate),
+        }
     }
 
     pub fn area(&self) -> keymap::Area {
@@ -1665,6 +1673,7 @@ impl State {
 
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
+        let name = call.command.clone();
         let is_apply_layout = call.command == "design_block.apply_layout";
         if !blocks && !is_apply_layout && self.send_call_away(&call) {
             return;
@@ -1676,11 +1685,12 @@ impl State {
         if is_apply_layout {
             return self.apply_layout_summary(applied);
         }
-        self.toast_applied(applied);
+        self.toast_applied(&[name.as_str()], applied);
     }
 
-    fn toast_applied(&mut self, applied: Result<Option<(String, usize)>, String>) {
+    pub(super) fn toast_applied(&mut self, commands: &[&str], applied: Result<Option<(String, usize)>, String>) {
         match applied {
+            Ok(Some(_)) if commands.iter().all(|command| words::answers_in_place(command)) => {}
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
             Err(error) => self.toast("Not done", error, false),
@@ -2787,6 +2797,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if idle {
         tools::prime(s, tx);
     }
+    tools::hint::watch(s);
     if s.edit_tail.is_some() || s.away.is_some() {
         tx.live_only();
     }

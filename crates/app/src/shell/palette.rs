@@ -402,7 +402,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
             s.travel_to_violation(id);
             tx.scroll_into_view(checks::row_key(id));
         }
-        Target::Net(code) => s.travel_to_net(code),
+        Target::Net(code) => go_to_net(s, code),
     }
 }
 
@@ -1044,4 +1044,9 @@ mod tests {
         assert!(fuzzy("nxcl", "Next copper layer").is_none());
         assert_eq!(fuzzy("lay", "Next copper layer").map(|h| h.1), Some(vec![12, 13, 14]));
     }
+}
+
+pub(super) fn go_to_net(s: &mut State, code: i32) {
+    s.set_selection(Default::default());
+    s.travel_to_net(code);
 }

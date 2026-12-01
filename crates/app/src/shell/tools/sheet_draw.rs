@@ -198,6 +198,14 @@ impl Draw {
         self.kind
     }
 
+    pub fn has_ghost(&self) -> bool {
+        self.placing.is_some() || self.staged.is_some() || self.unfold.is_some() || self.block.is_some()
+    }
+
+    pub fn first_point(&self) -> Option<V2> {
+        self.segments.first().map(|segment| segment.0).or_else(|| self.corners.first().copied())
+    }
+
     pub fn drawing(&self) -> bool {
         !self.segments.is_empty() || !self.corners.is_empty() || self.staged.is_some()
     }
@@ -1058,7 +1066,7 @@ fn start_with(s: &mut State, kind: Kind, placing: Placing) {
     s.tools.select.cancel();
     let mut tool = Draw::new(kind);
     tool.placing = Some(placing);
-    if let Some(point) = s.ui.pointer {
+    if let Some(point) = s.ui.pointer.or(s.ui.pointer_held) {
         let at = world(s, point);
         tool.cursor = Some((at, false));
     }
@@ -1545,6 +1553,9 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     if anchored {
         out.push(grid::marker(s, Anchor { pos: cursor, types: PT_END }));
     }
+    if let Some(first) = draw.first_point() {
+        out.push(super::draw_marks::start_mark(s, screen(s, first)));
+    }
     if let Some(unfold) = &draw.unfold {
         let at = if draw.segments.len() > 2 { draw.segments[0].1 } else { cursor };
         let q = screen(s, at);
@@ -2014,7 +2025,7 @@ mod tests {
         d.click(v(700_000, 500_000));
         d.track(v(700_000, 450_000));
         let Some(Active::SheetDraw(d)) = &s.tools.active else { panic!("the wire tool runs") };
-        assert_eq!(overlay(&s, d).len(), 3, "the ghost label of the member follows the wire");
+        assert_eq!(overlay(&s, d).len(), 4, "the start mark and the ghost label of the member follow the wire");
         let before = items(&s).len();
         finish(&mut s);
         assert!(s.tools.active.is_none());

@@ -192,11 +192,12 @@ pub struct Draw {
     source: Option<Kiid>,
     pub(super) table: std::cell::RefCell<Option<(String, kelvin_engine::pcb::table::Table)>>,
     pub(super) import: Option<(Value, Imported)>,
+    pub(super) via_size: (i32, i32),
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, ortho: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, settings: None, source: None, table: Default::default(), import: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, ortho: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, settings: None, source: None, table: Default::default(), import: None, via_size: (0, 0) }
     }
 
     pub fn kind(&self) -> Kind {
@@ -315,6 +316,9 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.select.cancel();
     let mut d = fresh(mode, kind);
     d.source = source;
+    if let Some(engine) = s.engine.as_ref() {
+        d.via_size = engine.via_size();
+    }
     if kind == Kind::Zone {
         d.net = super::zone_settings::start_net(s);
     }
@@ -416,10 +420,15 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let kind = draw(s).map_or(GridHelperGrids::Current, |d| d.kind.grid());
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), snap_mods, &mut snapper, &|_| true, kind);
     let at = editor(s).mirror(s, cursor);
-    let via = draw(s).is_some_and(|d| d.kind == Kind::Via).then(|| grid::via_snap(s, editor(s).mirror(s, world(s, point)), mods)).flatten();
+    let is_via = draw(s).is_some_and(|d| d.kind == Kind::Via);
+    let via = is_via.then(|| grid::via_snap(s, editor(s).mirror(s, world(s, point)), mods)).flatten();
+    let via_size = is_via.then(|| s.engine.as_ref().map(|engine| engine.via_size())).flatten();
     let Some(d) = draw(s) else { return false };
     d.snapper = snapper;
     d.cursor = Some((cursor, anchor));
+    if let (Kind::Via, Some(size)) = (d.kind, via_size) {
+        d.via_size = size;
+    }
     d.end = constrained(d, at, mods);
     if let Some(snapped) = via {
         d.end = snapped;
@@ -933,6 +942,14 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
 }
 
 pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
+    let mut out = shapes(s, d);
+    if let Some(&origin) = d.points.first().filter(|_| !matches!(d.kind, Kind::Via | Kind::Point | Kind::Table | Kind::ImportGraphics) && !d.kind.board_table()) {
+        out.push(super::draw_marks::start_mark(s, screen(s, editor(s).mirror(s, origin))));
+    }
+    out
+}
+
+fn shapes(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
     out.extend(grid::guides(s, &d.snapper));

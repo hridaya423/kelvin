@@ -42,3 +42,12 @@ Decisions not coded: G10 dialogs stay modal (KiCad); F61 hidden fields are drawn
 Not done: F20, F28, F30, F37, F16, F55, F60, F49, F67 (inner text node of the kit TextInput measures 20 px, its box is 28), F13, F14 leftovers (belong to the dialog look held by PE).
 
 Not mine (other agents hold them): G1, G12, G13 (PE); F6, F7, F10, F25, F26, F27, F31, F36, F52, F57 (PG); G16, G22, F21, F42, G24 (PH); PF items.
+
+## Proof (head of branch)
+
+- `cargo check --profile perf --workspace --all-targets`: exit 0.
+- `cargo test --profile perf -p kelvin-app --bin kelvin-app`: 1588 passed, 2 failed, 28 ignored. The two are the known ones: `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` and `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces`.
+- `xtask comments`: 0 forbidden in 0 files.
+- `snaps.py`, start against head, 1440x900: RTX 4070 0 different pixels in board, selection, menu, edit-click, click-menu; 195 in drag and dropped (repeats in two runs; the box 1296..1332 x 585..597 is the inspector value of an empty field: the word "Empty" became a dash, G19). UHD 770: same 0 cases; dropped 195 (G19); drag 342 = 195 + the known run-to-run variance of the UHD drag case.
+- Build folder from now: `C:/kelvin-build/target-pj`.
+- Pictures list: `docs/progress/polish-audit-2-fixes-pictures.md`.

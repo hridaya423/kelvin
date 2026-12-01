@@ -242,3 +242,95 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
         picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rebuild installs, the fill {fill} before the rotate"));
     }
 }
+
+#[test]
+fn a_stepped_layer_opacity_stays_through_display_changes_edits_and_undo_in_the_drawing_and_the_layer_list() {
+    use super::keymap::Action;
+    for in_background in [false, true] {
+        let Some(mut s) = board(in_background) else { return };
+        let layer = s.doc.active_layer;
+        let alpha = |s: &State| s.pcb.as_ref().unwrap().layer_color(i32::from(layer.0)).a;
+        let listed = |s: &State| s.doc.layers.iter().find(|row| row.id == layer).unwrap().opacity;
+        let start = alpha(&s);
+        s.run(Action::OpacityDown);
+        s.run(Action::OpacityDown);
+        let stepped = alpha(&s);
+        assert!((stepped - (start - 0.1)).abs() < 1e-9, "two steps take 0.1 off");
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
+        let steps = [
+            ("sketch pads", Some(Action::SketchPads), None),
+            ("a rotate", None, Some(Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprint] }) })),
+            ("sketch pads back", Some(Action::SketchPads), None),
+        ];
+        for (name, action, call) in steps {
+            if let Some(action) = action {
+                s.run(action);
+            }
+            if let Some(call) = call {
+                s.engine_apply(call).unwrap();
+            }
+            settled(&mut s);
+            assert!((alpha(&s) - stepped).abs() < 1e-9, "{name} keeps the drawn opacity, in background {in_background}: {}", alpha(&s));
+            assert_eq!(listed(&s), (stepped * 100.0).round() as u8, "{name} keeps the layer list on the drawn opacity, in background {in_background}");
+        }
+        s.history_apply(false).unwrap();
+        settled(&mut s);
+        assert!((alpha(&s) - stepped).abs() < 1e-9, "an undo keeps the drawn opacity, in background {in_background}");
+        assert_eq!(listed(&s), (stepped * 100.0).round() as u8, "an undo keeps the layer list on the drawn opacity, in background {in_background}");
+    }
+}
+
+fn pick_points(s: &State) -> Vec<kelvin_engine::geom::V2> {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::pcb::track::BoardTrack;
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let mut points: Vec<V2> = Vec::new();
+    for fp in board.footprints.iter() {
+        points.push(fp.pos);
+        points.extend(fp.pads.iter().map(|pad| pad.pos));
+    }
+    for item in board.tracks.iter() {
+        match item {
+            BoardTrack::Via(via) => points.push(via.pos),
+            BoardTrack::Track(track) => points.push(V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2)),
+            _ => {}
+        }
+    }
+    points
+}
+
+#[test]
+fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edit_once_the_frame_has_set_the_zoom() {
+    let (Some(mut opened), Some(mut rebuilt)) = (board(false), board(false)) else { return };
+    rebuilt.rebuild_board(super::BoardChange::Whole);
+    rebuilt.finish_board_rebuild();
+    connect(&mut rebuilt);
+    let points = pick_points(&opened);
+    let lod = |s: &State| s.canvases[BOARD].scene.lod_scale;
+    assert_ne!(lod(&opened), lod(&rebuilt), "before a frame each scene draws the detail of the zoom that it was built at");
+    for s in [&mut opened, &mut rebuilt] {
+        assert!(s.repaint_board_detail(), "the frame sets the zoom of the canvas on the scene");
+    }
+    assert_eq!(lod(&opened), lod(&rebuilt), "after it both draw the detail of the zoom of the canvas");
+    let differing: Vec<usize> = picks_at(&opened, &points).iter().zip(picks_at(&rebuilt, &points)).enumerate().filter(|(_, (a, b))| *a != b).map(|(i, _)| i).collect();
+    assert!(differing.is_empty(), "{} of {} points pick differently, the first at {:?}", differing.len(), points.len(), differing.first().map(|&i| points[i]));
+
+    let footprint = opened.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    let rotate = Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprint] }) };
+    let (Some(mut shown), Some(mut foreground)) = (board(true), board(false)) else { return };
+    shown.engine_apply(rotate.clone()).unwrap();
+    foreground.engine_apply(rotate).unwrap();
+    foreground.finish_board_rebuild();
+    connect(&mut foreground);
+    assert!(shown.rebuilding.is_some(), "the rotate keeps the shown board while it rebuilds");
+    shown.pcb.as_mut().unwrap().complete_pick_data();
+    for s in [&mut shown, &mut foreground] {
+        s.repaint_board_detail();
+    }
+    let differing: Vec<usize> = picks_at(&shown, &points).iter().zip(picks_at(&foreground, &points)).enumerate().filter(|(_, (a, b))| *a != b).map(|(i, _)| i).collect();
+    assert!(differing.is_empty(), "after a rotate {} of {} points pick differently, the first at {:?}", differing.len(), points.len(), differing.first().map(|&i| points[i]));
+}
+
+fn drawn_digest_of(s: &State) -> Vec<u64> {
+    s.canvases[BOARD].scene.digest_drawn()
+}

@@ -517,7 +517,6 @@ pub struct State {
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
     next_step: Option<engine_away::Then>,
-    layer_alphas_stepped: bool,
     returned: Option<Box<engine_away::Prepared>>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
@@ -783,7 +782,6 @@ impl State {
             edit_tail: None,
             away: None,
             next_step: None,
-            layer_alphas_stepped: false,
             returned: None,
             defer_refresh: false,
             net_colors: None,
@@ -1014,7 +1012,7 @@ impl State {
     }
 
     fn view_in_background(&self) -> bool {
-        self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some() && !self.layer_alphas_stepped
+        self.waker.is_some() && self.first_frame && !tools::any_active(self) && self.connecting.is_none() && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some()
     }
 
     pub(crate) fn display_later(&mut self) -> bool {
@@ -1056,7 +1054,6 @@ impl State {
     }
 
     fn read_layer_alphas(&mut self) {
-        self.layer_alphas_stepped = false;
         let Some(pcb) = &self.pcb else { return };
         for row in &mut self.doc.layers {
             row.opacity = (pcb.layer_color(i32::from(row.id.0)).a * 100.0).round() as u8;
@@ -1347,7 +1344,7 @@ impl State {
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, stepped_alphas: self.pcb.as_ref().map(|pcb| pcb.stepped_alphas()).unwrap_or_default(), ..ViewOptions::default() };
         let rules = self.ratsnest_rules();
         let hidden_nets = self.hidden_net_codes();
         let emphasis = self.board_emphasis();
@@ -2433,7 +2430,6 @@ impl State {
                 let stepped = self.pcb.as_mut().is_some_and(|pcb| pcb.step_layer_alpha(&mut self.canvases[BOARD].scene, layer, a == Action::OpacityUp));
                 if stepped {
                     self.read_layer_alphas();
-                    self.layer_alphas_stepped = true;
                 }
             }
             Action::CycleLayerColors => {

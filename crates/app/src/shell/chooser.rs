@@ -649,6 +649,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
     let first = chooser.cursor.saturating_sub(SHOWN - 1);
     let columns = super::chooser_columns::shown(s, chooser);
     let with_description = columns.iter().any(|name| name == "Description");
+    let repeated = repeated_names(chooser);
     let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
         let lit = i == chooser.cursor;
         let header = hit.lib_id.is_empty() && hit.library.is_empty() && chooser.tree();
@@ -697,7 +698,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         base.pl(if member || chooser.grouped() { 28.0 } else { 8.0 })
             .children(lead)
             .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(marked_name(&hit.name, &chooser.filter.text, c).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).truncate_middle().help_when_truncated(hit.name.clone())))
-            .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
+            .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { described(hit, repeated.contains(hit.name.as_str())) } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
             .children(count)
     });
     let header = super::chooser_columns::configurable(chooser).then(|| {
@@ -706,6 +707,27 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         if with_description { header.child(el().grow(1.0).min_w(0.0).child(text("Description").font(ty::LABEL).color(c.ink_muted))) } else { header.child(el().grow(1.0)) }
     });
     col().key("chooser-rows").gap(2.0).children(header).children(list)
+}
+
+fn repeated_names(chooser: &Chooser) -> std::collections::HashSet<&str> {
+    let (mut seen, mut repeated) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    if chooser.tree() || chooser.unfold.is_some() {
+        return repeated;
+    }
+    for hit in chooser.hits.iter().filter(|hit| hit.unit == 0 && !hit.lib_id.is_empty()) {
+        if !seen.insert(hit.name.as_str()) {
+            repeated.insert(hit.name.as_str());
+        }
+    }
+    repeated
+}
+
+fn described(hit: &SearchHit, repeated: bool) -> String {
+    match (repeated && !hit.library.is_empty(), hit.description.is_empty()) {
+        (false, _) => hit.description.clone(),
+        (true, true) => hit.library.clone(),
+        (true, false) => format!("{}: {}", hit.library, hit.description),
+    }
 }
 
 pub(super) fn marks(name: &str, filter: &str) -> Vec<(usize, usize)> {
@@ -979,3 +1001,24 @@ pub fn blocks_scene(s: &mut State) {
     open_blocks(s, false);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(library: &str, name: &str, description: &str) -> SearchHit {
+        SearchHit { lib_id: format!("{library}:{name}"), library: library.into(), name: name.into(), description: description.into(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 2 }
+    }
+
+    #[test]
+    fn rows_of_one_name_from_two_libraries_name_their_library_and_other_rows_stay_as_they_were() {
+        let mut chooser = Chooser::new(false);
+        chooser.filter = TextEdit::new("c");
+        chooser.hits = vec![hit("Device", "C", "Unpolarized capacitor"), hit("pic_programmer", "C", ""), hit("Device", "C_Small", "Unpolarized capacitor, small symbol")];
+        let repeated = repeated_names(&chooser);
+        assert_eq!(repeated, std::collections::HashSet::from(["C"]));
+        let rows: Vec<String> = chooser.hits.iter().map(|hit| described(hit, repeated.contains(hit.name.as_str()))).collect();
+        assert_eq!(rows, ["Device: Unpolarized capacitor", "pic_programmer", "Unpolarized capacitor, small symbol"]);
+        chooser.filter = TextEdit::new("");
+        assert!(repeated_names(&chooser).is_empty(), "the tree under library headers names its library already");
+    }
+}

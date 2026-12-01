@@ -374,6 +374,25 @@ impl Painter<'_> {
         if field.is_some() && fp.is_some_and(|fp| self.st.display.force_show_fields_when_fp_selected && self.st.selected_footprints.contains(&fp.uuid)) {
             return LOD_SHOW;
         }
+        self.unforced_text_lod(text, fp, layer, field)
+    }
+
+    pub fn selection_changes_field(&self, text: &Text, fp: &Footprint, field: FieldId) -> bool {
+        self.st.display.force_show_fields_when_fp_selected
+            && text.base.visible
+            && self.text_view_layers(text, Some(fp)).into_iter().any(|layer| self.unforced_text_lod(text, Some(fp), layer, Some(field)) == LOD_HIDE)
+    }
+
+    fn text_view_layers(&self, text: &Text, fp: Option<&Footprint>) -> Vec<i32> {
+        let mut layers = vec![text.layer.0];
+        if text.locked || fp.is_some_and(|f| f.locked) {
+            layers.push(LAYER_LOCKED_ITEM_SHADOW);
+        }
+        layers.retain(|&view_layer| !self.private_layer_hides(fp, kelvin_engine::pcb::layer::Lset::of(&[text.layer]), view_layer));
+        layers
+    }
+
+    fn unforced_text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
         if field == Some(FieldId::Value) && !self.is_layer_visible(LAYER_FP_VALUES) {
             return LOD_HIDE;
         }
@@ -407,14 +426,7 @@ impl Painter<'_> {
         if field.is_some() {
             self.deps |= deps::SELECTION;
         }
-        let mut layers = vec![text.layer.0];
-        if text.locked || fp.is_some_and(|f| f.locked) {
-            layers.push(LAYER_LOCKED_ITEM_SHADOW);
-        }
-        for view_layer in layers {
-            if self.private_layer_hides(fp, kelvin_engine::pcb::layer::Lset::of(&[text.layer]), view_layer) {
-                continue;
-            }
+        for view_layer in self.text_view_layers(text, fp) {
             let lod = self.text_lod(text, fp, view_layer, field);
             if lod == LOD_HIDE {
                 continue;

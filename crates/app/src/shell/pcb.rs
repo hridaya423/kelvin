@@ -984,6 +984,10 @@ impl Pcb {
         self.builder.settings().layer_color(layer)
     }
 
+    pub fn stepped_alphas(&self) -> Arc<HashMap<i32, f64>> {
+        self.builder.view().stepped_alphas.clone()
+    }
+
     pub fn item_alpha(&self, layer: i32, class: ItemClass) -> f64 {
         self.builder.settings().get_color(Paint { layer, class, inactive: false, opaque: false, net_color: 0, transparency: 0 }).a
     }

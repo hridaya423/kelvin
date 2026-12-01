@@ -106,10 +106,12 @@ impl Renderer {
             scene.mark_whole(staged.layers());
             return;
         }
+        let mut replaced = Vec::with_capacity(staged.layers.len());
         for (index, layer) in staged.layers {
             self.grow_layers(device, index + 1);
-            self.layers[index] = layer;
+            replaced.push(std::mem::replace(&mut self.layers[index], layer));
         }
+        std::thread::spawn(move || drop(replaced));
         self.changed = true;
         self.damage = None;
     }

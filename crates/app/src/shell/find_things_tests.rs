@@ -1,4 +1,4 @@
-use rune::{Key, KeyEvent, Modifier, Mods, PointerButton};
+use rune::{Key, KeyEvent, Mods, PointerButton};
 
 use super::keymap::Preset;
 use super::palette::menubar::BUTTON;
@@ -21,8 +21,10 @@ fn bar_open(rt: &rune::Runtime<State>) -> bool {
     rt.state.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(BUTTON))
 }
 
-fn alt(pressed: bool) -> KeyEvent {
-    KeyEvent { key: Key::Modifier { modifier: Modifier::AltLeft, pressed }, mods: Mods { alt: pressed, ..Mods::default() } }
+fn alt(rt: &mut rune::Runtime<State>, pressed: bool) {
+    let mods = Mods { alt: !pressed, ..Mods::default() };
+    rt.physical_input(rune::PhysicalInput::Key { key: rune::PhysicalKeyCode::AltLeft, mods, pressed, repeat: false });
+    rt.frame(1.0 / 60.0);
 }
 
 #[test]
@@ -35,9 +37,9 @@ fn the_menu_button_alt_and_f10_open_the_menu_bar_and_the_keyboard_walks_it() {
     press(&mut rt, BUTTON);
     assert!(!bar_open(&rt));
 
-    rt.key(alt(true));
-    rt.key(alt(false));
-    rt.frame(1.0 / 60.0);
+    rt.set_modifier_keys(true);
+    alt(&mut rt, true);
+    alt(&mut rt, false);
     assert!(bar_open(&rt), "a tap of Alt opens the menus");
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
@@ -55,10 +57,9 @@ fn the_menu_button_alt_and_f10_open_the_menu_bar_and_the_keyboard_walks_it() {
     rt.key(KeyEvent { key: Key::Function(10), mods: Mods::default() });
     rt.frame(1.0 / 60.0);
 
-    rt.key(alt(true));
+    alt(&mut rt, true);
     rt.key(KeyEvent { key: Key::Text("x".into()), mods: Mods { alt: true, ..Mods::default() } });
-    rt.key(alt(false));
-    rt.frame(1.0 / 60.0);
+    alt(&mut rt, false);
     assert!(!bar_open(&rt), "Alt held for a shortcut opens nothing");
 }
 

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use kelvin_engine::core::DocId;
 
 use super::State;
+use super::engine_away::Returned;
 use super::edit_tail_tests::key_of;
 use super::right_drag_tests::board;
 
@@ -66,6 +67,37 @@ fn editing(rt: &mut rune::Runtime<State>) {
 
 fn board_text(rt: &rune::Runtime<State>) -> String {
     rt.state.engine.as_ref().unwrap().design().render(DocId::Board)
+}
+
+#[test]
+fn a_command_that_runs_long_holds_a_key_until_it_ends_and_shows_the_progress_cursor_meanwhile() {
+    let Some((mut rt, at)) = board() else { return };
+    editing(&mut rt);
+    rt.pointer_move(at.0, at.1);
+    rt.frame(1.0 / 120.0);
+    let shown = rt.cursor();
+    let before = board_text(&rt);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    rt.state.send_away(false, move |_| {
+        let _ = wait.recv();
+        Returned::History(false, None)
+    });
+    let event = key_of(&rt.state, "pcbnew.InteractiveEdit.rotateCcw");
+    rt.key(event);
+    for _ in 0..6 {
+        rt.frame(1.0 / 120.0);
+    }
+    assert!(rt.state.away.is_some() && rt.cursor() == shown, "the first 100 ms keep the cursor");
+    for _ in 0..18 {
+        rt.frame(1.0 / 120.0);
+    }
+    assert!(rt.state.away.is_some(), "the command still runs");
+    assert_eq!(rt.cursor(), rune::Cursor::Progress, "a hold past 100 ms shows that the app is busy");
+    release.send(()).unwrap();
+    settle(&mut rt);
+    assert_eq!(rt.cursor(), shown, "the cursor comes back with the engine");
+    assert_ne!(board_text(&rt), before, "the key sent during the command rotated the footprint after it");
+    assert_eq!(rt.state.engine.as_ref().unwrap().undo_depth(), 1, "one edit: the rotation");
 }
 
 #[test]

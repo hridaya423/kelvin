@@ -35,7 +35,7 @@ impl EngineCommand {
     }
 }
 
-enum Returned {
+pub(super) enum Returned {
     Call(Vec<Call>, Result<Applied, BatchError>),
     History(bool, Option<Applied>),
 }
@@ -59,7 +59,7 @@ impl State {
         away
     }
 
-    fn send_away(&mut self, hid: bool, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
+    pub(super) fn send_away(&mut self, hid: bool, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
         let Some(mut engine) = self.engine.take() else { return };
         let wake = self.waker.clone();
         let running = std::thread::Builder::new()

@@ -78,6 +78,18 @@ Every message says what happened, to which item, and what to do next, in the use
 | DRC and ERC results: group by rule, exclude several at once, the marker's context menu holds the actions of the list | pain 25 |
 | A missing 3D model is marked on the footprint and in the 3D view | pain 16 |
 
+## Wave 6: feel (open; after waves 1 to 4)
+
+The user's direction of 2026-12-01: extreme polish of interaction, with motion in the right amount. Every state of every control and every canvas interaction is judged frame by frame.
+
+| Item | Source |
+| --- | --- |
+| Every control has all its states, each distinct and quiet: rest, hover, pressed, focused, selected, disabled, busy | rules 2, 4, 7 |
+| Canvas feel: hover highlight within one frame, selection handles, the cursor shape for each tool and each grab zone, snap that shows what it snapped to, a drag that starts after a small dead zone and never jumps | rules 4 |
+| The motion that exists is tuned: one set of durations and one ease-out curve in the theme, origin at the trigger, interruptible; frequent actions have none | rules 2 |
+| Small places where motion explains a change, and only those: a panel that collapses, an item that moves to a new place in a list, a toast that leaves, the busy state that appears after 100 ms and not before | rules 2 |
+| Judged from frame sequences captured headless (each frame of the first 300 ms after an action), since no agent sees a live window; the user's own hand is the last judge | this machine |
+
 ## For the user to decide (not polish; product features)
 
 - A light theme. The app has only the dark one today (`--theme light` gives the same pixels).

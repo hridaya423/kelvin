@@ -6,6 +6,10 @@ This file is the standing brief for every polish agent. Each rule names its sour
 
 Kelvin is manipulation software: the user spends hours in it, repeats the same actions thousands of times, and works mostly by keyboard and mouse on a canvas. Most rules below follow from that.
 
+The user's direction of 2026-12-01: "polish phase should just be EXTREME plish intio UI/motion/animation/interaction design and Hyperfocus on UX. how to make the user experience literally feel built for the user. like it should feel that pleasant to use. don't need to overdo animations whatsoever. i just said where it is, and perhaps small places where it can be added. in the right amount."
+
+The orchestrator's reading: the depth goes into interaction (what each action answers, how fast, how exactly) and into the finish of every surface. Motion is refined where the app already has it, and added only in small places where it explains a change. Section 2 holds the limits.
+
 ## 1. Time
 
 | Limit | What the user must get | Source |

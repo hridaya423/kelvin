@@ -968,16 +968,6 @@ impl State {
         self.show_layers();
     }
 
-    pub(crate) fn settle_shown_board(&mut self) {
-        let stale = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => !pcb.indexes_board(board),
-            _ => false,
-        };
-        if stale {
-            self.finish_board_rebuild();
-        }
-    }
-
     pub(crate) fn board_view_after_rebuild(&mut self) -> bool {
         self.board_view_replay |= self.rebuilding.is_some();
         self.rebuilding.is_some()

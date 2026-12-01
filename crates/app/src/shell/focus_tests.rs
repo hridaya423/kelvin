@@ -203,6 +203,7 @@ const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
     ("rule-editor", "Save is the default button and is disabled until a rule changes"),
     ("pcm", "Apply Pending Changes is the default button and is disabled until a package is marked"),
     ("image-converter", "Export to File is the default button and is disabled until an image is loaded"),
+    ("confirm-revert", "the primary action is Revert, which loses work: Enter must not run it"),
     ("palette", "Enter runs the selected row of the list"),
     ("sheet-chooser", "a chooser: its Enter belongs to the chooser pass of agent PD"),
 ];
@@ -211,6 +212,7 @@ const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
 fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
     let Some(project) = project_copy() else { return };
     let mut lacking = Vec::new();
+    let mut engine_names: Vec<String> = Vec::new();
     for &name in DIALOG_SCENES {
         let Some(rt) = open_scene(&project, name) else { continue };
         let has = rt.elements().into_iter().any(|e| e.default_button && !e.exiting && !e.path.contains("canvas"));
@@ -222,19 +224,29 @@ fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
             lacking.push(name);
             eprintln!("{name} has a default action; drop it from NO_DEFAULT_ACTION");
         }
+        let root = rt.elements().into_iter().find(|e| e.default_button).map(|e| dialog_root(&e.path));
+        for element in rt.elements().into_iter().filter(|e| !e.exiting && root.as_ref().is_some_and(|root| e.path.starts_with(root.as_str()))) {
+            for shown in element.text.iter().chain(element.label.iter()) {
+                if let Some(command) = kelvin_engine::core::commands::COMMANDS.iter().find(|command| shown.contains(command.name)) {
+                    engine_names.push(format!("{name}: {shown:?} shows {}", command.name));
+                }
+            }
+        }
     }
     let _ = std::fs::remove_dir_all(&project);
+    assert!(engine_names.is_empty(), "a dialog shows an engine command name: {engine_names:?}");
     assert!(lacking.is_empty(), "dialogs without a default action: {lacking:?}");
 }
 
 fn destructive(label: &str) -> bool {
-    ["delete", "remove", "discard", "clear", "erase", "revert", "overwrite"].iter().any(|word| label.to_lowercase().contains(word))
+    super::confirm::destructive(label)
 }
 
 fn project_copy() -> Option<std::path::PathBuf> {
     let source = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer");
     source.is_dir().then_some(())?;
-    let directory = std::env::temp_dir().join(format!("kelvin-focus-test-{}", std::process::id()));
+    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!("kelvin-focus-test-{}-{}", std::process::id(), COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).ok()?;
     for entry in std::fs::read_dir(source).ok()?.flatten().filter(|e| e.path().is_file()) {

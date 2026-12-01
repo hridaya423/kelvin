@@ -378,6 +378,10 @@ fn footer(e: &Editor, t: &crate::theme::Theme) -> El {
         .child(button("hk-export", "Export Hotkeys\u{2026}", false, &t.kit).on_press_tx(export))
         .children(notice)
         .child(spacer())
+        .child(button("hk-cancel", "Cancel", false, &t.kit).on_press(|s: &mut State| {
+            s.palette.hotkeys = None;
+            s.ui.palette_open = false;
+        }))
         .child(button("hk-save", "Save", true, &t.kit).on_press(save))
 }
 

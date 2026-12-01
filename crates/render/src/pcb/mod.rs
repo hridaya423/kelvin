@@ -724,17 +724,19 @@ impl BoardScene {
         self.view.selected_footprints = std::sync::Arc::new(selected);
         let st = self.state(board, inputs, &self.view);
         let painter = Painter::new(&st);
-        let fields: Vec<ItemId> = self
-            .items
+        let fields: Vec<ItemId> = board
+            .footprints
             .iter()
-            .map(|(item, e)| (item.id(), e))
-            .filter(|(item, e)| {
-                e.deps & deps::SELECTION != 0
-                    && matches!(item, ItemId::FpField(f, i) if board.footprints.get(*f).is_some_and(|fp| {
-                        changed.contains(&fp.uuid) && fp.fields.get(*i).is_some_and(|field| painter.selection_changes_field(&field.text, fp, field.id))
-                    }))
+            .enumerate()
+            .filter(|(_, fp)| changed.contains(&fp.uuid))
+            .flat_map(|(f, fp)| {
+                let (items, painter) = (&self.items, &painter);
+                fp.fields.iter().enumerate().filter_map(move |(i, field)| {
+                    let item = ItemId::FpField(f, i);
+                    let held = items.get(&Owner::of(item))?.deps;
+                    (held & deps::SELECTION != 0 && painter.selection_changes_field(&field.text, fp, field.id)).then_some(item)
+                })
             })
-            .map(|(item, _)| item)
             .collect();
         self.update_items(board, inputs, &fields);
     }

@@ -78,7 +78,7 @@ fn a_command_that_runs_long_holds_a_key_until_it_ends_and_shows_the_progress_cur
     let shown = rt.cursor();
     let before = board_text(&rt);
     let (release, wait) = std::sync::mpsc::channel::<()>();
-    rt.state.send_away(false, move |_| {
+    rt.state.send_away(super::engine_away::Preview::None, None, move |_| {
         let _ = wait.recv();
         Returned::History(false, None)
     });

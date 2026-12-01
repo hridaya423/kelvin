@@ -1,10 +1,13 @@
 use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Applied, BatchError, Call, Engine};
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_render::Handle;
 use serde_json::json;
 
-use super::{BOARD, State, View};
+use super::keymap::Action;
+use super::{BOARD, State, View, edit_tail};
 
 const COMMAND_STACK: usize = 8 << 20;
 
@@ -40,26 +43,92 @@ pub(super) enum Returned {
     History(bool, Option<Applied>),
 }
 
+pub(crate) enum Preview {
+    None,
+    Hidden,
+    Moved { canvas: usize, handles: Vec<Handle>, by: V2 },
+}
+
+pub(crate) type Then = Box<dyn FnOnce(&mut State)>;
+
 pub(crate) struct Away {
     running: JoinHandle<(Engine, Returned, f64)>,
     since: std::time::Instant,
-    hid: bool,
+    preview: Preview,
+    then: Option<Then>,
 }
 
 pub fn holds(s: &State) -> bool {
     s.away.is_some()
 }
 
+pub fn holds_input(s: &State) -> bool {
+    s.run_next.is_some()
+}
+
 impl State {
+    pub(crate) fn may_go_away(&self) -> bool {
+        self.waker.is_some() && self.first_frame && self.ui.view == View::Board && self.engine.is_some() && self.away.is_none()
+    }
+
     fn may_send_away(&mut self) -> bool {
-        let away = self.defer_refresh && self.waker.is_some() && self.first_frame && self.ui.view == View::Board && self.engine.is_some() && self.away.is_none();
+        let away = self.defer_refresh && self.may_go_away();
         if away {
             self.defer_refresh = false;
         }
         away
     }
 
-    pub(super) fn send_away(&mut self, hid: bool, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
+    pub(crate) fn run_soon(&mut self, action: Action) {
+        if edit_tail::defers(action) && self.may_go_away() {
+            self.run_next = Some(action);
+            if let Some(wake) = &self.waker {
+                wake();
+            }
+            return;
+        }
+        self.run(action);
+    }
+
+    pub(super) fn run_queued(&mut self) -> bool {
+        let Some(action) = self.run_next.take() else { return false };
+        self.run_deferred(action);
+        self.away.is_some()
+    }
+
+    pub(crate) fn engine_send(&mut self, call: Call, preview: Preview, then: impl FnOnce(&mut State) + 'static) {
+        if !self.may_go_away() {
+            self.undo_preview(preview);
+            self.engine_call(call);
+            return then(self);
+        }
+        let calls = vec![call];
+        match self.engine_command(&calls, false) {
+            Ok(command) => self.send_away(preview, Some(Box::new(then)), move |engine| {
+                let applied = command.run(engine);
+                Returned::Call(calls, applied)
+            }),
+            Err(error) => {
+                self.undo_preview(preview);
+                self.toast("Not done", error, false);
+                then(self);
+            }
+        }
+    }
+
+    fn undo_preview(&mut self, preview: Preview) {
+        match preview {
+            Preview::None => {}
+            Preview::Hidden => {
+                if let Some(pcb) = self.pcb.as_mut() {
+                    pcb.hide(&mut self.canvases[BOARD].scene, &[]);
+                }
+            }
+            Preview::Moved { canvas, handles, by } => self.canvases[canvas].scene.translate_all(&handles, -by),
+        }
+    }
+
+    pub(super) fn send_away(&mut self, preview: Preview, then: Option<Then>, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
         let Some(mut engine) = self.engine.take() else { return };
         let wake = self.waker.clone();
         let running = std::thread::Builder::new()
@@ -75,7 +144,7 @@ impl State {
                 (engine, returned, ran_ms)
             })
             .expect("the engine command thread starts");
-        self.away = Some(Away { running, since: std::time::Instant::now(), hid });
+        self.away = Some(Away { running, since: std::time::Instant::now(), preview, then });
     }
 
     pub(crate) fn send_call_away(&mut self, call: &Call) -> bool {
@@ -85,8 +154,8 @@ impl State {
         let calls = vec![call.clone()];
         match self.engine_command(&calls, false) {
             Ok(command) => {
-                let hid = self.hide_deleted(call);
-                self.send_away(hid, move |engine| {
+                let preview = if self.hide_deleted(call) { Preview::Hidden } else { Preview::None };
+                self.send_away(preview, None, move |engine| {
                     let applied = command.run(engine);
                     Returned::Call(calls, applied)
                 });
@@ -101,7 +170,7 @@ impl State {
             return false;
         }
         match self.history_ready() {
-            Ok(()) => self.send_away(false, move |engine| Returned::History(redo, if redo { engine.redo() } else { engine.undo() })),
+            Ok(()) => self.send_away(Preview::None, None, move |engine| Returned::History(redo, if redo { engine.redo() } else { engine.undo() })),
             Err(reason) => self.history_toast(redo, Err(reason)),
         }
         true
@@ -119,7 +188,7 @@ impl State {
     }
 
     pub(crate) fn take_engine_back(&mut self) -> bool {
-        let Some(Away { running, since, hid }) = self.away.take() else { return false };
+        let Some(Away { running, since, preview, then }) = self.away.take() else { return false };
         let waited = std::time::Instant::now();
         let (engine, returned, ran_ms) = running.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if rune::is_headless() {
@@ -127,9 +196,7 @@ impl State {
         }
         eprintln!("kelvin: engine command {ran_ms:.1} ms, back after {:.1} ms", since.elapsed().as_secs_f64() * 1000.0);
         self.engine = Some(engine);
-        if hid && let Some(pcb) = self.pcb.as_mut() {
-            pcb.hide(&mut self.canvases[BOARD].scene, &[]);
-        }
+        self.undo_preview(preview);
         match returned {
             Returned::Call(calls, applied) => {
                 let applied = self.engine_applied(&calls, applied);
@@ -139,6 +206,9 @@ impl State {
                 let applied = self.history_applied(applied);
                 self.history_toast(redo, applied);
             }
+        }
+        if let Some(then) = then {
+            then(self);
         }
         if let Some(wake) = &self.waker {
             wake();

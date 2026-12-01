@@ -43,7 +43,7 @@ mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
 mod engine_away;
-pub use engine_away::holds;
+pub use engine_away::{holds, holds_input};
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -503,6 +503,7 @@ pub struct State {
     board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
+    run_next: Option<Action>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
@@ -764,6 +765,7 @@ impl State {
             board_view_replay: false,
             edit_tail: None,
             away: None,
+            run_next: None,
             defer_refresh: false,
             net_colors: None,
             saving: None,
@@ -2792,7 +2794,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.engine_running() {
         return false;
     }
-    let finished = s.take_engine_back() | s.finish_edit();
+    let queued = s.run_next.is_some();
+    if s.run_queued() {
+        return true;
+    }
+    let finished = s.take_engine_back() | s.finish_edit() | queued;
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

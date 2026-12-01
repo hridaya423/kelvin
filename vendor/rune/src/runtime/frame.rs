@@ -136,6 +136,11 @@ impl<S: 'static> Runtime<S> {
         self.hold.is_some_and(|hold| hold(&self.state))
     }
 
+    /// `AppSpec::hold_input` says queued input waits, though views may run.
+    fn input_holds(&self) -> bool {
+        self.hold_input.is_some_and(|hold| hold(&self.state))
+    }
+
     /// `app_holds`, keeping the time a hold began: a frame wakes when it has lasted `HOLD_BUSY`,
     /// for the progress cursor.
     fn hold_step(&mut self) -> bool {
@@ -592,7 +597,7 @@ impl<S: 'static> Runtime<S> {
         self.report_visible_rows();
         // Hosts take a drag-out inside the move that asked for it; by now nothing will.
         self.drop_drag_out_request();
-        let queue = if self.hold_step() { ActionQueue::default() } else {
+        let queue = if self.hold_step() || self.input_holds() { ActionQueue::default() } else {
             let ended: Vec<_> = self.drag_ends.borrow_mut().drain(..).collect();
             let queue = order_drag_ends(std::mem::take(&mut self.queue), ended, &mut self.drags_open);
             self.hold_files(queue, ran || self.dirty)
@@ -605,7 +610,7 @@ impl<S: 'static> Runtime<S> {
         let mut queue = queue.into_iter();
         while let Some(Queued { action, at, input }) = queue.next() {
             // A handler began a hold: what is left waits for its end, in order.
-            if self.hold_step() {
+            if self.hold_step() || self.input_holds() {
                 self.hold_back(std::iter::once(Queued { action, at, input }).chain(queue).collect());
                 break;
             }
@@ -688,8 +693,9 @@ impl<S: 'static> Runtime<S> {
             self.run_pick_reads(&mut tx);
         }
         let held = self.hold_step();
+        let input_held = held || self.input_holds();
         // Once a frame, however often a drag moved the selection, and in time for this commit.
-        for action in if held { Vec::new() } else { self.selection_changes() } {
+        for action in if input_held { Vec::new() } else { self.selection_changes() } {
             #[cfg(debug_assertions)]
             let checks = self.live_checks;
             let r = self.run_action(action, &mut tx);
@@ -702,7 +708,7 @@ impl<S: 'static> Runtime<S> {
         let mut open_urls = std::mem::take(&mut tx.open_urls);
         self.latch_requests(&mut tx);
         // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
-        if !held && self.release_pointer_for_popup() {
+        if !input_held && self.release_pointer_for_popup() {
             for queued in std::mem::take(&mut self.queue) {
                 if !matches!(queued.action, Action::HoverChange(..)) { self.queue.push_queued(queued); continue; }
                 #[cfg(debug_assertions)]

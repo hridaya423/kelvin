@@ -13,6 +13,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
 
+use super::super::engine_away::Preview;
 use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
@@ -737,6 +738,20 @@ pub(in crate::shell) fn commit(s: &mut State) {
         return;
     }
     let staged_for = m.api_client.clone().filter(|_| s.ui.view == View::Board && m.shown != V2::ZERO && m.drop.is_none() && m.individually.is_none());
+    let away = m.shown != V2::ZERO && staged_for.is_none() && m.drop.is_none() && m.individually.is_none() && !m.keep_connections && !m.patterned && s.may_go_away() && lone_pattern(s, &m.ids).is_none();
+    if away {
+        let (dx, dy) = offset(s, &m);
+        let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+        let preview = Preview::Moved { canvas: editor(s).canvas(), handles: std::mem::take(&mut m.handles), by: m.shown };
+        let hover = m.hover;
+        s.engine_send(Call { command: "item.move".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }, preview, move |s| {
+            if hover {
+                s.set_selection(HashSet::new());
+            }
+            super::inline_drag::sync_block(s);
+        });
+        return;
+    }
     if !m.keep_connections && staged_for.is_none() {
         restore(s, &m);
     }

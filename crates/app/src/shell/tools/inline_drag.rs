@@ -92,6 +92,9 @@ pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Lines {
 }
 
 pub fn sync_block(s: &mut State) {
+    if s.away.is_some() {
+        return;
+    }
     let blocked = match &s.tools.active {
         Some(Active::Route(r)) if r.dragging() && s.ui.pcbnew.pcb_display_ratsnest_footprint => dragged_pads(s, r.drag_footprints()),
         Some(Active::Move(m)) if !m.dynamic_ratsnest.is_empty() => dragged_pads(s, &m.ids),

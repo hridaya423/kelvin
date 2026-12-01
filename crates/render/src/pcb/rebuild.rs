@@ -368,4 +368,38 @@ mod tests {
             assert_ne!(stale, whole(&edited, zoom), "a change left out of the list stays stale: the list decides");
         }
     }
+
+    #[test]
+    fn a_view_changed_in_place_draws_the_content_of_a_whole_build() {
+        use kelvin_engine::pcb::layer::PcbLayerId;
+        use kelvin_engine::settings::layer_ids::{B_CU, F_CU, F_SILKS, LAYER_FOOTPRINTS_FR, LAYER_ZONES};
+        let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
+        let plain = Inputs::default();
+        let zoom = 2e-5;
+        let content = |scene: &BoardScene| {
+            let digest = scene.drawn_digest();
+            [digest[0], digest[1], digest[2], digest[4]]
+        };
+        for flipped in [false, true] {
+            let start = ViewOptions { flipped, ..ViewOptions::default() };
+            let mut layers = Visibility::all();
+            layers.layers.reset(PcbLayerId(F_CU)).reset(PcbLayerId(F_SILKS));
+            let mut elements = Visibility::all();
+            elements.hidden_elements.extend([LAYER_ZONES, LAYER_FOOTPRINTS_FR]);
+            let steps = [
+                ("dimmed", ViewOptions { high_contrast: HighContrastMode::Dimmed, ..start.clone() }),
+                ("hidden on the back", ViewOptions { high_contrast: HighContrastMode::Hidden, active_layer: B_CU, ..start.clone() }),
+                ("layers hidden", ViewOptions { visibility: layers, high_contrast: HighContrastMode::Hidden, active_layer: B_CU, ..start.clone() }),
+                ("elements hidden", ViewOptions { visibility: elements.clone(), ..start.clone() }),
+                ("elements hidden, dimmed", ViewOptions { visibility: elements, high_contrast: HighContrastMode::Dimmed, ..start.clone() }),
+                ("back to the start", start.clone()),
+            ];
+            let mut scene = BoardScene::build(&board, &plain, start.clone(), zoom);
+            for (name, view) in steps {
+                scene.set_visibility(&board, &plain, view.visibility.clone());
+                scene.set_active_layer(&board, &plain, view.active_layer, view.high_contrast);
+                assert_eq!(content(&scene), content(&BoardScene::build(&board, &plain, view, zoom)), "{name}, flipped {flipped}");
+            }
+        }
+    }
 }

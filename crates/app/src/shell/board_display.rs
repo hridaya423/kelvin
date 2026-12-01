@@ -89,7 +89,7 @@ impl State {
     }
 
     pub fn apply_board_display(&mut self) {
-        self.settle_shown_board();
+        self.finish_board_rebuild();
         let options = self.board_display_options();
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
             pcb.display(&mut self.canvases[BOARD].scene, board, options);
@@ -131,14 +131,22 @@ impl State {
     }
 
     pub fn refresh_net_colors(&mut self) {
-        let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
-        if engine.design().board.is_none() {
+        if self.pcb.is_none() || self.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
             return;
         }
+        let (mode, colors) = self.board_net_colors();
+        let Some(pcb) = self.pcb.as_mut() else { return };
         let board = pcb.board().clone();
-        let mode = self.appearance.net_color_mode;
-        let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine, &mut self.net_colors) };
         pcb.set_net_colors(&mut self.canvases[BOARD].scene, &board, mode, colors);
+    }
+
+    pub(crate) fn board_net_colors(&mut self) -> (ratsnest::NetColorMode, HashMap<i32, [f32; 4]>) {
+        let mode = self.appearance.net_color_mode;
+        let colors = match &self.engine {
+            Some(engine) if mode != ratsnest::NetColorMode::Off => net_colors(engine, &mut self.net_colors),
+            _ => HashMap::new(),
+        };
+        (mode, colors)
     }
 
     pub fn cycle_net_color_mode(&mut self) {
@@ -146,7 +154,9 @@ impl State {
             return;
         }
         self.appearance.net_color_mode = self.appearance.net_color_mode.cycle();
-        self.refresh_net_colors();
+        if !self.board_view_after_rebuild() && !self.restyle_later() {
+            self.refresh_net_colors();
+        }
         self.toast("Net colour mode", self.appearance.net_color_mode.name(), false);
     }
 

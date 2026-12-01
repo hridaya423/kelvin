@@ -554,6 +554,21 @@ impl Scene {
         self.damage_slot(id);
     }
 
+    pub(crate) fn holds_encoded(&self, handle: Handle, encoded: &Encoded, k: usize, lod: f64, fade: f64, tint: u32) -> bool {
+        let id = handle.0;
+        let (prims, tris) = encoded.part(k);
+        let (old_prims, old_tris) = self.elements(id);
+        let look = self.look_at(id);
+        let layer = self.slot(id).layer;
+        old_prims.len() == prims.len()
+            && old_tris.len() == tris.len()
+            && look.lod == [lod as f32, fade as f32]
+            && look.tint == tint
+            && !self.layers[layer as usize].images.iter().any(|placed| placed.handle == id)
+            && old_prims.iter().zip(prims).all(|(old, new)| bytemuck::bytes_of(old) == bytemuck::bytes_of(&GpuPrim { shape: id, ..*new }))
+            && old_tris.iter().zip(tris).all(|(old, new)| bytemuck::bytes_of(old) == bytemuck::bytes_of(&GpuTri { shape: id, ..*new }))
+    }
+
     fn zoomed_out(&self, id: u32) -> bool {
         self.lod_scale <= self.look_at(id).lod[0]
     }

@@ -503,6 +503,7 @@ pub struct State {
     board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
+    returned: Option<engine_away::Prepared>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
@@ -764,6 +765,7 @@ impl State {
             board_view_replay: false,
             edit_tail: None,
             away: None,
+            returned: None,
             defer_refresh: false,
             net_colors: None,
             saving: None,
@@ -1207,11 +1209,7 @@ impl State {
     }
 
     fn board_only(&self, diff: &Diff) -> bool {
-        let Some(engine) = &self.engine else { return false };
-        let design = engine.design();
-        let Some(_) = &design.board else { return false };
-        let name = design.name(DocId::Board);
-        diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| change.document == name)
+        self.engine.as_ref().is_some_and(|engine| board_only(engine, diff))
     }
 
     fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
@@ -1249,6 +1247,10 @@ impl State {
     }
 
     fn refresh_documents(&mut self, sheets: bool) -> bool {
+        if let Some(built) = self.returned.as_mut().and_then(|returned| returned.document.take()).filter(|_| !sheets) {
+            self.adopt_document(built);
+            return true;
+        }
         let Some(engine) = &self.engine else { return false };
         if let (true, Some(schematic), Some(old)) = (sheets, engine.design().schematic.as_ref(), self.sheets.as_mut()) {
             let mut fresh = Sheets::new(schematic, engine.project.as_ref());
@@ -1266,12 +1268,13 @@ impl State {
             *old = fresh;
         }
         let paths = self.sheet_paths();
-        let board_now = engine.design().board_snapshot();
-        let kept = match (&self.doc_board, &board_now) {
-            (Some(old), Some(new)) if !sheets => model::kept_components(old, new, std::mem::take(&mut self.doc.components)),
-            _ => None,
-        };
-        let mut doc = Document::from_engine_keeping(engine, &paths, kept, &mut self.net_classes);
+        let components = if sheets { Vec::new() } else { std::mem::take(&mut self.doc.components) };
+        let built = built_document(engine, &paths, self.doc_board.as_deref().filter(|_| !sheets), components, &mut self.net_classes);
+        self.adopt_document(built);
+        true
+    }
+
+    fn adopt_document(&mut self, (mut doc, board_now): (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>)) {
         self.doc_board = board_now;
         for layer in &mut doc.layers {
             if let Some(old) = self.doc.layer(layer.id) {
@@ -1284,7 +1287,6 @@ impl State {
         doc.agent = std::mem::take(&mut self.doc.agent);
         doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
-        true
     }
 
     fn rebuild_board(&mut self, change: BoardChange) {
@@ -1322,18 +1324,30 @@ impl State {
         let emphasis = self.board_emphasis();
         if in_background {
             let board = board.clone();
-            let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
-            let pcb = self.pcb.take();
-            let (pcb, carry) = std::thread::scope(|scope| {
-                let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
-                if let Some(beside) = beside.take() {
-                    beside(self);
+            let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let carry = match carried {
+                Some(carried) => {
+                    if let Some(beside) = beside.take() {
+                        beside(self);
+                    }
+                    carried.carry
                 }
-                carrying.join().expect("the carry of the shown board ends")
-            });
-            self.pcb = pcb;
+                None => {
+                    let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
+                    let pcb = self.pcb.take();
+                    let (pcb, carry) = std::thread::scope(|scope| {
+                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                        if let Some(beside) = beside.take() {
+                            beside(self);
+                        }
+                        carrying.join().expect("the carry of the shown board ends")
+                    });
+                    self.pcb = pcb;
+                    self.canvases[BOARD].scene = scene;
+                    carry
+                }
+            };
             let canvas = &mut self.canvases[BOARD];
-            canvas.scene = scene;
             let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone() };
             self.connecting = None;
             return Some(job);
@@ -1364,20 +1378,7 @@ impl State {
     }
 
     fn board_change(&self, diff: &Diff) -> BoardChange {
-        let Some(engine) = &self.engine else { return BoardChange::None };
-        let design = engine.design();
-        let Some(_) = &design.board else { return BoardChange::None };
-        let name = design.name(DocId::Board);
-        let project = engine.project.as_ref().and_then(|project| project.path.file_name()).map(|name| name.to_string_lossy().into_owned());
-        let all = || diff.added.iter().chain(&diff.removed).chain(&diff.modified);
-        if !all().any(|change| change.document == name || project.as_deref() == Some(change.document.as_str())) {
-            return BoardChange::None;
-        }
-        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) {
-            return BoardChange::Whole;
-        }
-        let ids: Option<Vec<Kiid>> = all().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
-        ids.map_or(BoardChange::Whole, BoardChange::Items)
+        self.engine.as_ref().map_or(BoardChange::None, |engine| board_change(engine, diff))
     }
 
     fn sheet_paths(&self) -> Vec<String> {
@@ -2755,6 +2756,38 @@ impl Drop for Saving {
     }
 }
 
+fn board_only(engine: &Engine, diff: &Diff) -> bool {
+    let design = engine.design();
+    let Some(_) = &design.board else { return false };
+    let name = design.name(DocId::Board);
+    diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| change.document == name)
+}
+
+fn board_change(engine: &Engine, diff: &Diff) -> BoardChange {
+    let design = engine.design();
+    let Some(_) = &design.board else { return BoardChange::None };
+    let name = design.name(DocId::Board);
+    let project = engine.project.as_ref().and_then(|project| project.path.file_name()).map(|name| name.to_string_lossy().into_owned());
+    let all = || diff.added.iter().chain(&diff.removed).chain(&diff.modified);
+    if !all().any(|change| change.document == name || project.as_deref() == Some(change.document.as_str())) {
+        return BoardChange::None;
+    }
+    if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) {
+        return BoardChange::Whole;
+    }
+    let ids: Option<Vec<Kiid>> = all().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
+    ids.map_or(BoardChange::Whole, BoardChange::Items)
+}
+
+fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engine::pcb::board::Board>, components: Vec<model::ComponentEntry>, classes: &mut Option<model::NetClassCache>) -> (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>) {
+    let board_now = engine.design().board_snapshot();
+    let kept = match (shown, &board_now) {
+        (Some(old), Some(new)) => model::kept_components(old, new, components),
+        _ => None,
+    };
+    (Document::from_engine_keeping(engine, paths, kept, classes), board_now)
+}
+
 fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
     if let Some(old) = &pcb {
         old.stop_fill();
@@ -2790,6 +2823,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     s.ui.now = now;
     if s.engine_running() {
+        s.hand_shown_board_over();
         return false;
     }
     let finished = s.take_engine_back() | s.finish_edit();

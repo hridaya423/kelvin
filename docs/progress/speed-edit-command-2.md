@@ -133,7 +133,7 @@ Binaries in `D:/kelvin/build/run-edit-command-2/bin/end`, built from the clean h
 
 ## What remains (not met)
 
-- The goal of 4 ms per edit command on jetson is not met for the commands on U21 (median 13 to 45 ms, min 8 to 24 ms under load). It is met at the minimum for add line (3.8), undo and redo of the line (2.1 to 2.6), the undo of a track move (2.8) and the undo of a small footprint rotate (2.8); the track edits and the small footprint are at 3.7 to 4.9 ms min, 3.8 to 8.7 ms median.
+- The goal of 4 ms per edit command on jetson is not met for the commands on U21 (median 13 to 45 ms, min 8 to 24 ms under load). It is met at the minimum for add line (3.8), undo and redo of the line (2.1 to 2.6), the undo of a track move (2.8) and the undo of a small footprint rotate (2.8); the track edits and the small footprint are at 3.7 to 5.6 ms min, 3.8 to 8.7 ms median.
 - Move, rotate and flip of U21: the footprint copy (1.1 ms) and the move of its 10,800 graphic items and 699 pads (about 4 ms) are the work of the command itself; the pad shapes of the 699 pads (1.6 ms) are rebuilt after each change; the propagation floods the clusters around the 699 pads (6.4 ms). Next steps: move pad shapes by the offset of a pure move instead of a rebuild, and keep the clusters of the untouched nets between commands.
 - Unlock U21: 8.2 ms for one property lookup and set per child (11,500 children). A direct write of the lock flag per child kind would remove most of it; it must keep the property rules of each kind.
 - Undo and redo of U21 (8 ms min): `invert` (list operations, connectivity update of 699 pads).

@@ -230,7 +230,7 @@ impl RnNet {
             if !layers.contains(connected.board_layer()) {
                 continue;
             }
-            for &pt in zone.outline.cpoints() {
+            for &pt in zone.outline().cpoints() {
                 let dist_sq = V2L::from(pt - pos).squared_euclidean_norm();
                 if dist_sq < closest_dist_sq {
                     closest = Some((pt, c));
@@ -251,7 +251,7 @@ impl RnNet {
         let (Some(item_a), Some(item_b)) = (self.anchor(a, list).item, self.anchor(b, list).item) else { return None };
         let connected_a = list.items[item_a].connected_items();
         let connected_b = list.items[item_b].connected_items();
-        let center = |c: ItemId| list.items[c].zone.as_ref().map(|z| z.outline.bbox(0).centre());
+        let center = |c: ItemId| list.items[c].zone.as_ref().map(|z| z.outline().bbox(0).centre());
         let centers_a: Vec<Option<V2>> = connected_a.iter().map(|&c| center(c)).collect();
         let centers_b: Vec<Option<V2>> = connected_b.iter().map(|&c| center(c)).collect();
         let mut pairs: Vec<(i64, usize, usize)> = Vec::new();
@@ -270,8 +270,8 @@ impl RnNet {
             if zone_a == zone_b {
                 continue;
             }
-            let outline_a = &list.items[zone_a].zone.as_ref().expect("a zone layer").outline;
-            let outline_b = &list.items[zone_b].zone.as_ref().expect("a zone layer").outline;
+            let outline_a = list.items[zone_a].zone.as_ref().expect("a zone layer").outline();
+            let outline_b = list.items[zone_b].zone.as_ref().expect("a zone layer").outline();
             if let Some((pa, pb)) = outline_a.closest_segments_fast(outline_b) {
                 result = Some((pa, zone_a, pb, zone_b));
             }

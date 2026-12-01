@@ -705,12 +705,12 @@ fn check_zone_zone_connection(a: &CnItem, b: &CnItem) -> bool {
     if !box_a.intersects(&box_b) {
         return false;
     }
-    for &pt in za.outline.cpoints() {
+    for &pt in za.outline().cpoints() {
         if box_b.contains(pt) && zb.contains_point(pt) {
             return true;
         }
     }
-    for &pt in zb.outline.cpoints() {
+    for &pt in zb.outline().cpoints() {
         if box_a.contains(pt) && za.contains_point(pt) {
             return true;
         }

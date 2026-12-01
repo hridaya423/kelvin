@@ -39,6 +39,15 @@ fn changed_items(layer: &Layer) -> u64 {
 
 impl Stager {
     pub fn stage(&self, scene: &mut Scene) {
+        self.stage_from(scene, STAGED_ITEMS);
+    }
+
+    pub fn stage_whole(&self, scene: &mut Scene) {
+        self.stage_from(scene, 1);
+        scene.staged_written();
+    }
+
+    fn stage_from(&self, scene: &mut Scene, least: u64) {
         let lods = (&scene.look_of.items[..], &scene.looks.items[..]);
         let prim_room = (self.max_binding / std::mem::size_of::<GpuPrim>() as u64) as usize;
         let tri_room = (self.max_binding / std::mem::size_of::<GpuTri>() as u64) as usize;
@@ -46,7 +55,7 @@ impl Stager {
             .layers
             .iter()
             .enumerate()
-            .filter(|(_, layer)| layer.images.is_empty() && layer.prims.items.len() <= prim_room && layer.tris.items.len() <= tri_room && changed_items(layer) >= STAGED_ITEMS)
+            .filter(|(_, layer)| layer.images.is_empty() && layer.prims.items.len() <= prim_room && layer.tris.items.len() <= tri_room && changed_items(layer) >= least)
             .map(|(i, layer)| (i, self.layer(&layer.prims.items, &layer.tris.items, &layer.palette, lods)))
             .collect();
         if !layers.is_empty() {

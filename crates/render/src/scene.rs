@@ -1040,6 +1040,17 @@ impl Scene {
         }
     }
 
+    pub(crate) fn staged_written(&mut self) {
+        if let Some(staged) = &self.staged {
+            for i in staged.layers() {
+                let layer = &mut self.layers[i];
+                layer.prims.dirty.clear();
+                layer.tris.dirty.clear();
+                layer.palette_dirty = false;
+            }
+        }
+    }
+
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
         let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.looks.inherit(&mut uploaded.looks), self.look_of.inherit(&mut uploaded.look_of)].iter().all(|&kept| kept);
         exact &= self.layers.len() == uploaded.layers.len();
@@ -1055,14 +1066,7 @@ impl Scene {
         if let Some(lost) = uploaded.staged.take() {
             self.mark_whole(lost.layers());
         }
-        if let Some(staged) = &self.staged {
-            for i in staged.layers() {
-                let layer = &mut self.layers[i];
-                layer.prims.dirty.clear();
-                layer.tris.dirty.clear();
-                layer.palette_dirty = false;
-            }
-        }
+        self.staged_written();
         match (exact, self.damage.as_mut(), uploaded.damage.as_ref()) {
             (true, Some(list), Some(pending)) => {
                 list.extend(pending.iter().copied());

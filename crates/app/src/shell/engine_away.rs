@@ -9,7 +9,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
-use kelvin_render::{Handle, Scene};
+use kelvin_render::{Handle, Scene, Stager};
 use serde_json::json;
 
 use super::keymap::Action;
@@ -94,6 +94,7 @@ pub(super) struct SheetJob {
     zoom: f64,
     colors: Vec<(i32, Color4d)>,
     eeschema: Box<EeschemaSettings>,
+    stager: Option<Stager>,
 }
 
 pub(crate) struct Prepared {
@@ -140,12 +141,15 @@ impl Shown {
         if let (true, Some(job), Some(schematic)) = (sheets_changed, sheet.as_mut(), engine.design().schematic.as_ref()) {
             let fresh = Box::new(fresh_sheets(&mut job.sheets, schematic, engine.project.as_ref()));
             let paths: Vec<String> = fresh.entries.iter().map(|e| e.path.clone()).collect();
-            let (zoom, colors, eeschema) = (job.zoom, std::mem::take(&mut job.colors), &*job.eeschema);
+            let (zoom, colors, eeschema, stager) = (job.zoom, std::mem::take(&mut job.colors), &*job.eeschema, job.stager.take());
             let (design, project) = (engine.design(), engine.project.as_ref());
             std::thread::scope(|scope| {
                 let building = scope.spawn(move || {
                     let mut fresh = fresh;
-                    let scene = sheet_scene(&mut fresh, design, project, zoom, colors, eeschema);
+                    let mut scene = sheet_scene(&mut fresh, design, project, zoom, colors, eeschema);
+                    if let Some(stager) = stager {
+                        stager.stage_whole(&mut scene);
+                    }
                     (fresh, scene)
                 });
                 prepared.document = Some(built_document(engine, &paths, None, Vec::new(), &mut classes));
@@ -319,6 +323,7 @@ impl State {
             zoom: self.canvases[SHEET].points_per_nm,
             colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             eeschema: self.ui.eeschema.clone(),
+            stager: self.canvases[SHEET].stager.clone(),
         });
         let shown = Shown { board, sheet, preview, paths, doc_board: self.doc_board.clone(), components: self.doc.components.clone(), classes: self.net_classes.take() };
         if let Err(SendError(shown)) = hand.send(shown) {

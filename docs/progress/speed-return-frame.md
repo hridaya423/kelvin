@@ -46,11 +46,72 @@ Restyle install frames (A41's `seq_disp.py`, RTX, `bin-p2`, 6 rustc): 65 to 171 
 
 After cut 4 (RTX, `bin-p4`/`bin-p5` with timers inside `sync`, 3 rustc): adoption of the staged layers 0.07 to 0.19 ms; the restyle install frames 25 to 101 ms, of it the shared buffers 12 to 36 ms and the layers 6 to 47 ms. The shared buffers are `look_of` (one entry per primitive, 2.3 million): the restyle changes 1.3 to 1.8 million of them in 312 to 745 ranges, and each range is one `write_buffer` call (12.5 to 19 ms); one write of the whole buffer takes 2.6 to 4.7 ms.
 
-## Cut 5 (in progress): one write for nearby dirty ranges
+## Cut 5: one write for nearby dirty ranges (`421912016`)
 
-`Grown::write` joins dirty ranges whose gap is 64 KiB or less into one `write_buffer` call. The items in a gap hold on the CPU what the GPU buffer already holds (the dirty ranges are the only differences), so the buffer gets the same bytes.
+`Grown::write` joins dirty ranges whose gap is 64 KiB or less into one `write_buffer` call. The items in a gap hold on the CPU what the GPU buffer already holds (the dirty ranges are the only differences), so the buffer gets the same bytes. Measured (`bin-p6`, RTX, 16 rustc beside): `look_of` 12.5 → 4.4 ms (312 ranges), 19.0 → 3.8 ms (600 ranges), 16.9 → 2.7 ms (745 ranges).
+
+## End proof (programs: start `bin-start` = `c01596ea3`; end `bin-end` = `421912016`, no timers)
+
+- `cargo check --profile perf --workspace --all-targets`: exit 0 (121 s); no warning in a file of this branch.
+- Snapshots (`a43/snaps2.py`, the 14 cases: board, selection, menu, drag, dropped, edit-click, click-menu, click-end and A41's hc1, hc2, hc3, hc-layer, hc-select, hc-delete; start against end): RTX 0 different pixels in all 14. UHD 0 in 12; `drag` 107 (the known UHD noise); `edit-click` 22,036 in that one run, spread thinly over the whole window including panels (a picture at another animation step).
+- UHD `edit-click`, 40 runs of the end program against the start program's picture (`a43/ec.py`): **0 wrong of 40**.
+- `px` (`a43/pxall.sh`, `pcb_snap` of `c01596ea3` against `pcb_snap` of the end, plain, drag, dim, first selection, deselection, first picture x board, footprint, pad, flip, pic x both adapters): **60 of 60 with 0 different pixels**, largest channel delta 0. (The earlier `px2.sh` passed the branch flags to the start program too; fixed before this run.)
+- Action script with save (`tmp-speed-ui/tools/actions.py`, copied to `a43/save_actions.py` with its work folder under `D:/kelvin/build/run-return-frame/save`; `SAVE=1 KEEP=1`): the saved `jetson-agx-thor-baseboard.kicad_pcb` is byte-identical between start and end on both adapters, and the final pictures have 0 different pixels. `power.kicad_sch` differs in one line: the `uuid` of a table (line 11329). It also differs between two runs of the start program (RTX against UHD): a fresh UUID for each load, not a change of this branch.
+- Early input after an open (`a43/early.py`: click, hover, Cmd+F at 0.5, 2.0, 6.0 s; compared on RGB, because `early.py`'s own check uses `getbbox()` of an RGBA picture, which looks at alpha only and always says 0): at 2.0 and 6.0 s start and end are identical on both adapters, and equal to each other's 6.0 s picture. At 0.5 s (before the first full frame at 0.75 to 1.0 s) both programs give one of three pictures from run to run: the 6.0 s picture, the picture without the click's menu (74,305 to 75,224 pixels), or the find palette state (1,294,353 pixels). Four runs each: start RTX 2 of 4 equal, end RTX 4 of 4; start UHD 0 of 4, end UHD 0 of 4. The start program shows every outcome that the end program shows; the race is older than this branch.
+
+## Frame times, start against end
+
+Programs with the same timers: `bin-p0` (`c01596ea3` + timers) and `bin-p6` (`421912016` + timers). Frame time on the UI thread, less the headless engine and rebuild waits (`a43/frames.py`). Runs `q*` at 08:25 to 08:30 with 1 to 2 rustc of other streams beside; other runs as named. With n = 8 or fewer frames per run, p95 is the worst frame of the run. Raw logs: `D:/kelvin/build/run-return-frame/{actions,disp,open}`.
+
+**1. Return frame of an edit** (A39's action script, 8 edits through the command thread per run; worst / median):
+
+| Adapter | Start | End |
+| --- | --- | --- |
+| RTX 4070 Ti | 438.6 / 44.4 (`q`, 1 rustc); 43.8 / 30.6 (`p0`, 2 to 4); 62.8 / 43.4 (`m-3`, 10) | 27.1 / 18.3 (`q`, 1); 27.0 / 13.5 (`m-2`, 2); 34.8 / 16.5 (`m-3`, 3) |
+| UHD 770 | 56.6 / 41.7 (`q`, 1); 54.7 / 42.3 (`p0`); 46.9 / 31.1 (`m`, 2) | 19.9 / 16.2 (`q`, 1); 18.1 / 12.6 (`m`, 2) |
+
+Since cut 2 the refresh runs in the next frame. That frame, end program: RTX 6.0 to 17.2 ms, UHD 7.9 to 14.0 ms. The two edits that do not go through the command thread (the drop at 0.5 s and the palette redo at 5.4 s, A44's entry points) still refresh in their own frame: 34 to 209 ms in both programs.
+
+**2. Install frame of a background restyle or rebuild** (A41's `seq_disp.py`, 7 install frames per run; worst / median):
+
+| Adapter | Start | End |
+| --- | --- | --- |
+| RTX 4070 Ti | 108.2 / 47.1 (`q`, 1); 190.9 / 42.1 (`m`, 6) | 31.4 / 16.1 (`q`, 2); 53.1 / 12.6 (`m`, 2) |
+| UHD 770 | 126.7 / 49.2 (`q`, 2); 84.9 / 36.3 (`m`, 3) | 67.8 / 15.4 (`q`, 2; 36.7 ms of it is the coverage target made again for 24 slices); 38.3 / 12.4 (`m`, 2) |
+
+The plain rebuild installs of A39's script: RTX 14.9 / 11.4 → 92.0 / 14.4 (`q`); UHD 15.7 / 11.8 → 13.4 / 10.7. The 92.0 ms frame (`qp6-4070`, 2.1 s): `take_rebuilt` 137.9 ms against a headless rebuild wait of 79.4 ms and an install of 1.7 ms; about 57 ms are not covered by any timer. Not explained; the other 9 installs of that run are 6.4 to 14.4 ms.
+
+**3. Install frame of a board open** (real-time open, `a43/openrt.py`, two runs each):
+
+| Adapter | Start | End |
+| --- | --- | --- |
+| RTX 4070 Ti | 42.8, 37.1 ms (3 to 4 rustc) | 30.4 ms; 423.3 ms in one run where `install` took 380 ms against 4 ms in every other run (a stall of the machine) (2 rustc) |
+| UHD 770 | 202.4, 176.7 ms (coverage target 89 to 95 ms) (3 rustc) | 61.2, 87.6 ms (coverage target 13 to 21 ms) (2 rustc) |
+
+Runs where the whole machine stalled are not in the tables: in `m*-4070` (08:08) every part took 100 to 1,000 times its usual time (`in:to_appearance` 1,043 ms against under 1 ms; open frame 79.7 s), and frames of 2 to 6.6 s appeared where the timed parts summed to under 30 ms.
+
+**Memory at rest** (`a43/mem.py rest`, working set 19 s after the first full frame, MB): RTX start 1,090, 1,093, 1,091; end 1,130, 1,090, 1,086. UHD start 1,443, 1,487; end 1,422, 1,474. Four earlier RTX runs at 08:20 never reached a first full frame within 60 s (another stream's GPU timing test ran) and are not counted.
+
+**Goal: not met.** The frames are under 8.33 ms (RTX) and 16.7 ms (UHD) only in the refresh frame after an away edit on the UHD and in some medians. Measured remaining causes:
+
+- Rune's view build and layout: 3 to 6 ms in every frame whose UI state changes, plus the present. Rune's `ui_prepare` in the open frame: 4 to 12 ms. Outside this item's paths.
+- The coverage target: made in the open frame (UHD 13 to 21 ms, RTX 3.6 to 10 ms), and made again when the visible slice count grows (UHD 36.7 ms, RTX 6 to 8.6 ms). A38 measured that making it on the open thread contends with the UI thread in the driver.
+- Restyle installs: many small layer writes (5 to 14 ms in sum), and a whole `look_of` write (2.3 million entries, 2.6 to 9 ms) when the restyle's base is not the uploaded scene.
+- The lean-list sort of a layer whose dirty range changes the list (up to 1.5 to 7.7 ms).
+- The edits that A44 has not yet routed through the command thread (drop, palette): 34 to 209 ms.
+
+## The coverage target (for A36)
+
+- Size: `target_capacity` (`crates/render/src/renderer/frame.rs`) gives the first target exactly the canvas size (`None => need`), not the size rounded up to 256 pixels. A target is kept while it holds the canvas and is at most `SHRINK_SLACK` larger than the fitted size; a growth past it makes `fit + TARGET_STEP`. Jetson at 1440x900: canvas 1440x872, 23 to 24 slices of `Rgba8Unorm` (4 layers per slice, one byte per layer per pixel): 115 to 120 MB, against 145 MB at 1536x1024.
+- Why it is large: one byte per visible layer per pixel; jetson shows 92 to 96 layers. A smaller format cannot hold the same picture: the coverage is 8 bits per layer and the format packs 4 layers per texel, so there is no padding to remove.
+- Made once and reused: yes while the size and slice count hold; made again when the slice count grows (a restyle that shows one more layer) or the window grows.
+- The composite reads coverage, lit and paint with `textureLoad` at the pixel, so the target size never changes a pixel (`px` and the snapshots above: 0 different pixels).
+- Measured: the UHD open frame's `Coverage::new` went from 89 to 95 ms to 13 to 21 ms with the exact size.
 
 ## For the orchestrator
 
 - 2026-12-01 04:40: drive C at 20.0 to 20.6 GB free, under the 21 GB floor; my cargo commands wait. I pruned my build folder's artifacts older than 3 hours (rule 15).
 - 2026-12-01 04:49: the probed build `p4` refused (drive C under 21 GB). 05:03: drive C 19.4 GB free, still refused; drive D 69.8 GB free. 05:26: drive C 27.8 GB free; the build ran again.
+- 2026-12-01 06:02 to 08:02: the first run of the whole `kelvin-app` suite hung for two hours (my test binary, pid 58264, stopped by me at 08:02). Cause: the helper `back()` of `shell/edit_tail_tests.rs` loops on `engine_running()` and never polls; since cut 1 the command thread waits for the shown board, which `poll` hands over, so that loop never ends. The helper now calls `hand_shown_board_over()` in its loop, as `poll` does. In the app every poll while the engine runs hands the board over (`poll`'s early return), and `take_engine_back` hands it over before its join.
+- 2026-12-01 08:05: drive C 16 GB free; the re-run of the tests refused; waiting. 08:27: 26 GB free; the tests ran.
+- `edit_tail` and `engine_away` groups with the fixed helper (08:30): 4 passed, 2 failed: `a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time` (edit_tail_tests.rs:233, "key 0 (pcbnew.InteractiveEdit.rotateCcw) leaves the first rebuild running") and `a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time` (:199, "rotateCcw rebuilds the board on a thread"). **The same two fail on the start code** (`c01596ea3`'s `crates`, built and run at 08:38: 4 passed, 2 failed, the same asserts at lines 232 and 198). Cause, read with a debug print: the state has a waker, so the rotate key goes to the command thread (`away` true), and the test then calls `finish_edit()` and expects a rebuild, but nothing takes the engine back between the key and the assert. They are older than this branch (A24's tests on A39's command thread); they belong to the edit entry points (A44).

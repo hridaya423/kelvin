@@ -50,6 +50,7 @@ pub(super) fn key_of(s: &State, id: &str) -> KeyEvent {
 
 fn back(s: &mut State) {
     while s.engine_running() {
+        s.hand_shown_board_over();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     s.take_engine_back();

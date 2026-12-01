@@ -233,7 +233,7 @@ impl State {
                 self.pcb = pcb;
                 drop_later(std::mem::replace(&mut self.canvases[BOARD].scene, scene));
             }
-            self.returned = Some(prepared);
+            self.returned = Some(Box::new(prepared));
         }
         if hid && let Some(pcb) = self.pcb.as_mut() {
             pcb.hide(&mut self.canvases[BOARD].scene, &[]);

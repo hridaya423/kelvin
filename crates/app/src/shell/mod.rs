@@ -503,7 +503,7 @@ pub struct State {
     board_view_replay: bool,
     edit_tail: Option<edit_tail::EditTail>,
     away: Option<engine_away::Away>,
-    returned: Option<engine_away::Prepared>,
+    returned: Option<Box<engine_away::Prepared>>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,

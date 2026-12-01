@@ -1,11 +1,13 @@
 use kelvin_engine::core::Diff;
 
+use super::engine_away::Then;
 use super::{State, View};
 use super::keymap::Action;
 use super::tools::edit_keys::{self, Edit};
 
 pub(crate) struct EditTail {
     diff: Diff,
+    then: Option<Then>,
 }
 
 pub(crate) fn defers(action: Action) -> bool {
@@ -21,12 +23,21 @@ impl State {
     pub(crate) fn finish_edit(&mut self) -> bool {
         let Some(tail) = self.edit_tail.take() else { return false };
         self.refresh_after(&tail.diff);
+        if let Some(then) = tail.then {
+            then(self);
+        }
         true
+    }
+
+    pub(crate) fn then_after_edit(&mut self, then: Then) {
+        if let Some(tail) = self.edit_tail.as_mut() {
+            tail.then = Some(then);
+        }
     }
 
     pub(crate) fn refresh_later(&mut self, diff: Diff) {
         if std::mem::take(&mut self.defer_refresh) && self.waker.is_some() && self.first_frame && self.ui.view == View::Board {
-            self.edit_tail = Some(EditTail { diff });
+            self.edit_tail = Some(EditTail { diff, then: None });
             if let Some(wake) = &self.waker {
                 wake();
             }

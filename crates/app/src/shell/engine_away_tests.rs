@@ -256,3 +256,54 @@ fn schematic_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_on
     let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
     assert_eq!(toasts(&burst), toasts(&one), "the toasts");
 }
+
+type Shown = ((Vec<u64>, usize, usize), Vec<Option<(kelvin_engine::geom::V2, kelvin_engine::geom::V2)>>);
+
+fn shown(s: &mut State) -> Shown {
+    let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.len();
+    let pcb = s.pcb.as_mut().unwrap();
+    let boxes = (0..footprints).map(|f| pcb.footprint_box(f, true)).collect();
+    (pcb.drawn_digest(&mut s.canvases[super::BOARD].scene), boxes)
+}
+
+#[test]
+fn a_move_drop_carried_on_the_command_thread_shows_the_moved_items_where_the_rebuild_draws_them() {
+    let Some((mut rt, at)) = board() else { return };
+    editing(&mut rt);
+    rt.state.ui.common.input_mouse_left = -1;
+    enter(&mut rt, Entry::Move(40.0, 25.0), at);
+    let (mut away, mut handed) = (0, false);
+    for _ in 0..20_000 {
+        rt.frame(1.0 / 120.0);
+        if rt.state.away.is_some() {
+            away += 1;
+            handed |= rt.state.pcb.is_none();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if away > 0 && !rt.state.edit_tail_pending() {
+            break;
+        }
+    }
+    assert!(away > 0 && handed, "the drop went to the command thread with the shown board");
+    assert!(rt.state.rebuilding.is_some(), "the carried board is shown while the rebuild runs");
+    let carried = shown(&mut rt.state);
+    rt.state.finish_board_rebuild();
+    assert_eq!(carried, shown(&mut rt.state), "the carried scene and footprint boxes");
+}
+
+#[test]
+fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
+    let Some((mut rt, _)) = board() else { return };
+    editing(&mut rt);
+    let footprint = rt.state.selected.iter().next().copied().unwrap();
+    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+    let then = seen.clone();
+    let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
+    rt.state.engine_send(call, super::engine_away::Preview::None, move |s| {
+        let board = s.engine.as_ref().unwrap().design().board_snapshot();
+        let refreshed = matches!((&s.doc_board, &board), (Some(doc), Some(now)) if std::sync::Arc::ptr_eq(doc, now));
+        then.set(Some(refreshed && !s.edit_tail_pending()));
+    });
+    assert!(rt.state.away.is_some(), "the call went to the command thread");
+    settle(&mut rt);
+    assert_eq!(seen.get(), Some(true), "the rest ran once, on the refreshed document");
+}

@@ -124,3 +124,17 @@ fn a_ratsnest_rebuilt_on_its_thread_after_each_edit_equals_the_ratsnest_rebuilt_
         assert_eq!(crate::pcb::write_board(later.design().pcb()), crate::pcb::write_board(inline.design().pcb()), "{command}");
     }
 }
+
+#[test]
+fn a_ratsnest_built_on_its_thread_at_the_open_equals_the_ratsnest_of_an_eager_build() {
+    for relative in ["demos/pic_programmer/pic_programmer.kicad_pcb", "demos/video/video.kicad_pcb", "demos/kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb"] {
+        let engine = corpus_board(relative);
+        let file = engine.design().board.as_ref().unwrap().0.clone();
+        let mut eager = crate::pcb::parse_board(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let data = ConnectivityData::build(&mut eager);
+        let opened = engine.design().connectivity().unwrap();
+        assert_eq!(named_edges(engine.design().pcb(), opened), named_edges(&eager, &data), "{relative}");
+        assert_eq!((opened.net_count(), opened.unconnected_count(false)), (data.net_count(), data.unconnected_count(false)), "{relative}");
+        assert_eq!(crate::pcb::write_board(engine.design().pcb()), crate::pcb::write_board(&eager), "{relative}");
+    }
+}

@@ -159,6 +159,8 @@ pub struct Clipper64<'a> {
     pub(super) has_open_paths: bool,
     pub(super) succeeded: bool,
     pub(super) pip_index_threshold: usize,
+    pub(super) split_scans: std::collections::HashMap<u32, super::split_scan::SplitScan>,
+    pub(super) settled_unions: super::split_scan::SettledUnions,
     pub(super) z_callback: ZCallback<'a>,
     pub default_z: i64,
 }
@@ -251,6 +253,8 @@ impl<'a> Clipper64<'a> {
             has_open_paths: false,
             succeeded: true,
             pip_index_threshold: 64,
+            split_scans: std::collections::HashMap::new(),
+            settled_unions: Default::default(),
             z_callback: ZCallback::None,
             default_z: 0,
         }
@@ -326,6 +330,8 @@ impl<'a> Clipper64<'a> {
         self.op.clear();
         self.horz_seg_list.clear();
         self.horz_join_list.clear();
+        self.split_scans.clear();
+        self.settled_unions.clear();
     }
 
     pub fn clear(&mut self) {

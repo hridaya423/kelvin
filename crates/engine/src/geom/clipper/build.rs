@@ -10,6 +10,7 @@ use super::core::{
 use super::engine::{ClipType, Clipper64, HorzJoin, HorzSegment, OutPt, ZCallback, ZCallbackD};
 use super::polytree::{PolyTree64, PolyTreeD};
 use super::ring_index::RingIndex;
+use super::split_scan::SplitScan;
 use super::stripe::{StripeIndex, path2_contains_path1_ops, path2_contains_path1_ops_with};
 
 #[inline]
@@ -582,9 +583,34 @@ impl<'a> Clipper64<'a> {
     }
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
+        let splits = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap();
+        let scan = match self.split_scans.remove(&splits_owner) {
+            Some(mut scan) if scan.is_complete(splits.len()) || scan.calls < scan.rebuild_after => {
+                scan.calls += 1;
+                Some(scan)
+            }
+            Some(scan) => Some(SplitScan::build(splits, &self.outrec_list, &mut self.settled_unions, scan.rebuild_after * 2)),
+            None if SplitScan::worth_building(splits.len()) => Some(SplitScan::build(splits, &self.outrec_list, &mut self.settled_unions, 1)),
+            None => None,
+        };
+        let found = self.check_split_owner_with(outrec, splits_owner, scan.as_ref());
+        if let Some(scan) = scan {
+            self.split_scans.insert(splits_owner, scan);
+        }
+        found
+    }
+
+    fn check_split_owner_with(&mut self, outrec: u32, splits_owner: u32, scan: Option<&SplitScan>) -> bool {
         let mut idx = 0;
         while idx < self.outrec_list[splits_owner as usize].splits.as_ref().unwrap().len() {
-            let split = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap()[idx];
+            let splits = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap();
+            if let Some(scan) = scan {
+                idx = scan.next_candidate(idx, &self.outrec_list[outrec as usize].bounds, splits, outrec);
+                if idx >= splits.len() {
+                    break;
+                }
+            }
+            let split = splits[idx];
             idx += 1;
             if self.outrec_list[split as usize].pts.is_none()
                 && self.outrec_list[split as usize].splits.is_some()

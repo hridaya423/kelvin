@@ -580,9 +580,9 @@ fn today() -> String {
 
 fn write_scoreboard(out: &Path, rows: &[Row], splits: &[Value], evidence: &[String], busy: usize) -> Result<(), String> {
     fs::create_dir_all(out).map_err(|error| format!("cannot create {}: {error}", out.display()))?;
-    let (date, dev, head) = (today(), git(&["rev-parse", "--short", "dev"]), git(&["rev-parse", "--short", "HEAD"]));
+    let (date, dev, head) = (today(), git(&["rev-parse", "--short", "main"]), git(&["rev-parse", "--short", "HEAD"]));
     let mut md = format!(
-        "# Scoreboard: the app\n\nDate {date}. `dev` at `{dev}`, measured from `{head}`. Profile `perf`. Command:\n\n```\n{COMMAND}\n```\n\n`cargo` and `rustc` processes at the start: {busy}.\n\n| Measurement | Board | Adapter | n | p50 | p95 | max | Unit | Bar | Result | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "# Scoreboard: the app\n\nDate {date}. `main` at `{dev}`, measured from `{head}`. Profile `perf`. Command:\n\n```\n{COMMAND}\n```\n\n`cargo` and `rustc` processes at the start: {busy}.\n\n| Measurement | Board | Adapter | n | p50 | p95 | max | Unit | Bar | Result | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
     );
     let mut table = Vec::new();
     for row in rows {

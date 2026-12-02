@@ -55,7 +55,7 @@ The user's order of 2026-11-22: "it should all still make working code but like 
 - The lanes build features, in the order of `python C:/kelvin-build/next-rows.py <lane>`, largest user-visible feature first.
 - A row is `done` when the feature works: the lane ran it and saw the correct result, its test passes, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row that only compiles is not `done`. L and XL rows close the same way.
 - A row whose gate ran on a sample and not on the whole corpus has a note that starts with `unverified: `. The polish phase starts from that list.
-- No round, no `dev-next`, no tags. The orchestrator merges each lane head into `dev` when it has new commits. The only condition is `cargo check --workspace --all-targets`. The orchestrator runs the test suite on `dev` in its free slot; a failing test is the first task of its lane, before new rows.
+- No round, no `dev-next`, no tags. The orchestrator merges each lane head into `main` when it has new commits. The only condition is `cargo check --workspace --all-targets`. The orchestrator runs the test suite on `main` in its free slot; a failing test is the first task of its lane, before new rows.
 - Moved to the polish and release phase: the full oracle gates on the whole corpus, look-backs, second comparisons, frame times, snapshot verdict lists, long reports, new rules.
 - The porting rules and the safety rules stay: the user's files, the session boundary, the network rule, the disk floor, at most fifteen child agents on `claude-sonnet-5-5`.
 - The user's goal since 2026-11-23 16:49 ("ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"): 100 % means that every row is `done`, that no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran), and that the row list is complete against KiCad's own lists. The order of work in a lane (the relay's ruling): feature rows, then the rows that were set aside (the speed rows, the database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. This order wins over the line "Moved to the polish and release phase" above for those rows and gates. One exception: a Space mouse row closes with `unverified: no 3Dconnexion device` (KiCad's navlib code is ported, the 3Dconnexion library loads at run time when it is present, a stand-in library tests it).
@@ -80,7 +80,7 @@ Report a gate result with its real numbers. If a gate fails, say so and list wha
 ## Working as a delegate
 
 - Stay inside the paths your task names. If you must touch a shared file (`Cargo.toml`, `lib.rs`), make the smallest edit.
-- Commit your work on your branch often. Do not push. Do not merge into `dev`.
+- Commit your work on your branch often. Do not push. Do not merge into `main`.
 - Keep `docs/progress/<stream>.md` current: what is done, what remains, the gate numbers. Another agent must be able to resume from that file alone.
 - Do not stop at the first working subset. Work until your gate passes or until every remaining item is written down with its reason.
 - Do not ask the user questions. The user is away. Decide, record the decision in your progress file, and continue.

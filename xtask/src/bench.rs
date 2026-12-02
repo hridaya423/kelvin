@@ -684,7 +684,7 @@ fn machine() -> Machine {
         compilers: format!("{} rustc.exe, {} cargo.exe ({own_cargo} of them runs this bench), {kelvins} kelvin*.exe", count("rustc.exe"), count("cargo.exe")),
         others,
         head: text_of("git", &["rev-parse", "--short", "HEAD"]).trim().to_string(),
-        dev: text_of("git", &["rev-parse", "--short", "dev"]).trim().to_string(),
+        dev: text_of("git", &["rev-parse", "--short", "main"]).trim().to_string(),
     }
 }
 
@@ -712,7 +712,7 @@ fn report(rows: &mut Vec<Row>, machine: &Machine, options: &Options, elapsed: Du
     let mut md = String::new();
     md.push_str("# Speed scoreboard\n\n");
     md.push_str(&format!("- Date: {date} (UTC)\n"));
-    md.push_str(&format!("- Source: HEAD `{}`, `dev` `{}`\n", machine.head, machine.dev));
+    md.push_str(&format!("- Source: HEAD `{}`, `main` `{}`\n", machine.head, machine.dev));
     md.push_str(&format!("- Machine: {}, {} logical processors\n", machine.cpu, machine.logical));
     md.push_str(&format!("- Compiler processes at the start: {}\n", machine.compilers));
     md.push_str(&format!("- Runs per job and side: {}, median wall time; timeout {} s; whole run took {:.1} min\n", options.runs, options.timeout.as_secs(), elapsed.as_secs_f64() / 60.0));

@@ -28,7 +28,7 @@ No agent saw a live window. These are the interactions to try in the live app (a
 24. **Leave the app alone for ten seconds with a board open.** The window draws no frame (the GPU load goes to zero). Nothing blinks, pulses or loops.
 25. **Pan and drag on the largest board with the pointer.** The canvas follows the hand as before; this branch changes nothing there.
 
-# Try by hand: the feel of the canvas
+# The feel of the canvas
 
 Agent PK, branch `polish/feel-canvas`. Open a board with footprints and tracks, and a schematic. Each line says what to do and what you should feel.
 

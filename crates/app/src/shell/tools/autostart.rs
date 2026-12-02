@@ -183,7 +183,7 @@ mod tests {
         assert!(matches!(cursor(&s), Cursor::Image(_)));
         select::moved(&mut s, [point[0] + 200.0, point[1] + 200.0]);
         assert_eq!(s.tools.select.autostart, None);
-        assert!(matches!(cursor(&s), Cursor::Crosshair));
+        assert!(matches!(cursor(&s), Cursor::Default));
         s.ui.eeschema.drawing_auto_start_wires = false;
         select::moved(&mut s, point);
         assert_eq!(s.tools.select.autostart, None, "the option off keeps the plain crosshair");

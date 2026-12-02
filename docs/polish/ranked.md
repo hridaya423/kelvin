@@ -78,7 +78,7 @@ Every message says what happened, to which item, and what to do next, in the use
 | DRC and ERC results: group by rule, exclude several at once, the marker's context menu holds the actions of the list | pain 25 |
 | A missing 3D model is marked on the footprint and in the 3D view | pain 16 |
 
-## Wave 6: feel (6a chrome done: PH, merged 2026-12-01, leftovers run: PL; 6b canvas runs: PK)
+## Wave 6: feel (done: PH, PL, PK, merged 2026-12-02; open: via ring one frame late, hover cost 1 to 3 ms)
 
 The user's direction of 2026-12-01: extreme polish of interaction, with motion in the right amount. Every state of every control and every canvas interaction is judged frame by frame.
 

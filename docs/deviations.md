@@ -318,3 +318,29 @@ These are not choices of Kelvin. KiCad orders some results by the heap addresses
 | Two-finger trackpad scroll on the canvas (macOS only) | `common/view/wx_view_controls.cpp` `WX_VIEW_CONTROLS::onWheel`; `common/view/zoom_controller.cpp` | a scroll with point-precise deltas (a trackpad) pans the canvas and Cmd with the scroll zooms, when the scroll settings are the mouse ones (zoom modifier none); KiCad zooms on any wheel delta, so a two-finger scroll on a Mac zooms by a large step. A notched mouse wheel and the Trackpad preset of the Mouse page keep KiCad's behaviour; pinch zooms as in KiCad. Decision of the Mac install stage 1 (2026-12-01), for the orchestrator to keep or drop: the commit is separate. | `crates/app/src/canvas/wheel.rs` test `a_precise_scroll_pans_and_command_scroll_zooms_on_macos_while_a_notched_wheel_keeps_the_scroll_settings` (macOS only); scripted `--script` wheel and magnify events on `pic_programmer`, 2026-12-01 |
 
 The owner lanes complete this table (source lines, the name of each proof) in their ledger slice for this file.
+
+## Polish wave 6b
+
+### Canvas feel: hover look, cursor shapes, handle look
+
+- Lane: polish feel canvas (agent PK)
+- Reason class: none of the three; the orchestrator's polish brief of 2026-12-01 (Wave 6b, the feel of the canvas) orders it. The orchestrator confirms the entry.
+- KiCad source: `common/tool/selection_tool.cpp` (no hover look in the select tool), `common/tool/actions.cpp` and `common/tool/tool_manager.cpp` (`SetCurrentCursor`: the select tool shows KiCad's own cross-hair or the arrow by the setting, the draw tools show the pencil cursor, the move shows the moving cursor), `pcbnew/tools/pcb_point_editor.cpp` and `eeschema/tools/sch_point_editor.cpp` (square handles with no hover or pressed look).
+- KiCad does: the item under the pointer shows nothing until it is clicked; the cursor of the canvas is the same for every state of the select tool; a handle looks the same at rest, under the pointer and while it is dragged.
+- Kelvin does: the select tool draws a quiet outline (the box of a footprint, a pad, a text, a schematic item; a halo along a straight track) round the item that a click would pick (`crates/app/src/shell/tools/hover.rs`); the cursor is the arrow in the select tool, the move cross while a move or a footprint placement runs, the text bar in the text tools, the magnifier in Zoom to Area, the grabbing hand during a pan, the cross everywhere else, and the resize arrows over the handles of a rectangle (`crates/app/src/shell/tools/cursors.rs`); a handle grows by one point under the pointer and fills with the accent colour while it is dragged (`point_edit::overlay`).
+- Why: the polish brief orders the answer of the item under the pointer within one frame and a distinct cursor for every tool; none of this changes what a click selects or what a tool does.
+- Test: `select::tests::the_pointer_over_an_item_hovers_it_in_both_editors_and_leaving_it_clears_the_hover`, `cursors::tests::each_tool_has_its_cursor_and_the_select_tool_has_the_arrow`, `cursors::tests::a_pan_shows_the_grabbing_hand_and_the_arrow_comes_back_after_it`.
+- Outputs: none. No file and no command output changes; the pictures on screen and the pointer shape differ.
+- Decided: 2026-12-01, the orchestrator's polish brief.
+
+### Keys jump and the pointer glides to a violation
+
+- Lane: polish feel canvas (agent PK)
+- Reason class: none of the three; the polish brief of 2026-12-01 (Wave 6b, item 7) orders it.
+- KiCad source: `pcbnew/drc/drc_tool.cpp` and `eeschema/tools/erc_tool.cpp` (the view centres on the marker at once; KiCad has no animation).
+- KiCad does: the view jumps to the violation.
+- Kelvin does: a violation chosen with the pointer glides to its place in about 0.18 s; one chosen with a key (Enter in the list, the next-marker keys, a keystroke in the rule editor) jumps (`State::click_violation`, `travel_to_violation_scrolling`).
+- Why: motion explains a change only when the pointer causes it; a key never animates.
+- Test: `checks::run_tests::a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides`.
+- Outputs: none.
+- Decided: 2026-12-01, the orchestrator's polish brief.

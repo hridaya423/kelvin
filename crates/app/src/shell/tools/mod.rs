@@ -4,6 +4,8 @@
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
 mod autoroute_card;
+pub mod hover;
+mod cursors;
 pub mod edit_keys;
 mod block;
 pub(crate) mod board;
@@ -273,6 +275,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     s.palette.alt_down = None;
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
+        hover::clear(s);
         if s.tools.active.is_some() {
             s.finish_board_rebuild();
         }
@@ -403,7 +406,9 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
-    if !changed && !cursor_view::visible(s) {
+    let shape = cursors::shape(s);
+    let cursor_changed = std::mem::replace(&mut s.tools.select.cursor, shape) != shape;
+    if !changed && !cursor_changed && !cursor_view::visible(s) {
         tx.live_only();
     }
 }
@@ -551,8 +556,10 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
-pub fn autostart_cursor(s: &State) -> rune::Cursor {
-    autostart::cursor(s)
+pub use hover::touched;
+
+pub fn cursor_shape(s: &State) -> rune::Cursor {
+    cursors::shape(s)
 }
 
 pub fn tuning(s: &State) -> bool {

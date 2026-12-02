@@ -315,7 +315,7 @@ impl State {
         let any = !ids.is_empty();
         self.set_selection(ids.clone());
         if any {
-            self.zoom_to_selection(true);
+            self.zoom_to_selection(false);
         }
         self.focus_on_items(ids.into_iter().collect());
     }

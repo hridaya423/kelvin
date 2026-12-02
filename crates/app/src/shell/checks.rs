@@ -227,7 +227,9 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .label(format!("{}, {}", v.rule, subject(s, v)))
         .on_press_tx(move |s: &mut State, tx| {
             let mods = tx.mods();
-            edit::press_row(s, id, mods.cmd, mods.shift)
+            s.ui.by_key = tx.by_keys();
+            edit::press_row(s, id, mods.cmd, mods.shift);
+            s.ui.by_key = false;
         })
         .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())

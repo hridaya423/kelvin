@@ -674,10 +674,10 @@ impl State {
             return;
         }
         match self.selection_bounds() {
-            Some((lo, hi)) => self.go_to(lo, hi, true),
+            Some((lo, hi)) => self.go_to(lo, hi, !self.ui.by_key),
             None => {
                 let reach = V2::new(reach_nm, reach_nm);
-                self.go_to(v.at - reach, v.at + reach, true);
+                self.go_to(v.at - reach, v.at + reach, !self.ui.by_key);
             }
         }
     }

@@ -88,6 +88,13 @@ pub struct Canvas {
 
 pub type Insets = [f64; 4];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Zoom,
+    PanStart,
+    PanEnd,
+}
+
 impl Canvas {
     pub fn new(scene: Scene, center: [f64; 2], points_per_nm: f64) -> Canvas {
         Canvas {
@@ -310,10 +317,10 @@ pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
 }
 
 pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
-    slot_scrolling(index, access, primary, |_| Scroll::MOUSE)
+    slot_scrolling(index, access, primary, |_| Scroll::MOUSE, |_, _| false)
 }
 
-pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx), scroll: fn(&S) -> Scroll) -> El {
+pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx), scroll: fn(&S) -> Scroll, touch: fn(&mut S, Touch) -> bool) -> El {
     rune::effect(CANVAS_MARK + index as u32)
         .w_full()
         .h_full()
@@ -328,24 +335,36 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
                     Gesture::Pan(dx, dy) => canvas.pan_by(dx, dy),
                 }
             }
-            tx.live_only();
+            if !touch(s, Touch::Zoom) {
+                tx.live_only();
+            }
             true
         })
         .on_magnify(move |s: &mut S, e: MagnifyEvent, tx: &mut Tx| {
             access(s)[index].zoom_about([f64::from(e.x), f64::from(e.y)], 1.0 + f64::from(e.delta));
-            tx.live_only();
+            if !touch(s, Touch::Zoom) {
+                tx.live_only();
+            }
             true
         })
         .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             let button = tx.button();
             if matches!(button, PointerButton::Middle | PointerButton::Secondary) {
                 let settings = scroll(s);
-                match if button == PointerButton::Middle { settings.middle_drag } else { settings.right_drag } {
+                let action = if button == PointerButton::Middle { settings.middle_drag } else { settings.right_drag };
+                match action {
                     DragAction::Pan => access(s)[index].drag(d, tx.clock()),
                     DragAction::Zoom => access(s)[index].zoom_drag(d, settings.zoom_speed),
                     DragAction::Nothing => {}
                 }
-                tx.live_only();
+                let edge = match (action, d.phase) {
+                    (DragAction::Pan, Phase::Down) => Some(Touch::PanStart),
+                    (DragAction::Pan, Phase::Up) => Some(Touch::PanEnd),
+                    _ => None,
+                };
+                if !edge.is_some_and(|edge| touch(s, edge)) {
+                    tx.live_only();
+                }
             } else {
                 primary(s, d, tx);
             }

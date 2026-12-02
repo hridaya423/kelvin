@@ -5,11 +5,11 @@ use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::edit_constraints::EditConstraint;
-use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
+use rune::{Cursor, CursorImage, Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::{Value, json};
 
 use super::grid::{self, Snapper};
-use super::{Active, screen, world};
+use super::{Active, per_point, screen, world};
 use super::board;
 use crate::shell::{State, View};
 
@@ -17,6 +17,9 @@ mod polygon;
 
 const HANDLE_MARGIN: f64 = 8.0;
 const HANDLE_HALF: f32 = 4.0;
+const HANDLE_HOVER_HALF: f32 = 5.0;
+const NWSE: CursorImage = CursorImage::png(include_bytes!("../../../assets/cursors/resize_nwse.png"), [16.0, 16.0]);
+const NESW: CursorImage = CursorImage::png(include_bytes!("../../../assets/cursors/resize_nesw.png"), [16.0, 16.0]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -55,6 +58,12 @@ impl Source {
             args["symbol"] = json!(symbol);
         }
         args
+    }
+}
+
+impl PointEdit {
+    pub fn target(&self) -> Target {
+        self.target
     }
 }
 
@@ -336,17 +345,57 @@ fn angle_overlay(s: &State) -> Vec<El> {
     super::angle_item::overlay(s, &points, &links, &marked)
 }
 
+pub fn hovered(s: &State) -> Option<Target> {
+    let point = s.ui.pointer.filter(|_| s.selected.len() == 1)?;
+    let (lo, hi) = s.selection_bounds()?;
+    let reach = (HANDLE_MARGIN * per_point(s)).ceil() as i32;
+    let at = world(s, point);
+    let near = (lo.x - reach..=hi.x + reach).contains(&at.x) && (lo.y - reach..=hi.y + reach).contains(&at.y);
+    near.then(|| hit(s, point)).flatten().map(|(_, _, target)| target)
+}
+
+pub fn grip_cursor(s: &State, target: Target) -> Cursor {
+    let found = handles(s);
+    let corners: Vec<[f32; 2]> = found.iter().filter(|(t, _)| matches!(t, Target::Point(_))).map(|&(_, at)| screen(s, at)).collect();
+    let Some(&(_, at)) = found.iter().find(|(t, _)| *t == target) else { return Cursor::Move };
+    if corners.len() != 4 || found.len() != 8 {
+        return Cursor::Move;
+    }
+    let centre = corners.iter().fold([0.0, 0.0], |sum, p| [sum[0] + p[0] / 4.0, sum[1] + p[1] / 4.0]);
+    let at = screen(s, at);
+    let (dx, dy) = (at[0] - centre[0], at[1] - centre[1]);
+    if dx.abs() > 2.0 * dy.abs() {
+        Cursor::ResizeColumn
+    } else if dy.abs() > 2.0 * dx.abs() {
+        Cursor::ResizeRow
+    } else if (dx > 0.0) == (dy > 0.0) {
+        Cursor::Image(NWSE)
+    } else {
+        Cursor::Image(NESW)
+    }
+}
+
+pub fn pressed(s: &State) -> Option<Target> {
+    match &s.tools.active {
+        Some(Active::PointEdit(edit)) => Some(edit.target),
+        _ => None,
+    }
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     let handles = handles(s);
     if handles.is_empty() {
         return Vec::new();
     }
     let c = &s.theme.c;
+    let (hover, pressed) = (hovered(s), pressed(s));
     let mut shape = Shape::new();
-    for (_, at) in handles {
+    for (target, at) in handles {
         let [x, y] = screen(s, at);
-        let square = vec![[x - HANDLE_HALF, y - HANDLE_HALF], [x + HANDLE_HALF, y - HANDLE_HALF], [x + HANDLE_HALF, y + HANDLE_HALF], [x - HANDLE_HALF, y + HANDLE_HALF]];
-        shape = shape.fill(square.clone(), c.overlay).stroke_with(square, true, 1.5, LineCap::Butt, c.accent);
+        let half = if hover == Some(target) || pressed == Some(target) { HANDLE_HOVER_HALF } else { HANDLE_HALF };
+        let fill = if pressed == Some(target) { c.accent } else if hover == Some(target) { c.accent.alpha(0.55) } else { c.overlay };
+        let square = vec![[x - half, y - half], [x + half, y - half], [x + half, y + half], [x - half, y + half]];
+        shape = shape.fill(square.clone(), fill).stroke_with(square, true, 1.5, LineCap::Butt, c.accent);
     }
     let mut out = vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     if let Some(Active::PointEdit(edit)) = &s.tools.active {

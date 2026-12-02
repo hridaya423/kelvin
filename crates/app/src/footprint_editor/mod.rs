@@ -581,7 +581,7 @@ pub fn panel(s: &State, room: f32) -> El {
 
 pub fn stage(s: &State) -> El {
     if s.footprint_editor.pcb.is_some() {
-        return slot(FOOTPRINT);
+        return slot(s, FOOTPRINT);
     }
     let notice = notice(s, "fp-notice", "No footprint is open".into(), "Pick a footprint in the library tree to edit it.".into(), false);
     el().key("fp-stage").w_full().h_full().center().child(notice)

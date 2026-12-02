@@ -67,6 +67,7 @@ impl State {
     }
 
     pub fn emphasize(&mut self) {
+        self.tools.select.hover = None;
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
         }
@@ -476,12 +477,12 @@ pub(super) fn menu_on_press(s: &State) -> bool {
     canvas::DragAction::from_setting(s.ui.common.input_mouse_right) == canvas::DragAction::Nothing
 }
 
-pub(super) fn slot(index: usize) -> El {
-    slot_with_cursor(index, Cursor::Crosshair)
+pub(crate) fn slot(s: &State, index: usize) -> El {
+    slot_with_cursor(index, tools::cursor_shape(s))
 }
 
 fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
-    canvas::slot_scrolling(index, canvases, tools::primary, scroll)
+    canvas::slot_scrolling(index, canvases, tools::primary, scroll, tools::touched)
         .key(format!("canvas{index}"))
         .label("Canvas")
         .focusable(true)
@@ -501,6 +502,7 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
         .on_secondary_press_local(tools::secondary)
         .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
+                tools::hover::clear(s);
                 s.ui.pointer = None;
                 s.ui.pointer_window = None;
                 s.canvases[index].set_auto_pan([0.0; 2], 0);
@@ -588,9 +590,9 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Footprint) => footprint_editor::stage(s),
         (Opening::Ready, View::Symbol) => symbol_editor::stage(s),
-        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot_with_cursor(SHEET, tools::autostart_cursor(s)).secondary_on_down(menu_on_press(s)),
+        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(s, SHEET).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
-        (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD).secondary_on_down(menu_on_press(s)),
+        (Opening::Ready, View::Board) if s.board_drawn() => slot(s, BOARD).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
         (Opening::Loading { path, .. }, _) => notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true),
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),

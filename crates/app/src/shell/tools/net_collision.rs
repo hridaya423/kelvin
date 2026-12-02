@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(m.net_collision.collisions.len(), 2);
         assert_eq!(m.net_collision.disconnections.len(), 2);
         assert!(edit::warns(&s));
-        assert!(matches!(super::super::autostart_cursor(&s), rune::Cursor::NotAllowed));
+        assert!(matches!(super::super::cursor_shape(&s), rune::Cursor::NotAllowed));
         assert_eq!(super::overlay(&s, &m.net_collision).len(), 1);
         edit::cancel(&mut s);
         assert!(!edit::warns(&s));

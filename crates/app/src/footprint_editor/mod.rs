@@ -425,7 +425,7 @@ impl State {
         let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
         let mut board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
         board.design.grid_origin = self.footprint_editor.grid_origin;
-        let view = ViewOptions { palette: self.footprint_palette().board(), theme: self.footprint_theme_chosen().or_else(|| self.board_theme().filter(|_| self.footprint_palette() == self.ui.layer_colors)), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
+        let view = ViewOptions { palette: self.footprint_palette().board(self.theme.c.appearance), theme: self.footprint_theme_chosen().or_else(|| self.board_theme().filter(|_| self.footprint_palette() == self.ui.layer_colors)), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&std::sync::Arc::new(board.clone()), view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;

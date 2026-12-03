@@ -130,6 +130,7 @@ impl State {
             viewer.settings_loaded = true;
         }
         let chrome = self.theme.c.ground.premul_srgb(1.0);
+        let palette = self.ui.layer_colors;
         let Some(engine) = &self.engine else { return };
         let footprint = match footprint {
             Some(Ok(footprint)) => footprint,
@@ -147,7 +148,7 @@ impl State {
             viewer.preview.cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
-        let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), viewer.color_settings.clone());
+        let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
         let waker = self.waker.clone();
         std::thread::Builder::new()

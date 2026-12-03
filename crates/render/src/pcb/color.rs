@@ -13,13 +13,19 @@ use super::layers::*;
 pub enum Palette {
     #[default]
     Kelvin,
+    Porcelain,
     KiCad,
     KiCadClassic,
 }
 
 impl Palette {
+    pub fn is_kelvin(self) -> bool {
+        matches!(self, Palette::Kelvin | Palette::Porcelain)
+    }
+
     pub fn theme(self) -> HashMap<i32, Color4d> {
         match self {
+            Palette::Porcelain => kelvin::porcelain_theme(),
             Palette::KiCad => default_theme().into_iter().collect(),
             Palette::KiCadClassic => classic_theme().into_iter().collect(),
             Palette::Kelvin => kelvin::theme(),
@@ -111,14 +117,14 @@ impl RenderSettings {
         for i in GAL_LAYER_ID_START..GAL_LAYER_ID_END {
             colors.insert(i, get(i));
         }
-        if palette != Palette::Kelvin {
+        if !palette.is_kelvin() {
             colors.insert(LAYER_PAD_PLATEDHOLES, get(LAYER_PCB_BACKGROUND));
         }
         colors.insert(LAYER_PAD_NETNAMES, get(NETNAMES_LAYER_ID_START));
         let light = get(NETNAMES_LAYER_ID_START);
         let dark = light.inverted();
         for l in (0..PCB_LAYER_ID_COUNT).filter(|&l| is_copper_layer(l)) {
-            let label = if colors[&l].get_brightness() > 0.5 { dark.clone() } else { light.clone() };
+            let label = if palette != Palette::Porcelain && colors[&l].get_brightness() > 0.5 { dark.clone() } else { light.clone() };
             colors.insert(netname_layer(l), label);
         }
         RenderSettings {
@@ -129,8 +135,8 @@ impl RenderSettings {
             active_layer: F_CU,
             hi_contrast_factor: 1.0 - 0.8,
             opacity: Opacities::default(),
-            zone_fill_mix: (palette == Palette::Kelvin).then_some(kelvin::ZONE_FILL_MIX),
-            faint_text_alpha: if palette == Palette::Kelvin { kelvin::FAINT_TEXT_ALPHA } else { 1.0 },
+            zone_fill_mix: palette.is_kelvin().then_some(kelvin::ZONE_FILL_MIX),
+            faint_text_alpha: if palette.is_kelvin() { kelvin::FAINT_TEXT_ALPHA } else { 1.0 },
             net_color_table: Vec::new(),
         }
     }

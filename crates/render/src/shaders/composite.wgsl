@@ -18,6 +18,9 @@ struct Tone {
 };
 
 const HIGHLIGHT_LIFT: f32 = 0.55;
+const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+const HIGHLIGHT_SINK: f32 = 0.32;
+const LIGHT_GROUND: f32 = 0.5;
 
 @group(0) @binding(0) var<uniform> place: Placement;
 @group(0) @binding(1) var<storage, read> tones: array<Tone>;
@@ -52,7 +55,9 @@ fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f
         var rgb = p.rgb;
         if paint_of.y != 0 {
             let lit = min(cover.y / cover.x, 1.0);
-            rgb = mix(rgb, rgb + (vec3<f32>(p.a) - rgb) * HIGHLIGHT_LIFT, lit);
+            let sinks = dot(place.background.rgb, LUMA) > LIGHT_GROUND;
+            let bright = select(rgb + (vec3<f32>(p.a) - rgb) * HIGHLIGHT_LIFT, rgb * (1.0 - HIGHLIGHT_SINK), sinks);
+            rgb = mix(rgb, bright, lit);
         }
         return under * (1.0 - p.a * k) + rgb * k;
     }

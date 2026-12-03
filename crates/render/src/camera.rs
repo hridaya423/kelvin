@@ -49,11 +49,14 @@ impl Camera {
             lod_scale: scene.lod_scale,
             faint_alpha: scene.faint_alpha,
             min_line_px: scene.min_line_px,
-            spare: 0.0,
+            dim: if scene.light_ground() { DIM_ON_LIGHT } else { DIM },
             clip: [0.0, 0.0, size.0 as f32, size.1 as f32],
         }
     }
 }
+
+const DIM: f32 = 0.28;
+const DIM_ON_LIGHT: f32 = 0.42;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -66,6 +69,6 @@ pub(crate) struct View {
     pub lod_scale: f32,
     pub faint_alpha: f32,
     pub min_line_px: f32,
-    pub spare: f32,
+    pub dim: f32,
     pub clip: [f32; 4],
 }

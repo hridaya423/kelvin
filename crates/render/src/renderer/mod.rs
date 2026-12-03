@@ -23,6 +23,8 @@ const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PLACEMENT_STRIDE: u64 = 256;
 const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
+const HIGHLIGHT_SINK: f32 = 0.32;
+
 const TARGET_STEP: u32 = 256;
 const CULL_GROUP: u32 = 64;
 const PRIM_VERTICES: u32 = 3;

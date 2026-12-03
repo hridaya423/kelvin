@@ -72,6 +72,7 @@ pub enum Row {
     ApiStatus,
     ActionPlugins,
     Adapter,
+    Appearance,
     Hotkeys,
 }
 
@@ -113,7 +114,9 @@ const MAGNETIC: Options = &[(0, "Never"), (1, "When routing tracks"), (2, "Alway
 const DRAG_ACTION: Options = &[(2, "Pan"), (1, "Zoom"), (3, "None")];
 const THEMES: Options = &[(0, "Light"), (1, "Dark"), (2, "Automatic")];
 
-static COMMON: [Row; 32] = [
+static COMMON: [Row; 34] = [
+    Row::Group("Appearance"),
+    Row::Appearance,
     Row::Group("Rendering Engine"),
     Row::Pick("Rendering engine", "graphics.canvas_type", &[(1, "Accelerated Graphics"), (2, "Fallback Graphics")]),
     Row::Pick("Antialiasing", "graphics.antialiasing_mode", &[(0, "No Antialiasing"), (1, "Fast Antialiasing"), (2, "High Quality Antialiasing")]),
@@ -845,6 +848,7 @@ impl Row {
         match self {
             Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames | Row::Hotkeys => None,
             Row::Adapter => Some("Graphics adapter"),
+            Row::Appearance => Some("Appearance"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

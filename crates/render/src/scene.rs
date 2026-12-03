@@ -170,6 +170,8 @@ pub(crate) struct PlacedImage {
     pub(crate) image: Arc<Image>,
 }
 
+const LIGHT_GROUND: f32 = 0.5;
+
 pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
@@ -271,6 +273,11 @@ impl Placed {
 }
 
 impl Scene {
+    pub(crate) fn light_ground(&self) -> bool {
+        let [r, g, b] = self.background;
+        0.2126 * r + 0.7152 * g + 0.0722 * b > LIGHT_GROUND
+    }
+
     pub fn new(background: Rgb) -> Scene {
         Scene {
             background,

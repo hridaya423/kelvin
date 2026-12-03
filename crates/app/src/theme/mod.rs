@@ -9,7 +9,7 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
-pub use colors::Colors;
+pub use colors::{Appearance, Colors};
 pub use layers::LayerPalette;
 
 pub mod radius {
@@ -21,6 +21,8 @@ pub mod radius {
     pub const SHEET_ROW: f32 = SHEET - SHEET_INSET;
     pub const TIP: f32 = 6.0;
     pub const KEYCAP: f32 = 4.0;
+    pub const CONTROL: f32 = 10.0;
+    pub const PLATE: f32 = 18.0;
     pub const MARK: f32 = 2.0;
     pub const CHECK: f32 = KEYCAP;
     pub const FULL: f32 = 1000.0;
@@ -46,16 +48,20 @@ pub struct Theme {
 
 impl Theme {
     pub fn cold() -> Theme {
-        let c = Colors::cold();
+        Theme::of(Appearance::Cold)
+    }
+
+    pub fn of(appearance: Appearance) -> Theme {
+        let c = appearance.colors();
         Theme { kit: Box::new(kit(&c)), c }
     }
 }
 
 pub fn kit(c: &Colors) -> Kit {
     let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
-    kit.c.submit_fg = c.accent_ink;
-    kit.c.submit_icon = c.accent_ink;
-    kit.c.bg_icon_button_contrast = c.accent;
+    kit.c.submit_fg = c.primary_ink;
+    kit.c.submit_icon = c.primary_ink;
+    kit.c.bg_icon_button_contrast = c.primary;
     kit.c.submit_highlight = rune::Color::TRANSPARENT;
     kit.elevation.button_contrast = Vec::new();
     kit.elevation.button_neutral = vec![rune::Shadow { spread: 1.0, color: c.ink.alpha(0.13), ..rune::Shadow::default() }];

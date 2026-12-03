@@ -400,5 +400,15 @@ pub fn prompt(s: &State) -> Option<El> {
 
 pub fn identity(s: &State) -> El {
     let c = &s.theme.c;
-    pill(c).key("identity").px(12.0).gap(10.0).child(icon(&icons::MARK, 16.0).color(c.ink)).child(text("Kelvin").font(ty::LABEL_STRONG).color(c.ink))
+    pill(c).key("identity")
+        .px(12.0)
+        .gap(10.0)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .role("button")
+        .label("Kelvin, back to the start")
+        .on_press(|s: &mut State| super::welcome::open(s))
+        .child(icon(&icons::MARK, 16.0).color(c.ink))
+        .child(text("Kelvin").font(ty::LABEL_STRONG).color(c.ink))
 }

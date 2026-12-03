@@ -122,7 +122,7 @@ pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
 pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {
     let Some(mark) = mark else { return Vec::new() };
     let at = super::screen(s, mark.pos);
-    let (halo, ink) = (crate::theme::plot::pick_halo(), s.theme.c.ink);
+    let (halo, ink) = (s.theme.c.ground.alpha(0.8), s.theme.c.ink);
     let ring: Vec<[f32; 2]> = (0..=40).map(|k| {
         let a = k as f32 / 40.0 * std::f32::consts::TAU;
         [at[0] + RING * a.cos(), at[1] + RING * a.sin()]

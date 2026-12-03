@@ -4,7 +4,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, RadioGroup, RadioIt
 
 use super::{Page, StartWizard, TITLE};
 use crate::shell::State;
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Appearance, Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 580.0;
@@ -46,12 +46,45 @@ fn step_row(c: &Colors, number: usize, page: Page) -> El {
         .child(col().gap(2.0).grow(1.0).min_w(0.0).child(text(page_title(page)).font(ty::BODY_STRONG).color(c.ink)).child(text(step_summary(page)).font(ty::LABEL).color(c.ink_muted).wrap()))
 }
 
+const SWATCH_H: f32 = 84.0;
+
+fn appearance_tile(c: &Colors, appearance: Appearance) -> El {
+    let look = appearance.colors();
+    let on = c.appearance == appearance;
+    let line = |w: f32, ink: rune::Color| el().w(w).h(3.0).radius(radius::MARK).fill(ink);
+    let panel = col().gap(6.0).w(64.0).px(8.0).py(8.0).radius(radius::TIP).fill(look.raised).border(0.5, look.edge).child(line(32.0, look.ink)).child(line(44.0, look.ink_muted.alpha(0.5))).child(line(24.0, look.ink_muted.alpha(0.5)));
+    let trace = col().gap(7.0).grow(1.0).min_w(0.0).items_end().child(line(72.0, look.wire)).child(line(48.0, look.bus)).child(el().size(6.0, 6.0).radius(radius::FULL).fill(look.accent));
+    let swatch = row().h(SWATCH_H).px(12.0).py(12.0).gap(12.0).items_center().radius(radius::ROW).fill(look.ground).border(0.5, c.edge).child(panel).child(trace);
+    col().key(format!("wizard-appearance-{}", appearance.name()))
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(8.0)
+        .px(radius::INSET).py(radius::INSET)
+        .radius(radius::PANEL)
+        .fill(if on { c.active } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.pressed)
+        .press_scale(0.97)
+        .cursor(Cursor::Pointer)
+        .role("radio")
+        .label(format!("{} appearance", appearance.name()))
+        .checked(on)
+        .focus_ring(2.0, 2.0, c.accent)
+        .motion(motion::FAST)
+        .on_press(move |s: &mut State| s.set_appearance_of_app(appearance))
+        .child(swatch)
+        .child(row().px(4.0).pb(4.0).gap(6.0).items_center().child(text(appearance.name()).font(if on { ty::BODY_STRONG } else { ty::BODY }).color(c.ink)))
+}
+
 fn welcome(p: &StartWizard, c: &Colors) -> El {
     let steps = p.pages.iter().skip(1).enumerate().map(|(at, page)| step_row(c, at + 1, *page));
     col().gap(16.0)
         .child(text("Welcome to Kelvin").font(ty::QUERY).color(c.ink))
         .child(paragraph(c, "Kelvin is starting for the first time, or some of its configuration files are missing."))
         .child(paragraph(c, "Let us take a moment to configure some basic settings. You can change these settings later in the Preferences dialog."))
+        .child(el().h(0.5).fill(c.rule))
+        .child(heading(c, "Appearance"))
+        .child(row().role("radiogroup").label("Appearance").gap(8.0).children(Appearance::ALL.into_iter().map(|appearance| appearance_tile(c, appearance))))
         .child(el().h(0.5).fill(c.rule))
         .child(heading(c, "What happens next"))
         .child(col().gap(14.0).children(steps))

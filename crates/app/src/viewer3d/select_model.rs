@@ -37,7 +37,7 @@ pub struct TreeRow {
 }
 
 pub struct SelectModel {
-    pub(super) kit: Kit,
+    pub(crate) kit: Kit,
     pub(super) browse: Browse,
     pub root: PathBuf,
     pub expanded: BTreeSet<PathBuf>,

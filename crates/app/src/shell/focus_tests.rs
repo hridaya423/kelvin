@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use rune::{Key, KeyEvent, Mods};
 
 use super::State;
+use super::keymap::Action;
 use super::edit_tail_tests::key_of;
 use super::right_drag_tests::board;
 
@@ -112,7 +113,7 @@ fn tab_reaches_the_board_chrome_in_reading_order_with_the_canvas_as_one_stop() {
 #[test]
 fn a_start_screen_field_that_tab_reaches_draws_a_ring_around_its_box() {
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
-    rt.update(|s: &mut State, _| s.manager.shown = true);
+    rt.update(|s: &mut State, _| s.run(Action::NewProject));
     frames(&mut rt, 2);
     let walk = tab_walk(&mut rt, false, 60);
     assert!(walk.iter().any(|path| path.ends_with("template-search")), "Tab reaches the template search field: {walk:#?}");

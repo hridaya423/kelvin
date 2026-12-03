@@ -250,7 +250,7 @@ impl<'a> CrossingChain<'a> {
         let mut bucket_count = (count / 8).max(1);
         let mut step;
         loop {
-            step = (high - low).max(0) / bucket_count as i64 + 1;
+            step = high.saturating_sub(low).max(0) / bucket_count as i64 + 1;
             let entries: i64 = (0..count).filter(|&i| !edge_y(i).2).map(|i| (edge_y(i).1 - low) / step - (edge_y(i).0 - low) / step + 1).sum();
             if entries <= 8 * count as i64 + 64 || bucket_count == 1 {
                 break;

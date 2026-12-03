@@ -31,7 +31,7 @@ pub struct ModelRow {
 }
 
 pub struct ModelsPanel {
-    kit: Kit,
+    pub(crate) kit: Kit,
     footprint: Kiid,
     document: Option<String>,
     reference: String,

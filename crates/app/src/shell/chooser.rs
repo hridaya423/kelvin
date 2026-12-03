@@ -467,7 +467,7 @@ pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
     let size = (PREVIEW_W as u32, PREVIEW_H as u32);
     let shown = file.and_then(|file| {
         if on_board {
-            return board_preview(&file, size);
+            return board_preview(&file, s.ui.layer_colors.board(s.theme.c.appearance), size);
         }
         schematic_preview(&file, size, |render| {
             render.apply_appearance(appearance);
@@ -512,7 +512,7 @@ fn refresh_preview(s: &mut State) {
             s.start_footprint_3d(&lib_id);
         }
         let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().footprint(&lib_id).ok());
-        let shown = loaded.and_then(|footprint| footprint_preview(&footprint, (PREVIEW_W as u32, PREVIEW_H as u32)));
+        let shown = loaded.and_then(|footprint| footprint_preview(&footprint, s.ui.layer_colors.board(s.theme.c.appearance), (PREVIEW_W as u32, PREVIEW_H as u32)));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut s.canvases[PREVIEW];
@@ -561,7 +561,7 @@ fn refresh_preview(s: &mut State) {
     let fitted = (s.ui.eeschema.appearance_footprint_preview && footprint_status.is_empty() && !footprint.is_empty())
         .then(|| s.engine.as_ref().and_then(|engine| engine.libraries().footprint(&footprint).ok()))
         .flatten()
-        .and_then(|footprint| footprint_preview(&footprint, (PREVIEW_W as u32, FOOTPRINT_H as u32)));
+        .and_then(|footprint| footprint_preview(&footprint, s.ui.layer_colors.board(s.theme.c.appearance), (PREVIEW_W as u32, FOOTPRINT_H as u32)));
     let footprint_drawn = fitted.is_some();
     if let Some(shown) = fitted {
         let canvas = &mut s.canvases[PREVIEW_FOOTPRINT];

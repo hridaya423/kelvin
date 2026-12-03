@@ -49,7 +49,7 @@ fn draw(request: &Request) -> Result<Preview, String> {
         }
         (_, Some(lib_id)) => {
             let footprint = libraries.footprint(lib_id).map_err(|error| error.to_string())?;
-            footprint_preview(&footprint, request.size)
+            footprint_preview(&footprint, kelvin_render::pcb::Palette::Kelvin, request.size)
         }
         _ => unreachable!("parse needs exactly one of the two"),
     };

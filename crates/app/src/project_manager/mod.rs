@@ -9,12 +9,15 @@ mod jobset_tests;
 #[cfg(test)]
 mod lock_tests;
 mod new;
+mod plate;
 mod template_list;
 #[cfg(test)]
 mod template_list_tests;
 pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
+pub mod welcome;
+mod wordmark;
 
 use std::path::{Path, PathBuf};
 
@@ -36,6 +39,7 @@ pub use view::{identity, prompt, view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
+    Welcome,
     New,
     Clone,
     Files,
@@ -105,6 +109,7 @@ pub struct Manager {
     pub run_logs: Vec<(PathBuf, kelvin_cli::cli::jobset_run::DestinationRunLog)>,
     pub editor: Option<Box<jobset::Editor>>,
     pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
+    pub welcome: welcome::Welcome,
     editing: Vec<PathBuf>,
     ask: Option<Ask>,
     locks: Vec<Lockfile>,
@@ -137,6 +142,7 @@ impl Default for Manager {
             run_logs: Vec::new(),
             editor: None,
             scene_dir: None,
+            welcome: welcome::Welcome::default(),
             editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
@@ -190,6 +196,15 @@ impl Manager {
     pub fn project(&self) -> Option<&Path> {
         self.files.as_ref().map(|f| f.project.as_path())
     }
+}
+
+pub fn launch(s: &mut State) {
+    new::load_templates(s);
+    welcome::open(s);
+}
+
+pub fn welcome_shown(s: &State) -> bool {
+    s.manager.shown && s.manager.pane == Pane::Welcome && s.manager.files.is_none()
 }
 
 pub fn start(s: &mut State) {
@@ -395,7 +410,7 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
-    let finished = jobs::take(s) | repository::take(s) | watched;
+    let finished = jobs::take(s) | repository::take(s) | welcome::poll(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {

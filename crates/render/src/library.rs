@@ -18,7 +18,7 @@ use kelvin_engine::sch::screen::{PageInfo, SchItem, Screen, TitleBlock};
 use kelvin_engine::sch::symbol::{Symbol, SymbolPin};
 use kelvin_engine::sch::LibSymbol;
 
-use crate::pcb::{BoardScene, Inputs, ViewOptions};
+use crate::pcb::{BoardScene, Inputs, Palette, ViewOptions};
 use crate::sch::{build_sheet_scene, Connectivity, PartHandles, SchRenderSettings, SchematicSettings, SheetContext};
 use crate::{Camera, Handle, Scene};
 
@@ -182,11 +182,11 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
     schematic
 }
 
-pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
-    footprints_preview(&[(footprint, 0)], size)
+pub fn footprint_preview(footprint: &Footprint, palette: Palette, size: (u32, u32)) -> Option<Preview> {
+    footprints_preview(&[(footprint, 0)], palette, size)
 }
 
-pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u32), pin_function: impl Fn(&str) -> Option<String>) -> Option<Preview> {
+pub fn footprint_preview_with_pin_functions(footprint: &Footprint, palette: Palette, size: (u32, u32), pin_function: impl Fn(&str) -> Option<String>) -> Option<Preview> {
     let mut shown = footprint.clone();
     let mut nets = vec![String::new()];
     for pad in &mut shown.pads {
@@ -197,14 +197,14 @@ pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u
         });
         pad.net = code as i32;
     }
-    preview_of(vec![(shown, 0)], nets, size)
+    preview_of(vec![(shown, 0)], nets, palette, size)
 }
 
-pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> Option<Preview> {
-    preview_of(footprints.iter().map(|&(footprint, transparency)| (footprint.clone(), transparency)).collect(), Vec::new(), size)
+pub fn footprints_preview(footprints: &[(&Footprint, u8)], palette: Palette, size: (u32, u32)) -> Option<Preview> {
+    preview_of(footprints.iter().map(|&(footprint, transparency)| (footprint.clone(), transparency)).collect(), Vec::new(), palette, size)
 }
 
-fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
+fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, palette: Palette, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
     let transparencies: Vec<u8> = footprints.iter().map(|(_, transparency)| *transparency).collect();
     board.footprints = footprints.into_iter().map(|(footprint, _)| footprint.into()).collect();
@@ -222,12 +222,12 @@ fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u
         }
     }
     let camera = fit(&bbox?, size)?;
-    let view = ViewOptions { forced_transparency: std::sync::Arc::new(transparencies), ..ViewOptions::default() };
+    let view = ViewOptions { forced_transparency: std::sync::Arc::new(transparencies), palette, ..ViewOptions::default() };
     let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 
-pub fn zone_preview(board: &Board, chosen: Kiid, size: (u32, u32)) -> Option<Preview> {
+pub fn zone_preview(board: &Board, chosen: Kiid, palette: Palette, size: (u32, u32)) -> Option<Preview> {
     let zone = board.zones.iter().find(|zone| zone.uuid == chosen)?;
     let mut shown = Board {
         layers: board.layers.clone(),
@@ -243,7 +243,7 @@ pub fn zone_preview(board: &Board, chosen: Kiid, size: (u32, u32)) -> Option<Pre
     let inputs = Inputs::from_connectivity(&shown, &connectivity);
     let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&shown, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
     let camera = fit(&bbox, size)?;
-    let scene = BoardScene::build(&shown, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    let scene = BoardScene::build(&shown, &inputs, ViewOptions { palette, ..ViewOptions::default() }, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 
@@ -264,14 +264,14 @@ pub fn color_preview(view: ViewOptions, size: (u32, u32)) -> Option<Preview> {
     Some(Preview { scene, camera })
 }
 
-pub fn board_preview(file: &std::path::Path, size: (u32, u32)) -> Option<Preview> {
+pub fn board_preview(file: &std::path::Path, palette: Palette, size: (u32, u32)) -> Option<Preview> {
     let text = std::fs::read_to_string(file).ok()?;
     let mut board = kelvin_engine::pcb::parse_board(&text).ok()?;
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
     let camera = fit(&bbox, size)?;
-    let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    let scene = BoardScene::build(&board, &inputs, ViewOptions { palette, ..ViewOptions::default() }, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 

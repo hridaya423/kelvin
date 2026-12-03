@@ -228,10 +228,11 @@ impl State {
     fn fpv_preview(&mut self) {
         let viewer = self.footprint_viewer.as_ref().expect("the footprint viewer is open");
         let (lib_id, tab3d) = (viewer.lib_id(), viewer.tab3d);
+        let palette = self.ui.layer_colors.board(self.theme.c.appearance);
         if let Some(lib_id) = lib_id.as_ref().filter(|_| tab3d) {
             self.start_footprint_3d(lib_id);
         }
-        let shown = lib_id.zip(self.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().footprint(&lib_id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_SIZE));
+        let shown = lib_id.zip(self.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().footprint(&lib_id).ok()).and_then(|footprint| footprint_preview(&footprint, palette, PREVIEW_SIZE));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut self.canvases[PREVIEW];

@@ -369,8 +369,9 @@ impl State {
             self.start_footprint_3d(id);
         }
         let component = self.assign.as_ref().and_then(|assign| assign.model.netlist.components.get(assign.cursor)).cloned();
+        let palette = self.ui.layer_colors.board(self.theme.c.appearance);
         let function = |pad: &str| component.as_ref().and_then(|component| component.net(pad)).map(|net| net.pin_function.clone());
-        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview_with_pin_functions(&footprint, PREVIEW_FIT, function));
+        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview_with_pin_functions(&footprint, palette, PREVIEW_FIT, function));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut self.canvases[PREVIEW];

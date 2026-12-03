@@ -411,6 +411,7 @@ impl Viewer3d {
 impl State {
     pub fn start_3d_build(&mut self, force: bool) {
         let chrome = self.theme.c.ground.premul_srgb(1.0);
+        let palette = self.ui.layer_colors;
         let viewer = &mut self.viewer3d;
         if viewer.running.is_some() || !(force || viewer.stale) {
             return;
@@ -427,7 +428,7 @@ impl State {
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
-        let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), viewer.color_settings.clone());
+        let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
@@ -572,6 +573,12 @@ impl State {
             self.new_3d_display();
         }
         true
+    }
+
+    pub(crate) fn recolor_3d(&mut self) {
+        if self.viewer3d.built.is_some() || self.viewer3d.running.is_some() {
+            self.new_3d_display();
+        }
     }
 
     fn new_3d_display(&mut self) {

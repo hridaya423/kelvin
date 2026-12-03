@@ -83,8 +83,8 @@ fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_p
     let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Color theme", "appearance.color_theme", _))).expect("the page has the theme choice");
     let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
     let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
-    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true, &crate::shell::gerbview::effective_theme(true, LayerPalette::Kelvin, None));
-    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false, &crate::shell::gerbview::effective_theme(false, LayerPalette::Kelvin, None)), "the classic theme has its own gerber background");
+    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true, crate::theme::Appearance::Cold, &crate::shell::gerbview::effective_theme(true, LayerPalette::Kelvin, None));
+    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false, crate::theme::Appearance::Cold, &crate::shell::gerbview::effective_theme(false, LayerPalette::Kelvin, None)), "the classic theme has its own gerber background");
     s.preferences_page(footprint);
     s.preferences_name(footprint, theme_row(footprint), "_builtin_classic");
     s.preferences_page(gerber);

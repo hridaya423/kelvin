@@ -90,6 +90,7 @@ impl Renderer {
             self.composite_bind = None;
             new_targets = true;
         }
+        let (toward, amount) = if scene.light_ground() { (0.0, HIGHLIGHT_SINK) } else { (1.0, HIGHLIGHT_LIFT) };
         let mut tones: Vec<Tone> = visible
             .iter()
             .enumerate()
@@ -97,7 +98,7 @@ impl Renderer {
                 let channel = channel as u32;
                 let slot = lit_slots.iter().find(|l| l.0 == i).map_or(-1, |l| l.1 as i32);
                 let style = scene.layers[i].style;
-                let lift = |c: f32| c + (1.0 - c) * HIGHLIGHT_LIFT;
+                let lift = |c: f32| c + (toward - c) * amount;
                 let [r, g, b] = style.color;
                 let paint = self.painted.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
                 let mode = scene.layers[i].knockout.map_or(0, |k| if k.clear { 2 } else { 1 });

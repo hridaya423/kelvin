@@ -372,7 +372,7 @@ impl State {
             }
             VisualSubject::Footprint { board, library } => {
                 let [board_fade, library_fade] = forced_transparency(visual.blend);
-                footprints_preview(&[(&**board, board_fade), (&**library, library_fade)], size)
+                footprints_preview(&[(&**board, board_fade), (&**library, library_fade)], self.ui.layer_colors.board(self.theme.c.appearance), size)
             }
         };
         let drawn = preview.is_some();

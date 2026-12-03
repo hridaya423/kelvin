@@ -106,7 +106,18 @@ Agent (MCP, CLI) -----+--> Transaction --> Engine::apply --> Applied { diff, vio
 
 The executor loads `design-engineering` first for each UI phase, then `design-taste-frontend` for direction, `emil-design-eng` for motion detail, `gather` for references, and `design-slop` before each release. Every UI change is judged from a `--snap` PNG that the executor opens and reads.
 
-### The look: cold
+### The look: porcelain (the default since 2026-12-03)
+
+The owner chose the light look "architectural porcelain" on 2026-12-03 ("do this across the whole app now") and set it as the default; the first-run setup and Preferences > Common offer the dark look. `Appearance` in `crates/app/src/theme/colors.rs` holds both; the choice is stored in `kelvin.json` (`appearance.theme`).
+
+- **Surface colour.** Warm porcelain, low chroma, hue 85 in OKLCH. Panels and dialogs are white tiles with a hairline and a soft shadow.
+- **Ink before accent.** The primary button is ink on porcelain (`primary`, `primary_ink`). A selected row is a neutral wash. The one accent is copper: focus ring, caret, check marks, toggled tools, the highlighted net.
+- **The board is a drawing on a white plate.** The canvas ground is porcelain, the board area is white, Edge.Cuts is ink. Copper layers keep one lightness (0.6): front red, back blue. Silkscreen is ink because white silk does not show on white. Holes show the ground.
+- **The sheet is ink on porcelain.** Green wires, blue buses, slate symbol bodies with a faint warm fill.
+- **Selection.** The selected items sink towards ink and the remainder dims. On a dark ground they lift towards white. The renderer decides from the luminance of the scene ground.
+- **KiCad palettes stay exact.** The layer palettes `KiCad` and `KiCad Classic` draw with KiCad's colours and ground in both looks.
+
+### The look: cold (the dark look)
 
 - **Canvas first.** The board fills the window edge to edge. Panels float above it and collapse. No toolbar rows of 40 icons.
 - **Surface colour.** Near-black with a blue cast, low chroma, defined in OKLCH. Three elevation steps. No pure black and no pure white.

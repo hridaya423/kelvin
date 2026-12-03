@@ -22,7 +22,7 @@ const INCHES: i32 = 3;
 const PIXELS_PER_MM: i32 = 1;
 
 pub struct ExportDialog {
-    kit: Kit,
+    pub(crate) kit: Kit,
     width: TextEdit,
     height: TextEdit,
     x_resolution: TextEdit,

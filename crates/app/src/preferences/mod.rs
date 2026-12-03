@@ -4,6 +4,7 @@ mod action_plugins;
 mod data_sources;
 mod field_names;
 pub(crate) mod adapter;
+pub(crate) mod appearance;
 mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
@@ -79,6 +80,7 @@ pub struct Preferences {
     pub interpreter_before: String,
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
+    pub appearance_before: crate::theme::Appearance,
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, String, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
@@ -154,7 +156,7 @@ fn shown(value: f64) -> String {
 
 impl State {
     fn board_colors(&self) -> BoardColors {
-        let theme = self.board_theme().map_or_else(|| self.ui.layer_colors.board().theme(), |theme| (*theme).clone());
+        let theme = self.board_theme().map_or_else(|| self.ui.layer_colors.board(self.theme.c.appearance).theme(), |theme| (*theme).clone());
         let layers = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
@@ -163,7 +165,7 @@ impl State {
             .map(|layer| (layer, kelvin_engine::settings::layer_id::layer_name(layer), sheet.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
         let gerber = crate::shell::layers_panel::colors::valid_gerber_layers().map(|layer| (layer, gerber_layer_name(layer), self.gerbview.theme_color(layer))).collect();
-        let footprint_theme = self.footprint_theme_chosen().map_or_else(|| self.footprint_palette().board().theme(), |theme| (*theme).clone());
+        let footprint_theme = self.footprint_theme_chosen().map_or_else(|| self.footprint_palette().board(self.theme.c.appearance).theme(), |theme| (*theme).clone());
         let footprint = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
@@ -198,7 +200,7 @@ impl State {
                 })
             })
         } else {
-            let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+            let view = ViewOptions { palette: self.ui.layer_colors.board(self.theme.c.appearance), theme: self.board_theme(), ..ViewOptions::default() };
             color_preview(view, COLOR_PREVIEW_SIZE)
         };
         let Some(shown) = shown else { return };
@@ -468,6 +470,7 @@ impl State {
             interpreter_before: String::new(),
             adapter: adapter.clone(),
             adapter_before: adapter,
+            appearance_before: self.theme.c.appearance,
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme_file.clone(), self.ui.user_theme.clone()),
             grid_selected: 0,
@@ -534,6 +537,7 @@ impl State {
 
     pub fn close_preferences(&mut self) {
         let Some(preferences) = self.preferences.take() else { return };
+        self.show_appearance_of_app(preferences.appearance_before);
         let (palette, file, theme) = preferences.colors_before;
         if self.ui.layer_colors != palette || self.ui.user_theme != theme || self.ui.user_theme_file != file {
             crate::shell::layers_panel::colors::restore_user_theme(&file, theme.as_ref());
@@ -723,6 +727,9 @@ impl State {
                 save_viewer3d_options(&preferences, &dir);
             }
             preferences.save_adapter(&dir);
+            if self.theme.c.appearance != preferences.appearance_before {
+                let _ = appearance::save(&dir, self.theme.c.appearance);
+            }
         }
         if hotkeys_written {
             self.keymap = crate::shell::keymap::Keymap::new(self.keymap.preset);

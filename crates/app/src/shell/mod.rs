@@ -674,7 +674,7 @@ pub fn init() -> State {
     }
     let Some(path) = path else {
         if s.calculator.is_none() {
-            crate::project_manager::start(&mut s);
+            crate::project_manager::launch(&mut s);
         }
         return s;
     };
@@ -708,8 +708,12 @@ pub fn init() -> State {
 impl State {
     pub(crate) fn blank() -> State {
         protect_user_settings();
+        let theme = Theme::of(crate::preferences::appearance::at_start());
+        let mut gerbview = Box::<gerbview::Gerbview>::default();
+        gerbview.theme = gerbview::shown_theme(false, LayerPalette::Kelvin, theme.c.appearance, None);
+        gerbview.board_colors = gerbview::board_colors(false, LayerPalette::Kelvin, theme.c.appearance);
         State {
-            theme: Theme::cold(),
+            theme,
             keymap: Keymap::new(Preset::Kelvin),
             ui: Ui {
                 view: View::Board,
@@ -821,7 +825,7 @@ impl State {
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
-            gerbview: Box::default(),
+            gerbview,
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
@@ -988,7 +992,7 @@ impl State {
         let viewport = self.canvases[BOARD].viewport();
         Look {
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
-            palette: self.ui.layer_colors.board(),
+            palette: self.ui.layer_colors.board(self.theme.c.appearance),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
             eeschema: (*self.ui.eeschema).clone(),
@@ -1021,7 +1025,7 @@ impl State {
         let Some(pcb) = self.pcb.as_mut() else { return };
         let board = pcb.board().clone();
         let layers = visible_layers(&self.doc.layers);
-        pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(), theme);
+        pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(self.theme.c.appearance), theme);
         self.read_layer_alphas();
     }
 
@@ -1049,7 +1053,7 @@ impl State {
         let look = pcb::Look {
             layers: visible_layers(&self.doc.layers),
             active: i32::from(self.doc.active_layer.0),
-            palette: self.ui.layer_colors.board(),
+            palette: self.ui.layer_colors.board(self.theme.c.appearance),
             theme: self.board_theme(),
             hidden: self.hidden_view_layers(),
             opacity: a.opacities(),
@@ -1358,7 +1362,7 @@ impl State {
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, stepped_alphas: self.pcb.as_ref().map(|pcb| pcb.stepped_alphas()).unwrap_or_default(), ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(self.theme.c.appearance), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, stepped_alphas: self.pcb.as_ref().map(|pcb| pcb.stepped_alphas()).unwrap_or_default(), ..ViewOptions::default() };
         let rules = self.ratsnest_rules();
         let hidden_nets = self.hidden_net_codes();
         let emphasis = self.board_emphasis();
@@ -2561,6 +2565,8 @@ impl State {
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),
+            Action::AppearanceLight => self.set_appearance_of_app(crate::theme::Appearance::Porcelain),
+            Action::AppearanceDark => self.set_appearance_of_app(crate::theme::Appearance::Cold),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
             Action::FlipBoard => self.flip_board(),
@@ -3124,8 +3130,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) { board_strip::BOTTOM + 8.0 } else { below_top };
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
-    let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
-    if manager.is_some() {
+    let welcome = crate::project_manager::welcome_shown(s);
+    let manager = (s.manager.shown && !welcome).then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
+    if welcome {
+        root = root.child(chrome_stop(crate::project_manager::welcome::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])), 1));
+    } else if manager.is_some() {
         let identity = if s.engine.is_some() { hud::identity(s) } else { crate::project_manager::identity(s) };
         root = root.children(manager).child(chrome_stop(identity, 1).pin(Some(e), Some(e), None, None)).child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None));
     } else if s.ui.panels {
@@ -3148,7 +3157,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
-        .child(chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .children((!welcome).then(|| chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0))))
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
@@ -4761,6 +4770,28 @@ Produce PCB")),
         setup_page(s, Action::SchematicSetup, "Field Name Templates");
         crate::setup::scene_field_names_space(s);
     }),
+    ("appearance-dark", |s| {
+        s.ui.view = View::Board;
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("appearance-dark-sheet", |s| {
+        s.set_view(View::Schematic);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("appearance-dark-dialog", |s| {
+        crate::board_statistics::scenes::open(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("appearance-dark-3d", |s| {
+        s.run(Action::View3d);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("welcome-dark", |s| {
+        crate::project_manager::welcome::scene(s, false);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("welcome", |s| crate::project_manager::welcome::scene(s, false)),
+    ("welcome-first-run", |s| crate::project_manager::welcome::scene(s, true)),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-jobset-unsaved", |s| crate::project_manager::scene(s, "jobset-unsaved")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),

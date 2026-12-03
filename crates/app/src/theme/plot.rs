@@ -1,4 +1,4 @@
-use rune::{Color, oklch, oklcha};
+use rune::{Color, oklch};
 
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
@@ -16,8 +16,4 @@ pub fn dark_grid() -> Color {
 
 pub fn dark_frame() -> Color {
     oklch(0.7, 0.0, 0.0)
-}
-
-pub fn pick_halo() -> Color {
-    oklcha(0.1, 0.0, 0.0, 0.8)
 }

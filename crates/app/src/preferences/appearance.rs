@@ -1,0 +1,168 @@
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use crate::dialogs::session_only;
+use crate::shell::State;
+use crate::theme::{Appearance, Theme};
+
+const FILE: &str = "kelvin.json";
+
+fn setting(appearance: Appearance) -> &'static str {
+    match appearance {
+        Appearance::Porcelain => "light",
+        Appearance::Cold => "dark",
+    }
+}
+
+fn read(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+}
+
+pub fn load(dir: &Path) -> Appearance {
+    match read(dir).pointer("/appearance/theme").and_then(Value::as_str) {
+        Some("dark") => Appearance::Cold,
+        _ => Appearance::Porcelain,
+    }
+}
+
+pub fn save(dir: &Path, appearance: Appearance) -> std::io::Result<()> {
+    let mut settings = read(dir);
+    settings["appearance"] = json!({ "theme": setting(appearance) });
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+}
+
+pub fn at_start() -> Appearance {
+    if session_only() {
+        return Appearance::default();
+    }
+    kelvin_engine::project::user_settings_dir().map_or_else(Appearance::default, |dir| load(&dir))
+}
+
+impl State {
+    pub fn show_appearance_of_app(&mut self, appearance: Appearance) {
+        if self.theme.c.appearance == appearance {
+            return;
+        }
+        self.theme = Theme::of(appearance);
+        let kit = crate::theme::kit(&self.theme.c);
+        let open = [
+            self.preferences.as_mut().map(|open| &mut open.kit),
+            self.start_wizard.as_mut().map(|open| &mut open.kit),
+            self.setup.as_mut().map(|open| &mut open.kit),
+            self.rule_editor.as_mut().map(|open| &mut open.kit),
+            self.fields_table.as_mut().map(|open| &mut open.kit),
+            self.pin_table.as_mut().map(|open| &mut open.kit),
+            self.symbol_checker.as_mut().map(|open| &mut open.kit),
+            self.lib_properties.as_mut().map(|open| &mut open.kit),
+            self.pad_table.as_mut().map(|open| &mut open.kit),
+            self.fp_fields.as_mut().map(|open| &mut open.kit),
+            self.lib_links.as_mut().map(|open| &mut open.kit),
+            self.lib_fields.as_mut().map(|open| &mut open.kit),
+            self.simulator.as_mut().map(|open| &mut open.kit),
+            self.assign.as_mut().map(|open| &mut open.kit),
+            self.footprint_viewer.as_mut().map(|open| &mut open.kit),
+            self.symbol_viewer.as_mut().map(|open| &mut open.kit),
+            self.board_statistics.as_mut().map(|open| &mut open.kit),
+            self.embedded_files.as_mut().map(|open| &mut open.kit),
+            self.generators_dialog.as_mut().map(|open| &mut open.kit),
+            self.database_settings.as_mut().map(|open| &mut open.kit),
+            self.syntax_help.as_mut().map(|open| &mut open.kit),
+            self.image_converter.as_mut().map(|open| &mut open.kit),
+            self.pcm.as_mut().map(|open| &mut open.kit),
+            self.remote_symbols.as_mut().map(|open| &mut open.kit),
+            self.remote_panel.as_mut().map(|open| &mut open.kit),
+            self.check_job.as_mut().map(|open| &mut open.kit),
+            self.render_job.as_mut().map(|open| &mut open.kit),
+            self.job_settings.as_mut().map(|open| &mut open.kit),
+            self.destination_dialog.as_mut().map(|open| &mut open.kit),
+            self.library_tables.as_mut().map(|open| &mut open.kit),
+            self.configure_paths.as_mut().map(|open| &mut open.kit),
+            self.edit_advanced_config.as_mut().map(|open| &mut open.kit),
+            self.bom_dialog.as_mut().map(|open| &mut open.kit),
+            self.sim_model_dialog.as_mut().map(|open| &mut open.kit),
+            self.viewer3d.export_dialog.as_mut().map(|open| &mut open.kit),
+        ];
+        for open in open.into_iter().flatten() {
+            *open = kit.clone();
+        }
+        if let Some(panel) = self.viewer3d.models_panel.as_mut() {
+            if let Some(select) = panel.select.as_mut() {
+                select.kit = kit.clone();
+            }
+            panel.kit = kit;
+        }
+        self.recolor_3d();
+        self.show_layers();
+        self.rebuild_sheet();
+        self.sync_gerber_theme();
+        self.redraw_footprint();
+        if self.symbol_editor.open.is_some() {
+            self.rebuild_symbol(false);
+        }
+    }
+
+    pub fn set_appearance_of_app(&mut self, appearance: Appearance) {
+        self.show_appearance_of_app(appearance);
+        if !session_only()
+            && let Some(dir) = kelvin_engine::project::user_settings_dir()
+            && save(&dir, appearance).is_err()
+        {
+            self.toast("Appearance", "The choice could not be saved to kelvin.json.", false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("kelvin-appearance-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn light_is_the_appearance_until_the_user_chooses_dark() {
+        let dir = scratch("default");
+        assert_eq!(load(&dir), Appearance::Porcelain);
+        save(&dir, Appearance::Cold).unwrap();
+        assert_eq!(load(&dir), Appearance::Cold);
+        save(&dir, Appearance::Porcelain).unwrap();
+        assert_eq!(load(&dir), Appearance::Porcelain);
+    }
+
+    #[test]
+    fn the_choice_keeps_the_other_settings_of_the_file() {
+        let dir = scratch("keeps");
+        super::super::adapter::save(&dir, &super::super::adapter::Adapter::HighPerformance).unwrap();
+        save(&dir, Appearance::Cold).unwrap();
+        assert_eq!(super::super::adapter::load(&dir), super::super::adapter::Adapter::HighPerformance);
+        assert_eq!(load(&dir), Appearance::Cold);
+    }
+
+    #[test]
+    fn a_change_of_appearance_recolours_the_interface_and_the_canvases() {
+        let mut s = State::blank();
+        assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
+        s.show_appearance_of_app(Appearance::Cold);
+        assert_eq!(s.theme.c, crate::theme::Colors::cold());
+        assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Kelvin);
+        s.show_appearance_of_app(Appearance::Porcelain);
+        assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Porcelain);
+    }
+
+    #[test]
+    fn a_dialog_that_is_open_takes_the_new_appearance() {
+        let mut s = State::blank();
+        s.open_syntax_help(crate::syntax_help::Document::PcbText);
+        let light = s.syntax_help.as_ref().unwrap().kit.c.bg_icon_button_contrast;
+        assert_eq!(light, crate::theme::Colors::porcelain().primary);
+        s.show_appearance_of_app(Appearance::Cold);
+        let dark = s.syntax_help.as_ref().unwrap().kit.c.bg_icon_button_contrast;
+        assert_eq!(dark, crate::theme::Colors::cold().primary);
+        assert_ne!(light, dark);
+    }
+}

@@ -7,7 +7,7 @@ struct View {
     lod_scale: f32,
     faint_alpha: f32,
     min_line_px: f32,
-    spare: f32,
+    dim: f32,
     clip: vec4<f32>,
 };
 
@@ -70,7 +70,6 @@ const AXIS_ALIGNED: u32 = 4096u;
 const ARC_WIDE: u32 = 8192u;
 const EXACT_PX: f32 = 131072.0;
 const EDGE_INNER_PX: f32 = 0.0625;
-const DIM: f32 = 0.28;
 const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
 const MOVING: u32 = 128u;
 
@@ -208,7 +207,7 @@ fn base_tone(shape: u32) -> vec2<f32> {
         return vec2<f32>(1.0, 0.0);
     }
     if e == 2u || view.dim_normal != 0u {
-        return vec2<f32>(DIM, 0.0);
+        return vec2<f32>(view.dim, 0.0);
     }
     return vec2<f32>(1.0, 0.0);
 }

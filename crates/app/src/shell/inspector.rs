@@ -212,8 +212,15 @@ enum Entry<'a> {
     Prop(&'a Property),
 }
 
+fn said(p: &Property) -> bool {
+    !(matches!(p.edit, super::props::Edit::ReadOnly(_)) && matches!(&p.value, PropValue::Text(text) if text.is_empty()))
+}
+
 fn entries(sel: &Selection) -> impl Iterator<Item = Entry<'_>> {
-    sel.groups.iter().flat_map(|g| std::iter::once(Entry::Group(&g.title)).chain(g.props.iter().map(Entry::Prop)))
+    let leads = |g: &&super::model::PropertyGroup| sel.kind == "Symbol" && g.title == "Fields";
+    let first = sel.groups.iter().filter(leads);
+    let rest = sel.groups.iter().filter(move |g| !leads(g));
+    first.chain(rest).filter(|g| g.props.iter().any(said)).flat_map(|g| std::iter::once(Entry::Group(&g.title)).chain(g.props.iter().filter(|p| said(p)).map(Entry::Prop)))
 }
 
 fn entry_key(s: &State, i: usize) -> Cow<'_, str> {
@@ -258,11 +265,31 @@ const TITLE_H: f32 = space::CONTROL + 8.0;
 const ACTIONS_H: f32 = 44.0;
 const ACTIONS_PER_ROW: usize = 2;
 
+const ACTION_BUTTONS: usize = 2;
+
 fn actions_height(sel: &Selection) -> f32 {
     match sel.actions.len() {
         0 => 0.0,
-        count => ACTIONS_H + 36.0 * (count.div_ceil(ACTIONS_PER_ROW) - 1) as f32,
+        count if count <= ACTION_BUTTONS => ACTIONS_H,
+        count => 9.0 + space::ROW_H * count.div_ceil(ACTIONS_PER_ROW) as f32,
     }
+}
+
+fn action_link(s: &State, action: ItemAction, reference: &str) -> El {
+    let c = &s.theme.c;
+    row().key(format!("inspector-{action:?}"))
+        .w((WIDTH - 8.0) / ACTIONS_PER_ROW as f32)
+        .h(space::ROW_H)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover).press(c.pressed)
+        .role("button")
+        .label(action.label())
+        .help(action.help(reference))
+        .on_press(move |s: &mut State| s.item_action(action))
+        .child(text(super::chrome::ellipsis(action.label())).font(ty::LABEL).color(c.ink).truncate())
 }
 
 pub const FIRST_ROWS: usize = 4;
@@ -306,8 +333,12 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         list.shrink().min_h(least).max_h(most).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
     });
     let actions = (!sel.actions.is_empty()).then(|| {
-        let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().gap(6.0).children(line.iter().map(|&a| action_button(s, a, &sel.reference))));
-        col().gap(8.0).px(8.0).py(8.0).children(lines)
+        if sel.actions.len() <= ACTION_BUTTONS {
+            col().px(8.0).py(8.0).child(row().gap(6.0).children(sel.actions.iter().map(|&a| action_button(s, a, &sel.reference))))
+        } else {
+            let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().children(line.iter().map(|&a| action_link(s, a, &sel.reference))));
+            col().px(4.0).pt(4.0).pb(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(lines)
+        }
     });
     surface(c)
         .key("inspector")

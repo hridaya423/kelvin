@@ -5103,13 +5103,13 @@ Produce PCB")),
         s.run(Action::GerbLayerPrev);
         s.run(Action::GerbLayerPrev);
     }),
-    ("gerber-top", |s| s.show_gerber_side(gerbview::Side::Top)),
-    ("gerber-bottom", |s| s.show_gerber_side(gerbview::Side::Bottom)),
+    ("gerber-front", |s| s.show_gerber_side(gerbview::Side::Front)),
+    ("gerber-back", |s| s.show_gerber_side(gerbview::Side::Back)),
     ("gerber-other", |s| s.gerbview.other_open = true),
     ("gerber-options", |s| s.gerbview.options_open = true),
     ("gerber-alone", |s| {
-        s.show_gerber_side(gerbview::Side::Top);
-        let copper = s.gerbview.roles().iter().find(|(_, role)| role.name == "Top copper").map(|(slot, _)| *slot);
+        s.show_gerber_side(gerbview::Side::Front);
+        let copper = s.gerbview.roles().iter().find(|(_, role)| role.name == "F.Cu").map(|(slot, _)| *slot);
         if let Some(file) = copper.and_then(|slot| s.gerbview.slots[slot]) {
             s.activate_gerber_slot(copper.unwrap_or_default());
             s.show_only_gerber_file(file);

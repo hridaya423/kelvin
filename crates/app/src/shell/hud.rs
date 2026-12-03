@@ -145,7 +145,7 @@ pub fn status(s: &State) -> El {
                 .child(text(active).font(ty::LABEL).color(c.ink));
             mark(layer, lit(s, Field::Layer), c).key("status-layer")
         }))
-        .children(drawn.then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)))
+        .children((drawn && s.ui.view != View::Board3d).then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)))
         .children(transient(s));
     let sheet = match (s.ui.view, &s.sheets) {
         (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
@@ -159,7 +159,7 @@ pub fn status(s: &State) -> El {
         .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(viewer3d::status(s))
-        .child(
+        .children((s.keymap.preset != super::keymap::Preset::Kelvin).then(|| {
             row().key("status-keymap")
                 .px(6.0)
                 .h(space::STATUS_H - 4.0)
@@ -172,8 +172,8 @@ pub fn status(s: &State) -> El {
                 .help(s.action_name(Action::SwitchKeymap))
                 .help_keys(s.keymap.caps(Action::SwitchKeymap))
                 .on_press(|s: &mut State| s.run(Action::SwitchKeymap))
-                .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted)),
-        )
+                .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
+        }))
         .children(s.engine.is_some().then(|| text(if unsaved(s) { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")
         .h(space::STATUS_H)

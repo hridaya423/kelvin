@@ -22,34 +22,34 @@ pub enum Place {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     All,
-    Top,
-    Bottom,
+    Front,
+    Back,
 }
 
 impl Side {
-    pub const ALL: [Side; 3] = [Side::All, Side::Top, Side::Bottom];
+    pub const ALL: [Side; 3] = [Side::All, Side::Front, Side::Back];
 
     pub fn name(self) -> &'static str {
         match self {
             Side::All => "All",
-            Side::Top => "Top",
-            Side::Bottom => "Bottom",
+            Side::Front => "Front",
+            Side::Back => "Back",
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
             Side::All => "Show every file",
-            Side::Top => "Show the top side: silkscreen, solder mask and copper, with the outline and the drills",
-            Side::Bottom => "Show the bottom side: copper, solder mask and silkscreen, with the outline and the drills",
+            Side::Front => "Show the front side: silkscreen, solder mask and copper, with the board outline and the drills",
+            Side::Back => "Show the back side from below: copper, solder mask and silkscreen, with the board outline and the drills",
         }
     }
 
     pub fn shows(self, place: Place) -> bool {
         match self {
             Side::All => true,
-            Side::Top => matches!(place, Place::TopSilkscreen | Place::TopMask | Place::TopCopper | Place::Outline | Place::Drill),
-            Side::Bottom => matches!(place, Place::BottomCopper | Place::BottomMask | Place::BottomSilkscreen | Place::Outline | Place::Drill),
+            Side::Front => matches!(place, Place::TopSilkscreen | Place::TopMask | Place::TopCopper | Place::Outline | Place::Drill),
+            Side::Back => matches!(place, Place::BottomCopper | Place::BottomMask | Place::BottomSilkscreen | Place::Outline | Place::Drill),
         }
     }
 }
@@ -110,10 +110,6 @@ fn layer_number(id: &str) -> i32 {
     id.get(1..).and_then(|number| number.parse().ok()).unwrap_or(0)
 }
 
-fn side_name(bottom: bool, what: &str) -> String {
-    format!("{} {what}", if bottom { "Bottom" } else { "Top" })
-}
-
 fn from_extension(name: &str) -> Place {
     let (order, extension) = list::layer_from_filename(name);
     match order {
@@ -134,16 +130,16 @@ fn from_extension(name: &str) -> Place {
 
 fn place_name(place: Place) -> Option<&'static str> {
     Some(match place {
-        Place::TopPaste => "Top paste",
-        Place::TopSilkscreen => "Top silkscreen",
-        Place::TopMask => "Top solder mask",
-        Place::TopCopper => "Top copper",
+        Place::TopPaste => "F.Paste",
+        Place::TopSilkscreen => "F.Silkscreen",
+        Place::TopMask => "F.Mask",
+        Place::TopCopper => "F.Cu",
         Place::InnerCopper => "Inner copper",
-        Place::BottomCopper => "Bottom copper",
-        Place::BottomMask => "Bottom solder mask",
-        Place::BottomSilkscreen => "Bottom silkscreen",
-        Place::BottomPaste => "Bottom paste",
-        Place::Outline => "Board outline",
+        Place::BottomCopper => "B.Cu",
+        Place::BottomMask => "B.Mask",
+        Place::BottomSilkscreen => "B.Silkscreen",
+        Place::BottomPaste => "B.Paste",
+        Place::Outline => "Edge.Cuts",
         Place::Drill => "Drill",
         Place::Other => return None,
     })
@@ -151,37 +147,38 @@ fn place_name(place: Place) -> Option<&'static str> {
 
 pub fn role(file: &Loaded, stem: &str, extension: &str) -> Role {
     let role = |place: Place, layer: i32, name: String| Role { place, layer, name, extension: extension.to_ascii_lowercase() };
+    let named = |place: Place| role(place, 0, place_name(place).map_or_else(|| stem.to_owned(), str::to_owned));
     let Some(function) = file.image.file_function.as_ref() else {
-        let place = if file.excellon { Place::Drill } else { from_extension(&file.name) };
-        return role(place, 0, place_name(place).map_or_else(|| stem.replace('_', " "), str::to_owned));
+        return named(if file.excellon { Place::Drill } else { from_extension(&file.name) });
     };
-    let bottom = function.brd_layer_side().eq_ignore_ascii_case("Bot");
-    let sided = |top: Place, bottom_place: Place| if bottom { bottom_place } else { top };
+    let back = function.brd_layer_side().eq_ignore_ascii_case("Bot");
+    let sided = |front: Place, back_place: Place| if back { back_place } else { front };
+    let other = |front: &str, back_name: &str| role(Place::Other, 0, if back { back_name } else { front }.to_owned());
     match function.file_type().to_ascii_lowercase().as_str() {
-        "copper" if function.brd_layer_side().eq_ignore_ascii_case("Inr") => role(Place::InnerCopper, layer_number(function.layer_id()), format!("Inner copper {}", function.layer_id())),
-        "copper" => {
-            let place = sided(Place::TopCopper, Place::BottomCopper);
-            role(place, 0, place_name(place).unwrap_or_default().to_owned())
+        "copper" if function.brd_layer_side().eq_ignore_ascii_case("Inr") => {
+            let layer = layer_number(function.layer_id());
+            role(Place::InnerCopper, layer, format!("In{}.Cu", layer - 1))
         }
-        "soldermask" => role(sided(Place::TopMask, Place::BottomMask), 0, side_name(bottom, "solder mask")),
-        "legend" => role(sided(Place::TopSilkscreen, Place::BottomSilkscreen), 0, side_name(bottom, "silkscreen")),
-        "paste" => role(sided(Place::TopPaste, Place::BottomPaste), 0, side_name(bottom, "paste")),
-        "profile" => role(Place::Outline, 0, "Board outline".to_owned()),
+        "copper" => named(sided(Place::TopCopper, Place::BottomCopper)),
+        "soldermask" => named(sided(Place::TopMask, Place::BottomMask)),
+        "legend" => named(sided(Place::TopSilkscreen, Place::BottomSilkscreen)),
+        "paste" => named(sided(Place::TopPaste, Place::BottomPaste)),
+        "profile" => named(Place::Outline),
         "plated" | "nonplated" | "mixedplating" => {
             let name = match function.lp_type().to_ascii_lowercase().as_str() {
-                "pth" => "Drill, plated",
-                "npth" => "Drill, non-plated",
+                "pth" => "Drill PTH",
+                "npth" => "Drill NPTH",
                 "blind" => "Drill, blind",
                 "buried" => "Drill, buried",
-                _ if function.file_type().eq_ignore_ascii_case("nonplated") => "Drill, non-plated",
+                _ if function.file_type().eq_ignore_ascii_case("nonplated") => "Drill NPTH",
                 _ => "Drill",
             };
             role(Place::Drill, 0, name.to_owned())
         }
-        "glue" => role(Place::Other, 0, side_name(bottom, "adhesive")),
-        "assemblydrawing" => role(Place::Other, 0, side_name(bottom, "assembly")),
-        _ if file.excellon => role(Place::Drill, 0, "Drill".to_owned()),
-        _ => role(Place::Other, 0, stem.replace('_', " ")),
+        "glue" => other("F.Adhesive", "B.Adhesive"),
+        "assemblydrawing" => other("F.Fab", "B.Fab"),
+        _ if file.excellon => named(Place::Drill),
+        _ => named(Place::Other),
     }
 }
 
@@ -218,9 +215,9 @@ mod tests {
 
     #[test]
     fn each_side_shows_its_own_layers_with_the_outline_and_the_drills() {
-        assert!(Side::Top.shows(Place::TopCopper) && Side::Top.shows(Place::Outline) && Side::Top.shows(Place::Drill));
-        assert!(!Side::Top.shows(Place::BottomCopper) && !Side::Top.shows(Place::Other) && !Side::Top.shows(Place::TopPaste));
-        assert!(Side::Bottom.shows(Place::BottomSilkscreen) && !Side::Bottom.shows(Place::TopMask));
+        assert!(Side::Front.shows(Place::TopCopper) && Side::Front.shows(Place::Outline) && Side::Front.shows(Place::Drill));
+        assert!(!Side::Front.shows(Place::BottomCopper) && !Side::Front.shows(Place::Other) && !Side::Front.shows(Place::TopPaste));
+        assert!(Side::Back.shows(Place::BottomSilkscreen) && !Side::Back.shows(Place::TopMask));
         assert!(Side::All.shows(Place::Other));
     }
 }

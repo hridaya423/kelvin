@@ -629,21 +629,21 @@ fn shown_names(s: &State) -> Vec<String> {
 fn the_files_are_listed_by_what_they_are_in_the_order_of_the_board_from_top_to_bottom() {
     let (s, directory) = plotted_set("roles");
     let names: Vec<String> = s.gerbview.roles().into_iter().map(|(_, role)| role.name).collect();
-    assert_eq!(names, ["Top solder mask", "Top copper", "Bottom copper", "Bottom silkscreen", "Board outline", "F CrtYd"]);
+    assert_eq!(names, ["F.Mask", "F.Cu", "B.Cu", "B.Silkscreen", "Edge.Cuts", "F_CrtYd"]);
     assert!(s.gerbview.roles().iter().all(|(_, role)| role.extension == "gbr"));
     let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]
-fn a_side_shows_its_layers_with_the_outline_and_the_bottom_side_is_seen_from_below() {
+fn a_side_shows_its_layers_with_the_outline_and_the_back_side_is_seen_from_below() {
     let (mut s, directory) = plotted_set("sides");
     assert_eq!(s.gerbview.side(), Some(super::Side::All));
-    s.show_gerber_side(super::Side::Top);
-    assert_eq!(shown_names(&s), ["Top solder mask", "Top copper", "Board outline"]);
-    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Top), false));
-    s.show_gerber_side(super::Side::Bottom);
-    assert_eq!(shown_names(&s), ["Bottom copper", "Bottom silkscreen", "Board outline"]);
-    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Bottom), true));
+    s.show_gerber_side(super::Side::Front);
+    assert_eq!(shown_names(&s), ["F.Mask", "F.Cu", "Edge.Cuts"]);
+    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Front), false));
+    s.show_gerber_side(super::Side::Back);
+    assert_eq!(shown_names(&s), ["B.Cu", "B.Silkscreen", "Edge.Cuts"]);
+    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Back), true));
     s.show_gerber_side(super::Side::All);
     assert_eq!((shown_names(&s).len(), s.gerbview.flip), (6, false));
     let _ = std::fs::remove_dir_all(directory);
@@ -652,10 +652,10 @@ fn a_side_shows_its_layers_with_the_outline_and_the_bottom_side_is_seen_from_bel
 #[test]
 fn a_file_shows_alone_and_the_same_command_brings_the_others_back() {
     let (mut s, directory) = plotted_set("alone");
-    let (slot, _) = s.gerbview.roles().into_iter().find(|(_, role)| role.name == "Top copper").unwrap();
+    let (slot, _) = s.gerbview.roles().into_iter().find(|(_, role)| role.name == "F.Cu").unwrap();
     let file = s.gerbview.slots[slot].unwrap();
     s.show_only_gerber_file(file);
-    assert_eq!(shown_names(&s), ["Top copper"]);
+    assert_eq!(shown_names(&s), ["F.Cu"]);
     assert_eq!(s.gerbview.side(), None);
     s.show_only_gerber_file(file);
     assert_eq!(shown_names(&s).len(), 6);
@@ -663,7 +663,7 @@ fn a_file_shows_alone_and_the_same_command_brings_the_others_back() {
 }
 
 #[test]
-fn the_canvas_draws_the_top_of_the_board_last_and_the_next_layer_command_follows_the_list() {
+fn the_canvas_draws_the_front_of_the_board_last_and_the_next_layer_command_follows_the_list() {
     let (mut s, directory) = plotted_set("order");
     let rows: Vec<usize> = s.gerbview.roles().into_iter().map(|(slot, _)| slot).collect();
     s.activate_gerber_slot(rows[0]);

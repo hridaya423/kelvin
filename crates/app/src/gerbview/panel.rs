@@ -97,7 +97,7 @@ fn sides(s: &State) -> El {
     let chosen = s.gerbview.side();
     let cell = (WIDTH - 16.0) / Side::ALL.len() as f32;
     let at = chosen.and_then(|side| Side::ALL.iter().position(|each| *each == side));
-    let mark = at.map(|at| el().key("gerber-side-mark").pin(Some(at as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::FAST).transition(motion::fade(motion::FAST, motion::FAST_EXIT)));
+    let mark = at.map(|at| el().key("gerber-side-mark").pin(Some(at as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::AT_ONCE));
     let cells = Side::ALL.into_iter().map(|side| {
         let on = chosen == Some(side);
         el().key(format!("gerber-side-{}", side.name()))
@@ -109,7 +109,10 @@ fn sides(s: &State) -> El {
             .checked(on)
             .label(side.name())
             .help(side.help())
-            .on_press(move |s: &mut State| s.show_gerber_side(side))
+            .on_press_tx(move |s: &mut State, tx| {
+                tx.instant();
+                s.show_gerber_side(side);
+            })
             .child(weighted(side.name(), ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
     });
     row().px(8.0).pb(4.0).child(row().key("gerber-sides").w(WIDTH - 16.0).h(space::ROW_H).radius(radius::ROW).fill(c.well).children(mark).children(cells))

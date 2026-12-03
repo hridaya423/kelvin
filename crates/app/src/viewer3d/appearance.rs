@@ -26,7 +26,6 @@ use crate::theme::{motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 240.0;
 const SWATCH: f32 = 14.0;
-const SPACER_H: f32 = 6.0;
 
 const IN_STACKUP_COLORS: [i32; 8] = [
     LAYER_3D_BOARD,
@@ -39,71 +38,74 @@ const IN_STACKUP_COLORS: [i32; 8] = [
     LAYER_3D_SOLDERMASK_BOTTOM,
 ];
 
-enum Row {
-    Spacer,
-    Setting { label: String, id: i32, tooltip: String, eye: bool },
+struct Row {
+    label: String,
+    id: i32,
+    tooltip: String,
+    eye: bool,
 }
 
-fn setting(label: &str, id: i32, tooltip: &str, eye: bool) -> Row {
-    Row::Setting { label: label.to_owned(), id, tooltip: tooltip.to_owned(), eye }
+struct Groups {
+    board: Vec<Row>,
+    models: Vec<Row>,
+    text: Vec<Row>,
+    other: Vec<Row>,
+    options: Vec<Row>,
 }
 
-fn rows(adapter: &BoardAdapter) -> Vec<Row> {
+fn setting(board: &kelvin_engine::pcb::board::Board, label: &str, id: i32, tooltip: &str, eye: bool) -> Row {
+    let pcb = map_3d_layer_to_pcb_layer(id);
+    let label = if pcb == UNDEFINED_LAYER { label.to_owned() } else { board.layer_name(PcbLayerId(pcb)) };
+    Row { label, id, tooltip: tooltip.to_owned(), eye }
+}
+
+fn groups(adapter: &BoardAdapter) -> Groups {
     let board = &adapter.board;
-    let mut rows = vec![
-        setting("Board Body", LAYER_3D_BOARD, "Show board body", true),
-        setting("Plated Barrels", LAYER_3D_PLATED_BARRELS, "Show barrels of plated through-holes and vias", true),
-        setting("F.Cu", LAYER_3D_COPPER_TOP, "Show front copper / surface finish color", true),
-        setting("B.Cu", LAYER_3D_COPPER_BOTTOM, "Show back copper / surface finish color", true),
-        setting("Adhesive", LAYER_3D_ADHESIVE, "Show adhesive", true),
-        setting("Solder Paste", LAYER_3D_SOLDERPASTE, "Show solder paste", true),
-        setting("F.Silkscreen", LAYER_3D_SILKSCREEN_TOP, "Show front silkscreen", true),
-        setting("B.Silkscreen", LAYER_3D_SILKSCREEN_BOTTOM, "Show back silkscreen", true),
-        setting("F.Mask", LAYER_3D_SOLDERMASK_TOP, "Show front solder mask", true),
-        setting("B.Mask", LAYER_3D_SOLDERMASK_BOTTOM, "Show back solder mask", true),
-        setting("User.Drawings", LAYER_3D_USER_DRAWINGS, "Show user drawings layer", true),
-        setting("User.Comments", LAYER_3D_USER_COMMENTS, "Show user comments layer", true),
-        setting("User.Eco1", LAYER_3D_USER_ECO1, "Show user ECO1 layer", true),
-        setting("User.Eco2", LAYER_3D_USER_ECO2, "Show user ECO2 layer", true),
+    let row = |label: &str, id: i32, tooltip: &str| setting(board, label, id, tooltip, true);
+    let mut other = vec![
+        row("Adhesive", LAYER_3D_ADHESIVE, "Show adhesive"),
+        row("User.Drawings", LAYER_3D_USER_DRAWINGS, "Show user drawings layer"),
+        row("User.Comments", LAYER_3D_USER_COMMENTS, "Show user comments layer"),
+        row("User.Eco1", LAYER_3D_USER_ECO1, "Show user ECO1 layer"),
+        row("User.Eco2", LAYER_3D_USER_ECO2, "Show user ECO2 layer"),
     ];
-    for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
+    for layer in (LAYER_3D_USER_1..=LAYER_3D_USER_45).filter(|layer| board.is_layer_enabled(PcbLayerId(map_3d_layer_to_pcb_layer(*layer)))) {
         let number = layer - LAYER_3D_USER_1 + 1;
-        rows.push(setting(&format!("User.{number}"), layer, &format!("Show user defined layer {number}"), true));
+        other.push(row(&format!("User.{number}"), layer, &format!("Show user defined layer {number}")));
     }
-    rows.extend([
-        Row::Spacer,
-        setting("Through-hole Models", LAYER_3D_TH_MODELS, "Show through-hole models", true),
-        setting("SMD Models", LAYER_3D_SMD_MODELS, "Show SMD models", true),
-        setting("Virtual Models", LAYER_3D_VIRTUAL_MODELS, "Show virtual models", true),
-        setting("Models not in POS File", LAYER_3D_MODELS_NOT_IN_POS, "Show models not in the POS file", true),
-        setting("Models marked DNP", LAYER_3D_MODELS_MARKED_DNP, "Show models marked DNP", true),
-        setting("Model Bounding Boxes", LAYER_3D_BOUNDING_BOXES, "Show model bounding boxes", true),
-        Row::Spacer,
-        setting("Values", LAYER_FP_VALUES, "Show footprint values", true),
-        setting("References", LAYER_FP_REFERENCES, "Show footprint references", true),
-        setting("Footprint Text", LAYER_FP_TEXT, "Show all footprint text", true),
-        setting("Off-board Silkscreen", LAYER_3D_OFF_BOARD_SILK, "Do not clip silk layers to board outline", true),
-        Row::Spacer,
-        setting("3D Navigator", LAYER_3D_NAVIGATOR, "Show the 3D navigator", true),
-        setting("Background Start", LAYER_3D_BACKGROUND_TOP, "Background gradient start color", false),
-        setting("Background End", LAYER_3D_BACKGROUND_BOTTOM, "Background gradient end color", false),
-    ]);
-    rows.into_iter()
-        .filter(|row| match row {
-            Row::Setting { id, .. } if (LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(id) => {
-                board.is_layer_enabled(PcbLayerId(map_3d_layer_to_pcb_layer(*id)))
-            }
-            _ => true,
-        })
-        .map(|row| match row {
-            Row::Setting { id, tooltip, eye, label } => {
-                let pcb = map_3d_layer_to_pcb_layer(id);
-                let label = if pcb == UNDEFINED_LAYER { label } else { board.layer_name(PcbLayerId(pcb)) };
-                Row::Setting { label, id, tooltip, eye }
-            }
-            spacer => spacer,
-        })
-        .collect()
+    Groups {
+        board: vec![
+            row("F.Silkscreen", LAYER_3D_SILKSCREEN_TOP, "Show front silkscreen"),
+            row("F.Mask", LAYER_3D_SOLDERMASK_TOP, "Show front solder mask"),
+            row("F.Cu", LAYER_3D_COPPER_TOP, "Show front copper / surface finish color"),
+            row("Board Body", LAYER_3D_BOARD, "Show board body"),
+            row("B.Cu", LAYER_3D_COPPER_BOTTOM, "Show back copper / surface finish color"),
+            row("B.Mask", LAYER_3D_SOLDERMASK_BOTTOM, "Show back solder mask"),
+            row("B.Silkscreen", LAYER_3D_SILKSCREEN_BOTTOM, "Show back silkscreen"),
+            row("Solder Paste", LAYER_3D_SOLDERPASTE, "Show solder paste"),
+            row("Plated Barrels", LAYER_3D_PLATED_BARRELS, "Show barrels of plated through-holes and vias"),
+        ],
+        models: vec![
+            row("Through-hole", LAYER_3D_TH_MODELS, "Show through-hole models"),
+            row("SMD", LAYER_3D_SMD_MODELS, "Show SMD models"),
+            row("Virtual", LAYER_3D_VIRTUAL_MODELS, "Show virtual models"),
+            row("Not in POS file", LAYER_3D_MODELS_NOT_IN_POS, "Show models not in the POS file"),
+            row("Marked DNP", LAYER_3D_MODELS_MARKED_DNP, "Show models marked DNP"),
+            row("Bounding boxes", LAYER_3D_BOUNDING_BOXES, "Show model bounding boxes"),
+        ],
+        text: vec![
+            row("Values", LAYER_FP_VALUES, "Show footprint values"),
+            row("References", LAYER_FP_REFERENCES, "Show footprint references"),
+            row("Footprint Text", LAYER_FP_TEXT, "Show all footprint text"),
+            row("Off-board Silkscreen", LAYER_3D_OFF_BOARD_SILK, "Do not clip silk layers to board outline"),
+        ],
+        other,
+        options: vec![
+            row("3D Navigator", LAYER_3D_NAVIGATOR, "Show the 3D navigator"),
+            setting(board, "Background Start", LAYER_3D_BACKGROUND_TOP, "Background gradient start color", false),
+            setting(board, "Background End", LAYER_3D_BACKGROUND_BOTTOM, "Background gradient end color", false),
+        ],
+    }
 }
 
 fn change_visibility(visible: &mut LayerFlags, layer: i32, shown: bool) -> (bool, bool) {
@@ -402,9 +404,9 @@ pub fn overlay(s: &State) -> Option<El> {
     Some(color::view(picker, &s.theme).anchored_fit(row_key(layer), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
-fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>) -> El {
+fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>, swatches: bool) -> El {
     let c = &s.theme.c;
-    let Row::Setting { label, id, tooltip, eye } = row_ else { return el().h(SPACER_H) };
+    let Row { label, id, tooltip, eye } = row_;
     let id = *id;
     let shown = visible.test(id);
     let swatch = match colors.get(&id) {
@@ -414,12 +416,13 @@ fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags
                 .key(format!("swatch3d{id}"))
                 .cursor(if readonly { Cursor::Default } else { Cursor::Pointer })
                 .help(if readonly { "Color from the board stackup" } else { "Change color" })
+                .opacity(if shown || !*eye { 1.0 } else { 0.35 })
                 .on_press(move |s: &mut State| s.press_swatch_3d(id))
                 .on_middle_press(move |s: &mut State, _| s.press_swatch_3d(id))
         }
         None => el().w(SWATCH),
     };
-    let toggle = if *eye {
+    let toggle = eye.then(|| {
         el().key(format!("eye3d{id}"))
             .size(24.0, 24.0)
             .center()
@@ -427,21 +430,26 @@ fn layer_row(s: &State, row_: &Row, adapter: &BoardAdapter, visible: &LayerFlags
             .cursor(Cursor::Pointer)
             .hover(c.hover).press(c.pressed)
             .help(format!("Show or hide {label}"))
+            .role("button")
+            .label(format!("{} {label}", if shown { "Hide" } else { "Show" }))
             .on_press(move |s: &mut State| s.set_layer_shown_3d(id, !shown))
             .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !shown, 16.0, if shown { c.ink_muted } else { c.ink_muted.alpha(0.7) }))
-    } else {
-        el().size(24.0, 24.0)
-    };
+    });
     row().key(row_key(id))
         .h(space::ROW_H)
         .pl(8.0)
         .pr(2.0)
-        .gap(8.0)
+        .gap(10.0)
         .items_center()
         .radius(radius::ROW)
-        .child(swatch)
-        .child(toggle)
-        .child(text(label.clone()).font(ty::LABEL).color(if shown || !*eye { c.ink } else { c.ink_muted }).help(tooltip.clone()))
+        .children(swatches.then_some(swatch))
+        .child(el().grow(1.0).min_w(0.0).child(text(label.clone()).font(ty::LABEL).color(if shown || !*eye { c.ink } else { c.ink_muted }).truncate().help(tooltip.clone())))
+        .children(toggle)
+}
+
+fn group(s: &State, key: &str, title: &str, rows: &[Row], open: bool, swatches: bool, toggle: fn(&mut State), adapter: &BoardAdapter, visible: &LayerFlags, colors: &std::collections::BTreeMap<i32, Color4d>) -> El {
+    col().child(disclosure(s, key, title, Some(rows.len()), open, toggle))
+        .children(open.then(|| col().key(format!("{key}-body")).transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(rows.iter().map(|row| layer_row(s, row, adapter, visible, colors, swatches)))))
 }
 
 fn preset_row(s: &State, name: &str, label: &str, current: bool, removable: bool) -> El {
@@ -553,8 +561,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
     let adapter = &built.adapter;
     let visible = adapter.visible_layers();
     let colors = colors_as_drawn(adapter);
-    let rows = rows(adapter);
-    let height: f32 = rows.iter().map(|row| if matches!(row, Row::Spacer) { SPACER_H } else { space::ROW_H }).sum();
+    let groups = groups(adapter);
     let header = row()
         .h(space::CONTROL)
         .pl(12.0)
@@ -575,19 +582,26 @@ pub fn view(s: &State, room: f32) -> Option<El> {
         let on = !s.viewer3d.cfg.render_use_board_editor_copper_colors;
         s.set_editor_copper_colors_3d(on);
     });
+    let options_open = s.viewer3d.options_open;
+    let options = col().child(disclosure(s, "options3d", "Display Options", None, options_open, |s| s.viewer3d.options_open = !s.viewer3d.options_open)).children(options_open.then(|| {
+        col().key("options3d-body")
+            .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+            .child(stackup)
+            .child(copper)
+            .children(groups.options.iter().map(|row| layer_row(s, row, adapter, &visible, &colors, true)))
+    }));
     let list = col()
         .key("appearance3d-list")
         .px(4.0)
         .pb(4.0)
+        .children(groups.board.iter().map(|row| layer_row(s, row, adapter, &visible, &colors, true)))
+        .child(group(s, "models3d", "Models", &groups.models, s.viewer3d.models_open, false, |s| s.viewer3d.models_open = !s.viewer3d.models_open, adapter, &visible, &colors))
+        .child(group(s, "text3d", "Text", &groups.text, s.viewer3d.text_open, false, |s| s.viewer3d.text_open = !s.viewer3d.text_open, adapter, &visible, &colors))
+        .child(group(s, "other3d", "Other Layers", &groups.other, s.viewer3d.other_open, true, |s| s.viewer3d.other_open = !s.viewer3d.other_open, adapter, &visible, &colors))
         .child(presets(s, adapter))
         .child(super::viewports::section(s))
-        .child(stackup)
-        .child(copper)
-        .child(el().h(SPACER_H))
-        .children(rows.iter().map(|row| layer_row(s, row, adapter, &visible, &colors)));
-    let room = room - space::CONTROL;
-    let tall = height + 4.0 * space::ROW_H + 120.0 > room;
-    let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+        .child(options);
+    let list = list.max_h(room - space::CONTROL).scroll(ScrollSpec { stick_bottom: false });
     Some(
         surface(c)
             .key("appearance3d")

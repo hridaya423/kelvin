@@ -836,7 +836,7 @@ impl State {
         if self.gerbview.selected.is_some_and(|(file, _)| !self.gerbview.files[file].visible) {
             self.gerbview.selected = None;
         }
-        if self.gerbview.flip != (side == Side::Bottom) {
+        if self.gerbview.flip != (side == Side::Back) {
             self.run_gerbview(Action::GerbFlipView);
         }
         self.show_gerbers();

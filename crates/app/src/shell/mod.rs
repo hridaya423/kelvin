@@ -3125,6 +3125,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.focus_ring(2.0, 1.0, s.theme.c.accent);
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
+    let lead = e.max(cx.titlebar_inset() + 8.0);
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
@@ -3136,10 +3137,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])), 1));
     } else if manager.is_some() {
         let identity = if s.engine.is_some() { hud::identity(s) } else { crate::project_manager::identity(s) };
-        root = root.children(manager).child(chrome_stop(identity, 1).pin(Some(e), Some(e), None, None)).child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None));
+        root = root.children(manager).child(chrome_stop(identity, 1).pin(Some(lead), Some(e), None, None)).child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None));
     } else if s.ui.panels {
         root = root
-            .child(chrome_stop(hud::identity(s), 1).pin(Some(e), Some(e), None, None))
+            .child(chrome_stop(hud::identity(s), 1).pin(Some(lead), Some(e), None, None))
             .child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None))
             .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
             .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e), None))

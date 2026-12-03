@@ -378,7 +378,7 @@ pub fn view(s: &State) -> Option<El> {
                 .help("Hide Design Blocks")
                 .on_press(|s: &mut State| s.run(Action::ToggleDesignBlocks)),
         );
-    let filter = text_input(&panel.filter, ty::LABEL)
+    let filter = text_input(&panel.filter, ty::LABEL).color(c.ink)
         .key("design-blocks-filter")
         .label("Filter design blocks")
         .single_line()

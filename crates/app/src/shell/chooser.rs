@@ -872,7 +872,7 @@ fn detail(s: &State, chooser: &Chooser) -> El {
 pub fn view(s: &State, window_h: f32) -> Option<El> {
     let chooser = s.chooser.as_ref()?;
     let c = &s.theme.c;
-    let input = text_input(&chooser.filter, ty::BODY)
+    let input = text_input(&chooser.filter, ty::BODY).color(c.ink)
         .key(FILTER)
         .label(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Filter design blocks" } else if chooser.footprints { "Filter footprints" } else { "Filter symbols" })
         .single_line()
@@ -912,7 +912,12 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         (None, None, true) => "Choose Power Symbol",
         (None, None, false) => "Choose Symbol",
     };
-    let title = if chooser.symbols() { format!("{title} ({} items loaded)", s.engine.as_ref().map_or(0, |engine| engine.libraries().loaded_symbol_count())) } else { title.to_owned() };
+    let title = title.to_owned();
+    let loaded = chooser.symbols().then(|| {
+        let digits = s.engine.as_ref().map_or(0, |engine| engine.libraries().loaded_symbol_count()).to_string();
+        let grouped: Vec<&str> = digits.as_bytes().rchunks(3).rev().map(|group| std::str::from_utf8(group).unwrap_or_default()).collect();
+        text(format!("{} symbols", grouped.join(","))).font(ty::FIGURE).color(c.ink_muted)
+    });
     let field = row().h(space::CONTROL).px(8.0).gap(8.0).items_center().radius(radius::ROW).fill(c.well).child(icon(&glyphs::SEARCH, 14.0).color(c.ink_muted)).child(input);
     let sheet = col()
         .key("chooser")
@@ -925,7 +930,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         .shadow(24.0, 64.0, c.shadow)
         .role("dialog")
         .label(title.clone())
-        .child(row().h(space::CONTROL).px(8.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
+        .child(row().h(space::CONTROL).px(8.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(loaded))
         .children(chooser.columns.is_none().then_some(field))
         .child(if let Some(form) = &chooser.columns {
             row().min_h(BODY_MIN_H).child(super::chooser_columns::view(s, form))

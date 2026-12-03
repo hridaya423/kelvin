@@ -359,7 +359,7 @@ pub fn view(s: &State) -> Option<El> {
     let sheet = s.ui.view == View::Schematic;
     let c = &s.theme.c;
     let o = bar.options;
-    let input = text_input(&bar.edit, ty::BODY)
+    let input = text_input(&bar.edit, ty::BODY).color(c.ink)
         .key("find-input")
         .label("Find")
         .single_line()
@@ -517,7 +517,7 @@ pub fn view(s: &State) -> Option<El> {
             )
     });
     let replacing = (sheet && bar.replacing).then(|| {
-        let input = text_input(&bar.replace, ty::BODY)
+        let input = text_input(&bar.replace, ty::BODY).color(c.ink)
             .key("find-replace-input")
             .label("Replace with")
             .single_line()

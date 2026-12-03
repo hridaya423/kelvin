@@ -170,7 +170,7 @@ fn note(s: &State, prompt: &Prompt) -> El {
 pub fn view(s: &State, window_h: f32) -> Option<El> {
     let prompt = s.sheet_pin.as_ref()?;
     let c = &s.theme.c;
-    let input = text_input(&prompt.filter, ty::BODY)
+    let input = text_input(&prompt.filter, ty::BODY).color(c.ink)
         .key(FILTER)
         .label("Pin name")
         .single_line()

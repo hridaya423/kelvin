@@ -140,7 +140,7 @@ fn header(s: &State, c: &Colors) -> El {
 }
 
 fn filter(e: &Editor, c: &Colors) -> El {
-    let input = text_input(&e.filter, ty::BODY)
+    let input = text_input(&e.filter, ty::BODY).color(c.ink)
         .key("hotkey-filter")
         .label("Filter")
         .single_line()

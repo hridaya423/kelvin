@@ -503,7 +503,7 @@ fn tree_row(s: &State, i: usize) -> El {
 
 fn filter_field(s: &State) -> El {
     let c = &s.theme.c;
-    let input = text_input(&s.footprint_editor.filter, ty::BODY)
+    let input = text_input(&s.footprint_editor.filter, ty::BODY).color(c.ink)
         .key("fp-filter")
         .label("Filter footprints")
         .single_line()

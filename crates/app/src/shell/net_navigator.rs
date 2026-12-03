@@ -334,7 +334,7 @@ fn header(s: &State, navigator: &NetNavigator) -> El {
 fn filter_row(s: &State, navigator: &NetNavigator) -> El {
     let c = &s.theme.c;
     let highlighted = s.sheets.as_ref().is_some_and(|sheets| !sheets.highlighted.is_empty());
-    let input = text_input(&navigator.filter, ty::BODY)
+    let input = text_input(&navigator.filter, ty::BODY).color(c.ink)
         .key(FILTER)
         .label("Filter nets")
         .single_line()

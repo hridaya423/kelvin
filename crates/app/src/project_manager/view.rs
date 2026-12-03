@@ -65,12 +65,17 @@ fn side(s: &State, height: f32) -> El {
         .key("manager-actions")
         .padding(4.0)
         .child(action_row(s, Action::NewProject, &icons::ADD, c))
-        .child(action_row(s, Action::CloneProject, &icons::BRANCH, c))
         .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
-        .children(s.manager.welcome.demos_installed.then(|| action_row(s, Action::OpenDemoProject, &icons::DEMO, c)))
+        .child(action_row(s, Action::CloneProject, &icons::BRANCH, c))
+        .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c))
+        .children(s.manager.welcome.demos_installed.then(|| action_row(s, Action::OpenDemoProject, &icons::DEMO, c)));
+    let heading = |title: &'static str| row().h(space::ROW_H).px(12.0).mt(6.0).items_center().child(text(title).font(ty::MICRO).color(c.ink_muted));
+    let tools = col()
+        .key("manager-tools")
+        .padding(4.0)
         .child(action_row(s, Action::NewJobset, &glyphs::FILE, c))
         .child(action_row(s, Action::OpenJobset, &glyphs::FILE_CODE, c))
-        .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c))
+        .child(action_row(s, Action::EditDrawingSheet, &glyphs::FILE_TEXT, c))
         .child(action_row(s, Action::ManagerCalculator, &icons::CALCULATOR, c))
         .child(action_row(s, Action::ConvertImage, &icons::IMAGE, c))
         .child(action_row(s, Action::PluginContentManager, &icons::PACKAGE, c));
@@ -96,8 +101,11 @@ fn side(s: &State, height: f32) -> El {
         .clip_rounded(radius::PANEL)
         .child(actions)
         .child(el().h(0.5).mx(12.0).fill(c.rule))
-        .child(row().h(space::ROW_H).px(12.0).mt(6.0).items_center().child(text("Recent projects").font(ty::MICRO).color(c.ink_muted)))
+        .child(heading("Recent projects"))
         .child(recent)
+        .child(el().h(0.5).mx(12.0).fill(c.rule))
+        .child(heading("Jobsets and tools"))
+        .child(tools)
 }
 
 fn kind_icon(kind: kelvin_engine::project::tree::FileKind, open: bool) -> &'static Icon {
@@ -165,13 +173,6 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         }))
 }
 
-fn launcher(s: &State, action: Action, help: &str) -> El {
-    let binding = s.keymap.binding(action);
-    let keys = s.keymap.caps(action).join(" ");
-    let help = if keys.is_empty() { help.to_owned() } else { format!("{help} ({keys})") };
-    button(&format!("files-{action:?}"), &binding.name, false, &s.theme.kit).help(help).on_press(move |s: &mut State| s.run(action))
-}
-
 fn files_pane(s: &State, files: &Files, height: f32) -> El {
     let c = &s.theme.c;
     let count = files.rows.len();
@@ -204,22 +205,7 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         );
         col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0)
     };
-    let launchers = row()
-        .min_h(space::CONTROL + 8.0)
-        .py(4.0)
-        .flex_wrap()
-        .pl(16.0)
-        .pr(8.0)
-        .gap(8.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(launcher(s, Action::EditSchematic, "Edit the project schematic"))
-        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries"))
-        .child(launcher(s, Action::EditPcb, "Edit the project PCB design"))
-        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries"))
-        .child(launcher(s, Action::ViewGerber, "Preview Gerber files"))
-        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs"));
-    face(col(), "pane-files").key("pane-files").h(height).child(header).child(launchers).child(body)
+    face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
 }
 
 fn main_pane(s: &State, height: f32) -> El {
@@ -306,7 +292,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
         ),
         Prompt::Name { kind, path } => {
             let (title, words) = super::tree_ops::name_words(*kind, path);
-            let input = text_input(&s.manager.entry, ty::BODY)
+            let input = text_input(&s.manager.entry, ty::BODY).color(c.ink)
                 .key("prompt-name")
                 .label(title)
                 .single_line()

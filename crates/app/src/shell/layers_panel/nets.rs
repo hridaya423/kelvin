@@ -19,7 +19,8 @@ use crate::shell::ratsnest::{Mode, NetColorMode};
 use crate::theme::{radius, space, text as ty};
 
 const ROW_H: f32 = space::ROW_H;
-const TOOLBAR_H: f32 = 68.0;
+const TOOLBAR_H: f32 = 40.0;
+const UNCONNECTED: &str = "unconnected-(";
 const GROUP_H: f32 = space::ROW_H;
 const CHOICE_ROW_H: f32 = space::ROW_H + 4.0;
 
@@ -32,17 +33,51 @@ pub fn shown(s: &State) -> Vec<usize> {
     (0..s.doc.nets.len()).filter(|&at| !s.doc.nets[at].name.is_empty() && (needle.is_empty() || s.doc.nets[at].label().to_lowercase().contains(&needle))).collect()
 }
 
-fn net_at(s: &State, position: usize) -> Option<usize> {
-    if s.net_filter.text.trim().is_empty() {
-        let mut named = (0..s.doc.nets.len()).filter(|&at| !s.doc.nets[at].name.is_empty());
-        named.nth(position)
-    } else {
-        shown(s).get(position).copied()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    Net(usize),
+    Unconnected(usize),
+}
+
+fn of_one_pad(s: &State, at: usize) -> bool {
+    s.doc.nets[at].name.starts_with(UNCONNECTED)
+}
+
+fn named(s: &State) -> impl Iterator<Item = usize> + '_ {
+    (0..s.doc.nets.len()).filter(|&at| !s.doc.nets[at].name.is_empty())
+}
+
+pub fn listed_len(s: &State) -> usize {
+    if !s.net_filter.text.trim().is_empty() {
+        return shown(s).len();
+    }
+    let unconnected = named(s).filter(|&at| of_one_pad(s, at)).count();
+    let connected = named(s).count() - unconnected;
+    connected + usize::from(unconnected > 0) + if s.appearance.unconnected_open { unconnected } else { 0 }
+}
+
+pub fn listed_at(s: &State, position: usize) -> Option<Listed> {
+    if !s.net_filter.text.trim().is_empty() {
+        return shown(s).get(position).copied().map(Listed::Net);
+    }
+    if let Some(at) = named(s).filter(|&at| !of_one_pad(s, at)).nth(position) {
+        return Some(Listed::Net(at));
+    }
+    let unconnected = named(s).filter(|&at| of_one_pad(s, at)).count();
+    let after = position - (named(s).count() - unconnected);
+    match after {
+        0 if unconnected > 0 => Some(Listed::Unconnected(unconnected)),
+        _ if s.appearance.unconnected_open => named(s).filter(|&at| of_one_pad(s, at)).nth(after - 1).map(Listed::Net),
+        _ => None,
     }
 }
 
 fn row_key(s: &State, position: usize) -> Cow<'_, str> {
-    Cow::Owned(net_at(s, position).map_or_else(String::new, |at| format!("net-row-{}", s.doc.nets[at].code)))
+    Cow::Owned(match listed_at(s, position) {
+        Some(Listed::Net(at)) => format!("net-row-{}", s.doc.nets[at].code),
+        Some(Listed::Unconnected(_)) => "nets-unconnected".to_owned(),
+        None => String::new(),
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,17 +97,17 @@ fn assigned_color(s: &State, name: &str) -> Option<Color4d> {
     (color.a > 0.0).then_some(color)
 }
 
-fn net_swatch(s: &State, name: &str, code: i32) -> El {
+fn swatch(s: &State, key: String, color: Option<Color4d>, help: &'static str) -> El {
     let c = &s.theme.c;
-    let fill = swatch_fill(assigned_color(s, name));
-    el().key(format!("net-swatch-{code}"))
-        .size(14.0, 14.0)
-        .radius(radius::INSET)
-        .border(0.5, c.edge)
-        .fill(fill)
-        .cursor(Cursor::Pointer)
-        .help("Set the net color")
-        .on_press(move |s: &mut State| s.press_net_color(code))
+    let face = match color {
+        Some(_) => el().size(14.0, 14.0).radius(radius::INSET).border(0.5, c.edge).fill(swatch_fill(color)),
+        None => el().size(4.0, 4.0).radius(radius::FULL).fill(c.ink_muted.alpha(0.45)),
+    };
+    el().key(key).size(14.0, 14.0).center().cursor(Cursor::Pointer).help(help).child(face)
+}
+
+fn net_swatch(s: &State, name: &str, code: i32) -> El {
+    swatch(s, format!("net-swatch-{code}"), assigned_color(s, name), "Set the net color").on_press(move |s: &mut State| s.press_net_color(code))
 }
 
 fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
@@ -108,7 +143,14 @@ pub fn pick(s: &mut State, pick: NetPick) {
 
 fn net_row(s: &State, position: usize) -> El {
     let c = &s.theme.c;
-    let Some(at) = net_at(s, position) else { return el() };
+    let at = match listed_at(s, position) {
+        Some(Listed::Net(at)) => at,
+        Some(Listed::Unconnected(count)) => {
+            return disclosure(s, "nets-unconnected", "Unconnected Pads", Some(count), s.appearance.unconnected_open, |s| s.appearance.unconnected_open = !s.appearance.unconnected_open)
+                .help("Nets of one pad that connects to nothing");
+        }
+        None => return el(),
+    };
     let net = &s.doc.nets[at];
     let (name, code) = (net.name.clone(), net.code);
     let visible = !s.appearance.hidden_nets.contains(&net.name);
@@ -174,14 +216,7 @@ fn classes(s: &State) -> Vec<(String, usize)> {
 fn class_row(s: &State, name: &str, count: usize) -> El {
     let c = &s.theme.c;
     let at = class_names(s).iter().position(|known| known == name).unwrap_or(0);
-    let swatch = el().key(format!("netclass-swatch-{name}"))
-        .size(14.0, 14.0)
-        .radius(radius::INSET)
-        .border(0.5, c.edge)
-        .fill(swatch_fill(class_color(s, name)))
-        .cursor(Cursor::Pointer)
-        .help("Set the net class color")
-        .on_press(move |s: &mut State| s.press_class_color(at));
+    let swatch = swatch(s, format!("netclass-swatch-{name}"), class_color(s, name), "Set the net class color").on_press(move |s: &mut State| s.press_class_color(at));
     let visible = !s.appearance.hidden_netclasses.contains(name);
     let toggle = name.to_owned();
     row().key(format!("netclass-row-{name}"))
@@ -259,10 +294,16 @@ fn net_display(s: &State) -> El {
 pub fn body(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let k = panel_kit(c);
-    let listed = if s.net_filter.text.trim().is_empty() { s.doc.nets.iter().filter(|net| !net.name.is_empty()).count() } else { shown(s).len() };
+    let listed = listed_len(s);
     let filter = TextInput::new(&s.net_filter).width(None).label("Filter nets").placeholder(" Filter nets").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&k).key("net-filter").w_full();
-    let button = |key: &'static str, title: &'static str, press: fn(&mut State)| Button::new(title).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(press).build(&k).key(key).grow(1.0);
-    let toolbar = col().key("nets-toolbar").h(TOOLBAR_H).px(4.0).pt(4.0).gap(6.0).child(filter).child(row().gap(6.0).child(button("nets-show-all", "Show All", State::show_all_nets)).child(button("nets-hide-others", "Hide Others", State::hide_other_nets)));
+    let link = |key: &'static str, title: &'static str, help: &'static str, press: fn(&mut State)| Button::new(title).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).help(help).on_press(press).build(&k).key(key);
+    let hidden = !s.appearance.hidden_nets.is_empty() || !s.appearance.hidden_netclasses.is_empty();
+    let heading = group_label(c, s.tr("Nets"))
+        .pr(2.0)
+        .child(spacer())
+        .children(s.net.is_some().then(|| link("nets-hide-others", "Hide Others", "Hide the ratsnest of every other net", State::hide_other_nets)))
+        .children(hidden.then(|| link("nets-show-all", "Show All", "Show the ratsnest of every net", State::show_all_nets)));
+    let toolbar = col().key("nets-toolbar").h(TOOLBAR_H).px(4.0).pt(4.0).child(filter);
     let classes = classes(s);
     let class_h = classes.len().min(3) as f32 * ROW_H;
     let class_list = col().key("netclasses-list").w(WIDTH - 8.0).h(class_h).scroll(ScrollSpec { stick_bottom: false }).children(classes.iter().map(|(name, count)| class_row(s, name, *count)));
@@ -273,7 +314,7 @@ pub fn body(s: &State, room: f32) -> El {
     } else {
         col().key("nets-list").w(WIDTH - 8.0).h(list_h).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
-    col().child(toolbar).child(group_label(c, s.tr("Net Classes"))).child(class_list).child(group_label(c, s.tr("Nets"))).child(list).child(net_display(s))
+    col().child(toolbar).child(group_label(c, s.tr("Net Classes"))).child(class_list).child(heading).child(list).child(net_display(s))
 }
 
 impl State {

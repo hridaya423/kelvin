@@ -75,7 +75,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn cell(t: &LibFields, shown_row: usize, at: usize, column_at: usize, column: &Column, wide: bool, c: &Colors) -> El {
     if t.cell == Some((shown_row, column_at)) {
-        let input = text_input(&t.edit, ty::FIGURE)
+        let input = text_input(&t.edit, ty::FIGURE).color(c.ink)
             .key(EDIT)
             .label(column.label.clone())
             .single_line()

@@ -153,7 +153,7 @@ pub fn panel(s: &State) -> Option<El> {
             }
         })
     });
-    let custom = text_input(&print.custom, ty::LABEL)
+    let custom = text_input(&print.custom, ty::LABEL).color(c.ink)
         .key("gerber-print-custom")
         .label("Custom scale")
         .single_line()

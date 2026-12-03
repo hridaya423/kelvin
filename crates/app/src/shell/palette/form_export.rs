@@ -412,7 +412,7 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         Some(job) => (job.output, job.output_note.to_owned()),
         None => ("Output file", String::new()),
     };
-    let input = text_input(&export.path, ty::BODY)
+    let input = text_input(&export.path, ty::BODY).color(c.ink)
         .key(OUTPUT_KEY)
         .label(label)
         .single_line()

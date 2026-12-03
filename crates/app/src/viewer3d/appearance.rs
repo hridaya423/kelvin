@@ -485,7 +485,7 @@ fn save_row(s: &State) -> El {
         (false, true) => format!("Overwrite {name}"),
         (false, false) => format!("Save {name}"),
     };
-    let input = text_input(&s.viewer3d.preset_name, ty::LABEL)
+    let input = text_input(&s.viewer3d.preset_name, ty::LABEL).color(c.ink)
         .key("preset3d-name")
         .label("Preset name")
         .placeholder("Preset name", c.ink_muted.alpha(0.7))

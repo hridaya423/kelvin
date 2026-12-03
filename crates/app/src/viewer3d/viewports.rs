@@ -110,7 +110,7 @@ fn save_row(s: &State, viewports: &[Viewport3d]) -> El {
         (false, true) => format!("Overwrite {name}"),
         (false, false) => format!("Save {name}"),
     };
-    let input = text_input(&s.viewer3d.viewport_name, ty::LABEL)
+    let input = text_input(&s.viewer3d.viewport_name, ty::LABEL).color(c.ink)
         .key("viewport3d-name")
         .label("Viewport name")
         .placeholder("Viewport name", c.ink_muted.alpha(0.7))

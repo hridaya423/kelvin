@@ -369,7 +369,7 @@ fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors) -> El {
 
 fn options(s: &State, inspector: &NetInspector) -> El {
     let c = &s.theme.c;
-    let input = text_input(&inspector.filter, ty::BODY)
+    let input = text_input(&inspector.filter, ty::BODY).color(c.ink)
         .key(FILTER)
         .label("Filter nets")
         .single_line()

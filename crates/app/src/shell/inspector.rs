@@ -28,6 +28,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 pub const WIDTH: f32 = 296.0;
 const NAME_WIDTH: f32 = 144.0;
 const SWATCH: f32 = 12.0;
+const SWITCH_W: f32 = 26.0;
 const VISIBLE_ROWS: f32 = 20.0;
 const MIN_ROWS: f32 = 3.0;
 const FIELD: &str = "inspector-field";
@@ -78,7 +79,7 @@ fn switch(on: Option<bool>, c: &Colors) -> El {
         Some(false) => 2.0,
         None => 7.0,
     };
-    el().size(26.0, 16.0)
+    el().size(SWITCH_W, 16.0)
         .radius(radius::ROW)
         .fill(if lit { c.accent } else { c.well })
         .border(0.5, c.edge)
@@ -144,7 +145,7 @@ fn cell_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn field(s: &State, name: &str, c: &Colors) -> El {
     let refused = s.ui.inspect.error.is_some();
     let keys_for = name.to_owned();
-    text_input(&s.ui.inspect.field, ty::FIGURE)
+    text_input(&s.ui.inspect.field, ty::FIGURE).color(c.ink)
         .key(FIELD)
         .label(name.to_owned())
         .single_line()
@@ -165,7 +166,8 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
     let label = s.tr(&p.name).to_owned();
-    let name = text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().max_lines(1).truncate().help_when_truncated(label);
+    let toggle = p.edit == Edit::Toggle;
+    let name = text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(if toggle { WIDTH - 2.0 * space::ROW_PAD - 16.0 - SWITCH_W } else { NAME_WIDTH }).shrink().max_lines(1).truncate().help_when_truncated(label);
     let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
@@ -178,7 +180,13 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
         }
         edit => {
             let open = editing && d.popup.is_none() && *edit == Edit::Field;
-            let cell = if open { field(s, &p.name, c) } else { el().grow(1.0).min_w(0.0).child(value(s, p, c.ink, c)) };
+            let cell = if open {
+                field(s, &p.name, c)
+            } else if toggle {
+                row().grow(1.0).min_w(0.0).justify_end().child(value(s, p, c.ink, c))
+            } else {
+                el().grow(1.0).min_w(0.0).child(value(s, p, c.ink, c))
+            };
             let chevron = matches!(edit, Edit::Choice { .. }).then(|| icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted));
             let (press, keys) = (p.name.clone(), p.name.clone());
             base.child(cell)

@@ -380,7 +380,7 @@ fn option_row(k: usize, field: &OptionField, t: &crate::theme::Theme) -> El {
         Kind::Layers(names) => layer_checklist(k, names, &chosen_layers(&field.value), &field.label, c),
         Kind::Fixed => text(jobset_options::choice_label(&field.value)).font(ty::LABEL).color(c.ink).grow(1.0),
         Kind::Text | Kind::List => row().h(space::CONTROL).px(10.0).items_center().grow(1.0).shrink().min_w(0.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(
-            text_input(&field.edit, ty::BODY)
+            text_input(&field.edit, ty::BODY).color(c.ink)
                 .key(format!("jobset-option-{k}"))
                 .label(label.clone())
                 .single_line()

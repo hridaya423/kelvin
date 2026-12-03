@@ -396,3 +396,11 @@ fn a_click_on_a_violation_frames_it_with_its_surroundings_and_keeps_the_list_and
     assert!(!super::super::super::violation_owns_selection(&s));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_long_message_shows_its_last_whole_words_in_a_row() {
+    use crate::shell::checks::last_words;
+    assert_eq!(last_words("The current configuration does not include the footprint library 'Capacitor_THT'"), "\u{2026} library 'Capacitor_THT'");
+    assert_eq!(last_words("Pin not connected"), "Pin not connected");
+    assert_eq!(last_words("Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+}

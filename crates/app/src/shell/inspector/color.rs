@@ -220,7 +220,7 @@ pub fn swatch(color: &Color4d, size: f32, c: &Colors) -> El {
 
 fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
     let host = picker.host;
-    let input = text_input(&picker.fields[channel as usize], ty::FIGURE)
+    let input = text_input(&picker.fields[channel as usize], ty::FIGURE).color(c.ink)
         .key(channel.key())
         .label(channel.label())
         .single_line()

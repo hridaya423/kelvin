@@ -203,7 +203,7 @@ fn cell(s: &State, p: &VertexPane, at: usize, column: usize) -> El {
     let c = &s.theme.c;
     let axis = column - 1;
     if p.cell == Some((at, axis)) {
-        let input = text_input(&p.edit, ty::FIGURE)
+        let input = text_input(&p.edit, ty::FIGURE).color(c.ink)
             .key(EDIT)
             .label(if axis == 0 { "X" } else { "Y" })
             .single_line()

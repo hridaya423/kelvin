@@ -256,7 +256,7 @@ pub fn view(s: &State) -> Option<El> {
             let shown = text(line.clone()).font(ty::MONO).color(c.ink);
             if echoed { shown.spans(console_syntax::spans(&line[4..], &palette, 4)) } else { shown }
         }));
-    let input = text_input(&console.edit, ty::MONO)
+    let input = text_input(&console.edit, ty::MONO).color(c.ink)
         .key("console-input")
         .label(TITLE)
         .single_line()

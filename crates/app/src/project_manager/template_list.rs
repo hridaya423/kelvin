@@ -162,7 +162,7 @@ fn template_row(s: &State, i: usize, key: String, c: &Colors) -> El {
 }
 
 fn search_box(s: &State, c: &Colors) -> El {
-    let input = text_input(&s.manager.template_search, ty::LABEL)
+    let input = text_input(&s.manager.template_search, ty::LABEL).color(c.ink)
         .key("template-search")
         .label("Search templates")
         .single_line()

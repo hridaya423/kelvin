@@ -716,7 +716,7 @@ fn empty(s: &State) -> El {
 
 fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> El {
     let c = &s.theme.c;
-    let query = text_input(&s.ui.query, ty::QUERY)
+    let query = text_input(&s.ui.query, ty::QUERY).color(c.ink)
         .key("query")
         .label("Search")
         .single_line()

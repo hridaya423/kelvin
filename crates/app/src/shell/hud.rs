@@ -123,9 +123,10 @@ fn cursor_sizing(s: &State) -> &'static str {
 pub fn status(s: &State) -> El {
     let c = &s.theme.c;
     let (grid, unit) = length(s.grid(), s.doc.cursor.units);
-    let board = s.ui.view == View::Board && !s.doc.layers.is_empty();
+    let canvas = !s.manager.shown;
+    let board = canvas && s.ui.view == View::Board && !s.doc.layers.is_empty();
     let active = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
-    let drawn = match s.ui.view {
+    let drawn = canvas && match s.ui.view {
         View::Board => s.board_drawn(),
         View::Schematic => s.sheets.is_some(),
         View::Gerber => s.gerbview.loaded() > 0,
@@ -136,7 +137,7 @@ pub fn status(s: &State) -> El {
     let left = row()
         .gap(20.0)
         .items_center()
-        .children((s.ui.view != View::Board3d).then(|| mark(field(s.tr("Grid"), format!("{grid} {unit}"), c), lit(s, Field::Grid), c).key("status-grid").on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_grid_menu(s, [at.x, at.y]))))
+        .children((canvas && s.ui.view != View::Board3d).then(|| mark(field(s.tr("Grid"), format!("{grid} {unit}"), c), lit(s, Field::Grid), c).key("status-grid").on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_grid_menu(s, [at.x, at.y]))))
         .children(drawn.then(|| live(s.tr("Zoom"), "00000%", &s.zoom, c)))
         .children(board.then(|| {
             let layer = row().gap(8.0)
@@ -148,7 +149,7 @@ pub fn status(s: &State) -> El {
         .children((drawn && s.ui.view != View::Board3d).then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)))
         .children(transient(s));
     let sheet = match (s.ui.view, &s.sheets) {
-        (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
+        (View::Schematic, Some(sheets)) if canvas => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
         _ => None,
     };
     let right = row()

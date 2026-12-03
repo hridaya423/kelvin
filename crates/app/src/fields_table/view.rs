@@ -85,7 +85,7 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
     let editing = t.cell == Some((row_at, column_at));
     let key = cell_key(row_at, column_at);
     if editing {
-        let input = text_input(&t.edit, ty::FIGURE)
+        let input = text_input(&t.edit, ty::FIGURE).color(c.ink)
             .key(EDIT)
             .label(column.label.clone())
             .single_line()

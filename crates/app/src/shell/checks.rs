@@ -153,17 +153,21 @@ fn options(s: &State, k: &Kit) -> El {
     let option = |label: &str, on: bool, flip: fn(&mut State)| {
         Checkbox::new(on).label(label).disabled(busy).on_toggle(move |s: &mut State| flip(s)).build(k).key(format!("checks-option-{}", label.to_lowercase().replace(' ', "-")))
     };
-    let options = col().px(space::ROW_PAD + 4.0).pb(4.0).gap(2.0);
-    if s.checks.shown == Checker::Electrical {
-        return options
+    let open = s.checks.options_open;
+    let header = super::layers_panel::disclosure(s, "checks-options", "Options", None, open, |s| s.checks.options_open = !s.checks.options_open).px(space::ROW_PAD + 4.0);
+    let options = col().key("checks-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).px(space::ROW_PAD + 4.0).pb(6.0).gap(2.0);
+    let options = if s.checks.shown == Checker::Electrical {
+        options
             .child(option("Cross-probe Selected Items", s.ui.eeschema.erc_crossprobe, State::toggle_erc_crossprobe))
             .child(option("Center on Cross-probe", s.ui.eeschema.erc_scroll_on_crossprobe, State::toggle_erc_scroll_on_crossprobe))
-            .child(option("Show all errors", s.ui.eeschema.erc_show_all_errors, State::toggle_show_all_errors));
-    }
-    options
-        .child(option("Refill all zones before performing DRC", s.checks.refill_zones, |s| s.checks.refill_zones ^= true))
-        .child(option("Test for parity between PCB and schematic", s.checks.test_footprints, |s| s.checks.test_footprints ^= true))
-        .child(option("Report all errors for each track", s.ui.pcbnew.drc_report_all_track_errors, State::toggle_report_all_track_errors))
+            .child(option("Show all errors", s.ui.eeschema.erc_show_all_errors, State::toggle_show_all_errors))
+    } else {
+        options
+            .child(option("Refill all zones before performing DRC", s.checks.refill_zones, |s| s.checks.refill_zones ^= true))
+            .child(option("Test for parity between PCB and schematic", s.checks.test_footprints, |s| s.checks.test_footprints ^= true))
+            .child(option("Report all errors for each track", s.ui.pcbnew.drc_report_all_track_errors, State::toggle_report_all_track_errors))
+    };
+    col().child(header).children(open.then_some(options))
 }
 
 fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
@@ -235,7 +239,27 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).min_w(54.0))
-        .child(if detail == v.rule { text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_middle().shrink() } else { text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_head().shrink() })
+        .child(if detail == v.rule { text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate_middle().shrink() } else { text(last_words(detail)).font(ty::LABEL).color(c.ink_muted).truncate_head().shrink() })
+}
+
+const ROW_LETTERS: usize = 30;
+
+pub(crate) fn last_words(message: &str) -> String {
+    if message.chars().count() <= ROW_LETTERS {
+        return message.to_owned();
+    }
+    let mut kept: Vec<&str> = Vec::new();
+    let mut letters = 2;
+    for word in message.split(' ').rev() {
+        letters += word.chars().count() + 1;
+        if letters > ROW_LETTERS && !kept.is_empty() {
+            break;
+        }
+        kept.push(word);
+    }
+    kept.reverse();
+    let tail = kept.join(" ");
+    if tail.len() == message.len() { tail } else { format!("\u{2026} {tail}") }
 }
 
 fn subject(s: &State, v: &Violation) -> String {
@@ -510,7 +534,7 @@ fn empty_page(s: &State) -> &'static str {
     match s.checks.page() {
         Section::Ignored => "No test is set to ignore.",
         Section::Parity if s.checks.drc.as_ref().is_some_and(|f| !f.markers.footprint_tests_run) => {
-            "The parity test did not run. Check \u{201c}Test for parity between PCB and schematic\u{201d} and run DRC again."
+            "The parity test did not run. Open Options, check \u{201c}Test for parity between PCB and schematic\u{201d} and run DRC again."
         }
         _ if s.checks.hides_markers() => "The filter hides the markers of this page. Press a severity above to show them.",
         Section::Unconnected => "Every connection is routed.",

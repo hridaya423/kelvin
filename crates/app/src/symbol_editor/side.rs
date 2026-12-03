@@ -116,7 +116,7 @@ fn selection(s: &State) -> Option<El> {
 
 fn field_input(s: &State, name: &str) -> El {
     let c = &s.theme.c;
-    text_input(&s.symbol_editor.field_text, ty::BODY)
+    text_input(&s.symbol_editor.field_text, ty::BODY).color(c.ink)
         .key(field_key(name))
         .label(format!("{name} field"))
         .single_line()

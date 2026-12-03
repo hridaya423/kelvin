@@ -116,7 +116,7 @@ fn location(s: &State, c: &Colors) -> El {
 
 pub fn pane(s: &State, height: f32) -> El {
     let c = &s.theme.c;
-    let name = text_input(&s.manager.name, ty::BODY)
+    let name = text_input(&s.manager.name, ty::BODY).color(c.ink)
         .key("project-name")
         .label("Project name")
         .single_line()
@@ -133,7 +133,7 @@ pub fn pane(s: &State, height: f32) -> El {
             }
             enter
         });
-    let folder = text_input(&s.manager.folder, ty::BODY)
+    let folder = text_input(&s.manager.folder, ty::BODY).color(c.ink)
         .key("project-folder")
         .label("Folder")
         .single_line()

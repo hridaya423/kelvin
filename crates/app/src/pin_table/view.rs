@@ -83,7 +83,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn cell(t: &PinTable, shown_row: usize, column: usize, c: &Colors) -> El {
     let spec = &COLUMNS[column];
     if t.cell == Some((shown_row, column)) {
-        let input = text_input(&t.edit, ty::FIGURE)
+        let input = text_input(&t.edit, ty::FIGURE).color(c.ink)
             .key(EDIT)
             .label(spec.label)
             .single_line()

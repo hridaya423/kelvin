@@ -302,3 +302,22 @@ fn every_hover_overlay_comes_with_a_press_overlay() {
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
+
+#[test]
+fn every_text_input_names_its_ink() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    let mut faults = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).expect("a source file reads");
+        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        for (at, _) in code.match_indices("text_input(&") {
+            let statement = &code[at..code[at..].find(';').map_or(code.len(), |end| at + end)];
+            if !statement.contains(".color(") {
+                faults.push(format!("{}:{}: a text input with no ink, which draws white; add .color(c.ink)", file.strip_prefix(&root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

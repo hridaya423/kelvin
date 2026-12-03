@@ -94,7 +94,7 @@ fn cell_box(draft: &TableDraft, at: usize, width: f32, height: f32, c: &Colors) 
     if draft.covered[at] {
         return frame.fill(c.rule);
     }
-    let input = text_input(&draft.cells[at], ty::BODY)
+    let input = text_input(&draft.cells[at], ty::BODY).color(c.ink)
         .key(format!("table-cell-{at}"))
         .label(format!("Row {}, column {}", at / draft.columns + 1, at % draft.columns + 1))
         .single_line()

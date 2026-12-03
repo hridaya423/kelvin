@@ -525,7 +525,7 @@ pub(crate) fn toggle_details(s: &mut State) {
 
 fn list_view(s: &State, list: &List) -> El {
     let c = &s.theme.c;
-    let input = text_input(&list.filter, ty::BODY)
+    let input = text_input(&list.filter, ty::BODY).color(c.ink)
         .key("confirm-list-filter")
         .label("Filter")
         .single_line()
@@ -730,7 +730,7 @@ pub fn view(s: &State) -> Option<rune::El> {
         }
         let width = if entry.wide { ENTRY_W_WIDE } else { ENTRY_W };
         body = body.child(row().w(width).h(space::CONTROL).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(
-            text_input(&entry.edit, ty::BODY)
+            text_input(&entry.edit, ty::BODY).color(c.ink)
                 .key("confirm-entry")
                 .label(entry.label.clone())
                 .single_line()

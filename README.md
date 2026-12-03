@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hridaya423/kelvin/releases">Download</a> · <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a> · <a href="https://github.com/hridaya423/kelvin/issues">Issues</a>
+  <a href="https://github.com/hridaya423/kelvin/releases">Download</a> · <a href="docs/speed/scoreboard.md">Speed</a> · <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a> · <a href="https://github.com/hridaya423/kelvin/issues">Issues</a>
 </p>
 
 <p align="center">
@@ -23,14 +23,28 @@
   </picture>
 </p>
 
-Kelvin opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. The engine is a file-by-file port of KiCad 10.0.8 to Rust. The rest is new: one window, a GPU renderer, a command palette, and a command core that an agent calls with the same commands as the person at the screen.
+Kelvin opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. Everything around the files is new: one window, a GPU canvas, a command palette, and a command core that an agent calls with the same commands as the person at the screen. On KiCad's own demo boards, Kelvin finished each of 138 measured jobs faster than KiCad 10.0.8.
+
+## Speed
+
+A whole job (start, load, work, write) took a median of 0.135 of KiCad's time, which is 7 times faster, and 0.22 of KiCad's peak memory. The slowest of the 138 jobs still took 0.59 of KiCad's time.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/speed-dark.svg">
+    <img alt="Bar chart of six jobs on the Jetson AGX Thor baseboard. Design rule check: 27 times faster than KiCad, 48.8 s to 1.83 s. Load the board: 19 times, 7.14 s to 0.38 s. Gerber export: 12 times, 14.3 s to 1.20 s. Design rule check with zone refill: 11 times, 90.8 s to 8.07 s. Electrical rule check: 6 times, 3.38 s to 0.52 s. Zone fill: 4 times, 15.7 s to 4.15 s." src=".github/assets/speed-light.svg" width="100%">
+  </picture>
+</p>
+
+The test: Kelvin's `perf` build against `kicad-cli` 10.0.8 on an Intel Core i9-13900K with Windows, one timed run for each job after a warm-up, on 2026-11-30. "Load the board" and "Zone fill" are timers inside each program; the other four rows are whole processes. [docs/speed/scoreboard.md](docs/speed/scoreboard.md) has all 138 rows and the command that produced them.
 
 ## What is different
 
 - **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad starts a separate program for each.
 - **A command for everything.** The palette (`Cmd K` or `Ctrl K`) finds a part by its reference and runs any command by its name.
 - **Agents work on the same design.** `kelvin mcp` serves 650 tools over the Model Context Protocol. Each edit is a command, and undo reverts it. A running app accepts an agent on local port 47913.
-- **KiCad's behaviour, exactly.** Checks, router, plots and exports follow KiCad's code, with KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
+- **KiCad's results, exactly.** The engine is a file-by-file port of KiCad 10.0.8 to Rust. Checks, router, plots and exports keep KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
+- **A GPU canvas.** wgpu draws the board. A replay of pan and zoom on a Mac mini M4 at 2880 x 1800 cost 2.8 ms of CPU for the median frame. GPU time is not measured yet.
 - **Light and dark.** The light look is the default. Preferences holds the dark one.
 
 | Board editor | Schematic editor, dark | Command palette |
@@ -45,12 +59,25 @@ Kelvin opens a KiCad 10 project and saves it in KiCad's format, so a design move
 2. Run it and choose a folder. It unpacks a `Kelvin` folder of 354 MB.
 3. Run `Start Kelvin.cmd` in that folder.
 
+> [!WARNING]
+> The builds are an extreme beta. Keep a copy of any design that matters before you open it.
+
 > [!NOTE]
 > The file is not code signed. If Windows SmartScreen stops it, choose **More info**, then **Run anyway**.
 
 The package holds KiCad 10's symbol and footprint libraries. It holds no 3D models.
 
-### macOS and Linux
+### macOS
+
+1. Download `Kelvin-macos-arm64.dmg` from the [latest release](https://github.com/hridaya423/kelvin/releases). It needs a Mac with Apple silicon.
+2. Open it and drag Kelvin to Applications.
+3. The app is not notarized, so macOS refuses its first start. Run this command once, then open Kelvin:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Kelvin.app
+```
+
+### Linux
 
 No package is published yet. Build Kelvin from the source.
 

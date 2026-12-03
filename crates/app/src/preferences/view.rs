@@ -62,7 +62,10 @@ fn tree(p: &Preferences, c: &Colors) -> El {
                 .motion(motion::FAST)
                 .child(text(page.title).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
                 .children(broken.then(|| el().w(6.0).h(6.0).radius(radius::FULL).fill(c.error)))
-                .on_press(move |s: &mut State| s.preferences_page(index)),
+                .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.preferences_page(index);
+        }),
         );
     }
     col().w(TREE_W).px(8.0).pt(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0))).child(pages.pb(8.0))

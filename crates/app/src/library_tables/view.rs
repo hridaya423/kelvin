@@ -38,7 +38,10 @@ fn tab(p: &LibraryTables, c: &Colors, index: usize, title: &str) -> El {
         .label(title)
         .motion(motion::FAST)
         .child(text(title).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-        .on_press(move |s: &mut State| s.library_tables_tab(index))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.library_tables_tab(index);
+        })
 }
 
 fn tool(p: &LibraryTables, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {

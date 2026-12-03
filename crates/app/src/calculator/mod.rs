@@ -190,7 +190,10 @@ fn nav_item(s: &State, index: usize, panel: &'static Panel, current: bool) -> El
         .motion(motion::FAST)
         .role("tab")
         .label(panel.title.to_owned())
-        .on_press(move |s: &mut State| calc(s).go(index))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            calc(s).go(index);
+        })
         .child(text(panel.title.to_owned()).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(if current { c.ink } else { c.ink_muted }))
 }
 

@@ -124,7 +124,10 @@ pub fn tabs(t: &FieldsTable, c: &Colors) -> El {
             .label(label)
             .motion(motion::FAST)
             .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-            .on_press(move |s: &mut State| s.fields_table_tab(which))
+            .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.fields_table_tab(which);
+        })
     };
     row().gap(4.0).child(tab("fields-tab-edit", "Edit", Tab::Edit)).child(tab("fields-tab-export", "Export", Tab::Export))
 }

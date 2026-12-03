@@ -225,7 +225,8 @@ impl Draft {
                 .cursor(Cursor::Pointer)
                 .role("tab")
                 .label(label.clone())
-                .on_press(move |s: &mut State| {
+                .on_press_tx(move |s: &mut State, tx| {
+                    tx.instant();
                     dialog(s).menu = None;
                     draft(s).current = i;
                 })

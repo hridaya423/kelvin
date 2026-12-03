@@ -777,7 +777,10 @@ fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &crate:
         .focusable(true)
         .role("tab")
         .checked(on)
-        .on_press(move |s: &mut State| show_3d(s, three))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            show_3d(s, three);
+        })
         .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 

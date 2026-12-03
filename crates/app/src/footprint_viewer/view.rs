@@ -196,7 +196,10 @@ fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &Colors
         .focusable(true)
         .role("tab")
         .checked(on)
-        .on_press(move |s: &mut State| s.fpv_show_3d(three))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.fpv_show_3d(three);
+        })
         .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 

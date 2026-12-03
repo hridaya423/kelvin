@@ -541,7 +541,8 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
                 .press(c.pressed)
                 .role("tab")
                 .label(page.title)
-                .on_press(move |s: &mut State| {
+                .on_press_tx(move |s: &mut State, tx| {
+                    tx.instant();
                     let d = dialog(s);
                     d.current = index;
                     d.menu = None;

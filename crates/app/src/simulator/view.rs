@@ -157,7 +157,10 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
             .role("tab")
             .label(format!("Analysis tab {name}"))
             .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
-            .on_press(move |s: &mut State| s.simulator_select_tab(at))
+            .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.simulator_select_tab(at);
+        })
             .child(label)
             .children(close)
     };

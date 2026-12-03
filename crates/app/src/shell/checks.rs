@@ -408,7 +408,10 @@ fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mu
         .checked(on)
         .label(label.to_owned())
         .focusable(true)
-        .on_press(move |s: &mut State| pick(s))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            pick(s);
+        })
         .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 

@@ -142,7 +142,7 @@ pub fn status(s: &State) -> El {
         .children(board.then(|| {
             let layer = row().gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(radius::MARK).fill(s.layer_color(s.doc.active_layer)))
+                .child(el().size(10.0, 10.0).radius(radius::MARK).fill(s.layer_color(s.doc.active_layer)).motion(motion::AT_ONCE))
                 .child(text(active).font(ty::LABEL).color(c.ink));
             mark(layer, lit(s, Field::Layer), c).key("status-layer")
         }))

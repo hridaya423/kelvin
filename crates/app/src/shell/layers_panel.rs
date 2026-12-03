@@ -252,7 +252,10 @@ fn tab(s: &State, which: Tab, label: &str) -> El {
         .role("tab")
         .checked(on)
         .label(label.to_owned())
-        .on_press(move |s: &mut State| s.appearance.tab = which)
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            s.appearance.tab = which;
+        })
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
 }
 

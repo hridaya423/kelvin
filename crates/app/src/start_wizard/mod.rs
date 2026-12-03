@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::library_table::LibraryTableType;
 use kelvin_engine::project::start_wizard::{
-    LibrariesMode, apply_library_defaults, apply_settings_defaults, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, previous_version_paths, privacy_needs_user_input, settings_need_user_input,
-    stock_tables_missing,
+    LibrariesMode, apply_library_defaults, apply_settings_defaults, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, is_kicad_source, previous_version_paths, privacy_needs_user_input,
+    settings_need_user_input, source_name, stock_tables_missing,
 };
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
@@ -69,6 +69,7 @@ impl StartWizard {
         if privacy_needs_user_input(&common.values) {
             pages.push(Page::Privacy);
         }
+        let import_settings = found.first().is_some_and(|path| is_kicad_source(path) && is_settings_path_valid(path));
         (pages.len() > 1).then(|| StartWizard {
             pages,
             at: 0,
@@ -76,7 +77,7 @@ impl StartWizard {
             environment,
             path: TextEdit::new(found.first().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default()),
             found,
-            import_settings: false,
+            import_settings,
             libraries_mode: LibrariesMode::UseDefaults,
             libraries_started: false,
             migrate_built_in: true,
@@ -100,8 +101,21 @@ impl StartWizard {
         self.at + 1 == self.pages.len()
     }
 
-    pub fn previous_version_label(&self) -> &'static str {
-        if self.found.is_empty() && self.path.text.trim().is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" }
+    pub fn offers_kicad(&self) -> bool {
+        self.found.iter().any(|path| is_kicad_source(path))
+    }
+
+    pub fn source(&self) -> Option<&Path> {
+        let typed = Path::new(self.path.text.trim());
+        self.found.iter().map(PathBuf::as_path).find(|path| *path == typed)
+    }
+
+    pub fn previous_version_label(&self) -> String {
+        match self.source() {
+            Some(path) => format!("Bring in my settings from {}", source_name(path)),
+            None if self.found.is_empty() && self.path.text.trim().is_empty() => "Import settings from a previous version (none found)".to_owned(),
+            None => "Import settings from this folder:".to_owned(),
+        }
     }
 
     pub fn path_is_valid(&self) -> bool {
@@ -182,6 +196,9 @@ impl State {
         }
         let Some(dir) = user_settings_dir() else { return };
         self.start_wizard = StartWizard::new(dir, Environment::from_process(), previous_version_paths(), kit(&self.theme.c)).map(Box::new);
+        if self.start_wizard.as_ref().is_some_and(|wizard| wizard.has(Page::Settings)) {
+            self.start_intro();
+        }
     }
 
     pub fn open_start_wizard(&mut self, wizard: StartWizard) {

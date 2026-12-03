@@ -159,3 +159,28 @@ fn the_wizard_counts_the_steps_after_the_welcome_page() {
     s.start_wizard_next();
     assert_eq!(s.start_wizard.as_ref().expect("open").step(), Some((1, 3)));
 }
+
+#[test]
+fn a_kicad_folder_of_this_version_is_the_first_source_and_is_selected() {
+    let base = scratch("kicad-source").join("kicad");
+    let found: Vec<PathBuf> = ["10.0", "9.0"].iter().map(|version| base.join(version)).collect();
+    for folder in &found {
+        std::fs::create_dir_all(folder).expect("the scratch folder is writable");
+        std::fs::write(folder.join("kicad_common.json"), "{\"appearance\":{\"icon_scale\":7}}").expect("the scratch folder is writable");
+    }
+    let (mut s, dir) = open("kicad-target", found.clone());
+    let wizard = s.start_wizard.as_ref().unwrap();
+    assert!(wizard.offers_kicad());
+    assert!(wizard.import_settings, "a KiCad folder that holds settings is selected at the start");
+    assert_eq!(wizard.previous_version_label(), "Bring in my settings from KiCad 10.0");
+    s.start_wizard_use_found(1);
+    assert_eq!(s.start_wizard.as_ref().unwrap().previous_version_label(), "Bring in my settings from KiCad 9.0");
+    s.start_wizard_use_found(0);
+    for _ in 0..3 {
+        s.start_wizard_next();
+    }
+    s.start_wizard_finish();
+    let copied = std::fs::read_to_string(dir.join("kicad_common.json")).expect("the import wrote the common settings");
+    assert!(copied.contains("\"icon_scale\": 7") || copied.contains("\"icon_scale\":7"), "{copied}");
+    assert_eq!(std::fs::read_to_string(found[0].join("kicad_common.json")).unwrap(), "{\"appearance\":{\"icon_scale\":7}}", "the folder of KiCad stays as it is");
+}

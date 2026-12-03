@@ -139,6 +139,18 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. The project that the import writes is what the PADS reader writes for the file. No settings file differs.
 - Decided: 2026-11-19, the orchestrator (`docs/handoff.md`).
 
+### Settings folder: Kelvin's own folder, and KiCad's folders as a source of the first-run import
+
+- Lane: shell (MacBook, 2026-12-03)
+- Reason class: cannot exist outside KiCad's own program, and loses the user's work.
+- KiCad source: `common/settings/settings_manager.cpp` (`SETTINGS_MANAGER::calculateUserSettingsPath`, `GetPreviousVersionPaths`), `common/paths.cpp` (`PATHS::GetUserSettingsPath`), `common/startwizard/startwizard_provider_settings.cpp`.
+- KiCad does: the settings are in `<config root>/kicad/<version>`. The first-run wizard offers the folders of earlier versions under that root, never the folder of the running version.
+- Kelvin does: the settings are in `<config root>/kelvin/<version>` (`KELVIN_CONFIG_DIR`). `KICAD_CONFIG_HOME` overrides the root as before. The first-run wizard lists KiCad's folder of the same version first, then the earlier versions of Kelvin and of KiCad (`start_wizard::previous_version_paths`), and selects the import when a KiCad folder is found. The import copies the files with `SETTINGS_MANAGER::MigrateFromPreviousVersion`, unchanged; Kelvin writes nothing into a folder of KiCad.
+- Why: KiCad's folder belongs to the user's KiCad. With one shared folder, each of the two programs rewrites `kicad_common.json`, the application settings and the library tables of the other at every exit, and a first run of Kelvin can never be told from a run of KiCad. The user's order of 2026-12-03: "by default make it use own folder", "as part of onboarding it should say, do you want to bring in your kicad settings".
+- Test: `settings_manager::tests::user_settings_path_follows_the_platform`; `start_wizard::tests::a_kicad_folder_of_this_version_is_the_first_source_and_is_selected` (app).
+- Outputs: none. The content of each settings file is as before; only the folder differs.
+- Decided: 2026-12-03, the user.
+
 ### Help and Getting Started: the page opens online with no local file search
 
 - Lane: shell

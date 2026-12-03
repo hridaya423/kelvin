@@ -8,6 +8,7 @@ pub const SLOW: Spring = Spring::new(0.17, 0.0);
 pub const BUSY_AFTER: f64 = 0.1;
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;
+pub const HAND_OVER: f32 = 0.32;
 
 pub fn exit_tween(duration: f32) -> Curve {
     Curve::tween(duration, Easing::EASE_IN)
@@ -23,6 +24,10 @@ fn pair(enter: Spring, exit: f32) -> SpringPair {
 
 pub fn at_once() -> Transition {
     Transition::none()
+}
+
+pub fn hand_over() -> Transition {
+    Transition::opacity().springs(SpringPair::new(Spring::NONE, Spring::new(HAND_OVER, 0.0)))
 }
 
 pub fn fade(enter: Spring, exit: f32) -> Transition {

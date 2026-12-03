@@ -1,13 +1,14 @@
-use kelvin_engine::project::start_wizard::LibrariesMode;
+use kelvin_engine::project::start_wizard::{LibrariesMode, source_name};
 use rune::{Cursor, El, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, RadioGroup, RadioItem, TextInput};
 
 use super::{Page, StartWizard, TITLE};
+use crate::project_manager::welcome::home_relative;
 use crate::shell::State;
 use crate::theme::{Appearance, Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 640.0;
-const HEIGHT: f32 = 580.0;
+const HEIGHT: f32 = 600.0;
 const HEADER_H: f32 = space::DIALOG_HEADER_H;
 const FOOTER_H: f32 = space::DIALOG_FOOTER_H;
 const FIELD_H: f32 = 32.0;
@@ -32,7 +33,7 @@ fn page_title(page: Page) -> &'static str {
 fn step_summary(page: Page) -> &'static str {
     match page {
         Page::Welcome => "",
-        Page::Settings => "Import the settings of a previous version, or start with the defaults.",
+        Page::Settings => "Bring in your settings from KiCad, or start with the defaults.",
         Page::Libraries => "Choose how Kelvin creates the global symbol and footprint library tables.",
         Page::Privacy => "Decide whether Kelvin checks for package updates. Kelvin sends no usage data.",
     }
@@ -80,8 +81,7 @@ fn welcome(p: &StartWizard, c: &Colors) -> El {
     let steps = p.pages.iter().skip(1).enumerate().map(|(at, page)| step_row(c, at + 1, *page));
     col().gap(16.0)
         .child(text("Welcome to Kelvin").font(ty::QUERY).color(c.ink))
-        .child(paragraph(c, "Kelvin is starting for the first time, or some of its configuration files are missing."))
-        .child(paragraph(c, "Let us take a moment to configure some basic settings. You can change these settings later in the Preferences dialog."))
+        .child(paragraph(c, "A few choices set Kelvin up for you. You can change each of them later in Preferences."))
         .child(el().h(0.5).fill(c.rule))
         .child(heading(c, "Appearance"))
         .child(row().role("radiogroup").label("Appearance").gap(8.0).children(Appearance::ALL.into_iter().map(|appearance| appearance_tile(c, appearance))))
@@ -96,6 +96,8 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
         .enumerate()
         .map(|(at, path)| {
             let shown = path.to_string_lossy().into_owned();
+            let place = home_relative(path);
+            let name = source_name(path);
             let current = p.import_settings && p.path.text.trim() == shown;
             row().key(format!("wizard-found-{at}"))
                 .h(space::ROW_H)
@@ -107,10 +109,12 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
                 .press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("button")
-                .label(format!("Import settings from {shown}"))
+                .label(format!("Bring in settings from {name}"))
                 .motion(motion::FAST)
                 .on_press(move |s: &mut State| s.start_wizard_use_found(at))
-                .child(text(shown).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
+                .gap(12.0)
+                .child(text(name).font(ty::LABEL_STRONG).color(c.ink))
+                .child(text(place).font(ty::LABEL).color(c.ink_muted).truncate_head().grow(1.0).min_w(0.0))
         })
         .collect()
 }
@@ -131,16 +135,25 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
         .build(&p.kit)
         .key("wizard-path");
     let browse = Button::new("Browse…").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
-    let error = (p.import_settings && !p.path_is_valid()).then(|| text("The selected path does not contain valid Kelvin settings.").font(ty::LABEL).color(c.error));
+    let error = (p.import_settings && !p.path_is_valid()).then(|| text("This folder holds no KiCad or Kelvin settings.").font(ty::LABEL).color(c.error));
+    let listed = p.source().is_some();
+    let place = match p.source() {
+        Some(path) if p.found.len() == 1 => Some(text(home_relative(path)).font(ty::LABEL).color(c.ink_muted).truncate_head()),
+        _ => None,
+    };
+    let other = Button::new("Choose Another Folder…").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-other");
     col().gap(12.0)
-        .child(heading(c, "How would you like to configure Kelvin?"))
+        .child(heading(c, if p.offers_kicad() { "Bring in your KiCad settings?" } else { "How would you like to configure Kelvin?" }))
+        .child(paragraph(c, "Kelvin keeps its settings in its own folder. It copies your preferences, colour themes and library tables there. The folder that you bring them in from stays as it is."))
         .child(import)
         .child(
             col().gap(8.0)
                 .pl(24.0)
-                .child(row().gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(path)).child(browse))
+                .children(place)
+                .children((p.found.len() > 1).then(|| col().gap(2.0).children(found_rows(p, c))))
+                .children((!listed).then(|| row().gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(path)).child(browse)))
                 .children(error)
-                .children((p.found.len() > 1).then(|| col().child(text("Previous versions").font(ty::MICRO).color(c.ink_muted)).children(found_rows(p, c)))),
+                .children(listed.then(|| row().child(other))),
         )
         .child(defaults)
 }
@@ -148,7 +161,7 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
 fn import_note(p: &StartWizard) -> &'static str {
     match (p.has(Page::Settings), p.import_settings) {
         (false, _) => "Off: no previous version of Kelvin was found, so there are no tables to import.",
-        (true, false) => "Off: on the previous page, choose to import the settings of a previous version to import its tables.",
+        (true, false) => "Off: on the previous page, choose to bring in settings to import their tables.",
         (true, true) => "Tables that cannot be imported are created with the built-in libraries.",
     }
 }
@@ -159,7 +172,7 @@ fn libraries(p: &StartWizard, c: &Colors) -> El {
         .item(RadioItem::new("Start with the built-in libraries", p.libraries_mode == LibrariesMode::UseDefaults).on_select(mode(LibrariesMode::UseDefaults)))
         .item(RadioItem::new("Start with no libraries", p.libraries_mode == LibrariesMode::CreateBlank).on_select(mode(LibrariesMode::CreateBlank)))
         .item(
-            RadioItem::new("Import tables from the previous version", p.libraries_mode == LibrariesMode::Import)
+            RadioItem::new("Import the tables of the settings that you bring in", p.libraries_mode == LibrariesMode::Import)
                 .description(import_note(p))
                 .disabled(!p.can_import_libraries())
                 .on_select(mode(LibrariesMode::Import)),

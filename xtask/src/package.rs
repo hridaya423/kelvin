@@ -9,6 +9,7 @@ const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template",
 const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "colors", "plugins"];
 const BUNDLE: &str = "Kelvin.app";
 const BUNDLE_ICON: &[u8] = include_bytes!("../../assets/Kelvin.icns");
+const INTRO_FILM: (&str, &str) = ("intro", "kelvin-intro.mp4");
 
 struct Options {
     folder: PathBuf,
@@ -150,6 +151,10 @@ fn stage(options: &Options) -> Result<(), String> {
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
     fs::copy(repository.join("LICENSE"), licenses.join("Kelvin-LICENSE.txt")).map_err(io("copy LICENSE"))?;
+    let film = share.join(INTRO_FILM.0);
+    fs::create_dir_all(&film).map_err(io("create intro"))?;
+    let bytes = fs::copy(repository.join("assets").join("brand").join("film").join(INTRO_FILM.1), film.join(INTRO_FILM.1)).map_err(io("copy the intro film"))?;
+    println!("intro film: {} KB", bytes / 1000);
     if let Some(copyright) = options.stock_source.parent().and_then(Path::parent).map(|root| root.join("COPYRIGHT.txt")).filter(|path| path.is_file()) {
         fs::copy(copyright, licenses.join("KiCad-COPYRIGHT.txt")).map_err(io("copy COPYRIGHT"))?;
     }

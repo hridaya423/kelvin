@@ -123,7 +123,7 @@ pub fn user_settings_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?
     };
-    Some(config_root.join("kicad").join(version))
+    Some(config_root.join(crate::settings::settings_manager::KELVIN_CONFIG_DIR).join(version))
 }
 
 fn read_text(path: &Path) -> Result<String, ProjectError> {

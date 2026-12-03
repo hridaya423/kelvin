@@ -54,3 +54,22 @@ pub fn asking(s: &mut State) {
     privacy(s);
     s.start_wizard_ask_cancel();
 }
+
+pub fn settings_kicad(s: &mut State) {
+    s.set_view(View::Board);
+    let base = std::env::temp_dir().join("kelvin-start-wizard-scene-kicad").join("kicad");
+    let found: Vec<PathBuf> = ["10.0", "9.0"].iter().map(|version| base.join(version)).collect();
+    for folder in &found {
+        let _ = std::fs::create_dir_all(folder);
+        let _ = std::fs::write(folder.join("kicad_common.json"), "{}");
+    }
+    let dir = std::env::temp_dir().join("kelvin-start-wizard-scene");
+    let open = StartWizard::new(dir, Environment::new(), found, kit(&s.theme.c)).expect("an empty settings folder needs every page");
+    s.open_start_wizard(open);
+    s.start_wizard_next();
+}
+
+pub fn intro(s: &mut State) {
+    welcome(s);
+    s.start_intro();
+}

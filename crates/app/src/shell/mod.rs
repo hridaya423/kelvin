@@ -591,6 +591,7 @@ pub struct State {
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
     pub start_wizard: Option<Box<crate::start_wizard::StartWizard>>,
+    pub intro: Option<crate::intro::Intro>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
     pub render_job: Option<Box<crate::render_job::RenderJob>>,
     pub job_settings: Option<Box<crate::job_settings::JobSettings>>,
@@ -864,6 +865,7 @@ impl State {
             remote_symbols: None,
             remote_panel: None,
             start_wizard: None,
+            intro: None,
             check_job: None,
             render_job: None,
             job_settings: None,
@@ -893,6 +895,7 @@ impl State {
 }
 
 pub fn setup(s: &mut State, waker: Waker) {
+    crate::intro::wake(s, waker.clone());
     if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
         match attach::listen(attach::port(), waker.clone()) {
             Ok(events) => s.agents.events = Some(events),
@@ -2754,6 +2757,9 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.end_intro() {
+        return true;
+    }
     if palette::menu::bar_key(s, ev, tx) {
         return true;
     }
@@ -2919,6 +2925,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
         return drawing_sheet_editor::poll(s, now, tx);
     }
+    crate::intro::poll(s, now, tx);
     s.ui.now = now;
     if s.engine_running() {
         s.hand_shown_board_over();
@@ -3213,6 +3220,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(confirm::view(s))
         .children(crate::report_dialog::view(s))
         .children(s.ui.control_states.then(|| states_scene::view(s)))
+        .children(crate::intro::view(s, cx.is_reduced_motion()))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -5352,6 +5360,8 @@ Produce PCB")),
     ("start-wizard-libraries-import", crate::start_wizard::scenes::libraries_import),
     ("start-wizard-privacy", crate::start_wizard::scenes::privacy),
     ("start-wizard-cancel", crate::start_wizard::scenes::asking),
+    ("start-wizard-kicad", crate::start_wizard::scenes::settings_kicad),
+    ("intro", crate::start_wizard::scenes::intro),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),

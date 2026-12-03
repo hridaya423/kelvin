@@ -85,7 +85,7 @@ fn edited(board: &Path) -> String {
     }
 }
 
-fn home_relative(folder: &Path) -> String {
+pub(crate) fn home_relative(folder: &Path) -> String {
     match std::env::var_os("HOME").map(PathBuf::from).and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf)) {
         Some(rest) => format!("~/{}", rest.display()),
         None => folder.display().to_string(),

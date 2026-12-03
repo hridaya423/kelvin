@@ -1,0 +1,34 @@
+# v0.2 orchestration
+
+Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `docs/plans/2026-12-03-kelvin-v02-design.md`, Sonnet 5.5 for most agents and Opus 5.5 for the hard ones, every result reviewed by a critic, up to about 10 agents at once ("eight is a soft limit. you can go higher to like 10"), builds may run on the Windows PC.
+
+## Setup
+
+- Integration branch `v02` (from `ui/porcelain` `f4229c6c1`). Lane branches `lane/<name>`, worktrees `/Users/hridyaagrawal/Honey/kelvin-wt/<name>`.
+- Briefs: `docs/briefs/v02.md` (machine and bar), `docs/briefs/v02-lanes.md` (scope per lane).
+- Mac builds: `~/kelvin-build/lane-cargo <lane> ...` (4 build slots, 6 jobs each, disk floor 12 GB). Targets `~/kelvin-build/target-<lane>` were APFS clones of `~/kelvin-build/target-base` (full debug build of `v02`, 6 min, 10 GB).
+- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `C:/kelvin-build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>`. Floors: C 20 GB, D 25 GB.
+- The Mac mini has 3.3 GB free: no builds there.
+
+## Lanes (wave 1, started 2026-12-03)
+
+| Lane | Model | Builds on | Scope |
+| --- | --- | --- | --- |
+| ax | Opus 5.5 xhigh | Mac | AX facade, MCP v2, `kelvin ax`, revision cache, attach render |
+| plugins | Sonnet 5.5 high | Mac | QuickJS Code Mode `execute`/`search`, manifests, hot reload, `plugin test`, Python worker, app mounts |
+| studio3d | Opus 5.5 high | Mac | Studio PBR 3D, presets, capture |
+| export3d | Sonnet 5.5 high | Mac | `.glb`, `.pcb3d`, procedural packages, model discovery |
+| smooth | Opus 5.5 high | Mac | frame time and memory on jetson |
+| craft | Sonnet 5.5 high | Mac | smart guides, inertia/pinch, routing HUD, rubber-band move |
+| ship | Sonnet 5.5 high | Mac | 24 failing app tests, data safety, macOS accessibility, porcelain surfaces, update check |
+| fab | Sonnet 5.5 high | PC | fab bundle presets, iBOM, via stitching, stackup presets |
+
+## Process
+
+1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).
+2. Findings that are small: the orchestrator fixes them. Larger ones: a follow-up agent in the same worktree with the critic's findings.
+3. Merge into `v02` with `cargo check --workspace --all-targets` and the lane's own tests; `ax` facade merges early so `plugins` can bind to it.
+
+## Wave 2 queue
+
+`bench-ax` (after ax and plugins); GPU visual diff, review mode and `kelvin ax diff`; split view with live schematic-to-board sync and inline BOM; multi-project tabs; `Cmd+J` agent bar; part import by LCSC/MPN and datasheet-to-part; panelizer; Open in Blender; first-party plugins wrapping fab, stitching, iBOM; spatial design review; on-demand 3D model cache; Windows installer and Linux AppImage; merge `v02` into `main` at the end.

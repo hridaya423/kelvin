@@ -34,7 +34,6 @@ Kelvin is a PCB design tool in Rust for people and AI agents. It opens a KiCad 1
 - **All of KiCad.** The push-and-shove router, zone fill, DRC and ERC, the SPICE simulator, the 3D viewer, the symbol and footprint editors, the Gerber viewer, jobsets, and the Plugin and Content Manager.
 - **Your files stay KiCad files.** The engine is a file-by-file port of KiCad 10.0.8, with KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
 - **Brings your old designs.** Importers for Altium, Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS and P-CAD.
-- **Built in 17 days.** More than 8,500 commits and 765,000 lines of Rust since 16 November 2026, written by up to fifteen Claude agents that worked in parallel. [AGENTS.md](AGENTS.md) holds the rules they followed.
 
 <p align="center">
   <picture>

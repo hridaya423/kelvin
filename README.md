@@ -1,16 +1,58 @@
-<p align="center"><img src="assets/icon.svg" width="96" height="96" alt="Kelvin"></p>
-
-<h1 align="center">Kelvin</h1>
-
-<p align="center">A PCB design tool in Rust: a port of KiCad 10 that people and agents drive through one command core.</p>
-
 <p align="center">
-  <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a> · <a href="docs/design-bar.md">Design bar</a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <img alt="Kelvin" src=".github/assets/banner-light.svg" width="100%">
+  </picture>
 </p>
 
-Kelvin is a working name. The project ports KiCad 10.0.8 to Rust file by file and keeps KiCad's behaviour, file formats and names. It adds a command core that an agent can call, a wgpu renderer and an interface built on Rune. The work is in progress: [progress.md](progress.md) states what works.
+<p align="center">KiCad, reimagined: a PCB design tool in Rust that people and agents drive through one command core.</p>
 
-![The board editor with the pic_programmer demo board of KiCad](docs/images/board.png)
+<p align="center">
+  <a href="https://github.com/hridaya423/kelvin/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/hridaya423/kelvin?include_prereleases&style=flat-square&label=release&color=b05420"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-1a1815?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/hridaya423/kelvin/releases">Download</a> · <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a> · <a href="https://github.com/hridaya423/kelvin/issues">Issues</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/welcome-dark.png">
+    <img alt="The first screen of Kelvin: the wordmark, New project, Open, Clone repository, and three recent projects drawn as finished boards" src="docs/images/welcome-light.png" width="100%">
+  </picture>
+</p>
+
+Kelvin opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. The engine is a file-by-file port of KiCad 10.0.8 to Rust. The rest is new: one window, a GPU renderer, a command palette, and a command core that an agent calls with the same commands as the person at the screen.
+
+## What is different
+
+- **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad starts a separate program for each.
+- **A command for everything.** The palette (`Cmd K` or `Ctrl K`) finds a part by its reference and runs any command by its name.
+- **Agents work on the same design.** `kelvin mcp` serves 650 tools over the Model Context Protocol. Each edit is a command, and undo reverts it. A running app accepts an agent on local port 47913.
+- **KiCad's behaviour, exactly.** Checks, router, plots and exports follow KiCad's code, with KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
+- **Light and dark.** The light look is the default. Preferences holds the dark one.
+
+| Board editor | Schematic editor, dark | Command palette |
+| --- | --- | --- |
+| [![The board editor with an 8-layer board and the layer list](docs/images/board.png)](docs/images/board.png) | [![The schematic editor in the dark look](docs/images/schematic.png)](docs/images/schematic.png) | [![The command palette with the parts that match r1](docs/images/palette.png)](docs/images/palette.png) |
+
+## Install
+
+### Windows
+
+1. Download `Kelvin-windows-x64.exe` from the [latest release](https://github.com/hridaya423/kelvin/releases).
+2. Run it and choose a folder. It unpacks a `Kelvin` folder of 354 MB.
+3. Run `Start Kelvin.cmd` in that folder.
+
+> [!NOTE]
+> The file is not code signed. If Windows SmartScreen stops it, choose **More info**, then **Run anyway**.
+
+The package holds KiCad 10's symbol and footprint libraries. It holds no 3D models.
+
+### macOS and Linux
+
+No package is published yet. Build Kelvin from the source.
 
 ## Build
 
@@ -22,7 +64,23 @@ cargo build --bin kelvin-app
 "$CARGO_TARGET_DIR/debug/kelvin-app" path/to/project.kicad_pro
 ```
 
-Kelvin opens KiCad projects. It reads the stock symbol and footprint libraries of a KiCad 10 installation: set `KICAD_STOCK_DATA_HOME` to that installation's `share/kicad` folder.
+A build from the source reads the stock symbol and footprint libraries of a KiCad 10 installation. Set `KICAD_STOCK_DATA_HOME` to the `share/kicad` folder of that installation.
+
+On its first run, Kelvin plays a short film and then asks whether to bring in your KiCad settings. Kelvin keeps its settings in its own folder and leaves the folder of KiCad as it is.
+
+## Agents
+
+The `kelvin` program is the server. Add it to an MCP client:
+
+```json
+{
+  "mcpServers": {
+    "kelvin": { "command": "kelvin", "args": ["mcp"] }
+  }
+}
+```
+
+The tools open and save a design, apply edits in batches, run the checks, and render pictures. `kelvin` also accepts the command line of `kicad-cli`: `fp`, `jobset`, `pcb`, `sch`, `sym` and `version`.
 
 ## Pictures without a window
 
@@ -42,7 +100,7 @@ The app draws a named scene to a PNG file and opens no window. Use this to revie
 | `crates/engine` | S-expression layer, design model, geometry, fonts, project files, commands, checks |
 | `crates/render` | wgpu scene, pipelines, camera, PNG output |
 | `crates/app` | the application: Rune shell, canvas host, panels, theme |
-| `crates/cli` | the `kelvin` binary: KiCad's command line and an MCP server |
+| `crates/cli` | the `kelvin` binary: KiCad's command line and the MCP server |
 | `xtask` | corpus harness, KiCad oracle, package builder |
 | `vendor/rune` | the Rune interface library at the pinned revision |
 
@@ -55,6 +113,10 @@ cargo xtask comments
 ```
 
 The round-trip and oracle gates compare Kelvin's output with `kicad-cli` on KiCad's own demo and test files. [AGENTS.md](AGENTS.md) describes the gates and the rules for a port.
+
+## Status
+
+Kelvin is a working name, and the work is in progress. [progress.md](progress.md) states what works. Kelvin is an independent project. The KiCad project does not endorse it.
 
 ## License
 

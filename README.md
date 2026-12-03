@@ -5,16 +5,36 @@
   </picture>
 </p>
 
-<p align="center">KiCad, reimagined: a PCB design tool in Rust that people and agents drive through one command core.</p>
+<h3 align="center">KiCad, reimagined.</h3>
+
+<p align="center"><b>7x faster than KiCad 10 on KiCad's own boards. 138 of 138 measured jobs won.</b></p>
 
 <p align="center">
-  <a href="https://github.com/hridaya423/kelvin/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/hridaya423/kelvin?include_prereleases&style=flat-square&label=release&color=b05420"></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-1a1815?style=flat-square"></a>
+  <a href="https://github.com/hridaya423/kelvin/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/hridaya423/kelvin?include_prereleases&style=flat-square&label=release&labelColor=1a1815&color=b05420"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b665f?style=flat-square&labelColor=1a1815"></a>
+  <a href="docs/speed/scoreboard.md"><img alt="Median job: 7x faster than KiCad 10" src="https://img.shields.io/badge/median_job-7x_faster-b05420?style=flat-square&labelColor=1a1815"></a>
+  <a href="https://github.com/sponsors/hridaya423"><img alt="Sponsor" src="https://img.shields.io/badge/sponsor-GitHub_Sponsors-6b665f?style=flat-square&labelColor=1a1815"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/hridaya423/kelvin/releases">Download</a> · <a href="docs/speed/scoreboard.md">Speed</a> · <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a> · <a href="https://github.com/hridaya423/kelvin/issues">Issues</a>
+  <a href="https://github.com/hridaya423/kelvin/releases">Download</a> · <a href="#speed">Speed</a> · <a href="#agents">Agents</a> · <a href="docs/plans/2026-11-16-agent-native-eda.md">Architecture</a> · <a href="progress.md">Progress</a> · <a href="docs/deviations.md">Deviations from KiCad</a>
 </p>
+
+Kelvin is a PCB design tool in Rust for people and AI agents. It opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. Everything around the files is new: one window, a GPU canvas, a command palette, and 650 tools that let an agent design the board with you.
+
+<p align="center">
+  <img alt="The intro film of Kelvin: blueprint lines draw the wordmark, copper pours into it on a dark board, and the camera rises to the finished copper wordmark" src=".github/assets/intro.webp" width="100%">
+</p>
+
+<p align="center"><sub>The film that plays on the first run. Any key skips it.</sub></p>
+
+- **Fast.** A whole job takes a median of 0.135 of KiCad's time and 0.22 of its peak memory. The design rule check of the Jetson AGX Thor baseboard takes 1.8 s; KiCad takes 48.8 s. [See the numbers](#speed).
+- **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad starts a separate program for each.
+- **Agent-native.** `kelvin mcp` serves 650 tools to Claude Code, Codex, Cursor or any MCP client. Each edit is a command, and undo reverts it. A running app accepts an agent on local port 47913.
+- **All of KiCad.** The push-and-shove router, zone fill, DRC and ERC, the SPICE simulator, the 3D viewer, the symbol and footprint editors, the Gerber viewer, jobsets, and the Plugin and Content Manager.
+- **Your files stay KiCad files.** The engine is a file-by-file port of KiCad 10.0.8, with KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
+- **Brings your old designs.** Importers for Altium, Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS and P-CAD.
+- **Built in 17 days.** More than 8,500 commits and 765,000 lines of Rust since 16 November 2026, written by up to fifteen Claude agents that worked in parallel. [AGENTS.md](AGENTS.md) holds the rules they followed.
 
 <p align="center">
   <picture>
@@ -23,11 +43,13 @@
   </picture>
 </p>
 
-Kelvin opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. Everything around the files is new: one window, a GPU canvas, a command palette, and a command core that an agent calls with the same commands as the person at the screen. On KiCad's own demo boards, Kelvin finished each of 138 measured jobs faster than KiCad 10.0.8.
+| Board editor | Schematic editor, dark | Command palette |
+| --- | --- | --- |
+| [![The board editor with an 8-layer board and the layer list](docs/images/board.png)](docs/images/board.png) | [![The schematic editor in the dark look](docs/images/schematic.png)](docs/images/schematic.png) | [![The command palette with the parts that match r1](docs/images/palette.png)](docs/images/palette.png) |
 
 ## Speed
 
-A whole job (start, load, work, write) took a median of 0.135 of KiCad's time, which is 7 times faster, and 0.22 of KiCad's peak memory. The slowest of the 138 jobs still took 0.59 of KiCad's time.
+On KiCad's own demo boards, Kelvin finished each of 138 measured jobs faster than KiCad 10.0.8. A whole job (start, load, work, write) took a median of 0.135 of KiCad's time, which is 7 times faster. The slowest job still took 0.59 of KiCad's time.
 
 <p align="center">
   <picture>
@@ -38,18 +60,7 @@ A whole job (start, load, work, write) took a median of 0.135 of KiCad's time, w
 
 The test: Kelvin's `perf` build against `kicad-cli` 10.0.8 on an Intel Core i9-13900K with Windows, one timed run for each job after a warm-up, on 2026-11-30. "Load the board" and "Zone fill" are timers inside each program; the other four rows are whole processes. [docs/speed/scoreboard.md](docs/speed/scoreboard.md) has all 138 rows and the command that produced them.
 
-## What is different
-
-- **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad starts a separate program for each.
-- **A command for everything.** The palette (`Cmd K` or `Ctrl K`) finds a part by its reference and runs any command by its name.
-- **Agents work on the same design.** `kelvin mcp` serves 650 tools over the Model Context Protocol. Each edit is a command, and undo reverts it. A running app accepts an agent on local port 47913.
-- **KiCad's results, exactly.** The engine is a file-by-file port of KiCad 10.0.8 to Rust. Checks, router, plots and exports keep KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
-- **A GPU canvas.** wgpu draws the board. A replay of pan and zoom on a Mac mini M4 at 2880 x 1800 cost 2.8 ms of CPU for the median frame. GPU time is not measured yet.
-- **Light and dark.** The light look is the default. Preferences holds the dark one.
-
-| Board editor | Schematic editor, dark | Command palette |
-| --- | --- | --- |
-| [![The board editor with an 8-layer board and the layer list](docs/images/board.png)](docs/images/board.png) | [![The schematic editor in the dark look](docs/images/schematic.png)](docs/images/schematic.png) | [![The command palette with the parts that match r1](docs/images/palette.png)](docs/images/palette.png) |
+The canvas is a wgpu renderer. A replay of pan and zoom on a Mac mini M4 at 2880 x 1800 cost 2.8 ms of CPU for the median frame. GPU time is not measured yet.
 
 ## Install
 
@@ -107,7 +118,7 @@ The `kelvin` program is the server. Add it to an MCP client:
 }
 ```
 
-The tools open and save a design, apply edits in batches, run the checks, and render pictures. `kelvin` also accepts the command line of `kicad-cli`: `fp`, `jobset`, `pcb`, `sch`, `sym` and `version`.
+The 650 tools open and save a design, apply edits in batches, run the checks, and render pictures. An agent sees its own work: `render` returns a picture of the board. `kelvin` also accepts the command line of `kicad-cli`: `fp`, `jobset`, `pcb`, `sch`, `sym` and `version`.
 
 ## Pictures without a window
 
@@ -144,6 +155,10 @@ The round-trip and oracle gates compare Kelvin's output with `kicad-cli` on KiCa
 ## Status
 
 Kelvin is a working name, and the work is in progress. [progress.md](progress.md) states what works. Kelvin is an independent project. The KiCad project does not endorse it.
+
+## Sponsor
+
+Kelvin is free software, and one person maintains it. [Sponsor the work on GitHub](https://github.com/sponsors/hridaya423).
 
 ## License
 

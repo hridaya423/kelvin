@@ -319,7 +319,7 @@ fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
 
 fn open_directory(ask: Ask, project: Option<&Path>) -> Option<PathBuf> {
     match ask {
-        Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
+        Ask::OpenDemo => welcome::demo_folder().or_else(|| browse_directory(project)),
         _ => browse_directory(project),
     }
 }

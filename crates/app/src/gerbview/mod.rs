@@ -10,6 +10,7 @@ mod load;
 mod measure;
 mod own_files;
 mod panel;
+mod roles;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +24,7 @@ use kelvin_engine::gerber::{DrawItem, GerberImage, IU_PER_MM, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
-use kelvin_engine::settings::layer_ids::{B_ADHES, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, GERBVIEW_LAYER_ID_START, IN1_CU, IN30_CU, LAYER_GERBVIEW_BACKGROUND, LAYER_GERBVIEW_DRAWINGSHEET, LAYER_GERBVIEW_PAGE_LIMITS, LAYER_NEGATIVE_OBJECTS};
+use kelvin_engine::settings::layer_ids::{B_ADHES, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, GERBVIEW_LAYER_ID_START, IN1_CU, IN30_CU, LAYER_GERBVIEW_BACKGROUND, LAYER_GERBVIEW_DRAWINGSHEET, LAYER_GERBVIEW_PAGE_LIMITS, LAYER_NEGATIVE_OBJECTS, LAYER_VIA_HOLEWALLS};
 use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page, PageLook, SheetVars};
 use kelvin_render::pcb::kelvin::{ground, porcelain_ground};
 use kelvin_render::{Rgb, Scene};
@@ -43,6 +44,7 @@ pub use load::Kind;
 pub use measure::Measure;
 pub use inspect::right;
 pub use panel::{WIDTH, collapsed, stage, view as panel};
+pub use roles::Side;
 
 pub const GERBER_DRAWLAYERS_COUNT: usize = 128;
 const HIT_SLOP_POINTS: f64 = 4.0;
@@ -66,6 +68,8 @@ pub struct Gerbview {
     pub settings: GerbviewSettings,
     pub theme: HashMap<i32, Color4d>,
     pub board_colors: Option<HashMap<i32, Color4d>>,
+    pub other_open: bool,
+    pub options_open: bool,
     pub files: Vec<load::Loaded>,
     pub slots: Vec<Option<usize>>,
     pub active: usize,
@@ -108,6 +112,8 @@ impl Default for Gerbview {
         Gerbview {
             theme: theme(),
             board_colors: None,
+            other_open: false,
+            options_open: false,
             files: Vec::new(),
             settings: settings.clone(),
             slots: vec![None; GERBER_DRAWLAYERS_COUNT],
@@ -165,8 +171,9 @@ fn theme() -> HashMap<i32, Color4d> {
 
 impl Gerbview {
     pub fn layer_color(&self, slot: usize) -> Color4d {
-        let function = self.slots.get(slot).copied().flatten().and_then(|file| self.files[file].image.file_function.as_ref());
-        if let Some(color) = self.board_colors.as_ref().zip(function.and_then(board_layer)).and_then(|(colors, layer)| colors.get(&layer)) {
+        let file = self.file_at(slot);
+        let layer = file.and_then(|file| file.image.file_function.as_ref()).and_then(board_layer).or(file.filter(|file| file.excellon).map(|_| LAYER_VIA_HOLEWALLS));
+        if let Some(color) = self.board_colors.as_ref().zip(layer).and_then(|(colors, layer)| colors.get(&layer)) {
             return color.clone();
         }
         self.theme.get(&(GERBVIEW_LAYER_ID_START + slot as i32)).cloned().unwrap_or(Color4d::new(1.0, 1.0, 1.0, 1.0))
@@ -207,7 +214,8 @@ fn board_layer(function: &kelvin_engine::gerber::FileFunction) -> Option<i32> {
         "paste" => Some(side(F_PASTE, B_PASTE)),
         "glue" => Some(side(F_ADHES, B_ADHES)),
         "assemblydrawing" => Some(side(F_FAB, B_FAB)),
-        "profile" | "plated" | "nonplated" => Some(EDGE_CUTS),
+        "profile" => Some(EDGE_CUTS),
+        "plated" | "nonplated" | "mixedplating" => Some(LAYER_VIA_HOLEWALLS),
         _ => None,
     }
 }
@@ -396,9 +404,30 @@ impl Gerbview {
         reports
     }
 
+    pub fn roles(&self) -> Vec<(usize, roles::Role)> {
+        let slots: Vec<(usize, usize)> = self.slots.iter().enumerate().filter_map(|(slot, file)| file.map(|file| (slot, file))).collect();
+        let names: Vec<String> = slots.iter().map(|&(_, file)| self.files[file].name.clone()).collect();
+        let mut roles: Vec<(usize, roles::Role)> = slots.iter().zip(roles::stems(&names)).map(|(&(slot, file), (stem, extension))| (slot, roles::role(&self.files[file], &stem, &extension))).collect();
+        roles.sort_by_key(|(slot, role)| (role.place, role.layer, *slot));
+        roles
+    }
+
+    pub fn role_name(&self, slot: usize) -> String {
+        self.roles().into_iter().find(|(at, _)| *at == slot).map_or_else(|| self.display_name(slot, true), |(_, role)| role.name)
+    }
+
+    pub fn side(&self) -> Option<Side> {
+        let roles = self.roles();
+        Side::ALL.into_iter().find(|side| roles.iter().all(|(slot, role)| self.file_at(*slot).is_some_and(|file| file.visible == side.shows(role.place))))
+    }
+
+    pub fn has_sides(&self) -> bool {
+        self.roles().iter().any(|(_, role)| role.place < roles::Place::Outline)
+    }
+
     fn draw_order(&self) -> Vec<usize> {
         let active = self.slots.get(self.active).copied().flatten();
-        let mut order: Vec<usize> = self.slots.iter().rev().flatten().copied().filter(|&f| Some(f) != active).collect();
+        let mut order: Vec<usize> = self.roles().iter().rev().filter_map(|(slot, _)| self.slots[*slot]).filter(|&f| Some(f) != active).collect();
         order.extend(active);
         order
     }
@@ -724,8 +753,15 @@ impl State {
             Action::GerbOpenZip => self.gerbview.dialog = Some(Dialog::Zip),
             Action::GerbShowSource => self.show_source(),
             Action::GerbToggleLayers => self.ui.layers_open = !self.ui.layers_open,
-            Action::GerbLayerNext if active + 1 < loaded => self.set_active_gerber(active + 1),
-            Action::GerbLayerPrev if active > 0 => self.set_active_gerber(active - 1),
+            Action::GerbLayerNext | Action::GerbLayerPrev => {
+                let order: Vec<(usize, roles::Place)> = self.gerbview.roles().into_iter().map(|(slot, role)| (slot, role.place)).collect();
+                let at = order.iter().position(|(slot, _)| *slot == active);
+                let next = if a == Action::GerbLayerNext { at.map_or(Some(0), |at| Some(at + 1)) } else { at.and_then(|at| at.checked_sub(1)) };
+                if let Some(&(slot, place)) = next.and_then(|next| order.get(next)) {
+                    self.gerbview.other_open |= place == roles::Place::Other;
+                    self.set_active_gerber(slot);
+                }
+            }
             Action::GerbMoveUp if active > 0 => {
                 self.gerbview.slots.swap(active, active - 1);
                 self.set_active_gerber(active - 1);
@@ -788,6 +824,32 @@ impl State {
     pub fn apply_gerbview_sketch(&mut self, fill: [bool; 3]) {
         let display = &mut self.gerbview.display;
         (display.flashed_items_fill, display.lines_fill, display.polygons_fill) = (fill[0], fill[1], fill[2]);
+        self.show_gerbers();
+    }
+
+    pub fn show_gerber_side(&mut self, side: Side) {
+        for (slot, role) in self.gerbview.roles() {
+            if let Some(file) = self.gerbview.slots[slot] {
+                self.gerbview.files[file].visible = side.shows(role.place);
+            }
+        }
+        if self.gerbview.selected.is_some_and(|(file, _)| !self.gerbview.files[file].visible) {
+            self.gerbview.selected = None;
+        }
+        if self.gerbview.flip != (side == Side::Bottom) {
+            self.run_gerbview(Action::GerbFlipView);
+        }
+        self.show_gerbers();
+    }
+
+    pub fn show_only_gerber_file(&mut self, only: usize) {
+        let alone = self.gerbview.files.iter().enumerate().all(|(file, f)| f.visible == (file == only));
+        for (file, f) in self.gerbview.files.iter_mut().enumerate() {
+            f.visible = alone || file == only;
+        }
+        if self.gerbview.selected.is_some_and(|(file, _)| !self.gerbview.files[file].visible) {
+            self.gerbview.selected = None;
+        }
         self.show_gerbers();
     }
 

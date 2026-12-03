@@ -62,12 +62,13 @@ pub struct Card {
 
 pub struct Welcome {
     pub cards: Vec<Card>,
+    pub demos_installed: bool,
     drawn: Option<Receiver<(usize, Option<plate::Picture>)>>,
 }
 
 impl Default for Welcome {
     fn default() -> Welcome {
-        Welcome { cards: Vec::new(), drawn: None }
+        Welcome { cards: Vec::new(), demos_installed: demo_folder().is_some(), drawn: None }
     }
 }
 
@@ -105,8 +106,12 @@ fn card(project: &Path, kind: Kind) -> Card {
     }
 }
 
+pub fn demo_folder() -> Option<PathBuf> {
+    kelvin_engine::project::env_vars::stock_data_dir().map(|dir| dir.join("demos")).filter(|folder| folder.is_dir())
+}
+
 fn demos() -> Vec<PathBuf> {
-    let Some(folder) = kelvin_engine::project::env_vars::stock_data_dir().map(|dir| dir.join("demos")) else { return Vec::new() };
+    let Some(folder) = demo_folder() else { return Vec::new() };
     let found = |name: &&str| {
         let inside = folder.join(name);
         std::fs::read_dir(&inside).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro") && path.with_extension("kicad_pcb").is_file())
@@ -285,8 +290,7 @@ fn card_view(card: &Card, index: usize, c: &Colors, tray_size: [f32; 2]) -> El {
     let tag = (card.kind == Kind::Demo).then(|| text("Demo").font(ty::LABEL).color(c.ink_muted));
     let aside = (!card.edited.is_empty()).then(|| text(card.edited.clone()).font(ty::FIGURE).color(c.ink_muted));
     col().key(format!("welcome-card-{index}"))
-        .grow(1.0)
-        .min_w(0.0)
+        .w(tray_size[0])
         .gap(12.0)
         .hover_group()
         .press_scale(0.985)
@@ -304,15 +308,19 @@ fn card_view(card: &Card, index: usize, c: &Colors, tray_size: [f32; 2]) -> El {
         )
 }
 
-fn shelf(s: &State, c: &Colors, width: f32, tray_h: f32) -> El {
+fn shelf(s: &State, c: &Colors, width: f32, tray_h: f32) -> Option<El> {
     let cards = &s.manager.welcome.cards;
+    if cards.is_empty() {
+        return None;
+    }
     let tray_size = [(width - CARD_GAP * (CARDS as f32 - 1.0)) / CARDS as f32, tray_h];
     let title = if cards.iter().any(|card| card.kind == Kind::Recent) { "Recent projects" } else { "Demo projects" };
-    col().key("welcome-shelf")
+    let shelf = col().key("welcome-shelf")
         .w(width)
         .gap(14.0)
         .child(row().px(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink_muted)))
-        .child(row().gap(CARD_GAP).items_start().children(cards.iter().enumerate().map(|(index, card)| card_view(card, index, c, tray_size))))
+        .child(row().gap(CARD_GAP).items_start().children(cards.iter().enumerate().map(|(index, card)| card_view(card, index, c, tray_size))));
+    Some(shelf)
 }
 
 fn link(c: &Colors, action: Action, label: &'static str) -> El {
@@ -340,14 +348,15 @@ fn agents(s: &State, c: &Colors) -> Option<El> {
     )
 }
 
-fn footer(s: &State, c: &Colors, width: f32) -> El {
+fn footer(s: &State, c: &Colors, width: f32, centred: bool) -> El {
     row().key("welcome-footer")
         .w(width)
         .h(BAR_H)
         .px(4.0)
         .gap(20.0)
         .items_center()
-        .child(link(c, Action::OpenDemoProject, "Demo projects"))
+        .children(centred.then(spacer))
+        .children(s.manager.welcome.demos_installed.then(|| link(c, Action::OpenDemoProject, "Demo projects")))
         .child(link(c, Action::UnarchiveProject, "Unarchive"))
         .child(link(c, Action::OpenJobset, "Jobsets"))
         .child(link(c, Action::ManagerCalculator, "Calculator"))
@@ -362,18 +371,20 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let width = COLUMN.min(window[0] - 2.0 * GUTTER);
     let roomy = window[1] >= ROOMY_H;
     let tray_h = (window[1] - FIXED_H).clamp(TRAY_MIN_H, TRAY_H);
+    let shelf = shelf(s, c, width, tray_h);
+    let first_run = shelf.is_none();
     col().key("welcome")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.ground)
         .items_center()
         .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
         .child(row().w_full().h(BAR_H).px(12.0).items_center().window_drag().child(spacer()).child(search(s, c)))
-        .child(el().grow(0.72))
+        .child(el().grow(if shelf.is_some() { 0.72 } else { 0.8 }))
         .child(wordmark(MARK_W, c.ink))
         .child(el().h(if roomy { 40.0 } else { 28.0 }))
         .child(actions(s, c))
-        .child(el().h(if roomy { 72.0 } else { 40.0 }))
-        .child(shelf(s, c, width, tray_h))
+        .children(shelf.is_some().then(|| el().h(if roomy { 72.0 } else { 40.0 })))
+        .children(shelf)
         .child(el().grow(1.0))
-        .child(footer(s, c, width))
+        .child(footer(s, c, width, first_run))
 }

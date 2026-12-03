@@ -67,7 +67,7 @@ fn side(s: &State, height: f32) -> El {
         .child(action_row(s, Action::NewProject, &icons::ADD, c))
         .child(action_row(s, Action::CloneProject, &icons::BRANCH, c))
         .child(action_row(s, Action::OpenProject, &glyphs::FOLDER_OPEN, c))
-        .child(action_row(s, Action::OpenDemoProject, &icons::DEMO, c))
+        .children(s.manager.welcome.demos_installed.then(|| action_row(s, Action::OpenDemoProject, &icons::DEMO, c)))
         .child(action_row(s, Action::NewJobset, &glyphs::FILE, c))
         .child(action_row(s, Action::OpenJobset, &glyphs::FILE_CODE, c))
         .child(action_row(s, Action::UnarchiveProject, &icons::UNARCHIVE, c))

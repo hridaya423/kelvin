@@ -67,7 +67,7 @@ pub fn msg_panel_info(s: &State, slot: usize, image: &GerberImage, item: &DrawIt
         _ => (format!("D Code {}", item.dcode), aperture.map(|a| a.function.clone()).unwrap_or_default()),
     };
     list.push((attribute.0, if attribute.1.is_empty() { "No attribute".to_owned() } else { attribute.1 }));
-    list.push(("Graphic Layer".to_owned(), s.gerbview.display_name(slot, true)));
+    list.push(("Layer".to_owned(), s.gerbview.role_name(slot)));
     let (per_unit, _) = scale(s.doc.cursor.units);
     let at = |p: kelvin_engine::geom::V2| format!("({:.4}, {:.4})", f64::from(p.x) / per_unit, f64::from(p.y) / per_unit);
     match &item.shape {

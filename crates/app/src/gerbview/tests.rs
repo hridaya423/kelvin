@@ -596,3 +596,89 @@ fn the_selection_tool_and_the_crosshair_modes_are_controls_of_the_tool_strip_and
     assert!(s.gerbview.measure.is_none(), "the selection tool ends the measure tool");
     assert_eq!(super::super::palette::menubar::checked(&s, Action::SelectionTool), Some(true));
 }
+
+fn plotted_set(tag: &str) -> (State, PathBuf) {
+    let directory = scratch(tag);
+    let files = [
+        ("b-B_Cu.gbr", "Copper,L2,Bot"),
+        ("b-B_SilkS.gbr", "Legend,Bot"),
+        ("b-Edge_Cuts.gbr", "Profile,NP"),
+        ("b-F_CrtYd.gbr", "Other,User"),
+        ("b-F_Cu.gbr", "Copper,L1,Top"),
+        ("b-F_Mask.gbr", "Soldermask,Top"),
+    ];
+    let paths: Vec<PathBuf> = files
+        .iter()
+        .map(|(name, function)| {
+            let path = directory.join(name);
+            std::fs::write(&path, format!("%TF.FileFunction,{function}*%\n%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,1.000000*%\nD10*\nX1000000Y1000000D03*\nM02*\n")).unwrap();
+            path
+        })
+        .collect();
+    let mut s = viewer();
+    s.open_gerber_list(paths, Kind::Gerber);
+    finish_loading(&mut s);
+    (s, directory)
+}
+
+fn shown_names(s: &State) -> Vec<String> {
+    s.gerbview.roles().into_iter().filter(|(slot, _)| s.gerbview.file_at(*slot).is_some_and(|file| file.visible)).map(|(_, role)| role.name).collect()
+}
+
+#[test]
+fn the_files_are_listed_by_what_they_are_in_the_order_of_the_board_from_top_to_bottom() {
+    let (s, directory) = plotted_set("roles");
+    let names: Vec<String> = s.gerbview.roles().into_iter().map(|(_, role)| role.name).collect();
+    assert_eq!(names, ["Top solder mask", "Top copper", "Bottom copper", "Bottom silkscreen", "Board outline", "F CrtYd"]);
+    assert!(s.gerbview.roles().iter().all(|(_, role)| role.extension == "gbr"));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_side_shows_its_layers_with_the_outline_and_the_bottom_side_is_seen_from_below() {
+    let (mut s, directory) = plotted_set("sides");
+    assert_eq!(s.gerbview.side(), Some(super::Side::All));
+    s.show_gerber_side(super::Side::Top);
+    assert_eq!(shown_names(&s), ["Top solder mask", "Top copper", "Board outline"]);
+    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Top), false));
+    s.show_gerber_side(super::Side::Bottom);
+    assert_eq!(shown_names(&s), ["Bottom copper", "Bottom silkscreen", "Board outline"]);
+    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Bottom), true));
+    s.show_gerber_side(super::Side::All);
+    assert_eq!((shown_names(&s).len(), s.gerbview.flip), (6, false));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_file_shows_alone_and_the_same_command_brings_the_others_back() {
+    let (mut s, directory) = plotted_set("alone");
+    let (slot, _) = s.gerbview.roles().into_iter().find(|(_, role)| role.name == "Top copper").unwrap();
+    let file = s.gerbview.slots[slot].unwrap();
+    s.show_only_gerber_file(file);
+    assert_eq!(shown_names(&s), ["Top copper"]);
+    assert_eq!(s.gerbview.side(), None);
+    s.show_only_gerber_file(file);
+    assert_eq!(shown_names(&s).len(), 6);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_canvas_draws_the_top_of_the_board_last_and_the_next_layer_command_follows_the_list() {
+    let (mut s, directory) = plotted_set("order");
+    let rows: Vec<usize> = s.gerbview.roles().into_iter().map(|(slot, _)| slot).collect();
+    s.activate_gerber_slot(rows[0]);
+    let drawn: Vec<usize> = s.gerbview.draw_order();
+    let expected: Vec<usize> = rows.iter().rev().map(|slot| s.gerbview.slots[*slot].unwrap()).collect();
+    assert_eq!(drawn, expected, "the bottom of the list is drawn first and the active top row last");
+    s.run(Action::GerbLayerNext);
+    assert_eq!(s.gerbview.active, rows[1]);
+    s.run(Action::GerbLayerPrev);
+    s.run(Action::GerbLayerPrev);
+    assert_eq!(s.gerbview.active, rows[0], "the first row has no row before it");
+    for _ in 0..5 {
+        s.run(Action::GerbLayerNext);
+    }
+    assert_eq!(s.gerbview.active, rows[5]);
+    assert!(s.gerbview.other_open, "the folded group opens when the active layer moves into it");
+    let _ = std::fs::remove_dir_all(directory);
+}

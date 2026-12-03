@@ -6,7 +6,7 @@ use std::{env, fs};
 use serde_json::{Value, json};
 
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
-const OPTIONAL_STOCK_FOLDERS: [&str; 4] = ["3dmodels", "demos", "colors", "plugins"];
+const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "colors", "plugins"];
 const BUNDLE: &str = "Kelvin.app";
 const BUNDLE_ICON: &[u8] = include_bytes!("../../assets/Kelvin.icns");
 

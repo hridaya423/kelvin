@@ -1,16 +1,17 @@
-// Port of KiCad 10.0.8 gerbview/widgets/gerbview_layer_widget.cpp (ReFill: one row per loaded image with its colour, name and visibility).
-
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap};
+use super::super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, swap, weighted};
 use super::super::keymap::Action;
+use super::super::layers_panel::disclosure;
 use super::super::stage::{notice, slot};
 use super::super::{GERBER, List, State, icons};
 use super::Gerbview;
+use super::roles::{Place, Role, Side};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-pub const WIDTH: f32 = 300.0;
+pub const WIDTH: f32 = 240.0;
+const MARK_W: f32 = 24.0;
 
 fn color(g: &Gerbview, slot: usize) -> Color {
     let c = g.layer_color(slot);
@@ -21,7 +22,22 @@ fn swatch(g: &Gerbview, slot: usize, visible: bool) -> El {
     el().size(10.0, 10.0).radius(radius::MARK).fill(color(g, slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
-fn layer_row(s: &State, slot: usize) -> El {
+fn mark(c: &Colors, color: Color, place: Place, core: Option<[bool; 2]>, visible: bool) -> El {
+    let shape = match place {
+        Place::Other => el().size(10.0, 10.0).radius(radius::MARK).fill(color),
+        Place::Outline => el().size(10.0, 10.0).radius(radius::MARK).border(1.5, color),
+        Place::Drill => el().size(10.0, 10.0).radius(radius::FULL).border(1.5, color),
+        Place::TopCopper | Place::InnerCopper | Place::BottomCopper => el().w(MARK_W).h(4.0).radius(radius::MARK).fill(color),
+        _ => el().w(MARK_W).h(2.0).radius(radius::MARK).fill(color),
+    };
+    let core = core.map(|[first, last]| {
+        let half = space::ROW_H / 2.0;
+        el().pin(Some(0.0), Some(if first { half } else { 0.0 }), Some(0.0), Some(if last { half } else { 0.0 })).fill(c.ink.alpha(0.06))
+    });
+    el().size(MARK_W, space::ROW_H).center().children(core).child(shape.opacity(if visible { 1.0 } else { 0.3 }).motion(motion::FAST))
+}
+
+fn layer_row(s: &State, slot: usize, role: &Role, core: Option<[bool; 2]>) -> El {
     let c = &s.theme.c;
     let g = &s.gerbview;
     let Some(file) = g.slots[slot] else { return el() };
@@ -34,9 +50,11 @@ fn layer_row(s: &State, slot: usize) -> El {
         .radius(radius::TIP)
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
-        .help(if visible { "Hide layer" } else { "Show layer" })
+        .help(if visible { "Hide file" } else { "Show file" })
+        .role("button")
+        .label(format!("{} {}", if visible { "Hide" } else { "Show" }, role.name))
         .on_press(move |s: &mut State| s.show_gerber_file(file, !visible))
-        .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, c.ink_muted));
+        .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }));
     row().key(format!("gerber-layer{slot}"))
         .h(space::ROW_H)
         .pl(8.0)
@@ -48,10 +66,12 @@ fn layer_row(s: &State, slot: usize) -> El {
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .press(c.pressed)
-        .help(g.files[file].name.clone())
+        .help(format!("{}. Double click to show it alone.", g.display_name(slot, true)))
         .on_press(move |s: &mut State| s.activate_gerber_slot(slot))
-        .child(el().w(16.0).center().child(swatch(g, slot, visible)))
-        .child(el().grow(1.0).min_w(0.0).child(text(g.name(slot)).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate()))
+        .on_double_press(move |s: &mut State| s.show_only_gerber_file(file))
+        .child(mark(c, color(g, slot), role.place, core, visible))
+        .child(weighted(&role.name, ty::LABEL, ty::LABEL_STRONG, active, ink).grow(1.0).min_w(0.0))
+        .child(text(role.extension.clone()).font(ty::FIGURE).color(c.ink_muted.alpha(if visible { 1.0 } else { 0.7 })))
         .child(eye)
 }
 
@@ -61,7 +81,7 @@ fn header(s: &State, c: &Colors) -> El {
         .pr(4.0)
         .items_center()
         .gap(8.0)
-        .child(text("Gerber layers").font(ty::LABEL_STRONG).color(c.ink))
+        .child(text("Gerber files").font(ty::LABEL_STRONG).color(c.ink))
         .child(text(s.gerbview.loaded().to_string()).font(ty::FIGURE).color(c.ink_muted))
         .child(spacer())
         .child(
@@ -70,6 +90,29 @@ fn header(s: &State, c: &Colors) -> El {
                 .help_keys(s.keymap.caps(Action::GerbToggleLayers))
                 .on_press(|s: &mut State| s.run(Action::GerbToggleLayers)),
         )
+}
+
+fn sides(s: &State) -> El {
+    let c = &s.theme.c;
+    let chosen = s.gerbview.side();
+    let cell = (WIDTH - 16.0) / Side::ALL.len() as f32;
+    let at = chosen.and_then(|side| Side::ALL.iter().position(|each| *each == side));
+    let mark = at.map(|at| el().key("gerber-side-mark").pin(Some(at as f32 * cell + 2.0), Some(2.0), None, Some(2.0)).w(cell - 4.0).radius(radius::ROW - 2.0).fill(c.active).motion(motion::FAST).transition(motion::fade(motion::FAST, motion::FAST_EXIT)));
+    let cells = Side::ALL.into_iter().map(|side| {
+        let on = chosen == Some(side);
+        el().key(format!("gerber-side-{}", side.name()))
+            .w(cell)
+            .h_full()
+            .center()
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .checked(on)
+            .label(side.name())
+            .help(side.help())
+            .on_press(move |s: &mut State| s.show_gerber_side(side))
+            .child(weighted(side.name(), ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
+    });
+    row().px(8.0).pb(4.0).child(row().key("gerber-sides").w(WIDTH - 16.0).h(space::ROW_H).radius(radius::ROW).fill(c.well).children(mark).children(cells))
 }
 
 fn value_row(s: &State, key: &str, label: &str, value: &str, strong: bool, help: &str, action: Action) -> El {
@@ -154,22 +197,49 @@ fn highlight_row(s: &State) -> Option<El> {
     })
 }
 
+fn options(s: &State) -> Vec<El> {
+    let has_clear = s.gerbview.files.iter().any(|f| f.image.items.iter().any(|i| i.clear));
+    has_clear.then(|| toggle_row(s, "gerber-ghost", "Ghost Negative Objects", s.gerbview.ghost, Action::GerbNegative)).into_iter().chain(page_rows(s)).collect()
+}
+
 pub fn view(s: &State, room: f32) -> El {
     let c = &s.theme.c;
-    let count = s.gerbview.loaded();
+    let g = &s.gerbview;
+    let roles = g.roles();
     let hover = hovered(s, List::Gerbers);
-    let has_clear = s.gerbview.files.iter().any(|f| f.image.items.iter().any(|i| i.clear));
-    let footer: Vec<El> = highlight_row(s).into_iter().chain(has_clear.then(|| toggle_row(s, "gerber-ghost", "Ghost Negative Objects", s.gerbview.ghost, Action::GerbNegative))).chain(page_rows(s)).collect();
-    let room = room - space::CONTROL - footer.len() as f32 * space::ROW_H - 8.0;
-    let rows = col().key("gerber-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |_: &State, i| format!("gerber-row{i}").into(), |s: &State, i| layer_row(s, i));
-    let list = col().px(4.0).pb(4.0).child(glide(List::Gerbers, hover, space::ROW_H, count, [rows], c));
-    let list = list.max_h(room.max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false });
+    let stack = roles.iter().take_while(|(_, role)| role.place != Place::Other).count();
+    let copper = |role: &Role| matches!(role.place, Place::TopCopper | Place::InnerCopper | Place::BottomCopper);
+    let first = roles.iter().position(|(_, role)| copper(role));
+    let last = roles.iter().rposition(|(_, role)| copper(role));
+    let core = |index: usize| match (first, last) {
+        (Some(first), Some(last)) if first != last && (first..=last).contains(&index) => Some([index == first, index == last]),
+        _ => None,
+    };
+    let mut rows: Vec<El> = roles[..stack].iter().enumerate().map(|(index, (slot, role))| layer_row(s, *slot, role, core(index))).collect();
+    if stack < roles.len() {
+        if stack > 0 {
+            rows.push(disclosure(s, "gerber-other", "Other", Some(roles.len() - stack), g.other_open, |s| s.gerbview.other_open = !s.gerbview.other_open));
+        }
+        let whole = g.other_open || stack == 0;
+        rows.extend(roles[stack..].iter().filter(|(slot, _)| whole || *slot == g.active).map(|(slot, role)| layer_row(s, *slot, role, None)));
+    }
+    let count = rows.len();
+    let switch = g.has_sides().then(|| sides(s));
+    let options_open = g.options_open;
+    let footer: Vec<El> = highlight_row(s)
+        .into_iter()
+        .chain(std::iter::once(disclosure(s, "gerber-options", "Display Options", None, options_open, |s| s.gerbview.options_open = !s.gerbview.options_open)))
+        .chain(if options_open { options(s) } else { Vec::new() })
+        .collect();
+    let fixed = space::CONTROL + if switch.is_some() { space::ROW_H + 4.0 } else { 0.0 } + footer.len() as f32 * space::ROW_H + 8.0;
+    let list = col().key("gerber-rows").px(4.0).pb(4.0).child(glide(List::Gerbers, hover, space::ROW_H, count, rows, c));
+    let list = list.max_h((room - fixed).max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false });
     surface(c)
         .key("gerber-layers")
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "gerber-layers-face").child(header(s, c)).child(list).children((!footer.is_empty()).then(|| col().px(4.0).pb(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).pt(4.0).children(footer))))
+        .child(face(col(), "gerber-layers-face").child(header(s, c)).children(switch).child(list).child(col().px(4.0).pb(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).pt(4.0).children(footer)))
 }
 
 pub fn collapsed(s: &State) -> El {
@@ -190,7 +260,7 @@ pub fn collapsed(s: &State) -> El {
                 .items_center()
                 .child(icon(&icons::LAYERS, 16.0).color(c.ink_muted))
                 .child(swatch(&s.gerbview, active, true))
-                .child(text(s.gerbview.name(active)).font(ty::LABEL_STRONG).color(c.ink))
+                .child(text(s.gerbview.role_name(active)).font(ty::LABEL_STRONG).color(c.ink))
                 .child(caps(c, &s.keymap.caps(Action::GerbToggleLayers))),
         )
 }

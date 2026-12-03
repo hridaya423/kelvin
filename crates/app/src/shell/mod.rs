@@ -5103,6 +5103,18 @@ Produce PCB")),
         s.run(Action::GerbLayerPrev);
         s.run(Action::GerbLayerPrev);
     }),
+    ("gerber-top", |s| s.show_gerber_side(gerbview::Side::Top)),
+    ("gerber-bottom", |s| s.show_gerber_side(gerbview::Side::Bottom)),
+    ("gerber-other", |s| s.gerbview.other_open = true),
+    ("gerber-options", |s| s.gerbview.options_open = true),
+    ("gerber-alone", |s| {
+        s.show_gerber_side(gerbview::Side::Top);
+        let copper = s.gerbview.roles().iter().find(|(_, role)| role.name == "Top copper").map(|(slot, _)| *slot);
+        if let Some(file) = copper.and_then(|slot| s.gerbview.slots[slot]) {
+            s.activate_gerber_slot(copper.unwrap_or_default());
+            s.show_only_gerber_file(file);
+        }
+    }),
     ("gerber-moved", |s| s.run(Action::GerbMoveUp)),
     ("gerber-collapsed", |s| s.ui.layers_open = false),
     ("gerber-measure", gerbview::measure_across),

@@ -89,7 +89,14 @@ xattr -dr com.apple.quarantine /Applications/Kelvin.app
 
 ### Linux
 
-No package is published yet. Build Kelvin from the source.
+Download `Kelvin-linux-x86_64.tar.xz` from the [latest release](https://github.com/hridaya423/kelvin/releases). It needs x86_64 and glibc 2.35 or later.
+
+```sh
+tar -xf Kelvin-linux-x86_64.tar.xz
+./Kelvin/kelvin.sh
+```
+
+The package holds no ngspice. The simulator needs `libngspice` from your system.
 
 ## Build
 

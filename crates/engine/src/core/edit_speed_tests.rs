@@ -310,7 +310,7 @@ fn the_incremental_net_propagation_equals_a_full_propagation_on_jetson() {
 #[test]
 #[ignore]
 fn the_cost_of_the_board_copy_that_an_edit_makes_while_a_snapshot_is_held_on_jetson() {
-    let Some((engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "copy") else { return };
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "copy");
     let board = engine.design().pcb().clone();
     eprintln!("kcount tracks {} footprints {} zones {} drawings {}", board.tracks.len(), board.footprints.len(), board.zones.len(), board.drawings.len());
     for round in 0..5 {

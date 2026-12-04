@@ -83,8 +83,7 @@ Other contrast, measured: card muted text 5.43:1 light and 6.33:1 dark, dark spa
 
 ## Tests that fail on this Mac and not because of this lane
 
-Full `kelvin-app` binary run after merging v02: 1620 passed, 47 failed, 18 ignored. Each failure is a fixed `D:/kelvin` path (`shell::checks`) or a name in the earlier Mac failure lists under `~/kelvin-build/*failed*.txt`.
-
+Full `kelvin-app` binary run after merging v02: 1620 passed, 47 failed, 18 ignored. Each failure is a fixed `D:/kelvin` path (`shell::checks`) or a name in the earlier Mac failure lists under `~/kelvin-build/*failed*.txt`. Examples:
 
 - `shell::tools::route::action_tests::the_nine_router_actions_have_the_keys_of_kicad` and `preferences::eeschema_tests::the_fast_grid_labels_...`: macOS key symbols against "Alt+...".
 - `shell::checks::run::*`, `shell::checks::inspect::*`: fixed `D:/kelvin` paths.

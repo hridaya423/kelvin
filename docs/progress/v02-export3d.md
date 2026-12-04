@@ -84,12 +84,12 @@ With names kept no stand-in is more than 0.02 mm low. With names removed 40 of t
 
 ### Checks
 
-- `test -p kelvin-render --lib`: 121 passed, 2 ignored.
-- `test -p kelvin-app -- export inspector stand_ins viewer3d parts models_panel dialog checks studio`: 431 passed, 1 failed, 2 ignored. The failure (`the_hotkeys_page_sits_under_common...`, R against Alt+F7) is on the base too.
-- `test -p kelvin-cli --lib -- studio`: 1 passed.
+- `test -p kelvin-render --lib`: 122 passed, 2 ignored.
+- `test -p kelvin-app -- export inspector stand_ins viewer3d parts models_panel dialog checks studio`: 432 passed, 0 failed, 2 ignored.
 - `xtask comments`: 0 forbidden.
 - `check --workspace --all-targets`: finished.
-- The render and app tests, the comment check and the type check ran after the `craft` merge; the command line test ran before it. The perf rows, the corpus sweep and the 55 boards ran before the `craft` merge, which changes no 3D exporter; the perf rows and the sweep also ran before the `studio3d` merge.
+- The corpus synthesis sweep passed after the marking fix: 710 parts, no panic, the one stray named above.
+- The render and app tests ran with `v02` at `6b5c3984b`; the type check and the comment check ran again at `cd20b586c`. The command line test (`test -p kelvin-cli --lib -- studio`, 1 passed) and the perf rows above are older than both merges.
 - App tests need `crates/app/D:/kelvin/ref -> ~/kelvin-ref` in the worktree (listed in `.git/info/exclude`).
 
 ### Snapshots judged (`~/kelvin-build/tmp-export3d/out/app/`)

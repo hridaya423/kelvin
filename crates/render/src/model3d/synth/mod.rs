@@ -1,5 +1,6 @@
 mod axial;
 mod bands;
+mod batteries;
 mod chips;
 mod classify;
 mod edge;

@@ -188,7 +188,7 @@ fn degenerate_geometry_of_every_package_name_builds_or_stays_empty() {
         "R_0402_1005Metric", "C_0805_2012Metric", "L_1210_3225Metric", "LED_0603_1608Metric", "D_SOD-123", "D_SMA", "SOT-23", "SOIC-8_3.9x4.9mm_P1.27mm", "TO-252-2", "QFN-32-1EP_5x5mm_P0.5mm", "BGA-100_10x10mm_P1mm",
         "DIP-8_W7.62mm", "DIP-8_W7.62mm_Socket", "PinHeader_2x05_P2.54mm_Vertical", "PinSocket_1x04_P2.54mm_Horizontal", "R_Axial_DIN0207", "CP_Radial_D8.0mm_P3.50mm", "CP_Elec_8x10", "C_Disc_D5.0mm_W2.5mm_P5.00mm",
         "C_Rect_L7.0mm_W2.5mm_P5.00mm", "LED_D5.0mm", "TO-92_Inline", "TO-220-3_Vertical", "Crystal_SMD_3225-4Pin", "Oscillator_SMD_5x3.2", "Crystal_HC49-U_Vertical", "L_12x12mm_H8mm", "SW_PUSH_6mm", "USB_C_Receptacle",
-        "USB_Micro-B", "JST_XH_B4B", "Conn_FFC", "TerminalBlock_bornier-2", "Potentiometer_Bourns_3296W_Vertical", "DSUB-9_Socket_Horizontal", "BNC_Horizontal", "R_Array_SIP5", "SFP_cage", "textool_40", "ESP32-WROOM-32", "Spacer_M3_H10mm", "Unknown_Widget",
+        "USB_Micro-B", "JST_XH_B4B", "Conn_FFC", "TerminalBlock_bornier-2", "Potentiometer_Bourns_3296W_Vertical", "DSUB-9_Socket_Horizontal", "BNC_Horizontal", "R_Array_SIP5", "SFP_cage", "textool_40", "BatteryHolder_MPD_BH-18650-PC2", "BatteryHolder_Keystone_1058_1x2032", "ESP32-WROOM-32", "Spacer_M3_H10mm", "Unknown_Widget",
     ];
     let pads: [Pads; 4] = [
         &[("1", 0.0, 0.0, 0.01, 0.01, 0.0), ("2", 0.0, 0.0, 0.01, 0.01, 0.0)],

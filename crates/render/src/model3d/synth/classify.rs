@@ -1,4 +1,5 @@
 use super::axial::{self, Axial};
+use super::batteries;
 use super::chips::{self, Chip};
 use super::edge;
 use super::hardware;
@@ -51,6 +52,7 @@ pub enum Package {
     Coax,
     ResistorNetwork,
     Cage,
+    BatteryHolder,
     Block,
 }
 
@@ -103,6 +105,7 @@ impl Package {
             Package::Coax => "coaxial connector",
             Package::ResistorNetwork => "resistor network",
             Package::Cage => "module cage",
+            Package::BatteryHolder => "battery holder",
             Package::Block => "generic body",
         }
     }
@@ -147,6 +150,8 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::ResistorNetwork
     } else if has(&["dsub", "d-sub"]) && has(&["horizontal"]) && through {
         Package::DSub
+    } else if has(&["batteryholder", "battery_holder", "batteryclip", "bat-hld"]) || starts(&["bat-", "bat_"]) && has(&["18650", "2032", "1220"]) {
+        Package::BatteryHolder
     } else if has(&["sfp", "qsfp"]) && has(&["cage"]) {
         Package::Cage
     } else if has(&["bnc", "subclic", "coaxial", "mcx", "mmcx"]) || starts(&["sma_", "smb_", "u.fl", "conn_coax"]) {
@@ -322,6 +327,7 @@ pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Pac
         Package::Coax => edge::coax(builder, local, name),
         Package::ResistorNetwork => edge::resistor_network(builder, local, name),
         Package::Cage => edge::cage(builder, local, name),
+        Package::BatteryHolder => batteries::holder(builder, local, name),
         Package::Block => hardware::block(builder, local, name),
     }
 }

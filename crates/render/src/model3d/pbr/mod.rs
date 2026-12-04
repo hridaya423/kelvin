@@ -1,4 +1,5 @@
 mod bake;
+mod canvas;
 mod env;
 mod instances;
 mod presets;
@@ -7,10 +8,10 @@ pub mod scene;
 mod util;
 
 pub use presets::Preset;
-pub use renderer::{Studio, View, OUTPUT_FORMAT};
+pub use canvas::StudioCanvas;
+pub use instances::{instances, Instances};
+pub use renderer::{place_key, PlaceKey, Studio, View, OUTPUT_FORMAT};
 pub use scene::StudioScene;
-
-use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
 pub struct StudioHeadless {
     device: wgpu::Device,
@@ -40,10 +41,10 @@ impl StudioHeadless {
         self.studio.bake_seconds
     }
 
-    pub fn draw(&mut self, adapter: &BoardAdapter, scene: &StudioScene, view: &View) {
+    pub fn draw(&mut self, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances) {
         let output = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio headless") });
-        self.studio.render(&self.device, &self.queue, &mut encoder, adapter, scene, view, self.size, &output);
+        self.studio.render(&self.device, &self.queue, &mut encoder, scene, view, make, self.size, &output);
         self.queue.submit([encoder.finish()]);
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio frame");
     }

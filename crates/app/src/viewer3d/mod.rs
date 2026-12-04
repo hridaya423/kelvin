@@ -8,6 +8,7 @@
 pub mod appearance;
 mod export;
 pub mod export_dialog;
+mod look_bar;
 pub mod models_panel;
 pub mod select_model;
 pub(crate) mod navlib;
@@ -16,6 +17,7 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
+pub mod studio;
 pub mod strip;
 mod viewports;
 pub mod switcher;
@@ -40,6 +42,7 @@ use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_colo
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
+use kelvin_render::model3d::pbr::StudioScene;
 use kelvin_render::model3d::raytracing::ray::Ray;
 use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_item};
 use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
@@ -66,6 +69,7 @@ const STAGES: [&str; 4] = ["Building the board outline\u{2026}", "Building the b
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
+    pub studio: Arc<StudioScene>,
     pub raytrace: raytrace::TraceInput,
     pub kicad_background: [[f32; 4]; 2],
     pub scene_engine: i32,
@@ -115,6 +119,9 @@ pub struct Viewer3d {
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
     moving: Option<Moving>,
+    pub look: studio::Look,
+    look_loaded: bool,
+    capture: Option<studio::Capture>,
 }
 
 struct Moving {
@@ -160,6 +167,9 @@ impl Default for Viewer3d {
             scene_aim: None,
             scene_viewports: false,
             moving: None,
+            look: studio::Look::default(),
+            look_loaded: false,
+            capture: None,
         }
     }
 }
@@ -191,11 +201,12 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
+    let studio = Arc::new(StudioScene::new(&adapter, &scene));
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
+    Ok(Built { adapter, lists, studio, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
 }
 
 fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
@@ -418,6 +429,7 @@ impl Viewer3d {
 
 impl State {
     pub fn start_3d_build(&mut self, force: bool) {
+        self.load_look();
         let chrome = self.theme.c.ground.premul_srgb(1.0);
         let palette = self.ui.layer_colors;
         let viewer = &mut self.viewer3d;
@@ -611,6 +623,9 @@ impl State {
             self.cancel_3d_build();
             return true;
         }
+        if self.run_studio(action) {
+            return true;
+        }
         if action == Action::V3dReload {
             self.start_3d_build(true);
             return true;
@@ -678,6 +693,9 @@ impl State {
     }
 
     pub fn viewer3d_checked(&self, action: Action) -> Option<bool> {
+        if let Some(checked) = self.studio_checked(action) {
+            return Some(checked);
+        }
         let cfg = &self.viewer3d.cfg;
         if let Some(grid_type) = grid_type_of(action) {
             return Some(cfg.render_grid_type == grid_type);

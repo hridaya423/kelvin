@@ -1,4 +1,5 @@
 use bytemuck::{Pod, Zeroable};
+use kelvin_engine::pcb::layer::{B_CU, B_MASK, B_SILKS, F_CU, F_MASK, F_SILKS};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
 use super::super::camera::{ProjectionType, TrackBall};
@@ -6,7 +7,7 @@ use super::super::glm::{self, Mat4, Vec3};
 use super::super::model_3d::ModelVertex;
 use super::bake::{bake_surface, BlurUniform, Mipper};
 use super::env::{brdf_lut, Environment, SPECULAR_MIPS};
-use super::instances::{instances, Instance, Instances};
+use super::instances::{Instance, Instances};
 use super::presets::{srgb_to_linear, Lighting, Preset};
 use super::scene::{Finish, StudioScene, SurfaceVertex};
 use super::util::{
@@ -44,6 +45,8 @@ struct FrameUniform {
     selection: [f32; 4],
     env: [f32; 4],
     look: [f32; 4],
+    shown_top: [f32; 4],
+    shown_bot: [f32; 4],
 }
 
 #[repr(C)]
@@ -66,10 +69,33 @@ struct OccludeUniform {
     matrix: Mat4,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaceKey {
+    pub highlighted: Vec<usize>,
+    pub footprints: [bool; 6],
+    pub layers: [[f32; 4]; 2],
+}
+
+pub fn place_key(adapter: &BoardAdapter, highlighted: &[usize]) -> PlaceKey {
+    let cfg = &adapter.cfg;
+    let flags = adapter.visible_layers();
+    let shown = |layer| if adapter.is_3d_layer_enabled(layer, &flags) { 1.0 } else { 0.0 };
+    let layers = [[shown(F_CU), shown(F_MASK), shown(F_SILKS), 0.0], [shown(B_CU), shown(B_MASK), shown(B_SILKS), 0.0]];
+    let footprints = [
+        cfg.render_show_footprints_normal,
+        cfg.render_show_footprints_insert,
+        cfg.render_show_footprints_virtual,
+        cfg.render_show_footprints_not_in_posfile,
+        cfg.render_show_footprints_dnp,
+        adapter.is_board_view,
+    ];
+    PlaceKey { highlighted: highlighted.to_vec(), footprints, layers }
+}
+
 pub struct View<'a> {
     pub camera: &'a TrackBall,
     pub preset: Preset,
-    pub highlighted: &'a [usize],
+    pub key: PlaceKey,
     pub transparent: bool,
     pub selection: [f32; 3],
 }
@@ -260,7 +286,7 @@ impl Geometry {
 }
 
 struct Placed {
-    key: (Vec<usize>, [bool; 6]),
+    key: PlaceKey,
     instances: Instances,
     buffer: wgpu::Buffer,
     shadows: [wgpu::TextureView; 2],
@@ -395,29 +421,20 @@ impl Studio {
         }
     }
 
-    fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, adapter: &BoardAdapter, scene: &StudioScene, view: &View) {
-        let cfg = &adapter.cfg;
-        let flags = [
-            cfg.render_show_footprints_normal,
-            cfg.render_show_footprints_insert,
-            cfg.render_show_footprints_virtual,
-            cfg.render_show_footprints_not_in_posfile,
-            cfg.render_show_footprints_dnp,
-            adapter.is_board_view,
-        ];
-        let key = (view.highlighted.to_vec(), flags);
+    fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances) {
+        let key = view.key.clone();
         if let Some(placed) = &mut self.placed
-            && placed.key.1 == flags
+            && placed.key.footprints == key.footprints
             && placed.preset == view.preset
         {
-            if placed.key.0 != key.0 {
-                placed.instances = instances(adapter, scene, view.highlighted);
+            if placed.key.highlighted != key.highlighted {
+                placed.instances = make();
                 queue.write_buffer(&placed.buffer, 0, bytemuck::cast_slice(&placed.instances.data));
                 placed.key = key;
             }
             return;
         }
-        let placed_instances = instances(adapter, scene, view.highlighted);
+        let placed_instances = make();
         let buffer = data_buffer(device, queue, "studio instances", bytemuck::cast_slice(&placed_instances.data), wgpu::BufferUsages::VERTEX);
         let lighting = view.preset.lighting();
         let (min, max) = (placed_instances.bounds_min, placed_instances.bounds_max);
@@ -515,10 +532,10 @@ impl Studio {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, adapter: &BoardAdapter, scene: &StudioScene, view: &View, size: (u32, u32), output: &wgpu::TextureView) {
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances, size: (u32, u32), output: &wgpu::TextureView) {
         let size = (size.0.max(1), size.1.max(1));
         let env_at = self.environment(device, queue, view.preset);
-        self.place(device, queue, adapter, scene, view);
+        self.place(device, queue, scene, view, make);
         self.ensure_targets(device, size);
         let lighting = view.preset.lighting();
         let placed = self.placed.as_ref().expect("placed above");
@@ -645,7 +662,7 @@ fn mirrored(v: Vec3) -> Vec3 {
 }
 
 fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view: &View, camera: FrameCamera) -> FrameUniform {
-    let fr4 = [0.66f32, 0.60, 0.40].map(srgb_to_linear);
+    let fr4 = [scene.body_color[0], scene.body_color[1], scene.body_color[2]].map(srgb_to_linear);
     let key = if camera.below { mirrored(lighting.key_dir) } else { lighting.key_dir };
     FrameUniform {
         view_proj: camera.view_proj,
@@ -666,5 +683,7 @@ fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view
         selection: [view.selection[0], view.selection[1], view.selection[2], 1.0],
         env: [(SPECULAR_MIPS - 1) as f32, lighting.diffuse_scale, lighting.specular_scale, lighting.key_shadow],
         look: [lighting.key_specular, 1.0, lighting.mask_gain, lighting.mask_gloss],
+        shown_top: view.key.layers[0],
+        shown_bot: view.key.layers[1],
     }
 }

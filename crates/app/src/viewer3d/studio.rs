@@ -1,0 +1,269 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use kelvin_engine::project::user_settings_dir;
+use kelvin_render::model3d::camera::TrackBall;
+use kelvin_render::model3d::encode_png;
+use kelvin_render::model3d::pbr::{Instances, Preset, StudioHeadless, StudioScene, View, instances, place_key};
+use serde_json::{Value, json};
+
+use super::Viewer3d;
+use crate::shell::State;
+use crate::shell::keymap::Action;
+
+const FILE: &str = "kelvin.json";
+pub const STILL_SIZE: (u32, u32) = (3840, 2160);
+pub const TURNTABLE_SIZE: (u32, u32) = (1920, 1080);
+pub const TURNTABLE_FRAMES: u32 = 120;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub studio: bool,
+    pub preset: Preset,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look { studio: true, preset: Preset::default() }
+    }
+}
+
+fn read(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+}
+
+pub fn load(dir: &Path) -> Look {
+    let settings = read(dir);
+    let studio = settings.pointer("/viewer3d/look").and_then(Value::as_str) != Some("classic");
+    let preset = settings.pointer("/viewer3d/lighting").and_then(Value::as_str).and_then(Preset::from_key).unwrap_or_default();
+    Look { studio, preset }
+}
+
+pub fn save(dir: &Path, look: Look) -> std::io::Result<()> {
+    let mut settings = read(dir);
+    settings["viewer3d"] = json!({ "look": if look.studio { "studio" } else { "classic" }, "lighting": look.preset.key() });
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shot {
+    Still,
+    Turntable,
+}
+
+pub struct Capture {
+    pub shot: Shot,
+    result: Receiver<Result<String, String>>,
+}
+
+fn preset_of(action: Action) -> Option<Preset> {
+    match action {
+        Action::V3dLightingPorcelain => Some(Preset::Porcelain),
+        Action::V3dLightingDarkLab => Some(Preset::DarkLab),
+        Action::V3dLightingWarmDesk => Some(Preset::WarmDesk),
+        _ => None,
+    }
+}
+
+pub fn lighting_action(preset: Preset) -> Action {
+    match preset {
+        Preset::Porcelain => Action::V3dLightingPorcelain,
+        Preset::DarkLab => Action::V3dLightingDarkLab,
+        Preset::WarmDesk => Action::V3dLightingWarmDesk,
+    }
+}
+
+fn free_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{extension}"));
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| dir.join(format!("{stem}-{n}.{extension}"))).find(|path| !path.exists()).expect("a free name exists")
+}
+
+struct Job {
+    scene: Arc<StudioScene>,
+    instances: Instances,
+    key: kelvin_render::model3d::pbr::PlaceKey,
+    camera: TrackBall,
+    preset: Preset,
+    selection: [f32; 3],
+}
+
+fn shoot(job: Job, shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
+    let size = if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE };
+    let mut camera = job.camera;
+    camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
+    let mut headless = StudioHeadless::new(&job.scene, size);
+    let make = || job.instances.clone();
+    if shot == Shot::Still {
+        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), transparent: true, selection: job.selection };
+        headless.draw(&job.scene, &view, &make);
+        let path = free_path(dir, &format!("{stem}-studio"), "png");
+        std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
+        return Ok(path.display().to_string());
+    }
+    let folder = free_path(dir, &format!("{stem}-turntable"), "frames");
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    for frame in 0..TURNTABLE_FRAMES {
+        if frame > 0 {
+            camera.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);
+        }
+        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), transparent: false, selection: job.selection };
+        headless.draw(&job.scene, &view, &make);
+        let path = folder.join(format!("{stem}-{:04}.png", frame + 1));
+        std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    let pattern = folder.join(format!("{stem}-%04d.png"));
+    let mp4 = folder.join(format!("{stem}.mp4"));
+    let encoded = std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
+        .arg(&pattern)
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16"])
+        .arg(&mp4)
+        .status()
+        .is_ok_and(|status| status.success());
+    Ok(if encoded { mp4.display().to_string() } else { folder.display().to_string() })
+}
+
+impl Viewer3d {
+    pub fn capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    pub fn studio_shown(&self) -> bool {
+        self.look.studio && self.cfg.render_engine == 0
+    }
+
+    pub fn selection_color(&self) -> [f32; 3] {
+        let color = &self.cfg.render_opengl_selection_color;
+        [color.r as f32, color.g as f32, color.b as f32]
+    }
+
+    pub fn studio_instances(&self, built: &super::Built, highlighted: &[usize]) -> (kelvin_render::model3d::pbr::PlaceKey, Instances) {
+        (place_key(&built.adapter, highlighted), instances(&built.adapter, &built.studio, highlighted))
+    }
+}
+
+impl State {
+    pub(super) fn load_look(&mut self) {
+        if self.viewer3d.look_loaded {
+            return;
+        }
+        self.viewer3d.look_loaded = true;
+        if !crate::dialogs::session_only()
+            && let Some(dir) = user_settings_dir()
+        {
+            self.viewer3d.look = load(&dir);
+        }
+    }
+
+    fn set_look(&mut self, look: Look) {
+        if look.studio && self.viewer3d.cfg.render_engine != 0 {
+            self.viewer3d.set_cfg(|cfg| cfg.render_engine = 0);
+            self.viewer3d.tracing.invalidate();
+        }
+        self.viewer3d.look = look;
+        if !crate::dialogs::session_only()
+            && let Some(dir) = user_settings_dir()
+            && save(&dir, look).is_err()
+        {
+            self.toast("3D look", "The choice could not be saved to kelvin.json.", false);
+        }
+    }
+
+    pub(super) fn run_studio(&mut self, action: Action) -> bool {
+        let look = self.viewer3d.look;
+        match action {
+            Action::V3dStudioLook => self.set_look(Look { studio: true, ..look }),
+            Action::V3dClassicLook => self.set_look(Look { studio: false, ..look }),
+            Action::V3dCaptureStill => self.start_studio_capture(Shot::Still),
+            Action::V3dCaptureTurntable => self.start_studio_capture(Shot::Turntable),
+            _ => match preset_of(action) {
+                Some(preset) => self.set_look(Look { studio: true, preset }),
+                None => return false,
+            },
+        }
+        true
+    }
+
+    pub(super) fn studio_checked(&self, action: Action) -> Option<bool> {
+        let viewer = &self.viewer3d;
+        match action {
+            Action::V3dStudioLook => Some(viewer.studio_shown()),
+            Action::V3dClassicLook => Some(!viewer.studio_shown()),
+            _ => preset_of(action).map(|preset| viewer.studio_shown() && viewer.look.preset == preset),
+        }
+    }
+
+    fn start_studio_capture(&mut self, shot: Shot) {
+        if self.viewer3d.capture.is_some() {
+            self.toast("Studio capture", "A capture is still running.", false);
+            return;
+        }
+        let Some((path, _)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| "board".to_owned());
+        let viewer = &self.viewer3d;
+        let Some(built) = &viewer.built else {
+            self.toast("Studio capture", "There is no 3D view to capture.", false);
+            return;
+        };
+        let highlighted = viewer.highlighted_footprints(built, &self.selected);
+        let (key, instances) = viewer.studio_instances(built, &highlighted);
+        let job = Job { scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color() };
+        let (send, result) = channel();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("kelvin-studio-capture".into())
+            .spawn(move || {
+                let _ = send.send(shoot(job, shot, &dir, &stem));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            })
+            .expect("the studio capture thread starts");
+        self.viewer3d.capture = Some(Capture { shot, result });
+        let what = if shot == Shot::Still { "a 4K picture" } else { "a turntable of 120 frames" };
+        self.toast("Studio capture", format!("Rendering {what}\u{2026}"), false);
+    }
+
+    pub fn take_studio_capture(&mut self) -> bool {
+        let Some(capture) = &self.viewer3d.capture else { return false };
+        let received = if rune::is_headless() { capture.result.recv().map_err(|_| TryRecvError::Disconnected) } else { capture.result.try_recv() };
+        let outcome = match received {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("The capture stopped before it finished.".to_owned()),
+            Ok(outcome) => outcome,
+        };
+        let shot = capture.shot;
+        self.viewer3d.capture = None;
+        match (outcome, shot) {
+            (Ok(path), Shot::Still) => self.toast("Picture saved", path, false),
+            (Ok(path), Shot::Turntable) => self.toast("Turntable saved", path, false),
+            (Err(message), _) => self.toast("Studio capture failed", message, false),
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Look, load, save};
+    use kelvin_render::model3d::pbr::Preset;
+
+    #[test]
+    fn the_look_survives_a_restart_and_keeps_other_settings() {
+        let dir = std::env::temp_dir().join(format!("kelvin-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kelvin.json"), r#"{"rendering":{"adapter":"high"}}"#).unwrap();
+        assert_eq!(load(&dir), Look::default());
+        save(&dir, Look { studio: false, preset: Preset::WarmDesk }).unwrap();
+        assert_eq!(load(&dir), Look { studio: false, preset: Preset::WarmDesk });
+        let text = std::fs::read_to_string(dir.join("kelvin.json")).unwrap();
+        assert!(text.contains("\"adapter\": \"high\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

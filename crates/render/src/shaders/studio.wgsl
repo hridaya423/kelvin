@@ -17,6 +17,8 @@ struct Frame {
     selection: vec4<f32>,
     env: vec4<f32>,
     look: vec4<f32>,
+    shown_top: vec4<f32>,
+    shown_bot: vec4<f32>,
 };
 
 struct Part {
@@ -161,8 +163,18 @@ fn surface_uv(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>((p.x - frame.surface_origin.x) / frame.surface_origin.z, 1.0 - (p.y - frame.surface_origin.y) / frame.surface_origin.w);
 }
 
+fn shown_on(side: i32) -> vec3<f32> {
+    return select(frame.shown_bot.xyz, frame.shown_top.xyz, side == 0);
+}
+
+fn layers_at(raw: vec3<f32>, side: i32) -> vec3<f32> {
+    let shown = shown_on(side);
+    let open = max(raw.g, 1.0 - shown.y);
+    return vec3<f32>(raw.r * shown.x, open, raw.b * shown.z);
+}
+
 fn height_at(uv: vec2<f32>, side: i32, lod: f32) -> f32 {
-    let c = textureSampleLevel(surface, surface_sampler, uv, side, lod).rgb;
+    let c = layers_at(textureSampleLevel(surface, surface_sampler, uv, side, lod).rgb, side);
     let mask = 1.0 - c.g;
     return c.r * 0.035 + mask * 0.02 + c.b * mask * 0.012;
 }
@@ -187,7 +199,7 @@ fn fs_board(in: SurfaceOut) -> @location(0) vec4<f32> {
     let raw = textureSampleGrad(surface, surface_sampler, uv, side, dx, dy).rgb;
     let rho = max(length(dx * size), length(dy * size));
     let sharpen = max(1.0, 0.75 / max(rho, 1e-4));
-    let cover = clamp((raw - 0.5) * sharpen + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
+    let cover = layers_at(clamp((raw - 0.5) * sharpen + 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), side);
     let lod = max(log2(max(rho, 1e-4)), 0.0) + 1.0;
     let step = exp2(lod);
     let du = vec2<f32>(step / size.x, 0.0);

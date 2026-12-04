@@ -33,6 +33,14 @@ impl Preset {
         Preset::ALL.into_iter().find(|preset| preset.key() == key)
     }
 
+    pub fn backdrop(self) -> [[f32; 3]; 2] {
+        match self {
+            Preset::Porcelain => [[0.945, 0.943, 0.937], [0.865, 0.862, 0.855]],
+            Preset::DarkLab => [[0.105, 0.11, 0.122], [0.045, 0.047, 0.054]],
+            Preset::WarmDesk => [[0.78, 0.71, 0.62], [0.56, 0.47, 0.38]],
+        }
+    }
+
     pub fn next(self) -> Preset {
         let at = Preset::ALL.iter().position(|preset| *preset == self).unwrap_or(0);
         Preset::ALL[(at + 1) % Preset::ALL.len()]
@@ -145,8 +153,8 @@ impl Preset {
                     specular_scale: 1.0,
                     key_specular: 0.0,
                     exposure: 1.2,
-                    backdrop_top: linear([0.945, 0.943, 0.937]),
-                    backdrop_bottom: linear([0.865, 0.862, 0.855]),
+                    backdrop_top: linear(self.backdrop()[0]),
+                    backdrop_bottom: linear(self.backdrop()[1]),
                     vignette: 0.35,
                     contact_shadow: 0.55,
                     soft_shadow: 0.35,
@@ -176,8 +184,8 @@ impl Preset {
                     specular_scale: 1.0,
                     key_specular: 0.0,
                     exposure: 1.1,
-                    backdrop_top: linear([0.105, 0.11, 0.122]),
-                    backdrop_bottom: linear([0.045, 0.047, 0.054]),
+                    backdrop_top: linear(self.backdrop()[0]),
+                    backdrop_bottom: linear(self.backdrop()[1]),
                     vignette: 0.6,
                     contact_shadow: 0.6,
                     soft_shadow: 0.45,
@@ -206,8 +214,8 @@ impl Preset {
                     specular_scale: 1.0,
                     key_specular: 0.0,
                     exposure: 1.0,
-                    backdrop_top: linear([0.78, 0.71, 0.62]),
-                    backdrop_bottom: linear([0.56, 0.47, 0.38]),
+                    backdrop_top: linear(self.backdrop()[0]),
+                    backdrop_bottom: linear(self.backdrop()[1]),
                     vignette: 0.55,
                     contact_shadow: 0.6,
                     soft_shadow: 0.4,

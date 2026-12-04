@@ -55,6 +55,14 @@ impl State {
         }
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
         let mut camera = viewer.camera.clone();
+        if viewer.studio_shown() {
+            camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
+            let (key, instances) = viewer.studio_instances(built, &highlighted);
+            let view = kelvin_render::model3d::pbr::View { camera: &camera, preset: viewer.look.preset, key, transparent: false, selection: viewer.selection_color() };
+            let mut headless = kelvin_render::model3d::pbr::StudioHeadless::new(&built.studio, (size[0], size[1]));
+            headless.draw(&built.studio, &view, &|| instances.clone());
+            return Ok(Some((headless.rgba(), size)));
+        }
         camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
         let mut headless = Headless3d::from_lists(built.lists.clone(), (size[0], size[1]));
         let built = viewer.built.as_mut().expect("checked above");

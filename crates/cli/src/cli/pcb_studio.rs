@@ -5,7 +5,7 @@ use kelvin_engine::jobs::{Job, PcbRender, RenderBackground};
 use kelvin_engine::pcb::export::jobs::{full_output_path, get_board};
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::FOLLOW_PCB;
-use kelvin_render::model3d::pbr::{Preset, StudioHeadless, StudioScene, View};
+use kelvin_render::model3d::pbr::{instances, place_key, Preset, StudioHeadless, StudioScene, View};
 use kelvin_render::model3d::encode_png;
 
 use super::common::ERR_ARGS;
@@ -100,9 +100,9 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, reporter: &mu
             if frame > 0 {
                 camera.rotate_z(std::f32::consts::TAU / frames as f32);
             }
-            let view = View { camera, preset, highlighted: &[], transparent, selection: [0.0; 3] };
+            let view = View { camera, preset, key: place_key(adapter, &[]), transparent, selection: [0.0; 3] };
             let drawn = Instant::now();
-            headless.draw(adapter, &studio_scene, &view);
+            headless.draw(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]));
             let rgba = headless.rgba();
             if frame == 0 {
                 lines.push(format!("First frame {:.0} ms", drawn.elapsed().as_secs_f64() * 1000.0));

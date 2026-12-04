@@ -2,6 +2,7 @@
 // BOARD_DESIGN_SETTINGS::GetBiggestClearanceValue.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::geom::box2::Box2I;
@@ -13,6 +14,7 @@ use crate::libeval::drc_rule::DrcConstraintType;
 
 use super::super::expr::item::ItemId;
 use super::super::expr::sharded::OnceMap;
+use super::super::board::Board;
 use super::super::expr::ExprBoard;
 use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TEXTBOX_T, PCB_TEXT_T,
@@ -80,9 +82,16 @@ impl Copper {
         }
     }
 
+    fn is_current(&self, item: &CopperRef) -> bool {
+        match (self, item) {
+            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => std::ptr::eq::<Footprint>(&**a, &***b) && a_pad == b_pad,
+            _ => true,
+        }
+    }
+
     fn is(&self, item: &CopperRef) -> bool {
         match (self, item) {
-            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => (std::ptr::eq::<Footprint>(&**a, &***b) && a_pad == b_pad) || a.pads[*a_pad] == b.pads[*b_pad],
+            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => self.is_current(item) || a.pads[*a_pad] == b.pads[*b_pad],
             (Copper::Track(a), CopperRef::Track(b)) => a == *b,
             (Copper::Fill(Some(a)), CopperRef::Fill(Some(b))) => Arc::ptr_eq(a, b),
             (Copper::Fill(None), CopperRef::Fill(None)) => true,
@@ -97,6 +106,7 @@ struct NarrowSpots {
     widths: Vec<i32>,
     epsilon: i32,
     spots: Arc<Vec<Spots>>,
+    used: AtomicU64,
 }
 
 struct TextShape {
@@ -105,10 +115,12 @@ struct TextShape {
     in_footprint: bool,
     max_error: i32,
     shape: Arc<Shape>,
+    used: AtomicU64,
 }
 
 #[derive(Default)]
 pub struct RunCaches {
+    generation: AtomicU64,
     zone_trees: Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>,
     narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
     text_shapes: Mutex<HashMap<Kiid, Arc<TextShape>>>,
@@ -136,12 +148,30 @@ impl RunCaches {
             && cached.items.len() == items.len()
             && cached.items.iter().zip(items).all(|(a, b)| a.is(b))
         {
+            if cached.items.iter().zip(items).all(|(a, b)| a.is_current(b)) {
+                cached.used.store(self.generation.load(Ordering::Relaxed), Ordering::Relaxed);
+            } else {
+                self.store_narrow_spots(key, items, max_error, widths, epsilon, cached.spots.clone());
+            }
             return cached.spots.clone();
         }
         let spots = Arc::new(find());
-        let entry = NarrowSpots { items: items.iter().map(Copper::of).collect(), max_error, widths: widths.to_vec(), epsilon, spots: spots.clone() };
-        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
+        self.store_narrow_spots(key, items, max_error, widths, epsilon, spots.clone());
         spots
+    }
+
+    fn store_narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, spots: Arc<Vec<Spots>>) {
+        let used = AtomicU64::new(self.generation.load(Ordering::Relaxed));
+        let entry = NarrowSpots { items: items.iter().map(Copper::of).collect(), max_error, widths: widths.to_vec(), epsilon, spots, used };
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
+    }
+
+    pub fn evict(&self, board: &Board) {
+        let generation = self.generation.fetch_add(1, Ordering::Relaxed);
+        let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
+        self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
+        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid), _| zone_of(board, zone).is_some_and(|data| data.uuid == uuid));
     }
 
     fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {
@@ -152,10 +182,12 @@ impl RunCaches {
             && cached.shown == shown
             && cached.text == *text
         {
+            cached.used.store(self.generation.load(Ordering::Relaxed), Ordering::Relaxed);
             return cached.shape.clone();
         }
         let shape = Arc::new(draw());
-        let entry = TextShape { text: text.clone(), shown, in_footprint, max_error, shape: shape.clone() };
+        let used = AtomicU64::new(self.generation.load(Ordering::Relaxed));
+        let entry = TextShape { text: text.clone(), shown, in_footprint, max_error, shape: shape.clone(), used };
         self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).insert(text.uuid, Arc::new(entry));
         shape
     }

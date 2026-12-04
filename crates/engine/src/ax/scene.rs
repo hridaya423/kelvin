@@ -166,11 +166,13 @@ impl Scene {
             scoped.share_run_caches(base.scoped.run_caches());
         }
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
-        match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
-            Some((base, changes)) if changes.is_empty() => Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0) },
+        let scene = match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
+            Some((base, changes)) if changes.is_empty() => return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0) },
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
-        }
+        };
+        scene.scoped.run_caches().evict(&scene.board);
+        scene
     }
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {

@@ -257,11 +257,44 @@ fn committed(kind: DocKind, name: &str, path: PathBuf) -> Result<Side, DiffError
     }
 }
 
-pub fn resolve_pair(kind: DocKind, args: &[String], cwd: &Path) -> Result<Pair, DiffError> {
+enum Want {
+    Disk(PathBuf, Version),
+    Commit(String, PathBuf),
+}
+
+impl Want {
+    fn load(self, kind: DocKind) -> Result<Side, DiffError> {
+        match self {
+            Want::Disk(path, version) => Side::on_disk(path, version),
+            Want::Commit(name, path) => committed(kind, &name, path),
+        }
+    }
+
+    fn present(&self) -> Result<bool, DiffError> {
+        match self {
+            Want::Disk(path, _) => Ok(path.is_file()),
+            Want::Commit(name, path) => {
+                let (repo, inside) = repository(path)?;
+                let revision = revision(&repo, name)?;
+                Ok(repo.git().succeeds(&["cat-file", "-e", &format!("{}:{inside}", revision.id)]))
+            }
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Want::Disk(_, Version::Working) => "the working tree".into(),
+            Want::Disk(path, _) => path.display().to_string(),
+            Want::Commit(name, _) => name.clone(),
+        }
+    }
+}
+
+fn wanted(kind: DocKind, args: &[String], cwd: &Path) -> Result<[Want; 2], DiffError> {
     let mut specs: Vec<Spec> = args.iter().map(|arg| parse(kind, arg, cwd)).collect::<Result<_, _>>()?;
     let usage = || DiffError::Argument(USAGE.into());
     let revisions_then_file = specs.len() > 1 && matches!(specs.last(), Some(Spec::File(_))) && specs[..specs.len() - 1].iter().all(|spec| matches!(spec, Spec::Revision(_) | Spec::Range(..)));
-    let (before, after) = if revisions_then_file || matches!(specs[..], [Spec::File(_)]) {
+    Ok(if revisions_then_file || matches!(specs[..], [Spec::File(_)]) {
         let Some(Spec::File(path)) = specs.pop() else { return Err(usage()) };
         let revisions: Vec<String> = specs
             .into_iter()
@@ -272,28 +305,46 @@ pub fn resolve_pair(kind: DocKind, args: &[String], cwd: &Path) -> Result<Pair, 
             })
             .collect();
         match &revisions[..] {
-            [] => (committed(kind, "HEAD", path.clone())?, Side::on_disk(path, Version::Working)?),
-            [from] => (committed(kind, from, path.clone())?, Side::on_disk(path, Version::Working)?),
-            [from, to] => (committed(kind, from, path.clone())?, committed(kind, to, path)?),
+            [] => [Want::Commit("HEAD".into(), path.clone()), Want::Disk(path, Version::Working)],
+            [from] => [Want::Commit(from.clone(), path.clone()), Want::Disk(path, Version::Working)],
+            [from, to] => [Want::Commit(from.clone(), path.clone()), Want::Commit(to.clone(), path)],
             _ => return Err(usage()),
         }
     } else {
         match <[Spec; 1]>::try_from(specs) {
-            Ok([Spec::At(name, path)]) => (committed(kind, &name, path.clone())?, Side::on_disk(path, Version::Working)?),
+            Ok([Spec::At(name, path)]) => [Want::Commit(name, path.clone()), Want::Disk(path, Version::Working)],
             Ok(_) => return Err(usage()),
             Err(specs) => {
                 let Ok([first, second]) = <[Spec; 2]>::try_from(specs) else { return Err(usage()) };
                 match (first, second) {
-                    (Spec::File(a), Spec::File(b)) => (Side::on_disk(a, Version::File)?, Side::on_disk(b, Version::File)?),
-                    (Spec::At(a, p), Spec::At(b, q)) => (committed(kind, &a, p)?, committed(kind, &b, q)?),
-                    (Spec::At(a, p), Spec::File(q)) => (committed(kind, &a, p)?, Side::on_disk(q, Version::File)?),
-                    (Spec::File(p), Spec::At(b, q)) => (Side::on_disk(p, Version::File)?, committed(kind, &b, q)?),
-                    (Spec::At(a, p), Spec::Revision(b)) => (committed(kind, &a, p.clone())?, committed(kind, &b, p)?),
-                    (Spec::Revision(a), Spec::At(b, q)) => (committed(kind, &a, q.clone())?, committed(kind, &b, q)?),
+                    (Spec::File(a), Spec::File(b)) => [Want::Disk(a, Version::File), Want::Disk(b, Version::File)],
+                    (Spec::At(a, p), Spec::At(b, q)) => [Want::Commit(a, p), Want::Commit(b, q)],
+                    (Spec::At(a, p), Spec::File(q)) => [Want::Commit(a, p), Want::Disk(q, Version::File)],
+                    (Spec::File(p), Spec::At(b, q)) => [Want::Disk(p, Version::File), Want::Commit(b, q)],
+                    (Spec::At(a, p), Spec::Revision(b)) => [Want::Commit(a, p.clone()), Want::Commit(b, p)],
+                    (Spec::Revision(a), Spec::At(b, q)) => [Want::Commit(a, q.clone()), Want::Commit(b, q)],
                     _ => return Err(usage()),
                 }
             }
         }
-    };
-    Ok(Pair { kind, before, after })
+    })
+}
+
+pub fn resolve_pair(kind: DocKind, args: &[String], cwd: &Path) -> Result<Pair, DiffError> {
+    let [before, after] = wanted(kind, args, cwd)?;
+    Ok(Pair { kind, before: before.load(kind)?, after: after.load(kind)? })
+}
+
+pub fn absent_sides(kind: DocKind, args: &[String], cwd: &Path) -> Result<[Option<String>; 2], DiffError> {
+    let [before, after] = wanted(kind, args, cwd)?;
+    let absent = |side: &Want| Ok::<_, DiffError>((!side.present()?).then(|| side.name()));
+    Ok([absent(&before)?, absent(&after)?])
+}
+
+pub fn named_design(arg: &str, cwd: &Path) -> Option<PathBuf> {
+    let path = cwd.join(arg);
+    if path.exists() || (looks_like_design(&path) && !arg.contains(':')) {
+        return Some(path);
+    }
+    arg.split_once(':').filter(|(revision, file)| revision.len() > 1 && !file.is_empty()).map(|(_, file)| cwd.join(file))
 }

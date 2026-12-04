@@ -19,9 +19,9 @@ use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 
 pub use board::{diff_boards, layer_name};
-pub use report::{json_report, markdown_report, text_report};
+pub use report::{json_report, markdown_report, text_report, NO_CHANGES};
 pub use schematic::diff_schematics;
-pub use source::{resolve_pair, DocKind, Pair, Revision, Side, Version};
+pub use source::{absent_sides, named_design, resolve_pair, DocKind, Pair, Revision, Side, Version};
 
 const RENAMED_FROM: &str = "renamed from";
 

@@ -1,3 +1,6 @@
+use serde_json::json;
+
+use crate::ax::{Compared, DiffReport, DocumentDiff, Fault, Hint, diff_targets, toon};
 use crate::core::pcb_item::move_footprint;
 use crate::geom::V2;
 use crate::pcb::board::Board;
@@ -198,6 +201,49 @@ fn versions_resolve_from_git_and_from_files() {
     assert!(resolve(&["b.kicad_pcb", "copy.kicad_pcb"]).unwrap().diff().unwrap().is_empty());
     assert!(resolve(&["nope", "b.kicad_pcb"]).unwrap_err().to_string().contains("is not a commit"));
     assert!(resolve(&["HEAD", "copy.kicad_pcb"]).unwrap_err().to_string().contains("does not exist in HEAD"));
+}
+
+fn change_list(sources: &[&str], cwd: &std::path::Path, limit: usize) -> DiffReport {
+    let sources: Vec<String> = sources.iter().map(|source| source.to_string()).collect();
+    let documents = diff_targets(&sources, None, cwd)
+        .unwrap()
+        .into_iter()
+        .map(|target| match target {
+            Compared::Both(pair) => DocumentDiff { kind: pair.kind, file: pair.name(), outcome: Ok(pair.diff().unwrap()) },
+            Compared::OneSided { kind, file, absent } => DocumentDiff { kind, file, outcome: Err(absent) },
+        })
+        .collect();
+    DiffReport { compared: "a \u{2192} b".into(), documents, limit, pictures: Vec::new(), picture_error: None }
+}
+
+#[test]
+fn a_change_list_counts_cuts_with_the_recovery_call_and_says_when_nothing_differs() {
+    let temp = Temp::new();
+    repository(temp.path(), &[("b.kicad_pcb", &board_text(&[FOOTPRINT, GROUND, INNER]))]);
+    let clean = change_list(&["b.kicad_pro"], temp.path(), 50);
+    assert_eq!(toon::to_string(&clean), format!("compared: a \u{2192} b\ndifferences: 0\nsummary: {}\ndocuments[1]{{view,file,added,removed,moved,changed}}:\n  board,b.kicad_pcb,0,0,0,0", report::NO_CHANGES));
+    write(temp.path(), "b.kicad_pcb", &board_text(&[&FOOTPRINT.replace("\"10k\"", "\"4k7\"")]));
+    let cut = change_list(&["b.kicad_pro"], temp.path(), 1);
+    let total = cut.differences();
+    assert!(total > 1, "{total}");
+    let text = toon::to_string(&cut);
+    assert!(text.contains(&format!("\nboard_showing: 1 of {total}\nboard[1]{{status,category,name,change}}:\n  changed,Parts,R1,")), "{text}");
+    let hints = cut.next(&[("versions", json!(["b.kicad_pro"]))]);
+    assert_eq!(hints, [Hint::new("diff", "the same comparison with every change listed").arg("versions", json!(["b.kicad_pro"])).arg("limit", total)]);
+}
+
+#[test]
+fn a_document_of_one_version_only_is_named_and_one_of_neither_is_left_out() {
+    let temp = Temp::new();
+    repository(temp.path(), &[("readme", "x")]);
+    write(temp.path(), "b.kicad_pcb", &board_text(&[FOOTPRINT]));
+    git_in(temp.path(), &["add", "b.kicad_pcb"]);
+    let new = change_list(&["b.kicad_pro"], temp.path(), 50);
+    assert_eq!(toon::to_string(&new), "compared: a \u{2192} b\ndifferences: 1\nboard_one_sided: \"b.kicad_pcb is not in HEAD, so its items are not listed\"");
+    let missing = diff_targets(&["c.kicad_pro".to_owned()], None, temp.path()).err().unwrap();
+    assert_eq!((missing.error, missing.target.as_deref()), (Fault::NotFound, Some("c.kicad_pro")));
+    let view = diff_targets(&["b.kicad_pcb".to_owned()], Some(DocKind::Schematic), temp.path()).err().unwrap();
+    assert_eq!(view.cause, "b.kicad_pcb holds no schematic");
 }
 
 #[test]

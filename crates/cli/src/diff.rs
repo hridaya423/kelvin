@@ -82,21 +82,21 @@ fn parse(kind: DocKind, args: &[String]) -> Result<Option<Request>, String> {
     Ok(Some(request))
 }
 
-type Picture = Option<Result<Vec<u8>, String>>;
+pub(crate) type Picture = Option<Result<Vec<u8>, String>>;
 
-fn compare(pair: &Pair, request: &Request) -> Result<(Diff, Picture), DiffError> {
+pub(crate) fn compare(pair: &Pair, strip: impl FnOnce(&Diff) -> Option<StripOptions>) -> Result<(Diff, Picture), DiffError> {
     let title = pair.title();
     match pair.kind {
         DocKind::Board => {
             let (before, after) = (pair.before.board()?, pair.after.board()?);
             let diff = diff_boards(&before, &after);
-            let picture = request.output.as_ref().map(|_| board_strip(&before, &after, &diff, &title, &request.strip));
+            let picture = strip(&diff).map(|options| board_strip(&before, &after, &diff, &title, &options));
             Ok((diff, picture))
         }
         DocKind::Schematic => {
             let (before, after) = (pair.before.schematic()?, pair.after.schematic()?);
             let diff = diff_schematics(&before, &after)?;
-            let picture = request.output.as_ref().map(|_| schematic_strip(&before, &after, &diff, &title, &request.strip));
+            let picture = strip(&diff).map(|options| schematic_strip(&before, &after, &diff, &title, &options));
             Ok((diff, picture))
         }
     }
@@ -105,7 +105,7 @@ fn compare(pair: &Pair, request: &Request) -> Result<(Diff, Picture), DiffError>
 fn execute(kind: DocKind, request: &Request) -> Result<Outcome, String> {
     let here = std::env::current_dir().map_err(|error| format!("the current directory: {error}"))?;
     let pair = resolve_pair(kind, &request.sources, &here).map_err(|error| error.to_string())?;
-    let (diff, picture) = compare(&pair, request).map_err(|error| error.to_string())?;
+    let (diff, picture) = compare(&pair, |_| request.output.is_some().then_some(request.strip)).map_err(|error| error.to_string())?;
     let picture = picture.transpose().map_err(|failure| format!("no GPU device for rendering: {failure}; run without -o for the summary"))?;
     let mut outcome = Outcome::default();
     if let (Some(path), Some(picture)) = (&request.output, picture) {

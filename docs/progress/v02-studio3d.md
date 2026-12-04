@@ -127,7 +127,9 @@ Commits 3ca2ecb35..HEAD on `lane/studio3d`.
 ## Remaining
 
 - The 3D oracle gates (`xtask render3d-compare*`) need a real `kicad-cli`; the one on this Mac is a 0-byte file.
-  Run them on the PC. The classic path is unchanged by construction (see Verification).
+  Run them on the PC. On macOS the xtask oracles write to a hard-coded `D:/kelvin/oracle/...`, which becomes a
+  folder named `D:` inside the worktree (`xtask/src/plot.rs:7`, `variants.rs:13`, the 3D render gate); I removed the
+  one my run made. The classic path is unchanged by construction (see Verification).
 - The app's frame time was measured headless (`--bench` GPU time, rune `--trace` CPU time); a windowed run at
   2880x1800 needs the user's desktop session.
 - Depth of field and solder fillets (pcb2blender has both) are not in the spec; not done.

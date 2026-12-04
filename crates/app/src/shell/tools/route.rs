@@ -767,8 +767,8 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
                 r.preview = preview;
             }
             highlight(s, &step.nets);
-            if step.applied.is_some() {
-                s.refresh(crate::shell::BoardChange::Whole);
+            if let Some(applied) = &step.applied {
+                s.refresh_after(&applied.diff);
             }
             if let Some(note) = step.note {
                 s.toast("Routing", note, false);

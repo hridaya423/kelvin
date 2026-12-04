@@ -1,4 +1,5 @@
 // Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: the family list that the alias rules of KiCad's fontconfig configuration (etc/fonts/conf.d, in fontconfig_aliases.txt) give, then style string, slant and weight within the first family that exists.
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -47,13 +48,15 @@ fn family_list(name: &str) -> Vec<String> {
     families
 }
 
-fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>)> {
-    static DATABASE: OnceLock<Mutex<(fontdb::Database, Vec<PathBuf>)>> = OnceLock::new();
+pub(super) type Found = HashMap<(String, bool, bool), Option<FoundFont>>;
+
+pub(super) fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>, Found)> {
+    static DATABASE: OnceLock<Mutex<(fontdb::Database, Vec<PathBuf>, Found)>> = OnceLock::new();
     let mut guard = DATABASE
         .get_or_init(|| {
             let mut database = fontdb::Database::new();
             database.load_system_fonts();
-            Mutex::new((database, Vec::new()))
+            Mutex::new((database, Vec::new(), HashMap::new()))
         })
         .lock()
         .expect("font database lock");
@@ -61,6 +64,7 @@ fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontd
         if !guard.1.contains(file) {
             guard.0.load_font_file(file).ok();
             guard.1.push(file.clone());
+            guard.2.clear();
         }
     }
     guard
@@ -157,10 +161,19 @@ fn contains_any(text: &str, words: &[&str]) -> bool {
 }
 
 pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Option<FoundFont> {
+    let mut guard = database(embedded_files);
+    let key = (font_name.to_owned(), bold, italic);
+    if let Some(found) = guard.2.get(&key) {
+        return found.clone();
+    }
+    let found = match_font(&guard.0, font_name, bold, italic);
+    guard.2.insert(key, found.clone());
+    found
+}
+
+pub(super) fn match_font(database: &fontdb::Database, font_name: &str, bold: bool, italic: bool) -> Option<FoundFont> {
     let lower_name = font_name.to_lowercase();
     let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
-    let database = database(embedded_files);
-    let database = &database.0;
     let id = family_list(font_name).iter().enumerate().find_map(|(at, family)| best_in_family(database, family, bold, italic, false).or_else(|| if at == 0 { best_in_family(database, family, bold, italic, true) } else { None }))?;
     let face = database.face(id)?;
     let file = match &face.source {

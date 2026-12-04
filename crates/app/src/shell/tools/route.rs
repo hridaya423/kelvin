@@ -22,10 +22,14 @@ use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
 
 mod autoroute;
+mod worker;
 #[cfg(test)]
 mod action_tests;
+#[cfg(test)]
+mod worker_tests;
 
 pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
+pub use worker::Worker;
 use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -95,6 +99,8 @@ pub struct Route {
     drag_origin: V2,
     dynamic_ratsnest: super::inline_drag::Lines,
     pub(super) shades: Vec<Vec<V2>>,
+    pending: Option<Value>,
+    sent_at: f64,
 }
 
 impl Route {
@@ -714,6 +720,7 @@ pub fn place_via_on(s: &mut State, via_type: &str, layer: &str) {
 }
 
 pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Result<(), CommandError> {
+    run_pending_move(s);
     let engine = s.engine.as_mut().ok_or_else(|| CommandError::Refused("no board is open".to_owned()))?;
     let step = engine.route_step(name, &args)?;
     let preview = engine.route_preview().unwrap_or_default();
@@ -744,7 +751,58 @@ fn at(s: &State, point: V2) -> Value {
     json!([p.x, p.y])
 }
 
+pub fn run_pending_move(s: &mut State) {
+    if let Some(args) = route(s).and_then(|r| r.pending.take()) {
+        step(s, "route.move", args);
+    }
+}
+
+fn send_move(s: &mut State, args: Value) {
+    let now = s.ui.now;
+    let Some(engine) = s.engine.as_mut() else { return };
+    if engine.route_lent() {
+        if let Some(r) = route(s) {
+            r.pending = Some(args);
+        }
+        return;
+    }
+    let (Some(loan), Some(waker)) = (engine.lend_route_tool(), s.waker.clone()) else {
+        step(s, "route.move", args);
+        return;
+    };
+    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, args);
+    if let Some(r) = route(s) {
+        r.sent_at = now;
+    }
+}
+
+pub fn take_moved(s: &mut State) -> bool {
+    let Some(engine) = s.engine.as_mut() else { return false };
+    let Some(result) = engine.take_route_back() else { return false };
+    let preview = engine.route_preview().unwrap_or_default();
+    let now = s.ui.now;
+    if let Some(r) = route(s).filter(|r| r.routing) {
+        eprintln!("kelvin: route move shown {:.1} ms after the pointer", (now - r.sent_at) * 1000.0);
+        shown(s, "route.move", result, preview);
+    } else if let Ok(applied) = result.as_ref().map(|step| &step.applied)
+        && let Some(applied) = applied
+    {
+        s.refresh_after(&applied.diff);
+    }
+    if let Some(args) = route(s).and_then(|r| r.pending.take()) {
+        send_move(s, args);
+    }
+    true
+}
+
 fn step(s: &mut State, name: &str, args: Value) -> bool {
+    if name == "route.cancel" {
+        if let Some(r) = route(s) {
+            r.pending = None;
+        }
+    } else if name != "route.move" {
+        run_pending_move(s);
+    }
     let (pads, tracks) = (s.ui.pcbnew.editing_magnetic_pads != grid::NO_EFFECT, s.ui.pcbnew.editing_magnetic_tracks != grid::NO_EFFECT);
     let Some(engine) = s.engine.as_mut() else { return false };
     if matches!(name, "route.start" | "route.drag") {
@@ -752,6 +810,10 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     }
     let result = engine.route_step(name, &args);
     let preview = engine.route_preview().unwrap_or_default();
+    shown(s, name, result, preview)
+}
+
+fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteStep, CommandError>, preview: Preview) -> bool {
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
     }
@@ -841,9 +903,15 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     r.snapper = snapper;
     r.cursor = Some((cursor, anchor));
     r.moved = r.dragging;
-    if r.routing {
-        step(s, "route.move", json!({ "at": at(s, cursor) }));
-        refresh_shades(s, cursor);
+    let (routing, lent) = (r.routing, !r.dragging && !r.looping);
+    if routing {
+        let args = json!({ "at": at(s, cursor) });
+        if lent && s.waker.is_some() {
+            send_move(s, args);
+        } else {
+            step(s, "route.move", args);
+            refresh_shades(s, cursor);
+        }
     }
     true
 }

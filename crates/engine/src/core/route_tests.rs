@@ -789,3 +789,59 @@ fn the_via_type_of_the_place_via_step_is_the_type_of_the_via_that_the_route_leav
         assert_eq!(types, [expected], "{via_type}");
     }
 }
+
+fn segments(engine: &Engine) -> Vec<(V2, V2, i32)> {
+    let mut found: Vec<(V2, V2, i32)> = engine.design().pcb().tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(t) => Some((t.start, t.end, t.width)),
+        BoardTrack::Via(_) => None,
+    }).collect();
+    found.sort_by_key(|&(a, b, w)| (a.x, a.y, b.x, b.y, w));
+    found
+}
+
+fn lent_move(engine: &mut Engine, at: Value, delay: std::time::Duration) -> std::thread::JoinHandle<()> {
+    let mut loan = engine.lend_route_tool().expect("a tool that routes is lent");
+    assert!(engine.lend_route_tool().is_none(), "one loan at a time");
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        loan.run("route.move", &json!({ "at": at }));
+        loan.give_back();
+    })
+}
+
+#[test]
+fn a_move_on_a_lent_tool_answers_as_the_step_does_and_a_later_step_or_edit_waits_for_it() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let (mut direct, mut lent) = (board("route-lend-a", &layout), board("route-lend-b", &layout));
+    for engine in [&mut direct, &mut lent] {
+        step(engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    }
+    for at in [mm(20.0, 10.0), mm(25.0, 15.0)] {
+        let want = step(&mut direct, "route.move", json!({ "at": at.clone() }));
+        lent_move(&mut lent, at, std::time::Duration::ZERO).join().unwrap();
+        let got = lent.take_route_back().expect("the loan came back").unwrap();
+        assert_eq!(got, want);
+        assert_eq!(lent.route_preview(), direct.route_preview());
+        assert!(lent.take_route_back().is_none(), "a loan comes back once");
+    }
+
+    let mover = lent_move(&mut lent, mm(20.0, 10.0), std::time::Duration::from_millis(50));
+    assert!(lent.take_route_back().is_none(), "the move still runs");
+    step(&mut direct, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    let want = step(&mut direct, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    let got = step(&mut lent, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    mover.join().unwrap();
+    assert_eq!(got, want, "the fix ran after the lent move");
+    assert!(lent.take_route_back().is_none(), "the fix took the tool back");
+
+    let mover = lent_move(&mut lent, mm(25.0, 15.0), std::time::Duration::from_millis(50));
+    step(&mut direct, "route.move", json!({ "at": mm(25.0, 15.0) }));
+    let id = "dddddddd-0000-4000-8000-000000000002";
+    let edit = [call("item.move", json!({ "ids": [id], "dx": 1_000_000, "dy": 0 }))];
+    direct.apply_batch(&edit).unwrap();
+    lent.apply_batch(&edit).unwrap();
+    mover.join().unwrap();
+    assert!(!segments(&lent).is_empty(), "the edit committed the fixed part first");
+    assert_eq!(segments(&lent), segments(&direct));
+    assert!(lent.take_route_back().is_none());
+}

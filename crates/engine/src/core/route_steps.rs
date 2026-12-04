@@ -2,6 +2,9 @@
 // onLayerCommand, onViaCommand, handlePnSCornerModeChange, the track and via size menu, and CustomTrackWidthDialog)
 // as the steps of a routing session.
 
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+
 use serde::Serialize;
 
 use crate::geom::direction45::CornerMode;
@@ -29,6 +32,7 @@ pub struct StepDef {
 #[derive(Default)]
 pub(super) struct RouteSession {
     pub(super) tool: Option<RouterTool>,
+    pub(super) lent: Option<Receiver<RouteLoan>>,
     pub(super) size_choice: Option<SizeChoice>,
     pub(super) layer_pairs: Option<LayerPairSettings>,
     pub(super) settings: Option<RoutingSettings>,
@@ -41,8 +45,64 @@ impl std::fmt::Debug for RouteSession {
     }
 }
 
+pub struct RouteLoan {
+    tool: RouterTool,
+    board: Arc<Board>,
+    ran: Result<Option<String>, CommandError>,
+    back: Sender<RouteLoan>,
+}
+
+impl RouteLoan {
+    pub fn run(&mut self, name: &str, args: &serde_json::Value) {
+        self.ran = find_route_step(name)
+            .ok_or_else(|| CommandError::UnknownCommand(name.to_string()))
+            .and_then(|def| Ok((def, Args::parse(def.args, args)?)))
+            .and_then(|(def, args)| (def.run)(&mut self.tool, &self.board, &args));
+    }
+
+    pub fn give_back(self) {
+        let back = self.back.clone();
+        let _ = back.send(self);
+    }
+}
+
 impl RouteSession {
+    pub(super) fn lend(&mut self, board: Arc<Board>) -> Option<RouteLoan> {
+        if self.lent.is_some() || !self.tool.as_mut()?.routing_in_progress() {
+            return None;
+        }
+        let tool = self.tool.take()?;
+        self.size_choice = Some(tool.size_choice());
+        self.layer_pairs = Some(tool.layer_pairs());
+        let (back, lent) = channel();
+        self.lent = Some(lent);
+        Some(RouteLoan { tool, board, ran: Ok(None), back })
+    }
+
+    pub(super) fn reclaim(&mut self) {
+        if let Some(lent) = self.lent.take()
+            && let Ok(loan) = lent.recv()
+        {
+            self.tool = Some(loan.tool);
+        }
+    }
+
+    pub(super) fn returned(&mut self) -> Option<Result<Option<String>, CommandError>> {
+        let loan = match self.lent.as_ref()?.try_recv() {
+            Ok(loan) => loan,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                self.lent = None;
+                return None;
+            }
+        };
+        self.lent = None;
+        self.tool = Some(loan.tool);
+        Some(loan.ran)
+    }
+
     pub(super) fn drop_tool(&mut self) {
+        self.reclaim();
         if let Some(mut tool) = self.tool.take() {
             self.size_choice = Some(tool.size_choice());
             self.layer_pairs = Some(tool.layer_pairs());

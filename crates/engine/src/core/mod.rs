@@ -409,7 +409,7 @@ pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
-pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
+pub use route_steps::{ROUTE_STEPS, RouteLoan, RouteStep, StepDef, find_route_step};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command};
 
 use commit::{Finished, Picker, diff, put_data_in_previous_state};
@@ -1129,6 +1129,25 @@ impl Engine {
         self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
+        self.route_stepped(name, note)
+    }
+
+    pub fn lend_route_tool(&mut self) -> Option<route_steps::RouteLoan> {
+        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
+        self.route.lend(board)
+    }
+
+    pub fn route_lent(&self) -> bool {
+        self.route.lent.is_some()
+    }
+
+    pub fn take_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
+        let ran = self.route.returned()?;
+        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
+    }
+
+    fn route_stepped(&mut self, name: &str, note: Option<String>) -> Result<RouteStep, CommandError> {
+        let tool = self.route.tool.as_mut().expect("a step ran on the tool");
         let status = tool.status();
         let nets = tool.highlight();
         let changes = tool.take_changes();
@@ -1153,6 +1172,7 @@ impl Engine {
     }
 
     fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
+        self.route.reclaim();
         if self.route.tool.is_none() {
             self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
         }
@@ -1164,6 +1184,7 @@ impl Engine {
     }
 
     pub fn route_allows_drc_violations(&mut self) -> bool {
+        self.route.reclaim();
         if let Some(pending) = &self.route.settings {
             return pending.allow_drc_violations();
         }
@@ -1257,6 +1278,7 @@ impl Engine {
     }
 
     pub fn route_dynamic_ratsnest(&mut self) -> Vec<RnDynamicLine> {
+        self.route.reclaim();
         let dragged = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()).map(|(moved, offset)| (moved.to_vec(), offset));
         let Some((moved, offset)) = dragged else {
             self.clear_route_ratsnest();
@@ -1311,6 +1333,7 @@ impl Engine {
     }
 
     fn end_route(&mut self) {
+        self.route.reclaim();
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
             tool.cancel();

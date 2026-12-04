@@ -179,6 +179,7 @@ pub struct Tools {
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
     pub hint: hint::Hint,
+    router: Option<route::Worker>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -1436,6 +1437,7 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx);
+    let routed = route::take_moved(s);
     let accepted = settle_extension_snaps(s, tx);
     let expired = select::poll(s, now) || accepted;
     if let Some(due) = s.tools.select.press_due() {
@@ -1452,7 +1454,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let camera = shown.then_some((index, c.center, c.points_per_nm));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
-    expired | moved | flash_ended | hint::watch(s)
+    routed | expired | moved | flash_ended | hint::watch(s)
 }
 
 pub fn grid(s: &State) -> Option<El> {

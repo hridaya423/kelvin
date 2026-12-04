@@ -660,7 +660,9 @@ static GERBVIEW_DISPLAY: [Row; 16] = [
     GAL_CURSOR_ALWAYS,
 ];
 
-static PACKAGES: [Row; 6] = [
+static PACKAGES: [Row; 8] = [
+    Row::Group("Updates"),
+    Row::Check("Check for Kelvin updates on startup", "system.check_for_kicad_updates"),
     Row::Group("Plugin and Content Manager"),
     Row::Check("Check for package updates on startup", "pcm.check_for_updates"),
     Row::Group("Library Package Handling"),

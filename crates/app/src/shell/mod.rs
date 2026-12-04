@@ -534,6 +534,7 @@ pub struct State {
     saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
+    pub(crate) updates: crate::update_notice::Updates,
     pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -808,6 +809,7 @@ impl State {
             saving: None,
             library_load: None,
             waker: None,
+            updates: Default::default(),
             navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
@@ -909,6 +911,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         s.open_project(path, waker.clone());
     }
     s.background_jobs.set_notify(Some(waker.clone()));
+    crate::update_notice::start(&mut s.updates, waker.clone());
     s.waker = Some(waker);
     s.sync_api_server();
     s.start_queued_gerbers();
@@ -2954,7 +2957,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.take_saved() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
-    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
+    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
@@ -3704,6 +3707,7 @@ Produce PCB")),
     ("bench-drag", tools::bench_drag_scene),
     ("move-free-pad", tools::free_pad_scene),
     ("move-reference", |s| tools::reference_scene(s)),
+    ("update-notice", |s| crate::update_notice::scene(&mut s.updates)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("layer-viewports", |s| layers_panel::viewports::scene(s, false)),
@@ -5681,6 +5685,7 @@ impl State {
         std::mem::swap(&mut fresh.manager, &mut self.manager);
         std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
         std::mem::swap(&mut fresh.palette, &mut self.palette);
+        std::mem::swap(&mut fresh.updates, &mut self.updates);
         fresh.waker = self.waker.take();
         fresh.ui.layer_colors = self.ui.layer_colors;
         fresh.ui.toasts = std::mem::take(&mut self.ui.toasts);

@@ -5,6 +5,7 @@ mod board_statistics;
 mod embedded_files;
 mod generators_dialog;
 mod syntax_help;
+mod update_notice;
 mod bom_dialog;
 mod database_settings;
 mod image_converter;

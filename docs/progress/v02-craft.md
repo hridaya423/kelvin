@@ -34,11 +34,18 @@ Scope: section "craft" of `docs/briefs/v02-lanes.md` (spec 4.2 without split vie
 - Move with Reference and Move Individually stay KiCad's plain moves.
 - KiCad's drag draws a single diagonal wire when a moved pin sits on a junction or directly on another pin (`getConnectedDragItems` marks that new wire `SELECTED_BY_DRAG`, which skips `orthoLineDrag`). The port is exact, so Kelvin keeps it.
 
-## Remaining
+## Fresh-eyes pass (2026-12-04)
 
-- Fresh-eyes pass: dense boards (jetson), far zoom out and in, dark theme, flipped view, text moves, equal spacing and outline strips, differential pair HUD, highlight-collisions mode, reduced motion, keyboard only.
-- `design-slop` audit.
-- Frame numbers again at low load.
+Fixed:
+
+- Guide labels, guide lines, halos and the routing card faded in and out (the UI kit's default for a new element), so a spacing value was unreadable while dragging. All land at once now.
+- Preparing guides on jetson stitched the whole board outline. It walks the Edge.Cuts shapes now; a test checks the targets against the stitched outline. Debug build, load 27 to 54: 66 to 92 ms at the start of a move, of which footprint bodies are 7 to 20 ms and the walk over 330,000 footprint lines is the rest.
+- Pre-existing, found while rendering the flipped view: on a flipped board a click compared mirrored pointer coordinates with unmirrored board geometry, so parts could not be clicked (78 of 272 sampled clicks on pic_programmer differed from the unflipped view). `board.rs` `gather_under`; test `a_click_on_a_flipped_board_finds_what_the_same_click_finds_unflipped`.
+- The differential pair readout overflowed the card; skew and impedance share a line now.
+- A pair ringed its own partner net.
+- Halos at far zoom were blobs; they hide once the clearance is under one point (violations still show).
+
+Judged: `snap/jet-light.png`, `snap/jet-dark.png` (dense board, guides, equal spacing), `snap/text.png`, `snap/edge.png` (board outline), `snap/r6-flip.png`, `snap/keys.png` (keyboard-only move), `snap/route-dark.png`, `snap/route-far.png`, `snap/route-near.png`, `snap/route-pair-light.png`, `snap/route-highlight-dark.png`, `snap/rubber-dark.png`. Reduced motion: the overlays have no motion left; pan coast and flights are covered by `canvas/physics_tests.rs`.
 
 ## Measured limits
 

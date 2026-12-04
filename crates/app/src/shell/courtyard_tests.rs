@@ -6,7 +6,9 @@ use kelvin_engine::kiid::Kiid;
 use super::keymap::Action;
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 struct Pair {
     moving: Kiid,
@@ -14,17 +16,14 @@ struct Pair {
     onto: V2,
 }
 
-fn loaded() -> Option<(State, Pair)> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> (State, Pair) {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = super::View::Board;
     let (moving, from, onto) = super::tools::conflicting_pair(&s).expect("one of the first footprints collides when it moves onto another");
     let pair = Pair { moving, from, onto };
-    Some((s, pair))
+    (s, pair)
 }
 
 fn pointer(s: &State, at: V2) -> [f32; 2] {
@@ -33,7 +32,7 @@ fn pointer(s: &State, at: V2) -> [f32; 2] {
 
 #[test]
 fn moving_a_footprint_onto_another_shades_the_colliding_courtyards_and_the_setting_turns_it_off() {
-    let Some((mut s, pair)) = loaded() else { return crate::test_skip::skipped() };
+    let (mut s, pair) = loaded();
     s.set_selection([pair.moving].into_iter().collect());
     s.ui.pointer = Some(pointer(&s, pair.from));
     s.run(Action::Move);
@@ -55,7 +54,7 @@ fn moving_a_footprint_onto_another_shades_the_colliding_courtyards_and_the_setti
 
 #[test]
 fn a_router_drag_of_a_footprint_shades_the_courtyards_it_comes_onto() {
-    let Some((mut s, pair)) = loaded() else { return crate::test_skip::skipped() };
+    let (mut s, pair) = loaded();
     s.set_selection([pair.moving].into_iter().collect());
     s.ui.pointer = Some(pointer(&s, pair.from));
     s.run(Action::DragTrack45);

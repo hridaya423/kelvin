@@ -118,7 +118,7 @@ pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
         let Item::Board(mut item) = design.get(DocId::Board, slot) else { unreachable!("a board slot holds a board item") };
         let id = item.as_ref().uuid();
         let captured = pickers.iter().rev().find(|picker| picker.target() == Some((DocId::Board, id)));
-        if matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) {
+        if matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) && design.find(id).len() == 1 {
             continue;
         }
         set_net(&mut item, at, net);

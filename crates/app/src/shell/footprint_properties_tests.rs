@@ -8,20 +8,19 @@ use super::palette::form;
 use super::{State, open};
 use crate::shell::viewer3d::models_panel::Browse;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const MODEL: &str = "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.wrl";
 
-fn editor() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn editor() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
     s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
     s.run(Action::FootprintProperties);
-    Some(s)
+    s
 }
 
 fn args(s: &State) -> Value {
@@ -39,7 +38,7 @@ fn footprint(s: &State) -> &kelvin_engine::pcb::footprint::Footprint {
 
 #[test]
 fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check_lists_that_offer_no_technical_layer() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let mut s = editor();
     let held = args(&s);
     assert_eq!(held["name"], json!("SOIC-8_3.9x4.9mm_P1.27mm"));
     assert_eq!(held["custom_layers"], Value::Null);
@@ -82,7 +81,7 @@ fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check
 
 #[test]
 fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let mut s = editor();
     let before = footprint(&s).models.len();
     s.open_document_models();
     assert!(s.palette.form.is_none() && s.viewer3d.models_panel.is_some(), "the panel takes the place of the dialog");
@@ -97,7 +96,7 @@ fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step(
 
 #[test]
 fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footprint_and_the_dialog_comes_back() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let mut s = editor();
     fill(&mut s, "description", "typed before the page");
     let dir = std::env::temp_dir().join(format!("kelvin-fp-embedded-page-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -118,7 +117,7 @@ fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footpri
 
 #[test]
 fn the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let mut s = editor();
     fill(&mut s, "description", "typed before the pages");
     s.open_fp_fields();
     assert!(s.palette.form.is_none() && s.fp_fields.is_some(), "the Fields page takes the place of the dialog");

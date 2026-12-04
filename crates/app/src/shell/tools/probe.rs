@@ -58,10 +58,8 @@ mod tests {
 
     #[test]
     fn a_probe_click_on_a_sheet_below_the_root_adds_the_net_of_that_sheet() {
-        let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
-        if !source.is_dir() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate().is_err() {
-            return crate::test_skip::skipped();
-        }
+        let source = std::path::Path::new(crate::test_ref::demo("simulation/subsheets"));
+        kelvin_engine::sim::simulator::ngspice::Ngspice::locate().expect("the probe tests need libngspice: KELVIN_NGSPICE names it");
         let directory = std::env::temp_dir().join(format!("kelvin-probe-sheet-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
@@ -105,10 +103,7 @@ mod tests {
     #[test]
     fn shift_p_starts_the_probe_and_shift_t_the_tuner_pick_in_the_schematic() {
         use rune::{Key, KeyEvent, Mods, Tx};
-        let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
-        if !source.is_dir() {
-            return crate::test_skip::skipped();
-        }
+        let source = std::path::Path::new(crate::test_ref::demo("simulation/subsheets"));
         let directory = std::env::temp_dir().join(format!("kelvin-probe-keys-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();

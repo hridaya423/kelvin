@@ -1,4 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_io/eagle/pcb_io_eagle.cpp: board loading, layers, plain items, classes, and signals.
+// Port of KiCad 10.0.8 pcbnew/pcb_io/eagle/pcb_io_eagle.cpp: board loading, layers, plain items, classes, and signals,
+// and DIALOG_MAP_LAYERS::OnAutoMatchLayersClicked of pcbnew/dialogs/dialog_map_layers.cpp.
 
 use std::collections::BTreeMap;
 
@@ -173,6 +174,7 @@ pub struct PcbIoEagle {
     pub(super) board: Board,
     pub(super) xpath: Xpath,
     pub(super) library_cache: bool,
+    pub(super) auto_match_layers: bool,
     pub(super) log: WxLog,
     pub(super) file_name: String,
 }
@@ -198,6 +200,7 @@ impl PcbIoEagle {
             board: Board::default(),
             xpath: Xpath::default(),
             library_cache: false,
+            auto_match_layers: false,
             log: WxLog::default(),
             file_name: String::new(),
         }
@@ -309,6 +312,9 @@ impl PcbIoEagle {
             }
             let id = self.default_kicad_layer(self.eagle_layer_id(&layer.name), false);
             map.entry(layer.name.clone()).or_insert(id);
+        }
+        if self.auto_match_layers {
+            map.retain(|_, id| *id != UNSELECTED_LAYER && *id != UNDEFINED_LAYER);
         }
         self.layer_map = map;
     }

@@ -5,7 +5,7 @@ use kelvin_engine::core::Engine;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Format, Out, Reply, Syntax, Views, call};
+use super::{Format, Out, Reply, Syntax, Views, call, diff};
 
 macro_rules! say {
     ($($text:tt)*) => {{
@@ -25,21 +25,28 @@ enum Flag {
     Switch,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Operand {
+    None,
+    Name(&'static str),
+    Versions,
+}
+
 pub(super) struct Command {
     pub(super) name: &'static str,
     pub(super) tool: &'static str,
-    operand: Option<&'static str>,
+    operand: Operand,
     flags: &'static [(&'static str, Flag)],
     what: &'static str,
 }
 
-pub(super) const COMMANDS: [Command; 5] = [
-    Command { name: "summary", tool: "summary", operand: None, flags: &[], what: "board size, layers, counts, unrouted connections, DRC and ERC totals, sheets" },
-    Command { name: "inspect", tool: "summary", operand: Some("of"), flags: &[], what: "one part (U1), pad (U1.3), net (GND) or symbol in detail" },
+pub(super) const COMMANDS: [Command; 6] = [
+    Command { name: "summary", tool: "summary", operand: Operand::None, flags: &[], what: "board size, layers, counts, unrouted connections, DRC and ERC totals, sheets" },
+    Command { name: "inspect", tool: "summary", operand: Operand::Name("of"), flags: &[], what: "one part (U1), pad (U1.3), net (GND) or symbol in detail" },
     Command {
         name: "find",
         tool: "find",
-        operand: None,
+        operand: Operand::None,
         flags: &[
             ("kind", Flag::Text),
             ("ref", Flag::Text),
@@ -57,16 +64,23 @@ pub(super) const COMMANDS: [Command; 5] = [
     Command {
         name: "check",
         tool: "check",
-        operand: None,
+        operand: Operand::None,
         flags: &[("erc", Flag::Switch), ("box", Flag::Box), ("near", Flag::Place), ("radius", Flag::Number), ("parts", Flag::List), ("per-rule", Flag::Integer)],
         what: "DRC on the board, a box, an area around a target or named parts; ERC with --erc",
     },
     Command {
         name: "render",
         tool: "render",
-        operand: None,
+        operand: Operand::None,
         flags: &[("view", Flag::Text), ("focus", Flag::Text), ("box", Flag::Box), ("sheet", Flag::Text), ("annotate", Flag::List), ("size", Flag::Integer), ("out", Flag::Text)],
         what: "a PNG of the board or a sheet, cropped and annotated; --out names the file",
+    },
+    Command {
+        name: "diff",
+        tool: "diff",
+        operand: Operand::Versions,
+        flags: &[("view", Flag::Text), ("limit", Flag::Integer), ("out", Flag::Text), ("theme", Flag::Text), ("crops", Flag::Integer)],
+        what: "what changed since HEAD, or between revisions or files: the items added, removed, moved and changed, and an annotated before/after PNG of each changed document",
     },
 ];
 
@@ -101,6 +115,9 @@ fn command(argv: &[String]) -> i32 {
         Err(message) => return usage(&message, command),
     };
     let out = Out { format: if parsed.json { Format::Json } else { Format::Toon }, syntax: Syntax::Shell };
+    if command.is_some_and(|command| command.operand == Operand::Versions) {
+        return compare_versions(parsed, out);
+    }
     let mut engine = match open(parsed.project.as_deref()) {
         Ok(engine) => engine,
         Err(error) if command.is_none() => {
@@ -143,6 +160,22 @@ fn command(argv: &[String]) -> i32 {
     }
 }
 
+fn compare_versions(parsed: Parsed, out: Out) -> i32 {
+    let answered = std::env::current_dir()
+        .map_err(|error| AxError::new(Fault::Refused, None, format!("the current folder: {error}"), "run in a folder that can be read"))
+        .and_then(|cwd| diff::diff(Value::Object(parsed.args), parsed.project.as_deref(), &cwd, out));
+    match answered {
+        Ok(answer) => {
+            say!("{}", answer.text);
+            i32::from(answer.undrawn)
+        }
+        Err(error) => {
+            say!("{}", out.error(&error));
+            1
+        }
+    }
+}
+
 fn write_picture(reply: Reply, path: Option<PathBuf>, out: Out) -> Result<String, AxError> {
     let Some(png) = reply.images.first() else { return Ok(reply.text) };
     let path = path.unwrap_or_else(|| PathBuf::from(DEFAULT_PICTURE));
@@ -169,13 +202,17 @@ pub(super) fn parse_flags(command: Option<&Command>, words: &[String]) -> Result
     let mut words = words.iter();
     while let Some(word) = words.next() {
         let Some(flag) = word.strip_prefix("--") else {
-            match command.and_then(|command| command.operand) {
-                Some(operand) if !parsed.args.contains_key(operand) => {
+            match command.map(|command| command.operand) {
+                Some(Operand::Name(operand)) if !parsed.args.contains_key(operand) => {
                     parsed.args.insert(operand.to_owned(), json!(word));
-                    continue;
+                }
+                Some(Operand::Versions) => {
+                    let versions = parsed.args.entry("versions").or_insert_with(|| json!([]));
+                    versions.as_array_mut().expect("versions are a list").push(json!(word));
                 }
                 _ => return Err(format!("unexpected word `{word}`")),
             }
+            continue;
         };
         let (flag, inline) = match flag.split_once('=') {
             Some((flag, value)) => (flag, Some(value.to_owned())),
@@ -192,8 +229,11 @@ pub(super) fn parse_flags(command: Option<&Command>, words: &[String]) -> Result
             }
         }
     }
-    if let Some(operand) = command.and_then(|command| command.operand).filter(|operand| !parsed.args.contains_key(*operand)) {
-        return Err(format!("{} needs a {}", command.expect("an operand belongs to a command").name, operand_word(operand)));
+    if let Some(command) = command
+        && let Operand::Name(operand) = command.operand
+        && !parsed.args.contains_key(operand)
+    {
+        return Err(format!("{} needs a {}", command.name, operand_word(operand)));
     }
     Ok(parsed)
 }
@@ -227,11 +267,19 @@ fn typed(flag: &str, kind: Flag, given: Option<String>) -> Result<Value, String>
 
 fn usage(message: &str, command: Option<&Command>) -> i32 {
     let help = match command {
-        Some(command) => format!("usage: kelvin ax {}{}{} [{COMMON}]", command.name, command.operand.map_or(String::new(), |_| " NAME".to_owned()), flags_of(command)),
+        Some(command) => format!("usage: kelvin ax {}{}{} [{COMMON}]", command.name, operand_help(command.operand), flags_of(command)),
         None => home_commands(),
     };
     say!("error: {message}\n{help}");
     2
+}
+
+fn operand_help(operand: Operand) -> &'static str {
+    match operand {
+        Operand::None => "",
+        Operand::Name(_) => " NAME",
+        Operand::Versions => " [REV[..REV]] [FILE]",
+    }
 }
 
 fn flags_of(command: &Command) -> String {
@@ -258,7 +306,7 @@ struct Row {
 
 fn rows() -> Vec<Row> {
     let mut rows = vec![Row { command: "kelvin ax".to_owned(), what: "the state of the project in this folder" }];
-    rows.extend(COMMANDS.iter().map(|command| Row { command: format!("kelvin ax {}{}", command.name, command.operand.map_or("", |_| " NAME")), what: command.what }));
+    rows.extend(COMMANDS.iter().map(|command| Row { command: format!("kelvin ax {}{}", command.name, operand_help(command.operand)), what: command.what }));
     rows.push(Row { command: "kelvin ax setup --print".to_owned(), what: "a SKILL.md and the MCP registration for Claude Code, Codex and Cursor" });
     rows
 }
@@ -293,7 +341,7 @@ fn open(project: Option<&str>) -> Result<Engine, AxError> {
     Engine::open(&path).map_err(|error| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), error.to_string(), "pass --project with a .kicad_pro, .kicad_sch or .kicad_pcb file"))
 }
 
-fn find_project(dir: &Path) -> Result<PathBuf, AxError> {
+pub(super) fn find_project(dir: &Path) -> Result<PathBuf, AxError> {
     let entries: Vec<PathBuf> = std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.path()).collect()).unwrap_or_default();
     for extension in ["kicad_pro", "kicad_pcb", "kicad_sch"] {
         let mut found: Vec<&PathBuf> = entries.iter().filter(|path| path.extension().is_some_and(|ext| ext == extension)).collect();
@@ -312,7 +360,7 @@ fn find_project(dir: &Path) -> Result<PathBuf, AxError> {
 
 pub fn skill() -> String {
     let mut text = String::from(
-        "---\nname: kelvin\ndescription: Read, check, picture and edit KiCad designs with the kelvin CLI. Use for any task on a .kicad_pro, .kicad_pcb or .kicad_sch file: board facts, parts near a part, nets, DRC and ERC, pictures of a part, net or violation.\n---\n\n# Kelvin\n\n`kelvin ax` reads the KiCad project in the current folder, or the file that `--project PATH` names, and replies in TOON: `key: value` lines, and tables written `name[N]{col,col}:` with one row per line. `--json` replies in JSON instead.\n\n## Commands\n\n| Command | Replies with |\n| --- | --- |\n",
+        "---\nname: kelvin\ndescription: Read, check, picture, compare and edit KiCad designs with the kelvin CLI. Use for any task on a .kicad_pro, .kicad_pcb or .kicad_sch file: board facts, parts near a part, nets, DRC and ERC, pictures of a part, net or violation, what a git revision or pull request changed.\n---\n\n# Kelvin\n\n`kelvin ax` reads the KiCad project in the current folder, or the file that `--project PATH` names, and replies in TOON: `key: value` lines, and tables written `name[N]{col,col}:` with one row per line. `--json` replies in JSON instead.\n\n## Commands\n\n| Command | Replies with |\n| --- | --- |\n",
     );
     for row in rows() {
         text.push_str(&format!("| `{}` | {} |\n", row.command, row.what));
@@ -324,7 +372,7 @@ pub fn skill() -> String {
         }
     }
     text.push_str(
-        "\nNames work everywhere: parts `U1`, pads `U1.3`, nets `GND` or `/USB/D_P`, layers `F.Cu`. Lengths and positions are in mm.\n\n## Reading replies\n\n- `next` lists commands that follow from the reply; run them as written.\n- `showing: 50 of 312` means the list was cut; raise `--limit` or narrow the filters.\n- An error has `error`, `cause` and `hint`; the hint says what to change. Exit codes: 0 done, 1 error, 2 bad flag.\n- `render` writes a PNG (`--out FILE`, default `kelvin-render.png`) and prints its path; open the picture to look at it.\n\n## Editing\n\nEdits go through MCP: `kelvin mcp PROJECT` serves the tools summary, find, check, render, edit, query, search, open, save and undo. `edit` takes engine commands with names in place of ids, `preview: true` for a dry run, and makes one undo step.\n",
+        "\nNames work everywhere: parts `U1`, pads `U1.3`, nets `GND` or `/USB/D_P`, layers `F.Cu`. Lengths and positions are in mm.\n\n## Reading replies\n\n- `next` lists commands that follow from the reply; run them as written.\n- `showing: 50 of 312` means the list was cut; raise `--limit` or narrow the filters.\n- An error has `error`, `cause` and `hint`; the hint says what to change. Exit codes: 0 done, 1 error, 2 bad flag.\n- `render` writes a PNG (`--out FILE`, default `kelvin-render.png`) and prints its path; open the picture to look at it.\n- `diff` alone compares HEAD with the saved files; `diff main..HEAD` compares two revisions. It writes `kelvin-diff-schematic.png` and `kelvin-diff-board.png` (or `--out FILE`) for a pull request; `differences: 0` means nothing changed.\n\n## Editing\n\nEdits go through MCP: `kelvin mcp PROJECT` serves the tools summary, find, check, render, edit, query, search, open, save and undo. `edit` takes engine commands with names in place of ids, `preview: true` for a dry run, and makes one undo step.\n",
     );
     text
 }
@@ -383,6 +431,9 @@ mod tests {
         let inspect = COMMANDS.iter().find(|command| command.name == "inspect");
         assert_eq!(Value::Object(parse_flags(inspect, &words("U1.3")).unwrap().args), json!({ "of": "U1.3" }));
         assert!(parse_flags(inspect, &[]).is_err());
+        let diff = COMMANDS.iter().find(|command| command.name == "diff");
+        assert_eq!(Value::Object(parse_flags(diff, &words("main HEAD hw/x.kicad_pro --view board")).unwrap().args), json!({ "versions": ["main", "HEAD", "hw/x.kicad_pro"], "view": "board" }));
+        assert_eq!(Value::Object(parse_flags(diff, &[]).unwrap().args), json!({}));
     }
 
     #[test]

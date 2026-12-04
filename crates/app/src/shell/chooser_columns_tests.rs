@@ -3,14 +3,15 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, chooser, chooser_columns, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
-    Some(s)
+    s
 }
 
 fn shown(s: &State) -> Vec<String> {
@@ -19,7 +20,7 @@ fn shown(s: &State) -> Vec<String> {
 
 #[test]
 fn select_columns_lists_the_available_columns_and_the_choice_changes_the_shown_columns_of_the_symbol_chooser() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     chooser::scene(&mut s, "resistor", false);
     assert_eq!(shown(&s), ["Item", "Description"], "the default columns");
     s.run(Action::SelectLibTreeColumns);
@@ -45,7 +46,7 @@ fn select_columns_lists_the_available_columns_and_the_choice_changes_the_shown_c
 
 #[test]
 fn the_header_menu_of_the_chooser_offers_select_columns_but_the_block_chooser_has_no_header_menu() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     chooser::scene(&mut s, "resistor", false);
     chooser_columns::menu(&mut s, [100.0, 100.0]);
     assert!(s.palette.menu.is_some(), "a right click on the header opens the menu");

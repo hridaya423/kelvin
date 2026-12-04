@@ -912,6 +912,11 @@ impl Design {
         self.uuids(doc).find(|(_, uuid)| *uuid == id).map(|(slot, _)| slot)
     }
 
+    pub fn locate_near(&self, doc: DocId, id: Kiid, slot: Slot) -> Option<Slot> {
+        let found = self.slots_of(doc, id);
+        found.iter().find(|candidate| **candidate == slot).or_else(|| found.iter().find(|candidate| candidate.list == slot.list)).or_else(|| found.first()).copied()
+    }
+
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {
         match doc {
             DocId::Screen(_) => Item::Sch(self.screen(doc).items[slot.index].clone()),

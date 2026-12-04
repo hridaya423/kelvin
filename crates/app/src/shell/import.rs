@@ -143,7 +143,7 @@ pub mod scenes {
     }
 
     pub fn refused(s: &mut State) {
-        enter_path(s, "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        enter_path(s, crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     }
 
     pub fn choose(s: &mut State) {
@@ -153,7 +153,7 @@ pub mod scenes {
     }
 
     pub fn report(s: &mut State) {
-        enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
+        enter_path(s, crate::test_ref::corpus("kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc"));
     }
 
     pub fn done(s: &mut State) {
@@ -190,10 +190,7 @@ Choose which one should be imported to KiCad.");
 
     #[test]
     fn the_whole_path_of_a_project_with_several_schematics_refuses_lists_and_imports_the_chosen_one() {
-        let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip");
-        if !source.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let source = crate::test_ref::reference("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip");
         let dir = std::env::temp_dir().join(format!("kelvin-import-choose-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

@@ -48,7 +48,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         .collect();
     board.cache_zone_fills(&fills);
     let mut run = DrcRun::new(engine, board, &caches, state, options, progress);
-    let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter_map(|provider| Some((provider, provider.run?))).collect();
+    let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter(|provider| engine.runs(provider.codes, board.design)).filter_map(|provider| Some((provider, provider.run?))).collect();
     let run_provider = |run: &mut DrcRun, &(provider, func): &(&ProviderEntry, Provider)| {
         if let Some(phase) = provider.phase
             && !report_phase(phase)

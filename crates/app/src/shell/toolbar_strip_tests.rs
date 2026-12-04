@@ -9,14 +9,13 @@ use super::{State, View, open};
 
 const VIA: &str = "pcbnew.InteractiveDrawing.via";
 const SINGLE_TRACK: &str = "pcbnew.InteractiveRouter.SingleTrack";
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_board_strip_draws_the_buttons_of_the_stored_toolbar_in_its_order() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());

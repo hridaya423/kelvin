@@ -41,9 +41,9 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 #[test]
-#[ignore = "opens the packaged kelvin-app on the desktop of the user for about 30 seconds and kills it: run C:/kelvin-build/run-interactive-tests.cmd one interactive_the_packaged_app_opens_a_window; KELVIN_PACKAGE names the staged folder (default D:/kelvin/package/stage-3d, staged with --with-3dmodels)"]
+#[ignore = "opens the packaged kelvin-app on the desktop of the user for about 30 seconds and kills it: run C:/kelvin-build/run-interactive-tests.cmd one interactive_the_packaged_app_opens_a_window; KELVIN_PACKAGE names the folder staged with --with-3dmodels"]
 fn interactive_the_packaged_app_opens_a_window() {
-    let package = PathBuf::from(std::env::var("KELVIN_PACKAGE").unwrap_or_else(|_| "D:/kelvin/package/stage-3d".to_owned()));
+    let package = PathBuf::from(std::env::var("KELVIN_PACKAGE").expect("KELVIN_PACKAGE names the staged package"));
     let program = package.join("bin").join("kelvin-app.exe");
     assert!(program.is_file(), "{} does not exist: run cargo xtask package first", program.display());
     let scratch = std::env::temp_dir().join(format!("kelvin-package-window-{}", std::process::id()));

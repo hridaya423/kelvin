@@ -331,7 +331,6 @@ mod tests {
     use super::super::{parse_board_from, write_board};
     use super::PIECE_BYTES;
 
-    const BENCH_BOARDS: &str = "C:/kelvin-build/bench/boards";
     const QA_BOARDS: [&str; 20] = [
         "issue21482/issue21482",
         "issue22475/issue22475",
@@ -418,7 +417,7 @@ mod tests {
     fn corpus_boards() -> Vec<PathBuf> {
         let reference = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
         let mut paths: Vec<PathBuf> = QA_BOARDS.iter().map(|name| reference.join(format!("{name}.kicad_pcb"))).collect();
-        for folder in std::fs::read_dir(BENCH_BOARDS).into_iter().flatten().flatten() {
+        for folder in std::fs::read_dir(crate::test_ref::reference("kicad/demos")).expect("the demos are read").flatten() {
             for file in std::fs::read_dir(folder.path()).into_iter().flatten().flatten() {
                 if file.path().extension().is_some_and(|extension| extension == "kicad_pcb") {
                     paths.push(file.path());

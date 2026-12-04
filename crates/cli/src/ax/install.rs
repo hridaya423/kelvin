@@ -44,11 +44,7 @@ fn write_skill(path: &Path, skill: &str, held: Skill) -> Result<String, AxError>
     let backup = match held {
         Skill::Current => return Ok(format!("kept {}, already current", path.display())),
         Skill::Absent => None,
-        Skill::Theirs(text) => {
-            let backup = free_name(path);
-            replace(&backup, &text)?;
-            Some(backup)
-        }
+        Skill::Theirs(text) => Some(backed_up(path, &text)?),
     };
     std::fs::create_dir_all(path.parent().expect("a skill path has a folder")).map_err(|error| io_error(path, &error, "nothing was written"))?;
     replace(path, skill)?;
@@ -59,12 +55,71 @@ fn write_skill(path: &Path, skill: &str, held: Skill) -> Result<String, AxError>
 }
 
 fn free_name(path: &Path) -> PathBuf {
-    let numbered = |k: u32| path.with_extension(if k == 1 { "md.bak".to_owned() } else { format!("md.bak{k}") });
-    (1..).map(numbered).find(|candidate| !candidate.exists()).expect("some backup name is free")
+    let extension = path.extension().map_or_else(String::new, |extension| format!("{}.", extension.to_string_lossy()));
+    let numbered = |k: u32| path.with_extension(if k == 1 { format!("{extension}bak") } else { format!("{extension}bak{k}") });
+    (1..).map(numbered).find(|candidate| std::fs::symlink_metadata(candidate).is_err()).expect("some backup name is free")
+}
+
+fn target_of(path: &Path) -> std::io::Result<PathBuf> {
+    match std::fs::canonicalize(path) {
+        Ok(target) => Ok(target),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match std::fs::read_link(path) {
+            Ok(link) => Ok(path.parent().map_or(link.clone(), |folder| folder.join(link))),
+            Err(_) => Ok(path.to_owned()),
+        },
+        Err(error) => Err(error),
+    }
 }
 
 fn replace(path: &Path, text: &str) -> Result<(), AxError> {
-    kelvin_engine::atomic_file::write(path, text.as_bytes()).map_err(|error| io_error(path, &error, "nothing was written"))
+    let failed = |error: std::io::Error| io_error(path, &error, "nothing was written");
+    let target = target_of(path).map_err(failed)?;
+    let original = std::fs::metadata(&target).ok();
+    let name = target.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy().into_owned());
+    let temporary = target.with_file_name(format!(".{name}.kelvin-tmp"));
+    let written = write_like(&temporary, text, original.as_ref()).and_then(|()| std::fs::rename(&temporary, &target));
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        failed(error)
+    })
+}
+
+fn write_like(temporary: &Path, text: &str, original: Option<&std::fs::Metadata>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if original.is_some() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    let mut file = options.open(temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    if let Some(original) = original {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let now = std::fs::metadata(temporary)?;
+            if (now.uid(), now.gid()) != (original.uid(), original.gid()) {
+                std::os::unix::fs::chown(temporary, Some(original.uid()), Some(original.gid()))?;
+            }
+        }
+        std::fs::set_permissions(temporary, original.permissions())?;
+    }
+    Ok(())
+}
+
+fn backed_up(path: &Path, text: &str) -> Result<PathBuf, AxError> {
+    let backup = free_name(path);
+    let original = target_of(path).ok().and_then(|target| std::fs::metadata(target).ok());
+    if original.as_ref().is_some_and(|meta| meta.permissions().readonly()) {
+        return Err(AxError::new(Fault::Refused, Some(&path.to_string_lossy()), "the file is read-only; nothing was written", "make the file writable, or add the entry by hand"));
+    }
+    write_like(&backup, text, original.as_ref()).map_err(|error| {
+        let _ = std::fs::remove_file(&backup);
+        io_error(&backup, &error, "nothing was written")
+    })?;
+    Ok(backup)
 }
 
 fn io_error(path: &Path, error: &std::io::Error, outcome: &str) -> AxError {
@@ -109,8 +164,9 @@ fn cursor(path: &Path, exe: &str) -> Result<String, AxError> {
     if serde_json::from_str::<Value>(&patched).ok().as_ref() != Some(&wanted) {
         return Err(failed("the merge would not give the expected configuration".to_owned()));
     }
+    let backup = backed_up(path, &text)?;
     replace(path, &patched)?;
-    Ok(format!("updated {}", path.display()))
+    Ok(format!("updated {}, the old one is {}", path.display(), backup.display()))
 }
 
 fn entry_text(exe: &str, indent: &str) -> String {
@@ -269,7 +325,8 @@ mod tests {
         let path = scratch("cursor").join("mcp.json");
         let before = "{\n  \"zzTop\": 1,\n  \"mcpServers\": {\n    \"zeta\": { \"env\": { \"B\": \"1\", \"A\": \"2\" } },\n    \"kelvin\": { \"command\": \"/old/kelvin\", \"args\": [\"serve\"], \"env\": { \"KICAD_CLI\": \"/x/kicad-cli\" } }\n  },\n  \"big\": 12345678901234567890,\n  \"aFirst\": true\n}\n";
         std::fs::write(&path, before).unwrap();
-        assert_eq!(cursor(&path, "/new/kelvin").unwrap(), format!("updated {}", path.display()));
+        assert_eq!(cursor(&path, "/new/kelvin").unwrap(), format!("updated {}, the old one is {}", path.display(), path.with_extension("json.bak").display()));
+        assert_eq!(std::fs::read_to_string(path.with_extension("json.bak")).unwrap(), before);
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(after, before.replace("\"/old/kelvin\"", "\"/new/kelvin\"").replace("[\"serve\"]", "[\"mcp\"]"));
         assert_eq!(cursor(&path, "/new/kelvin").unwrap(), format!("kept {}, already current", path.display()));
@@ -311,6 +368,47 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path.with_extension("md.bak")).unwrap(), "my own notes");
         assert_eq!(std::fs::read_to_string(path.with_extension("md.bak2")).unwrap(), "generated");
         assert_eq!(write_skill(&path, "newer", Skill::Current).unwrap(), format!("kept {}, already current", path.display()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_private_config_keeps_its_link_its_mode_and_a_backup() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("linked");
+        let dotfiles = dir.join("dotfiles/mcp.json");
+        let link = dir.join(".cursor/mcp.json");
+        std::fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let before = "{\n  \"mcpServers\": {\n    \"other\": { \"env\": { \"API_KEY\": \"secret\" } }\n  }\n}\n";
+        std::fs::write(&dotfiles, before).unwrap();
+        std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink("../dotfiles/mcp.json", &link).unwrap();
+        let told = cursor(&link, "/k").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "{told}");
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&dotfiles).unwrap()).unwrap();
+        assert_eq!(after["mcpServers"]["kelvin"], json!({ "command": "/k", "args": ["mcp"] }));
+        assert_eq!(after["mcpServers"]["other"]["env"]["API_KEY"], "secret");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dotfiles), 0o600);
+        let backup = link.with_extension("json.bak");
+        assert!(told.ends_with(&format!("the old one is {}", backup.display())), "{told}");
+        assert_eq!((std::fs::read_to_string(&backup).unwrap().as_str(), mode(&backup)), (before, 0o600));
+        let left: Vec<_> = std::fs::read_dir(dotfiles.parent().unwrap()).unwrap().flatten().map(|entry| entry.file_name()).collect();
+        assert_eq!(left, [std::ffi::OsString::from("mcp.json")]);
+        let skill = dir.join("skills/kelvin/SKILL.md");
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::write(dir.join("dotfiles/SKILL.md"), "mine").unwrap();
+        std::os::unix::fs::symlink("../../dotfiles/SKILL.md", &skill).unwrap();
+        write_skill(&skill, "generated", Skill::Theirs("mine".to_owned())).unwrap();
+        assert!(std::fs::symlink_metadata(&skill).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(dir.join("dotfiles/SKILL.md")).unwrap(), "generated");
+        std::fs::write(&dotfiles, before).unwrap();
+        std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let refused = cursor(&link, "/k").unwrap_err();
+        assert!(refused.cause.contains("read-only"), "{}", refused.cause);
+        assert_eq!((std::fs::read_to_string(&dotfiles).unwrap().as_str(), mode(&dotfiles)), (before, 0o400));
+        assert!(!link.with_extension("json.bak2").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

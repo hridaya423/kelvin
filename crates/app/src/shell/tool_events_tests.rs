@@ -48,10 +48,7 @@ fn a_recorded_list_gives_the_same_state_as_the_entry_points_of_the_canvas() {
 fn the_delete_tool_removes_the_one_item_under_each_click_and_stays_active() {
     use kelvin_engine::geom::V2;
     use kelvin_engine::sch::screen::SchItem;
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);

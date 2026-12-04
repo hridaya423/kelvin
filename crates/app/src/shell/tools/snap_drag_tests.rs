@@ -14,16 +14,17 @@ use super::super::{Active, board, pointer_snapped, world};
 use super::{Anchor, Magnetic, Snapper, item_anchors};
 use crate::shell::{BOARD, State, View, open};
 
-const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
+fn jetson_path() -> &'static str {
+    crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro")
+}
 
-fn dragging(path: &str) -> Option<State> {
-    Path::new(path).is_file().then_some(())?;
+fn dragging(path: &str) -> State {
     let mut s = State::blank();
     s.install(open::open(Path::new(path), s.look(), None).unwrap());
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     s.set_view(View::Board);
     super::super::bench_drag_scene(&mut s);
-    Some(s)
+    s
 }
 
 fn circle(k: usize, n: usize) -> [f32; 2] {
@@ -39,7 +40,7 @@ fn pct(mut v: Vec<f64>, q: f64) -> f64 {
 #[test]
 #[ignore = "opens the jetson project; prints the parts of a drag frame"]
 fn the_parts_of_a_drag_frame_on_jetson() {
-    let Some(mut s) = dragging(JETSON) else { return crate::test_skip::skipped() };
+    let mut s = dragging(jetson_path());
     let n = 240;
     let (mut moved, mut cursor, mut anchors, mut hover) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut split: Vec<(&str, Vec<f64>)> = ["query", "items", "footprints", "item anchors", "count"].map(|name| (name, Vec::new())).to_vec();
@@ -111,13 +112,15 @@ fn parts(s: &State, lo: V2, hi: V2, split: &mut [(&str, Vec<f64>)]) {
     split[4].1.push(out.len() as f64);
 }
 
-const BOARDS: [&str; 5] = [
-    JETSON,
-    "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
-    "D:/kelvin/shell/projects/video/video.kicad_pro",
-    "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
-    "D:/kelvin/shell/projects/royalblue54L_feather/royalblue54L_feather.kicad_pro",
-];
+fn boards_path() -> [&'static str; 5] {
+    [
+        jetson_path(),
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"),
+        crate::test_ref::demo("video/video.kicad_pro"),
+        crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro"),
+        crate::test_ref::demo("royalblue54L_feather/royalblue54L_feather.kicad_pro"),
+    ]
+}
 
 fn start_board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
     let Some(host) = board::host(s) else { return Vec::new() };
@@ -198,9 +201,9 @@ fn positions(n: usize) -> Vec<[f32; 2]> {
 #[ignore = "opens five corpus projects, jetson among them"]
 fn the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards() {
     let mut checked = 0;
-    for path in BOARDS {
+    for path in boards_path() {
         for zoom in [1.0, 4.0] {
-            let Some(mut s) = dragging(path) else { continue };
+            let mut s = dragging(path);
             if !matches!(s.tools.active, Some(Active::Move(_))) {
                 continue;
             }

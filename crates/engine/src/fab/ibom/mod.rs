@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::pcb::board::Board;
 use crate::sch::items::base64_encode;
 
-use super::assembly::{parts, Part};
+use super::assembly::{parts, value_key, Part};
 use super::bundle::load;
 use super::{write, FabError};
 
@@ -32,14 +32,14 @@ pub struct Summary {
 }
 
 fn groups(parts: &[&Part]) -> (Vec<Value>, HashMap<usize, usize>) {
-    let mut found: HashMap<[&str; 6], usize> = HashMap::new();
+    let mut found: HashMap<(String, [&str; 5]), usize> = HashMap::new();
     let mut members: Vec<(&Part, Vec<usize>)> = Vec::new();
     let mut group_of = HashMap::new();
     for (at, part) in parts.iter().enumerate() {
         if part.excluded_from_bom {
             continue;
         }
-        let key = [part.value.as_str(), &part.footprint, &part.mpn, &part.manufacturer, &part.lcsc, if part.dnp { "dnp" } else { "" }];
+        let key = (value_key(&part.value), [part.footprint.as_str(), &part.mpn, &part.manufacturer, &part.lcsc, if part.dnp { "dnp" } else { "" }]);
         let group = *found.entry(key).or_insert_with(|| {
             members.push((part, Vec::new()));
             members.len() - 1

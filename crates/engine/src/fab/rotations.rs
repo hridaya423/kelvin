@@ -15,22 +15,49 @@ struct Entry {
     correction: Correction,
 }
 
-struct Matcher {
-    include: Regex,
-    exclude: Option<Regex>,
+enum Matcher {
+    Plain(Regex),
+    NotFollowedBy { before: Regex, refused: Regex, after: Regex },
+}
+
+fn closing(pattern: &str, open: usize) -> Option<usize> {
+    let (mut depth, mut escaped, mut class) = (0usize, false, false);
+    for (at, c) in pattern.char_indices().skip_while(|(at, _)| *at < open) {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            ']' if class => class = false,
+            _ if class => {}
+            '[' => class = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl Matcher {
     fn new(pattern: &str) -> Option<Matcher> {
-        let Some(start) = pattern.find("(?!") else { return Some(Matcher { include: Regex::new(pattern).ok()?, exclude: None }) };
-        let end = start + pattern[start..].find(')')?;
-        let prefix = &pattern[..start];
-        let excluded = format!("{prefix}{}", &pattern[start + 3..end]);
-        Some(Matcher { include: Regex::new(prefix).ok()?, exclude: Some(Regex::new(&excluded).ok()?) })
+        let Some(start) = pattern.find("(?!") else { return Some(Matcher::Plain(Regex::new(pattern).ok()?)) };
+        let end = closing(pattern, start)?;
+        let anchored = |part: &str| Regex::new(&format!("^(?:{part})")).ok();
+        Some(Matcher::NotFollowedBy { before: Regex::new(&format!("(?:{})$", &pattern[..start])).ok()?, refused: anchored(&pattern[start + 3..end])?, after: anchored(&pattern[end + 1..])? })
     }
 
     fn matches(&self, text: &str) -> bool {
-        self.include.is_match(text) && !self.exclude.as_ref().is_some_and(|exclude| exclude.is_match(text))
+        match self {
+            Matcher::Plain(regex) => regex.is_match(text),
+            Matcher::NotFollowedBy { before, refused, after } => text.char_indices().map(|(at, _)| at).chain([text.len()]).any(|at| {
+                let rest = &text[at..];
+                before.is_match(&text[..at]) && !refused.is_match(rest) && after.is_match(rest)
+            }),
+        }
     }
 }
 
@@ -60,6 +87,18 @@ pub fn lookup(footprint: &str, library: &str) -> Option<Correction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lookahead_may_sit_anywhere_in_a_pattern() {
+        let matches = |pattern: &str, text: &str| Matcher::new(pattern).unwrap().matches(text);
+        assert!(matches("^A(?!B)C", "ACx"));
+        assert!(!matches("^A(?!B)C", "ABC"));
+        assert!(!matches("^A(?!B)C", "AXC"));
+        assert!(matches("^(?!SOP-18)SOP", "SOP-8"));
+        assert!(!matches("^(?!SOP-18)SOP", "SOP-18"));
+        assert!(matches("^X(?!(?:1|2)_)\\d", "X3"));
+        assert!(!matches("^X(?!(?:1|2)_)\\d", "X2_"));
+    }
 
     #[test]
     fn the_community_table_corrects_common_packages() {

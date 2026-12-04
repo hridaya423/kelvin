@@ -719,7 +719,9 @@
     }
 
     function exportCsv() {
-      const cell = (value) => `"${String(value).replaceAll('"', '""')}"`;
+      const plain = (text) => text.trim() !== "" && Number.isFinite(Number(text));
+      const inert = (text) => (/^[=+\-@\t\r]/.test(text) && !plain(text) ? "'" + text : text);
+      const cell = (value) => `"${inert(String(value)).replaceAll('"', '""')}"`;
       const lines = [["Sourced", "Placed", "References", "Value", "Footprint", "Manufacturer", "Mfg part #", "LCSC", "Qty"]];
       for (const { group, here } of state.rows) lines.push([checks.sourced.has(group.key) ? "yes" : "", checks.placed.has(group.key) ? "yes" : "", here.map((at) => data.parts[at].ref).join(","), group.value, group.footprint, group.maker, group.mpn, group.lcsc, here.length]);
       const blob = new Blob(["﻿" + lines.map((line) => line.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" });

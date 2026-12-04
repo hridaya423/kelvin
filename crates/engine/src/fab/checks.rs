@@ -7,18 +7,20 @@ use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{effective_exclusions, resolve_exclusions, Violation};
 use crate::pcb::drc::run::run_tests;
-use crate::pcb::layer::F_CU;
+use crate::pcb::layer::{B_CU, F_CU};
 use crate::pcb::pad::{PadAttrib, PadProp};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::board::Board;
 use crate::project::project_file::ProjectFile;
 
 use super::assembly::Assembly;
-use super::house::{House, Ring};
+use super::house::{ounces, Bound, Copper, House};
+use super::house_rules;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Pass,
+    Info,
     Warn,
     Fail,
 }
@@ -27,6 +29,7 @@ impl Level {
     pub fn word(self) -> &'static str {
         match self {
             Level::Pass => "pass",
+            Level::Info => "info",
             Level::Warn => "warn",
             Level::Fail => "FAIL",
         }
@@ -46,7 +49,7 @@ impl Check {
     }
 }
 
-fn millimetres(iu: i32) -> String {
+pub(super) fn millimetres(iu: i32) -> String {
     let text = format!("{:.4}", f64::from(iu) / 1e6);
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -59,7 +62,7 @@ fn minimum(title: &str, found: Option<i32>, limit: i32) -> Check {
     }
 }
 
-fn ring_check(title: &str, found: Option<i32>, ring: Ring) -> Check {
+fn ring_check(title: &str, found: Option<i32>, ring: Bound) -> Check {
     match found {
         Some(found) if found >= ring.least && found < ring.advised => {
             Check::new(Level::Warn, title, format!("smallest {} mm is under the advised {} mm (least {} mm)", millimetres(found), millimetres(ring.advised), millimetres(ring.least)))
@@ -80,12 +83,31 @@ pub fn outline(board: &Board) -> Outline {
     Outline { closed: closed && set.outline_count() > 0, width: bounds.width() as i32, height: bounds.height() as i32 }
 }
 
+fn weights(copper: Copper) -> String {
+    let side = |thickness: i32| format!("{} oz ({} um)", (ounces(thickness) * 10.0).round() / 10.0, f64::from(thickness) / 1000.0);
+    if copper.layers > 2 { format!("{} outer, {} inner", side(copper.outer), side(copper.inner)) } else { side(copper.outer) }
+}
+
+fn track_checks(copper: Copper, outer: Option<i32>, inner: Option<i32>, limits: (i32, i32)) -> Vec<Check> {
+    if copper.layers <= 2 || limits.0 == limits.1 {
+        return vec![minimum("Track width", outer.into_iter().chain(inner).min(), limits.0)];
+    }
+    vec![minimum("Track width, outer layers", outer, limits.0), minimum("Track width, inner layers", inner, limits.1)]
+}
+
 pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
-    let copper = board.copper_layer_count;
-    let limits = house.limits(copper);
+    let stacked = Copper::of(board);
+    let copper = stacked.layers;
+    let limits = house.limits(stacked);
     let mut checks = Vec::new();
     let offered = house.layer_counts().contains(&copper);
     checks.push(Check::new(if offered { Level::Pass } else { Level::Fail }, "Copper layers", if offered { format!("{copper}") } else { format!("{copper} layers are not offered by {}", house.name()) }));
+    let listed = house.offers_weight(stacked);
+    checks.push(Check::new(
+        if listed { Level::Pass } else { Level::Warn },
+        "Copper weight",
+        if listed { weights(stacked) } else { format!("{} is not a weight {} lists for {copper} layers: choose one when you order", weights(stacked), house.name()) },
+    ));
     let thickness = f64::from(board.design.board_thickness) / 1e6;
     let stocked = house.thicknesses_mm().iter().any(|offered| (offered - thickness).abs() < 0.02);
     checks.push(Check::new(
@@ -106,13 +128,15 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
         checks.push(Check::new(if fits { Level::Pass } else { Level::Fail }, "Board outline", if fits { size } else { format!("{size}; {range}") }));
     }
 
-    let mut track = None;
+    let (mut outer_track, mut inner_track) = (None, None);
     let (mut via_drill, mut via_diameter, mut via_ring, mut pad_ring) = (None, None, None, None);
     let (mut pad_drill, mut npth_drill) = (None, None);
     let lower = |slot: &mut Option<i32>, value: i32| *slot = Some(slot.map_or(value, |old: i32| old.min(value)));
     for item in board.tracks.iter() {
         match item {
-            BoardTrack::Track(segment) if segment.layer.is_copper() => lower(&mut track, segment.width),
+            BoardTrack::Track(segment) if segment.layer.is_copper() => {
+                lower(if matches!(segment.layer, F_CU | B_CU) { &mut outer_track } else { &mut inner_track }, segment.width)
+            }
             BoardTrack::Track(_) => {}
             BoardTrack::Via(via) => {
                 let drill = via.padstack.drill.size.x;
@@ -140,7 +164,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
             }
         }
     }
-    checks.push(minimum("Track width", track, limits.track));
+    checks.extend(track_checks(stacked, outer_track, inner_track, (limits.outer.track, limits.inner.track)));
     checks.push(minimum("Via drill", via_drill, limits.drill));
     if let Some(least) = limits.via_diameter {
         checks.push(minimum("Via diameter", via_diameter, least));
@@ -148,7 +172,9 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
     checks.push(ring_check("Via annular ring", via_ring, limits.via_ring));
     checks.push(ring_check("Pad annular ring", pad_ring, limits.pad_ring));
     checks.push(minimum("Plated hole", pad_drill, limits.drill));
-    checks.push(minimum("Non-plated hole", npth_drill, limits.npth));
+    if let Some(least) = limits.npth {
+        checks.push(minimum("Non-plated hole", npth_drill, least));
+    }
     checks
 }
 
@@ -185,18 +211,18 @@ impl Examined {
     }
 }
 
-fn places(violations: &[&Violation]) -> String {
+pub(super) fn places(violations: &[&Violation]) -> String {
     let shown: Vec<String> = violations.iter().take(3).map(|violation| format!("({}, {})", millimetres(violation.position.x), millimetres(violation.position.y))).collect();
     shown.join(" ")
 }
 
 pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
-    let project = || std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
-    let space = house.limits(board.copper_layer_count).space;
-    let house_rules = format!("(version 1)\n(rule \"fab house spacing\"\n  (constraint clearance (min {}mm)))\n", millimetres(space));
-    let (own, spacing) = rayon::join(
+    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let copper = Copper::of(board);
+    let limits = house.limits(copper);
+    let (own, house_found) = rayon::join(
         || {
-            let mut examined = Examined::new(path, board.clone(), project());
+            let mut examined = Examined::new(path, board.clone(), project);
             let violations = examined.run(Rules::Beside, false);
             let mut counts = (0, 0, 0);
             for violation in &violations {
@@ -209,19 +235,18 @@ pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
             }
             counts
         },
-        || Examined::new(path, board.clone(), project()).run(Rules::Text(Some(&house_rules), ""), false),
+        || house_rules::checks(&limits, copper, path, board),
     );
     let (errors, unconnected, warnings) = own;
-    let close: Vec<&Violation> = spacing.iter().filter(|violation| matches!(violation.code, DrcCode::Clearance | DrcCode::ShortingItems | DrcCode::TracksCrossing) && !violation.excluded).collect();
-    vec![
-        if close.is_empty() {
-            Check::new(Level::Pass, "Copper spacing", format!("no copper of different nets closer than {} mm", millimetres(space)))
-        } else {
-            Check::new(Level::Fail, "Copper spacing", format!("{} places closer than {} mm, at {}", close.len(), millimetres(space), places(&close)))
-        },
-        Check::new(if unconnected == 0 { Level::Pass } else { Level::Fail }, "Unrouted connections", if unconnected == 0 { "none".to_string() } else { format!("{unconnected}") }),
-        Check::new(if errors == 0 { Level::Pass } else { Level::Warn }, "Design rules", format!("{errors} errors, {warnings} warnings under the project's own rules")),
-    ]
+    let design = match (errors, warnings) {
+        (0, 0) => Level::Pass,
+        (0, _) => Level::Warn,
+        _ => Level::Fail,
+    };
+    let mut checks = house_found;
+    checks.push(Check::new(if unconnected == 0 { Level::Pass } else { Level::Fail }, "Unrouted connections", if unconnected == 0 { "none".to_string() } else { format!("{unconnected}") }));
+    checks.push(Check::new(design, "Design rules", format!("{errors} errors, {warnings} warnings under the project's own rules")));
+    checks
 }
 
 fn listed(names: &[String]) -> String {
@@ -233,7 +258,7 @@ fn listed(names: &[String]) -> String {
 }
 
 pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
-    let mut checks = vec![Check::new(Level::Pass, "Assembly files", format!("{} BOM lines, {} placements", assembly.bom_lines, assembly.placements))];
+    let mut checks = vec![Check::new(Level::Info, "Assembly files", format!("{} BOM lines, {} placements", assembly.bom_lines, assembly.placements))];
     if !assembly.unannotated.is_empty() {
         checks.push(Check::new(Level::Fail, "Reference designators", format!("not annotated: {}", listed(&assembly.unannotated))));
     }
@@ -248,10 +273,13 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
         checks.push(Check::new(Level::Warn, "Part numbers", format!("not of the form C1234: {}", listed(&assembly.odd_part_numbers))));
     }
     if !assembly.not_populated.is_empty() {
-        checks.push(Check::new(Level::Pass, "Not populated", listed(&assembly.not_populated)));
+        checks.push(Check::new(Level::Info, "Not populated", listed(&assembly.not_populated)));
+    }
+    if !assembly.not_placed.is_empty() {
+        checks.push(Check::new(Level::Info, "Not in the placement file", format!("in the BOM, excluded from position files: {}", listed(&assembly.not_placed))));
     }
     if !assembly.left_out.is_empty() {
-        checks.push(Check::new(Level::Pass, "Left out of assembly", format!("excluded from the BOM or placement files: {}", listed(&assembly.left_out))));
+        checks.push(Check::new(Level::Warn, "Left out of assembly", format!("with pads but excluded from the BOM or placement files: {}", listed(&assembly.left_out))));
     }
     if !house.assembles() {
         checks.push(Check::new(Level::Warn, "Assembly", format!("{} does not assemble boards: the BOM and placement files are for another assembler", house.name())));
@@ -264,11 +292,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pcbway_rings_follow_its_published_rows() {
+        let limits = House::Pcbway.limits(Copper::standard(2));
+        let level = |found: i32| ring_check("Via annular ring", Some(found), limits.via_ring).level;
+        assert_eq!((level(80_000), level(101_600), level(120_000), level(150_000)), (Level::Fail, Level::Warn, Level::Warn, Level::Pass));
+        let heavy = House::Pcbway.limits(Copper { layers: 2, outer: 70_000, inner: 70_000 });
+        assert_eq!(ring_check("Via annular ring", Some(120_000), heavy.via_ring).level, Level::Fail);
+    }
+
+    #[test]
+    fn limits_follow_layer_count_and_copper_weight() {
+        let single = House::Jlcpcb.limits(Copper::standard(1));
+        assert_eq!((single.drill, single.via_diameter, single.max_board), (300_000, Some(500_000), (606_000_000, 510_000_000)));
+        let heavy = House::Jlcpcb.limits(Copper { layers: 2, outer: 70_000, inner: 70_000 });
+        assert_eq!((heavy.outer.track, heavy.outer.space, heavy.pad_ring.least), (160_000, 160_000, 254_000));
+        let stacked = House::Jlcpcb.limits(Copper { layers: 4, outer: 35_000, inner: 70_000 });
+        assert_eq!((stacked.outer.track, stacked.inner.track), (90_000, 150_000));
+        let drills: Vec<i32> = [2, 4, 6].map(|layers| House::Oshpark.limits(Copper::standard(layers)).drill).to_vec();
+        assert_eq!(drills, [254_000, 254_000, 203_200]);
+        assert!(!House::Oshpark.offers_weight(Copper { layers: 4, outer: 70_000, inner: 17_500 }));
+        assert!(House::Oshpark.offers_weight(Copper { layers: 4, outer: 43_200, inner: 17_500 }));
+    }
+
+    #[test]
     fn a_common_via_passes_where_a_pad_ring_of_its_size_would_not() {
-        let limits = House::Jlcpcb.limits(2);
+        let limits = House::Jlcpcb.limits(Copper::standard(2));
         assert_eq!(ring_check("Via annular ring", Some(100_000), limits.via_ring).level, Level::Pass);
         assert_eq!(ring_check("Pad annular ring", Some(100_000), limits.pad_ring).level, Level::Fail);
         assert_eq!(ring_check("Pad annular ring", Some(200_000), limits.pad_ring).level, Level::Warn);
-        assert_eq!(ring_check("Via annular ring", Some(100_000), House::Pcbway.limits(2).via_ring).level, Level::Warn);
+
     }
 }

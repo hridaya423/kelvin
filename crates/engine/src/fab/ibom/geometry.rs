@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Value};
 
@@ -21,11 +21,10 @@ use crate::pcb::padstack::PadShape;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
 
-use super::super::house::House;
 use super::super::preflight::file_function;
-use super::super::FabError;
+use super::super::{FabError, Staging};
 
-const PIN_ONE: [&str; 5] = ["1", "A", "A1", "P1", "PAD1"];
+const PIN_ONE: [&str; 4] = ["1", "A1", "P1", "PAD1"];
 const ARC_STEPS: u32 = 16;
 
 fn um(value: i32) -> i64 {
@@ -80,7 +79,21 @@ fn outlines(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Vec<Vec<i64>> {
     (0..set.outline_count()).map(|index| set.coutline(index).cpoints().iter().flat_map(|point| [um(point.x), um(point.y)]).collect()).collect()
 }
 
-fn pad(pad: &Pad, numbered: bool, max_error: i32) -> Option<Value> {
+fn marked_numbers<'a>(numbers: &BTreeSet<&'a str>) -> Vec<&'a str> {
+    if let Some(cathode) = numbers.get("K") {
+        return vec![*cathode];
+    }
+    if let (2, true, Some(cathode)) = (numbers.len(), numbers.contains("A"), numbers.get("C")) {
+        return vec![*cathode];
+    }
+    if numbers.contains("A") && numbers.iter().any(|number| number.contains('K')) {
+        return Vec::new();
+    }
+    let listed: Vec<&str> = numbers.iter().copied().filter(|number| PIN_ONE.contains(number)).collect();
+    if listed.is_empty() { numbers.get("A").copied().into_iter().collect() } else { listed }
+}
+
+fn pad(pad: &Pad, marked: &[&str], max_error: i32) -> Option<Value> {
     let (front, back) = (pad.padstack.layer_set.contains(F_CU), pad.padstack.layer_set.contains(B_CU));
     if !front && !back {
         return None;
@@ -98,7 +111,7 @@ fn pad(pad: &Pad, numbered: bool, max_error: i32) -> Option<Value> {
         PadShape::Trapezoid | PadShape::ChamferedRect | PadShape::Custom => json!([2, outlines(pad, layer, max_error)]),
     };
     let mut value = json!({ "s": u8::from(front) | u8::from(back) << 1, "g": geometry, "n": pad.net });
-    if numbered && PIN_ONE.contains(&pad.number.as_str()) {
+    if marked.contains(&pad.number.as_str()) {
         value["one"] = Value::Bool(true);
     }
     let drill = pad.padstack.drill.size;
@@ -109,8 +122,9 @@ fn pad(pad: &Pad, numbered: bool, max_error: i32) -> Option<Value> {
 }
 
 pub fn pads(board: &Board, footprint: &Footprint) -> Vec<Value> {
-    let numbered = footprint.pads.len() > 1;
-    footprint.pads.iter().filter_map(|item| pad(item, numbered, board.design.max_error)).collect()
+    let numbers: BTreeSet<&str> = footprint.pads.iter().map(|item| item.number.as_str()).collect();
+    let marked = if footprint.pads.len() > 1 { marked_numbers(&numbers) } else { Vec::new() };
+    footprint.pads.iter().filter_map(|item| pad(item, &marked, board.design.max_error)).collect()
 }
 
 fn arc_points(start: V2, mid: V2, end: V2) -> Vec<(f64, f64)> {
@@ -240,27 +254,19 @@ pub struct Layers {
     pub back_fab: Value,
 }
 
-struct Staging(PathBuf);
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 pub fn plotted(board: &Board, path: &Path) -> Result<Layers, FabError> {
-    let staging = Staging(std::env::temp_dir().join(format!("kelvin-ibom-{}", Kiid::random())));
-    fs::create_dir_all(&staging.0).map_err(|error| FabError::Io(staging.0.clone(), error))?;
+    let staging = Staging::create(std::env::temp_dir().join(format!("kelvin-ibom-{}", Kiid::random())))?;
     let wanted: Vec<PcbLayerId> = [EDGE_CUTS, F_SILKS, B_SILKS, F_FAB, B_FAB].into_iter().filter(|&layer| board.enabled_layers.contains(layer)).collect();
-    let job = House::Jlcpcb.gerber_job(path, &wanted, &staging.0, false);
+    let job = super::super::house::plain_gerber_job(path, &wanted, staging.path(), false);
     let outcome = crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(job)).filter(|outcome| outcome.code == 0);
     if outcome.is_none() {
         return Err(FabError::Export("plotting the silkscreen and outline layers failed".to_string()));
     }
     let empty = Layer::default().value();
     let mut layers = Layers { bounds: None, edges: empty.clone(), front_silk: empty.clone(), back_silk: empty.clone(), front_fab: empty.clone(), back_fab: empty };
-    for entry in fs::read_dir(&staging.0).map_err(|error| FabError::Io(staging.0.clone(), error))? {
-        let file = entry.map_err(|error| FabError::Io(staging.0.clone(), error))?.path();
+    let unreadable = |error| FabError::Io(staging.path().to_path_buf(), error);
+    for entry in fs::read_dir(staging.path()).map_err(unreadable)? {
+        let file = entry.map_err(unreadable)?.path();
         if file.extension().is_some_and(|extension| extension == "gbrjob") {
             continue;
         }
@@ -289,6 +295,20 @@ pub fn plotted(board: &Board, path: &Path) -> Result<Layers, FabError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_diode_is_marked_at_its_cathode_or_not_at_all() {
+        let marked = |numbers: &[&'static str]| marked_numbers(&numbers.iter().copied().collect()).join(" ");
+        assert_eq!(marked(&["A", "K"]), "K");
+        assert_eq!(marked(&["A1", "A2", "K"]), "K");
+        assert_eq!(marked(&["A", "C"]), "C");
+        assert_eq!(marked(&["A", "K1", "K2"]), "");
+        assert_eq!(marked(&["A", "RK", "GK", "BK"]), "");
+        assert_eq!(marked(&["1", "2"]), "1");
+        assert_eq!(marked(&["A1", "A2", "B1", "K1"]), "A1");
+        assert_eq!(marked(&["A", "B", "C"]), "A");
+        assert_eq!(marked(&["2", "3"]), "");
+    }
 
     #[test]
     fn an_arc_goes_through_its_middle_point() {

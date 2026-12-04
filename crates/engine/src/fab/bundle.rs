@@ -12,7 +12,7 @@ use super::assembly::{assembly, parts, Assembly};
 use super::checks::{assembly_checks, board_checks, drc_checks, outline, Check, Level};
 use super::house::{safe_name, House};
 use super::preflight::{self, Sheet};
-use super::{mm, write, FabError};
+use super::{mm, write, FabError, Staging};
 
 pub struct Options {
     pub house: House,
@@ -71,31 +71,21 @@ fn entries(path: &Path) -> Result<Vec<String>, FabError> {
     Ok(names)
 }
 
-struct Staging(PathBuf);
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 fn export(options: &Options, board: &Board, stem: &str) -> Result<Vec<(String, Vec<u8>)>, FabError> {
-    let staging = Staging(options.out.join(format!(".fab-staging-{}", std::process::id())));
-    let _ = fs::remove_dir_all(&staging.0);
-    directory(&staging.0)?;
+    let staging = Staging::create(options.out.join(format!(".fab-staging-{}", std::process::id())))?;
     let layers = options.house.layers(board.enabled_layers);
-    let gerbers = options.house.gerber_job(&options.board, &layers, &staging.0, options.check_zones);
+    let gerbers = options.house.gerber_job(&options.board, &layers, staging.path(), options.check_zones);
     ran(crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(gerbers)), "Gerber")?;
-    let drill = options.house.drill_job(&options.board, &staging.0);
+    let drill = options.house.drill_job(&options.board, staging.path());
     ran(crate::pcb::export::jobs::run(&Job::ExportPcbDrill(drill)), "drill")?;
-    let produced = entries(&staging.0)?;
+    let produced = entries(staging.path())?;
     let renamed = produced.iter().any(|name| options.house.upload_name(stem, name) != *name);
     let mut files = Vec::new();
     for name in produced {
         if renamed && name.ends_with(".gbrjob") {
             continue;
         }
-        let path = staging.0.join(&name);
+        let path = staging.path().join(&name);
         let bytes = fs::read(&path).map_err(|error| FabError::Io(path.clone(), error))?;
         files.push((options.house.upload_name(stem, &name), bytes));
     }
@@ -168,6 +158,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let equivalent = [house.gerber_cli_args(&options.board, &layers, &gerber_directory, options.check_zones), house.drill_cli_args(&options.board, &gerber_directory)];
     let report = output("-report.json");
     let listed: Vec<Value> = checks.iter().map(|check| json!({ "level": check.level.word().to_lowercase(), "title": check.title, "detail": check.detail })).collect();
+    let tally = |level: Level| checks.iter().filter(|check| check.level == level).count();
     let summary = json!({
         "house": house.id(),
         "board": file_name(&options.board),
@@ -181,6 +172,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
         "bom_lines": assembly.bom_lines,
         "placement_count": assembly.placements,
         "preflight": file_name(&preflight),
+        "counts": { "pass": tally(Level::Pass), "info": tally(Level::Info), "warn": tally(Level::Warn), "fail": tally(Level::Fail) },
         "checks": listed,
         "requirements": house.sources(),
         "kicad_cli_equivalent": equivalent,

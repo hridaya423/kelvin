@@ -46,8 +46,6 @@ const JLC_MASK: Option<Mask> = Some(Mask { thickness: 15_240, epsilon_r: Some(3.
 const OSH_MASK: Option<Mask> = Some(Mask { thickness: 15_200, epsilon_r: None });
 const JLC_IMPEDANCE: &str = "https://jlcpcb.com/impedance";
 const PCBWAY_STACKUPS: &str = "https://www.pcbway.com/multi-layer-laminated-structure.html";
-const PCBWAY_NOTE: &str = "1 oz finished copper; PCBWay publishes no solder mask figures, the board keeps its own";
-
 pub const PRESETS: [Preset; 9] = [
     Preset {
         id: "jlcpcb-2",
@@ -58,7 +56,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: JLC_MASK,
         finish: None,
         source: "https://jlcpcb.com/capabilities/pcb-capabilities",
-        note: "JLCPCB publishes Dk 4.5 for 2 layers and no layer table: the core is 1.6 mm less copper and mask",
+        note: "FR4 2 layers, 1.6 mm, 1 oz: JLCPCB publishes only Dk 4.5 for 2 layers, so the core is 1.6 mm less copper and mask",
     },
     Preset {
         id: "jlcpcb-4-7628",
@@ -69,7 +67,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: JLC_MASK,
         finish: None,
         source: JLC_IMPEDANCE,
-        note: "JLCPCB's default 4 layer stackup",
+        note: "JLC04161H-7628, 1.6 mm, 1 oz outer, 0.5 oz inner; JLCPCB's default 4 layer stackup",
     },
     Preset {
         id: "jlcpcb-4-3313",
@@ -80,7 +78,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: JLC_MASK,
         finish: None,
         source: JLC_IMPEDANCE,
-        note: "",
+        note: "JLC04161H-3313, 1.6 mm, 1 oz outer, 0.5 oz inner",
     },
     Preset {
         id: "jlcpcb-6-3313",
@@ -91,7 +89,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: JLC_MASK,
         finish: None,
         source: JLC_IMPEDANCE,
-        note: "",
+        note: "JLC06161H-3313, 1.6 mm, 1 oz outer, 0.5 oz inner",
     },
     Preset {
         id: "jlcpcb-6-7628",
@@ -102,7 +100,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: JLC_MASK,
         finish: None,
         source: JLC_IMPEDANCE,
-        note: "",
+        note: "JLC06161H-7628, 1.6 mm, 1 oz outer, 0.5 oz inner",
     },
     Preset {
         id: "pcbway-4",
@@ -113,18 +111,18 @@ pub const PRESETS: [Preset; 9] = [
         mask: None,
         finish: None,
         source: PCBWAY_STACKUPS,
-        note: PCBWAY_NOTE,
+        note: "4 layers, 1.6 mm, 1 oz outer, 1 oz inner, 70 % residual copper (PP 7628 RC46%): 1.51 mm after lamination, 1.61 mm finished; PCBWay publishes no mask figures, the board keeps its own",
     },
     Preset {
         id: "pcbway-6",
         name: "PCBWay 6 layers, 1.6 mm, 1 oz",
         house: House::Pcbway,
         copper: &[35_000, 35_000, 35_000, 35_000, 35_000, 35_000],
-        between: &[prepreg("2116", 105_500, 4.45), core("FR4", 430_000, 4.6), prepreg("2116 x2", 211_000, 4.45), core("FR4", 430_000, 4.6), prepreg("2116", 105_500, 4.45)],
+        between: &[prepreg("2116", 119_500, 4.45), core("FR4", 430_000, 4.6), prepreg("7628", 175_000, 4.74), core("FR4", 430_000, 4.6), prepreg("2116", 119_500, 4.45)],
         mask: None,
         finish: None,
         source: PCBWAY_STACKUPS,
-        note: PCBWAY_NOTE,
+        note: "6 layers, 1.6 mm, 1 oz outer, 1 oz inner, 70 % residual copper (PP 2116 RC58%, 7628 RC46%, 2116 RC58%): 1.45 mm after lamination, 1.55 mm finished; PCBWay publishes no mask figures, the board keeps its own",
     },
     Preset {
         id: "oshpark-2",
@@ -135,7 +133,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: OSH_MASK,
         finish: Some("ENIG"),
         source: "https://docs.oshpark.com/services/two-layer/",
-        note: "Dk 4.5 at 10 MHz",
+        note: "2 layer service, 1.6 mm, 1 oz, Kingboard KB6167F core, Dk 4.5 at 10 MHz",
     },
     Preset {
         id: "oshpark-4",
@@ -146,7 +144,7 @@ pub const PRESETS: [Preset; 9] = [
         mask: OSH_MASK,
         finish: Some("ENIG"),
         source: "https://docs.oshpark.com/services/four-layer/",
-        note: "Dk 3.61 at 1 GHz",
+        note: "4 layer service, 1.6 mm, 1 oz outer, 0.5 oz inner, FR408HR, Dk 3.61 at 1 GHz",
     },
 ];
 
@@ -198,6 +196,13 @@ impl Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pcbway_6_is_the_70_percent_residual_copper_variant_of_its_page() {
+        let between: Vec<(i32, f64)> = Preset::find("pcbway-6").unwrap().between.iter().map(|layer| (layer.thickness, layer.epsilon_r)).collect();
+        assert_eq!(between, [(119_500, 4.45), (430_000, 4.6), (175_000, 4.74), (430_000, 4.6), (119_500, 4.45)]);
+        assert!(PRESETS.iter().all(|preset| preset.note.contains("1.6 mm")), "every preset names the variant it is");
+    }
 
     #[test]
     fn every_preset_adds_up_to_about_1_6_mm() {

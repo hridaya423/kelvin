@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use crate::jobs::{DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGerbers, ZerosFormat};
+use crate::pcb::board::Board;
+use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::layer::*;
+use crate::pcb::setup::StackupItemType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum House {
@@ -11,30 +14,189 @@ pub enum House {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Ring {
+pub struct Bound {
     pub least: i32,
     pub advised: i32,
 }
 
-const fn ring(least: i32, advised: i32) -> Ring {
-    Ring { least, advised }
+const fn bound(least: i32, advised: i32) -> Bound {
+    Bound { least, advised }
+}
+
+const fn exactly(value: i32) -> Bound {
+    bound(value, value)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Conductor {
+    pub track: i32,
+    pub space: i32,
+}
+
+const fn conductor(track: i32, space: i32) -> Conductor {
+    Conductor { track, space }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Copper {
+    pub layers: i32,
+    pub outer: i32,
+    pub inner: i32,
+}
+
+pub const ONE_OUNCE: i32 = 35_000;
+
+pub fn ounces(thickness: i32) -> f64 {
+    f64::from(thickness) / f64::from(ONE_OUNCE)
+}
+
+impl Copper {
+    pub const fn standard(layers: i32) -> Copper {
+        Copper { layers, outer: ONE_OUNCE, inner: ONE_OUNCE }
+    }
+
+    pub fn of(board: &Board) -> Copper {
+        let stackup = board_stackup(board);
+        let heaviest = |outer: bool| {
+            stackup
+                .items
+                .iter()
+                .filter(|item| item.item_type == StackupItemType::Copper && matches!(item.layer, F_CU | B_CU) == outer)
+                .map(|item| item.sublayers.iter().map(|sublayer| sublayer.thickness).sum::<i32>())
+                .filter(|thickness| *thickness > 0)
+                .max()
+        };
+        let outer = heaviest(true).unwrap_or(ONE_OUNCE);
+        Copper { layers: board.copper_layer_count, outer, inner: heaviest(false).unwrap_or(outer) }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
-    pub track: i32,
-    pub space: i32,
+    pub outer: Conductor,
+    pub inner: Conductor,
     pub drill: i32,
     pub via_diameter: Option<i32>,
-    pub via_ring: Ring,
-    pub pad_ring: Ring,
-    pub npth: i32,
+    pub via_ring: Bound,
+    pub pad_ring: Bound,
+    pub npth: Option<i32>,
+    pub edge: Bound,
+    pub via_hole_gap: Bound,
+    pub pad_hole_gap: Bound,
+    pub pad_to_track: Option<Bound>,
+    pub inner_drill_gap: Option<i32>,
     pub min_board: (i32, i32),
     pub max_board: (i32, i32),
 }
 
 const fn um(value: i32) -> i32 {
     value * 1000
+}
+
+const fn mm(width: i32, height: i32) -> (i32, i32) {
+    (um(width), um(height))
+}
+
+fn jlc_conductor(thickness: i32, multi: bool) -> Conductor {
+    let both = |value: i32| conductor(value, value);
+    match ounces(thickness) {
+        weight if weight <= 1.5 => both(if multi { um(90) } else { um(100) }),
+        weight if weight <= 2.25 => both(if multi { um(150) } else { um(160) }),
+        weight if weight <= 3.0 => both(um(200)),
+        weight if weight <= 4.0 => both(um(250)),
+        _ => both(um(300)),
+    }
+}
+
+fn jlc_limits(copper: Copper) -> Limits {
+    let multi = copper.layers > 2;
+    let single = copper.layers == 1;
+    let light = ounces(copper.outer) <= 1.5;
+    let outer = jlc_conductor(copper.outer, multi);
+    Limits {
+        outer,
+        inner: if multi { jlc_conductor(copper.inner, true) } else { outer },
+        drill: if single { um(300) } else { um(150) },
+        via_diameter: Some(if single { um(500) } else { um(250) }),
+        via_ring: bound(um(50), um(75)),
+        pad_ring: match (light, multi) {
+            (false, _) => exactly(um(254)),
+            (true, true) => bound(um(150), um(200)),
+            (true, false) => bound(um(180), um(250)),
+        },
+        npth: Some(um(500)),
+        edge: exactly(um(200)),
+        via_hole_gap: exactly(um(200)),
+        pad_hole_gap: exactly(um(450)),
+        pad_to_track: light.then(|| bound(um(90), um(100))),
+        inner_drill_gap: None,
+        min_board: mm(3000, 3000),
+        max_board: match copper.layers {
+            1 => mm(606_000, 510_000),
+            2 => mm(670_000, 600_000),
+            4 => mm(663_000, 593_000),
+            _ => mm(656_000, 586_000),
+        },
+    }
+}
+
+fn pcbway_conductor(thickness: i32) -> Conductor {
+    match ounces(thickness) {
+        weight if weight <= 1.5 => conductor(um(100), um(100)),
+        weight if weight <= 2.5 => conductor(152_400, 177_800),
+        _ => conductor(203_200, 254_000),
+    }
+}
+
+fn pcbway_limits(copper: Copper) -> Limits {
+    let multi = copper.layers > 2;
+    let weight = ounces(copper.outer);
+    let (via_ring, pad_ring) = if weight <= 1.5 {
+        (bound(101_600, um(150)), exactly(um(150)))
+    } else if weight <= 2.5 {
+        (bound(152_400, 177_800), bound(um(254), 304_800))
+    } else {
+        (bound(152_400, 203_200), bound(304_800, 355_600))
+    };
+    Limits {
+        outer: pcbway_conductor(copper.outer),
+        inner: pcbway_conductor(if multi { copper.inner } else { copper.outer }),
+        drill: um(150),
+        via_diameter: None,
+        via_ring,
+        pad_ring,
+        npth: None,
+        edge: bound(um(200), um(250)),
+        via_hole_gap: bound(0, 279_400),
+        pad_hole_gap: bound(330_200, 406_400),
+        pad_to_track: None,
+        inner_drill_gap: None,
+        min_board: mm(3000, 3000),
+        max_board: if multi { mm(560_000, 1_150_000) } else { mm(600_000, 1_200_000) },
+    }
+}
+
+fn oshpark_limits(copper: Copper) -> Limits {
+    let multi = copper.layers > 2;
+    let space = if multi { um(127) } else { 152_400 };
+    let ring = exactly(if multi { 101_600 } else { um(127) });
+    let drill = if copper.layers >= 6 { 203_200 } else { um(254) };
+    Limits {
+        outer: conductor(space, space),
+        inner: conductor(space, space),
+        drill,
+        via_diameter: None,
+        via_ring: ring,
+        pad_ring: ring,
+        npth: Some(drill),
+        edge: exactly(um(381)),
+        via_hole_gap: bound(0, um(127)),
+        pad_hole_gap: bound(0, um(127)),
+        pad_to_track: None,
+        inner_drill_gap: multi.then_some(um(254)),
+        min_board: mm(6350, 6350),
+        max_board: mm(406_400, 558_800),
+    }
 }
 
 impl House {
@@ -73,12 +235,14 @@ impl House {
                 "https://www.pcbway.com/helpcenter/generate_gerber/How_to_Export_Gerber__BOM__and_Pick_and_Place_Files_in_KiCad_9_0.html",
                 "https://www.pcbway.com/assembly-file-requirements.html",
                 "https://www.pcbway.com/capabilities.html",
+                "https://www.pcbway.com/multi-layer-laminated-structure.html",
             ],
             House::Oshpark => &[
                 "https://docs.oshpark.com/design-tools/kicad/generating-kicad-gerbers/",
                 "http://docs.oshpark.com/troubleshooting/naming-pattern/",
                 "https://docs.oshpark.com/services/two-layer/",
                 "https://docs.oshpark.com/services/four-layer/",
+                "https://docs.oshpark.com/services/six-layer/",
             ],
         }
     }
@@ -103,48 +267,24 @@ impl House {
         }
     }
 
-    pub fn limits(self, copper_layers: i32) -> Limits {
-        let multi = copper_layers > 2;
-        let mm = |w: i32, h: i32| (um(w), um(h));
+    pub fn limits(self, copper: Copper) -> Limits {
         match self {
-            House::Jlcpcb => Limits {
-                track: if multi { um(90) } else { um(100) },
-                space: if multi { um(90) } else { um(100) },
-                drill: um(150),
-                via_diameter: Some(um(250)),
-                via_ring: ring(um(50), um(75)),
-                pad_ring: if multi { ring(um(150), um(200)) } else { ring(um(180), um(250)) },
-                npth: um(500),
-                min_board: mm(3000, 3000),
-                max_board: match copper_layers {
-                    0..=2 => mm(670_000, 600_000),
-                    4 => mm(663_000, 593_000),
-                    _ => mm(656_000, 586_000),
-                },
-            },
-            House::Pcbway => Limits {
-                track: um(100),
-                space: um(100),
-                drill: um(150),
-                via_diameter: None,
-                via_ring: ring(76_200, um(150)),
-                pad_ring: ring(um(150), um(150)),
-                npth: um(150),
-                min_board: mm(3000, 3000),
-                max_board: if multi { mm(560_000, 1_150_000) } else { mm(600_000, 1_200_000) },
-            },
-            House::Oshpark => Limits {
-                track: if multi { um(127) } else { 152_400 },
-                space: if multi { um(127) } else { 152_400 },
-                drill: um(254),
-                via_diameter: None,
-                via_ring: if multi { ring(101_600, 101_600) } else { ring(um(127), um(127)) },
-                pad_ring: if multi { ring(101_600, 101_600) } else { ring(um(127), um(127)) },
-                npth: um(254),
-                min_board: mm(6350, 6350),
-                max_board: mm(406_400, 558_800),
-            },
+            House::Jlcpcb => jlc_limits(copper),
+            House::Pcbway => pcbway_limits(copper),
+            House::Oshpark => oshpark_limits(copper),
         }
+    }
+
+    pub fn offers_weight(self, copper: Copper) -> bool {
+        let multi = copper.layers > 2;
+        let (outer, inner): (&[f64], &[f64]) = match self {
+            House::Jlcpcb if multi => (&[1.0, 2.0], &[0.5, 1.0, 2.0]),
+            House::Jlcpcb => (&[1.0, 2.0, 2.5, 3.5, 4.5], &[]),
+            House::Pcbway => (&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], &[0.5, 1.0, 1.5, 2.0, 3.0, 4.0]),
+            House::Oshpark => (&[1.0], &[0.5]),
+        };
+        let listed = |offered: &[f64], thickness: i32| offered.iter().any(|weight| (weight - ounces(thickness)).abs() <= 0.25);
+        listed(outer, copper.outer) && (!multi || listed(inner, copper.inner))
     }
 
     pub fn layers(self, enabled: Lset) -> Vec<PcbLayerId> {
@@ -174,26 +314,9 @@ impl House {
     }
 
     pub fn gerber_job(self, board: &Path, layers: &[PcbLayerId], output: &Path, check_zones: bool) -> ExportPcbGerbers {
-        let mut job = ExportPcbGerbers::default();
-        job.plot.filename = board.to_string_lossy().into_owned();
-        job.base.set_configured_output_path(&directory(output));
-        job.plot.arg_layers = Some(layer_list(layers));
-        job.plot.arg_common_layers = Some(String::new());
-        job.plot.plot_footprint_values = true;
-        job.plot.plot_ref_des = true;
-        job.plot.plot_drawing_sheet = false;
-        job.plot.sketch_pads_on_fab_layers = false;
-        job.plot.hide_dnp_fps_on_fab_layers = false;
-        job.plot.sketch_dnp_fps_on_fab_layers = false;
-        job.plot.crossout_dnp_fps_on_fab_layers = false;
-        job.plot.subtract_solder_mask_from_silk = false;
-        job.plot.use_drill_origin = false;
-        job.plot.check_zones_before_plot = check_zones;
-        job.gerber.disable_aperture_macros = false;
-        job.gerber.include_netlist_attributes = true;
+        let mut job = plain_gerber_job(board, layers, output, check_zones);
         job.gerber.use_x2_format = self.x2();
         job.gerber.use_protel_file_extension = self.protel_names();
-        job.gerber.precision = 6;
         job
     }
 
@@ -273,6 +396,30 @@ impl House {
         };
         format!("{safe}.{suffix}")
     }
+}
+
+pub(super) fn plain_gerber_job(board: &Path, layers: &[PcbLayerId], output: &Path, check_zones: bool) -> ExportPcbGerbers {
+    let mut job = ExportPcbGerbers::default();
+    job.plot.filename = board.to_string_lossy().into_owned();
+    job.base.set_configured_output_path(&directory(output));
+    job.plot.arg_layers = Some(layer_list(layers));
+    job.plot.arg_common_layers = Some(String::new());
+    job.plot.plot_footprint_values = true;
+    job.plot.plot_ref_des = true;
+    job.plot.plot_drawing_sheet = false;
+    job.plot.sketch_pads_on_fab_layers = false;
+    job.plot.hide_dnp_fps_on_fab_layers = false;
+    job.plot.sketch_dnp_fps_on_fab_layers = false;
+    job.plot.crossout_dnp_fps_on_fab_layers = false;
+    job.plot.subtract_solder_mask_from_silk = false;
+    job.plot.use_drill_origin = false;
+    job.plot.check_zones_before_plot = check_zones;
+    job.gerber.disable_aperture_macros = false;
+    job.gerber.include_netlist_attributes = true;
+    job.gerber.use_x2_format = true;
+    job.gerber.use_protel_file_extension = true;
+    job.gerber.precision = 6;
+    job
 }
 
 pub fn safe_name(stem: &str) -> String {

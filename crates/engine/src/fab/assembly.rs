@@ -8,6 +8,7 @@ use crate::pcb::export::place_file_exporter::PlaceFileExporter;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::B_CU;
 use crate::pcb::pad::PadAttrib;
+use crate::pcb::text::FieldId;
 use crate::pcb::text_vars::field_shown_text;
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::board::Board;
@@ -16,7 +17,13 @@ use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use super::house::House;
 use super::rotations;
 
-const LCSC_KEYS: &[&str] = &["lcsc", "lcscpart", "lcscpartnumber", "lcscpn", "lcscpartno", "jlcpcbpart", "jlcpcbpartnumber", "jlcpcb", "jlc", "jlcpn"];
+const TOOLKIT_NUMBER_FIELDS: &[&str] = &[
+    "LCSC Part #", "LCSC Part", "LCSC PN", "LCSC P/N", "LCSC Part No.", "LCSC Part Number",
+    "JLCPCB Part #", "JLCPCB Part", "JLCPCB PN", "JLCPCB P/N", "JLCPCB Part No.", "JLCPCB Part Number",
+    "LCSC", "JLC",
+];
+const TOOLKIT_FALLBACK_FIELD: &str = "MPN";
+const LCSC_KEYS: &[&str] = &["lcscpart", "lcscpartnumber", "lcscpn", "lcscpartno", "jlcpcbpart", "jlcpcbpartnumber", "jlcpcbpn", "jlcpcbpartno", "jlcpcb", "jlcpn"];
 const MPN_KEYS: &[&str] = &["mpn", "manufacturerpartnumber", "mfgpart", "mfrpn", "mfgpartnumber", "mfrpartnumber", "partnumber", "pn", "manufacturerpart", "mfrpart", "mfgpn"];
 const MANUFACTURER_KEYS: &[&str] = &["manufacturer", "mfg", "mfr", "mfrname", "manufacturername"];
 const ROTATION_KEYS: &[&str] = &["ftrotationoffset", "rotationoffset", "rotoffset"];
@@ -44,6 +51,7 @@ pub struct Part {
     pub lcsc: String,
     pub mpn: String,
     pub manufacturer: String,
+    pub named: Vec<(String, String)>,
     pub fields: BTreeMap<String, String>,
     pub anchor: V2,
     pub pad_center: V2,
@@ -53,6 +61,21 @@ pub struct Part {
 impl Part {
     fn field(&self, keys: &[&str]) -> Option<&str> {
         keys.iter().find_map(|key| self.fields.get(*key)).map(String::as_str).filter(|value| !value.trim().is_empty())
+    }
+
+    fn named_field(&self, name: &str) -> Option<&str> {
+        self.named.iter().rev().find(|(found, _)| found.trim().eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
+
+    fn lcsc_number(&self) -> &str {
+        TOOLKIT_NUMBER_FIELDS.iter().find_map(|name| self.named_field(name)).or_else(|| self.field(LCSC_KEYS)).unwrap_or("")
+    }
+
+    fn jlc_number(&self) -> &str {
+        match self.lcsc.as_str() {
+            "" => self.named_field(TOOLKIT_FALLBACK_FIELD).unwrap_or(""),
+            number => number,
+        }
     }
 
     pub fn kind(&self) -> &'static str {
@@ -86,6 +109,7 @@ pub struct Assembly {
     pub unannotated: Vec<String>,
     pub not_populated: Vec<String>,
     pub left_out: Vec<String>,
+    pub not_placed: Vec<String>,
 }
 
 fn normalized(name: &str) -> String {
@@ -131,9 +155,11 @@ pub fn parts(board: &Board, board_path: &Path) -> Vec<Part> {
         .map(|(index, footprint)| {
             let reference = footprint.reference().to_string();
             let mut fields = BTreeMap::new();
+            let mut named = Vec::new();
             for (name, value) in schematic.get(&reference).into_iter().flatten() {
                 if !value.trim().is_empty() {
                     fields.insert(normalized(name), value.trim().to_string());
+                    named.push((name.clone(), value.trim().to_string()));
                 }
             }
             let mut value = footprint.value().to_string();
@@ -148,6 +174,7 @@ pub fn parts(board: &Board, board_path: &Path) -> Vec<Part> {
                 }
                 if !text.trim().is_empty() {
                     fields.insert(normalized(&name), text.trim().to_string());
+                    named.push((name, text.trim().to_string()));
                 }
             }
             let mut part = Part {
@@ -167,12 +194,13 @@ pub fn parts(board: &Board, board_path: &Path) -> Vec<Part> {
                 lcsc: String::new(),
                 mpn: String::new(),
                 manufacturer: String::new(),
+                named,
                 fields,
                 anchor: footprint.pos,
                 pad_center: pad_center(footprint, board.design.max_error),
                 orient: footprint.orient.degrees(),
             };
-            part.lcsc = part.field(LCSC_KEYS).unwrap_or("").to_string();
+            part.lcsc = part.lcsc_number().to_string();
             part.mpn = part.field(MPN_KEYS).unwrap_or("").to_string();
             part.manufacturer = part.field(MANUFACTURER_KEYS).unwrap_or("").to_string();
             part.dnp |= part.value.eq_ignore_ascii_case("dnp") || part.fields.contains_key("dnp");
@@ -235,6 +263,10 @@ fn jlc_footprint_name(name: &str) -> String {
     static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let pattern = PATTERN.get_or_init(|| Regex::new(r"^(\w*_SMD:)?\w{1,4}_(\d+)_\d+Metric.*$").expect("the pattern compiles"));
     pattern.replace(name, "${2}").into_owned()
+}
+
+pub(super) fn value_key(value: &str) -> String {
+    value.chars().flat_map(|c| if c == 'm' { vec![c] } else { c.to_uppercase().collect() }).collect()
 }
 
 fn annotated(reference: &str) -> bool {
@@ -311,21 +343,22 @@ fn grouped<'a>(parts: &[(String, &'a Part)], key: impl Fn(&Part) -> Vec<String>)
 
 fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
     let Selection { parts, mut report } = select(board_parts, |part| !part.excluded_from_pos && (!smd_only || part.smd));
-    let groups = grouped(&parts, |part| vec![part.value.clone(), jlc_footprint_name(&part.footprint), part.lcsc.clone()]);
+    let groups = grouped(&parts, |part| vec![value_key(&part.value), jlc_footprint_name(&part.footprint), part.jlc_number().to_string()]);
     report.bom = format!("{UTF8_MARK}{}", super::csv_row(&["Comment", "Designator", "Footprint", "LCSC Part #"]));
     for group in &groups {
         let part = group.part;
-        report.bom.push_str(&super::csv_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), &part.lcsc]));
+        report.bom.push_str(&text_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), part.jlc_number()]));
     }
     report.bom_lines = groups.len();
     report.cpl = super::csv_row(&["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]);
     for (designator, part) in &parts {
         let placement = jlc_placement(part)?;
-        report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
-        if part.lcsc.is_empty() {
+        report.cpl.push_str(&super::csv_row(&[&super::csv_text(designator), &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
+        let found = part.jlc_number();
+        if found.is_empty() {
             report.missing_part_numbers.push(designator.clone());
-        } else if !part.lcsc.strip_prefix('C').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
-            report.odd_part_numbers.push(format!("{designator}: {}", part.lcsc));
+        } else if !found.strip_prefix('C').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
+            report.odd_part_numbers.push(format!("{designator}: {found}"));
         }
     }
     report.placements = parts.len();
@@ -334,7 +367,7 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
 
 fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
     let Selection { parts, mut report } = select(board_parts, |part| !smd_only || part.smd);
-    let groups = grouped(&parts, |part| vec![part.value.clone(), part.footprint.clone(), part.mpn.clone(), part.manufacturer.clone()]);
+    let groups = grouped(&parts, |part| vec![value_key(&part.value), part.footprint.clone(), part.mpn.clone(), part.manufacturer.clone()]);
     report.bom = format!("{UTF8_MARK}{}", super::csv_row(&["Item #", "Designator", "Qty", "Manufacturer", "Mfg Part #", "Description / Value", "Package/Footprint", "Type", "Notes"]));
     for (index, group) in groups.iter().enumerate() {
         let part = group.part;
@@ -343,7 +376,7 @@ fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
             text if part.value.trim().is_empty() => text.to_string(),
             text => format!("{} {text}", part.value),
         };
-        report.bom.push_str(&super::csv_row(&[
+        report.bom.push_str(&text_row(&[
             &(index + 1).to_string(),
             &group.designators.join(","),
             &group.designators.len().to_string(),
@@ -361,11 +394,39 @@ fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
             report.missing_part_numbers.push(designator.clone());
         }
     }
-    let mut exporter = PlaceFileExporter::new(board, true, smd_only, false, true, false, true, true, true, false, false);
+    report.not_placed = parts.iter().filter(|(_, part)| part.excluded_from_pos).map(|(designator, _)| designator.clone()).collect();
+    let fitted = fitted_only(board, &parts);
+    let mut exporter = PlaceFileExporter::new(&fitted, true, smd_only, false, true, false, true, true, true, false, false);
     exporter.set_variant(&board.current_variant);
     report.cpl = exporter.gen_position_data();
     report.placements = exporter.footprint_count();
     report
+}
+
+fn fitted_only(board: &Board, parts: &[(String, &Part)]) -> Board {
+    let designators: HashMap<usize, &str> = parts.iter().map(|(designator, part)| (part.index, designator.as_str())).collect();
+    let mut fitted = board.clone();
+    fitted.footprints = board
+        .footprints
+        .iter()
+        .enumerate()
+        .filter_map(|(index, footprint)| {
+            let designator = designators.get(&index)?;
+            let mut footprint = footprint.clone();
+            if footprint.reference() != *designator {
+                if let Some(field) = footprint.fields.iter_mut().find(|field| field.id == FieldId::Reference) {
+                    field.text.base.text = designator.to_string();
+                }
+            }
+            Some(footprint)
+        })
+        .collect();
+    fitted
+}
+
+fn text_row(cells: &[&str]) -> String {
+    let safe: Vec<_> = cells.iter().map(|cell| super::csv_text(cell)).collect();
+    super::csv_row(&safe.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>())
 }
 
 pub fn assembly(house: House, board: &Board, parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
@@ -397,6 +458,7 @@ mod tests {
             lcsc: "C25804".into(),
             mpn: String::new(),
             manufacturer: String::new(),
+            named: Vec::new(),
             fields: BTreeMap::new(),
             anchor: V2::new(10_000_000, 20_000_000),
             pad_center: V2::new(11_000_000, 20_000_000),
@@ -415,6 +477,98 @@ mod tests {
         shifted.fields.insert("ftpositionoffset".into(), "1,0".into());
         let placed = jlc_placement(&shifted).unwrap();
         assert!((placed.x - 11.0).abs() < 1e-9 && (placed.y + 19.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn part_numbers_are_read_in_the_toolkits_order() {
+        let mut part = part("R1", 0.0, false, "R_0402_1005Metric");
+        let found = |part: &mut Part, named: &[(&str, &str)]| {
+            part.named = named.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
+            part.fields = named.iter().map(|(name, value)| (normalized(name), value.to_string())).collect();
+            part.lcsc = part.lcsc_number().to_string();
+            part.jlc_number().to_string()
+        };
+        assert_eq!(found(&mut part, &[("LCSC", "C2"), ("LCSC Part #", "C1")]), "C1");
+        assert_eq!(found(&mut part, &[("LCSC Part", "C4"), ("LCSC Part #", "C3")]), "C3");
+        assert_eq!(found(&mut part, &[("JLCPCB P/N", "C5")]), "C5");
+        assert_eq!(found(&mut part, &[("JLCPCB Part No.", "C6")]), "C6");
+        assert_eq!(found(&mut part, &[("JLCPCB PN", "C7"), ("LCSC", "C8")]), "C7");
+        assert_eq!(found(&mut part, &[("mpn", "RC0402")]), "RC0402");
+        assert_eq!(found(&mut part, &[("MPN", "RC0402"), ("JLC", "C9")]), "C9");
+    }
+
+    #[test]
+    fn values_group_without_regard_to_case_but_milli_stays_apart_from_mega() {
+        let valued = |reference: &str, value: &str| {
+            let mut part = part(reference, 0.0, false, "R_0402_1005Metric");
+            part.value = value.to_string();
+            part
+        };
+        let assembly = jlc(&[valued("R1", "10k"), valued("R2", "10K"), valued("R3", "1mR"), valued("R4", "1MR")], false).unwrap();
+        assert_eq!(assembly.bom_lines, 3, "{}", assembly.bom);
+        assert!(assembly.bom.contains("10k,\"R1,R2\",0402,C25804\r\n"), "{}", assembly.bom);
+    }
+
+    #[test]
+    fn a_formula_in_a_value_reaches_the_bom_as_text() {
+        let mut hostile = part("R1", 0.0, false, "R_0402_1005Metric");
+        hostile.value = "=HYPERLINK(\"x\")".to_string();
+        let assembly = jlc(&[hostile], false).unwrap();
+        assert!(assembly.bom.contains("\r\n\"'=HYPERLINK(\"\"x\"\")\",R1,"), "{}", assembly.bom);
+    }
+
+    #[test]
+    fn every_preset_lists_the_same_fitted_parts_in_bom_and_placements() {
+        let footprint = |n: u32, reference: &str, value: &str, attributes: &str, extra: &str| {
+            format!(
+                "(footprint \"R_0402_1005Metric\" (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-{n:012}\") (at {x} 5) (attr {attributes}) \
+                 (property \"Reference\" \"{reference}\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"aaaaaaaa-0000-4000-8000-{r:012}\")) \
+                 (property \"Value\" \"{value}\" (at 0 1 0) (layer \"F.Fab\") (uuid \"aaaaaaaa-0000-4000-8000-{v:012}\")) {extra} \
+                 (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\")))",
+                x = n * 2, r = n * 100 + 1, v = n * 100 + 2
+            )
+        };
+        let logo = footprint(8, "LOGO1", "logo", "smd", "").replace("(pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\"))", "");
+        let items = [
+            footprint(1, "R1", "10k", "smd", ""),
+            footprint(2, "R2", "DNP", "smd", ""),
+            footprint(3, "R3", "10k", "smd", "(property \"dnp\" \"x\" (at 0 0 0) (layer \"F.Fab\") (hide yes) (uuid \"aaaaaaaa-0000-4000-8000-000000000303\"))"),
+            footprint(4, "R4", "10k", "smd exclude_from_bom", ""),
+            footprint(5, "R5", "10k", "smd exclude_from_pos_files", ""),
+            footprint(6, "R6", "10k", "smd", ""),
+            footprint(7, "R6", "10k", "smd", ""),
+            logo,
+        ];
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        let (path, board) = super::super::house_rules::tests::board("fitted", None, &items);
+        let listed = parts(&board, &path);
+        for house in House::ALL {
+            let made = assembly(house, &board, &listed, false).unwrap();
+            let designators = |text: &str, column: usize| {
+                let mut found: Vec<String> = text.lines().skip(1).flat_map(|line| cells(line)[column].split(',').map(str::to_string).collect::<Vec<_>>()).collect();
+                found.sort();
+                found
+            };
+            let bom = designators(made.bom.trim_start_matches(UTF8_MARK), 1);
+            let placed = designators(&made.cpl, 0);
+            let expected: &[&str] = if house == House::Jlcpcb { &["R1", "R6_1", "R6_2"] } else { &["R1", "R5", "R6_1", "R6_2"] };
+            assert_eq!(bom, expected, "{}: {}", house.id(), made.bom);
+            assert_eq!(placed, ["R1", "R6_1", "R6_2"], "{}: {}", house.id(), made.cpl);
+            assert_eq!(made.placements, 3);
+        }
+    }
+
+    fn cells(line: &str) -> Vec<String> {
+        let (mut cells, mut cell, mut quoted) = (Vec::new(), String::new(), false);
+        for c in line.chars() {
+            match c {
+                '"' => quoted = !quoted,
+                ',' if !quoted => cells.push(std::mem::take(&mut cell)),
+                _ => cell.push(c),
+            }
+        }
+        cells.push(cell);
+        cells
     }
 
     #[test]

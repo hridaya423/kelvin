@@ -247,6 +247,7 @@ fn tile_color(function: Function) -> Rgb {
 fn level_color(level: Level) -> Rgb {
     match level {
         Level::Pass => [46, 140, 86],
+        Level::Info => [70, 108, 160],
         Level::Warn => [196, 132, 20],
         Level::Fail => [196, 58, 48],
     }

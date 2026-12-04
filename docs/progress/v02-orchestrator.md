@@ -37,6 +37,13 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
 
+- 2026-12-04: `studio3d` critic (`~/kelvin-build/critic/studio3d.md`): classic invariant holds (3D gates 60/60 and 66/66 on the PC, default `pcb render` byte-identical on 9 PNGs); 8 important look defects (premultiplied alpha, dark board edge, MSAA before tonemap, no key specular, relief sawtooth, mask energy, jetson measured without models, Studio on an unmasked board). Follow-up on Opus. Decision: Studio shows the board as manufactured (mask and silkscreen on) whatever KiCad's plot preset; Classic keeps KiCad's behaviour.
+
+- 2026-12-04: fab follow-up fixed all 12 findings (36 engine and 22 CLI tests on the PC; 144/152 bundle files byte-equal to kicad-cli, the 8 others differ by the critic's finding 6). Orchestrator decision: the CSV formula guard stays only in the iBOM's spreadsheet export; house upload files carry values as the board holds them (a `'+5V` would reach the house's parser) (`001a3e191`). **`lane/fab` merged into `v02` (`9fc6c8484`)**; `cargo check --workspace --all-targets` on the PC: 0 errors. The orchestrator runs merge checks on the PC through `pc-sh v02` (`kelvin-wt/v02` is a symlink to the main checkout).
+- 2026-12-04: `craft` critic (`~/kelvin-build/critic/craft.md`): no blocker; routing card lags and hides under panels, rubber-band M costs 8x at p95 (default only if within 2x, else KiCad's plain move stays default), pair length counts only this route, flipped-board box selection, guide visibility. Follow-up on Sonnet.
+- 2026-12-04: `ax` reported done (`333855f5f..e2fa5a102`): tools/list 159k to 1.5k tokens, jetson five tasks 1.23 MB to 7.9 KB, warm render median 16 ms, region DRC 19 to 64 ms. Critic started.
+- Note: until 03:00 on 2026-12-04, `lane-cargo` exited 0 even when cargo failed (the `status` bug). Test results reported before then rest on the printed output, not the exit code.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

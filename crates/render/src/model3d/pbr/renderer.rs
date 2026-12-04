@@ -1,0 +1,670 @@
+use bytemuck::{Pod, Zeroable};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
+
+use super::super::camera::{ProjectionType, TrackBall};
+use super::super::glm::{self, Mat4, Vec3};
+use super::super::model_3d::ModelVertex;
+use super::bake::{bake_surface, BlurUniform, Mipper};
+use super::env::{brdf_lut, Environment, SPECULAR_MIPS};
+use super::instances::{instances, Instance, Instances};
+use super::presets::{srgb_to_linear, Lighting, Preset};
+use super::scene::{Finish, StudioScene, SurfaceVertex};
+use super::util::{
+    bind_group, bind_layout, data_buffer, float_texture, linear_sampler, pipeline, sampler_entry, shader, texture, texture_entry, uniform_buffer, uniform_entry, PipelineSpec,
+    TextureSpec,
+};
+
+pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const SAMPLES: u32 = 4;
+const SHADOW_SIZE: u32 = 2048;
+const GROUND_SIZE: u32 = 512;
+const PART_STRIDE: u64 = 256;
+const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct FrameUniform {
+    view_proj: Mat4,
+    light_view_proj: Mat4,
+    camera: [f32; 4],
+    toward_eye: [f32; 4],
+    key_dir: [f32; 4],
+    key_color: [f32; 4],
+    surface_origin: [f32; 4],
+    surface_size: [f32; 4],
+    surface_z: [f32; 4],
+    mask_top: [f32; 4],
+    mask_bot: [f32; 4],
+    silk_top: [f32; 4],
+    silk_bot: [f32; 4],
+    fr4: [f32; 4],
+    finish: [f32; 4],
+    selection: [f32; 4],
+    env: [f32; 4],
+    look: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct PostUniform {
+    inv_proj: Mat4,
+    proj: Mat4,
+    inv_view_proj: Mat4,
+    backdrop_top: [f32; 4],
+    backdrop_bottom: [f32; 4],
+    ground_rect: [f32; 4],
+    ground: [f32; 4],
+    params: [f32; 4],
+    size: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct OccludeUniform {
+    matrix: Mat4,
+}
+
+pub struct View<'a> {
+    pub camera: &'a TrackBall,
+    pub preset: Preset,
+    pub highlighted: &'a [usize],
+    pub transparent: bool,
+    pub selection: [f32; 3],
+}
+
+struct Pipelines {
+    frame_layout: wgpu::BindGroupLayout,
+    part_layout: wgpu::BindGroupLayout,
+    occlude_layout: wgpu::BindGroupLayout,
+    ssao_layout: wgpu::BindGroupLayout,
+    composite_layout: wgpu::BindGroupLayout,
+    board: wgpu::RenderPipeline,
+    metal: wgpu::RenderPipeline,
+    model: wgpu::RenderPipeline,
+    model_transparent: wgpu::RenderPipeline,
+    shadow_surface: wgpu::RenderPipeline,
+    shadow_model: wgpu::RenderPipeline,
+    cover_surface: wgpu::RenderPipeline,
+    cover_model: wgpu::RenderPipeline,
+    ssao: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+}
+
+fn surface_layout() -> wgpu::VertexBufferLayout<'static> {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+    wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<SurfaceVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &ATTRIBUTES }
+}
+
+fn model_layouts() -> [wgpu::VertexBufferLayout<'static>; 2] {
+    const VERTEX: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
+    const INSTANCE: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4];
+    [
+        wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<ModelVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &VERTEX },
+        wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Instance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INSTANCE },
+    ]
+}
+
+fn depth_state(write: bool, bias: wgpu::DepthBiasState) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: wgpu::StencilState::default(),
+        bias,
+    }
+}
+
+impl Pipelines {
+    fn new(device: &wgpu::Device) -> Pipelines {
+        use wgpu::TextureViewDimension as D;
+        let frame_layout = bind_layout(device, "studio frame", &[
+            uniform_entry(0, false),
+            float_texture(1, D::Cube),
+            float_texture(2, D::Cube),
+            float_texture(3, D::D2),
+            sampler_entry(4, wgpu::SamplerBindingType::Filtering),
+            float_texture(5, D::D2Array),
+            sampler_entry(6, wgpu::SamplerBindingType::Filtering),
+            texture_entry(7, D::D2, wgpu::TextureSampleType::Depth, false),
+            sampler_entry(8, wgpu::SamplerBindingType::Comparison),
+        ]);
+        let part_layout = bind_layout(device, "studio part", &[uniform_entry(0, true)]);
+        let occlude_layout = bind_layout(device, "studio occlude", &[uniform_entry(0, false)]);
+        let ssao_layout = bind_layout(device, "studio ssao", &[uniform_entry(0, false), texture_entry(1, D::D2, wgpu::TextureSampleType::Depth, true)]);
+        let composite_layout = bind_layout(device, "studio composite", &[
+            uniform_entry(0, false),
+            texture_entry(1, D::D2, wgpu::TextureSampleType::Depth, true),
+            texture_entry(2, D::D2, wgpu::TextureSampleType::Float { filterable: false }, false),
+            texture_entry(3, D::D2, wgpu::TextureSampleType::Float { filterable: false }, false),
+            float_texture(4, D::D2),
+            sampler_entry(5, wgpu::SamplerBindingType::Filtering),
+        ]);
+        let main = shader(device, "studio", include_str!("../../shaders/studio.wgsl"));
+        let occlude = shader(device, "studio occlude", include_str!("../../shaders/studio_occlude.wgsl"));
+        let post = shader(device, "studio post", include_str!("../../shaders/studio_post.wgsl"));
+        let opaque = [Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })];
+        let blended = [Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
+        let models = model_layouts();
+        let surface = [surface_layout()];
+        let scene = |label, vertex, fragment, buffers: &[wgpu::VertexBufferLayout], targets: &[Option<wgpu::ColorTargetState>], write| {
+            pipeline(device, PipelineSpec {
+                label,
+                layouts: &[&frame_layout, &part_layout],
+                shader: &main,
+                vertex,
+                fragment: Some(fragment),
+                buffers,
+                targets,
+                depth: Some(depth_state(write, wgpu::DepthBiasState::default())),
+                samples: SAMPLES,
+            })
+        };
+        let shadow_bias = wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 };
+        let occluder = |label, vertex, buffers: &[wgpu::VertexBufferLayout], cover: bool| {
+            let cover_target = [Some(wgpu::TextureFormat::Rgba8Unorm.into())];
+            pipeline(device, PipelineSpec {
+                label,
+                layouts: &[&occlude_layout],
+                shader: &occlude,
+                vertex,
+                fragment: cover.then_some("fs_cover"),
+                buffers,
+                targets: if cover { &cover_target } else { &[] },
+                depth: (!cover).then(|| depth_state(true, shadow_bias)),
+                samples: 1,
+            })
+        };
+        let post_pipeline = |label, fragment, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat| {
+            pipeline(device, PipelineSpec {
+                label,
+                layouts: &[layout],
+                shader: &post,
+                vertex: "vs_full",
+                fragment: Some(fragment),
+                buffers: &[],
+                targets: &[Some(format.into())],
+                depth: None,
+                samples: 1,
+            })
+        };
+        Pipelines {
+            board: scene("studio board", "vs_surface", "fs_board", &surface, &opaque, true),
+            metal: scene("studio metal", "vs_surface", "fs_metal", &surface, &opaque, true),
+            model: scene("studio model", "vs_model", "fs_model", &models, &opaque, true),
+            model_transparent: scene("studio model transparent", "vs_model", "fs_model_transparent", &models, &blended, false),
+            shadow_surface: occluder("studio shadow", "vs_surface", &surface, false),
+            shadow_model: occluder("studio shadow model", "vs_model", &models, false),
+            cover_surface: occluder("studio cover", "vs_surface", &surface, true),
+            cover_model: occluder("studio cover model", "vs_model", &models, true),
+            ssao: post_pipeline("studio ssao", "fs_ssao", &ssao_layout, wgpu::TextureFormat::R8Unorm),
+            composite: post_pipeline("studio composite", "fs_composite", &composite_layout, OUTPUT_FORMAT),
+            frame_layout,
+            part_layout,
+            occlude_layout,
+            ssao_layout,
+            composite_layout,
+        }
+    }
+}
+
+struct Geometry {
+    board: Option<(wgpu::Buffer, u32)>,
+    metal: Option<(wgpu::Buffer, u32)>,
+    model_vertices: wgpu::Buffer,
+    model_indices: wgpu::Buffer,
+    part_group: wgpu::BindGroup,
+    part_offsets: Vec<Vec<u32>>,
+}
+
+fn surface_buffer(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, vertices: &[SurfaceVertex]) -> Option<(wgpu::Buffer, u32)> {
+    (!vertices.is_empty()).then(|| (data_buffer(device, queue, label, bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX), vertices.len() as u32))
+}
+
+impl Geometry {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipelines, scene: &StudioScene) -> Geometry {
+        let mut part_bytes = Vec::new();
+        let mut part_offsets = Vec::new();
+        for mesh in &scene.meshes {
+            let mut offsets = Vec::new();
+            for part in &mesh.parts {
+                offsets.push(part_bytes.len() as u32);
+                let m = part.material;
+                let params = [m.metallic, m.roughness, m.clearcoat, if m.transparent { 1.0 } else { 0.0 }];
+                part_bytes.extend_from_slice(bytemuck::bytes_of(&params));
+                part_bytes.resize(part_bytes.len() + PART_STRIDE as usize - 16, 0);
+            }
+            part_offsets.push(offsets);
+        }
+        part_bytes.resize(part_bytes.len().max(PART_STRIDE as usize), 0);
+        let parts = data_buffer(device, queue, "studio parts", &part_bytes, wgpu::BufferUsages::UNIFORM);
+        let part_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("studio part"),
+            layout: &pipelines.part_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &parts, offset: 0, size: wgpu::BufferSize::new(16) }),
+            }],
+        });
+        Geometry {
+            board: surface_buffer(device, queue, "studio board", &scene.board),
+            metal: surface_buffer(device, queue, "studio metal", &scene.metal),
+            model_vertices: data_buffer(device, queue, "studio model vertices", bytemuck::cast_slice(&scene.model_vertices), wgpu::BufferUsages::VERTEX),
+            model_indices: data_buffer(device, queue, "studio model indices", bytemuck::cast_slice(&scene.model_indices), wgpu::BufferUsages::INDEX),
+
+            part_group,
+            part_offsets,
+        }
+    }
+}
+
+struct Placed {
+    key: (Vec<usize>, [bool; 6]),
+    instances: Instances,
+    buffer: wgpu::Buffer,
+    shadows: [wgpu::TextureView; 2],
+    light_view_proj: [Mat4; 2],
+    shadow_texel: f32,
+    ground: wgpu::TextureView,
+    ground_rect: [f32; 4],
+    ground_z: f32,
+    preset: Preset,
+}
+
+struct Targets {
+    size: (u32, u32),
+    hdr_multisampled: wgpu::TextureView,
+    hdr: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    ao: wgpu::TextureView,
+}
+
+pub struct Studio {
+    pipelines: Pipelines,
+    geometry: Geometry,
+    surface: wgpu::TextureView,
+    surface_sampler: wgpu::Sampler,
+    linear: wgpu::Sampler,
+    shadow_sampler: wgpu::Sampler,
+    lut: wgpu::TextureView,
+    environments: Vec<(Preset, Environment)>,
+    mipper: Mipper,
+    placed: Option<Placed>,
+    targets: Option<Targets>,
+    pub bake_seconds: f64,
+}
+
+fn look_at(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
+    let f = glm::normalize(glm::sub(center, eye));
+    let s = glm::normalize(glm::cross(f, up));
+    let u = glm::cross(s, f);
+    [[s[0], u[0], -f[0], 0.0], [s[1], u[1], -f[1], 0.0], [s[2], u[2], -f[2], 0.0], [-glm::dot(s, eye), -glm::dot(u, eye), glm::dot(f, eye), 1.0]]
+}
+
+fn ortho_zero_to_one(half: f32, near: f32, far: f32) -> Mat4 {
+    [[1.0 / half, 0.0, 0.0, 0.0], [0.0, 1.0 / half, 0.0, 0.0], [0.0, 0.0, -1.0 / (far - near), 0.0], [0.0, 0.0, -near / (far - near), 1.0]]
+}
+
+fn finish_params(finish: Finish) -> [f32; 4] {
+    match finish {
+        Finish::Gold => [0.9, 0.58, 0.19, 0.36],
+        Finish::Tin => [0.80, 0.80, 0.81, 0.38],
+        Finish::Silver => [0.95, 0.93, 0.88, 0.2],
+        Finish::Copper => [0.955, 0.638, 0.538, 0.26],
+    }
+}
+
+impl Studio {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &StudioScene) -> Studio {
+        let started = std::time::Instant::now();
+        let pipelines = Pipelines::new(device);
+        let geometry = Geometry::new(device, queue, &pipelines, scene);
+        let mut mipper = Mipper::new(device);
+        let surface = bake_surface(device, queue, &mut mipper, scene).create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("studio shadow"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let lut = brdf_lut(device, queue);
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio bake");
+        Studio {
+            pipelines,
+            geometry,
+            surface,
+            surface_sampler: linear_sampler(device, 16),
+            linear: linear_sampler(device, 1),
+            shadow_sampler,
+            lut,
+            environments: Vec::new(),
+            mipper,
+            placed: None,
+            targets: None,
+            bake_seconds: started.elapsed().as_secs_f64(),
+        }
+    }
+
+    fn environment(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, preset: Preset) -> usize {
+        if let Some(at) = self.environments.iter().position(|(known, _)| *known == preset) {
+            return at;
+        }
+        self.environments.push((preset, Environment::new(device, queue, &preset.lighting().env)));
+        self.environments.len() - 1
+    }
+
+    fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        if self.targets.as_ref().is_some_and(|targets| targets.size == size) {
+            return;
+        }
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let binding = wgpu::TextureUsages::TEXTURE_BINDING;
+        let make = |label, samples, format, usage| texture(device, TextureSpec { label, size, layers: 1, mips: 1, samples, format, usage }).create_view(&Default::default());
+        self.targets = Some(Targets {
+            size,
+            hdr_multisampled: make("studio hdr multisampled", SAMPLES, HDR, attachment),
+            hdr: make("studio hdr", 1, HDR, attachment | binding),
+            depth: make("studio depth", SAMPLES, DEPTH, attachment | binding),
+            ao: make("studio ao", 1, wgpu::TextureFormat::R8Unorm, attachment | binding),
+        });
+    }
+
+    fn draw_occluders(&self, pass: &mut wgpu::RenderPass<'_>, scene: &StudioScene, placed_buffer: &wgpu::Buffer, instances: &Instances, cover: bool) {
+        let p = &self.pipelines;
+        let g = &self.geometry;
+        pass.set_pipeline(if cover { &p.cover_surface } else { &p.shadow_surface });
+        for (buffer, count) in [&g.board, &g.metal].into_iter().flatten() {
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+        if instances.draws.is_empty() {
+            return;
+        }
+        pass.set_pipeline(if cover { &p.cover_model } else { &p.shadow_model });
+        pass.set_vertex_buffer(0, g.model_vertices.slice(..));
+        pass.set_vertex_buffer(1, placed_buffer.slice(..));
+        pass.set_index_buffer(g.model_indices.slice(..), wgpu::IndexFormat::Uint32);
+        for draw in &instances.draws {
+            let mesh = &scene.meshes[draw.mesh];
+            for part in &mesh.parts {
+                let start = mesh.first_index + part.first_index;
+                pass.draw_indexed(start..start + part.index_count, mesh.base_vertex, draw.instances.clone());
+            }
+        }
+    }
+
+    fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, adapter: &BoardAdapter, scene: &StudioScene, view: &View) {
+        let cfg = &adapter.cfg;
+        let flags = [
+            cfg.render_show_footprints_normal,
+            cfg.render_show_footprints_insert,
+            cfg.render_show_footprints_virtual,
+            cfg.render_show_footprints_not_in_posfile,
+            cfg.render_show_footprints_dnp,
+            adapter.is_board_view,
+        ];
+        let key = (view.highlighted.to_vec(), flags);
+        if let Some(placed) = &mut self.placed
+            && placed.key.1 == flags
+            && placed.preset == view.preset
+        {
+            if placed.key.0 != key.0 {
+                placed.instances = instances(adapter, scene, view.highlighted);
+                queue.write_buffer(&placed.buffer, 0, bytemuck::cast_slice(&placed.instances.data));
+                placed.key = key;
+            }
+            return;
+        }
+        let placed_instances = instances(adapter, scene, view.highlighted);
+        let buffer = data_buffer(device, queue, "studio instances", bytemuck::cast_slice(&placed_instances.data), wgpu::BufferUsages::VERTEX);
+        let lighting = view.preset.lighting();
+        let (min, max) = (placed_instances.bounds_min, placed_instances.bounds_max);
+        let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5];
+        let radius = glm::length(glm::sub(max, min)) * 0.5 + 1e-3;
+        let light_view_proj = [lighting.key_dir, mirrored(lighting.key_dir)].map(|key| {
+            let eye = glm::add(center, glm::scale(key, radius * 2.0));
+            let up = if key[2].abs() > 0.95 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
+            glm::mul(&ortho_zero_to_one(radius, radius * 0.9, radius * 3.1), &look_at(eye, center, up))
+        });
+        let shadows = [0, 1].map(|_| {
+            texture(device, TextureSpec {
+                label: "studio shadow",
+                size: (SHADOW_SIZE, SHADOW_SIZE),
+                layers: 1,
+                mips: 1,
+                samples: 1,
+                format: DEPTH,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            })
+            .create_view(&Default::default())
+        });
+        let margin = [(max[0] - min[0]) * 0.35 + radius * 0.1, (max[1] - min[1]) * 0.35 + radius * 0.1];
+        let ground_rect = [min[0] - margin[0], min[1] - margin[1], max[0] - min[0] + 2.0 * margin[0], max[1] - min[1] + 2.0 * margin[1]];
+        let ground_size = if ground_rect[2] >= ground_rect[3] {
+            (GROUND_SIZE, ((GROUND_SIZE as f32 * ground_rect[3] / ground_rect[2]) as u32).max(16))
+        } else {
+            (((GROUND_SIZE as f32 * ground_rect[2] / ground_rect[3]) as u32).max(16), GROUND_SIZE)
+        };
+        let ground_matrix: Mat4 = [
+            [2.0 / ground_rect[2], 0.0, 0.0, 0.0],
+            [0.0, 2.0 / ground_rect[3], 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [-2.0 * ground_rect[0] / ground_rect[2] - 1.0, -2.0 * ground_rect[1] / ground_rect[3] - 1.0, 0.5, 1.0],
+        ];
+        let ground_spec = |label| TextureSpec {
+            label,
+            size: ground_size,
+            layers: 1,
+            mips: 1,
+            samples: 1,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        };
+        let cover = texture(device, ground_spec("studio ground cover")).create_view(&Default::default());
+        let across = texture(device, ground_spec("studio ground across")).create_view(&Default::default());
+        let ground = texture(device, ground_spec("studio ground")).create_view(&Default::default());
+        let top = uniform_buffer(device, queue, "studio ground", &OccludeUniform { matrix: ground_matrix });
+        let top_group = bind_group(device, "studio ground", &self.pipelines.occlude_layout, &[top.as_entire_binding()]);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio place") });
+        for (shadow, matrix) in shadows.iter().zip(&light_view_proj) {
+            let light = uniform_buffer(device, queue, "studio light", &OccludeUniform { matrix: *matrix });
+            let light_group = bind_group(device, "studio light", &self.pipelines.occlude_layout, &[light.as_entire_binding()]);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: shadow,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &light_group, &[]);
+            self.draw_occluders(&mut pass, scene, &buffer, &placed_instances, false);
+        }
+        {
+            let mut pass = super::util::color_pass(&mut encoder, "studio ground cover", &cover, Some(wgpu::Color::TRANSPARENT));
+            pass.set_bind_group(0, &top_group, &[]);
+            self.draw_occluders(&mut pass, scene, &buffer, &placed_instances, true);
+        }
+        let texels_per_unit = ground_size.0 as f32 / ground_rect[2];
+        let gap = (min[2] - scene.bounds_min[2]).abs();
+        let tight = (scene.units_per_mm * 1.2 + gap * 0.5) * texels_per_unit;
+        let wide = (scene.units_per_mm * 9.0 + gap) * texels_per_unit;
+        let sigma = [tight.clamp(1.0, 24.0), wide.clamp(3.0, 48.0)];
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        self.mipper.blur(device, queue, &mut encoder, &cover, &across, format, BlurUniform { direction: [1, 0], sigma });
+        self.mipper.blur(device, queue, &mut encoder, &across, &ground, format, BlurUniform { direction: [0, 1], sigma });
+        queue.submit([encoder.finish()]);
+        self.placed = Some(Placed {
+            key,
+            instances: placed_instances,
+            buffer,
+            shadows,
+            light_view_proj,
+            shadow_texel: radius * 2.0 / SHADOW_SIZE as f32,
+            ground,
+            ground_rect,
+            ground_z: min[2],
+            preset: view.preset,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, adapter: &BoardAdapter, scene: &StudioScene, view: &View, size: (u32, u32), output: &wgpu::TextureView) {
+        let size = (size.0.max(1), size.1.max(1));
+        let env_at = self.environment(device, queue, view.preset);
+        self.place(device, queue, adapter, scene, view);
+        self.ensure_targets(device, size);
+        let lighting = view.preset.lighting();
+        let placed = self.placed.as_ref().expect("placed above");
+        let targets = self.targets.as_ref().expect("made above");
+        let camera = view.camera;
+        let projection = glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix);
+        let view_proj = glm::mul(&projection, &camera.view_matrix);
+        let inverse_view = glm::inverse(&camera.view_matrix);
+        let eye = [inverse_view[3][0], inverse_view[3][1], inverse_view[3][2]];
+        let toward = glm::normalize([inverse_view[2][0], inverse_view[2][1], inverse_view[2][2]]);
+        let ortho = camera.projection_type == ProjectionType::Ortho;
+        let middle = (scene.surface_z[0] + scene.surface_z[1]) * 0.5;
+        let below = if ortho { toward[2] < 0.0 } else { eye[2] < middle };
+        let texels_per_mm = scene.surface_size[0] as f32 / (scene.extent[0] / scene.units_per_mm);
+        let frame = frame_uniform(scene, &lighting, placed, view, FrameCamera { view_proj, eye, toward, ortho, texels_per_mm, below });
+        let frame_buffer = uniform_buffer(device, queue, "studio frame", &frame);
+        let environment = &self.environments[env_at].1;
+        let frame_group = bind_group(device, "studio frame", &self.pipelines.frame_layout, &[
+            frame_buffer.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&environment.specular),
+            wgpu::BindingResource::TextureView(&environment.irradiance),
+            wgpu::BindingResource::TextureView(&self.lut),
+            wgpu::BindingResource::Sampler(&self.linear),
+            wgpu::BindingResource::TextureView(&self.surface),
+            wgpu::BindingResource::Sampler(&self.surface_sampler),
+            wgpu::BindingResource::TextureView(&placed.shadows[usize::from(below)]),
+            wgpu::BindingResource::Sampler(&self.shadow_sampler),
+        ]);
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.hdr_multisampled,
+                    depth_slice: None,
+                    resolve_target: Some(&targets.hdr),
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let p = &self.pipelines;
+            let g = &self.geometry;
+            pass.set_bind_group(0, &frame_group, &[]);
+            pass.set_bind_group(1, &g.part_group, &[0]);
+            for (pipeline, geometry) in [(&p.board, &g.board), (&p.metal, &g.metal)] {
+                if let Some((buffer, count)) = geometry {
+                    pass.set_pipeline(pipeline);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..*count, 0..1);
+                }
+            }
+            if !placed.instances.draws.is_empty() {
+                pass.set_vertex_buffer(0, g.model_vertices.slice(..));
+                pass.set_vertex_buffer(1, placed.buffer.slice(..));
+                pass.set_index_buffer(g.model_indices.slice(..), wgpu::IndexFormat::Uint32);
+                for see_through_pass in [false, true] {
+                    pass.set_pipeline(if see_through_pass { &p.model_transparent } else { &p.model });
+                    for draw in &placed.instances.draws {
+                        let mesh = &scene.meshes[draw.mesh];
+                        for (part, offset) in mesh.parts.iter().zip(&g.part_offsets[draw.mesh]) {
+                            if (draw.see_through || part.material.transparent) != see_through_pass {
+                                continue;
+                            }
+                            pass.set_bind_group(1, &g.part_group, &[*offset]);
+                            let start = mesh.first_index + part.first_index;
+                            pass.draw_indexed(start..start + part.index_count, mesh.base_vertex, draw.instances.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let inverse_projection = glm::inverse(&projection);
+        let post = PostUniform {
+            inv_proj: inverse_projection,
+            proj: projection,
+            inv_view_proj: glm::inverse(&view_proj),
+            backdrop_top: [lighting.backdrop_top[0], lighting.backdrop_top[1], lighting.backdrop_top[2], 1.0],
+            backdrop_bottom: [lighting.backdrop_bottom[0], lighting.backdrop_bottom[1], lighting.backdrop_bottom[2], 1.0],
+            ground_rect: placed.ground_rect,
+            ground: [placed.ground_z, lighting.contact_shadow, lighting.soft_shadow, lighting.vignette],
+            params: [lighting.exposure, scene.units_per_mm * 1.6, 0.75, if view.transparent { 1.0 } else { 0.0 }],
+            size: [size.0 as f32, size.1 as f32, 1.0 / size.0 as f32, 1.0 / size.1 as f32],
+        };
+        let post_buffer = uniform_buffer(device, queue, "studio post", &post);
+        let ssao_group = bind_group(device, "studio ssao", &self.pipelines.ssao_layout, &[post_buffer.as_entire_binding(), wgpu::BindingResource::TextureView(&targets.depth)]);
+        {
+            let mut pass = super::util::color_pass(encoder, "studio ssao", &targets.ao, Some(wgpu::Color::WHITE));
+            pass.set_pipeline(&self.pipelines.ssao);
+            pass.set_bind_group(0, &ssao_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let composite_group = bind_group(device, "studio composite", &self.pipelines.composite_layout, &[
+            post_buffer.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&targets.depth),
+            wgpu::BindingResource::TextureView(&targets.hdr),
+            wgpu::BindingResource::TextureView(&targets.ao),
+            wgpu::BindingResource::TextureView(&placed.ground),
+            wgpu::BindingResource::Sampler(&self.linear),
+        ]);
+        let mut pass = super::util::color_pass(encoder, "studio composite", output, Some(wgpu::Color::TRANSPARENT));
+        pass.set_pipeline(&self.pipelines.composite);
+        pass.set_bind_group(0, &composite_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+struct FrameCamera {
+    view_proj: Mat4,
+    eye: Vec3,
+    toward: Vec3,
+    ortho: bool,
+    texels_per_mm: f32,
+    below: bool,
+}
+
+fn mirrored(v: Vec3) -> Vec3 {
+    [v[0], v[1], -v[2]]
+}
+
+fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view: &View, camera: FrameCamera) -> FrameUniform {
+    let fr4 = [0.66f32, 0.60, 0.40].map(srgb_to_linear);
+    let key = if camera.below { mirrored(lighting.key_dir) } else { lighting.key_dir };
+    FrameUniform {
+        view_proj: camera.view_proj,
+        light_view_proj: placed.light_view_proj[usize::from(camera.below)],
+        camera: [camera.eye[0], camera.eye[1], camera.eye[2], if camera.ortho { 1.0 } else { 0.0 }],
+        toward_eye: [camera.toward[0], camera.toward[1], camera.toward[2], 0.0],
+        key_dir: [key[0], key[1], key[2], lighting.key_softness],
+        key_color: [lighting.key_color[0], lighting.key_color[1], lighting.key_color[2], placed.shadow_texel],
+        surface_origin: [scene.origin[0], scene.origin[1], scene.extent[0], scene.extent[1]],
+        surface_size: [scene.surface_size[0] as f32, scene.surface_size[1] as f32, camera.texels_per_mm, scene.units_per_mm],
+        surface_z: [scene.surface_z[0], scene.surface_z[1], placed.ground_z, if camera.below { -1.0 } else { 1.0 }],
+        mask_top: (scene.mask_color[0]),
+        mask_bot: (scene.mask_color[1]),
+        silk_top: (scene.silk_color[0]),
+        silk_bot: (scene.silk_color[1]),
+        fr4: [fr4[0], fr4[1], fr4[2], 1.0],
+        finish: finish_params(scene.finish),
+        selection: [view.selection[0], view.selection[1], view.selection[2], 1.0],
+        env: [(SPECULAR_MIPS - 1) as f32, lighting.diffuse_scale, lighting.specular_scale, lighting.key_shadow],
+        look: [lighting.key_specular, 1.0, lighting.mask_gain, lighting.mask_gloss],
+    }
+}

@@ -1,0 +1,73 @@
+mod bake;
+mod env;
+mod instances;
+mod presets;
+mod renderer;
+pub mod scene;
+mod util;
+
+pub use presets::Preset;
+pub use renderer::{Studio, View, OUTPUT_FORMAT};
+pub use scene::StudioScene;
+
+use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
+
+pub struct StudioHeadless {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    studio: Studio,
+    size: (u32, u32),
+    target: wgpu::Texture,
+}
+
+impl StudioHeadless {
+    pub fn new(scene: &StudioScene, size: (u32, u32)) -> StudioHeadless {
+        let (device, queue) = crate::headless::headless_device();
+        let studio = Studio::new(&device, &queue, scene);
+        let target = util::texture(&device, util::TextureSpec {
+            label: "studio headless",
+            size,
+            layers: 1,
+            mips: 1,
+            samples: 1,
+            format: OUTPUT_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        });
+        StudioHeadless { device, queue, studio, size, target }
+    }
+
+    pub fn bake_seconds(&self) -> f64 {
+        self.studio.bake_seconds
+    }
+
+    pub fn draw(&mut self, adapter: &BoardAdapter, scene: &StudioScene, view: &View) {
+        let output = self.target.create_view(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio headless") });
+        self.studio.render(&self.device, &self.queue, &mut encoder, adapter, scene, view, self.size, &output);
+        self.queue.submit([encoder.finish()]);
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio frame");
+    }
+
+    pub fn rgba(&self) -> Vec<u8> {
+        let (width, height) = self.size;
+        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("studio readback"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio readback") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &self.target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        self.queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the studio readback"));
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU copies the studio frame");
+        let mapped = slice.get_mapped_range().expect("read the mapped studio readback");
+        (0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect()
+    }
+}

@@ -1,0 +1,153 @@
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use kelvin_engine::jobs::{Job, PcbRender, RenderBackground};
+use kelvin_engine::pcb::export::jobs::{full_output_path, get_board};
+use kelvin_engine::pcb::export::{Reporter, Severity};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::FOLLOW_PCB;
+use kelvin_render::model3d::pbr::{Preset, StudioHeadless, StudioScene, View};
+use kelvin_render::model3d::encode_png;
+
+use super::common::ERR_ARGS;
+use super::pcb_render::with_scene;
+use super::{execute_to_job, Outcome};
+
+pub fn wanted(argv: &[String]) -> bool {
+    argv.get(1).is_some_and(|word| word == "pcb") && argv.get(2).is_some_and(|word| word == "render") && argv.iter().any(|word| word == "--studio")
+}
+
+fn take_value(argv: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    let Some(at) = argv.iter().position(|word| word == flag) else { return Ok(None) };
+    if at + 1 >= argv.len() {
+        return Err(format!("{flag} needs a value"));
+    }
+    let value = argv.remove(at + 1);
+    argv.remove(at);
+    Ok(Some(value))
+}
+
+fn failure(code: i32, message: String) -> Outcome {
+    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
+}
+
+pub fn run(argv: &[String]) -> Outcome {
+    let mut argv = argv.to_vec();
+    let preset = match take_value(&mut argv, "--studio") {
+        Ok(Some(key)) => match Preset::from_key(&key) {
+            Some(preset) => preset,
+            None => {
+                let keys: Vec<&str> = Preset::ALL.iter().map(|preset| preset.key()).collect();
+                return failure(ERR_ARGS, format!("Unknown studio preset '{key}'. Options: {}", keys.join(", ")));
+            }
+        },
+        Ok(None) => Preset::default(),
+        Err(message) => return failure(ERR_ARGS, message),
+    };
+    let turntable = match take_value(&mut argv, "--turntable") {
+        Ok(None) => None,
+        Ok(Some(frames)) => match frames.parse::<u32>() {
+            Ok(frames) if (2..=1440).contains(&frames) => Some(frames),
+            _ => return failure(ERR_ARGS, format!("--turntable takes a frame count from 2 to 1440, not '{frames}'")),
+        },
+        Err(message) => return failure(ERR_ARGS, message),
+    };
+    if !argv.iter().any(|word| word == "--preset") {
+        argv.extend(["--preset".to_owned(), FOLLOW_PCB.to_owned()]);
+    }
+    let (outcome, job) = execute_to_job(&argv);
+    let Some(Job::PcbRender(job)) = job else { return outcome };
+    let mut reporter = Reporter::default();
+    let code = render(&job, preset, turntable, &mut reporter);
+    let mut out = Outcome { code, ..Outcome::default() };
+    for (severity, message) in reporter.messages {
+        let target = if severity == Severity::Error { &mut out.stderr } else { &mut out.stdout };
+        target.push_str(&message);
+        target.push('\n');
+    }
+    out
+}
+
+fn frame_path(path: &Path, frame: u32) -> PathBuf {
+    let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{stem}-{frame:04}.png"))
+}
+
+fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, reporter: &mut Reporter) -> i32 {
+    if job.width <= 0 || job.height <= 0 || job.width > 7680 || job.height > 4320 {
+        reporter.report("Image size must be from 1x1 to 7680x4320", Severity::Error);
+        return ERR_ARGS;
+    }
+    let size = (job.width as u32, job.height as u32);
+    let out_path = PathBuf::from(full_output_path(&job.base));
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return 3 };
+    let transparent = job.bg_style == RenderBackground::Transparent;
+    let written = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
+        let started = Instant::now();
+        let studio_scene = StudioScene::new(adapter, scene);
+        let scene_seconds = started.elapsed().as_secs_f64();
+        let mut headless = StudioHeadless::new(&studio_scene, size);
+        let mut lines = vec![format!(
+            "Studio scene {:.0} ms, surface {}x{} px, {} shapes, bake {:.0} ms",
+            scene_seconds * 1000.0,
+            studio_scene.surface_size[0],
+            studio_scene.surface_size[1],
+            studio_scene.shape_count(),
+            headless.bake_seconds() * 1000.0
+        )];
+        let frames = turntable.unwrap_or(1);
+        let mut paths = Vec::new();
+        for frame in 0..frames {
+            if frame > 0 {
+                camera.rotate_z(std::f32::consts::TAU / frames as f32);
+            }
+            let view = View { camera, preset, highlighted: &[], transparent, selection: [0.0; 3] };
+            let drawn = Instant::now();
+            headless.draw(adapter, &studio_scene, &view);
+            let rgba = headless.rgba();
+            if frame == 0 {
+                lines.push(format!("First frame {:.0} ms", drawn.elapsed().as_secs_f64() * 1000.0));
+            }
+            let path = if turntable.is_some() { frame_path(&out_path, frame + 1) } else { out_path.clone() };
+            if std::fs::write(&path, encode_png(&rgba, size)).is_err() {
+                return (lines, Err(path));
+            }
+            paths.push(path);
+        }
+        (lines, Ok(paths))
+    });
+    let Some((lines, written)) = written else { return 3 };
+    for line in lines {
+        reporter.report(line, Severity::Info);
+    }
+    let paths = match written {
+        Ok(paths) => paths,
+        Err(path) => {
+            reporter.report(format!("Could not write {}", path.display()), Severity::Error);
+            return 5;
+        }
+    };
+    if turntable.is_some() {
+        reporter.report(format!("Wrote {} frames: {} to {}", paths.len(), paths[0].display(), paths[paths.len() - 1].display()), Severity::Info);
+        match encode_mp4(&out_path) {
+            Some(mp4) => reporter.report(format!("Wrote {}", mp4.display()), Severity::Info),
+            None => reporter.report("ffmpeg is not on the PATH: no MP4, the PNG frames are written", Severity::Info),
+        }
+    } else {
+        reporter.report(format!("Wrote {}", out_path.display()), Severity::Info);
+    }
+    0
+}
+
+pub fn encode_mp4(first_frame_base: &Path) -> Option<PathBuf> {
+    let stem = first_frame_base.file_stem()?.to_string_lossy().into_owned();
+    let pattern = first_frame_base.with_file_name(format!("{stem}-%04d.png"));
+    let mp4 = first_frame_base.with_extension("mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
+        .arg(&pattern)
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+        .arg(&mp4)
+        .status()
+        .ok()?;
+    status.success().then_some(mp4)
+}

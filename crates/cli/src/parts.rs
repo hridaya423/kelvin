@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::parts::import::ImportOptions;
 use kelvin_engine::parts::check::Verification;
-use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartData, PartError, PartLibrary, PartNumber, create_part, import_part, parse_spec, search};
+use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartData, PartError, PartLibrary, PartNumber, create_part, import_part, parse_spec, search, spec_help};
 
 use crate::cli::Outcome;
 use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN};
@@ -55,6 +55,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
 
 pub fn run(args: &[String]) -> Outcome {
     let Some((command, rest)) = args.split_first() else { return failure(ERR_ARGS, USAGE.to_string()) };
+    if command == "create-part" && rest.iter().any(|word| word == "--help" || word == "-h") {
+        return Outcome { stdout: format!("{USAGE}\n\n{}", spec_help()), ..Outcome::default() };
+    }
     let parsed = match parse(rest) {
         Ok(parsed) => parsed,
         Err(message) => return failure(ERR_ARGS, format!("{message}\n{USAGE}")),

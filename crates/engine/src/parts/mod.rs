@@ -15,7 +15,7 @@ mod tests;
 use std::fmt;
 use std::path::PathBuf;
 
-pub use create::{CreateReport, create_part, parse_spec};
+pub use create::{CreateReport, create_part, parse_spec, spec_help};
 pub use fetch::Fetcher;
 pub use import::{ImportOptions, ImportReport, Prepared, commit_import, import_part, prepare_import};
 pub use jlc::{PartData, SearchResult, search};

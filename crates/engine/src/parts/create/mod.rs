@@ -23,6 +23,23 @@ use crate::sch::lib_symbol::{PinType, str_num_cmp};
 use crate::sch::pin_type_token;
 
 const MOST_UNITS: i32 = 64;
+pub const EXAMPLE_SPEC: &str = include_str!("example.json");
+const SPEC_FIELDS: &str = "A part spec is one JSON object. Sizes are millimetres; a size is a number or [min, max] from the datasheet drawing.
+
+  name, mpn          text; give at least one
+  manufacturer, description, datasheet, keywords, value
+                     text
+  reference          designator prefix, U when absent; R, C, L, D and LED parts get KiCad's standard symbol
+  package            type, then the sizes of that type (square brackets: optional)
+    chip             length width terminal [code density]
+    soic             pins pitch span body lead_length lead_width [family exposed_pad density]
+    sot              pins pitch span body lead_length lead_width [family density]
+    qfp              pins pitch span body lead_length lead_width [pins_x span_y family exposed_pad density]
+    qfn              pins pitch span lead_length lead_width [pins_x span_y family exposed_pad density]
+    bga              rows columns pitch body ball [pad depopulated density]
+                     body and exposed_pad are [width, height]; density is most, nominal or least
+  pins               every pad: number, name, type [side group unit]
+                     side is left, right, top or bottom; pins of one group stay together; units start at 1";
 const KINDS: [PinType; 12] = [
     PinType::Input,
     PinType::Output,
@@ -102,6 +119,10 @@ fn text_or_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<S
 
 fn bad(message: impl Into<String>) -> PartError {
     PartError::Spec(message.into())
+}
+
+pub fn spec_help() -> String {
+    format!("{SPEC_FIELDS}\n                     type is one of {}\n\nExample:\n{EXAMPLE_SPEC}", KINDS.map(pin_type_token).join(", "))
 }
 
 pub fn parse_spec(text: &str) -> Result<PartSpec, PartError> {

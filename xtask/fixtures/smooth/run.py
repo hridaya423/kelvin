@@ -13,7 +13,7 @@ results = []
 for name in names:
     make, scene = gestures.ALL[name]
     load = os.getloadavg()[0]
-    r = measure.run(name, make(), scene=scene, tail=2.0, out_dir=out)
+    r = measure.run(name, make(), extra=os.environ.get("EXTRA", "").split(), scene=scene, tail=2.0, out_dir=out)
     r["load"] = round(load, 1)
     measure.show(r)
     print(f"   load average at start {load:.1f}")

@@ -9,6 +9,7 @@ import time
 APP = os.environ.get("KELVIN_APP", os.path.expanduser("~/kelvin-build/target-smooth/perf/kelvin-app"))
 BOARD = os.environ.get("BOARD", os.path.expanduser("~/kelvin-build/tmp-smooth/jetson/jetson-agx-thor-baseboard.kicad_pro"))
 FPS = 120.0
+SHOWN = re.compile(r"kelvin: route move shown ([\d.]+) ms after the pointer")
 WAIT = re.compile(r"kelvin: headless (\w+) wait ([\d.]+) ms at ([\d.]+) ms")
 GESTURE_TYPES = {"drag", "wheel", "click", "key", "move", "magnify", "down", "up", "double-click", "resize", "tap"}
 
@@ -93,6 +94,7 @@ def run(name, script, extra=(), scene=None, tail=1.0, out_dir=None, rest_probe=N
         "tslow": sorted(((r["quality"].get("thread_cpu_ms") or 0.0, r["t"], r["quality"].get("why")) for r in after if (r["quality"].get("thread_cpu_ms") or 0) > 8.33), reverse=True)[:12],
         "over_8_33": sum(c > 8.33 for c in cpu), "over_16_7": sum(c > 16.7 for c in cpu), "slow": slow,
         "waits": [(round(a), round(w, 1), k) for a, w, k in waits], "canvas": canvas, "rune": rune, "engine": engine,
+        "shown_ms": [float(m.group(1)) for m in map(SHOWN.search, lines) if m],
         "peak_rss_mb": round(peak[0]), "wall_s": round(time.time() - started, 1), "exit": proc.returncode,
     }
     return result
@@ -105,6 +107,9 @@ def show(r):
         print(f"   thread-slow {c:7.2f} ms at t={t:8.1f} ms why={why}")
     for c, t, why in r["slow"][:5]:
         print(f"   slow {c:7.2f} ms at t={t:8.1f} ms why={why}")
+    if r.get("shown_ms"):
+        shown = r["shown_ms"]
+        print(f"   route moves shown after the pointer: {len(shown)}, p50 {pct(shown, 0.5):.1f} p95 {pct(shown, 0.95):.1f} max {max(shown):.1f} ms")
     if r["waits"]:
         print(f"   headless waits (ms at, waited, kind): {r['waits'][:12]}")
     for l in r["canvas"] + r["engine"]:

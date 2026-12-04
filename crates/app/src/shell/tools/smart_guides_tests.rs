@@ -76,3 +76,27 @@ fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
     let after = part(&s, "R6").pos.x;
     assert!(after > column, "one step right of the column, not back on it: {after} against {column}");
 }
+
+#[test]
+fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_board_outline() {
+    let Some(s) = pic("outline") else { return };
+    let b = s.engine.as_ref().unwrap().design().pcb();
+    let found: Vec<(Extent, [bool; 2])> = outline(b).into_iter().map(|t| (t.extent, t.axes)).collect();
+    let mut all: Option<Extent> = None;
+    let mut straight = 0;
+    for points in kelvin_render::pcb::paint::board_outline_loops(b, b.design.max_error) {
+        for (k, &from) in points.iter().enumerate() {
+            let to = points[(k + 1) % points.len()];
+            let one = Extent::new(from, from);
+            all = Some(all.map_or(one, |all| all.union(one)));
+            let long = |a: i32, b: i32| i64::from(b - a).abs() >= SEGMENT_NM;
+            let axes = [from.x == to.x && long(from.y, to.y), from.y == to.y && long(from.x, to.x)];
+            if axes != [false; 2] {
+                straight += 1;
+                assert!(found.contains(&(Extent::new(from, to), axes)), "the edge {from:?} to {to:?} is a target");
+            }
+        }
+    }
+    assert!(straight >= 4, "the demo board has straight edges");
+    assert_eq!(found.last().map(|(extent, _)| *extent), all, "the last target is the whole board");
+}

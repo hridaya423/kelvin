@@ -9,7 +9,7 @@ use super::super::chrome::surface;
 use super::super::model::LayerId;
 use super::measure;
 use super::{editor, screen};
-use crate::theme::{radius, text as ty};
+use crate::theme::{motion, radius, text as ty};
 
 const WIDTH: f32 = 204.0;
 const OFFSET: f32 = 18.0;
@@ -114,7 +114,7 @@ pub fn halos(s: &State, hud: &Hud) -> Vec<El> {
     }
     [("route-halo-glow", glow), ("route-halo-ring", ring)]
         .into_iter()
-        .map(|(key, shape)| canvas(shape).key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+        .map(|(key, shape)| canvas(shape).key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once()))
         .collect()
 }
 
@@ -197,7 +197,8 @@ pub fn card(s: &State, hud: &Hud, cursor: V2) -> Option<El> {
     if let Some(hint) = hint {
         body = body.child(el().h(1.0).my(3.0).fill(c.rule).a11y_hidden()).child(text(hint).font(ty::LABEL).color(c.ink).truncate());
     }
-    Some(surface(c).key("route-hud").pin(Some(x), Some(y), None, None).w(WIDTH).px(10.0).py(7.0).child(body))
+    let placed = surface(c).key("route-hud").pin(Some(x), Some(y), None, None).w(WIDTH).px(10.0).py(7.0);
+    Some(placed.transition(motion::at_once()).instant_changes().child(body))
 }
 
 #[cfg(test)]

@@ -9,15 +9,15 @@ use kelvin_engine::pcb::footprint_bbox::pcb_text_bbox;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
 use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, EDGE_CUTS, F_CRTYD, F_FAB, Lset, PcbLayerId};
+use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::pcb::text::Text;
-use kelvin_render::pcb::paint::board_outline_loops;
 use rune::{El, LineCap, Shape, canvas, el, text};
 
 use super::super::model::length_text;
 use super::super::pcb::visible_layers;
 use super::super::{BOARD, State, View};
 use super::{board, canvas as view_of, screen, world};
-use crate::theme::{radius, text as ty};
+use crate::theme::{motion, radius, text as ty};
 
 const REACH_POINTS: f64 = 6.0;
 const SMALLEST_REACH_POINTS: f64 = 2.0;
@@ -192,19 +192,41 @@ fn words<'a>(b: &'a Board, layers: &'a [PcbLayerId], shown: Lset, skip: &'a std:
 }
 
 fn outline(b: &Board) -> Vec<Target> {
-    let loops = board_outline_loops(b, b.design.max_error);
+    let drawings = b.drawings.iter().chain(b.footprints.iter().flat_map(|fp| fp.drawings.iter()));
     let mut whole: Option<Extent> = None;
     let mut edges = Vec::new();
-    for points in &loops {
-        for (k, &from) in points.iter().enumerate() {
-            let to = points[(k + 1) % points.len()];
-            let one = Extent::new(from, from);
-            whole = Some(whole.map_or(one, |all| all.union(one)));
-            let upright = from.x == to.x && i64::from(to.y - from.y).abs() >= SEGMENT_NM;
-            let level = from.y == to.y && i64::from(to.x - from.x).abs() >= SEGMENT_NM;
-            if upright || level {
-                edges.push(Target { extent: Extent::new(from, to), axes: [upright, level], spaced: false });
+    let mut side = |from: V2, to: V2| {
+        let upright = from.x == to.x && i64::from(to.y - from.y).abs() >= SEGMENT_NM;
+        let level = from.y == to.y && i64::from(to.x - from.x).abs() >= SEGMENT_NM;
+        if upright || level {
+            edges.push(Target { extent: Extent::new(from, to), axes: [upright, level], spaced: false });
+        }
+    };
+    for drawing in drawings {
+        let Drawing::Shape(shape) = drawing else { continue };
+        if shape.layer != EDGE_CUTS {
+            continue;
+        }
+        let mut found = shape.base.bounding_box(b.design.max_error);
+        found.inflate_by(-(shape.base.stroke.width.max(0) / 2));
+        whole = Some(whole.map_or(extent(found), |all| all.union(extent(found))));
+        let (start, end) = (shape.base.start, shape.base.end);
+        match shape.base.shape {
+            ShapeType::Segment => side(start, end),
+            ShapeType::Rectangle => {
+                for corner in [V2::new(end.x, start.y), V2::new(start.x, end.y)] {
+                    side(start, corner);
+                    side(corner, end);
+                }
             }
+            ShapeType::Poly => {
+                for ring in shape.base.poly.iter().filter_map(|polygon| polygon.first()) {
+                    for (k, &from) in ring.points.iter().enumerate() {
+                        side(from, ring.points[(k + 1) % ring.points.len()]);
+                    }
+                }
+            }
+            ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier => {}
         }
     }
     edges.extend(whole.map(|extent| Target { extent, axes: [true; 2], spaced: false }));
@@ -282,6 +304,8 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
                     .px(4.0)
                     .radius(radius::KEYCAP)
                     .fill(color)
+                    .transition(motion::at_once())
+                    .instant_changes()
                     .child(text(said).font(ty::MICRO).color(s.theme.c.accent_ink)),
             );
         }
@@ -289,7 +313,7 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     let halo = s.theme.c.ground.alpha(0.85);
     let under = strokes.iter().fold(Shape::new(), |shape, &(a, b)| shape.line(a, b, HALO, LineCap::Butt, halo));
     let shape = strokes.iter().fold(under, |shape, &(a, b)| shape.line(a, b, 1.0, LineCap::Butt, color));
-    let mut out = vec![canvas(shape).key("smart-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    let mut out = vec![canvas(shape).key("smart-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())];
     out.extend(labels);
     out
 }

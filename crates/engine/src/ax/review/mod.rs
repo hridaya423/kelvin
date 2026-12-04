@@ -1,4 +1,5 @@
 mod layout;
+pub mod pins;
 mod power;
 mod rails;
 mod signals;
@@ -43,7 +44,9 @@ pub struct ReviewArgs {
     #[serde(default)]
     pub checks: Option<Vec<String>>,
     #[serde(default)]
-    pub per_check: Option<usize>,
+    pub per_rule: Option<usize>,
+    #[serde(default)]
+    pub pin: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -92,6 +95,8 @@ pub struct Review {
     pub checks: Vec<CheckRow>,
     pub findings: Vec<Finding>,
     pub rails: Vec<RailRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<pins::Pinned>,
     #[serde(skip)]
     pub all: Vec<Finding>,
     #[serde(skip)]
@@ -131,10 +136,9 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
             })
             .collect::<Result<_, _>>()?,
     };
-    let per_check = args.per_check.unwrap_or(DEFAULT_PER_CHECK);
-    let _ = names;
+    let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_CHECK);
     let rails = rails::Rails::of(board);
-    let mut review = Review { warnings: 0, infos: 0, checks: Vec::new(), findings: Vec::new(), rails: Vec::new(), all: Vec::new(), next: Vec::new() };
+    let mut review = Review { warnings: 0, infos: 0, checks: Vec::new(), findings: Vec::new(), rails: Vec::new(), pinned: None, all: Vec::new(), next: Vec::new() };
     for (check, rule) in CHECKS.iter().filter(|(name, _)| wanted.contains(name)) {
         let pass = match *check {
             "power" => {
@@ -150,7 +154,7 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
         };
         let mut found = pass.found;
         found.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.items.cmp(&b.items)));
-        let shown = found.len().min(per_check);
+        let shown = found.len().min(per_rule);
         for (k, raw) in found.into_iter().enumerate() {
             let n = review.all.len() + 1;
             let finding = Finding { n, check, severity: raw.severity, x: mm(raw.at.x.into()), y: mm(raw.at.y.into()), items: raw.items.join(", "), detail: raw.detail, at: raw.at, parts: raw.parts };
@@ -171,7 +175,14 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
         review.next.push(Hint::new("render", "the first finding").arg("box", serde_json::json!([first.x - span, first.y - span, first.x + span, first.y + span])).arg("annotate", serde_json::json!(["refs"])));
     }
     if review.findings.len() < review.all.len() {
-        review.next.push(Hint::new("check", "every finding of each check").arg("review", true).arg("per_check", review.checks.iter().map(|row| row.found).max().unwrap_or(0)));
+        let mut every = Hint::new("check", "every finding of each check").arg("review", true);
+        if let Some(checks) = &args.checks {
+            every = every.arg("checks", serde_json::json!(checks));
+        }
+        review.next.push(every.arg("per_rule", review.checks.iter().map(|row| row.found).max().unwrap_or(0)));
+    }
+    if args.pin == Some(true) {
+        review.pinned = Some(pins::pin(engine, names, &review.findings)?);
     }
     Ok(review)
 }

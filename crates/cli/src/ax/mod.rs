@@ -75,7 +75,7 @@ pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool:
 
 const ARG_NAMES: [&str; 30] = [
     "of", "kind", "ref", "value", "net", "layer", "near", "radius", "box", "fields", "limit", "erc", "parts", "per_rule", "view", "focus", "violation", "sheet", "annotate", "size", "calls", "preview", "name", "args",
-    "query", "detail", "redo", "review", "checks", "per_check",
+    "query", "detail", "redo", "review", "checks", "pin",
 ];
 const LISTED_CHOICES: usize = 4;
 

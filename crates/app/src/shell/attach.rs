@@ -378,11 +378,14 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        let on_board = ghost.is_some();
+        let on_board = ghost.as_ref().and_then(|ghost| ghost.bounds());
         self.agents.ghost = ghost;
         self.agents.pending = Some(Pending { session, author, revision, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
-        if on_board && sheet.is_none() && self.ui.view != View::Board {
-            self.set_view(View::Board);
+        if let (Some(area), None) = (on_board, sheet) {
+            if self.ui.view != View::Board {
+                self.set_view(View::Board);
+            }
+            self.probe_to(area.origin(), area.end(), true);
         }
         if sheet.is_some() {
             self.set_view(View::Schematic);

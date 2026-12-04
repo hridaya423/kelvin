@@ -27,7 +27,7 @@ fn reviewed(project: &str) -> super::Review {
         }
     }
     let engine = crate::core::Engine::open(&board.unwrap()).unwrap();
-    let review = engine.ax().review(&super::ReviewArgs { checks: None, per_check: Some(usize::MAX) }).unwrap();
+    let review = engine.ax().review(&super::ReviewArgs { checks: None, per_rule: Some(usize::MAX), pin: None }).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     review
 }

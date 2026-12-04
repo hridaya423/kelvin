@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod run;
+pub mod scenes;
 pub mod store;
 #[cfg(test)]
 mod tests;

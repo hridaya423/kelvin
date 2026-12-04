@@ -3959,6 +3959,17 @@ Produce PCB")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
     ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", propose_move),
+    ("agent-bar", agentbar::scenes::bar),
+    ("agent-bar-empty", agentbar::scenes::empty),
+    ("agent-ghost", agentbar::scenes::ghost),
+    ("agent-bar-dark", |s| {
+        agentbar::scenes::bar(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("agent-ghost-dark", |s| {
+        agentbar::scenes::ghost(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
         s.ui.layers_open = false;

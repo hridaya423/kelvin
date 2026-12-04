@@ -134,7 +134,7 @@ pub(super) fn decoupling(board: &Board, rails: &Rails) -> Pass {
             let Some(caps) = decouplers.get(&net) else {
                 let at = footprint.pads[pins[0]].pos;
                 let names: Vec<String> = pins.iter().map(|&p| pad_name(footprint, p)).collect();
-                found.push(Raw::new(Severity::Warning, at, vec![listed(&names, 3), rail.clone()], format!("no capacitor joins {rail} to ground anywhere on the board; {} has {} pin(s) on it", footprint.reference(), pins.len())));
+                found.push(Raw::new(Severity::Warning, at, vec![listed(&names, 3), rail.clone()], format!("no capacitor joins {rail} to ground anywhere on the board; {} has {} on it", footprint.reference(), count(pins.len(), "pin"))));
                 continue;
             };
             let mut far: Vec<(usize, f64, &Decoupler)> = Vec::new();
@@ -151,10 +151,14 @@ pub(super) fn decoupling(board: &Board, rails: &Rails) -> Pass {
                     Severity::Warning,
                     footprint.pads[worst].pos,
                     vec![listed(&names, 3), cap.reference.clone()],
-                    format!("{} of {} pin(s) on {rail} have no capacitor within {DECOUPLING_REACH_MM} mm; nearest is {} ({}) at {} mm", far.len(), pins.len(), cap.reference, cap.value, round(distance, 1)),
+                    format!("{} on {rail} {} no capacitor within {DECOUPLING_REACH_MM} mm; nearest is {} ({}) at {} mm", if far.len() == pins.len() { count(pins.len(), "pin") } else { format!("{} of {} pins", far.len(), pins.len()) }, if far.len() == 1 { "has" } else { "have" }, cap.reference, cap.value, round(distance, 1)),
                 ));
             }
         }
     }
     Pass { looked_at, found }
+}
+
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
 }

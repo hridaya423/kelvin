@@ -19,7 +19,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check lists every violation that the whole-board check marks inside the area, and the violations of items that cross the area next to it; a `parts` check lists every violation its items take part in. KiCad stops a rule at 199 violations on the whole board (`capped`); a scoped check counts past it.",
+        description: "Runs DRC on the whole board, a box, the area around a target, or named parts; ERC with `erc: true`; a design review with `review: true`. Numbers violations by rule with position, items and a fix hint. A box or `near` check lists every violation the whole-board check marks inside the area and those of items that cross into it; a `parts` check, every violation its items take part in. KiCad stops a whole-board rule at 199 violations (`capped`); a scoped check counts past it.",
         schema: check_schema,
     },
     ToolDef {
@@ -94,6 +94,7 @@ fn check_schema() -> Value {
     object(
         json!({
             "erc": { "type": "boolean", "description": "ERC on the schematic instead of DRC." },
+            "review": { "type": "boolean" },
             "box": mm_box(),
             "near": place(),
             "radius": { "type": "number", "description": "mm around `near`. Default 5." },

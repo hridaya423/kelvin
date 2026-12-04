@@ -44,12 +44,20 @@ Commits: `3a79417fa` (B1, B2, I1 to I8), `fd3450fd3` (I9 tab strip at 960 pt), t
 - **I9.** At 960 pt the tab chips narrow to the room left beside the identity pill (`size::TAB_MIN_W` to `TAB_W`), extra tabs sit behind a "+N" chip, and the search pill turns into an icon under 1280 pt. Snapshots `~/kelvin-build/tmp-workspace/snaps2/workspace-tabs-{light,dark}-{960x640,1440x900}.png`, judged: at 960 the three chips, the view switch and the split button fit beside the search icon; at 1440 nothing changed and the old Undo toast on the wrong tab is gone.
 - **Minors.** 1: no badge without an edit (above). 2: association rows read "U2: the link to its schematic symbol updates." 3: orphans are a Notice row. 4: apply is off while checking. 5: `check_ms` removed. 6: `CanvasCompositor::new` takes the kept-scenes function (no `keeping`, no `stage::kept_scenes`); `swap_project_files` gone. 7: `theme::size` holds the dot, popover, tab, drawer, grip and column sizes; `bom.rs`, `sync.rs` and `tab_strip.rs` use tokens. 8: the workspace actions dispatch through `workspace::run`; `shell/mod.rs` and `keymap.rs` keep only table rows for the lane (their size predates the lane). 9: in split the inspector sits at the right edge of the focused pane, the divider has a grip, the BOM hides the Stock column when no line has a part number and reveals the selected line; the cross-probe zoom stays KiCad's (`probe::BOARD.ratio`, a port; the user turns it off with "Zoom to fit" in the cross-probing settings). 10: when a tab finishes opening and the open tabs hold over 60 % of physical memory, a toast says so.
 
-## Release numbers (PC, `critic/perf2.sh`, release build of `fa28b2839` on drive C, headless 1440x900 at 60 fps, `--trace`)
+## Release numbers, under load, indicative (PC, `critic/perf2.sh`, release build of `fa28b2839` on drive C, headless 1440x900 at 60 fps, `--trace`; other lanes built at the same time, so these are not benchmarks)
 
 - **Tab switch**, jetson + ecc83 + CM5_MINIMA_3, 12 taps between jetson and ecc83 (`tabs.json`): worst frame per switch 236.9 ms for the first switch (jetson's board uploads once, 130 ms), then 4.7 to 11.6 ms; all frames in the 0.3 s after each switch p50 1.9 ms, p95 5.9 ms.
 - **Split pan** on jetson, 4 middle-button drags over both panes (`splitpan.json`): frames in the drags p50 7.1 ms, p95 10.8 ms; worst 70.3 ms (first drag).
 - **Edit latency with the badge on**: jetson board view, a resistor selected, 8 rotations 1.2 s apart (`edits.json`; each edit starts the board check beside the engine): engine command 1.9 to 13.1 ms, the result back on the window after 27.1 to 121.6 ms (p50 about 28 ms); frames in the 1 s after each edit p50 5.0 ms, p95 16.3 ms, worst 208.7 ms.
 - **Memory per jetson tab**: peak working set of the app with jetson open 2,059 MB, with pic_programmer 727 MB: jetson adds about 1.33 GB.
+
+## Benchmark commands for the benchmark phase (restarted, cleaned PC; the user's call of 2026-12-04 22:45)
+
+Scripts in `~/kelvin-build/tmp-workspace/critic/` (copied to `D:/kelvin/build/tmp-v02-workspace/critic/`). From the Mac:
+
+1. `pc-sh workspace 'cargo build --release -p kelvin-app --bin kelvin-app'`
+2. `pc-sh workspace 'bash $TMP/critic/perf2.sh'`: three scripted runs on a fresh copy of jetson-agx-thor-baseboard (`--scene workspace-tabs --script tabs.json`, `--scene workspace-split --script splitpan.json`, `--scene workspace-edit --script edits.json`, each `--size 1440x900 --scale 1 --fps 60 --trace`), `frames.py` prints the worst frame per event and p50/p95 of the frames in the window after each event; then the peak working set of the app with jetson and with pic_programmer (`--scene default --at 4 --snap`, PowerShell polls `PeakWorkingSet64`).
+3. Report: tab switch p95 (window 0.3 s), split pan p95 (during the drags), edit latency (the `engine command ... back after` lines of `edits.log` and the frames in the 1 s after each edit), memory per jetson tab (jetson peak minus pic_programmer peak).
 
 ## The critic's test file on the PC (release, `fa28b2839` with `critic_tests.rs`)
 

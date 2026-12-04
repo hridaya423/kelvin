@@ -80,10 +80,17 @@ pub fn paste(s: &mut State) {
     let Some(clip) = s.workspace.circuit.as_ref() else { return };
     let args = json!({ "document": document, "page": page, "schematic": clip.schematic, "board": clip.board, "at": at });
     let from = clip.project.clone();
-    let before = s.engine.as_ref().map(kelvin_engine::core::Engine::revision);
-    s.engine_call(Call { command: "circuit.paste".into(), args });
-    if s.engine.as_ref().map(kelvin_engine::core::Engine::revision) == before {
-        return;
+    match s.engine_apply(Call { command: "circuit.paste".into(), args }) {
+        Ok(Some(_)) => {}
+        Ok(None) => return,
+        Err(error) if error.to_lowercase().contains("waits for") => {
+            s.toast("Update the board first", "This board waits for updates from its schematic. Run Update PCB from Schematic, then paste again, so that the paste changes only the pasted circuit.", false);
+            return;
+        }
+        Err(error) => {
+            s.toast("Not pasted", error, false);
+            return;
+        }
     }
     let output = std::mem::take(&mut s.last_output);
     let references: Vec<String> = output["references"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();

@@ -209,6 +209,8 @@ mod tests {
         let other = tube.kiids.iter().find(|kiid| **kiid != placed).unwrap();
         let answer = engine.query("circuit.copy", &json!({ "ids": [other.to_string()] })).unwrap();
         assert_eq!(answer["references"], json!([tube.reference]), "{answer}");
+        let board = answer["board"].as_str().unwrap();
+        assert!(board.contains(&format!("{other}\")")) && !board.contains(&format!("{placed}\")")), "the copied footprint links to the copied unit, so that the paste keeps it");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

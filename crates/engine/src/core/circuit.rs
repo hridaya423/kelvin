@@ -64,7 +64,7 @@ fn footprint_box(board: &Board, index: usize) -> Option<Box2I> {
     footprint_bbox(board, &board.footprints[index], false)
 }
 
-fn symbol_ids(engine: &Engine, ids: &[Kiid]) -> HashSet<Kiid> {
+fn symbol_ids(engine: &Engine, ids: &[Kiid]) -> (HashSet<Kiid>, HashMap<Kiid, Kiid>) {
     let design = engine.design();
     let picked: HashSet<Kiid> = design
         .schematic()
@@ -77,8 +77,13 @@ fn symbol_ids(engine: &Engine, ids: &[Kiid]) -> HashSet<Kiid> {
         })
         .collect();
     let components = sync::schematic_netlist(design, engine.project.as_ref()).map(|netlist| netlist.components).unwrap_or_default();
-    let units: Vec<Kiid> = components.iter().filter(|component| component.kiids.iter().any(|kiid| picked.contains(kiid))).flat_map(|component| component.kiids.iter().copied()).collect();
-    picked.into_iter().chain(units).collect()
+    let mut units = HashMap::new();
+    for component in &components {
+        if let Some(&copied) = component.kiids.iter().find(|kiid| picked.contains(kiid)) {
+            units.extend(component.kiids.iter().filter(|kiid| !picked.contains(kiid)).map(|&other| (other, copied)));
+        }
+    }
+    (picked, units)
 }
 
 fn circuit_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -88,12 +93,12 @@ fn circuit_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     }
     let ids = args.ids("ids");
     let (_, _, schematic) = copy_text(design, ids, args.opt_text("page"))?;
-    let symbols = symbol_ids(engine, ids);
+    let (symbols, units) = symbol_ids(engine, ids);
     let Some((_, board)) = design.board.as_ref() else {
         return Ok(json!({ "schematic": schematic, "board": "", "references": [], "footprints": 0, "tracks": 0, "left_out": 0 }));
     };
     let linked: Vec<usize> = (0..board.footprints.len())
-        .filter(|&index| KiidPath::parse(&board.footprints[index].path).0.last().is_some_and(|uuid| symbols.contains(uuid)))
+        .filter(|&index| KiidPath::parse(&board.footprints[index].path).0.last().is_some_and(|uuid| symbols.contains(uuid) || units.contains_key(uuid)))
         .collect();
     let nets: HashSet<i32> = linked.iter().flat_map(|&index| board.footprints[index].pads.iter().map(|pad| pad.net)).filter(|&net| net > 0).collect();
     let candidates: Vec<BoardTrack> = board.tracks.iter().filter(|track| nets.contains(&track_net(track))).cloned().collect();
@@ -104,7 +109,14 @@ fn circuit_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let left_out: usize = runs.iter().filter(|cluster| !copied(cluster) && cluster.pads.iter().any(|(footprint, _)| linked.contains(footprint))).map(|cluster| cluster.tracks.len()).sum();
     let mut board_ids: Vec<Kiid> = linked.iter().map(|&index| board.footprints[index].uuid).collect();
     board_ids.extend(&routed);
-    let board_text = if board_ids.is_empty() { String::new() } else { pcb_clipboard::copy(design, &board_ids, None)? };
+    let mut board_text = if board_ids.is_empty() { String::new() } else { pcb_clipboard::copy(design, &board_ids, None)? };
+    for &index in &linked {
+        if let Some(copied) = KiidPath::parse(&board.footprints[index].path).0.last().and_then(|uuid| units.get(uuid)) {
+            let path = &board.footprints[index].path;
+            let relinked = format!("{}{copied}", &path[..path.rfind('/').map_or(0, |at| at + 1)]);
+            board_text = board_text.replace(&format!("(path \"{path}\")"), &format!("(path \"{relinked}\")"));
+        }
+    }
     let references: Vec<&str> = linked.iter().map(|&index| board.footprints[index].reference()).collect();
     Ok(json!({ "schematic": schematic, "board": board_text, "references": references, "footprints": linked.len(), "tracks": routed.len(), "left_out": left_out }))
 }

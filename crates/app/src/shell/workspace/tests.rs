@@ -320,6 +320,26 @@ fn the_badge_uses_the_update_options_the_user_saved() {
 }
 
 #[test]
+fn a_paste_into_a_board_that_waits_for_updates_says_how_to_go_on() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "from"));
+    s.ui.view = View::Schematic;
+    let ids: std::collections::HashSet<_> = s.doc.components.iter().filter(|component| component.reference == "R1").flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
+    s.set_selection(ids);
+    circuit::copy(&mut s);
+    park_and_add(&mut s);
+    open_here(&mut s, &demo_copy("ecc83", "into"));
+    s.ui.view = View::Schematic;
+    let depth = s.engine.as_ref().unwrap().undo_depth();
+    circuit::paste(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth, "nothing changes");
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Update the board first"));
+    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    circuit::paste(&mut s);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Circuit pasted"));
+}
+
+#[test]
 fn a_press_before_any_check_waits_for_a_check_with_the_saved_options() {
     let mut s = State::blank();
     open_here(&mut s, &demo_copy("pic_programmer", "early"));

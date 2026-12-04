@@ -8,16 +8,17 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub use ipc::{Density, Range};
-pub use land::Package;
+pub use land::{Package, paste_windows};
 pub use schematic::Side;
 
 use self::schematic::Draft;
 use super::check::{Verification, verify};
 use super::footprint::numbered_pads;
 use super::symbol::{Dress, SymbolFields, set_fields};
-use super::{LIBRARY_NICKNAME, PartError, PartLibrary, file_safe_name};
+use super::{LIBRARY_NICKNAME, PartError, PartLibrary, file_safe_name, write_all};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::text::FieldId;
+use crate::project::backup::sha256_hex;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::lib_symbol::{PinType, str_num_cmp};
 use crate::sch::pin_type_token;
@@ -32,12 +33,13 @@ const SPEC_FIELDS: &str = "A part spec is one JSON object. Sizes are millimetres
   reference          designator prefix, U when absent; R, C, L, D and LED parts get KiCad's standard symbol
   package            type, then the sizes of that type (square brackets: optional)
     chip             length width terminal [code density]
-    soic             pins pitch span body lead_length lead_width [family exposed_pad density]
+    soic             pins pitch span body lead_length lead_width [family exposed_pad thermal_vias density]
     sot              pins pitch span body lead_length lead_width [family density]
-    qfp              pins pitch span body lead_length lead_width [pins_x span_y family exposed_pad density]
-    qfn              pins pitch span lead_length lead_width [pins_x span_y family exposed_pad density]
+    qfp              pins pitch span body lead_length lead_width [pins_x span_y family exposed_pad thermal_vias density]
+    qfn              pins pitch span lead_length lead_width [pins_x span_y family exposed_pad thermal_vias density]
     bga              rows columns pitch body ball [pad depopulated density]
                      body and exposed_pad are [width, height]; density is most, nominal or least
+                     thermal_vias is [columns, rows, drill] in the exposed pad, with a pad on B.Cu
   pins               every pad: number, name, type [side group unit]
                      side is left, right, top or bottom; pins of one group stay together; units start at 1";
 const KINDS: [PinType; 12] = [
@@ -189,7 +191,7 @@ fn match_pads(pins: &BTreeSet<String>, footprint: &Footprint) -> Result<(), Part
 pub fn create_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Result<CreateReport, PartError> {
     library.check_tables()?;
     let wanted = [&spec.name, &spec.mpn].into_iter().map(|text| text.trim()).find(|text| !text.is_empty()).ok_or_else(|| bad("give the part a name or an mpn"))?;
-    let name = file_safe_name(wanted);
+    let name = file_safe_name(wanted, &sha256_hex(wanted.as_bytes())[..8]);
     let mpn = if spec.mpn.trim().is_empty() { name.clone() } else { spec.mpn.trim().to_string() };
     let reference = if spec.reference.trim().is_empty() { "U" } else { spec.reference.trim() };
     if reference.len() > 6 || !reference.chars().all(|c| c.is_ascii_alphabetic() || c == '#') {
@@ -236,8 +238,9 @@ pub fn create_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Res
     symbol.name = symbol_name.clone();
     symbol.lib_id.item_name = symbol_name.clone();
 
-    let mut written = vec![library.save_footprint(&land, &footprint_name)?, library.save_symbol(symbol.clone())?];
-    written.extend(library.register()?);
+    let mut writes = vec![library.footprint_write(&land, &footprint_name), library.symbol_write(symbol.clone())?];
+    writes.extend(library.table_writes()?);
+    let written = write_all(&writes)?;
     let saved = library.footprint(&footprint_name);
     Ok(CreateReport {
         name: symbol_name.clone(),

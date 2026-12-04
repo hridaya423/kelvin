@@ -9,11 +9,31 @@ use crate::geom::vector2d::V2D;
 const COMPONENT_URL: &str = "https://easyeda.com/api/products";
 const MODEL_URL: &str = "https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y";
 pub const UNIT_MM: f64 = 0.254;
+const STEP_END: &[u8] = b"END-ISO-10303-21;";
+const STEP_TAIL: usize = 256;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
     pub origin: V2D,
     pub shapes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourcePin {
+    pub number: String,
+    pub name: String,
+    pub code: String,
+}
+
+impl Sheet {
+    pub fn pins(&self) -> impl Iterator<Item = SourcePin> + '_ {
+        self.shapes.iter().filter(|shape| shape.starts_with("P~")).filter_map(|shape| {
+            let mut segments = shape.split("^^");
+            let main: Vec<&str> = segments.next()?.split('~').collect();
+            let name = segments.nth(2).and_then(|text| text.split('~').nth(4)).unwrap_or_default();
+            Some(SourcePin { number: main.get(3)?.replace(' ', "_"), name: name.trim().to_string(), code: main.get(2)?.to_string() })
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +62,10 @@ pub fn component(fetcher: &Fetcher, number: &PartNumber) -> Result<Component, Pa
     let key = format!("component/{number}.json");
     let url = format!("{COMPONENT_URL}/{number}/components?version=6.4.19.5");
     let what = format!("the drawing of {number}");
-    fetcher.fetch(&key, &what, Freshness::Forever, Request::Get(&url), |bytes| parse_component(bytes, number)).map(|(component, _)| component)
+    fetcher
+        .fetch(&key, &what, Freshness::Forever, Request::Get(&url), |bytes| parse_component(bytes, number))
+        .map(|(component, _)| component)
+        .map_err(|error| error.recover(&format!("kelvin lib import {number} --refresh")))
 }
 
 pub fn model_step(fetcher: &Fetcher, model: &ModelRef) -> Result<std::path::PathBuf, PartError> {
@@ -53,10 +76,13 @@ pub fn model_step(fetcher: &Fetcher, model: &ModelRef) -> Result<std::path::Path
     let url = format!("{MODEL_URL}/{}", model.uuid);
     let what = format!("the 3D model {}", model.title);
     fetcher.fetch(&key, &what, Freshness::Forever, Request::Get(&url), |bytes| {
-        if bytes.starts_with(b"ISO-10303-21") {
-            Ok(())
-        } else {
+        let tail = &bytes[bytes.len().saturating_sub(STEP_TAIL)..];
+        if !bytes.starts_with(b"ISO-10303-21") {
             Err(PartError::BadResponse { what: what.clone(), message: "the file is not a STEP file".to_string() })
+        } else if !tail.windows(STEP_END.len()).any(|window| window == STEP_END) {
+            Err(PartError::BadResponse { what: what.clone(), message: "the STEP file is cut off".to_string() })
+        } else {
+            Ok(())
         }
     })?;
     Ok(fetcher.path_of(&key))

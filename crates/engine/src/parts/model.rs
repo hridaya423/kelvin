@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::easyeda::{ModelRef, Sheet, UNIT_MM};
+use super::klc::Motion;
 use crate::pcb::model3d::step::load_step;
 
 const FAR_FROM_PADS_MM: f64 = 3.0;
@@ -9,6 +10,22 @@ const FAR_FROM_PADS_MM: f64 = 3.0;
 pub struct Placement {
     pub offset: [f64; 3],
     pub rotation: [f64; 3],
+}
+
+impl Placement {
+    pub fn moved(self, motion: Motion) -> Placement {
+        let [x, y, z] = self.offset;
+        let (x, y) = match motion.quarters % 4 {
+            0 => (x, y),
+            1 => (-y, x),
+            2 => (-x, -y),
+            _ => (y, -x),
+        };
+        let shift = [f64::from(motion.shift.x) / 1e6, -f64::from(motion.shift.y) / 1e6];
+        let [rx, ry, rz] = self.rotation;
+        let rz = (rz - motion.degrees()).rem_euclid(360.0);
+        Placement { offset: [rounded(x + shift[0]), rounded(y + shift[1]), z], rotation: [rx, ry, rounded(if rz > 180.0 { rz - 360.0 } else { rz })] }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

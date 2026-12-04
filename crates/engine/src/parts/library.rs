@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use super::{LIBRARY_NICKNAME, PartError};
+use super::{LIBRARY_NICKNAME, PartError, suffixed_name};
+use crate::project::backup::sha256_hex;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::{parse_footprint, write_footprint};
@@ -16,6 +17,12 @@ pub struct PartLibrary {
     pub project_dir: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileWrite {
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
     Added,
@@ -27,11 +34,40 @@ fn failed(path: &Path, message: impl ToString) -> PartError {
     PartError::Library { path: path.to_path_buf(), message: message.to_string() }
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), PartError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| failed(parent, error))?;
+pub fn write_all(writes: &[FileWrite]) -> Result<Vec<PathBuf>, PartError> {
+    let mut created: Vec<PathBuf> = Vec::new();
+    let mut done: Vec<(&Path, Option<Vec<u8>>)> = Vec::new();
+    let mut apply = || -> Result<(), PartError> {
+        for write in writes {
+            if let Some(parent) = write.path.parent() {
+                let missing: Vec<&Path> = parent.ancestors().take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists()).collect();
+                created.extend(missing.iter().rev().map(|dir| dir.to_path_buf()));
+                std::fs::create_dir_all(parent).map_err(|error| failed(parent, error))?;
+            }
+            let before = match std::fs::read(&write.path) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(failed(&write.path, error)),
+            };
+            atomic_write(&write.path, &write.bytes).map_err(|error| failed(&write.path, error))?;
+            done.push((&write.path, before));
+        }
+        Ok(())
+    };
+    let outcome = apply();
+    if let Err(error) = outcome {
+        for (path, before) in done.into_iter().rev() {
+            let _ = match before {
+                Some(bytes) => atomic_write(path, &bytes),
+                None => std::fs::remove_file(path),
+            };
+        }
+        for dir in created.into_iter().rev() {
+            let _ = std::fs::remove_dir(dir);
+        }
+        return Err(error);
     }
-    atomic_write(path, bytes).map_err(|error| failed(path, error))
+    Ok(writes.iter().map(|write| write.path.clone()).collect())
 }
 
 pub fn identity(symbol: &LibSymbol) -> &str {
@@ -54,7 +90,7 @@ fn land_pattern(footprint: &Footprint) -> Vec<(String, i32, i32, i32, i32, i32, 
 
 impl PartLibrary {
     pub fn open(path: &Path) -> Result<PartLibrary, PartError> {
-        let dir = if path.is_dir() { path } else { path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")) };
+        let dir = if path.is_file() { path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")) } else { path };
         let has_project = std::fs::read_dir(dir)
             .map_err(|_| PartError::NoProject(dir.to_path_buf()))?
             .filter_map(Result::ok)
@@ -110,8 +146,8 @@ impl PartLibrary {
     pub fn free_footprint_name(&self, footprint: &Footprint, suffix: &str, owner: &str, replace: bool) -> (String, Written) {
         let wanted = footprint.fpid.item.clone();
         let candidates = std::iter::once(wanted.clone())
-            .chain(std::iter::once(format!("{wanted}_{suffix}")))
-            .chain((2..100).map(|index| format!("{wanted}_{suffix}_{index}")));
+            .chain(std::iter::once(suffixed_name(&wanted, suffix)))
+            .chain((2..100).map(|index| suffixed_name(&wanted, &format!("{suffix}_{index}"))));
         for name in candidates {
             if !self.footprint_dir().join(format!("{name}.kicad_mod")).exists() {
                 return (name, Written::Added);
@@ -123,15 +159,13 @@ impl PartLibrary {
                 return (name, if replace { Written::Replaced } else { Written::Kept });
             }
         }
-        (format!("{wanted}_{suffix}_new"), Written::Added)
+        (suffixed_name(&wanted, &format!("{suffix}_new")), Written::Added)
     }
 
-    pub fn save_footprint(&self, footprint: &Footprint, name: &str) -> Result<PathBuf, PartError> {
-        let path = self.footprint_dir().join(format!("{name}.kicad_mod"));
+    pub fn footprint_write(&self, footprint: &Footprint, name: &str) -> FileWrite {
         let mut named = footprint.clone();
         named.fpid = LibId { library: String::new(), item: name.to_string() };
-        write(&path, write_footprint(&named).as_bytes())?;
-        Ok(path)
+        FileWrite { path: self.footprint_dir().join(format!("{name}.kicad_mod")), bytes: write_footprint(&named).into_bytes() }
     }
 
     pub fn free_symbol_name(&self, symbol: &LibSymbol) -> Result<(String, Option<LibSymbol>), PartError> {
@@ -154,33 +188,39 @@ impl PartLibrary {
         Err(failed(&self.symbol_file(), format!("no free name for the symbol {wanted}")))
     }
 
-    pub fn save_symbol(&self, symbol: LibSymbol) -> Result<PathBuf, PartError> {
+    pub fn symbol_write(&self, symbol: LibSymbol) -> Result<FileWrite, PartError> {
         let path = self.symbol_file();
         let mut library = self.symbols()?;
         match library.symbols.iter_mut().find(|existing| existing.name == symbol.name) {
             Some(existing) => *existing = symbol,
             None => library.symbols.push(symbol),
         }
-        write(&path, write_symbol_lib(&library).as_bytes())?;
-        Ok(path)
+        Ok(FileWrite { path, bytes: write_symbol_lib(&library).into_bytes() })
     }
 
-    pub fn save_model(&self, source: &Path, file: &str) -> Result<PathBuf, PartError> {
-        let target = self.model_dir().join(file);
-        let bytes = std::fs::read(source).map_err(|error| failed(source, error))?;
-        if std::fs::read(&target).is_ok_and(|existing| existing == bytes) {
-            return Ok(target);
+    pub fn model_file(&self, title: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
+        let digest = sha256_hex(bytes);
+        let short: String = digest.chars().take(8).collect();
+        let tails = [short.clone(), digest.clone()].into_iter().chain((2..100).map(|index| format!("{short}-{index}")));
+        for tail in tails {
+            let file = format!("{}.step", suffixed_name(title, &tail));
+            let path = self.model_dir().join(&file);
+            match std::fs::read(&path) {
+                Ok(existing) if existing == bytes => return Ok((file, None)),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((file, Some(FileWrite { path, bytes: bytes.to_vec() }))),
+                Err(error) => return Err(failed(&path, error)),
+            }
         }
-        write(&target, &bytes)?;
-        Ok(target)
+        Err(failed(&self.model_dir(), format!("no free name for the 3D model {title}")))
     }
 
-    pub fn register(&self) -> Result<Vec<PathBuf>, PartError> {
+    pub fn table_writes(&self) -> Result<Vec<FileWrite>, PartError> {
         let rows = [
             ("sym-lib-table", LibraryTableType::Symbol, format!("${{KIPRJMOD}}/libs/{LIBRARY_NICKNAME}.kicad_sym")),
             ("fp-lib-table", LibraryTableType::Footprint, format!("${{KIPRJMOD}}/libs/{LIBRARY_NICKNAME}.pretty")),
         ];
-        let mut written = Vec::new();
+        let mut writes = Vec::new();
         for (file, kind, uri) in rows {
             let path = self.project_dir.join(file);
             let mut table = if path.is_file() {
@@ -202,10 +242,9 @@ impl PartLibrary {
                 description: TABLE_DESCRIPTION.to_string(),
                 ..LibraryTableRow::default()
             });
-            write(&path, table.write().as_bytes())?;
-            written.push(path);
+            writes.push(FileWrite { path, bytes: table.write().into_bytes() });
         }
-        Ok(written)
+        Ok(writes)
     }
 
     pub fn check_tables(&self) -> Result<(), PartError> {

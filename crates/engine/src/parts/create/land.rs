@@ -4,11 +4,12 @@ use super::super::footprint::{FAB_WIDTH_MM, clip_silk, finish, segment, shape};
 use super::super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use super::ipc::{Density, Fillets, LeadKind, Range, Row, bga_pad, fillets, round_to, row};
 use crate::geom::V2;
+use crate::project::backup::sha256_hex;
 use crate::import::easyeda::pcb_parser::smd_mask;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::{F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset};
-use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::layer::{B_CU, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset};
+use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::PadShape;
 use crate::pcb::shape::{FillType, ShapeType};
 use crate::pcb::units::mm_to_iu;
@@ -18,6 +19,8 @@ const SILK_OFFSET_MM: f64 = 0.11;
 const EXPOSED_CLEARANCE_MM: f64 = 0.2;
 const PASTE_CELL_MM: f64 = 1.5;
 const PASTE_FILL: f64 = 0.806;
+const VIA_ANNULUS_MM: f64 = 0.3;
+const VIA_GAP_MM: f64 = 0.2;
 const MOST_PADS: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -40,6 +43,7 @@ pub enum Package {
         lead_length: Range,
         lead_width: Range,
         exposed_pad: Option<[f64; 2]>,
+        thermal_vias: Option<(usize, usize, f64)>,
         #[serde(default)]
         density: Density,
     },
@@ -65,6 +69,7 @@ pub enum Package {
         lead_length: Range,
         lead_width: Range,
         exposed_pad: Option<[f64; 2]>,
+        thermal_vias: Option<(usize, usize, f64)>,
         #[serde(default)]
         density: Density,
     },
@@ -78,6 +83,7 @@ pub enum Package {
         lead_length: Range,
         lead_width: Range,
         exposed_pad: Option<[f64; 2]>,
+        thermal_vias: Option<(usize, usize, f64)>,
         #[serde(default)]
         density: Density,
     },
@@ -171,17 +177,65 @@ fn offsets(count: usize, pitch: f64) -> impl DoubleEndedIterator<Item = f64> + E
     (0..count).map(move |index| (index as f64 - (count as f64 - 1.0) / 2.0) * pitch)
 }
 
-fn exposed(footprint: &mut Footprint, number_of: usize, size: [f64; 2]) {
-    let copper = Lset::of(&[F_CU, F_MASK]);
-    footprint.pads.push(pad(&number_of.to_string(), (0.0, 0.0), (size[0], size[1]), PadShape::Rectangle, copper));
+pub fn paste_windows(at: V2, size: [f64; 2]) -> Vec<Pad> {
     let cells = size.map(|side| (side / PASTE_CELL_MM).ceil().max(1.0) as usize);
     let cell = [size[0] / cells[0] as f64, size[1] / cells[1] as f64];
     let window = (round_to(cell[0] * PASTE_FILL, 0.01), round_to(cell[1] * PASTE_FILL, 0.01));
+    let mut windows = Vec::new();
     for x in offsets(cells[0], cell[0]) {
         for y in offsets(cells[1], cell[1]) {
-            footprint.pads.push(pad("", (round_to(x, 0.001), round_to(y, 0.001)), window, PadShape::RoundRect, Lset::of(&[F_PASTE])));
+            let mut made = pad("", (round_to(x, 0.001), round_to(y, 0.001)), window, PadShape::RoundRect, Lset::of(&[F_PASTE]));
+            made.pos = made.pos + at;
+            windows.push(made);
         }
     }
+    windows
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Exposed {
+    size: [f64; 2],
+    vias: Option<(usize, usize, f64)>,
+}
+
+fn thermal_pads(pin: &str, exposed: Exposed) -> Result<Vec<Pad>, PartError> {
+    let Some((columns, rows, drill)) = exposed.vias else { return Ok(Vec::new()) };
+    let drill = positive("thermal_vias drill", drill)?;
+    let ring = round_to(drill + VIA_ANNULUS_MM, 0.01);
+    let size = exposed.size;
+    let step = |count: usize, side: f64| if count > 1 { (side - ring) / (count as f64 - 1.0) } else { 0.0 };
+    let (across, down) = (step(columns, size[0]), step(rows, size[1]));
+    let crowded = |count: usize, pitch: f64, side: f64| side < ring || (count > 1 && pitch < ring + VIA_GAP_MM);
+    if columns == 0 || rows == 0 || columns > 64 || rows > 64 || crowded(columns, across, size[0]) || crowded(rows, down, size[1]) {
+        return Err(bad(format!("package.thermal_vias is [columns, rows, drill]; {columns} by {rows} vias of {} mm drill do not fit the exposed pad", number(drill))));
+    }
+    let mut made = Vec::new();
+    for x in offsets(columns, across) {
+        for y in offsets(rows, down) {
+            let mut via = pad(pin, (round_to(x, 0.001), round_to(y, 0.001)), (ring, ring), PadShape::Circle, Lset::all_cu());
+            via.set_attribute(PadAttrib::Pth);
+            via.padstack.layer_set = Lset::all_cu();
+            via.padstack.drill.size = point(drill, drill);
+            made.push(via);
+        }
+    }
+    made.push(pad(pin, (0.0, 0.0), (size[0], size[1]), PadShape::Rectangle, Lset::of(&[B_CU])));
+    Ok(made)
+}
+
+fn exposed(footprint: &mut Footprint, number_of: usize, exposed: Exposed) -> Result<(), PartError> {
+    let number = number_of.to_string();
+    let size = exposed.size;
+    let mut copper = vec![pad(&number, (0.0, 0.0), (size[0], size[1]), PadShape::Rectangle, Lset::of(&[F_CU, F_MASK]))];
+    copper.extend(thermal_pads(&number, exposed)?);
+    if exposed.vias.is_some() {
+        for made in &mut copper {
+            made.property = PadProp::Heatsink;
+        }
+    }
+    footprint.pads.extend(copper);
+    footprint.pads.extend(paste_windows(V2::default(), size));
+    Ok(())
 }
 
 fn clear_of_exposed(found: Row, exposed_side: Option<f64>, notes: &mut Vec<String>) -> Result<Row, PartError> {
@@ -319,7 +373,7 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             }
             Ok(Drawn { name: chip_name(reference, length, width, code.as_deref()), courtyard: limits.courtyard })
         }
-        Package::Soic { family, pins, pitch, span, body, lead_length, lead_width, exposed_pad, density } => {
+        Package::Soic { family, pins, pitch, span, body, lead_length, lead_width, exposed_pad, thermal_vias, density } => {
             if *pins < 4 || pins % 2 != 0 || *pins > MOST_PADS {
                 return Err(bad("package.pins of a two-sided package must be an even number of 4 or more"));
             }
@@ -339,12 +393,15 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let family = family.clone().unwrap_or_else(|| "SOIC".to_string());
             let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
-                exposed(footprint, pins + 1, *size);
+                exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
                 name.push_str("-1EP");
             }
             name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
             if let Some(size) = exposed_pad {
                 name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
+            }
+            if thermal_vias.is_some() {
+                name.push_str("_ThermalVias");
             }
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
@@ -373,7 +430,7 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let name = if *pins == 3 { family } else { format!("{family}-{pins}") };
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
-        Package::Qfp { family, pins, pins_x, pitch, span, span_y, body, lead_length, lead_width, exposed_pad, density } => {
+        Package::Qfp { family, pins, pins_x, pitch, span, span_y, body, lead_length, lead_width, exposed_pad, thermal_vias, density } => {
             let pitch = positive("pitch", *pitch)?;
             let limits = gull(*density, pitch);
             let counts = per_side(*pins, *pins_x)?;
@@ -392,16 +449,19 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let family = family.clone().unwrap_or_else(|| "LQFP".to_string());
             let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
-                exposed(footprint, pins + 1, *size);
+                exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
                 name.push_str("-1EP");
             }
             name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
             if let Some(size) = exposed_pad {
                 name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
             }
+            if thermal_vias.is_some() {
+                name.push_str("_ThermalVias");
+            }
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
-        Package::Qfn { family, pins, pins_x, pitch, span, span_y, lead_length, lead_width, exposed_pad, density } => {
+        Package::Qfn { family, pins, pins_x, pitch, span, span_y, lead_length, lead_width, exposed_pad, thermal_vias, density } => {
             let pitch = positive("pitch", *pitch)?;
             let limits = fillets(LeadKind::NoLead, *density, pitch);
             let two_sided = *pins_x == Some(0);
@@ -437,12 +497,15 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let family = family.clone().unwrap_or_else(|| if two_sided { "DFN".to_string() } else { "QFN".to_string() });
             let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
-                exposed(footprint, pins + 1, *size);
+                exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
                 name.push_str("-1EP");
             }
             name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
             if let Some(size) = exposed_pad {
                 name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
+            }
+            if thermal_vias.is_some() {
+                name.push_str("_ThermalVias");
             }
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
@@ -500,9 +563,17 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
 }
 
 pub fn land_pattern(package: &Package, reference: &str, notes: &mut Vec<String>) -> Result<Footprint, PartError> {
+    if matches!(
+        package,
+        Package::Soic { exposed_pad: None, thermal_vias: Some(_), .. }
+            | Package::Qfp { exposed_pad: None, thermal_vias: Some(_), .. }
+            | Package::Qfn { exposed_pad: None, thermal_vias: Some(_), .. }
+    ) {
+        return Err(bad("package.thermal_vias needs package.exposed_pad"));
+    }
     let mut footprint = Footprint::new();
     let drawn = draw(package, reference, &mut footprint, notes)?;
-    let name = file_safe_name(&drawn.name);
+    let name = file_safe_name(&drawn.name, &sha256_hex(drawn.name.as_bytes())[..8]);
     footprint.fpid = LibId { library: LIBRARY_NICKNAME.to_string(), item: name.clone() };
     let mut quiet = Vec::new();
     clip_silk(&mut footprint, &mut quiet);

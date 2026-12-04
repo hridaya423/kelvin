@@ -71,7 +71,11 @@ impl Fetcher {
             let fresh = freshness == Freshness::Forever || modified.elapsed().is_ok_and(|age| age < DAY);
             if (fresh && !self.refresh) || offline {
                 let stale_since = (!fresh).then_some(*modified);
-                return Ok((accept(bytes)?, Fetched { bytes: bytes.clone(), stale_since }));
+                match accept(bytes) {
+                    Ok(value) => return Ok((value, Fetched { bytes: bytes.clone(), stale_since })),
+                    Err(error) if offline => return Err(error),
+                    Err(_) => {}
+                }
             }
         }
         if offline {
@@ -82,8 +86,8 @@ impl Fetcher {
                 store(&path, &bytes)?;
                 Ok((value, Fetched { bytes, stale_since: None }))
             }
-            Err(error @ PartError::Network { .. }) => match cached {
-                Some((bytes, modified)) => Ok((accept(&bytes)?, Fetched { bytes, stale_since: Some(modified) })),
+            Err(error @ PartError::Network { .. }) => match cached.and_then(|(bytes, modified)| accept(&bytes).ok().map(|value| (value, Fetched { bytes, stale_since: Some(modified) }))) {
+                Some(found) => Ok(found),
                 None => Err(error),
             },
             Err(error) => Err(error),

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::parts::import::ImportOptions;
 use kelvin_engine::parts::check::Verification;
-use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartData, PartError, PartLibrary, PartNumber, create_part, import_part, parse_spec, search, spec_help};
+use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartError, PartLibrary, PartNumber, Supply, create_part, import_part, parse_spec, search, spec_help};
 
 use crate::cli::Outcome;
 use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN};
@@ -28,7 +28,7 @@ fn failure(code: i32, message: String) -> Outcome {
 
 fn exit_code(error: &PartError) -> i32 {
     match error {
-        PartError::BadNumber(_) => ERR_ARGS,
+        PartError::BadNumber(_) | PartError::EmptyQuery => ERR_ARGS,
         PartError::NoProject(_) | PartError::Library { .. } | PartError::Spec(_) => ERR_INVALID_INPUT_FILE,
         _ => ERR_UNKNOWN,
     }
@@ -108,11 +108,11 @@ fn run_import(fetcher: &Fetcher, args: &Args) -> Outcome {
     outcome
 }
 
-fn stock_line(data: &PartData, old: bool) -> String {
-    let price = data.unit_price().map(|price| format!(", ${price}")).unwrap_or_default();
-    let class = if data.basic { "basic part" } else { "extended part" };
+fn stock_line(supply: &Supply, old: bool) -> String {
+    let price = supply.price.map(|price| format!(", ${price}")).unwrap_or_default();
+    let class = if supply.basic { "basic part" } else { "extended part" };
     let age = if old { ", from an old cache entry" } else { "" };
-    format!("{} in stock{price}, {class}{age}", data.stock)
+    format!("{} in stock{price}, {class}{age}", supply.stock)
 }
 
 fn describe(report: &ImportReport, project: &Path) -> String {
@@ -122,8 +122,8 @@ fn describe(report: &ImportReport, project: &Path) -> String {
     let _ = writeln!(text, "  symbol     {}{kept}", report.symbol_id);
     let _ = writeln!(text, "  footprint  {}", report.footprint_id);
     let _ = writeln!(text, "  3D model   {}", report.model.as_deref().unwrap_or("none"));
-    if let Some(data) = &report.data {
-        let _ = writeln!(text, "  stock      {}", stock_line(data, report.data_is_old));
+    if let Some(supply) = &report.supply {
+        let _ = writeln!(text, "  stock      {}", stock_line(supply, report.data_is_old));
     }
     if !report.datasheet.is_empty() {
         let _ = writeln!(text, "  datasheet  {}", report.datasheet);
@@ -200,11 +200,15 @@ fn run_search(fetcher: &Fetcher, args: &Args) -> Outcome {
         let old = if result.stale { " (from an old cache entry)" } else { "" };
         let _ = writeln!(text, "showing {} of {} parts for {query:?}{old}", result.parts.len(), result.total);
         for part in &result.parts {
-            let price = part.unit_price().map(|price| format!("${price}")).unwrap_or_else(|| "no price".to_string());
+            let price = part.price.map(|price| format!("${price}")).unwrap_or_else(|| "no price".to_string());
             let class = if part.basic { "basic" } else { "extended" };
             let _ = writeln!(text, "{:<10} {:<28} {:<16} {:>9} in stock  {price:<9} {class:<8} {}", part.number, part.mpn, part.package, part.stock, part.manufacturer);
         }
-        let _ = writeln!(text, "next: kelvin lib import {}", result.parts[0].number);
+        if result.exact {
+            let _ = writeln!(text, "next: kelvin lib import {}", result.parts[0].number);
+        } else {
+            let _ = writeln!(text, "no part number here is exactly {query:?}; check the one you pick, then: kelvin lib import <C-number>");
+        }
     }
     Outcome { stdout: text, ..Outcome::default() }
 }

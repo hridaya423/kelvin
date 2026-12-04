@@ -2,29 +2,24 @@ use std::path::PathBuf;
 
 use super::create::{create_part, parse_spec};
 use super::import::ImportOptions;
-use super::{Fetcher, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, import_part, search};
-use crate::pcb::item::Drawing;
-use crate::pcb::layer::F_FAB;
-use crate::pcb::shape::ShapeType as BoardShapeKind;
+use super::jlc::{parse_search, rank};
+use super::{Fetcher, LIBRARY_NICKNAME, NAME_BYTES, PartError, PartLibrary, PartNumber, import_part, search};
+use crate::pcb::footprint::{FP_SMD, Footprint};
+use crate::pcb::layer::{F_CU, F_PASTE, USER_1};
+use crate::pcb::pad::{PadAttrib, PadProp};
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::lib_symbol::{LibItem, PinType};
-use crate::sch::shape::ShapeKind;
 use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
-macro_rules! recorded {
-    ($number:literal) => {
-        (
-            $number,
-            include_bytes!(concat!("fixtures/component/", $number, ".json")).as_slice(),
-            include_bytes!(concat!("fixtures/data/", $number, ".json")).as_slice(),
-        )
+macro_rules! fixtures {
+    ($($number:literal),*) => {
+        [$(($number, include_bytes!(concat!("fixtures/component/", $number, ".json")).as_slice(), include_bytes!(concat!("fixtures/data/", $number, ".json")).as_slice())),*]
     };
 }
 
-const RECORDED: [(&str, &[u8], &[u8]); 5] =
-    [recorded!("C25804"), recorded!("C529356"), recorded!("C165948"), recorded!("C20917"), recorded!("C2286")];
+const FIXTURES: [(&str, &[u8], &[u8]); 7] = fixtures!("C900001", "C900002", "C900003", "C900004", "C900005", "C900006", "C900007");
+const SEARCH: &[u8] = include_bytes!("fixtures/search.json");
 const CUBE: &str = include_str!("../pcb/model3d/step/cube.step");
-const RESISTOR_MODEL: &str = "6bd5cd867e9542ebae21caaf5d2d4c4d";
 
 struct Bench {
     root: PathBuf,
@@ -40,11 +35,14 @@ impl Bench {
         for folder in ["cache/component", "cache/data", "cache/model", "project"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
-        for (number, component, data) in RECORDED {
+        for (number, component, data) in FIXTURES {
             std::fs::write(root.join(format!("cache/component/{number}.json")), component).unwrap();
             std::fs::write(root.join(format!("cache/data/{number}.json")), data).unwrap();
         }
-        std::fs::write(root.join(format!("cache/model/{RESISTOR_MODEL}.step")), CUBE).unwrap();
+        for model in ["model01", "model02", "model03", "model04", "model07"] {
+            std::fs::write(root.join(format!("cache/model/{model}.step")), CUBE).unwrap();
+        }
+        std::fs::write(root.join("cache/model/model06.step"), format!("{CUBE}/* another body */\n")).unwrap();
         std::fs::write(root.join("project/board.kicad_pro"), "{}\n").unwrap();
         let fetcher = Fetcher::new(root.join("cache"));
         let library = PartLibrary::open(&root.join("project")).unwrap();
@@ -76,8 +74,12 @@ impl Bench {
         self.pins(symbol_id).iter().map(|(number, name, _)| format!("{number}={name}")).collect::<Vec<_>>().join(" ")
     }
 
+    fn footprint(&self, footprint_id: &str) -> Footprint {
+        self.library.footprint(footprint_id.split_once(':').unwrap().1).unwrap()
+    }
+
     fn pad_centres(&self, footprint_id: &str) -> Vec<(String, f64, f64)> {
-        let footprint = self.library.footprint(footprint_id.split_once(':').unwrap().1).unwrap();
+        let footprint = self.footprint(footprint_id);
         super::footprint::numbered_pads(&footprint)
             .map(|pad| (pad.number.clone(), (f64::from(pad.pos.x) / 1e4).round() / 100.0, (f64::from(pad.pos.y) / 1e4).round() / 100.0))
             .collect()
@@ -90,69 +92,33 @@ impl Drop for Bench {
     }
 }
 
-const STM32G431_UFQFPN48: &str = "VBAT PC13 PC14-OSC32_IN PC15-OSC32_OUT PF0-OSC_IN PF1-OSC_OUT PG10-NRST PA0 PA1 PA2 PA3 PA4 \
-PA5 PA6 PA7 PC4 PB0 PB1 PB2 VREF+ VDDA PB10 VDD PB11 PB12 PB13 PB14 PB15 PC6 PA8 PA9 PA10 PA11 PA12 VDD PA13 \
-PA14 PA15 PC10 PC11 PB3 PB4 PB5 PB6 PB7 PB8-BOOT0 PB9 VDD VSS";
+fn centre(number: &str, x: f64, y: f64) -> (String, f64, f64) {
+    (number.to_string(), x, y)
+}
 
 #[test]
-fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
+fn parts_import_clean_once_and_re_save_unchanged() {
     let bench = Bench::new("import");
-    let mcu: String = STM32G431_UFQFPN48.split_whitespace().enumerate().map(|(index, name)| format!("{}={name}", index + 1)).collect::<Vec<_>>().join(" ");
-    let expected = [
-        ("C25804", "1=1 2=2"),
-        ("C529356", mcu.as_str()),
-        (
-            "C165948",
-            "1=EH 2=EH 3=EH 4=EH A1B12=GND A4B9=VBUS A5=CC1 A6=DP1 A7=DN1 A8=SBU1 B1A12=GND B4A9=VBUS B5=CC2 B6=DP2 B7=DN2 B8=SBU2",
-        ),
-        ("C20917", "1=G 2=S 3=D"),
-        ("C2286", "1=A 2=K"),
-    ];
-    for (number, pins) in expected {
+    for number in ["C900001", "C900002", "C900003", "C900004", "C900005"] {
         let report = bench.import(number);
         assert!(report.verification.clean(), "{number}: {:?}", report.verification);
-        assert_eq!(bench.named(&report.symbol_id), pins, "{number}");
-        assert_eq!(report.data.as_ref().map(|data| data.number.as_str()), Some(number));
+        assert_eq!(report.supply.as_ref().map(|supply| supply.price), Some(Some(0.002)), "{number}");
+        let footprint = bench.footprint(&report.footprint_id);
+        assert!(footprint.zones.iter().all(|zone| zone.layers.seq().iter().all(|layer| layer.0 < USER_1.0)), "{number}: a lead outline of the source is left on a user layer");
+        assert_eq!(footprint.attributes & FP_SMD, FP_SMD, "{number}");
         let again = bench.import(number);
         assert!(again.already_present, "{number}");
-        assert_eq!(again.symbol_id, report.symbol_id);
-        assert_eq!(again.footprint_id, report.footprint_id);
-        let footprint = bench.library.footprint(report.footprint_id.split_once(':').unwrap().1).unwrap();
-        let speck = |drawing: &Drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == F_FAB && shape.base.shape == BoardShapeKind::Circle && (shape.base.end.x - shape.base.start.x).abs() < 100_000);
-        assert!(!footprint.drawings.iter().any(speck), "{number}: the source's hidden pin 1 speck is not a drawing");
-        assert!(again.written.iter().all(|path| !path.ends_with("kelvin-parts.kicad_sym")), "{number}: {:?}", again.written);
+        assert_eq!((&again.symbol_id, &again.footprint_id), (&report.symbol_id, &report.footprint_id));
+        assert!(again.written.is_empty(), "{number}: {:?}", again.written);
     }
-
-    let mcu_name = "STM32G431CBU6";
-    let drawing = bench.library.symbols().unwrap();
-    let marks = drawing.symbol(mcu_name).unwrap().items.iter().filter(|item| matches!(item, LibItem::Shape(shape) if shape.kind == ShapeKind::Circle)).count();
-    assert_eq!(marks, 0, "the source's pin 1 dot is not part of a KiCad symbol");
-    for (name, numbered) in [("0603WAF1002T5E", false), ("AO3400A", true), ("TYPE-C-31-M-12", true), (mcu_name, true)] {
-        assert_eq!(drawing.symbol(name).unwrap().show_pin_numbers, numbered, "{name}");
-    }
-    let written = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
-    assert!(!written.contains('\u{2103}'), "KiCad's stroke font has no degree Celsius sign");
-    let supplies = bench.pins(&format!("{LIBRARY_NICKNAME}:{mcu_name}"));
-    for number in ["1", "21", "23", "35", "48", "49"] {
-        let pin = supplies.iter().find(|(found, ..)| found == number).unwrap();
-        assert_eq!(pin.2, PinType::PowerIn, "{} {}", pin.0, pin.1);
-    }
-
-    let shared = bench.library.footprint_dir().join("R0603.kicad_mod");
-    let unmarked = std::fs::read_to_string(&shared).unwrap().replace(" C25804", "");
-    std::fs::write(&shared, unmarked).unwrap();
-    bench.import("C25804");
-    assert!(bench.library.footprint("R0603").unwrap().keywords.contains("C25804"), "a shared footprint learns each number that uses it");
-
+    assert_eq!(bench.named(&format!("{LIBRARY_NICKNAME}:TEST-FET")), "1=G 2=S 3=D");
     let symbols = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
     assert_eq!(write_symbol_lib(&parse_symbol_lib(&symbols).unwrap()), symbols);
-    let mut footprints = 0;
+    assert!(!symbols.contains('\u{3001}') && !symbols.contains('\u{2103}'), "KiCad's stroke font lacks these signs");
     for entry in std::fs::read_dir(bench.library.footprint_dir()).unwrap() {
         let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         assert_eq!(write_footprint(&parse_footprint(&text).unwrap()), text);
-        footprints += 1;
     }
-    assert_eq!(footprints, 5);
     for table in ["sym-lib-table", "fp-lib-table"] {
         let text = std::fs::read_to_string(bench.library.project_dir.join(table)).unwrap();
         assert_eq!(text.matches(&format!("(name \"{LIBRARY_NICKNAME}\")")).count(), 1, "{text}");
@@ -160,31 +126,114 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
 }
 
 #[test]
-fn imported_pads_sit_where_the_datasheets_put_them() {
-    let bench = Bench::new("pads");
-    let led = bench.import("C2286");
-    assert_eq!(bench.pad_centres(&led.footprint_id), [("1".to_string(), 0.75, 0.0), ("2".to_string(), -0.75, 0.0)]);
-    let usb = bench.import("C165948");
-    let row: Vec<(String, f64)> = bench.pad_centres(&usb.footprint_id).into_iter().filter(|(number, ..)| number.starts_with(['A', 'B'])).map(|(number, x, _)| (number, x)).collect();
-    let datasheet = [("A1B12", -3.2), ("A4B9", -2.4), ("B8", -1.75), ("A5", -1.25), ("B7", -0.75), ("A6", -0.25), ("A7", 0.25), ("B6", 0.75), ("A8", 1.25), ("B5", 1.75), ("B4A9", 2.4), ("B1A12", 3.2)];
-    for (number, x) in datasheet {
-        let found = row.iter().find(|(other, _)| other == number).unwrap_or_else(|| panic!("pad {number}"));
-        assert!((found.1 - x).abs() < 0.015, "pad {number} at {} not {x}", found.1);
-    }
-    let mcu = bench.import("C529356");
-    assert_eq!(mcu.verification.pads, 49);
+fn footprints_take_the_orientation_of_kicads_libraries() {
+    let bench = Bench::new("orientation");
+    let led = bench.import("C900005");
+    assert_eq!(bench.pad_centres(&led.footprint_id), [centre("1", -0.75, 0.0), centre("2", 0.75, 0.0)]);
+    let fet = bench.import("C900004");
+    assert_eq!(bench.pad_centres(&fet.footprint_id), [centre("1", -1.19, -0.95), centre("2", -1.19, 0.95), centre("3", 1.19, 0.0)]);
+    let mcu = bench.import("C900003");
+    let pads = bench.pad_centres(&mcu.footprint_id);
+    assert_eq!(pads[0], centre("1", -2.79, -1.91), "{pads:?}");
+    assert_eq!(pads[4], centre("5", 2.79, 1.91), "{pads:?}");
+    let turned = bench.footprint(&mcu.footprint_id);
+    assert_eq!(turned.models[0].rotation[2], 90.0);
+    let exposed = turned.pads.iter().find(|pad| pad.number == "9").unwrap();
+    assert!(!exposed.padstack.layer_set.contains(F_PASTE), "the paste of the exposed pad is windowed");
+    let windows = turned.pads.iter().filter(|pad| pad.number.is_empty() && pad.padstack.layer_set.contains(F_PASTE)).count();
+    assert_eq!(windows, 9);
 }
 
 #[test]
-fn a_model_is_stored_beside_the_library_and_a_missing_one_is_a_note() {
-    let bench = Bench::new("model");
-    let with = bench.import("C25804");
-    let uri = with.model.expect("the cached model is attached");
-    assert!(uri.starts_with("${KIPRJMOD}/libs/kelvin-parts.3dshapes/"), "{uri}");
-    assert!(bench.library.model_dir().join(uri.rsplit('/').next().unwrap()).is_file());
-    let without = bench.import("C2286");
+fn pads_keep_clear_of_holes_and_shield_tabs_are_mechanical() {
+    let bench = Bench::new("holes");
+    let usb = bench.import("C900002");
+    let footprint = bench.footprint(&usb.footprint_id);
+    let holes: Vec<_> = footprint.pads.iter().filter(|pad| pad.attribute == PadAttrib::Npth).collect();
+    assert_eq!(holes.len(), 2);
+    for pad in footprint.pads.iter().filter(|pad| pad.attribute == PadAttrib::Smd) {
+        let size = pad.size(F_CU);
+        for hole in &holes {
+            let dx = f64::from(((pad.pos.x - hole.pos.x).abs() - size.x / 2).max(0));
+            let dy = f64::from(((pad.pos.y - hole.pos.y).abs() - size.y / 2).max(0));
+            let gap = dx.hypot(dy) - f64::from(hole.padstack.drill.size.x) / 2.0;
+            assert!(gap >= 250_000.0, "pad {} is {gap} nm from a hole", pad.number);
+        }
+    }
+    for pad in footprint.pads.iter().filter(|pad| pad.attribute == PadAttrib::Pth) {
+        assert_eq!(pad.property, PadProp::Mechanical, "{}", pad.number);
+    }
+    assert!(usb.notes.iter().any(|note| note.contains("shortened")), "{:?}", usb.notes);
+    assert!(usb.notes.iter().any(|note| note.contains("titled for 16 pins")), "{:?}", usb.notes);
+}
+
+#[test]
+fn power_pins_are_inferred_and_every_inferred_pin_is_listed() {
+    let bench = Bench::new("types");
+    let mcu = bench.import("C900003");
+    let kinds: Vec<PinType> = bench.pins(&mcu.symbol_id).into_iter().map(|pin| pin.2).collect();
+    use PinType::{Bidi, Output, PowerIn, PowerOut, Unspecified};
+    assert_eq!(kinds, [Bidi, PowerIn, PowerIn, PowerOut, PowerIn, Output, Unspecified, PowerIn, PowerIn]);
+    let note = mcu.notes.iter().find(|note| note.contains("inferred")).unwrap();
+    for pin in ["2 ADC_AVDD power_in", "3 VREG_IN power_in", "4 VREG_VOUT power_out", "7 TESTEN unspecified", "8 IOVDD power_in", "9 GND power_in"] {
+        assert!(note.contains(pin), "{pin}: {note}");
+    }
+}
+
+#[test]
+fn a_model_never_replaces_another_parts_model() {
+    let bench = Bench::new("models");
+    let first = bench.import("C900001");
+    let uri = first.model.expect("the cached model is attached");
+    let file = bench.library.model_dir().join(uri.rsplit('/').next().unwrap());
+    let before = std::fs::read(&file).unwrap();
+    let second = bench.import("C900006");
+    let other = second.model.expect("the second model is attached");
+    assert_ne!(uri, other);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(bench.footprint(&first.footprint_id).models[0].filename, uri);
+    assert_eq!(bench.footprint(&second.footprint_id).models[0].filename, other);
+}
+
+#[test]
+fn a_model_that_was_missing_is_added_by_the_next_import() {
+    let bench = Bench::new("retry");
+    let without = bench.import("C900005");
     assert_eq!(without.model, None);
     assert!(without.notes.iter().any(|note| note.contains("not in the part cache")), "{:?}", without.notes);
+    std::fs::write(bench.root.join("cache/model/model05.step"), CUBE).unwrap();
+    let with = bench.import("C900005");
+    assert!(with.model.is_some(), "{:?}", with.notes);
+    assert_eq!(with.footprint_id, without.footprint_id);
+    assert_eq!(bench.footprint(&with.footprint_id).models.len(), 1);
+}
+
+#[test]
+fn long_and_device_names_make_files_and_a_failed_write_leaves_none() {
+    let bench = Bench::new("names");
+    std::fs::create_dir(bench.root.join("project/fp-lib-table")).unwrap();
+    let failed = import_part(&bench.fetcher, &bench.library, &PartNumber::parse("C900007").unwrap(), ImportOptions::default()).unwrap_err();
+    assert!(matches!(failed, PartError::Library { .. }), "{failed}");
+    let left: Vec<_> = std::fs::read_dir(bench.root.join("project")).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    std::fs::remove_dir(bench.root.join("project/fp-lib-table")).unwrap();
+    let report = bench.import("C900007");
+    assert!(report.footprint_id.split_once(':').unwrap().1.len() <= NAME_BYTES);
+    let model = report.model.unwrap();
+    assert!(model.rsplit('/').next().unwrap().starts_with("_CON_"), "{model}");
+}
+
+#[test]
+fn search_puts_the_asked_part_first_and_leaves_out_listings_without_a_drawing() {
+    let mut result = parse_search(SEARCH, "the search").unwrap();
+    rank(&mut result, "STM32F103VET6");
+    assert!(result.exact);
+    assert_eq!(result.total, 3);
+    let numbers: Vec<&str> = result.parts.iter().map(|part| part.number.as_str()).collect();
+    assert_eq!(numbers, ["C800004", "C800002", "C800001"]);
+    assert!(!result.parts[0].description.contains(['\u{3001}', '\u{2103}']), "{}", result.parts[0].description);
+    rank(&mut result, "STM32F4");
+    assert!(!result.exact);
 }
 
 #[test]
@@ -195,13 +244,36 @@ fn failures_name_the_part_and_write_nothing() {
     std::fs::write(bench.root.join("cache/component/C404.json"), br#"{"success":false,"code":404,"message":"Component not found"}"#).unwrap();
     assert_eq!(import("C404"), PartError::NotFound("C404".to_string()));
     std::fs::write(bench.root.join("cache/component/C500.json"), b"<html>busy</html>").unwrap();
-    assert!(matches!(import("C500"), PartError::BadResponse { .. }));
+    let corrupt = import("C500");
+    assert!(matches!(corrupt, PartError::BadResponse { .. }));
+    assert!(corrupt.to_string().contains("`kelvin lib import C500 --refresh`"), "{corrupt}");
     assert!(!bench.library.symbol_file().exists());
     assert!(matches!(search(&bench.fetcher, "never searched", 5), Err(PartError::Offline { .. })));
+    assert_eq!(search(&bench.fetcher, "  ", 5), Err(PartError::EmptyQuery));
     for bad in ["", "25804", "C", "CX1", "C0603", "C25804; rm"] {
         assert!(matches!(PartNumber::parse(bad), Err(PartError::BadNumber(_))), "{bad:?}");
     }
     assert_eq!(PartNumber::parse(" https://www.lcsc.com/product-detail/C25804.html?s=1 ").unwrap().as_str(), "C25804");
+    let missing = PartLibrary::open(&bench.root.join("nowhere")).unwrap_err().to_string();
+    assert!(missing.contains("nowhere") && missing.contains("does not exist"), "{missing}");
+}
+
+const QFN: &str = r#"{"type":"qfn","pins":8,"pins_x":0,"pitch":0.5,"span":[3.0,3.0],"lead_length":[0.3,0.5],"lead_width":[0.18,0.3],"exposed_pad":[1.6,2.4],"thermal_vias":[2,3,0.2]}"#;
+
+#[test]
+fn thermal_vias_join_the_exposed_pad_and_keep_the_footprint_smd() {
+    let bench = Bench::new("vias");
+    let pins: Vec<(String, String, &str)> = (1..=9).map(|n| (n.to_string(), format!("P{n}"), "passive")).collect();
+    let pins: Vec<(&str, &str, &str)> = pins.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), *c)).collect();
+    let report = create_part(&bench.library, &parse_spec(&spec(QFN, &pins)).unwrap(), false).unwrap();
+    assert!(report.verification.clean(), "{:?}", report.verification);
+    assert!(report.footprint_id.ends_with("_ThermalVias"), "{}", report.footprint_id);
+    let footprint = bench.footprint(&report.footprint_id);
+    assert_eq!(footprint.pads.iter().filter(|pad| pad.attribute == PadAttrib::Pth && pad.number == "9").count(), 6);
+    assert_eq!(footprint.attributes & FP_SMD, FP_SMD);
+    let bare = QFN.replace(r#""exposed_pad":[1.6,2.4],"#, "");
+    let refused = create_part(&bench.library, &parse_spec(&spec(&bare, &pins)).unwrap(), false).unwrap_err().to_string();
+    assert!(refused.contains("needs package.exposed_pad"), "{refused}");
 }
 
 fn spec(package: &str, pins: &[(&str, &str, &str)]) -> String {

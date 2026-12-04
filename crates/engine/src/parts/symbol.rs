@@ -1,14 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::easyeda::{Component, Sheet};
-use super::pin_types::{PartClass, electrical_type, is_ground};
+use super::easyeda::Component;
+use super::pin_types::{PartClass, electrical_type, is_ground, is_supply, source_type};
+use super::stock::{self, StockSymbol};
 use super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use crate::geom::V2;
 use crate::import::easyeda::sch_parser::SchParser;
 use crate::sch::common::{FillType, HAlign, LibId, VAlign};
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::format::mils_to_iu;
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, str_num_cmp};
+use crate::sch::pin_type_token;
 use crate::sch::shape::ShapeKind;
 use crate::sch::transform::shape_move;
 
@@ -26,7 +28,7 @@ pub struct SymbolFields<'a> {
 }
 
 pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<String>) -> Result<LibSymbol, PartError> {
-    let name = file_safe_name(if fields.mpn.is_empty() { &component.title } else { fields.mpn });
+    let name = file_safe_name(if fields.mpn.is_empty() { &component.title } else { fields.mpn }, fields.number);
     let mut symbol: Option<LibSymbol> = None;
     let mut source_codes: BTreeMap<(i32, String), String> = BTreeMap::new();
     let multi = component.units.len() > 1;
@@ -35,8 +37,8 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
         let parsed = SchParser::default()
             .parse_symbol(sheet.origin, &component.params, &sheet.shapes)
             .map_err(|error| PartError::BadResponse { what: format!("the symbol of {}", fields.number), message: error.0 })?;
-        for (number, code) in pin_codes(sheet) {
-            source_codes.insert((unit, number), code);
+        for pin in sheet.pins() {
+            source_codes.insert((unit, pin.number), pin.code);
         }
         let mut items = parsed.items.clone();
         for item in &mut items {
@@ -58,9 +60,10 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
     symbol.name = name.clone();
     symbol.lib_id = LibId { lib_nickname: LIBRARY_NICKNAME.to_string(), item_name: name };
 
-    let prefix = reference_prefix(component, fields);
-    let class = part_class(&prefix, component, fields, &symbol);
-    assign_pin_types(&mut symbol, class, &source_codes, notes);
+    let prefix = reference_prefix(component, fields.category);
+    let class = part_class(&prefix, component, fields.category, &symbol);
+    let stock = stock::symbol_for(fields.mpn);
+    assign_pin_types(&mut symbol, class, &source_codes, stock.as_ref(), notes);
     let keep_numbers = class == PartClass::Transistor || pins(&symbol).count() > 2;
     tidy_pins(&mut symbol, keep_numbers);
     if matches!(class, PartClass::Integrated | PartClass::Regulator) || prefix == "J" {
@@ -74,13 +77,6 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
     set_fields(&mut symbol, fields, &Dress { prefix: &prefix, value, keywords: &component.tags, corners, source: SOURCE });
     symbol.sort_items();
     Ok(symbol)
-}
-
-fn pin_codes(sheet: &Sheet) -> impl Iterator<Item = (String, String)> + '_ {
-    sheet.shapes.iter().filter(|shape| shape.starts_with("P~")).filter_map(|shape| {
-        let main: Vec<&str> = shape.split("^^").next()?.split('~').collect();
-        Some((main.get(3)?.replace(' ', "_"), main.get(2)?.to_string()))
-    })
 }
 
 fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
@@ -97,13 +93,13 @@ fn pins_mut(symbol: &mut LibSymbol) -> impl Iterator<Item = &mut Pin> {
     })
 }
 
-fn category_text(component: &Component, fields: &SymbolFields) -> String {
-    format!("{} {}", component.tags.join(" "), fields.category).to_ascii_lowercase()
+fn category_text(component: &Component, category: &str) -> String {
+    format!("{} {category}", component.tags.join(" ")).to_ascii_lowercase()
 }
 
-fn reference_prefix(component: &Component, fields: &SymbolFields) -> String {
+pub fn reference_prefix(component: &Component, category: &str) -> String {
     let raw: String = component.params.get("pre").map(String::as_str).unwrap_or("").chars().take_while(|c| c.is_ascii_alphabetic() || *c == '#').collect();
-    let category = category_text(component, fields);
+    let category = category_text(component, category);
     let mapped = match raw.to_ascii_uppercase().as_str() {
         "LED" => "D",
         "USBC" | "USB" | "CN" | "H" | "P" | "CON" | "RF" | "HDR" | "FPC" | "SIM" | "CARD" => "J",
@@ -122,8 +118,8 @@ fn reference_prefix(component: &Component, fields: &SymbolFields) -> String {
     raw.to_ascii_uppercase()
 }
 
-fn part_class(prefix: &str, component: &Component, fields: &SymbolFields, symbol: &LibSymbol) -> PartClass {
-    let category = category_text(component, fields);
+fn part_class(prefix: &str, component: &Component, category: &str, symbol: &LibSymbol) -> PartClass {
+    let category = category_text(component, category);
     let powered = pins(symbol).count() > 2 && pins(symbol).any(|pin| electrical_type(PartClass::Integrated, &pin.name, "0") == PinType::PowerIn);
     match prefix {
         "J" => PartClass::Passive,
@@ -134,23 +130,73 @@ fn part_class(prefix: &str, component: &Component, fields: &SymbolFields, symbol
     }
 }
 
-fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(i32, String), String>, notes: &mut Vec<String>) {
-    let mut unknown = Vec::new();
+const MOST_DISAGREEING: f64 = 0.3;
+
+fn plain_pin_name(name: &str) -> String {
+    name.replace("~{", "").replace(['{', '}', '#', '~', ' '], "").to_ascii_uppercase()
+}
+
+fn names_agree(source: &str, stock: &str) -> bool {
+    let (a, b) = (plain_pin_name(source), plain_pin_name(stock));
+    let tokens = |name: &str| name.split(['/', '_', '-', '(', ')']).filter(|token| token.len() > 1).map(str::to_string).collect::<BTreeSet<_>>();
+    a == b
+        || (a.len() > 1 && b.contains(&a))
+        || (b.len() > 1 && a.contains(&b))
+        || !tokens(&a).is_disjoint(&tokens(&b))
+        || (is_supply(&a) && is_supply(&b) && is_ground(&a) == is_ground(&b))
+        || (matches!(b.as_str(), "+" | "-") && a.contains(b.as_str()))
+}
+
+enum StockAnswer {
+    Type(PinType),
+    Contradicts,
+}
+
+fn stock_answer(stock: &StockSymbol, number: &str, name: &str) -> StockAnswer {
+    let Some(pin) = stock.pins.get(number) else { return StockAnswer::Contradicts };
+    let unnamed = |name: &str| matches!(plain_pin_name(name).as_str(), "" | "~") || plain_pin_name(name) == number;
+    if unnamed(&pin.name) || unnamed(name) || names_agree(name, &pin.name) { StockAnswer::Type(pin.kind) } else { StockAnswer::Contradicts }
+}
+
+fn same_pinout<'a>(symbol: &LibSymbol, stock: Option<&'a StockSymbol>, notes: &mut Vec<String>) -> Option<&'a StockSymbol> {
+    let stock = stock?;
+    let total = pins(symbol).count();
+    let contradicting = pins(symbol).filter(|pin| matches!(stock_answer(stock, &pin.number, &pin.name), StockAnswer::Contradicts)).count();
+    if contradicting as f64 > total as f64 * MOST_DISAGREEING {
+        notes.push(format!("KiCad's stock symbol {} has another pinout ({contradicting} of {total} pins differ); its pin types are not used", stock.id));
+        return None;
+    }
+    Some(stock)
+}
+
+fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(i32, String), String>, stock: Option<&StockSymbol>, notes: &mut Vec<String>) {
+    let stock = same_pinout(symbol, stock, notes);
+    let mut inferred = Vec::new();
+    let judged = matches!(class, PartClass::Integrated | PartClass::Regulator);
+    let mut taken = 0;
     for pin in pins_mut(symbol) {
         let code = codes.get(&(pin.unit, pin.number.clone())).map(String::as_str).unwrap_or("0");
-        pin.kind = electrical_type(class, &pin.name, code);
+        let known = match stock.map(|stock| stock_answer(stock, &pin.number, &pin.name)) {
+            Some(StockAnswer::Type(kind)) => Some(kind),
+            Some(StockAnswer::Contradicts) | None => None,
+        };
+        pin.kind = known.unwrap_or_else(|| electrical_type(class, &pin.name, code));
         if pin.kind == PinType::PowerIn && is_ground(&pin.name) && !pin.name.contains(|letter: char| letter.is_ascii_uppercase()) {
             pin.name = pin.name.to_ascii_uppercase();
         }
-        if pin.kind == PinType::Unspecified {
-            unknown.push(pin.number.clone());
+        if known.is_some() {
+            taken += 1;
+        } else if stock.is_some() || pin.kind == PinType::Unspecified || (judged && source_type(code) != Some(pin.kind)) {
+            inferred.push((pin.number.clone(), format!("{} {} {}", pin.number, pin.name, pin_type_token(pin.kind))));
         }
     }
-    if !unknown.is_empty() {
-        unknown.sort_by(|a, b| crate::sch::lib_symbol::str_num_cmp(a, b));
-        let shown = unknown.iter().take(12).cloned().collect::<Vec<_>>().join(", ");
-        let more = if unknown.len() > 12 { format!(" and {} more", unknown.len() - 12) } else { String::new() };
-        notes.push(format!("{} pins have no electrical type in the source (pins {shown}{more}); set them from the datasheet", unknown.len()));
+    if let Some(stock) = stock {
+        notes.push(format!("{taken} pin types are taken from KiCad's stock symbol {}", stock.id));
+    }
+    if !inferred.is_empty() {
+        inferred.sort_by(|a, b| str_num_cmp(&a.0, &b.0));
+        let listed: Vec<String> = inferred.into_iter().map(|(_, line)| line).collect();
+        notes.push(format!("{} pin types are inferred, not stated by the source ({}); check them against the datasheet", listed.len(), listed.join("; ")));
     }
 }
 

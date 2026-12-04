@@ -272,8 +272,8 @@ fn show_imported(s: &mut State, report: &ImportReport) {
         chooser::search_again(s);
     }
     let mut summary = format!("Imported {} as {} into the project library kelvin-parts.", report.number, report.mpn);
-    if let Some(data) = &report.data {
-        summary.push_str(&format!(" {}.", supply(data)));
+    if let Some(found) = &report.supply {
+        summary.push_str(&format!(" {}.", supply(found.stock, found.price)));
     }
     if !report.verification.clean() {
         summary.push_str(" The checkers report messages; open it in the editors before use.");
@@ -293,9 +293,9 @@ fn grouped(value: u64) -> String {
     parts.join(",")
 }
 
-fn supply(data: &PartData) -> String {
-    let price = data.unit_price().map(|price| format!(", ${price}")).unwrap_or_default();
-    format!("{} in stock{price}", grouped(data.stock))
+fn supply(stock: u64, price: Option<f64>) -> String {
+    let price = price.map(|price| format!(", ${price}")).unwrap_or_default();
+    format!("{} in stock{price}", grouped(stock))
 }
 
 fn line(s: &State, chooser: &Chooser, at: usize) -> El {
@@ -350,8 +350,7 @@ pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
                 .py(6.0)
                 .items_start()
                 .child(icon(&glyphs::CIRCLE_X, 14.0).color(c.error))
-                .child(col().grow(1.0).min_w(0.0).child(text(message.clone()).font(ty::LABEL).color(c.ink).wrap()))
-                .child(text("Try again").font(ty::LABEL_STRONG).color(c.accent)),
+                .child(col().grow(1.0).min_w(0.0).child(text(message.clone()).font(ty::LABEL).color(c.ink).wrap())),
         ],
         Stage::Imported(summary) => vec![
             row()
@@ -408,7 +407,7 @@ pub fn preview(s: &State, chooser: &Chooser, width: f32, height: f32) -> Option<
                 details = details.child(fact(label, value));
             }
         }
-        details = details.child(fact("Supply", format!("{}, {} part", supply(part), if part.basic { "basic" } else { "extended" })));
+        details = details.child(fact("Supply", format!("{}, {} part", supply(part.stock, part.price), if part.basic { "basic" } else { "extended" })));
     }
     Some(details)
 }

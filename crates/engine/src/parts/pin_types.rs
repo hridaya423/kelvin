@@ -21,6 +21,9 @@ static SUPPLY: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^(\+?\d+V\d*|V(CC|DD|EE|BAT|IN|DDA|DDIO|CCIO|CCA|CCD|M|PP|S)[A-Z0-9_]{0,6}[+-]?|[ADP]V(CC|DD|IN)[0-9_]{0,4}|IOVDD[0-9]{0,2}|V[+-]|VREF\+|PVIN[0-9]?)$")
 });
 static NOT_CONNECTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(NC|N\.C\.?|DNC)[0-9_]{0,3}$"));
+static SUPPLY_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"V(DD|CC|BUS)|(^|_)VIN[0-9]*($|_)|^VREG_IN$"));
+static SUPPLY_SIGNAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"_(EN|SEL|OK|SENSE|DET|FB|ADJ|PG|GOOD)$"));
+static SUPPLY_OUTPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"VOUT[0-9]?$|(^|_)VO[0-9]?$"));
 static REGULATOR_OUTPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(VOUT|OUT|VO)[0-9]?$"));
 static PORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(P[A-K][0-9]{1,2}|GPIO_?[0-9]{1,3}|IO[0-9]{1,3}|IO_[A-Z0-9]+|D[0-9]{1,2})([-_/( ].*)?$"));
 static AMPLIFIER_INPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([0-9]?IN[0-9]?[+-]|[+-]IN[0-9]?)$"));
@@ -32,6 +35,22 @@ fn plain_name(name: &str) -> String {
 
 pub fn is_exposed_pad(name: &str) -> bool {
     matches!(plain_name(name).as_str(), "EP" | "EPAD" | "PAD" | "THERMAL" | "THERMALPAD")
+}
+
+pub fn source_type(code: &str) -> Option<PinType> {
+    match code {
+        "1" => Some(PinType::Input),
+        "2" => Some(PinType::Output),
+        "3" => Some(PinType::Bidi),
+        "4" => Some(PinType::PowerIn),
+        _ => None,
+    }
+}
+
+pub fn is_supply(name: &str) -> bool {
+    let name = plain_name(name);
+    let first = name.split('/').next().unwrap_or(&name).trim();
+    GROUND.is_match(first) || SUPPLY.is_match(first)
 }
 
 pub fn is_ground(name: &str) -> bool {
@@ -53,7 +72,11 @@ pub fn electrical_type(class: PartClass, name: &str, source_code: &str) -> PinTy
         return PinType::PowerOut;
     }
     let first = name.split('/').next().unwrap_or(&name).trim();
-    let power_name = GROUND.is_match(first) || SUPPLY.is_match(first);
+    if matches!(source_code, "0" | "2" | "3" | "4") && SUPPLY_OUTPUT.is_match(first) {
+        return PinType::PowerOut;
+    }
+    let supply_word = !matches!(source_code, "1" | "2") && SUPPLY_WORD.is_match(first) && !SUPPLY_SIGNAL.is_match(first);
+    let power_name = GROUND.is_match(first) || SUPPLY.is_match(first) || supply_word;
     match source_code {
         "1" => return if power_name { PinType::PowerIn } else { PinType::Input },
         "2" => return PinType::Output,
@@ -99,6 +122,12 @@ mod tests {
         assert_eq!(electrical_type(PartClass::Passive, "VCC", "4"), PinType::Passive);
         assert_eq!(electrical_type(PartClass::Transistor, "G", "0"), PinType::Input);
         assert_eq!(electrical_type(PartClass::Regulator, "VOUT", "4"), PinType::PowerOut);
+        let wired = |name: &str, code: &str| electrical_type(PartClass::Integrated, name, code);
+        for name in ["ADC_AVDD", "USB_VDD", "VREG_IN", "USB_VBUS"] {
+            assert_eq!(wired(name, "3"), PinType::PowerIn, "{name}");
+        }
+        assert_eq!(wired("VREG_VOUT", "3"), PinType::PowerOut);
+        assert_eq!(wired("VDD_EN", "3"), PinType::Bidi);
         assert_eq!(electrical_type(PartClass::Integrated, "OUT", "4"), PinType::PowerIn);
     }
 }

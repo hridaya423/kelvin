@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::easyeda::Component;
+use super::easyeda::{Component, Sheet};
+use super::klc::{self, Layout, Motion};
 use super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -14,7 +15,7 @@ use crate::pcb::item_bbox::text_bbox;
 use crate::pcb::layer::{
     B_CU, B_MASK, B_PASTE, B_SILKS, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, USER_1,
 };
-use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::shape::{FillType, Shape, ShapeType};
 use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::trigo::{ANGLE_0, EdaAngle};
@@ -24,7 +25,7 @@ use crate::pcb::zone::Zone;
 const BODY_LAYER: PcbLayerId = PcbLayerId(USER_1.0 + 4);
 const LAND_LAYER: PcbLayerId = PcbLayerId(USER_1.0 + 6);
 const POLARITY_LAYER: PcbLayerId = PcbLayerId(USER_1.0 + 8);
-const MAX_ERROR: i32 = 5000;
+pub const MAX_ERROR: i32 = 5000;
 const SOURCE_MASK_MARGIN_MM: f64 = 0.06;
 pub const COURTYARD_MARGIN_MM: f64 = 0.25;
 pub const COURTYARD_WIDTH_MM: f64 = 0.05;
@@ -35,13 +36,26 @@ const SPECK_RADIUS_MM: f64 = 0.06;
 const MARK_REACH_MM: f64 = 1.0;
 const MARKED_FROM_PADS: usize = 5;
 
-pub fn build(component: &Component, description: &str, keywords: &str, notes: &mut Vec<String>) -> Result<Footprint, PartError> {
+pub struct Drawn {
+    pub footprint: Footprint,
+    pub motion: Motion,
+    pub source_pads_mm: ([f64; 2], [f64; 2]),
+}
+
+pub struct Naming<'a> {
+    pub number: &'a str,
+    pub layout: Layout,
+    pub description: &'a str,
+    pub keywords: &'a str,
+}
+
+pub fn build(component: &Component, naming: &Naming, notes: &mut Vec<String>) -> Result<Drawn, PartError> {
     let mut parser = PcbParser::new();
     let sheet = &component.footprint;
     let mut footprint = parser
         .parse_footprint(sheet.origin, ANGLE_0, 1, None, component.package_params.clone(), &mut BTreeMap::new(), &sheet.shapes)
         .map_err(|error| PartError::BadResponse { what: format!("the footprint {}", component.package), message: error.0 })?;
-    let name = file_safe_name(&component.package);
+    let name = file_safe_name(&component.package, naming.number);
     footprint.fpid = LibId { library: LIBRARY_NICKNAME.to_string(), item: name.clone() };
     footprint.models.clear();
     footprint.fields.retain(|field| field.id != FieldId::User);
@@ -55,10 +69,45 @@ pub fn build(component: &Component, description: &str, keywords: &str, notes: &m
         }
     }
     tidy_pads(&mut footprint);
+    klc::snap(&mut footprint);
+    let source_pads_mm = pad_extent_mm(&footprint);
+    klc::window_exposed_pads(&mut footprint, notes);
+    klc::clear_holes(&mut footprint, notes);
+    let motion = klc::orient(&mut footprint, naming.layout, notes);
     clip_silk(&mut footprint, notes);
     mark_first_pad(&mut footprint, notes);
-    finish(&mut footprint, &name, description, keywords, COURTYARD_MARGIN_MM, notes);
-    Ok(footprint)
+    mark_mechanical_tabs(&mut footprint, component);
+    finish(&mut footprint, &name, naming.description, naming.keywords, COURTYARD_MARGIN_MM, notes);
+    Ok(Drawn { footprint, motion, source_pads_mm })
+}
+
+fn pad_extent_mm(footprint: &Footprint) -> ([f64; 2], [f64; 2]) {
+    let mut bounds: Option<Box2I> = None;
+    for pad in numbered_pads(footprint) {
+        merge(&mut bounds, pad_bounds(pad));
+    }
+    let mm = |value: i32| f64::from(value) / 1e6;
+    bounds.map_or(([0.0; 2], [0.0; 2]), |found| ([mm(found.left()), -mm(found.bottom())], [mm(found.right()), -mm(found.top())]))
+}
+
+const MOUNT_NAMES: [&str; 8] = ["EH", "SH", "SHIELD", "SHELL", "MP", "MH", "MOUNT", "MECH"];
+
+fn mark_mechanical_tabs(footprint: &mut Footprint, component: &Component) {
+    if !klc::mostly_surface(footprint) {
+        return;
+    }
+    let mounts: BTreeSet<String> = component
+        .units
+        .iter()
+        .flat_map(Sheet::pins)
+        .filter(|pin| MOUNT_NAMES.contains(&pin.name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').to_ascii_uppercase().as_str()))
+        .map(|pin| pin.number)
+        .collect();
+    for pad in &mut footprint.pads {
+        if pad.attribute == PadAttrib::Pth && (pad.number.is_empty() || mounts.contains(&pad.number)) {
+            pad.property = PadProp::Mechanical;
+        }
+    }
 }
 
 pub fn finish(footprint: &mut Footprint, name: &str, description: &str, keywords: &str, courtyard_margin_mm: f64, notes: &mut Vec<String>) {
@@ -112,13 +161,11 @@ fn zones_to_drawings(footprint: &mut Footprint, notes: &mut Vec<String>) {
     let mut kept: Vec<Zone> = Vec::new();
     let mut holes = 0;
     for zone in zones {
-        let layer = zone.layers.seq().first().copied();
-        let (Some(layer), false) = (layer, zone.is_rule_area) else {
+        let Some(layer) = zone.layers.seq().first().copied().filter(|layer| !layer.is_copper()) else {
             kept.push(zone);
             continue;
         };
-        if layer.is_copper() {
-            kept.push(zone);
+        if zone.is_rule_area {
             continue;
         }
         let (target, filled, width) = match layer {

@@ -35,6 +35,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: `studio3d` reported done; critic started (runs the 3D oracle gate on the PC, since the Mac has KiCad 10.0.7 only).
 - 2026-12-04: `plugins` critic (`~/kelvin-build/critic/plugins.md`): blocker, `plugin test` skipped the trust check; UI-thread engine reads; runaway writer bound by 120 s only; duplicated `plugin` tool. Follow-up on Opus fixes all and binds to `lane/ax`.
 
+- 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

@@ -4,7 +4,7 @@ Scope: section "export3d" of `docs/briefs/v02-lanes.md` (spec 3.2 and 3.3).
 
 ## State (2026-12-04)
 
-The lane is complete. The findings of the critic round (`~/kelvin-build/critic/export3d.md`) are fixed. `v02` with `studio3d` and `craft` is merged into the lane.
+The lane is complete. The findings of the critic round (`~/kelvin-build/critic/export3d.md`) are fixed, and the orchestrator's marking report after the first merge is worked off. `v02` up to `6b5c3984b` is merged into the lane.
 
 ## Decisions
 
@@ -18,7 +18,9 @@ The lane is complete. The findings of the critic round (`~/kelvin-build/critic/e
 - Solder paste is off in the glb when parts are exported; `--paste` turns it on. Textures stop at 4096 px on the long side.
 - A stand-in height that nothing states is marked: "estimated height" in the inspector, the 3D Models panel and the pill's tooltip, and `height_estimated: true` in the node extras.
 - The matcher reads the library, then the footprint name, then the pad geometry. A through-hole R or D is axial only if its body lies between the pads.
-- Chip and package markings read with pin 1 at the lower left.
+- ICs, packages and TO-220 read from their pin 1 or tab, as the real parts do, so a footprint drawn with pin 1 at the upper right prints turned.
+- A plain top label (crystal, trimmer, relay, module, generic body) never takes the half turn: it reads upright at footprint 0, or along the long side when the body stands upright.
+- The `.pcb3d` pad list writes a pad with a drill below 1 um as `SMD` with drill 0, so the importer solders no hole there.
 - Back-side parts stand the same distance from their face as front parts.
 - A footprint with no model whose pads are all unpasted surface copper gets no stand-in.
 - `.pcb3d` member names are ASCII, because the ported zip writer sets no UTF-8 flag.
@@ -95,6 +97,23 @@ With names kept no stand-in is more than 0.02 mm low. With names removed 40 of t
 `studio.png`, `hidden.png`, `cfilled.png`, `classic.png`, `raytraced.png`, `inspect.png`, `models.png`, `glb.png`, `pcb3d-run.png`. `kelvin pcb render --studio`, with `--no-synth`, and without `--studio` on pic_programmer with broken model paths were rendered and judged.
 
 Corrected from snapshots: axial electrolytic values were printed black on a blue sleeve.
+
+## Markings (report of 2026-12-04)
+
+- No marking is mirrored. C1 and RV1 of `studio.png` read correctly when the crop is turned 180 degrees: both footprints stand at 180 degrees, and the "upright u" was an upside-down micro sign. Crops: `~/kelvin-build/tmp-export3d/mirror/c1.png`, `rv1.png`.
+- 22 stand-in classes with markings, each at 0, 90, 180 and 270 degrees on both sides (176 boards, `mirror/gen.py`, `mirror/r/`): after the footprint angle is taken out, the eight pictures of a class are the same and read unmirrored. Sheets `mirror/s1.png` to `s4.png`, side faces `side-full.png` and `side-to92.png`.
+- One real fault: a plain top label took the pin-1 turn of ICs, so a trimmer with pin 1 on the right was upside down on an unturned footprint. In the corpus 15 footprints did this, and one IC (`openair-max` U14), which stays. After the fix only U14 is left. Before and after: `mirror/before-after.png`.
+
+## pcb2blender reader
+
+`PCB3D.from_file` of the add-on's `pcb3d.py` (`pcb3dcheck/check.py`), on files exported with the debug build:
+
+| File | size | export | peak | reader |
+|---|---|---|---|---|
+| jetson | 19.23 MB | 76.8 s | 1.08 GB | no errors or warnings, 4862 pads, 894 instances, 0 missing files, 327 MB |
+| VCU118 | 45.17 MB | 274.7 s | 1.44 GB | no errors or warnings, 10375 pads, 1884 instances, 0 missing files, 815 MB |
+
+The VCU118 pad sizes are 1 um in the file's pad list because every pad of that board has a negative size, and KiCad's parser turns such a size into 1 um. 10155 of its pads have no drill and are listed as `SMD`; 220 are drilled. The reader run is not a Blender import.
 
 ## Open
 

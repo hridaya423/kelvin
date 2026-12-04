@@ -68,7 +68,7 @@ fn a_flipped_footprint_is_a_move_to_the_other_side() {
     let diff = diff_boards(&base(), &reread(&after));
     assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
     assert_eq!(diff.entries[0].status, Status::Moved);
-    assert!(diff.entries[0].headline.starts_with("flipped to back"), "{}", diff.entries[0].headline);
+    assert_eq!(diff.entries[0].headline, "flipped to back");
 }
 
 #[test]

@@ -174,14 +174,16 @@ pub(super) fn pad_properties(boards: &Boards, flipped: bool, original: &Pad, pla
         }
     }
     found.differ("drill", drill_words(&a.drill), drill_words(&b.drill));
-    let span = |board: &crate::pcb::board::Board, drill: &DrillProps| {
-        if drill.start.0 < 0 || drill.end.0 < 0 { "none".to_string() } else { format!("{}\u{2013}{}", layer_name(board, drill.start), layer_name(board, drill.end)) }
-    };
-    found.differ("drill layers", span(boards.after, &a.drill), span(boards.after, &b.drill));
     found.differ("drill filled", answer(a.drill.is_filled), answer(b.drill.is_filled));
     found.differ("drill capped", answer(a.drill.is_capped), answer(b.drill.is_capped));
     for (what, a, b) in [("backdrill", &a.secondary_drill, &b.secondary_drill), ("second backdrill", &a.tertiary_drill, &b.tertiary_drill)] {
-        let words = |drill: &DrillProps| if drill.size.x <= 0 { "none".to_string() } else { format!("{} {}", drill_words(drill), span(boards.after, drill)) };
+        let words = |drill: &DrillProps| {
+            if drill.size.x <= 0 {
+                "none".to_string()
+            } else {
+                format!("{} {}\u{2013}{}", drill_words(drill), layer_name(boards.after, drill.start), layer_name(boards.after, drill.end))
+            }
+        };
         found.differ(what, words(a), words(b));
     }
     found.differ("front machining", machining(&a.front_post_machining), machining(&b.front_post_machining));

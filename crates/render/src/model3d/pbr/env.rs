@@ -18,6 +18,7 @@ struct Face {
     samples: u32,
 }
 
+#[derive(Clone)]
 pub struct Environment {
     pub specular: wgpu::TextureView,
     pub irradiance: wgpu::TextureView,

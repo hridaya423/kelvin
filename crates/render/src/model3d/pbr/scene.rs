@@ -61,7 +61,6 @@ pub struct MeshPart {
 #[derive(Debug, Clone)]
 pub struct StudioMesh {
     pub first_index: u32,
-    pub base_vertex: i32,
     pub parts: Vec<MeshPart>,
     pub bbox_min: [f32; 3],
     pub bbox_max: [f32; 3],
@@ -84,8 +83,7 @@ pub struct StudioScene {
     pub silk_color: [Sfvec4f; 2],
     pub body_color: Sfvec4f,
     pub finish: Finish,
-    pub model_vertices: Vec<ModelVertex>,
-    pub model_indices: Vec<u32>,
+    pub manufactured: bool,
     pub meshes: Vec<StudioMesh>,
     pub mesh_of: HashMap<String, usize>,
 }
@@ -110,10 +108,10 @@ fn bake_layer<'a>(objects: impl IntoIterator<Item = &'a Object2d>) -> BakeLayer 
     layer
 }
 
-fn side_layers(adapter: &BoardAdapter, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>, body: BakeLayer) -> [BakeLayer; 4] {
-    let map = &adapter.layers.layer_map;
-    let objects = |layer: PcbLayerId| map.get(&layer).into_iter().flatten();
-    [bake_layer(objects(copper).chain(plated.into_iter().flatten())), bake_layer(objects(mask)), bake_layer(objects(silk)), body]
+fn side_layers(adapter: &BoardAdapter, as_made: &BoardAdapter, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>, body: BakeLayer) -> [BakeLayer; 4] {
+    let copper_objects = adapter.layers.layer_map.get(&copper).into_iter().flatten().chain(plated.into_iter().flatten());
+    let made = |layer: PcbLayerId| as_made.layers.layer_map.get(&layer).into_iter().flatten();
+    [bake_layer(copper_objects), bake_layer(made(mask)), bake_layer(made(silk)), body]
 }
 
 fn body_layer(board: Option<&RenderList>, cover: Option<&Vec<Vertex>>) -> BakeLayer {
@@ -175,7 +173,9 @@ pub fn classify(material: &SMaterial, lamp: bool) -> PartMaterial {
 }
 
 impl StudioScene {
-    pub fn new(adapter: &BoardAdapter, scene: &OpenglScene) -> StudioScene {
+    pub fn new(adapter: &BoardAdapter, scene: &OpenglScene, as_made: Option<&BoardAdapter>) -> StudioScene {
+        let manufactured = as_made.is_some();
+        let as_made = as_made.unwrap_or(adapter);
         let bbox = &adapter.board_bounding_box;
         let units_per_mm = (adapter.biu_to_3d_units * 1e6) as f32;
         let size_mm = [(bbox.max[0] - bbox.min[0]) / units_per_mm, (bbox.max[1] - bbox.min[1]) / units_per_mm];
@@ -187,8 +187,8 @@ impl StudioScene {
         let layers = &adapter.layers;
         let board_list = scene.board_with_holes.as_ref();
         let sides = [
-            side_layers(adapter, F_CU, F_MASK, F_SILKS, layers.plated_pads_front.as_ref(), body_layer(board_list, scene.via_front_cover.as_ref().map(|cover| &cover.top_triangles))),
-            side_layers(adapter, B_CU, B_MASK, B_SILKS, layers.plated_pads_back.as_ref(), body_layer(board_list, scene.via_back_cover.as_ref().map(|cover| &cover.bot_triangles))),
+            side_layers(adapter, as_made, F_CU, F_MASK, F_SILKS, layers.plated_pads_front.as_ref(), body_layer(board_list, scene.via_front_cover.as_ref().map(|cover| &cover.top_triangles))),
+            side_layers(adapter, as_made, B_CU, B_MASK, B_SILKS, layers.plated_pads_back.as_ref(), body_layer(board_list, scene.via_back_cover.as_ref().map(|cover| &cover.bot_triangles))),
         ];
         let top = adapter.layer_zcoord_top.get(&F_MASK).copied().unwrap_or(adapter.board_body_thickness_3du / 2.0);
         let bottom = adapter.layer_zcoord_bottom.get(&B_MASK).copied().unwrap_or(-adapter.board_body_thickness_3du / 2.0);
@@ -219,37 +219,45 @@ impl StudioScene {
             silk_color: [adapter.silk_screen_color_top, adapter.silk_screen_color_bot],
             body_color: adapter.board_body_color,
             finish: finish_of(adapter.copper_color),
-            model_vertices: Vec::new(),
-            model_indices: Vec::new(),
+            manufactured,
             meshes: Vec::new(),
             mesh_of: HashMap::new(),
         };
+        let mut first_index = 0;
         for (name, model) in &scene.models {
-            studio.add_model(name, model);
+            studio.add_model(name, model, first_index);
+            first_index += model.indices.len() as u32;
         }
         studio
     }
 
-    fn add_model(&mut self, name: &str, model: &Model3d) {
+    fn add_model(&mut self, name: &str, model: &Model3d, first_index: u32) {
         let file = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_uppercase();
         let lamp = file.starts_with("LED") || file.contains("_LED");
-        let first_index = self.model_indices.len() as u32;
-        let base_vertex = self.model_vertices.len() as i32;
         let parts = model
             .materials
             .iter()
             .filter(|material| material.render_idx_count > 0)
             .map(|material| MeshPart { first_index: material.render_idx_buffer_offset, index_count: material.render_idx_count, material: classify(&material.material, lamp) })
             .collect();
-        self.model_vertices.extend_from_slice(&model.vertices);
-        self.model_indices.extend_from_slice(&model.indices);
         self.mesh_of.insert(name.to_owned(), self.meshes.len());
-        self.meshes.push(StudioMesh { first_index, base_vertex, parts, bbox_min: model.model_bbox.min, bbox_max: model.model_bbox.max });
+        self.meshes.push(StudioMesh { first_index, parts, bbox_min: model.model_bbox.min, bbox_max: model.model_bbox.max });
     }
 
     pub fn shape_count(&self) -> usize {
         self.sides.iter().flatten().map(|layer| layer.shapes.len() + layer.triangles.len() / 3).sum()
     }
+}
+
+pub fn model_arrays(scene: &OpenglScene) -> (Vec<ModelVertex>, Vec<u32>) {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for model in scene.models.values() {
+        let base = vertices.len() as u32;
+        vertices.extend_from_slice(&model.vertices);
+        indices.extend(model.indices.iter().map(|index| index + base));
+    }
+    (vertices, indices)
 }
 
 #[cfg(test)]

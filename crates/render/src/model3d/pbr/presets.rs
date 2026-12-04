@@ -74,7 +74,6 @@ pub struct Lighting {
     pub key_shadow: f32,
     pub diffuse_scale: f32,
     pub specular_scale: f32,
-    pub key_specular: f32,
     pub exposure: f32,
     pub backdrop_top: [f32; 3],
     pub backdrop_bottom: [f32; 3],
@@ -151,7 +150,6 @@ impl Preset {
                     key_shadow: 0.85,
                     diffuse_scale: 1.0,
                     specular_scale: 1.0,
-                    key_specular: 0.0,
                     exposure: 1.2,
                     backdrop_top: linear(self.backdrop()[0]),
                     backdrop_bottom: linear(self.backdrop()[1]),
@@ -159,7 +157,7 @@ impl Preset {
                     contact_shadow: 0.55,
                     soft_shadow: 0.35,
                     mask_gain: 1.9,
-                    mask_gloss: 0.1,
+                    mask_gloss: 0.16,
                 }
             }
             Preset::DarkLab => {
@@ -168,8 +166,8 @@ impl Preset {
                     env: env(
                         &[
                             Light { toward: key_dir, half_width: 0.4, half_height: 0.55, softness: 0.25, radiance: [6.0, 6.1, 6.4], falloff: 0.5 },
-                            Light { toward: [0.75, 0.7, 0.25], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [7.0, 7.6, 9.0], falloff: 0.2 },
-                            Light { toward: [-0.45, 0.85, 0.3], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [5.0, 5.4, 6.4], falloff: 0.2 },
+                            Light { toward: [0.75, 0.7, 0.25], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [4.6, 5.0, 5.9], falloff: 0.2 },
+                            Light { toward: [-0.45, 0.85, 0.3], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [3.6, 3.9, 4.6], falloff: 0.2 },
                             Light { toward: [0.3, 0.45, 0.85], half_width: 0.35, half_height: 0.35, softness: 0.5, radiance: [1.2, 1.2, 1.3], falloff: 0.5 },
                         ],
                         [0.018, 0.02, 0.026, 0.6],
@@ -182,7 +180,6 @@ impl Preset {
                     key_shadow: 0.9,
                     diffuse_scale: 1.0,
                     specular_scale: 1.0,
-                    key_specular: 0.0,
                     exposure: 1.1,
                     backdrop_top: linear(self.backdrop()[0]),
                     backdrop_bottom: linear(self.backdrop()[1]),
@@ -190,7 +187,7 @@ impl Preset {
                     contact_shadow: 0.6,
                     soft_shadow: 0.45,
                     mask_gain: 2.1,
-                    mask_gloss: 0.09,
+                    mask_gloss: 0.14,
                 }
             }
             Preset::WarmDesk => {
@@ -212,7 +209,6 @@ impl Preset {
                     key_shadow: 0.85,
                     diffuse_scale: 0.95,
                     specular_scale: 1.0,
-                    key_specular: 0.0,
                     exposure: 1.15,
                     backdrop_top: linear(self.backdrop()[0]),
                     backdrop_bottom: linear(self.backdrop()[1]),
@@ -220,7 +216,7 @@ impl Preset {
                     contact_shadow: 0.6,
                     soft_shadow: 0.4,
                     mask_gain: 1.9,
-                    mask_gloss: 0.1,
+                    mask_gloss: 0.16,
                 }
             }
         }

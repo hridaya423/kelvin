@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use kelvin_engine::project::user_settings_dir;
 use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
-use kelvin_render::model3d::pbr::{Instances, Preset, StudioHeadless, StudioScene, View, instances, place_key};
+use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
 use serde_json::{Value, json};
 
 use super::Viewer3d;
@@ -29,22 +29,40 @@ impl Default for Look {
     }
 }
 
-fn read(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+fn read(dir: &Path) -> Result<Value, String> {
+    let path = dir.join(FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON ({error}); fix or delete it", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
 }
 
 pub fn load(dir: &Path) -> Look {
-    let settings = read(dir);
+    let settings = read(dir).unwrap_or_else(|_| json!({}));
     let studio = settings.pointer("/viewer3d/look").and_then(Value::as_str) != Some("classic");
     let preset = settings.pointer("/viewer3d/lighting").and_then(Value::as_str).and_then(Preset::from_key).unwrap_or_default();
     Look { studio, preset }
 }
 
-pub fn save(dir: &Path, look: Look) -> std::io::Result<()> {
-    let mut settings = read(dir);
+pub fn save(dir: &Path, look: Look) -> Result<(), String> {
+    let mut settings = read(dir)?;
     settings["viewer3d"] = json!({ "look": if look.studio { "studio" } else { "classic" }, "lighting": look.preset.key() });
-    std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = dir.join(FILE);
+    std::fs::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes")).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub struct StudioGpu {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub studio: Studio,
+}
+
+impl StudioGpu {
+    pub fn offscreen(&self, size: (u32, u32)) -> StudioHeadless {
+        StudioHeadless::on(self.device.clone(), self.queue.clone(), self.studio.share(&self.device), size)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,11 +104,21 @@ fn free_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
 struct Job {
     scene: Arc<StudioScene>,
     instances: Instances,
-    key: kelvin_render::model3d::pbr::PlaceKey,
+    key: PlaceKey,
     camera: TrackBall,
     preset: Preset,
     selection: [f32; 3],
 }
+
+#[cfg(windows)]
+fn quiet(command: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn quiet(_: &mut std::process::Command) {}
 
 pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
     let (width, height) = (view[0].max(1) as f64, view[1].max(1) as f64);
@@ -98,14 +126,12 @@ pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
     (((width * scale).round() as u32).max(1), ((height * scale).round() as u32).max(1))
 }
 
-fn shoot(job: Job, shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
-    let size = fitted(job.camera.window_size, if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE });
+fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
     let mut camera = job.camera;
     camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
-    let mut headless = StudioHeadless::new(&job.scene, size);
     let make = || job.instances.clone();
     if shot == Shot::Still {
-        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), transparent: true, selection: job.selection };
+        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Clear, selection: job.selection };
         headless.draw(&job.scene, &view, &make);
         let path = free_path(dir, &format!("{stem}-studio"), "png");
         std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -117,20 +143,22 @@ fn shoot(job: Job, shot: Shot, dir: &Path, stem: &str) -> Result<String, String>
         if frame > 0 {
             camera.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);
         }
-        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), transparent: false, selection: job.selection };
+        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Studio, selection: job.selection };
         headless.draw(&job.scene, &view, &make);
         let path = folder.join(format!("{stem}-{:04}.png", frame + 1));
         std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
     }
     let pattern = folder.join(format!("{stem}-%04d.png"));
     let mp4 = folder.join(format!("{stem}.mp4"));
-    let encoded = std::process::Command::new("ffmpeg")
+    let mut ffmpeg = std::process::Command::new("ffmpeg");
+    ffmpeg
         .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
         .arg(&pattern)
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
         .arg(&mp4)
-        .status()
-        .is_ok_and(|status| status.success());
+        .stdin(std::process::Stdio::null());
+    quiet(&mut ffmpeg);
+    let encoded = ffmpeg.status().is_ok_and(|status| status.success());
     Ok(if encoded { mp4.display().to_string() } else { folder.display().to_string() })
 }
 
@@ -148,9 +176,23 @@ impl Viewer3d {
         [color.r as f32, color.g as f32, color.b as f32]
     }
 
-    pub fn studio_instances(&self, built: &super::Built, highlighted: &[usize]) -> (kelvin_render::model3d::pbr::PlaceKey, Instances) {
-        (place_key(&built.adapter, highlighted), instances(&built.adapter, &built.studio, highlighted))
+    pub fn studio_key(&self, built: &super::Built, highlighted: &[usize]) -> PlaceKey {
+        place_key(&built.adapter, &built.studio, highlighted)
     }
+
+    pub fn studio_instances(&self, built: &super::Built, highlighted: &[usize]) -> (PlaceKey, Instances) {
+        (self.studio_key(built, highlighted), instances(&built.adapter, &built.studio, highlighted))
+    }
+
+    pub fn capture_waits_for_gpu(&self) -> bool {
+        self.capture.as_ref().is_some_and(|capture| capture.result.is_none())
+    }
+}
+
+enum Launch {
+    Started(Receiver<Result<String, String>>),
+    Wait,
+    Failed(&'static str),
 }
 
 impl State {
@@ -174,9 +216,9 @@ impl State {
         self.viewer3d.look = look;
         if !crate::dialogs::session_only()
             && let Some(dir) = user_settings_dir()
-            && save(&dir, look).is_err()
+            && let Err(reason) = save(&dir, look)
         {
-            self.toast("3D look", "The choice could not be saved to kelvin.json.", false);
+            self.toast("3D look not saved", reason, false);
         }
     }
 
@@ -212,29 +254,34 @@ impl State {
         self.viewer3d.capture = Some(Capture { shot, result: None });
     }
 
-    fn launch_studio_capture(&mut self, shot: Shot) -> Option<Receiver<Result<String, String>>> {
-        let (path, _) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())?;
+    fn launch_studio_capture(&mut self, shot: Shot) -> Launch {
+        let Some((path, _)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else {
+            return Launch::Failed("Save the board first: a capture is written next to the board file.");
+        };
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| "board".to_owned());
         let viewer = &self.viewer3d;
-        let built = viewer.built.as_ref()?;
+        let Some(built) = viewer.built.as_ref() else { return Launch::Failed("There is no 3D view to capture.") };
+        let Some(gpu) = viewer.studio_gpu.as_ref() else { return Launch::Wait };
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
         let (key, instances) = viewer.studio_instances(built, &highlighted);
+        let size = fitted(viewer.camera.window_size, if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE });
+        let headless = gpu.offscreen(size);
         let job = Job { scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color() };
         let (send, result) = channel();
         let waker = self.waker.clone();
-        std::thread::Builder::new()
-            .name("kelvin-studio-capture".into())
-            .spawn(move || {
-                let _ = send.send(shoot(job, shot, &dir, &stem));
-                if let Some(waker) = waker {
-                    waker();
-                }
-            })
-            .expect("the studio capture thread starts");
+        let started = std::thread::Builder::new().name("kelvin-studio-capture".into()).spawn(move || {
+            let _ = send.send(shoot(job, headless, size, shot, &dir, &stem));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+        if started.is_err() {
+            return Launch::Failed("The capture thread could not start.");
+        }
         let what = if shot == Shot::Still { "a 4K picture" } else { "a turntable of 120 frames" };
         self.toast("Studio capture", format!("Rendering {what}\u{2026}"), false);
-        Some(result)
+        Launch::Started(result)
     }
 
     pub fn take_studio_capture(&mut self) -> bool {
@@ -245,17 +292,19 @@ impl State {
             if viewer.built.is_none() || viewer.building() || viewer.camera.window_size[0] <= 0 {
                 if viewer.built.is_none() && !viewer.building() {
                     self.viewer3d.capture = None;
-                    self.toast("Studio capture", "There is no 3D view to capture.", false);
+                    self.toast("Studio capture failed", "There is no 3D view to capture.", false);
                     return true;
                 }
                 return false;
             }
-            let result = self.launch_studio_capture(shot);
-            if result.is_none() {
-                self.viewer3d.capture = None;
-                return true;
+            match self.launch_studio_capture(shot) {
+                Launch::Started(result) => self.viewer3d.capture = Some(Capture { shot, result: Some(result) }),
+                Launch::Wait => return false,
+                Launch::Failed(reason) => {
+                    self.viewer3d.capture = None;
+                    self.toast("Studio capture failed", reason, false);
+                }
             }
-            self.viewer3d.capture = Some(Capture { shot, result });
             return true;
         }
         let Some(result) = &self.viewer3d.capture.as_ref().and_then(|capture| capture.result.as_ref()) else { return false };
@@ -285,6 +334,16 @@ mod tests {
         assert_eq!(fitted([2380, 1800], STILL_SIZE), (2856, 2160));
         assert_eq!(fitted([2880, 1620], STILL_SIZE), (3840, 2160));
         assert_eq!(fitted([1000, 200], STILL_SIZE), (3840, 768));
+    }
+
+    #[test]
+    fn a_broken_settings_file_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("kelvin-look-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kelvin.json"), "{ not json").unwrap();
+        assert!(save(&dir, Look::default()).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("kelvin.json")).unwrap(), "{ not json");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

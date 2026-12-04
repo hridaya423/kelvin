@@ -6,12 +6,12 @@ use super::super::gpu::{Renderer3d, DEPTH_STENCIL_FORMAT};
 use super::super::render_3d_opengl::{redraw, Command, GlState, SceneLists};
 use super::super::spheres_gizmo::SpheresGizmo;
 use super::instances::Instances;
-use super::renderer::{Studio, View, OUTPUT_FORMAT};
+use super::renderer::{ModelArrays, Studio, View, OUTPUT_FORMAT};
 use super::scene::StudioScene;
 use super::util::{texture, TextureSpec};
 
 pub struct StudioCanvas {
-    studio: Option<Studio>,
+    studio: Studio,
     navigator: Renderer3d,
     empty: SceneLists,
     state: GlState,
@@ -23,15 +23,26 @@ impl StudioCanvas {
         let empty = SceneLists::new(&OpenglScene { grids: vec![Vec::new(); 4], ..OpenglScene::default() });
         let mut navigator = Renderer3d::new(device, queue, OUTPUT_FORMAT, 1);
         navigator.upload(device, queue, &empty);
-        StudioCanvas { studio: None, navigator, empty, state: GlState::default(), depth: None }
+        StudioCanvas { studio: Studio::new(device, queue), navigator, empty, state: GlState::default(), depth: None }
     }
 
     pub fn reset_scene(&mut self) {
-        self.studio = None;
+        self.studio.unload();
     }
 
-    pub fn bake_seconds(&self) -> Option<f64> {
-        self.studio.as_ref().map(|studio| studio.bake_seconds)
+    pub fn release_targets(&mut self) {
+        self.studio.release_targets();
+        self.depth = None;
+    }
+
+    pub fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &StudioScene, models: ModelArrays) {
+        if !self.studio.loaded() {
+            self.studio.load(device, queue, scene, models);
+        }
+    }
+
+    pub fn shared(&self, device: &wgpu::Device) -> Option<Studio> {
+        self.studio.loaded().then(|| self.studio.share(device))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -48,8 +59,7 @@ impl StudioCanvas {
         size: (u32, u32),
         output: &wgpu::TextureView,
     ) {
-        let studio = self.studio.get_or_insert_with(|| Studio::new(device, queue, scene));
-        studio.render(device, queue, encoder, scene, view, make, size, output);
+        self.studio.render(device, queue, encoder, scene, view, make, size, output);
         self.draw_navigator(device, queue, encoder, adapter, view.camera, navigator, size, output);
     }
 

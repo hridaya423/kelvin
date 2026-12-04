@@ -5,7 +5,8 @@ use kelvin_engine::jobs::{Job, PcbRender, RenderBackground};
 use kelvin_engine::pcb::export::jobs::{full_output_path, get_board};
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::FOLLOW_PCB;
-use kelvin_render::model3d::pbr::{instances, place_key, Preset, StudioHeadless, StudioScene, View};
+use kelvin_render::model3d::pbr::scene::model_arrays;
+use kelvin_render::model3d::pbr::{instances, place_key, Backdrop, ModelArrays, Preset, StudioHeadless, StudioScene, View};
 use kelvin_render::model3d::encode_png;
 
 use super::common::ERR_ARGS;
@@ -26,23 +27,34 @@ fn take_value(argv: &mut Vec<String>, flag: &str) -> Result<Option<String>, Stri
     Ok(Some(value))
 }
 
+fn take_preset(argv: &mut Vec<String>) -> Result<Preset, String> {
+    let Some(at) = argv.iter().position(|word| word == "--studio") else { return Ok(Preset::default()) };
+    argv.remove(at);
+    let Some(word) = argv.get(at) else { return Ok(Preset::default()) };
+    if word.starts_with('-') || word.contains('.') || word.contains(['/', '\\']) {
+        return Ok(Preset::default());
+    }
+    let preset = Preset::from_key(word).ok_or_else(|| {
+        let keys: Vec<&str> = Preset::ALL.iter().map(|preset| preset.key()).collect();
+        format!("Unknown studio preset '{word}'. Options: {}", keys.join(", "))
+    })?;
+    argv.remove(at);
+    Ok(preset)
+}
+
+const CLASSIC_ONLY: [&str; 7] = ["--quality", "--floor", "--light-top", "--light-bottom", "--light-side", "--light-camera", "--light-side-elevation"];
+
 fn failure(code: i32, message: String) -> Outcome {
     Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
 }
 
 pub fn run(argv: &[String]) -> Outcome {
     let mut argv = argv.to_vec();
-    let preset = match take_value(&mut argv, "--studio") {
-        Ok(Some(key)) => match Preset::from_key(&key) {
-            Some(preset) => preset,
-            None => {
-                let keys: Vec<&str> = Preset::ALL.iter().map(|preset| preset.key()).collect();
-                return failure(ERR_ARGS, format!("Unknown studio preset '{key}'. Options: {}", keys.join(", ")));
-            }
-        },
-        Ok(None) => Preset::default(),
+    let preset = match take_preset(&mut argv) {
+        Ok(preset) => preset,
         Err(message) => return failure(ERR_ARGS, message),
     };
+    let ignored: Vec<&str> = CLASSIC_ONLY.into_iter().filter(|flag| argv.iter().any(|word| word == flag)).collect();
     let turntable = match take_value(&mut argv, "--turntable") {
         Ok(None) => None,
         Ok(Some(frames)) => match frames.parse::<u32>() {
@@ -67,6 +79,9 @@ pub fn run(argv: &[String]) -> Outcome {
     let mut reporter = Reporter::default();
     let code = render(&job, preset, turntable, bench, &mut reporter);
     let mut out = Outcome { code, ..Outcome::default() };
+    if !ignored.is_empty() {
+        out.stderr.push_str(&format!("Ignored with --studio, which has its own lighting and quality: {}\n", ignored.join(", ")));
+    }
     for (severity, message) in reporter.messages {
         let target = if severity == Severity::Error { &mut out.stderr } else { &mut out.stdout };
         target.push_str(&message);
@@ -88,12 +103,13 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option
     let size = (job.width as u32, job.height as u32);
     let out_path = PathBuf::from(full_output_path(&job.base));
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return 3 };
-    let transparent = job.bg_style == RenderBackground::Transparent;
+    let backdrop = if job.bg_style == RenderBackground::Transparent { Backdrop::Clear } else { Backdrop::Studio };
     let written = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
         let started = Instant::now();
-        let studio_scene = StudioScene::new(adapter, scene);
+        let studio_scene = StudioScene::new(adapter, scene, None);
         let scene_seconds = started.elapsed().as_secs_f64();
-        let mut headless = StudioHeadless::new(&studio_scene, size);
+        let (vertices, indices) = model_arrays(scene);
+        let mut headless = StudioHeadless::new(&studio_scene, ModelArrays { vertices: &vertices, indices: &indices }, size);
         let mut lines = vec![format!(
             "Studio scene {:.0} ms, surface {}x{} px, {} shapes, {} board triangles, bake {:.0} ms",
             scene_seconds * 1000.0,
@@ -104,7 +120,7 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option
             headless.bake_seconds() * 1000.0
         )];
         if let Some(frames) = bench {
-            let view = View { camera, preset, key: place_key(adapter, &[]), transparent, selection: [0.0; 3] };
+            let view = View { camera, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
             let ms = headless.bench(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]), frames);
             lines.push(format!("Frame time over {frames} frames submitted back to back: {ms:.2} ms ({:.0} fps)", 1000.0 / ms));
         }
@@ -115,7 +131,7 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option
             if frame > 0 {
                 camera.rotate_z(std::f32::consts::TAU / frames as f32);
             }
-            let view = View { camera, preset, key: place_key(adapter, &[]), transparent, selection: [0.0; 3] };
+            let view = View { camera, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
             let drawn = Instant::now();
             headless.draw(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]));
             let spent = drawn.elapsed().as_secs_f64() * 1000.0;
@@ -174,4 +190,27 @@ pub fn encode_mp4(first_frame_base: &Path) -> Option<PathBuf> {
         .status()
         .ok()?;
     status.success().then_some(mp4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_preset;
+    use kelvin_render::model3d::pbr::Preset;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn studio_takes_an_optional_preset() {
+        let mut argv = args(&["kelvin", "pcb", "render", "--studio", "board.kicad_pcb"]);
+        assert_eq!(take_preset(&mut argv), Ok(Preset::Porcelain));
+        assert_eq!(argv, args(&["kelvin", "pcb", "render", "board.kicad_pcb"]));
+        let mut argv = args(&["kelvin", "pcb", "render", "board.kicad_pcb", "--studio"]);
+        assert_eq!(take_preset(&mut argv), Ok(Preset::Porcelain));
+        let mut argv = args(&["kelvin", "pcb", "render", "--studio", "dark", "-o", "x.png", "b.kicad_pcb"]);
+        assert_eq!(take_preset(&mut argv), Ok(Preset::DarkLab));
+        assert_eq!(argv, args(&["kelvin", "pcb", "render", "-o", "x.png", "b.kicad_pcb"]));
+        assert!(take_preset(&mut args(&["kelvin", "pcb", "render", "--studio", "neon", "b.kicad_pcb"])).is_err());
+    }
 }

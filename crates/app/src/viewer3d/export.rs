@@ -56,10 +56,11 @@ impl State {
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
         let mut camera = viewer.camera.clone();
         if viewer.studio_shown() {
+            let Some(gpu) = &viewer.studio_gpu else { return Ok(None) };
             camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
             let (key, instances) = viewer.studio_instances(built, &highlighted);
-            let view = kelvin_render::model3d::pbr::View { camera: &camera, preset: viewer.look.preset, key, transparent: false, selection: viewer.selection_color() };
-            let mut headless = kelvin_render::model3d::pbr::StudioHeadless::new(&built.studio, (size[0], size[1]));
+            let view = kelvin_render::model3d::pbr::View { camera: &camera, preset: viewer.look.preset, key, backdrop: kelvin_render::model3d::pbr::Backdrop::Studio, selection: viewer.selection_color() };
+            let mut headless = gpu.offscreen((size[0], size[1]));
             headless.draw(&built.studio, &view, &|| instances.clone());
             return Ok(Some((headless.rgba(), size)));
         }

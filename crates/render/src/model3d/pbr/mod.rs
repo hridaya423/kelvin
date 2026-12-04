@@ -10,7 +10,7 @@ mod util;
 pub use presets::Preset;
 pub use canvas::StudioCanvas;
 pub use instances::{instances, Instances};
-pub use renderer::{place_key, PlaceKey, Studio, View, OUTPUT_FORMAT};
+pub use renderer::{place_key, Backdrop, ModelArrays, PlaceKey, Studio, View, OUTPUT_FORMAT};
 pub use scene::StudioScene;
 
 pub struct StudioHeadless {
@@ -19,12 +19,21 @@ pub struct StudioHeadless {
     studio: Studio,
     size: (u32, u32),
     target: wgpu::Texture,
+    bake_seconds: f64,
 }
 
 impl StudioHeadless {
-    pub fn new(scene: &StudioScene, size: (u32, u32)) -> StudioHeadless {
+    pub fn new(scene: &StudioScene, models: ModelArrays, size: (u32, u32)) -> StudioHeadless {
         let (device, queue) = crate::headless::headless_device();
-        let studio = Studio::new(&device, &queue, scene);
+        let started = std::time::Instant::now();
+        let mut studio = Studio::new(&device, &queue);
+        studio.load(&device, &queue, scene, models);
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio bake");
+        let bake_seconds = started.elapsed().as_secs_f64();
+        StudioHeadless { bake_seconds, ..StudioHeadless::on(device, queue, studio, size) }
+    }
+
+    pub fn on(device: wgpu::Device, queue: wgpu::Queue, studio: Studio, size: (u32, u32)) -> StudioHeadless {
         let target = util::texture(&device, util::TextureSpec {
             label: "studio headless",
             size,
@@ -34,19 +43,19 @@ impl StudioHeadless {
             format: OUTPUT_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         });
-        StudioHeadless { device, queue, studio, size, target }
+        StudioHeadless { device, queue, studio, size, target, bake_seconds: 0.0 }
     }
 
     pub fn bake_seconds(&self) -> f64 {
-        self.studio.bake_seconds
+        self.bake_seconds
     }
 
     pub fn draw(&mut self, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances) {
         let output = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio headless") });
         self.studio.render(&self.device, &self.queue, &mut encoder, scene, view, make, self.size, &output);
-        self.queue.submit([encoder.finish()]);
-        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio frame");
+        let submitted = self.queue.submit([encoder.finish()]);
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None }).expect("GPU finishes the studio frame");
     }
 
     pub fn bench(&mut self, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances, n: u32) -> f64 {
@@ -77,10 +86,10 @@ impl StudioHeadless {
             wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
-        self.queue.submit([encoder.finish()]);
+        let submitted = self.queue.submit([encoder.finish()]);
         let slice = readback.slice(..);
         slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the studio readback"));
-        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU copies the studio frame");
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None }).expect("GPU copies the studio frame");
         let mapped = slice.get_mapped_range().expect("read the mapped studio readback");
         (0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect()
     }

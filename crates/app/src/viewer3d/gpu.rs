@@ -4,7 +4,7 @@
 use kelvin_app::canvas::slot_rect;
 use kelvin_render::CompositeTarget;
 use kelvin_render::model3d::canvas::Canvas3d;
-use kelvin_render::model3d::pbr::{StudioCanvas, View};
+use kelvin_render::model3d::pbr::{Backdrop, ModelArrays, StudioCanvas, View};
 use rune::compose::{DeviceKey, Frame};
 use rune::render::EffectSite;
 
@@ -69,6 +69,7 @@ impl Viewer3dGpu {
             if let Some(studio) = &mut gpu.studio {
                 studio.reset_scene();
             }
+            viewer.studio_gpu = None;
             gpu.generation = viewer.generation;
         }
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
@@ -83,13 +84,24 @@ impl Viewer3dGpu {
             }
         }
         let highlighted = viewer.highlighted_footprints(built, &f.rt.state.selected);
-        if viewer.studio_shown() {
-            let view = View { camera: &viewer.camera, preset: viewer.look.preset, key: kelvin_render::model3d::pbr::place_key(&built.adapter, &highlighted), transparent: true, selection: viewer.selection_color() };
-            let output = gpu.canvas.studio_target(device, size).clone();
+        let models = ModelArrays { vertices: &built.lists.model_vertices, indices: &built.lists.model_indices };
+        if viewer.studio_shown() || viewer.capture_waits_for_gpu() {
             let studio = gpu.studio.get_or_insert_with(|| StudioCanvas::new(device, queue));
+            studio.load(device, queue, &built.studio, models);
+            if viewer.studio_gpu.is_none() {
+                viewer.studio_gpu = studio.shared(device).map(|studio| super::studio::StudioGpu { device: device.clone(), queue: queue.clone(), studio });
+            }
+        }
+        if viewer.studio_shown() {
+            let studio = gpu.studio.as_mut().expect("made above");
+            let view = View { camera: &viewer.camera, preset: viewer.look.preset, key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Window, selection: viewer.selection_color() };
+            let output = gpu.canvas.studio_target(device, size).clone();
             let make = || viewer.studio_instances(built, &highlighted).1;
             studio.render(device, queue, f.encoder, &built.adapter, &built.studio, &view, &make, &viewer.gizmo, size, &output);
             return;
+        }
+        if let Some(studio) = &mut gpu.studio {
+            studio.release_targets();
         }
         gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, &highlighted, size, viewer.mouse_is_moving);
     }

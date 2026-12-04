@@ -20,12 +20,14 @@ struct TileUniform {
 pub struct BlurUniform {
     pub direction: [i32; 2],
     pub sigma: [f32; 2],
+    pub shown: [f32; 4],
+    pub texel_mm: [f32; 4],
 }
 
+#[derive(Clone)]
 pub struct Mipper {
     layout: wgpu::BindGroupLayout,
-    downsample: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    blur: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    pipelines: Vec<(wgpu::TextureFormat, &'static str, wgpu::RenderPipeline)>,
     shader: wgpu::ShaderModule,
     sampler: wgpu::Sampler,
 }
@@ -39,42 +41,41 @@ impl Mipper {
         ]);
         Mipper {
             layout,
-            downsample: Vec::new(),
-            blur: Vec::new(),
+            pipelines: Vec::new(),
             shader: shader(device, "studio mip", include_str!("../../shaders/studio_mip.wgsl")),
             sampler: super::util::linear_sampler(device, 1),
         }
     }
 
-    fn pipeline_for(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, blur: bool) -> wgpu::RenderPipeline {
-        let list = if blur { &mut self.blur } else { &mut self.downsample };
-        if let Some((_, pipeline)) = list.iter().find(|(known, _)| *known == format) {
+    fn pipeline_for(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, entry: &'static str) -> wgpu::RenderPipeline {
+        if let Some((_, _, pipeline)) = self.pipelines.iter().find(|(known, known_entry, _)| *known == format && *known_entry == entry) {
             return pipeline.clone();
         }
         let made = pipeline(device, PipelineSpec {
-            label: "studio mip",
+            label: entry,
             layouts: &[&self.layout],
             shader: &self.shader,
             vertex: "vs_full",
-            fragment: Some(if blur { "fs_blur" } else { "fs_downsample" }),
+            fragment: Some(entry),
             buffers: &[],
             targets: &[Some(format.into())],
             depth: None,
             samples: 1,
         });
-        list.push((format, made.clone()));
+        self.pipelines.push((format, entry, made.clone()));
         made
     }
 
-    fn run(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, source: &wgpu::TextureView, target: &wgpu::TextureView, format: wgpu::TextureFormat, blur: Option<BlurUniform>) {
-        let pipeline = self.pipeline_for(device, format, blur.is_some());
-        let uniform = uniform_buffer(device, queue, "studio blur", &blur.unwrap_or_default());
+    #[allow(clippy::too_many_arguments)]
+    fn run(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, source: &wgpu::TextureView, target: &wgpu::TextureView, format: wgpu::TextureFormat, entry: &'static str, uniform: BlurUniform) {
+        let pipeline = self.pipeline_for(device, format, entry);
+        let uniform = uniform_buffer(device, queue, "studio pass", &uniform);
         let group = bind_group(device, "studio mip", &self.layout, &[
             wgpu::BindingResource::TextureView(source),
             wgpu::BindingResource::Sampler(&self.sampler),
             uniform.as_entire_binding(),
         ]);
-        let mut pass = color_pass(encoder, "studio mip", target, None);
+        let mut pass = color_pass(encoder, entry, target, None);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
@@ -85,14 +86,55 @@ impl Mipper {
             for mip in 1..texture.mip_level_count() {
                 let source = subview(texture, mip - 1, layer);
                 let target = subview(texture, mip, layer);
-                self.run(device, queue, encoder, &source, &target, texture.format(), None);
+                self.run(device, queue, encoder, &source, &target, texture.format(), "fs_downsample", BlurUniform::default());
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn blur(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, source: &wgpu::TextureView, target: &wgpu::TextureView, format: wgpu::TextureFormat, blur: BlurUniform) {
-        self.run(device, queue, encoder, source, target, format, Some(blur));
+        self.run(device, queue, encoder, source, target, format, "fs_blur", blur);
     }
+}
+
+pub const SLOPE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+const HEIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+const RELIEF_BLUR_MM: f32 = 0.04;
+
+fn slope_size(scene: &StudioScene) -> (u32, u32) {
+    (scene.surface_size[0].div_ceil(2), scene.surface_size[1].div_ceil(2))
+}
+
+pub fn slope_texture(device: &wgpu::Device, scene: &StudioScene) -> wgpu::Texture {
+    let size = slope_size(scene);
+    texture(device, TextureSpec {
+        label: "studio slope",
+        size,
+        layers: 2,
+        mips: mip_count(size),
+        samples: 1,
+        format: SLOPE_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+    })
+}
+
+pub fn bake_slope(device: &wgpu::Device, queue: &wgpu::Queue, mipper: &mut Mipper, surface: &wgpu::Texture, slope: &wgpu::Texture, scene: &StudioScene, shown: [[f32; 4]; 2]) {
+    let size = (scene.surface_size[0], scene.surface_size[1]);
+    let mm = [scene.extent[0] / scene.units_per_mm, scene.extent[1] / scene.units_per_mm];
+    let texel_mm = [mm[0] / size.0 as f32, mm[1] / size.1 as f32, 0.0, 0.0];
+    let sigma = (RELIEF_BLUR_MM / texel_mm[0].max(texel_mm[1])).max(1.2);
+    let spec = |label| TextureSpec { label, size, layers: 1, mips: 1, samples: 1, format: HEIGHT_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING };
+    let across = texture(device, spec("studio height across")).create_view(&Default::default());
+    let height = texture(device, spec("studio height")).create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio slope") });
+    for (side, shown) in shown.into_iter().enumerate() {
+        let uniform = |direction| BlurUniform { direction, sigma: [sigma; 2], shown, texel_mm };
+        mipper.run(device, queue, &mut encoder, &subview(surface, 0, side as u32), &across, HEIGHT_FORMAT, "fs_height", uniform([1, 0]));
+        mipper.run(device, queue, &mut encoder, &across, &height, HEIGHT_FORMAT, "fs_blur", uniform([0, 1]));
+        mipper.run(device, queue, &mut encoder, &height, &subview(slope, 0, side as u32), SLOPE_FORMAT, "fs_slope", uniform([0, 0]));
+    }
+    mipper.mips(device, queue, &mut encoder, slope, 2);
+    queue.submit([encoder.finish()]);
 }
 
 fn max_target() -> wgpu::ColorTargetState {

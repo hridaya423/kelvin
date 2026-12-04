@@ -1,6 +1,7 @@
 struct Frame {
     view_proj: mat4x4<f32>,
     light_view_proj: mat4x4<f32>,
+    light_view_proj_below: mat4x4<f32>,
     camera: vec4<f32>,
     toward_eye: vec4<f32>,
     key_dir: vec4<f32>,
@@ -13,12 +14,14 @@ struct Frame {
     silk_top: vec4<f32>,
     silk_bot: vec4<f32>,
     fr4: vec4<f32>,
+    core: vec4<f32>,
     finish: vec4<f32>,
     selection: vec4<f32>,
     env: vec4<f32>,
     look: vec4<f32>,
     shown_top: vec4<f32>,
     shown_bot: vec4<f32>,
+    output: vec4<f32>,
 };
 
 struct Part {
@@ -34,12 +37,23 @@ struct Part {
 @group(0) @binding(6) var surface_sampler: sampler;
 @group(0) @binding(7) var shadow_map: texture_depth_2d;
 @group(0) @binding(8) var shadow_sampler: sampler_comparison;
+@group(0) @binding(9) var shadow_map_below: texture_depth_2d;
+@group(0) @binding(10) var slope_map: texture_2d_array<f32>;
 @group(1) @binding(0) var<uniform> part: Part;
 
 const PI: f32 = 3.14159265;
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn max3(c: vec3<f32>) -> f32 {
+    return max(c.r, max(c.g, c.b));
+}
+
+fn resolvable(c: vec3<f32>) -> vec3<f32> {
+    let exposed = max(c * frame.output.x, vec3<f32>(0.0));
+    return exposed / (1.0 + max3(exposed));
 }
 
 struct Material {
@@ -51,18 +65,10 @@ struct Material {
     normal: vec3<f32>,
 };
 
-fn d_ggx(n_dot_h: f32, a: f32) -> f32 {
-    let a2 = a * a;
-    let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d);
-}
-
-fn v_smith(n_dot_v: f32, n_dot_l: f32, a: f32) -> f32 {
-    let a2 = a * a;
-    let gv = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
-    let gl = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
-    return 0.5 / max(gv + gl, 1e-5);
-}
+struct Rig {
+    below: bool,
+    key: vec3<f32>,
+};
 
 fn f_schlick(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - cos_theta, 5.0);
@@ -74,55 +80,69 @@ const POISSON: array<vec2<f32>, 12> = array<vec2<f32>, 12>(
     vec2<f32>(0.507, 0.064), vec2<f32>(0.896, 0.412), vec2<f32>(-0.322, -0.933), vec2<f32>(-0.792, -0.598),
 );
 
-fn shadow_factor(world: vec3<f32>, n: vec3<f32>) -> f32 {
-    let texel = frame.key_color.w;
-    let lifted = world + n * texel * 1.5 + frame.key_dir.xyz * texel * 0.5;
-    let clip = frame.light_view_proj * vec4<f32>(lifted, 1.0);
-    let uv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
-    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || clip.z > 1.0 {
-        return 1.0;
-    }
-    let size = vec2<f32>(textureDimensions(shadow_map));
-    let spread = frame.key_dir.w / size;
-    let angle = fract(sin(dot(floor(world.xy / max(texel, 1e-6)), vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831;
-    let rotation = mat2x2<f32>(cos(angle), sin(angle), -sin(angle), cos(angle));
+fn shadow_taps(map: texture_depth_2d, uv: vec2<f32>, depth: f32, spread: vec2<f32>, rotation: mat2x2<f32>) -> f32 {
     var lit = 0.0;
     for (var i = 0; i < 12; i++) {
-        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + rotation * POISSON[i] * spread, clip.z);
+        lit += textureSampleCompareLevel(map, shadow_sampler, uv + rotation * POISSON[i] * spread, depth);
     }
     return lit / 12.0;
 }
 
-fn env_dir(d: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(d.x, d.y, d.z * frame.surface_z.w);
+fn shadow_factor(world: vec3<f32>, n: vec3<f32>, rig: Rig) -> f32 {
+    let texel = frame.key_color.w;
+    let lifted = world + n * texel * 1.5 + rig.key * texel * 0.5;
+    var light = frame.light_view_proj;
+    if rig.below {
+        light = frame.light_view_proj_below;
+    }
+    let clip = light * vec4<f32>(lifted, 1.0);
+    let uv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
+    let size = vec2<f32>(textureDimensions(shadow_map));
+    let spread = frame.key_dir.w / size;
+    let angle = fract(sin(dot(floor(world.xy / max(texel, 1e-6)), vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831;
+    let rotation = mat2x2<f32>(cos(angle), sin(angle), -sin(angle), cos(angle));
+    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || clip.z > 1.0 {
+        return 1.0;
+    }
+    if rig.below {
+        return shadow_taps(shadow_map_below, uv, clip.z, spread, rotation);
+    }
+    return shadow_taps(shadow_map, uv, clip.z, spread, rotation);
+}
+
+fn rig_at(world: vec3<f32>) -> Rig {
+    let below = world.z < (frame.surface_z.x + frame.surface_z.y) * 0.5;
+    let key = select(frame.key_dir.xyz, frame.key_dir.xyz * vec3<f32>(1.0, 1.0, -1.0), below);
+    return Rig(below, key);
+}
+
+fn env_dir(d: vec3<f32>, rig: Rig) -> vec3<f32> {
+    return select(d, d * vec3<f32>(1.0, 1.0, -1.0), rig.below);
 }
 
 fn shade(m: Material, world: vec3<f32>, v: vec3<f32>, geometric: vec3<f32>) -> vec3<f32> {
+    let rig = rig_at(world);
     let n = m.normal;
     let n_dot_v = max(dot(n, v), 1e-4);
     let f0 = mix(vec3<f32>(0.04), m.albedo, m.metallic);
     let diffuse_color = m.albedo * (1.0 - m.metallic);
     let r = reflect(-v, n);
     let max_mip = frame.env.x;
-    let prefiltered = textureSampleLevel(specular_cube, linear_sampler, env_dir(r), m.roughness * max_mip).rgb;
+    let prefiltered = textureSampleLevel(specular_cube, linear_sampler, env_dir(r, rig), m.roughness * max_mip).rgb;
     let brdf = textureSampleLevel(brdf_lut, linear_sampler, vec2<f32>(n_dot_v, 1.0 - m.roughness), 0.0).rg;
-    let irradiance = textureSampleLevel(irradiance_cube, linear_sampler, env_dir(n), 0.0).rgb;
-    let shadow = mix(1.0, shadow_factor(world, geometric), frame.env.w);
+    let irradiance = textureSampleLevel(irradiance_cube, linear_sampler, env_dir(n, rig), 0.0).rgb;
+    let shadow = mix(1.0, shadow_factor(world, geometric, rig), frame.env.w);
     let horizon = clamp(1.0 + dot(r, geometric), 0.0, 1.0);
-    var color = diffuse_color * irradiance * frame.env.y + prefiltered * (f0 * brdf.x + brdf.y) * frame.env.z * horizon * horizon * mix(1.0, shadow, 0.35);
-    let l = frame.key_dir.xyz;
+    let base_specular = f0 * brdf.x + brdf.y;
+    var color = diffuse_color * irradiance * frame.env.y + prefiltered * base_specular * frame.env.z * horizon * horizon * mix(1.0, shadow, 0.35);
+    let l = rig.key;
     let n_dot_l = max(dot(n, l), 0.0);
-    let h = normalize(l + v);
-    let key = frame.key_color.rgb * n_dot_l * shadow;
-    color += diffuse_color / PI * key;
-    let a = max(m.roughness * m.roughness, 0.02);
-    color += d_ggx(max(dot(n, h), 0.0), a) * v_smith(n_dot_v, n_dot_l, a) * f_schlick(f0, max(dot(v, h), 0.0)) * key * frame.look.x;
+    let key = frame.key_color.rgb * shadow;
+    color += diffuse_color / PI * key * n_dot_l * (vec3<f32>(1.0) - base_specular);
     if m.clearcoat > 0.0 {
         let fc = f_schlick(vec3<f32>(0.04), n_dot_v).x * m.clearcoat;
-        let coat = textureSampleLevel(specular_cube, linear_sampler, env_dir(r), m.clearcoat_roughness * max_mip).rgb * frame.env.z * horizon;
-        let ac = max(m.clearcoat_roughness * m.clearcoat_roughness, 0.01);
-        let coat_key = d_ggx(max(dot(n, h), 0.0), ac) * v_smith(n_dot_v, n_dot_l, ac) * f_schlick(vec3<f32>(0.04), max(dot(v, h), 0.0)).x * m.clearcoat * frame.look.x;
-        color = color * (1.0 - fc) + coat * fc * mix(1.0, shadow, 0.35) + coat_key * key;
+        let coat = textureSampleLevel(specular_cube, linear_sampler, env_dir(r, rig), m.clearcoat_roughness * max_mip).rgb * frame.env.z * horizon;
+        color = color * (1.0 - fc) + coat * fc * mix(1.0, shadow, 0.35);
     }
     return color;
 }
@@ -142,6 +162,11 @@ fn view_dir(world: vec3<f32>) -> vec3<f32> {
         return normalize(frame.toward_eye.xyz);
     }
     return normalize(frame.camera.xyz - world);
+}
+
+fn safe_normal(n: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let length_squared = dot(n, n);
+    return select(fallback, n * inverseSqrt(length_squared), length_squared > 1e-12);
 }
 
 struct SurfaceOut {
@@ -173,18 +198,42 @@ fn layers_at(raw: vec3<f32>, side: i32) -> vec3<f32> {
     return vec3<f32>(raw.r * shown.x, open, raw.b * shown.z);
 }
 
-fn height_at(uv: vec2<f32>, side: i32, lod: f32) -> f32 {
-    let c = layers_at(textureSampleLevel(surface, surface_sampler, uv, side, lod).rgb, side);
-    let mask = 1.0 - c.g;
-    return c.r * 0.035 + mask * 0.02 + c.b * mask * 0.012;
-}
-
-fn fr4_material(n: vec3<f32>) -> Material {
-    return Material(frame.fr4.rgb, 0.0, 0.62, 0.0, 0.0, n);
-}
-
 fn finish_material(n: vec3<f32>) -> Material {
     return Material(frame.finish.rgb, 1.0, frame.finish.w, 0.0, 0.0, n);
+}
+
+fn mask_albedo(mask_color: vec3<f32>, copper: f32) -> vec3<f32> {
+    let linear = to_linear(mask_color);
+    let chroma = (max3(mask_color) - min(mask_color.r, min(mask_color.g, mask_color.b))) / max(max3(mask_color), 1e-3);
+    let through = clamp(chroma * 1.6, 0.2, 1.0);
+    let over_laminate = linear * min(frame.look.z, 0.8 / max(max3(linear), 1e-3)) * vec3<f32>(0.82, 0.8, 0.66);
+    let over_copper = over_laminate * mix(vec3<f32>(1.0), vec3<f32>(2.3, 1.75, 0.95) / vec3<f32>(0.82, 0.8, 0.66), copper * through);
+    return over_copper / max(1.0, max3(over_copper) / 0.9);
+}
+
+fn slope_tap(texel: vec2<f32>, size: vec2<f32>, side: i32) -> vec2<f32> {
+    return textureSampleLevel(slope_map, surface_sampler, texel / size, side, 0.0).rg;
+}
+
+fn slope_at(uv: vec2<f32>, side: i32, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    let size = vec2<f32>(textureDimensions(slope_map));
+    if max(length(dx * size), length(dy * size)) >= 1.0 {
+        return textureSampleGrad(slope_map, surface_sampler, uv, side, dx, dy).rg;
+    }
+    let p = uv * size - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f * f - 3.0 * f * f * f) / 6.0;
+    let w3 = f * f * f / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let h0 = i - 0.5 + w1 / g0;
+    let h1 = i + 1.5 + w3 / g1;
+    let top = slope_tap(vec2<f32>(h0.x, h0.y), size, side) * g0.x + slope_tap(vec2<f32>(h1.x, h0.y), size, side) * g1.x;
+    let bottom = slope_tap(vec2<f32>(h0.x, h1.y), size, side) * g0.x + slope_tap(vec2<f32>(h1.x, h1.y), size, side) * g1.x;
+    return top * g0.y + bottom * g1.y;
 }
 
 struct BoardOut {
@@ -204,6 +253,17 @@ fn coverage_mask(coverage: f32, pixel: vec2<f32>) -> u32 {
 fn fs_board(in: SurfaceOut) -> BoardOut {
     let geometric = normalize(in.normal);
     let v = view_dir(in.world);
+    if abs(geometric.z) < 0.5 {
+        var m = Material(frame.core.rgb, 0.0, 0.7, 0.0, 0.0, geometric);
+        let below_top = (frame.surface_z.x - in.world.z) / frame.surface_size.w;
+        let above_bottom = (in.world.z - frame.surface_z.y) / frame.surface_size.w;
+        let band = select(select(-1, 1, above_bottom < 0.03), 0, below_top < 0.03);
+        if band >= 0 && shown_on(band).y > 0.5 {
+            let mask_color = select(frame.mask_bot, frame.mask_top, band == 0);
+            m = Material(mask_albedo(mask_color.rgb, 0.0), 0.0, 0.45, 1.0, frame.look.w, geometric);
+        }
+        return BoardOut(vec4<f32>(resolvable(shade(m, in.world, v, geometric)), 1.0), 15u);
+    }
     let uv = surface_uv(in.world.xy);
     let dx = dpdx(uv);
     let dy = dpdy(uv);
@@ -214,29 +274,10 @@ fn fs_board(in: SurfaceOut) -> BoardOut {
     let rho = max(length(dx * size), length(dy * size));
     let sharpen = max(1.0, 0.75 / max(rho, 1e-4));
     let cover = layers_at(clamp((raw - 0.5) * sharpen + 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), side);
-    let lod = max(log2(max(rho, 1e-4)), 0.0) + 1.0;
-    let step = exp2(lod);
-    let du = vec2<f32>(step / size.x, 0.0);
-    let dv = vec2<f32>(0.0, step / size.y);
-    let mm_per_step = step / frame.surface_size.z;
-    let hx = (height_at(uv + du, side, lod) - height_at(uv - du, side, lod)) / (2.0 * mm_per_step);
-    let hy = (height_at(uv - dv, side, lod) - height_at(uv + dv, side, lod)) / (2.0 * mm_per_step);
-    let relief = frame.look.y;
+    let slope = slope_at(uv, side, dx, dy) * frame.look.y;
     let up = select(-1.0, 1.0, geometric.z > 0.0);
-    let bumped = normalize(vec3<f32>(-hx * relief, -hy * relief, up));
+    let bumped = normalize(vec3<f32>(-slope.x, -slope.y, up));
     let variance = normal_variance(bumped);
-    if abs(geometric.z) < 0.5 {
-        var m = fr4_material(geometric);
-        m.albedo = min(m.albedo * 1.5, vec3<f32>(0.9));
-        let below_top = (frame.surface_z.x - in.world.z) / frame.surface_size.w;
-        let above_bottom = (in.world.z - frame.surface_z.y) / frame.surface_size.w;
-        let band = select(select(-1, 1, above_bottom < 0.03), 0, below_top < 0.03);
-        if band >= 0 && shown_on(band).y > 0.5 {
-            let mask_color = select(frame.mask_bot, frame.mask_top, band == 0);
-            m = Material(to_linear(mask_color.rgb) * frame.look.z * 0.82, 0.0, 0.45, 1.0, frame.look.w, geometric);
-        }
-        return BoardOut(vec4<f32>(shade(m, in.world, v, geometric), 1.0), 15u);
-    }
     let body = clamp((sampled.a - 0.5) * sharpen + 0.5, 0.0, 1.0);
     let mask = coverage_mask(body, in.clip.xy);
     if mask == 0u {
@@ -247,11 +288,7 @@ fn fs_board(in: SurfaceOut) -> BoardOut {
     let copper = cover.r;
     let open = cover.g;
     let silk = cover.b * (1.0 - open);
-    let mask_linear = to_linear(mask_color.rgb);
-    let chroma = (max(mask_color.r, max(mask_color.g, mask_color.b)) - min(mask_color.r, min(mask_color.g, mask_color.b))) / max(max(mask_color.r, max(mask_color.g, mask_color.b)), 1e-3);
-    let through = clamp(chroma * 1.6, 0.2, 1.0);
-    let under = mix(vec3<f32>(0.82, 0.8, 0.66), vec3<f32>(2.3, 1.75, 0.95), copper * through);
-    var m = Material(mask_linear * frame.look.z * under, 0.0, 0.45, 1.0, frame.look.w, bumped);
+    var m = Material(mask_albedo(mask_color.rgb, copper), 0.0, 0.45, 1.0, frame.look.w, bumped);
     m = Material(mix(m.albedo, to_linear(silk_color.rgb) * 0.88, silk), 0.0, mix(m.roughness, 0.7, silk), mix(m.clearcoat, 0.0, silk), m.clearcoat_roughness, bumped);
     let bare = (1.0 - copper) * open;
     m = Material(mix(m.albedo, frame.fr4.rgb, bare), 0.0, mix(m.roughness, 0.6, bare), mix(m.clearcoat, 0.0, bare), m.clearcoat_roughness, bumped);
@@ -259,7 +296,7 @@ fn fs_board(in: SurfaceOut) -> BoardOut {
     m = Material(mix(m.albedo, frame.finish.rgb, metal), metal, mix(m.roughness, frame.finish.w, metal), mix(m.clearcoat, 0.0, metal), m.clearcoat_roughness, bumped);
     m.roughness = widened(m.roughness, variance);
     m.clearcoat_roughness = widened(m.clearcoat_roughness, variance);
-    return BoardOut(vec4<f32>(shade(m, in.world, v, geometric), 1.0), mask);
+    return BoardOut(vec4<f32>(resolvable(shade(m, in.world, v, geometric)), 1.0), mask);
 }
 
 @fragment
@@ -272,7 +309,7 @@ fn fs_metal(in: SurfaceOut) -> @location(0) vec4<f32> {
     }
     var m = finish_material(n);
     m.roughness = widened(m.roughness, variance);
-    return vec4<f32>(shade(m, in.world, v, n), 1.0);
+    return vec4<f32>(resolvable(shade(m, in.world, v, n)), 1.0);
 }
 
 struct ModelOut {
@@ -307,9 +344,11 @@ fn vs_model(
     return out;
 }
 
-fn model_color(in: ModelOut, variance: f32) -> vec4<f32> {
+fn model_color(in: ModelOut) -> vec4<f32> {
     let v = view_dir(in.world);
-    let n = faceForward(normalize(in.normal), -v, normalize(in.normal));
+    let smooth_normal = safe_normal(in.normal, v);
+    let variance = normal_variance(smooth_normal);
+    let n = faceForward(smooth_normal, -v, smooth_normal);
     var albedo = to_linear(in.color.rgb);
     if in.params.x > 0.5 {
         albedo = mix(albedo, to_linear(frame.selection.rgb), 0.7);
@@ -325,12 +364,12 @@ fn model_color(in: ModelOut, variance: f32) -> vec4<f32> {
 
 @fragment
 fn fs_model(in: ModelOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(model_color(in, normal_variance(normalize(in.normal))).rgb, 1.0);
+    return vec4<f32>(resolvable(model_color(in).rgb), 1.0);
 }
 
 @fragment
 fn fs_model_transparent(in: ModelOut) -> @location(0) vec4<f32> {
-    let c = model_color(in, normal_variance(normalize(in.normal)));
+    let c = model_color(in);
     let a = clamp(c.a, 0.0, 1.0);
-    return vec4<f32>(c.rgb * a, a);
+    return vec4<f32>(resolvable(c.rgb) * a, a);
 }

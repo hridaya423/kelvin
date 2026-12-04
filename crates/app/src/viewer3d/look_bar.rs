@@ -6,7 +6,7 @@ use crate::shell::chrome::{pill, tool_button, toolbar_button};
 use crate::shell::icons;
 use crate::shell::keymap::Action;
 use crate::shell::State;
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{motion, radius, space, stroke, text as ty};
 
 fn linear(c: [f32; 3]) -> Color {
     let [r, g, b] = c.map(rune::color::srgb_decode);
@@ -22,13 +22,13 @@ fn segment(s: &State, action: Action, label: &'static str, on: bool) -> El {
     let help = s.keymap.binding(action).name.clone();
     el().key(format!("viewer3d-look-{label}"))
         .h(toolbar_button(s))
-        .px(space::ROW_PAD + 2.0)
+        .px(space::ROW_PAD + space::STRIP_GAP)
         .center()
         .radius(radius::ROW)
         .fill(if on { c.active } else { Color::TRANSPARENT })
         .hover(c.hover)
         .press(c.pressed)
-        .press_scale(0.97)
+        .press_scale(motion::PRESS_SCALE)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("radio")
@@ -44,8 +44,9 @@ fn swatch(s: &State, preset: Preset, on: bool) -> El {
     let [top, bottom] = preset.backdrop();
     let size = toolbar_button(s);
     let dot = space::ROW_H / 2.0;
-    let face = el().size(dot, dot).radius(radius::FULL).fill(linear(top).mix(linear(bottom), 0.5)).border(1.0, c.edge);
-    let ring = el().size(dot + 6.0, dot + 6.0).center().radius(radius::FULL).border(1.5, if on { c.ink } else { Color::TRANSPARENT }).child(face);
+    let face = el().size(dot, dot).radius(radius::FULL).fill(linear(top).mix(linear(bottom), 0.5)).border(stroke::HAIRLINE, c.edge);
+    let ring_size = dot + 2.0 * space::RING_GAP;
+    let ring = el().size(ring_size, ring_size).center().radius(radius::FULL).border(stroke::RING, if on { c.ink } else { Color::TRANSPARENT }).child(face);
     let action = lighting_action(preset);
     el().key(format!("viewer3d-lighting-{}", preset.key()))
         .size(size, size)
@@ -53,7 +54,7 @@ fn swatch(s: &State, preset: Preset, on: bool) -> El {
         .radius(radius::ROW)
         .hover(c.hover)
         .press(c.pressed)
-        .press_scale(0.97)
+        .press_scale(motion::PRESS_SCALE)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("radio")
@@ -65,15 +66,15 @@ fn swatch(s: &State, preset: Preset, on: bool) -> El {
 }
 
 fn divider(s: &State, key: &'static str) -> El {
-    el().key(key).w(1.0).h(space::ROW_H / 2.0 + 2.0).mx(3.0).fill(s.theme.c.edge)
+    el().key(key).w(stroke::HAIRLINE).h(space::DIVIDER_H).mx(space::DIVIDER_MARGIN).fill(s.theme.c.edge)
 }
 
 fn capture(s: &State, action: Action, glyph: &'static rune::Icon, blocked: Option<&'static str>) -> El {
     let c = &s.theme.c;
     let name = s.keymap.binding(action).name.clone();
-    let button = tool_button(c, format!("viewer3d-{}", s.keymap.binding(action).id), glyph, toolbar_button(s), false).label(name.clone()).press_scale(0.97);
+    let button = tool_button(c, format!("viewer3d-{}", s.keymap.binding(action).id), glyph, toolbar_button(s), false).label(name.clone()).press_scale(motion::PRESS_SCALE);
     match blocked {
-        Some(reason) => button.opacity(0.4).disabled(true).help(reason),
+        Some(reason) => button.opacity(motion::DISABLED_OPACITY).disabled(true).help(reason),
         None => button.help(name).on_press(move |s: &mut State| s.run(action)),
     }
 }
@@ -85,8 +86,8 @@ pub fn look_bar(s: &State) -> El {
     let swatches = Preset::ALL.map(|preset| swatch(s, preset, studio && viewer.look.preset == preset));
     let bar = pill(&s.theme.c)
         .key("viewer3d-look")
-        .px(4.0)
-        .gap(2.0)
+        .px(space::STRIP_PAD)
+        .gap(space::STRIP_GAP)
         .role("group")
         .label("3D look".to_owned())
         .child(segment(s, Action::V3dStudioLook, "Studio", studio))

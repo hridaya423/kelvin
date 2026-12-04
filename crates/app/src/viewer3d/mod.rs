@@ -36,7 +36,8 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
+use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_color_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
@@ -122,6 +123,7 @@ pub struct Viewer3d {
     pub look: studio::Look,
     look_loaded: bool,
     capture: Option<studio::Capture>,
+    pub studio_gpu: Option<studio::StudioGpu>,
 }
 
 struct Moving {
@@ -170,12 +172,28 @@ impl Default for Viewer3d {
             look: studio::Look::default(),
             look_loaded: false,
             capture: None,
+            studio_gpu: None,
         }
     }
 }
 
 fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
+}
+
+const AS_MADE: [i32; 4] = [LAYER_3D_SOLDERMASK_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SILKSCREEN_BOTTOM];
+
+fn as_made_settings(adapter: &BoardAdapter) -> Option<(Eda3dViewerSettings, kelvin_engine::pcb::model3d::viewer::board_adapter::LayerFlags)> {
+    let mut visible = adapter.visible_layers();
+    if adapter.cfg.current_layer_preset != FOLLOW_PLOT_SETTINGS || AS_MADE.iter().all(|layer| visible.test(*layer)) {
+        return None;
+    }
+    for layer in AS_MADE {
+        visible.set(layer, true);
+    }
+    let mut cfg = adapter.cfg.clone();
+    cfg.current_layer_preset = String::new();
+    Some((cfg, visible))
 }
 
 fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
@@ -188,7 +206,22 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
-    adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    let as_made_input = as_made_settings(&adapter).map(|settings| (settings, adapter.connectivity.clone(), adapter.color_settings.clone()));
+    let (result, as_made) = std::thread::scope(|scope| {
+        let as_made = as_made_input.map(|((cfg, visible), connectivity, colors)| {
+            let board = board.clone();
+            let footprint_box = &footprint_box;
+            scope.spawn(move || {
+                let mut as_made = BoardAdapter::new(board, connectivity, dimension_shapes, cfg);
+                as_made.color_settings = colors;
+                as_made.set_visible_layers(&visible);
+                as_made.init_settings(footprint_box, &mut Reporter::default()).ok().map(|()| as_made)
+            })
+        });
+        let result = adapter.init_settings(&footprint_box, &mut status);
+        (result, as_made.and_then(|thread| thread.join().ok().flatten()))
+    });
+    result.map_err(|error| error.message)?;
     let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
     if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
@@ -201,7 +234,8 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
-    let studio = Arc::new(StudioScene::new(&adapter, &scene));
+    let studio = Arc::new(StudioScene::new(&adapter, &scene, as_made.as_ref()));
+    drop(as_made);
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };

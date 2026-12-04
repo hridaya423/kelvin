@@ -7,6 +7,7 @@ pub mod commands;
 pub mod commit;
 pub mod typed_items;
 mod design_block;
+mod parts_library;
 pub mod design;
 mod draft;
 pub mod drawing_sheet;
@@ -22,7 +23,7 @@ mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
-mod pcb_edit;
+pub(crate) mod pcb_edit;
 mod pcb_footprint_children;
 mod pcb_edit_attributes;
 mod pcb_increment;
@@ -259,6 +260,7 @@ mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
+mod compare;
 mod vcs;
 #[cfg(test)]
 mod project_import_altium_tests;
@@ -969,6 +971,11 @@ impl Engine {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
         };
+        let parts = files.iter().any(|op| matches!(op, crate::design_block::FileOp::Parts(_)));
+        if parts && self.parts_library_has_unsaved_edits() {
+            self.put_back(pickers);
+            return Err(refuse(format!("the library {} has unsaved edits; save or revert it first", crate::parts::LIBRARY_NICKNAME)));
+        }
         if let Err(error) = crate::design_block::apply(&files) {
             self.put_back(pickers);
             return Err(refuse(error.0));
@@ -978,6 +985,9 @@ impl Engine {
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();
+        }
+        if parts {
+            self.reread_parts_library();
         }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });

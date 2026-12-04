@@ -1,9 +1,14 @@
+use std::path::Path;
+
 use kelvin_engine::core::{VcsProject, vcs_call};
+use kelvin_engine::vcs::review::Review;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
 use super::Section;
-use crate::shell::State;
+use super::compare::{Draft, End, Mode, Tab};
+use crate::shell::{State, View};
+use kelvin_engine::vcs::diff::Status;
 
 fn prepare(s: &mut State, name: &str, args: Value) {
     if let Some(project) = s.engine.as_ref().map(VcsProject::of)
@@ -169,4 +174,118 @@ pub fn integration_off(s: &mut State) {
     if let Some(info) = s.vcs.info.as_mut() {
         *info = super::Info { integration_disabled: true, ..super::Info::default() };
     }
+}
+
+fn compared(s: &mut State, view: View) {
+    s.ui.view = view;
+    s.compare_open(None, None);
+}
+
+fn first_placed(s: &State, wanted: impl Fn(&kelvin_engine::vcs::diff::Diff, usize) -> bool) -> Option<usize> {
+    let diff = s.compare()?.diff()?;
+    (0..diff.entries.len()).find(|&at| diff.entries[at].area.is_some() && wanted(diff, at))
+}
+
+fn focus_on(s: &mut State, wanted: impl Fn(&kelvin_engine::vcs::diff::Diff, usize) -> bool) {
+    if let Some(at) = first_placed(s, &wanted).or_else(|| first_placed(s, |_, _| true)) {
+        s.compare_focus(at, false);
+    }
+}
+
+pub fn compare_board(s: &mut State) {
+    compared(s, View::Board);
+}
+
+pub fn compare_board_focus(s: &mut State) {
+    compared(s, View::Board);
+    focus_on(s, |diff, at| diff.entries[at].status == Status::Moved);
+}
+
+pub fn compare_board_swipe(s: &mut State) {
+    compare_board_focus(s);
+    s.compare_set_mode(Mode::Swipe);
+}
+
+pub fn compare_board_before(s: &mut State) {
+    compare_board_focus(s);
+    s.compare_set_mode(Mode::Before);
+}
+
+pub fn compare_board_buried(s: &mut State) {
+    compared(s, View::Board);
+    s.compare_set_mode(Mode::Before);
+    focus_on(s, |diff, at| diff.entries[at].changes.iter().any(|&change| diff.changes[change].layer.starts_with("In")));
+}
+
+pub fn compare_board_menu(s: &mut State) {
+    compared(s, View::Board);
+    if let Some(compare) = s.vcs.compare.as_mut() {
+        compare.menu = Some(End::From);
+    }
+}
+
+fn pinned(s: &mut State) {
+    compared(s, View::Board);
+    let Some(compare) = s.compare() else { return };
+    if compare.pins().next().is_some() {
+        return;
+    }
+    let iu = compare.iu_per_mm();
+    let moved = compare.markers().iter().find(|marker| marker.status == Status::Moved);
+    let routed = compare.diff().and_then(|diff| compare.markers().iter().find(|marker| diff.entries[marker.entry].changes.iter().any(|&change| diff.changes[change].layer.starts_with("In"))));
+    let spots: Vec<[f64; 2]> = [moved, routed].into_iter().flatten().map(|marker| [f64::from(marker.hi.x) / iu, f64::from(marker.lo.y) / iu]).collect();
+    let notes = ["Check the courtyard against the neighbouring capacitor before this move ships.", "Is the shorter route on the inner layer still length matched?"];
+    let file = compare.page_file();
+    match stand_in_review(&file, spots.iter().zip(notes)) {
+        Ok(review) => {
+            if let Some(compare) = s.vcs.compare.as_mut() {
+                compare.review = Some(review);
+            }
+        }
+        Err(error) => eprintln!("kelvin: scene set-up pins: {error}"),
+    }
+}
+
+fn stand_in_review<'a>(file: &str, pins: impl Iterator<Item = (&'a [f64; 2], &'a str)>) -> Result<Review, String> {
+    let dir = std::env::temp_dir().join(format!("kelvin-scene-pins-{}", std::process::id()));
+    let made = (|| {
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        std::fs::write(dir.join(file), "").map_err(|error| error.to_string())?;
+        let name = Path::new(file).file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let project = VcsProject { dir: dir.clone(), name };
+        for (spot, note) in pins {
+            vcs_call(Some(&project), "vcs.pin_add", &json!({ "note": note, "x_mm": spot[0], "y_mm": spot[1], "file": file, "author": "Ada Lovelace" })).map_err(|error| error.to_string())?;
+        }
+        Review::load(&Review::sidecar(&dir, &project.name)).map_err(|error| error.to_string())
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    made
+}
+
+pub fn compare_board_pins(s: &mut State) {
+    pinned(s);
+    if let Some(compare) = s.vcs.compare.as_mut() {
+        compare.tab = Tab::Pins;
+    }
+    let first = s.compare().and_then(|compare| compare.pins().next()).map(|pin| pin.id);
+    if let Some(id) = first {
+        s.compare_pin_show(id);
+    }
+}
+
+pub fn compare_board_draft(s: &mut State) {
+    compare_board_focus(s);
+    let at = s.compare().and_then(|compare| compare.focus.and_then(|focus| compare.marker(focus))).map(|marker| [f64::from(marker.hi.x), f64::from(marker.hi.y)]);
+    if let (Some(at), Some(compare)) = (at, s.vcs.compare.as_mut()) {
+        compare.draft = Some(Draft { at, note: TextEdit::new("Keep this part clear of the connector") });
+    }
+}
+
+pub fn compare_schematic(s: &mut State) {
+    compared(s, View::Schematic);
+}
+
+pub fn compare_schematic_focus(s: &mut State) {
+    compared(s, View::Schematic);
+    focus_on(s, |_, _| true);
 }

@@ -61,7 +61,7 @@ pub struct Headless {
     renderers: Vec<(u64, Renderer)>,
 }
 
-const KEPT_RENDERERS: usize = 2;
+const KEPT_RENDERERS: usize = 3;
 
 impl Headless {
     pub fn new() -> Result<Headless, String> {
@@ -70,6 +70,10 @@ impl Headless {
     }
 
     pub fn png(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
+        png_of(&self.rgba(scene, camera, size, false), size, png::Compression::Fast)
+    }
+
+    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32), redraw_all: bool) -> Vec<u8> {
         let mut renderer = match self.renderers.iter().position(|(id, _)| *id == scene.id) {
             Some(k) => self.renderers.remove(k).1,
             None => {
@@ -79,12 +83,12 @@ impl Headless {
             }
         };
         renderer.sync(&self.device, &self.queue, scene);
-        let rgba = draw_frames(&self.device, &self.queue, &mut renderer, Frames::Shared(scene), &[*camera], size, false, None, true);
+        let rgba = draw_frames(&self.device, &self.queue, &mut renderer, Frames::Shared(scene), &[*camera], size, redraw_all, None, true);
         self.renderers.push((scene.id, renderer));
         if self.renderers.len() > KEPT_RENDERERS {
             self.renderers.remove(0);
         }
-        png_of(&rgba, size, png::Compression::Fast)
+        rgba
     }
 }
 

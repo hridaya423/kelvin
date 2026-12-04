@@ -59,6 +59,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04 05:40: Mac disk at 200 MB free: swap had grown to 34.5 GB (the export3d critic's pcb3d run on VCU118 reached a 75 GB footprint). Builds paused, `lane-cargo` lowered to 3 slots of 5 jobs, memory rule added to the brief; 28 GB free after swap released.
 - 2026-12-04: `export3d` critic (`~/kelvin-build/critic/export3d.md`): glb placement equals KiCad's own glb (170/170, 56/56 with odd transforms), 0 panics in 528 runs; blocker: pcb3d OOM on VCU118; stand-in heights low on many THT/passive classes, matcher false matches, stand-ins on by default in the classic view, pcb3d plots from the saved file, 3 GB peak, paste is 46% of jetson's glb. Decision: stand-ins default on in Studio, off in Classic (one switch), a hide switch in both. Follow-up on Sonnet.
 
+- 2026-12-04: `smooth` critic (`~/kelvin-build/critic/smooth.md`): correctness holds (21/22 settled snapshots byte-identical, one timing-only difference); the 120 Hz split budget is a net regression (more frames over 8.33 ms, longer visible settle); the route-commit gain is CPU-only (wall unchanged); frame wall times miss the targets; the 1,040 MB "floor" is the current design (critic's estimate 850 to 950 MB); the router is not blocked. Decisions: revert the budget unless a pixel-cost model makes parts fit; router on a worker thread with coalesced pointer moves (command API unchanged); merge coverage channels, target under 1,000 MB. Follow-up on Opus.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

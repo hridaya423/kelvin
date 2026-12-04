@@ -41,22 +41,6 @@ pub fn footprint<'a>(root: &'a List<'a>, reference: &str) -> Result<&'a List<'a>
         .ok_or_else(|| format!("no footprint {reference}"))
 }
 
-pub fn move_footprint(text: &str, reference: &str, dx: f64, dy: f64) -> Result<String, String> {
-    let root = sexpr::parse(text).map_err(|e| e.to_string())?;
-    let part = footprint(&root, reference)?;
-    let at = part.child("at").ok_or("a footprint has an at")?;
-    let x = at.atom(0).and_then(|a| a.f64()).ok_or("at x")? + dx;
-    let y = at.atom(1).and_then(|a| a.f64()).ok_or("at y")? + dy;
-    let rot = at.atom(2).map(|a| format!(" {}", a.raw)).unwrap_or_default();
-    Ok(splice(text, vec![(at.span.clone(), format!("(at {} {}{rot})", short(x), short(y)))]))
-}
-
-pub fn short(value: f64) -> String {
-    let rounded = (value * 1e6).round() / 1e6;
-    let text = format!("{rounded}");
-    if text == "-0" { "0".into() } else { text }
-}
-
 pub fn replace_once(text: &str, find: &str, replacement: &str) -> Result<String, String> {
     match text.matches(find).count() {
         1 => Ok(text.replacen(find, replacement, 1)),
@@ -74,7 +58,7 @@ pub fn pad_net(text: &str, reference: &str, pad: &str, net: &str) -> Result<Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{move_footprint, without_items};
+    use super::without_items;
 
     const BOARD: &str = "(kicad_pcb\n\t(footprint \"R\"\n\t\t(at 1 2 90)\n\t\t(property \"Reference\" \"R1\")\n\t)\n\t(segment\n\t\t(net \"A\")\n\t)\n\t(segment\n\t\t(net \"B\")\n\t)\n)\n";
 
@@ -84,10 +68,5 @@ mod tests {
         let (text, count) = without_items(BOARD, |item| item.name() == "segment" && crate::bench_ax::board::net_name(item, &names) == "A").unwrap();
         assert_eq!(count, 1);
         assert!(!text.contains("\"A\"") && text.contains("\"B\"") && !text.contains("\n\n"));
-    }
-
-    #[test]
-    fn a_footprint_moves_and_keeps_its_rotation() {
-        assert!(move_footprint(BOARD, "R1", 0.5, -2.0).unwrap().contains("(at 1.5 0 90)"));
     }
 }

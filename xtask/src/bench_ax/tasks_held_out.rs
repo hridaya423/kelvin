@@ -216,7 +216,7 @@ mod tests {
     use super::{Symbol, expected_annotation};
 
     fn symbol(reference: &str, uuid: &str, x: f64, y: f64) -> Symbol {
-        Symbol { lib_id: String::new(), reference: reference.into(), uuid: uuid.into(), x, y, instance_references: vec![] }
+        Symbol { reference: reference.into(), uuid: uuid.into(), x, y, instance_references: vec![] }
     }
 
     #[test]

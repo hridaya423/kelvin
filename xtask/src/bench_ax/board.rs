@@ -15,7 +15,6 @@ pub struct Part {
     pub pads: Vec<Pad>,
     pub reference_text: Option<Text>,
     pub models: Vec<String>,
-    pub smd: bool,
     pub holes: usize,
     pub excluded_from_pos: bool,
     pub excluded_from_bom: bool,
@@ -37,7 +36,6 @@ pub struct Text {
 
 pub struct Track {
     pub net: String,
-    pub layer: String,
     pub start: (f64, f64),
     pub end: (f64, f64),
     pub mid: Option<(f64, f64)>,
@@ -106,7 +104,6 @@ pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
             "footprint" => pcb.parts.push(part(item, &names)),
             "segment" | "arc" => pcb.tracks.push(Track {
                 net: net_name(item, &names),
-                layer: item.child("layer").map(|l| text_of(l, 0)).unwrap_or_default(),
                 start: point(item.child("start")),
                 end: point(item.child("end")),
                 mid: item.child("mid").map(|mid| point(Some(mid))),
@@ -219,7 +216,6 @@ fn part(item: &List, names: &NetNames) -> Part {
         pads,
         reference_text,
         models: item.children().filter(|child| child.name() == "model").map(|model| text_of(model, 0)).collect(),
-        smd: attribute(item, "smd"),
         holes: item.children().filter(|child| child.name() == "pad" && child.child("drill").is_some_and(|drill| drill.args().iter().filter_map(Node::as_atom).any(|a| a.f64().is_some_and(|v| v > 0.0)))).count(),
         excluded_from_pos: attribute(item, "exclude_from_pos_files"),
         excluded_from_bom: attribute(item, "exclude_from_bom"),
@@ -231,7 +227,6 @@ fn attribute(item: &List, word: &str) -> bool {
 }
 
 pub struct Symbol {
-    pub lib_id: String,
     pub reference: String,
     pub uuid: String,
     pub x: f64,
@@ -255,7 +250,6 @@ pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
                 .filter_map(|path| path.child("reference").map(|r| text_of(r, 0)))
                 .collect();
             Symbol {
-                lib_id: item.child("lib_id").map(|l| text_of(l, 0)).unwrap_or_default(),
                 reference: property(item, "Reference").map(|p| text_of(p, 1)).unwrap_or_default(),
                 uuid: item.child("uuid").map(|u| text_of(u, 0)).unwrap_or_default(),
                 x,

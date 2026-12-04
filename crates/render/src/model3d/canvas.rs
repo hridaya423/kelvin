@@ -184,6 +184,11 @@ impl Canvas3d {
         );
     }
 
+    pub fn studio_target(&mut self, device: &wgpu::Device, size: (u32, u32)) -> &wgpu::TextureView {
+        self.ensure_targets(device, size, 1);
+        &self.targets.as_ref().expect("made above").resolved
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,

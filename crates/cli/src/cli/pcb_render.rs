@@ -214,7 +214,7 @@ fn new_camera(job: &PcbRender) -> TrackBall {
     camera
 }
 
-fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
+pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;
@@ -251,7 +251,7 @@ pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, rep
     picture
 }
 
-fn with_scene<R>(
+pub(crate) fn with_scene<R>(
     job: &PcbRender,
     board: &Board,
     board_file: &BoardFile,

@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
@@ -63,15 +64,43 @@ pub struct Pcb {
     path_shapes: Vec<Handle>,
     marker_zoom: f64,
     pub extent: (V2, V2),
-    footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    geometry: Arc<PickGeometry>,
+    tables: Tables,
     fill_stopped: Arc<AtomicBool>,
     snapshot: Arc<Board>,
     carried_to: Option<Arc<Board>>,
-    owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
-    picks: Arc<Picks>,
-    nets: Arc<HashMap<i32, Vec<ItemId>>>,
     fill_waits: bool,
+}
+
+#[derive(Clone)]
+enum Tables {
+    Ready(Carried),
+    Coming(Arc<Coming>),
+}
+
+struct Coming {
+    tables: OnceLock<Carried>,
+    thread: Mutex<Option<JoinHandle<Carried>>>,
+}
+
+impl Coming {
+    fn spawn(make: impl FnOnce() -> Carried + Send + 'static) -> Arc<Coming> {
+        let thread = std::thread::Builder::new().name("kelvin-pick-tables".into()).spawn(make).expect("the pick tables thread starts");
+        Arc::new(Coming { tables: OnceLock::new(), thread: Mutex::new(Some(thread)) })
+    }
+
+    fn waited(&self) -> &Carried {
+        self.tables.get_or_init(|| {
+            let thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner).take().expect("the pick tables thread is joined once");
+            let started = Instant::now();
+            let tables = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            eprintln!("kelvin: pick tables wait {:.3} ms", started.elapsed().as_secs_f64() * 1000.0);
+            tables
+        })
+    }
+
+    fn ready(&self) -> bool {
+        self.tables.get().is_some() || self.thread.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(JoinHandle::is_finished)
+    }
 }
 
 pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet>>, String) {
@@ -85,11 +114,16 @@ pub fn board_page_sheet(project: Option<&kelvin_engine::project::Project>) -> Op
     sheet.map(std::sync::Arc::new)
 }
 
-fn spawn_pick_fill(board: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>>>, geometry: &Arc<PickGeometry>, stopped: Arc<AtomicBool>) {
-    let (filling, board) = (geometry.clone(), board.clone());
+fn spawn_pick_fill(board: &Arc<Board>, tables: &Tables, stopped: Arc<AtomicBool>) {
+    let (tables, board) = (tables.clone(), board.clone());
     std::thread::Builder::new()
         .name("kelvin-pick-fill".into())
         .spawn(move || {
+            let (owners, filling) = {
+                let tables = tables.get();
+                (tables.owners.clone(), tables.geometry.clone())
+            };
+            drop(tables);
             let started = Instant::now();
             owners.get_or_init(|| footprint_owners(&board));
             filling.fill(&board, || Arc::strong_count(&filling) > 1 && !stopped.load(Ordering::Relaxed));
@@ -100,7 +134,7 @@ fn spawn_pick_fill(board: &Arc<Board>, owners: Arc<OnceLock<HashMap<Kiid, usize>
 
 pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &PickGeometry) -> T + Send + 'static, waker: Option<Waker>) -> (Receiver<T>, Arc<PickGeometry>) {
     let (send, done) = channel();
-    let (geometry, board) = (pcb.geometry.clone(), pcb.board().clone());
+    let (geometry, board) = (pcb.tables.get().geometry.clone(), pcb.board().clone());
     let held = geometry.clone();
     std::thread::Builder::new()
         .name("kelvin-pick".into())
@@ -116,7 +150,7 @@ pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &Pi
 
 pub fn spawn_pick_warm(pcb: &Pcb, items: Vec<kelvin_engine::pcb::expr::item::ItemId>, pixel: f64, waker: Option<Waker>) -> Receiver<()> {
     let (send, done) = channel();
-    let (geometry, board) = (pcb.geometry.clone(), pcb.board().clone());
+    let (geometry, board) = (pcb.tables.get().geometry.clone(), pcb.board().clone());
     std::thread::Builder::new()
         .name("kelvin-pick-warm".into())
         .spawn(move || {
@@ -168,6 +202,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
     result
 }
 
+#[derive(Clone)]
 pub struct Carried {
     geometry: Arc<PickGeometry>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
@@ -192,7 +227,26 @@ fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
     thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-struct Shown {
+impl Tables {
+    fn get(&self) -> &Carried {
+        match self {
+            Tables::Ready(tables) => tables,
+            Tables::Coming(coming) => coming.waited(),
+        }
+    }
+
+    fn get_mut(&mut self) -> &mut Carried {
+        if let Tables::Coming(coming) = self {
+            *self = Tables::Ready(coming.waited().clone());
+        }
+        match self {
+            Tables::Ready(tables) => tables,
+            Tables::Coming(_) => unreachable!("the pick tables were made ready"),
+        }
+    }
+}
+
+pub struct Shown {
     builder: BoardScene,
     inputs: Inputs,
     board: Arc<Board>,
@@ -214,17 +268,9 @@ impl Shown {
     }
 }
 
-struct PickCarry {
-    owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
-    footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    picks: Arc<Picks>,
-    nets: Arc<HashMap<i32, Vec<ItemId>>>,
-}
-
-pub struct Carry {
-    picks: Option<PickCarry>,
-    geometry: Arc<PickGeometry>,
-    shown: Shown,
+pub enum Carry {
+    Picks { picks: Carried, shown: Shown },
+    Shown { geometry: Arc<PickGeometry>, shown: Shown },
 }
 
 
@@ -378,19 +424,16 @@ impl Pcb {
             }
         }
         self.repaint(scene, board, ids);
+        let shown_board = self.board().clone();
+        let tables = self.tables.get_mut();
         for f in footprints {
-            self.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
+            tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
-        let shown_geometry = std::mem::replace(&mut self.geometry, Arc::new(PickGeometry::new(board)));
-        self.geometry = Arc::new(PickGeometry::carried(shown_geometry, self.board(), board));
+        let shown_geometry = std::mem::replace(&mut tables.geometry, Arc::new(PickGeometry::new(board)));
+        tables.geometry = Arc::new(PickGeometry::carried(shown_geometry, &shown_board, board));
+        let carried = tables.clone();
         self.carried_to = Some(board.clone());
-        let picks = PickCarry {
-            owners: self.owners.clone(),
-            footprint_boxes: self.footprint_boxes.clone(),
-            picks: self.picks.clone(),
-            nets: self.nets.clone(),
-        };
-        Some(Carry { picks: Some(picks), geometry: self.geometry.clone(), shown: self.shown(scene, ids) })
+        Some(Carry::Picks { picks: carried, shown: self.shown(scene, ids) })
     }
 
     pub fn hand_over(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) -> Carry {
@@ -402,7 +445,7 @@ impl Pcb {
         }
         let mut shown = self.shown(scene, ids);
         shown.drawn.extend(early);
-        Carry { picks: None, geometry: self.geometry.clone(), shown }
+        Carry::Shown { geometry: self.tables.get().geometry.clone(), shown }
     }
 
     fn shown(&self, scene: &Scene, ids: &[Kiid]) -> Shown {
@@ -435,7 +478,14 @@ impl Pcb {
 
     pub fn start_pick_fill(&mut self) {
         if std::mem::take(&mut self.fill_waits) && !self.fill_stopped.load(Ordering::Relaxed) {
-            spawn_pick_fill(self.board(), self.owners.clone(), &self.geometry, self.fill_stopped.clone());
+            spawn_pick_fill(self.board(), &self.tables, self.fill_stopped.clone());
+        }
+    }
+
+    pub fn pick_tables_ready(&self) -> bool {
+        match &self.tables {
+            Tables::Ready(_) => true,
+            Tables::Coming(coming) => coming.ready(),
         }
     }
 
@@ -444,21 +494,19 @@ impl Pcb {
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
-        let ((mut builder, inputs, kept), carried) = std::thread::scope(|s| {
-            let (carried, shown) = match carry {
-                None => (Err(s.spawn(|| Carried::fresh(board, Arc::new(PickGeometry::new(board))))), None),
-                Some(Carry { picks: Some(c), geometry, shown }) => (Ok(Carried { geometry, owners: c.owners, footprint_boxes: c.footprint_boxes, picks: c.picks, nets: c.nets }), Some(shown)),
-                Some(Carry { picks: None, geometry, shown }) => {
-                    let old = shown.board.clone();
-                    (Err(s.spawn(move || Carried::fresh(board, Arc::new(PickGeometry::carried(geometry, &old, board))))), Some(shown))
-                }
-            };
-            let built = match shown.and_then(|shown| shown.patched(board, view.clone(), zoom)) {
-                Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
-                None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
-            };
-            (built, carried.unwrap_or_else(joined))
-        });
+        let fresh = snapshot.clone();
+        let (tables, shown) = match carry {
+            None => (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::new(&fresh))))), None),
+            Some(Carry::Picks { picks, shown }) => (Tables::Ready(picks), Some(shown)),
+            Some(Carry::Shown { geometry, shown }) => {
+                let old = shown.board.clone();
+                (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some(shown))
+            }
+        };
+        let (mut builder, inputs, kept) = match shown.and_then(|shown| shown.patched(board, view.clone(), zoom)) {
+            Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
+            None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
+        };
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let restyle = kept.is_some();
@@ -469,9 +517,7 @@ impl Pcb {
         if indexed {
             scene.build_hit_index();
         }
-        let owners = carried.owners;
         let fill_stopped = Arc::new(AtomicBool::new(false));
-        let geometry = carried.geometry;
         let pcb = Pcb {
             builder,
             inputs,
@@ -495,14 +541,10 @@ impl Pcb {
             path_shapes: Vec::new(),
             marker_zoom: zoom,
             extent,
-            footprint_boxes: carried.footprint_boxes,
-            geometry,
+            tables,
             fill_stopped,
             snapshot: snapshot.clone(),
             carried_to: None,
-            owners,
-            picks: carried.picks,
-            nets: carried.nets,
             fill_waits: true,
         };
         if restyle {
@@ -952,7 +994,7 @@ impl Pcb {
     }
 
     pub fn footprint_box(&self, f: usize, include_text: bool) -> Option<(V2, V2)> {
-        let (body, all) = self.footprint_boxes[f];
+        let (body, all) = self.tables.get().footprint_boxes[f];
         let b = if include_text { all } else { body }?;
         let side = self.side();
         let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
@@ -960,7 +1002,7 @@ impl Pcb {
     }
 
     pub fn geometry(&self) -> &PickGeometry {
-        &self.geometry
+        &self.tables.get().geometry
     }
 
     pub fn stop_fill(&self) {
@@ -968,11 +1010,11 @@ impl Pcb {
     }
 
     pub fn holds(&self, geometry: &Arc<PickGeometry>) -> bool {
-        Arc::ptr_eq(&self.geometry, geometry)
+        Arc::ptr_eq(&self.tables.get().geometry, geometry)
     }
 
     pub fn footprint_owners(&self, build: impl FnOnce() -> HashMap<Kiid, usize>) -> &HashMap<Kiid, usize> {
-        self.owners.get_or_init(build)
+        self.tables.get().owners.get_or_init(build)
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -1034,9 +1076,10 @@ impl Pcb {
     #[cfg(test)]
     pub fn complete_pick_data(&mut self) {
         let board = self.board().clone();
-        self.footprint_boxes = board.footprints.iter().map(|fp| (footprint_bbox(&board, fp, false), footprint_bbox(&board, fp, true))).collect();
-        self.geometry = Arc::new(PickGeometry::new(&board));
-        self.geometry.fill(&board, || true);
+        let tables = self.tables.get_mut();
+        tables.footprint_boxes = board.footprints.iter().map(|fp| (footprint_bbox(&board, fp, false), footprint_bbox(&board, fp, true))).collect();
+        tables.geometry = Arc::new(PickGeometry::new(&board));
+        tables.geometry.fill(&board, || true);
     }
 
     #[cfg(test)]
@@ -1050,11 +1093,11 @@ impl Pcb {
     }
 
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
-        self.picks.get(id).map_or(&[], |(_, items)| items)
+        self.tables.get().picks.get(id).map_or(&[], |(_, items)| items)
     }
 
     fn picked<'a>(&'a self, ids: &'a HashSet<Kiid>) -> impl Iterator<Item = ItemId> + 'a {
-        ids.iter().filter_map(|id| self.picks.get(id)).flat_map(|(_, items)| items.iter().copied())
+        ids.iter().filter_map(|id| self.tables.get().picks.get(id)).flat_map(|(_, items)| items.iter().copied())
     }
 
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
@@ -1062,7 +1105,7 @@ impl Pcb {
     }
 
     pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.picks.get(&id)?.0, id))).collect();
+        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.tables.get().picks.get(&id)?.0, id))).collect();
         found.sort_unstable();
         found.into_iter().map(|(_, id)| id).collect()
     }
@@ -1076,7 +1119,7 @@ impl Pcb {
     }
 
     pub fn net_bounds(&self, scene: &Scene, code: i32) -> Option<(V2, V2)> {
-        self.nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
+        self.tables.get().nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
     #[cfg(test)]
@@ -1088,7 +1131,7 @@ impl Pcb {
         let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
         for code in nets {
             let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
-            let on_net = self.nets.get(code).into_iter().flatten().copied().filter(|item| !picked.contains(item));
+            let on_net = self.tables.get().nets.get(code).into_iter().flatten().copied().filter(|item| !picked.contains(item));
             lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
         }
         let any = !lit.is_empty();

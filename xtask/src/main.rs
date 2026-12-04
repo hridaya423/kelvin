@@ -54,6 +54,7 @@ mod parity;
 mod variants;
 mod sch;
 mod sch_edit;
+mod pcb_open_save;
 mod sch_open_save;
 mod sch_scene;
 mod settings;
@@ -164,6 +165,8 @@ fn run() -> ExitCode {
         ["sch-write", file] => sch::write_one(file.as_ref()),
         ["sch-open-save"] => sch_open_save::run(None),
         ["sch-open-save", filter] => sch_open_save::run(Some(filter)),
+        ["pcb-open-save"] => pcb_open_save::run(None),
+        ["pcb-open-save", filter] => pcb_open_save::run(Some(filter)),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["frame-times", rest @ ..] => frame_times::run(rest),

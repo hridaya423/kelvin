@@ -66,11 +66,26 @@ pub fn identity(s: &State) -> El {
         .pr(4.0)
         .gap(8.0)
         .child(menus)
-        .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
-        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .child(super::workspace::tab_strip::view(s))
         .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
+        .children(super::workspace::split::possible(s).then(|| split_button(s, c)))
+}
+
+fn split_button(s: &State, c: &Colors) -> El {
+    let on = super::workspace::split::active(s);
+    super::chrome::icon_button(c, "view-split".into(), &icons::SPLIT, space::ROW_H, on)
+        .role("switch")
+        .label("Split view")
+        .focus_selected(on)
+        .help(if on { "Show one editor" } else { "Show the schematic and the board side by side" })
+        .help_keys(s.keymap.caps(Action::SplitView))
+        .on_press_tx(|s: &mut State, tx| {
+            tx.instant();
+            s.manager.shown = false;
+            s.run(Action::SplitView);
+        })
 }
 
 pub fn search_trigger(s: &State) -> El {
@@ -187,6 +202,7 @@ pub fn status(s: &State) -> El {
         .child(spacer())
         .child(right)
 }
+
 
 
 fn unsaved(s: &State) -> bool {

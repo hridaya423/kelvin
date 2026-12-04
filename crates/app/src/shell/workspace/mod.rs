@@ -1,0 +1,349 @@
+pub(crate) mod bom;
+pub(crate) mod circuit;
+mod memory;
+pub(crate) mod scenes;
+pub(crate) mod split;
+pub(crate) mod sync;
+pub(crate) mod tab_strip;
+
+use std::path::{Path, PathBuf};
+
+use super::open::Opening;
+use super::{State, View, tools};
+
+pub use memory::resident_bytes;
+
+#[derive(Default)]
+pub struct Workspace {
+    tabs: Vec<Tab>,
+    active: usize,
+    pub split: split::Split,
+    pub bom: bom::Bom,
+    pub circuit: Option<circuit::Clip>,
+}
+
+#[derive(Default)]
+struct Tab {
+    parked: Option<Box<State>>,
+    memory: Memory,
+    asked: bool,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Memory {
+    #[default]
+    Unknown,
+    Opening(u64),
+    Measured(u64),
+}
+
+pub struct TabInfo {
+    pub index: usize,
+    pub title: String,
+    pub unsaved: bool,
+    pub active: bool,
+    pub memory: Memory,
+}
+
+impl Workspace {
+    fn ensure_first(&mut self) {
+        if self.tabs.is_empty() {
+            self.tabs.push(Tab::default());
+            self.active = 0;
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.tabs.len().max(1)
+    }
+
+    pub fn active(&self) -> usize {
+        self.active
+    }
+
+    fn parked(&self) -> impl Iterator<Item = &State> {
+        self.tabs.iter().filter_map(|tab| tab.parked.as_deref())
+    }
+}
+
+pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
+    std::mem::swap(&mut from.theme, &mut to.theme);
+    std::mem::swap(&mut from.keymap, &mut to.keymap);
+    std::mem::swap(&mut from.agents, &mut to.agents);
+    std::mem::swap(&mut from.manager, &mut to.manager);
+    std::mem::swap(&mut from.background_jobs, &mut to.background_jobs);
+    std::mem::swap(&mut from.palette, &mut to.palette);
+    std::mem::swap(&mut from.updates, &mut to.updates);
+    std::mem::swap(&mut from.translations, &mut to.translations);
+    std::mem::swap(&mut from.navlib, &mut to.navlib);
+    std::mem::swap(&mut from.workspace, &mut to.workspace);
+    std::mem::swap(&mut from.ui, &mut to.ui);
+    std::mem::swap(&mut from.ui.view, &mut to.ui.view);
+    std::mem::swap(&mut from.ui.hierarchy_collapsed, &mut to.ui.hierarchy_collapsed);
+    std::mem::swap(&mut from.ui.selected_violation, &mut to.ui.selected_violation);
+    std::mem::swap(&mut from.ui.inspect, &mut to.ui.inspect);
+    std::mem::swap(&mut from.ui.marquee, &mut to.ui.marquee);
+    std::mem::swap(&mut from.ui.hover, &mut to.ui.hover);
+    from.leaving.hand_to(&mut to.leaving);
+    to.waker = from.waker.take();
+    for (canvas, old) in to.canvases.iter_mut().zip(&from.canvases) {
+        canvas.set_viewport(old.viewport());
+    }
+}
+
+fn swap_project_files(a: &mut State, b: &mut State) {
+    a.manager.swap_project(&mut b.manager);
+}
+
+pub fn tabs(s: &State) -> Vec<TabInfo> {
+    let w = &s.workspace;
+    if w.tabs.len() < 2 {
+        let title = if s.doc.project.is_empty() && matches!(s.opening, Opening::Empty) { "Kelvin".to_owned() } else { title_of(s) };
+        let memory = w.tabs.first().map_or(Memory::Unknown, |tab| tab.memory);
+        return vec![TabInfo { index: 0, title, unsaved: s.doc.dirty || s.symbol_editor.edited, active: true, memory }];
+    }
+    w.tabs
+        .iter()
+        .enumerate()
+        .map(|(index, tab)| {
+            let state = tab.parked.as_deref().unwrap_or(s);
+            TabInfo { index, title: title_of(state), unsaved: state.doc.dirty || state.symbol_editor.edited, active: index == w.active, memory: tab.memory }
+        })
+        .collect()
+}
+
+fn title_of(s: &State) -> String {
+    match &s.opening {
+        Opening::Loading { path, .. } | Opening::Failed { path, .. } if s.doc.project.is_empty() => {
+            path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+        }
+        _ if s.doc.project.is_empty() => "New tab".to_owned(),
+        _ => s.doc.project.clone(),
+    }
+}
+
+fn project_dir(s: &State) -> Option<PathBuf> {
+    match (&s.opening, s.engine.as_ref()) {
+        (_, Some(engine)) => Some(engine.design().dir.clone()),
+        (Opening::Loading { path, .. } | Opening::Failed { path, .. }, None) => Some(directory_of(path)),
+        _ => None,
+    }
+}
+
+fn directory_of(path: &Path) -> PathBuf {
+    if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+pub fn tab_of(s: &State, path: &Path) -> Option<usize> {
+    let wanted = directory_of(path);
+    let w = &s.workspace;
+    if w.tabs.is_empty() {
+        return project_dir(s).filter(|dir| same_dir(dir, &wanted)).map(|_| 0);
+    }
+    w.tabs.iter().enumerate().find_map(|(index, tab)| {
+        let state = tab.parked.as_deref().unwrap_or(s);
+        project_dir(state).filter(|dir| same_dir(dir, &wanted)).map(|_| index)
+    })
+}
+
+pub fn parked_scenes(s: &State) -> Vec<u64> {
+    s.workspace.parked().flat_map(|state| state.canvases.iter().map(|canvas| canvas.scene.id())).collect()
+}
+
+pub fn busy(s: &State) -> bool {
+    s.engine_running() || s.saving.is_some() || super::modal_open(s) || s.confirm.is_open()
+}
+
+fn settle(s: &mut State) {
+    tools::selection_tool(s);
+    s.finish_edit();
+    s.ui.marquee = None;
+    s.ui.pointer = None;
+    s.ui.pointer_held = None;
+}
+
+pub fn activate(s: &mut State, index: usize) -> bool {
+    s.workspace.ensure_first();
+    if index == s.workspace.active || index >= s.workspace.tabs.len() || busy(s) {
+        return false;
+    }
+    let Some(mut incoming) = s.workspace.tabs[index].parked.take() else { return false };
+    settle(s);
+    let left = s.workspace.active;
+    hand_app_to(s, &mut incoming);
+    swap_project_files(s, &mut incoming);
+    std::mem::swap(s, &mut *incoming);
+    s.workspace.tabs[left].parked = Some(incoming);
+    s.workspace.active = index;
+    s.manager.shown = s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. });
+    s.emphasize();
+    true
+}
+
+pub fn step(s: &mut State, forward: bool) -> bool {
+    let count = s.workspace.count();
+    if count < 2 {
+        return false;
+    }
+    let next = if forward { (s.workspace.active + 1) % count } else { (s.workspace.active + count - 1) % count };
+    activate(s, next)
+}
+
+fn park_and_add(s: &mut State) {
+    s.workspace.ensure_first();
+    settle(s);
+    let mut fresh = Box::new(State::blank());
+    let left = s.workspace.active;
+    hand_app_to(s, &mut fresh);
+    swap_project_files(s, &mut fresh);
+    std::mem::swap(s, &mut *fresh);
+    s.workspace.tabs[left].parked = Some(fresh);
+    s.workspace.tabs.push(Tab::default());
+    s.workspace.active = s.workspace.tabs.len() - 1;
+    s.ui.view = View::Board;
+}
+
+pub fn new_tab(s: &mut State) {
+    if busy(s) {
+        return;
+    }
+    if s.engine.is_none() && matches!(s.opening, Opening::Empty) {
+        crate::project_manager::start(s);
+        return;
+    }
+    park_and_add(s);
+    crate::project_manager::start(s);
+}
+
+pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> bool {
+    if let Some(index) = tab_of(s, &file) {
+        s.manager.shown = false;
+        if index != s.workspace.active() {
+            activate(s, index);
+        }
+        return true;
+    }
+    if s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
+        return false;
+    }
+    if busy(s) {
+        return true;
+    }
+    park_and_add(s);
+    crate::project_manager::open_in_place(s, file, override_foreign);
+    true
+}
+
+pub fn close_active(s: &mut State) {
+    if busy(s) {
+        return;
+    }
+    s.before_leaving_the_project(remove_active);
+}
+
+pub fn close_tab(s: &mut State, index: usize) {
+    if index != s.workspace.active() && !activate(s, index) {
+        return;
+    }
+    close_active(s);
+}
+
+fn remove_active(s: &mut State) {
+    crate::project_manager::close_current(s);
+    s.workspace.ensure_first();
+    if s.workspace.tabs.len() == 1 {
+        s.switch_project(None);
+        s.workspace.tabs[0].memory = Memory::Unknown;
+        crate::project_manager::start(s);
+        return;
+    }
+    let closing = s.workspace.active;
+    let next = if closing + 1 < s.workspace.tabs.len() { closing + 1 } else { closing - 1 };
+    let mut incoming = s.workspace.tabs[next].parked.take().expect("a parked tab holds its project");
+    hand_app_to(s, &mut incoming);
+    swap_project_files(s, &mut incoming);
+    std::mem::swap(s, &mut *incoming);
+    super::drop_later(incoming.engine.take());
+    super::drop_later(incoming.pcb.take());
+    drop(incoming);
+    s.workspace.tabs.remove(closing);
+    s.workspace.active = if next > closing { next - 1 } else { next };
+    s.emphasize();
+}
+
+pub fn holds(s: &State) -> bool {
+    s.workspace.parked().any(|state| state.saving.is_some() || state.unsaved_work())
+}
+
+pub fn ask_before_quit(s: &mut State, quit: impl FnOnce(&mut State) + 'static) {
+    s.workspace.ensure_first();
+    for tab in &mut s.workspace.tabs {
+        tab.asked = false;
+    }
+    ask_next(s, Box::new(quit));
+}
+
+fn ask_next(s: &mut State, quit: Box<dyn FnOnce(&mut State)>) {
+    let active = s.workspace.active;
+    if !s.workspace.tabs[active].asked {
+        s.workspace.tabs[active].asked = true;
+        return s.before_leaving_the_project(move |s| ask_next(s, quit));
+    }
+    let waiting = s.workspace.tabs.iter().position(|tab| !tab.asked && tab.parked.as_deref().is_some_and(State::unsaved_work));
+    match waiting {
+        Some(index) => {
+            activate(s, index);
+            ask_next(s, quit);
+        }
+        None => quit(s),
+    }
+}
+
+pub fn left(s: &mut State) {
+    for tab in &mut s.workspace.tabs {
+        let Some(parked) = tab.parked.as_deref_mut() else { continue };
+        parked.finish_saving();
+        let keep = parked.unsaved_work() && !tab.asked;
+        parked.close_autosave(keep);
+        crate::project_manager::release(parked, keep);
+    }
+}
+
+pub fn poll(s: &mut State, now: f64) -> bool {
+    measure(s);
+    bom::refresh(s);
+    let mut changed = split::follow(s) | sync::poll(s, now);
+    for tab in &mut s.workspace.tabs {
+        if let Some(parked) = tab.parked.as_deref_mut() {
+            changed |= parked.autosave_tick(now);
+        }
+    }
+    changed
+}
+
+fn measure(s: &mut State) {
+    let loading = matches!(s.opening, Opening::Loading { .. });
+    let settled = matches!(s.opening, Opening::Ready) && s.connecting.is_none() && s.rebuilding.is_none();
+    s.workspace.ensure_first();
+    let active = s.workspace.active;
+    let memory = s.workspace.tabs[active].memory;
+    s.workspace.tabs[active].memory = match memory {
+        Memory::Unknown | Memory::Measured(_) if loading => resident_bytes().map_or(Memory::Unknown, Memory::Opening),
+        Memory::Opening(before) if settled => resident_bytes().map_or(Memory::Unknown, |after| {
+            let added = after.saturating_sub(before);
+            eprintln!("kelvin: {} added {:.0} MB resident", s.doc.project, added as f64 / 1e6);
+            Memory::Measured(added)
+        }),
+        other => other,
+    };
+}
+
+#[cfg(test)]
+mod tests;

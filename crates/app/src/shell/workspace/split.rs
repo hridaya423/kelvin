@@ -1,0 +1,167 @@
+use rune::{Cursor, Drag, El, Phase, PointerEvent, Tx, el, row};
+
+use super::super::open::Opening;
+use super::super::{BOARD, SHEET, State, View, stage, tools};
+use crate::theme::{motion, stroke};
+
+pub const DIVIDER: f32 = 9.0;
+const NARROWEST: f32 = 0.18;
+const SYNC_TOP: f32 = super::super::board_strip::BOTTOM + 8.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Split {
+    pub on: bool,
+    pub sheet_share: f32,
+    pub full: Option<View>,
+}
+
+impl Default for Split {
+    fn default() -> Split {
+        Split { on: false, sheet_share: 0.5, full: None }
+    }
+}
+
+fn split(s: &State) -> Split {
+    s.workspace.split
+}
+
+pub fn possible(s: &State) -> bool {
+    matches!(s.opening, Opening::Ready) && s.sheets.is_some() && s.board_drawn()
+}
+
+pub fn active(s: &State) -> bool {
+    split(s).on && possible(s) && matches!(s.ui.view, View::Board | View::Schematic)
+}
+
+pub fn showing_both(s: &State) -> bool {
+    active(s) && split(s).full.is_none()
+}
+
+pub fn shows(s: &State, view: View) -> bool {
+    s.ui.view == view || (showing_both(s) && matches!(view, View::Board | View::Schematic))
+}
+
+pub fn toggle(s: &mut State) {
+    if !possible(s) {
+        let why = if s.engine.is_none() { "Open a project with a schematic and a board." } else if s.sheets.is_none() { "This project has no schematic." } else { "This project has no board." };
+        s.toast("Split view needs both editors", why, false);
+        return;
+    }
+    let on = !s.workspace.split.on;
+    s.workspace.split = Split { on, full: None, ..s.workspace.split };
+    if on && !matches!(s.ui.view, View::Board | View::Schematic) {
+        s.set_view(View::Board);
+    }
+}
+
+pub fn full_width(s: &mut State) {
+    if !active(s) {
+        return toggle(s);
+    }
+    let view = s.ui.view;
+    s.workspace.split.full = if s.workspace.split.full == Some(view) { None } else { Some(view) };
+}
+
+pub fn focus(s: &mut State, view: View) {
+    if s.ui.view != view && active(s) {
+        s.set_view(view);
+    }
+}
+
+fn index_view(index: usize) -> View {
+    if index == SHEET { View::Schematic } else { View::Board }
+}
+
+pub fn primary_at<const INDEX: usize>(s: &mut State, d: &Drag, tx: &mut Tx) {
+    if d.phase == Phase::Down {
+        focus(s, index_view(INDEX));
+    }
+    if s.ui.view == index_view(INDEX) {
+        tools::primary(s, d, tx);
+    }
+}
+
+pub fn secondary_at(s: &mut State, index: usize, e: PointerEvent, tx: &mut Tx) {
+    focus(s, index_view(index));
+    tools::secondary(s, e, tx);
+}
+
+pub fn takes_pointer(s: &State, index: usize) -> bool {
+    !active(s) || s.ui.view == index_view(index)
+}
+
+fn pane(s: &State, view: View, share: Option<f32>) -> El {
+    let index = if view == View::Schematic { SHEET } else { BOARD };
+    let focused = s.ui.view == view;
+    let canvas = stage::slot(s, index).secondary_on_down(stage::menu_on_press(s));
+    let body = el().key(format!("pane-{}", view.name())).h_full().clip_rounded(0.0).child(canvas);
+    let body = match share {
+        Some(share) => body.w_frac(share),
+        None => body.grow(1.0).min_w(0.0),
+    };
+    let body = if focused { body.children(stage::canvas_overlays(s, true)) } else { body };
+    let sync = (view == View::Board).then(|| super::sync::view(s)).flatten();
+    body.children(sync.map(|badge| row().key("sync-row").pin(Some(0.0), Some(SYNC_TOP), Some(0.0), None).justify_center().child(badge)))
+}
+
+fn divider(s: &State) -> El {
+    let c = &s.theme.c;
+    let line = el().key("split-line").w(stroke::HAIRLINE).h_full().fill(c.rule);
+    el().key("split-divider")
+        .w(DIVIDER)
+        .h_full()
+        .center()
+        .role("separator")
+        .label("Split divider")
+        .help("Drag to resize, double-click to share evenly")
+        .cursor(Cursor::ResizeColumn)
+        .hover(c.hover)
+        .motion(motion::FAST)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            let left = s.canvases[SHEET].viewport()[0] as f32;
+            let right = s.canvases[BOARD].viewport()[0] as f32;
+            let total = left + right + DIVIDER;
+            if total <= DIVIDER {
+                return;
+            }
+            if d.phase == Phase::Down {
+                d.data = left;
+                if d.clicks == 2 {
+                    s.workspace.split.sheet_share = 0.5;
+                    return;
+                }
+            }
+            s.workspace.split.sheet_share = ((d.data + d.dx) / total).clamp(NARROWEST, 1.0 - NARROWEST);
+        })
+        .child(line)
+}
+
+pub fn view(s: &State) -> El {
+    let Split { sheet_share, full, .. } = split(s);
+    let both = row().key("split").w_full().h_full();
+    match full {
+        Some(view) => both.child(pane(s, view, None)),
+        None => both.child(pane(s, View::Schematic, Some(sheet_share))).child(divider(s)).child(pane(s, View::Board, None)),
+    }
+}
+
+pub fn follow(s: &mut State) -> bool {
+    if !showing_both(s) || !s.probe_other {
+        return false;
+    }
+    s.probe_other = false;
+    if !s.cross_probing().cross_probing_on_selection {
+        return false;
+    }
+    let other = if s.ui.view == View::Board { View::Schematic } else { View::Board };
+    let receiver = if other == View::Board { &s.ui.pcbnew.base.params } else { &s.ui.eeschema.base.params };
+    let (center, zoom) = (receiver.cross_probing_center_on_items, receiver.cross_probing_zoom_to_fit);
+    if other == View::Schematic {
+        s.go_to_selected_sheet();
+    }
+    if center && let Some((lo, hi)) = s.selection_bounds_in(other) {
+        s.probe_in(other, lo, hi, false, zoom);
+    }
+    true
+}

@@ -31,6 +31,7 @@ glyph!(SHEETS, "kelvin-sheets", r#"<rect x="3.5" y="2.5" width="9" height="11" r
 glyph!(SIDEBAR, "kelvin-sidebar", r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3V13"/>"#);
 glyph!(PANEL_HIDE, "kelvin-panel-hide", r#"<path d="M4 8H12"/>"#);
 glyph!(PLUS, "kelvin-plus", r#"<path d="M4 8H12M8 4V12"/>"#);
+glyph!(SPLIT, "kelvin-split", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M8 3.5V12.5"/>"#);
 glyph!(POINTER, "kelvin-pointer", r#"<path d="M4.5 2.5V12.5L7 10L8.75 13.5L10.25 12.75L8.5 9.25H12Z"/>"#);
 glyph!(LINE, "kelvin-line", r#"<path d="M4.5 11.5L11.5 4.5"/><circle cx="3.5" cy="12.5" r="1.25"/><circle cx="12.5" cy="3.5" r="1.25"/>"#);
 glyph!(RECTANGLE, "kelvin-rectangle", r#"<rect x="2.5" y="4" width="11" height="8" rx="0.75"/>"#);

@@ -133,6 +133,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_increment::TEXT_INCREMENT,
     super::sch_bus_migration::BUS_MIGRATION_APPLY,
     sch_clipboard::CLIPBOARD_PASTE,
+    super::circuit::CIRCUIT_PASTE,
     sch_clipboard::ITEM_DUPLICATE,
     sch_align::ITEM_ALIGN,
     sch_move_to_sheet::ITEM_MOVE_TO_SHEET,

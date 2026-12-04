@@ -103,14 +103,14 @@ pub(super) const ITEM_DUPLICATE: CommandDef = CommandDef {
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PasteMode {
+pub(super) enum PasteMode {
     Unique,
     Keep,
     Remove,
 }
 
 #[derive(Clone, Copy)]
-enum Anchor {
+pub(super) enum Anchor {
     TopLeft,
     Nearest(V2),
 }
@@ -122,7 +122,7 @@ struct PastedSheet {
     virtual_page: usize,
 }
 
-fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> Result<SheetPath, CommandError> {
+pub(super) fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> Result<SheetPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
     let found = match page {
@@ -162,7 +162,7 @@ fn copy_selection(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<SchItem>)
     Ok((doc, items))
 }
 
-fn copy_text(design: &Design, ids: &[Kiid], page: Option<&str>) -> Result<(DocId, SheetPath, String), CommandError> {
+pub(super) fn copy_text(design: &Design, ids: &[Kiid], page: Option<&str>) -> Result<(DocId, SheetPath, String), CommandError> {
     let (doc, items) = copy_selection(design, ids)?;
     let current = current_sheet(design, doc, page)?;
     let mut ctx = design.schematic().save_context(current.screen);
@@ -202,13 +202,13 @@ fn clipboard_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         _ => PasteMode::Unique,
     });
     let at = args.opt_point("at").map(|at| sch_create::point_iu("at", at)).transpose()?;
-    paste(commit, doc, &current, args.text("text"), special, args.bool("auto_annotate"), at.map(|at| (at, Anchor::TopLeft)))
+    paste(commit, doc, &current, args.text("text"), special, args.bool("auto_annotate"), at.map(|at| (at, Anchor::TopLeft))).map(drop)
 }
 
 fn item_duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, current, text) = copy_text(commit.design(), args.ids("ids"), args.opt_text("page"))?;
     let at = args.opt_point("at").map(|at| sch_create::point_iu("at", at)).transpose()?;
-    paste(commit, doc, &current, &text, None, args.bool("auto_annotate"), at.map(|at| (at, Anchor::Nearest(at))))
+    paste(commit, doc, &current, &text, None, args.bool("auto_annotate"), at.map(|at| (at, Anchor::Nearest(at)))).map(drop)
 }
 
 fn update_pasted_symbol(symbol: &mut Symbol, paste_path: &KiidPath, clip_path: &KiidPath, force_keep: bool, project_name: &str) {
@@ -346,7 +346,7 @@ fn unique_sheet_name(name: &str, existing: &BTreeSet<String>) -> String {
     candidate
 }
 
-fn paste(
+pub(super) fn paste(
     commit: &mut Commit,
     doc: DocId,
     current: &SheetPath,
@@ -354,7 +354,7 @@ fn paste(
     special: Option<PasteMode>,
     annotate_automatic: bool,
     placement: Option<(V2, Anchor)>,
-) -> Result<(), CommandError> {
+) -> Result<BTreeMap<Kiid, Kiid>, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let (items, clip_libs) = sch_item::parse_text(text).unwrap_or_else(|_| {
         let mut item = Text::new(Kiid::random());
@@ -523,15 +523,15 @@ fn paste(
         prune_orphaned_instances(commit, &project_name)?;
     }
 
-    let Some((at, anchor)) = placement else { return Ok(()) };
-    let Some(reference_point) = reference_point(commit.design(), doc, &selection, anchor) else { return Ok(()) };
+    let Some((at, anchor)) = placement else { return Ok(renamed) };
+    let Some(reference_point) = reference_point(commit.design(), doc, &selection, anchor) else { return Ok(renamed) };
     let delta = at - reference_point;
     if delta != V2::ZERO {
         for id in moved {
             commit.modify(doc, id, |item| item.move_by(delta))?;
         }
     }
-    Ok(())
+    Ok(renamed)
 }
 
 fn assign_pasted_pages(

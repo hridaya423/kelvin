@@ -47,6 +47,7 @@ mod sch_highlight;
 mod edit_tail;
 mod engine_away;
 pub(crate) mod words;
+pub(crate) mod workspace;
 pub use engine_away::{holds, holds_input};
 mod history;
 mod hud;
@@ -362,7 +363,7 @@ use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, Te
 use serde_json::json;
 
 pub use model::LayerId;
-pub use stage::canvases;
+pub use stage::{canvases, kept_scenes};
 pub use viewer3d::Viewer3dGpu;
 pub use viewer3d::preview::slot as footprint_3d_slot;
 
@@ -627,6 +628,8 @@ pub struct State {
     pub revert_armed: bool,
     pub imperial_unit: Units,
     pub idle_units: [(Units, Units); 6],
+    pub workspace: workspace::Workspace,
+    pub sync: workspace::sync::Sync,
 }
 
 pub(crate) fn grid_nm(size: &str) -> i64 {
@@ -909,6 +912,8 @@ impl State {
             revert_armed: false,
             imperial_unit: Units::Inch,
             idle_units: [(Units::Mm, Units::Inch); 6],
+            workspace: workspace::Workspace::default(),
+            sync: workspace::sync::Sync::default(),
         }
     }
 }
@@ -1124,7 +1129,7 @@ impl State {
     }
 
     fn repaint_board_detail(&mut self) -> bool {
-        if self.ui.view != View::Board {
+        if !workspace::split::shows(self, View::Board) {
             return false;
         }
         let Some(pcb) = self.pcb.as_mut() else { return false };
@@ -1133,7 +1138,7 @@ impl State {
     }
 
     fn repaint_sheet_detail(&mut self) -> bool {
-        if self.ui.view != View::Schematic || self.ghost() {
+        if !workspace::split::shows(self, View::Schematic) || self.ghost() {
             return false;
         }
         let now = self.ui.now;
@@ -1297,6 +1302,7 @@ impl State {
     }
 
     fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
+        workspace::sync::mark_stale(self);
         self.finish_edit();
         let mut rebuild = None;
         let mut documents = Some(move |s: &mut State| s.refresh_documents(sheets));
@@ -2021,6 +2027,18 @@ impl State {
                     self.symbol_pin_library(pinned);
                 }
             }
+            Action::NewTab => workspace::new_tab(self),
+            Action::NextTab => {
+                workspace::step(self, true);
+            }
+            Action::PreviousTab => {
+                workspace::step(self, false);
+            }
+            Action::SplitView => workspace::split::toggle(self),
+            Action::FullWidthPane => workspace::split::full_width(self),
+            Action::ToggleBom => workspace::bom::toggle(self),
+            Action::CopyCircuit => workspace::circuit::copy(self),
+            Action::PasteCircuit => workspace::circuit::paste(self),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -2862,7 +2880,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -3065,7 +3083,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None))
             .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
             .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e), None))
-            .children(history::view(s).map(|h| chrome_stop(row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h), 7)));
+            .children(history::view(s).map(|h| chrome_stop(row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h), 7)))
+            .children(workspace::bom::view(s).map(|b| chrome_stop(row().key("bom-row").pin(Some(e), None, Some(e), Some(bottom + 8.0)).justify_center().child(b), 7)));
     }
     let strips = s.ui.panels && !s.manager.shown;
     root.children(strips.then(|| symbol_editor::tool_strip(s)).flatten().map(|strip| chrome_stop(strip, 2)))
@@ -3076,6 +3095,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(find_bar::view(s).map(|bar| bar.tab_index(2)))
         .children(console::view(s))
         .children(vertex_pane::overlay(s))
+        .children(workspace::sync::view(s).filter(|_| !workspace::split::showing_both(s) && !s.manager.shown).map(|badge| row().key("sync-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(badge)))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
@@ -3434,6 +3454,14 @@ fn close_up_3d(s: &mut State) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("workspace-tabs", workspace::scenes::tabs),
+    ("workspace-split", workspace::scenes::split_view),
+    ("workspace-split-full", workspace::scenes::split_full),
+    ("workspace-sync", workspace::scenes::sync_badge),
+    ("workspace-sync-open", workspace::scenes::sync_open),
+    ("workspace-sync-split", workspace::scenes::sync_split),
+    ("workspace-bom", workspace::scenes::bom_panel),
+    ("workspace-circuit", workspace::scenes::circuit_pasted),
     ("plugin-palette", plugins::scenes::palette),
     ("plugin-form", plugins::scenes::form),
     ("plugin-suggestions", plugins::scenes::suggestions),
@@ -5622,21 +5650,7 @@ fn setup_page(s: &mut State, action: Action, title: &str) {
 impl State {
     pub fn switch_project(&mut self, path: Option<PathBuf>) {
         let mut fresh = State::blank();
-        std::mem::swap(&mut fresh.keymap, &mut self.keymap);
-        std::mem::swap(&mut fresh.agents, &mut self.agents);
-        std::mem::swap(&mut fresh.manager, &mut self.manager);
-        std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
-        std::mem::swap(&mut fresh.palette, &mut self.palette);
-        std::mem::swap(&mut fresh.updates, &mut self.updates);
-        self.leaving.hand_to(&mut fresh.leaving);
-        fresh.waker = self.waker.take();
-        fresh.ui.layer_colors = self.ui.layer_colors;
-        fresh.ui.toasts = std::mem::take(&mut self.ui.toasts);
-        fresh.ui.next_toast = self.ui.next_toast;
-        fresh.ui.now = self.ui.now;
-        for (canvas, old) in fresh.canvases.iter_mut().zip(&self.canvases) {
-            canvas.set_viewport(old.viewport());
-        }
+        workspace::hand_app_to(self, &mut fresh);
         *self = fresh;
         let Some(path) = path else { return };
         match self.waker.clone() {

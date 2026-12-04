@@ -1,6 +1,7 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod circuit;
 mod inspection;
 mod sch_inspection;
 pub mod commands;

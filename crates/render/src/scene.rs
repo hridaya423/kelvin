@@ -358,6 +358,10 @@ impl Scene {
         self.layers.len()
     }
 
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub fn layer_style(&self, layer: LayerId) -> LayerStyle {
         self.layers[layer.0 as usize].style
     }

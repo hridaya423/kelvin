@@ -16,21 +16,38 @@ struct FrameStats {
 
 pub struct CanvasCompositor<S> {
     access: fn(&mut S) -> &mut [Canvas],
+    kept: fn(&S) -> Vec<u64>,
     gpu: Option<Gpu>,
     moving: bool,
     stats: FrameStats,
 }
 
+const PARKED_MAX: usize = 6;
+
 struct Gpu {
     key: DeviceKey,
     renderers: Vec<Option<Renderer>>,
+    parked: Vec<Renderer>,
     timer: Option<Timer>,
     recorded_shares: Vec<f32>,
 }
 
 impl<S: 'static> CanvasCompositor<S> {
     pub fn new(access: fn(&mut S) -> &mut [Canvas]) -> CanvasCompositor<S> {
-        CanvasCompositor { access, gpu: None, moving: false, stats: FrameStats::default() }
+        CanvasCompositor { access, kept: |_| Vec::new(), gpu: None, moving: false, stats: FrameStats::default() }
+    }
+
+    pub fn keeping(self, kept: fn(&S) -> Vec<u64>) -> CanvasCompositor<S> {
+        CanvasCompositor { kept, ..self }
+    }
+}
+
+fn park(parked: &mut Vec<Renderer>, renderer: Option<Renderer>) {
+    let Some(renderer) = renderer else { return };
+    parked.retain(|kept| kept.scene_id() != renderer.scene_id());
+    parked.push(renderer);
+    if parked.len() > PARKED_MAX {
+        parked.remove(0);
     }
 }
 
@@ -82,7 +99,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let started = Instant::now();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
-            self.gpu = Some(Gpu { key, renderers: Vec::new(), timer: Timer::new(f.device, f.queue), recorded_shares: Vec::new() });
+            self.gpu = Some(Gpu { key, renderers: Vec::new(), parked: Vec::new(), timer: Timer::new(f.device, f.queue), recorded_shares: Vec::new() });
         }
         let _ = f.device.poll(wgpu::PollType::Poll);
         let gpu = self.gpu.as_mut().expect("made above");
@@ -92,9 +109,11 @@ impl<S: 'static> CanvasCompositor<S> {
         let clock = f.rt.t;
         let format = f.format;
         let calm = f.rt.system_reduced_motion();
+        let kept = (self.kept)(&f.rt.state);
         let canvases = (self.access)(&mut f.rt.state);
         let slots: Vec<Option<[f32; 4]>> = (0..canvases.len()).map(|i| slot_rect(&f.rt.instances, CANVAS_MARK + i as u32)).collect();
         gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
+        gpu.parked.retain(|parked| kept.contains(&parked.scene_id()));
         if let Some([scene, ui]) = reading {
             let shares = std::mem::take(&mut gpu.recorded_shares);
             let mut sharing = gpu.renderers.iter_mut().zip(&shares).filter(|(_, s)| **s > 0.0);
@@ -121,7 +140,17 @@ impl<S: 'static> CanvasCompositor<S> {
                 canvas.gpu = Some(GpuParts { key, device: device.clone(), queue: queue.clone(), format });
             }
             if let Some(prepared) = canvas.prepared.take() {
+                if renderer.as_ref().is_some_and(|held| kept.contains(&held.scene_id())) {
+                    park(&mut gpu.parked, renderer.take());
+                }
                 *renderer = (prepared.key == key).then_some(prepared.renderer);
+            }
+            let wanted = canvas.scene.id();
+            if renderer.as_ref().is_some_and(|held| held.scene_id() != wanted) {
+                let found = gpu.parked.iter().position(|parked| parked.scene_id() == wanted).map(|at| gpu.parked.remove(at));
+                if found.is_some() || renderer.as_ref().is_some_and(|held| kept.contains(&held.scene_id())) {
+                    park(&mut gpu.parked, std::mem::replace(renderer, found));
+                }
             }
             canvas.calm = calm;
             self.moving |= canvas.step(clock);

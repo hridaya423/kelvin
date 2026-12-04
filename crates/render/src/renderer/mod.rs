@@ -548,6 +548,10 @@ impl Renderer {
         }
     }
 
+    pub fn scene_id(&self) -> u64 {
+        self.scene_id
+    }
+
     pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &mut Scene) {
         if let Some(staged) = scene.staged.take() {
             self.scene_id = scene.id;

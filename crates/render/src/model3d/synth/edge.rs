@@ -121,6 +121,30 @@ pub fn coax(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
     Some(())
 }
 
+pub fn cage(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
+    let facing = facing(local)?;
+    let tall = name.labelled("H").unwrap_or(if name.has("qsfp") { 9.5 } else { 9.8 });
+    let width = facing.width;
+    let depth = facing.far - facing.near;
+    slab(builder, palette::STEEL, &facing, [facing.near, facing.far], width, [0.05, tall], 0.35);
+    let mouth = |inset: f32| shift(&rounded_rect(width - 2.0 * inset, tall - 2.0 * inset, 0.25, 4), [0.0, tall / 2.0 + 0.02]);
+    builder.flat(palette::STEEL, &facing.cross, &triangulate(&mouth(0.1)), facing.far + 0.008);
+    builder.flat(palette::CAVITY, &facing.cross, &triangulate(&mouth(0.55)), facing.far + 0.016);
+    let rows = ((depth - 6.0) / 4.0).floor().clamp(0.0, 12.0) as u32;
+    let columns = ((width - 3.0) / 2.6).floor().clamp(1.0, 7.0) as u32;
+    for row in 0..rows {
+        for column in 0..columns {
+            let across = (column as f32 - (columns as f32 - 1.0) / 2.0) * 2.6;
+            let along = facing.near + 4.0 + row as f32 * 4.0;
+            let slot = shift(&rounded_rect(1.1, 2.4, 0.5, 4), [along, across]);
+            let top = Frame { origin: [facing.cross.origin[0], facing.cross.origin[1], tall + 0.012], x: facing.cross.z, y: facing.cross.x, z: [0.0, 0.0, 1.0] };
+            builder.flat(palette::CAVITY, &top, &triangulate(&slot), 0.0);
+        }
+    }
+    legs(builder, local, 0.3);
+    Some(())
+}
+
 pub fn resistor_network(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let pads: Vec<&LocalPad> = through(local).collect();
     let row = Rect::around(pads.iter().map(|pad| pad.at))?;

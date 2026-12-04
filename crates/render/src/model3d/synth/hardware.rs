@@ -122,7 +122,7 @@ pub fn connector(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Optio
     let [w, h] = body.size();
     let low = w.min(h);
     let cage = name.has("cage") || name.has("sfp") || name.has("rj45") || name.has("hdmi") || name.has("dsub") && !name.has("housed");
-    let cream = name.has("jst") || name.has("picoblade") || name.has("molex") && !name.has("mini-fit") && !name.has("usb") || name.has("natural");
+    let cream = name.has("jst") || name.has("picoblade") || name.has("mini-fit") || name.has("molex") && !name.has("usb") && !name.has("hermaphroditic") && !name.has("mezzanine") || name.has("natural");
     let finish = if cage { palette::STEEL } else if cream { palette::PLASTIC_CREAM } else { palette::PLASTIC_BLACK };
     let tall = name.labelled("H").or_else(|| name.height()).filter(|value| *value > 0.5 && *value < 30.0).unwrap_or_else(|| {
         if name.has("m.2") || name.has("ffc") || name.has("fpc") {

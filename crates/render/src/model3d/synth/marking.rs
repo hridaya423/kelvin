@@ -12,7 +12,8 @@ use super::palette::Finish;
 const FONT_UNIT: f32 = 1_000_000.0;
 
 pub fn shown(value: &str) -> String {
-    let first = value.split(['/', ' ', '_', ',', '(', ';']).next().unwrap_or("");
+    let mut tokens = value.split(['/', ' ', '_', ',', '(', ';']);
+    let first = tokens.find(|token| !matches!(*token, "" | "R" | "C" | "L" | "D" | "LED" | "FB" | "Q" | "U" | "J")).unwrap_or("");
     if first == "~" || first.starts_with('$') {
         return String::new();
     }

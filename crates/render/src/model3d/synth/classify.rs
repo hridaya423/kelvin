@@ -47,6 +47,7 @@ pub enum Package {
     DSub,
     Coax,
     ResistorNetwork,
+    Cage,
     Block,
 }
 
@@ -96,6 +97,7 @@ impl Package {
             Package::DSub => "D-sub connector",
             Package::Coax => "coaxial connector",
             Package::ResistorNetwork => "resistor network",
+            Package::Cage => "module cage",
             Package::Block => "generic body",
         }
     }
@@ -113,6 +115,8 @@ pub fn is_not_a_part(local: &Local) -> bool {
     let reference = local.reference.to_ascii_uppercase();
     let prefix: String = reference.chars().take_while(char::is_ascii_alphabetic).collect();
     NOT_PARTS.iter().any(|word| name.contains(word))
+        || name.ends_with("mounting_holes")
+        || name.ends_with("mountingholes")
         || NOT_PART_STARTS.iter().any(|start| name.starts_with(start) || value.starts_with(start))
         || name.starts_with("jumper") && local.electrical().all(|pad| !pad.through_hole)
         || matches!(prefix.as_str(), "TP" | "FID" | "MH" | "LOGO" | "REF" | "G" | "NT")
@@ -136,6 +140,8 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::ResistorNetwork
     } else if has(&["dsub", "d-sub"]) && has(&["horizontal"]) && through {
         Package::DSub
+    } else if has(&["sfp", "qsfp"]) && has(&["cage"]) {
+        Package::Cage
     } else if has(&["bnc", "subclic", "coaxial", "mcx", "mmcx"]) || starts(&["sma_", "smb_", "u.fl", "conn_coax"]) {
         Package::Coax
     } else if starts(&["dip-", "dip_", "pdip", "cerdip"]) && through {
@@ -287,6 +293,7 @@ pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Pac
         Package::DSub => edge::d_sub(builder, local, name),
         Package::Coax => edge::coax(builder, local, name),
         Package::ResistorNetwork => edge::resistor_network(builder, local, name),
+        Package::Cage => edge::cage(builder, local, name),
         Package::Block => hardware::block(builder, local, name),
     }
 }

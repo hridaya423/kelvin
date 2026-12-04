@@ -73,6 +73,10 @@ impl ModelCache {
         self
     }
 
+    pub fn resolves_as_configured(&self, file_name: &str, base_path: &str) -> bool {
+        self.resolver.resolve_for_load(file_name, base_path).is_some()
+    }
+
     pub fn resolve_loadable(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
         locate_in(&self.resolver, &self.installed_dirs, file_name, base_path)
     }

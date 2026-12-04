@@ -4,6 +4,7 @@ mod components;
 mod gltf;
 mod materials;
 mod mesh;
+mod pcb3d;
 mod quat;
 mod raster;
 #[cfg(test)]
@@ -17,6 +18,8 @@ use kelvin_engine::pcb::export::Reporter;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::project::Project;
 use serde_json::json;
+
+pub use pcb3d::{pcb3d, Pcb3dSummary};
 
 use gltf::{Document, Node};
 use materials::Materials;
@@ -56,6 +59,7 @@ pub struct Summary {
 #[derive(Debug)]
 pub enum ExportError {
     Board(String),
+    Files(String),
     NoOutline,
 }
 
@@ -63,6 +67,7 @@ impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExportError::Board(message) => write!(f, "the 3D layers could not be built: {message}"),
+            ExportError::Files(message) => write!(f, "{message}"),
             ExportError::NoOutline => write!(f, "the board has no closed outline on Edge.Cuts"),
         }
     }
@@ -73,12 +78,12 @@ impl std::error::Error for ExportError {}
 pub struct Input<'a> {
     pub board: &'a Board,
     pub project: Option<&'a Project>,
-    pub directory: &'a Path,
+    pub file: &'a Path,
     pub name: &'a str,
 }
 
 pub fn model_cache(input: &Input) -> ModelCache {
-    ModelCache::new(input.project, input.directory).substituting_missing_wrl().with_installed_libraries()
+    ModelCache::new(input.project, input.file.parent().unwrap_or(Path::new("."))).substituting_missing_wrl().with_installed_libraries()
 }
 
 pub fn glb(input: &Input, options: &Options, reporter: &mut Reporter) -> Result<(Vec<u8>, Summary), ExportError> {

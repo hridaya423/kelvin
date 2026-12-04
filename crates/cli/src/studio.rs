@@ -4,11 +4,12 @@ use std::time::Instant;
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::plot::jobs::get_board;
 use kelvin_engine::project::Project;
-use kelvin_render::export::{self, Input, Options, Summary};
+use kelvin_render::export::{self, Input, Options, Pcb3dSummary, Summary};
 
 use crate::cli::Outcome;
 
 const GLB_USAGE: &str = "usage: kelvin pcb export glb --studio [-o FILE] [-f] [--no-components] [--no-synth] [--no-paste] [--include-dnp] [--px-per-mm N] BOARD";
+const PCB3D_USAGE: &str = "usage: kelvin pcb export pcb3d [-o FILE] [-f] [--no-synth] [--include-dnp] BOARD";
 const LISTED_MISSING: usize = 20;
 
 fn failure(message: String) -> Outcome {
@@ -82,20 +83,14 @@ fn describe(output: &Path, summary: &Summary, seconds: f64) -> String {
     text
 }
 
-pub fn run_glb(args: &[String]) -> Outcome {
-    let request = match parse(args, "glb", GLB_USAGE) {
-        Ok(request) => request,
-        Err(message) => return failure(message),
-    };
-    let started = Instant::now();
+fn export(request: &Request, write: impl FnOnce(&Input, &mut Reporter) -> Result<(Vec<u8>, String), export::ExportError>) -> Outcome {
     let mut reporter = Reporter::default();
     let path = request.board.to_string_lossy().into_owned();
     let Some(loaded) = get_board(&path, &mut reporter) else { return failure(format!("cannot read {path}")) };
     let project = Project::open(&loaded.file.path.with_extension("kicad_pro")).ok();
-    let directory = loaded.file.path.parent().unwrap_or(Path::new("."));
     let name = loaded.file.name();
-    let input = Input { board: &loaded.board, project: project.as_ref(), directory, name: &name };
-    let (bytes, summary) = match export::glb(&input, &request.options, &mut reporter) {
+    let input = Input { board: &loaded.board, project: project.as_ref(), file: &loaded.file.path, name: &name };
+    let (bytes, report) = match write(&input, &mut reporter) {
         Ok(written) => written,
         Err(error) => return failure(format!("{path}: {error}")),
     };
@@ -103,5 +98,45 @@ pub fn run_glb(args: &[String]) -> Outcome {
         return failure(format!("cannot write {}: {error}", request.output.display()));
     }
     let warnings: String = reporter.messages.iter().filter(|(severity, _)| matches!(severity, Severity::Warning | Severity::Error)).map(|(_, message)| format!("{message}\n")).collect();
-    Outcome { stdout: describe(&request.output, &summary, started.elapsed().as_secs_f64()), stderr: warnings, ..Outcome::default() }
+    Outcome { stdout: report, stderr: warnings, ..Outcome::default() }
+}
+
+pub fn run_glb(args: &[String]) -> Outcome {
+    let request = match parse(args, "glb", GLB_USAGE) {
+        Ok(request) => request,
+        Err(message) => return failure(message),
+    };
+    let started = Instant::now();
+    export(&request, |input, reporter| {
+        let (bytes, summary) = export::glb(input, &request.options, reporter)?;
+        Ok((bytes, describe(&request.output, &summary, started.elapsed().as_secs_f64())))
+    })
+}
+
+fn describe_pcb3d(output: &Path, summary: &Pcb3dSummary, seconds: f64) -> String {
+    format!(
+        "Wrote {}\n  file       {:.2} MB for the pcb2blender importer\n  board      {:.2} x {:.2} mm with the layer margin\n  parts      {} component files, {} synthesized footprints, {} pads\n  time       {seconds:.2} s\n",
+        output.display(),
+        summary.bytes as f64 / 1e6,
+        summary.size_mm[0],
+        summary.size_mm[1],
+        summary.component_files,
+        summary.synthesized,
+        summary.pads,
+    )
+}
+
+pub fn run_pcb3d(args: &[String]) -> Outcome {
+    let request = match parse(args, "pcb3d", PCB3D_USAGE) {
+        Ok(request) => request,
+        Err(message) => return failure(message),
+    };
+    if !request.options.components || !request.options.paste || request.options.pixels_per_mm != Options::default().pixels_per_mm {
+        return failure(PCB3D_USAGE.into());
+    }
+    let started = Instant::now();
+    export(&request, |input, reporter| {
+        let (bytes, summary) = export::pcb3d(input, &request.options, reporter)?;
+        Ok((bytes, describe_pcb3d(&request.output, &summary, started.elapsed().as_secs_f64())))
+    })
 }

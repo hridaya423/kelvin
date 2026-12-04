@@ -31,7 +31,7 @@ fn board(extra: &str) -> Board {
 }
 
 fn export(board: &Board) -> (Value, Vec<u8>, Summary) {
-    let input = Input { board, project: None, directory: Path::new("."), name: "test" };
+    let input = Input { board, project: None, file: Path::new("test.kicad_pcb"), name: "test" };
     let options = Options { pixels_per_mm: 8.0, ..Options::default() };
     let (bytes, summary) = glb(&input, &options, &mut Reporter::default()).expect("the board exports");
     assert_eq!(&bytes[..4], b"glTF");
@@ -122,7 +122,7 @@ fn every_triangle_faces_the_way_its_normals_point() {
 fn a_board_without_an_outline_still_exports_and_says_so() {
     let text = format!("(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n(general (thickness 1.6))\n{LAYERS}\n{}\n)\n", resistor("R1", "F", 110.0, 0.0));
     let board = parse_board(&text).expect("the board parses");
-    let input = Input { board: &board, project: None, directory: Path::new("."), name: "open" };
+    let input = Input { board: &board, project: None, file: Path::new("test.kicad_pcb"), name: "open" };
     let mut reporter = Reporter::default();
     let (_, summary) = glb(&input, &Options::default(), &mut reporter).expect("a fallback slab");
     assert_eq!(summary.parts, 1);

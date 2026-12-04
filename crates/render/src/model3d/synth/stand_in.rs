@@ -36,6 +36,16 @@ pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) ->
     let mut written: HashMap<String, PathBuf> = HashMap::new();
     for (index, footprint) in board.footprints.iter().enumerate() {
         let base_path = cache.footprint_library_path(footprint);
+        let installed: Vec<(usize, String)> = footprint
+            .models
+            .iter()
+            .enumerate()
+            .filter(|(_, model)| !model.filename.is_empty() && !cache.resolves_as_configured(&model.filename, &base_path))
+            .filter_map(|(slot, model)| Some((slot, cache.resolve_loadable(&model.filename, &base_path)?.to_string_lossy().into_owned())))
+            .collect();
+        for (slot, path) in installed {
+            display.footprints[index].models[slot].filename = path;
+        }
         if !is_missing(footprint, &base_path, cache) {
             continue;
         }

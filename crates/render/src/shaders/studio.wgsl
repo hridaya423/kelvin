@@ -227,6 +227,14 @@ fn fs_board(in: SurfaceOut) -> BoardOut {
     let variance = normal_variance(bumped);
     if abs(geometric.z) < 0.5 {
         var m = fr4_material(geometric);
+        m.albedo = min(m.albedo * 1.5, vec3<f32>(0.9));
+        let below_top = (frame.surface_z.x - in.world.z) / frame.surface_size.w;
+        let above_bottom = (in.world.z - frame.surface_z.y) / frame.surface_size.w;
+        let band = select(select(-1, 1, above_bottom < 0.03), 0, below_top < 0.03);
+        if band >= 0 && shown_on(band).y > 0.5 {
+            let mask_color = select(frame.mask_bot, frame.mask_top, band == 0);
+            m = Material(to_linear(mask_color.rgb) * frame.look.z * 0.82, 0.0, 0.45, 1.0, frame.look.w, geometric);
+        }
         return BoardOut(vec4<f32>(shade(m, in.world, v, geometric), 1.0), 15u);
     }
     let body = clamp((sampled.a - 0.5) * sharpen + 0.5, 0.0, 1.0);

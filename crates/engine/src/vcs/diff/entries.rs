@@ -87,6 +87,7 @@ fn single(changes: &[Change], at: usize, iu_per_mm: f64) -> Entry {
     let change = &changes[at];
     let sentences: Vec<String> = change.properties.iter().filter(|p| !(change.motion.is_some_and(|m| m.flipped) && p.name == "side")).map(|p| p.sentence()).collect();
     let headline = match (change.status, &change.motion) {
+        _ if change.kind == ItemKind::Net && !sentences.is_empty() => sentences.join(", "),
         (Status::Added, _) => join_words("added", &change.description),
         (Status::Removed, _) => join_words("removed", &change.description),
         (_, Some(motion)) => {

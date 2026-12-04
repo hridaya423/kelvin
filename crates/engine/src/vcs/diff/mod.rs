@@ -6,6 +6,8 @@ mod report;
 mod schematic;
 mod schematic_nets;
 mod source;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -14,7 +16,7 @@ use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 
-pub use board::diff_boards;
+pub use board::{diff_boards, layer_name};
 pub use report::{json_report, markdown_report, text_report};
 pub use schematic::diff_schematics;
 pub use source::{resolve_pair, DocKind, Pair, Revision, Side, Version};

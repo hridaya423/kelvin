@@ -1,0 +1,195 @@
+mod board;
+mod marks;
+mod page;
+mod sheet;
+mod strip;
+mod strip_board;
+mod strip_sheet;
+
+use std::collections::HashMap;
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::vcs::diff::{Category, Diff, Motion, Status};
+
+use crate::pcb::kelvin::{oklch, porcelain_ground};
+use crate::scene::{Handle, LayerId, LayerStyle, Rgb, Scene, Shape};
+
+pub use board::board_overlay;
+pub use sheet::{sheet_overlay, SheetSide};
+pub use strip::StripOptions;
+pub use strip_board::{board_strip, buried_layer, inputs, view_options, BoardViews};
+pub use strip_sheet::{schematic_strip, sheet_views, SheetView};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DiffColors {
+    pub added: Color4d,
+    pub removed: Color4d,
+    pub moved: Color4d,
+    pub changed: Color4d,
+    pub ground: Color4d,
+    pub ink: Color4d,
+}
+
+impl DiffColors {
+    pub fn porcelain() -> DiffColors {
+        DiffColors {
+            added: oklch(0.58, 0.15, 150.0),
+            removed: oklch(0.57, 0.2, 25.0),
+            moved: oklch(0.68, 0.15, 70.0),
+            changed: oklch(0.55, 0.16, 265.0),
+            ground: porcelain_ground(),
+            ink: oklch(0.26, 0.008, 85.0),
+        }
+    }
+
+    pub fn cold() -> DiffColors {
+        DiffColors {
+            added: oklch(0.78, 0.17, 150.0),
+            removed: oklch(0.68, 0.2, 22.0),
+            moved: oklch(0.82, 0.15, 75.0),
+            changed: oklch(0.75, 0.13, 250.0),
+            ground: crate::pcb::kelvin::ground(),
+            ink: oklch(0.95, 0.006, 258.0),
+        }
+    }
+
+    pub fn of(&self, status: Status) -> Color4d {
+        match status {
+            Status::Added => self.added,
+            Status::Removed => self.removed,
+            Status::Moved => self.moved,
+            Status::Changed => self.changed,
+        }
+    }
+}
+
+fn rgb(color: Color4d) -> Rgb {
+    [color.r as f32, color.g as f32, color.b as f32]
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Role {
+    Fill,
+    Old,
+    Solid,
+    Hole,
+    OldInk,
+    Ink,
+}
+
+const ROLES: [Role; 6] = [Role::Fill, Role::Old, Role::Solid, Role::Hole, Role::OldInk, Role::Ink];
+const PAINT_ORDER: [Status; 4] = [Status::Removed, Status::Changed, Status::Moved, Status::Added];
+
+fn opacity(role: Role, status: Status) -> f32 {
+    match (role, status) {
+        (Role::Fill, Status::Added | Status::Removed) => 0.34,
+        (Role::Fill, _) => 0.2,
+        (Role::Old, Status::Removed) => 0.6,
+        (Role::Old, _) => 0.3,
+        (Role::OldInk, Status::Removed) => 0.75,
+        (Role::OldInk, _) => 0.4,
+        (Role::Solid, _) => 0.94,
+        (Role::Hole | Role::Ink, _) => 1.0,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Marker {
+    pub entry: usize,
+    pub status: Status,
+    pub category: Category,
+    pub lo: V2,
+    pub hi: V2,
+    pub motions: Vec<Motion>,
+}
+
+pub struct Overlay {
+    layers: HashMap<(Role, Status), LayerId>,
+    marks: HashMap<Status, LayerId>,
+    focus: LayerId,
+    colors: DiffColors,
+    markers: Vec<Marker>,
+    decorations: Vec<Handle>,
+    flipped: bool,
+}
+
+impl Overlay {
+    pub(crate) fn new(scene: &mut Scene, colors: DiffColors, flipped: bool) -> Overlay {
+        let mut layers = HashMap::new();
+        for role in ROLES {
+            for status in PAINT_ORDER {
+                let color = if role == Role::Hole { colors.ground } else { colors.of(status) };
+                layers.insert((role, status), scene.add_layer(LayerStyle { color: rgb(color), opacity: opacity(role, status), visible: true }));
+            }
+        }
+        let marks = PAINT_ORDER.iter().map(|&status| (status, scene.add_layer(LayerStyle { color: rgb(colors.of(status)), opacity: 1.0, visible: true }))).collect();
+        let focus = scene.add_layer(LayerStyle { color: rgb(colors.ink), opacity: 0.9, visible: true });
+        Overlay { layers, marks, focus, colors, markers: Vec::new(), decorations: Vec::new(), flipped }
+    }
+
+    pub(crate) fn put(&self, scene: &mut Scene, role: Role, status: Status, shape: &Shape) {
+        scene.insert(self.layers[&(role, status)], shape);
+    }
+
+    pub(crate) fn mark(&mut self, diff: &Diff, sheet: Option<usize>) {
+        self.markers = diff
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| sheet.is_none_or(|sheet| entry.sheet == sheet))
+            .filter_map(|(at, entry)| {
+                let area = entry.area?;
+                let motions = entry.changes.iter().filter_map(|&change| diff.changes[change].motion).collect();
+                let (mut lo, mut hi) = (V2::new(area.left(), area.top()), V2::new(area.right(), area.bottom()));
+                if self.flipped {
+                    (lo.x, hi.x) = (-hi.x, -lo.x);
+                }
+                Some(Marker { entry: at, status: entry.status, category: entry.category, lo, hi, motions })
+            })
+            .collect();
+    }
+
+    pub fn markers(&self) -> &[Marker] {
+        &self.markers
+    }
+
+    pub fn colors(&self) -> &DiffColors {
+        &self.colors
+    }
+
+    pub fn decorate(&mut self, scene: &mut Scene, pixels_per_unit: f64, focus: Option<usize>) {
+        for handle in self.decorations.drain(..) {
+            scene.remove(handle);
+        }
+        let unit = 1.0 / pixels_per_unit.max(f64::MIN_POSITIVE);
+        for marker in &self.markers {
+            let layer = self.marks[&marker.status];
+            for shape in marks::shapes(marker, unit, self.flipped) {
+                self.decorations.push(scene.insert(layer, &shape));
+            }
+        }
+        if let Some(marker) = focus.and_then(|entry| self.markers.iter().find(|marker| marker.entry == entry)) {
+            for shape in marks::focus(marker, unit) {
+                self.decorations.push(scene.insert(self.focus, &shape));
+            }
+        }
+    }
+}
+
+fn luminance(color: Rgb) -> f32 {
+    0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2]
+}
+
+pub(crate) fn ghost(scene: &mut Scene, strength: impl Fn(u32) -> f32) {
+    let ground = scene.background;
+    for index in 0..scene.layer_count() as u32 {
+        let layer = LayerId(index);
+        let mut style = scene.layer_style(layer);
+        let grey = luminance(style.color);
+        let amount = strength(index);
+        style.color = std::array::from_fn(|channel| ground[channel] + (grey - ground[channel]) * amount);
+        scene.set_layer_style(layer, style);
+        scene.set_layer_palette(layer, Vec::new());
+    }
+}

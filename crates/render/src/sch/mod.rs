@@ -28,7 +28,7 @@ mod symbols;
 mod text;
 mod textboxes;
 
-pub use build::{build_sheet_scene, ItemHandles, PartHandles, SheetScene, SCH_LAYER_ORDER};
+pub use build::{build_sheet_scene, sheet_item_prims, ItemHandles, PartHandles, SheetScene, SCH_LAYER_ORDER};
 pub use gal::FIELD_PART_BASE;
 pub use context::SheetContext;
 pub use dangling::{Dangling, symbol_pins, transform_coordinate};

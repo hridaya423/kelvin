@@ -1,0 +1,159 @@
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::settings::layer_ids::{B_CU, F_CU};
+use kelvin_engine::vcs::diff::{layer_name, Diff, Entry};
+
+use super::strip::{compose, Document, StripOptions, Which};
+use super::{board_overlay, DiffColors, Overlay};
+use crate::pcb::layers::{is_copper_layer, BACK_TECH};
+use crate::pcb::paint::{board_outline_loops, view_scale};
+use crate::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, Palette, ViewOptions};
+use crate::{render_rgba, Camera};
+
+pub fn inputs(board: &Board) -> Inputs {
+    let mut connected = board.clone();
+    let connectivity = ConnectivityData::build(&mut connected);
+    Inputs::from_connectivity(&connected, &connectivity)
+}
+
+pub fn view_options(dark: bool) -> ViewOptions {
+    let theme = if dark { crate::pcb::kelvin::theme() } else { crate::pcb::kelvin::porcelain_theme() };
+    ViewOptions {
+        palette: if dark { Palette::Kelvin } else { Palette::Porcelain },
+        theme: Some(Arc::new(theme)),
+        display: DisplayOptions { net_names: 0, ..DisplayOptions::default() },
+        ..ViewOptions::default()
+    }
+}
+
+pub struct BoardViews {
+    pub before: BoardScene,
+    pub after: BoardScene,
+    pub changes: BoardScene,
+    pub overlay: Overlay,
+    pub extent: (V2, V2),
+}
+
+fn bounds(board: &Board) -> Option<(V2, V2)> {
+    board_outline_loops(board, board.design.max_error)
+        .into_iter()
+        .flatten()
+        .map(|point| (point, point))
+        .reduce(|a, b| union(a, b))
+}
+
+fn union((a, b): (V2, V2), (c, d): (V2, V2)) -> (V2, V2) {
+    (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(b.x.max(d.x), b.y.max(d.y)))
+}
+
+impl BoardViews {
+    pub fn build(before: (&Board, &Inputs), after: (&Board, &Inputs), diff: &Diff, view: &ViewOptions, colors: DiffColors, pixels_per_nm: f64) -> BoardViews {
+        let built = |(board, inputs): (&Board, &Inputs)| BoardScene::build(board, inputs, view.clone(), pixels_per_nm);
+        let (old, (new, mut changes)) = rayon::join(|| built(before), || rayon::join(|| built(after), || built(after)));
+        let overlay = board_overlay(&mut changes, before, after, diff, colors);
+        let changed = diff.entries.iter().filter_map(|entry| entry.area).map(|area| (V2::new(area.left(), area.top()), V2::new(area.right(), area.bottom())));
+        let outline = bounds(before.0).into_iter().chain(bounds(after.0)).reduce(union);
+        let drawn = || old.bounds().into_iter().chain(new.bounds()).reduce(union);
+        let extent = outline.or_else(drawn).into_iter().chain(changed).reduce(union).unwrap_or((V2::ZERO, V2::new(100_000_000, 80_000_000)));
+        BoardViews { before: old, after: new, changes, overlay, extent }
+    }
+}
+
+pub fn buried_layer(board: &Board, entries: &[usize], diff: &Diff) -> Option<PcbLayerId> {
+    let names: HashMap<String, PcbLayerId> = board.enabled_layers.seq().iter().map(|&layer| (layer_name(board, layer), layer)).collect();
+    let layers: BTreeSet<&str> = entries
+        .iter()
+        .flat_map(|&at| diff.entries[at].changes.iter())
+        .map(|&change| diff.changes[change].layer.as_str())
+        .filter(|layer| !layer.is_empty())
+        .collect();
+    let ids: Vec<PcbLayerId> = layers.iter().filter_map(|name| names.get(*name).copied()).collect();
+    if ids.len() != layers.len() || ids.is_empty() {
+        return None;
+    }
+    let behind = |layer: &PcbLayerId| (is_copper_layer(layer.0) && layer.0 != F_CU) || BACK_TECH.contains(&layer.0);
+    if !ids.iter().all(behind) {
+        return None;
+    }
+    let copper: BTreeSet<i32> = ids.iter().map(|layer| if is_copper_layer(layer.0) { layer.0 } else { B_CU }).collect();
+    (copper.len() == 1).then(|| PcbLayerId(*copper.first().expect("one layer")))
+}
+
+struct Side<'a> {
+    board: &'a Board,
+    inputs: Inputs,
+}
+
+struct BoardDocument<'a> {
+    before: Side<'a>,
+    after: Side<'a>,
+    views: BoardViews,
+    view: ViewOptions,
+}
+
+impl Document for BoardDocument<'_> {
+    fn views(&self) -> usize {
+        1
+    }
+
+    fn title(&self, _: usize) -> String {
+        String::new()
+    }
+
+    fn view_of(&self, _: &Entry) -> Option<usize> {
+        Some(0)
+    }
+
+    fn extent(&self, _: usize) -> (V2, V2) {
+        self.views.extent
+    }
+
+    fn smallest_crop(&self) -> i32 {
+        9_000_000
+    }
+
+    fn cluster_gap(&self) -> i32 {
+        2_500_000
+    }
+
+    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String> {
+        let layer = buried_layer(self.after.board, entries, diff);
+        let mut view = self.view.clone();
+        if let Some(layer) = layer {
+            view.active_layer = layer.0;
+            view.high_contrast = HighContrastMode::Dim;
+        }
+        for (side, scene) in [(&self.before, &mut self.views.before), (&self.after, &mut self.views.after)] {
+            if scene.view() != &view {
+                scene.set_view(side.board, &side.inputs, view.clone());
+            }
+        }
+        layer.map(|layer| layer_name(self.after.board, layer))
+    }
+
+    fn render(&mut self, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+        let views = &mut self.views;
+        let scene = match which {
+            Which::Before => &mut views.before.scene,
+            Which::After => &mut views.after.scene,
+            Which::Changes => {
+                views.overlay.decorate(&mut views.changes.scene, camera.pixels_per_nm, None);
+                &mut views.changes.scene
+            }
+        };
+        scene.lod_scale = view_scale(camera.pixels_per_nm) as f32;
+        Some(render_rgba(scene, camera, size))
+    }
+}
+
+pub fn board_strip(before: &Board, after: &Board, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
+    let view = view_options(options.dark);
+    let (before, after) = (Side { board: before, inputs: inputs(before) }, Side { board: after, inputs: inputs(after) });
+    let views = BoardViews::build((before.board, &before.inputs), (after.board, &after.inputs), diff, &view, options.colors(), 1600.0 / 100_000_000.0);
+    compose(&mut BoardDocument { before, after, views, view }, diff, title, options)
+}

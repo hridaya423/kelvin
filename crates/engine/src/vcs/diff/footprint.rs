@@ -185,7 +185,8 @@ fn printed(layers: &Board, footprint: &Footprint, nets: &Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(layers.copper_layer_count), &nets.nets);
     out.board = Some(layers);
     out.format_footprint(&copy, None);
-    out.w.finish(crate::sexpr::FormatMode::Normal)
+    let text = out.w.finish(crate::sexpr::FormatMode::Normal);
+    text.lines().filter(|line| !line.trim_start().starts_with("(uuid ")).collect()
 }
 
 #[derive(Default)]

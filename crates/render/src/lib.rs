@@ -1,4 +1,5 @@
 mod camera;
+pub mod diff;
 mod encode;
 pub mod gerber;
 mod headless;

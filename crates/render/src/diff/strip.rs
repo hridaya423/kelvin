@@ -1,0 +1,321 @@
+use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::vcs::diff::{Category, Diff, Entry, Status};
+
+use super::page::{fitted, width, Face, Page};
+use super::{rgb, DiffColors};
+use crate::scene::Rgb;
+use crate::Camera;
+
+const WIDTH: u32 = 1800;
+const MARGIN: u32 = 30;
+const GAP: u32 = 12;
+const PANE_WIDTH: u32 = (WIDTH - 2 * MARGIN - 2 * GAP) / 3;
+const PANE_HEIGHT: u32 = 430;
+const LINE: f32 = 34.0;
+const CARD_LINES: usize = 5;
+const HEADER_LINES: usize = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StripOptions {
+    pub dark: bool,
+    pub crops: usize,
+}
+
+impl Default for StripOptions {
+    fn default() -> StripOptions {
+        StripOptions { dark: false, crops: 8 }
+    }
+}
+
+impl StripOptions {
+    pub fn colors(&self) -> DiffColors {
+        if self.dark { DiffColors::cold() } else { DiffColors::porcelain() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Which {
+    Before,
+    After,
+    Changes,
+}
+
+pub(super) trait Document {
+    fn views(&self) -> usize;
+    fn title(&self, view: usize) -> String;
+    fn view_of(&self, entry: &Entry) -> Option<usize>;
+    fn extent(&self, view: usize) -> (V2, V2);
+    fn smallest_crop(&self) -> i32;
+    fn cluster_gap(&self) -> i32;
+    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String>;
+    fn render(&mut self, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
+}
+
+struct Cluster {
+    view: usize,
+    area: Box2I,
+    entries: Vec<usize>,
+}
+
+fn size_of(area: &Box2I) -> f64 {
+    f64::from(area.right().saturating_sub(area.left()).max(1)) * f64::from(area.bottom().saturating_sub(area.top()).max(1))
+}
+
+fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) {
+    let mut clusters: Vec<Cluster> = Vec::new();
+    let mut board_wide = Vec::new();
+    for (at, entry) in diff.entries.iter().enumerate() {
+        let placed = entry.area.zip(document.view_of(entry));
+        let Some((area, view)) = placed else {
+            board_wide.push(at);
+            continue;
+        };
+        let (lo, hi) = document.extent(view);
+        let whole = size_of(&Box2I::by_corners(lo, hi));
+        let large = size_of(&area) > whole / 5.0;
+        if large && entry.category == Category::Net {
+            board_wide.push(at);
+            continue;
+        }
+        let near = area.inflated_by(document.cluster_gap());
+        let mut joined = Cluster { view, area, entries: vec![at] };
+        if !large {
+            let mut k = 0;
+            while k < clusters.len() {
+                let other = &clusters[k];
+                let mut grown = joined.area;
+                grown.merge(&other.area);
+                if other.view == view && other.area.intersects(&near) && size_of(&grown) <= whole / 5.0 {
+                    let other = clusters.remove(k);
+                    joined.area = grown;
+                    joined.entries.extend(other.entries);
+                } else {
+                    k += 1;
+                }
+            }
+        }
+        joined.entries.sort_unstable();
+        clusters.push(joined);
+    }
+    clusters.sort_by_key(|cluster| cluster.entries[0]);
+    (clusters, board_wide)
+}
+
+fn status_of(cluster: &Cluster, diff: &Diff) -> Status {
+    let first = diff.entries[cluster.entries[0]].status;
+    if cluster.entries.iter().all(|&at| diff.entries[at].status == first) { first } else { Status::Changed }
+}
+
+fn camera(area: &Box2I, smallest: i32, size: (u32, u32), room: f64) -> Camera {
+    let aspect = f64::from(size.0) / f64::from(size.1);
+    let mut w = (f64::from(area.right()) - f64::from(area.left())) * room;
+    let mut h = (f64::from(area.bottom()) - f64::from(area.top())) * room;
+    h = h.max(f64::from(smallest));
+    w = w.max(f64::from(smallest) * aspect);
+    if w / h < aspect {
+        w = h * aspect;
+    }
+    Camera {
+        center: [(f64::from(area.left()) + f64::from(area.right())) / 2.0, (f64::from(area.top()) + f64::from(area.bottom())) / 2.0],
+        pixels_per_nm: f64::from(size.0) / w,
+    }
+}
+
+struct Look {
+    ground: Rgb,
+    card: Rgb,
+    ink: Rgb,
+    muted: Rgb,
+    rule: Rgb,
+    badge: Rgb,
+}
+
+impl Look {
+    fn new(dark: bool) -> Look {
+        let oklch = |l: f64, c: f64, h: f64| rgb(crate::pcb::kelvin::oklch(l, c, h));
+        if dark {
+            Look { ground: oklch(0.2, 0.012, 258.0), card: oklch(0.25, 0.013, 258.0), ink: oklch(0.95, 0.006, 258.0), muted: oklch(0.72, 0.012, 258.0), rule: oklch(0.34, 0.014, 258.0), badge: oklch(0.18, 0.012, 258.0) }
+        } else {
+            Look { ground: oklch(0.945, 0.005, 85.0), card: oklch(0.995, 0.002, 85.0), ink: oklch(0.24, 0.008, 85.0), muted: oklch(0.49, 0.008, 85.0), rule: oklch(0.88, 0.006, 85.0), badge: oklch(0.995, 0.002, 85.0) }
+        }
+    }
+}
+
+struct Sheet<'a> {
+    page: Page,
+    look: Look,
+    colors: DiffColors,
+    diff: &'a Diff,
+}
+
+impl Sheet<'_> {
+    fn status(&self, status: Status) -> Rgb {
+        rgb(self.colors.of(status))
+    }
+
+    fn badge(&mut self, x: f32, y: f32, number: usize, status: Status) {
+        let label = number.to_string();
+        let color = self.status(status);
+        self.page.disc(x, y, 20.0, self.look.card);
+        self.page.disc(x, y, 17.0, color);
+        let wide = width(22.0, Face::SemiBold, &label);
+        self.page.text(x - wide / 2.0, y + 8.0, 22.0, Face::SemiBold, self.look.badge, &label);
+    }
+
+    fn entry_line(&mut self, x: f32, baseline: f32, room: f32, at: usize) {
+        let entry = &self.diff.entries[at];
+        let color = self.status(entry.status);
+        self.page.rounded(x, baseline - 21.0, 26.0, 26.0, 7.0, color);
+        let mark = entry.status.mark();
+        let wide = width(21.0, Face::SemiBold, mark);
+        self.page.text(x + 13.0 - wide / 2.0, baseline - 1.0, 21.0, Face::SemiBold, self.look.badge, mark);
+        let name = fitted(&entry.name, 23.0, Face::SemiBold, room * 0.4);
+        let used = self.page.text(x + 40.0, baseline, 23.0, Face::SemiBold, self.look.ink, &name);
+        let rest = x + 40.0 + used + 16.0;
+        let headline = fitted(&entry.headline, 23.0, Face::Regular, x + room - rest);
+        self.page.text(rest, baseline, 23.0, Face::Regular, self.look.muted, &headline);
+    }
+
+    fn legend(&mut self, baseline: f32) {
+        let mut x = MARGIN as f32;
+        for status in Status::ALL {
+            let count = self.diff.count(status);
+            let color = self.status(status);
+            let label = format!("{count} {}", status.word());
+            self.page.rounded(x, baseline - 19.0, 22.0, 22.0, 6.0, if count == 0 { self.look.rule } else { color });
+            let mark = status.mark();
+            let wide = width(18.0, Face::SemiBold, mark);
+            self.page.text(x + 11.0 - wide / 2.0, baseline - 2.0, 18.0, Face::SemiBold, self.look.badge, mark);
+            x += 32.0;
+            x += self.page.text(x, baseline, 24.0, Face::Medium, if count == 0 { self.look.muted } else { self.look.ink }, &label) + 34.0;
+        }
+    }
+}
+
+fn overview_height(extent: (V2, V2)) -> u32 {
+    let (w, h) = (f64::from(extent.1.x - extent.0.x).max(1.0), f64::from(extent.1.y - extent.0.y).max(1.0));
+    ((f64::from(WIDTH - 2 * MARGIN) * h / w) as u32).clamp(480, 1300)
+}
+
+pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
+    let (clusters, board_wide) = clusters(document, diff);
+    let shown = clusters.len().min(options.crops);
+    let mut overviews: Vec<usize> = (0..document.views()).filter(|&view| clusters.iter().any(|cluster| cluster.view == view)).collect();
+    if overviews.is_empty() && document.views() > 0 {
+        overviews.push(0);
+    }
+    let listed = board_wide.len().min(HEADER_LINES);
+    let header = 138 + listed as u32 * LINE as u32 + if board_wide.len() > listed { LINE as u32 } else { 0 };
+    let overview_sizes: Vec<u32> = overviews.iter().map(|&view| overview_height(document.extent(view))).collect();
+    let titled = u32::from(document.views() > 1) * 44;
+    let card_height = |cluster: &Cluster| {
+        let lines = cluster.entries.len().min(CARD_LINES) + usize::from(cluster.entries.len() > CARD_LINES);
+        24 + lines as u32 * LINE as u32 + 44 + PANE_HEIGHT + 18
+    };
+    let height = header
+        + overview_sizes.iter().map(|size| size + titled + GAP).sum::<u32>()
+        + clusters[..shown].iter().map(|cluster| card_height(cluster) + GAP).sum::<u32>()
+        + if clusters.len() > shown { 56 } else { 0 }
+        + MARGIN;
+    let look = Look::new(options.dark);
+    let mut sheet = Sheet { page: Page::new(WIDTH, height, look.ground), look, colors: options.colors(), diff };
+
+    let heading = fitted(title, 34.0, Face::SemiBold, (WIDTH - 2 * MARGIN) as f32);
+    sheet.page.text(MARGIN as f32, 62.0, 34.0, Face::SemiBold, sheet.look.ink, &heading);
+    if diff.is_empty() {
+        sheet.page.text(MARGIN as f32, 110.0, 24.0, Face::Medium, sheet.look.muted, &diff.headline());
+    } else {
+        sheet.legend(110.0);
+    }
+    let mut y = 138u32;
+    for &at in &board_wide[..listed] {
+        sheet.entry_line(MARGIN as f32, y as f32 + 22.0, (WIDTH - 2 * MARGIN) as f32, at);
+        y += LINE as u32;
+    }
+    if board_wide.len() > listed {
+        let more = format!("and {} more board-wide changes", board_wide.len() - listed);
+        sheet.page.text(MARGIN as f32 + 40.0, y as f32 + 22.0, 22.0, Face::Regular, sheet.look.muted, &more);
+        y += LINE as u32;
+    }
+
+    for (&view, &tall) in overviews.iter().zip(&overview_sizes) {
+        if titled > 0 {
+            let name = document.title(view);
+            sheet.page.text(MARGIN as f32, y as f32 + 30.0, 24.0, Face::SemiBold, sheet.look.ink, &name);
+            y += titled;
+        }
+        let size = (WIDTH - 2 * MARGIN, tall);
+        let (lo, hi) = document.extent(view);
+        let frame = Camera::fit(lo, hi, size, 36.0);
+        if let Some(rgba) = document.render(view, Which::Changes, &frame, size) {
+            sheet.page.picture(MARGIN, y, size.0, &rgba);
+        }
+        let mut placed: Vec<(f32, f32)> = Vec::new();
+        for (number, cluster) in clusters.iter().enumerate().take(shown).filter(|(_, cluster)| cluster.view == view) {
+            let pixel = |wx: i32, wy: i32| {
+                (
+                    (f64::from(wx) - frame.center[0]) * frame.pixels_per_nm + f64::from(size.0) / 2.0,
+                    (f64::from(wy) - frame.center[1]) * frame.pixels_per_nm + f64::from(size.1) / 2.0,
+                )
+            };
+            let (right, top) = pixel(cluster.area.right(), cluster.area.top());
+            let mut bx = (right as f32 + 26.0).clamp(24.0, size.0 as f32 - 24.0);
+            let by = (top as f32 - 22.0).clamp(24.0, size.1 as f32 - 24.0);
+            while placed.iter().any(|&(px, py)| (px - bx).abs() < 38.0 && (py - by).abs() < 38.0) && bx > 24.0 {
+                bx -= 40.0;
+            }
+            placed.push((bx, by));
+            sheet.badge(MARGIN as f32 + bx, y as f32 + by, number + 1, status_of(cluster, diff));
+        }
+        y += tall + GAP;
+    }
+
+    for (number, cluster) in clusters.iter().enumerate().take(shown) {
+        let tall = card_height(cluster);
+        sheet.page.rounded(MARGIN as f32 - 12.0, y as f32, (WIDTH - 2 * MARGIN + 24) as f32, tall as f32, 16.0, sheet.look.card);
+        let mut line = y + 24;
+        sheet.badge(MARGIN as f32 + 20.0, line as f32 + 12.0, number + 1, status_of(cluster, diff));
+        let room = (WIDTH - 2 * MARGIN - 70) as f32;
+        for &at in cluster.entries.iter().take(CARD_LINES) {
+            sheet.entry_line(MARGIN as f32 + 56.0, line as f32 + 21.0, room, at);
+            line += LINE as u32;
+        }
+        if cluster.entries.len() > CARD_LINES {
+            let more = format!("and {} more here", cluster.entries.len() - CARD_LINES);
+            sheet.page.text(MARGIN as f32 + 96.0, line as f32 + 21.0, 22.0, Face::Regular, sheet.look.muted, &more);
+            line += LINE as u32;
+        }
+        let layer = document.focus_layer(&cluster.entries, diff);
+        let size = (PANE_WIDTH, PANE_HEIGHT);
+        let frame = camera(&cluster.area, document.smallest_crop(), size, 1.7);
+        for (column, which) in [Which::Before, Which::After, Which::Changes].into_iter().enumerate() {
+            let x = MARGIN + column as u32 * (PANE_WIDTH + GAP);
+            let name = match (which, &layer) {
+                (Which::Before, Some(layer)) => format!("Before \u{b7} {layer} in front"),
+                (Which::After, Some(layer)) => format!("After \u{b7} {layer} in front"),
+                (Which::Before, None) => "Before".into(),
+                (Which::After, None) => "After".into(),
+                (Which::Changes, _) => "Changes".into(),
+            };
+            sheet.page.text(x as f32 + 2.0, line as f32 + 32.0, 21.0, Face::Medium, sheet.look.muted, &name);
+            match document.render(cluster.view, which, &frame, size) {
+                Some(rgba) => sheet.page.picture(x, line + 44, size.0, &rgba),
+                None => {
+                    sheet.page.rounded(x as f32, line as f32 + 44.0, size.0 as f32, size.1 as f32, 0.0, sheet.look.ground);
+                    let missing = "not in this version";
+                    let wide = width(22.0, Face::Regular, missing);
+                    sheet.page.text(x as f32 + (size.0 as f32 - wide) / 2.0, line as f32 + 44.0 + size.1 as f32 / 2.0, 22.0, Face::Regular, sheet.look.muted, missing);
+                }
+            }
+            sheet.page.rounded(x as f32, line as f32 + 43.0, size.0 as f32, 1.0, 0.0, sheet.look.rule);
+        }
+        document.focus_layer(&[], diff);
+        y += tall + GAP;
+    }
+    if clusters.len() > shown {
+        let more = format!("{} more changed areas are not pictured; --crops {} pictures all of them", clusters.len() - shown, clusters.len());
+        sheet.page.text(MARGIN as f32, y as f32 + 32.0, 23.0, Face::Medium, sheet.look.muted, &more);
+    }
+    sheet.page.png()
+}

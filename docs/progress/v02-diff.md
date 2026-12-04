@@ -1,9 +1,9 @@
 # v0.2 lane `diff`: visual diff and review
 
 Branch `lane/diff`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/diff`. Builds run on the Windows PC:
-`~/kelvin-build/pc-sh diff '<cmd>'`. PC scratch: `D:/kelvin/build/tmp-v02-diff` (`rb/` is a copy of the corpus
-board `royalblue54L_feather` with a `base` commit and edits in the working tree). Edit drivers and plans:
-`~/kelvin-build/tmp-diff/{edit_board,edit_sch}.py`, `plan.json`, `plan_sch.json`.
+`~/kelvin-build/pc-sh diff '<cmd>'`. The lane's PC build, checkout and scratch folders (with the `rb` copy and
+the critic fixtures named below) were deleted after `kelvin ax diff`. Edit drivers and plans for the two edit
+sets, and the last strips, are in `~/kelvin-build/tmp-diff/axdiff/`.
 
 ## What is built
 
@@ -12,6 +12,7 @@ board `royalblue54L_feather` with a `base` commit and edits in the working tree)
 | Item-level comparison of boards and schematics, review pins | `crates/engine/src/vcs/{diff,review.rs}`, `core/compare.rs` (`vcs.compare`, `vcs.review`, `vcs.pin_add`, `vcs.pin_resolve`, `vcs.pin_remove`) |
 | Overlay and PR strip | `crates/render/src/diff/` |
 | `kelvin pcb diff`, `kelvin sch diff` | `crates/cli/src/diff.rs` |
+| `kelvin ax diff` | `crates/engine/src/ax/diff.rs`, `crates/cli/src/ax/diff.rs` |
 | Compare view in the app ("Review changes") | `crates/app/src/vcs/compare/` |
 
 ## Evidence

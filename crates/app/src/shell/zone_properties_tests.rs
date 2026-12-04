@@ -24,7 +24,7 @@ fn args(s: &State) -> Value {
 
 #[test]
 fn a_zone_without_a_net_never_removes_islands_and_the_choice_returns_with_a_net() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "zone", false);
     s.item_action(ItemAction::ZoneProperties);
     s.palette.form.as_mut().unwrap().choose("island_removal", "always");

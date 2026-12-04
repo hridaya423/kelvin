@@ -33,19 +33,8 @@ enum Step {
 
 pub(super) fn key_of(s: &State, id: &str) -> KeyEvent {
     let bind = s.keymap.binds.iter().find(|bind| bind.id == id && matches!(bind.scope, Scope::Board | Scope::Everywhere)).unwrap_or_else(|| panic!("{id} has a row"));
-    let chord = bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
-    let mut mods = Mods::default();
-    let mut key = None;
-    for part in chord.split('+') {
-        match part {
-            "shift" => mods.shift = true,
-            "ctrl" | "mod" => (mods.cmd, mods.ctrl) = (true, true),
-            "delete" => key = Some(Key::Delete),
-            letter if mods.cmd => key = Some(Key::Command(letter.chars().next().unwrap())),
-            letter => key = Some(Key::Text(letter.to_owned())),
-        }
-    }
-    KeyEvent { key: key.unwrap(), mods }
+    let chord = bind.keys.chords_on(KeyPlatform::current()).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
+    super::test_keys::event_of(&chord)
 }
 
 fn back(s: &mut State) {
@@ -93,7 +82,7 @@ fn drawn_footprints(s: &State) -> Vec<Option<(V2, V2)>> {
 
 #[test]
 fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let selected = HashSet::from([footprint]);
@@ -145,7 +134,7 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
 
 #[test]
 fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let groups = [
@@ -181,7 +170,7 @@ fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_o
 
 #[test]
 fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let groups = [
@@ -216,7 +205,7 @@ fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_th
 
 #[test]
 fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     for s in [&mut fast, &mut one] {

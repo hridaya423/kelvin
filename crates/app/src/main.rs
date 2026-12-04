@@ -5,6 +5,9 @@ mod board_statistics;
 mod embedded_files;
 mod generators_dialog;
 mod syntax_help;
+mod update_notice;
+#[cfg(test)]
+mod test_skip;
 mod bom_dialog;
 mod database_settings;
 mod image_converter;
@@ -118,7 +121,8 @@ fn main() {
         hold_input: Some(shell::holds_input),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
     };
-    let app = rune::App::new(spec).modifier_keys();
+    let app = rune::App::new(spec).modifier_keys().guard_close(shell::leaving::holds, shell::leaving::asked).on_close(shell::leaving::left).on_quit(shell::leaving::left);
+    shell::leaving::connect(&app.handle());
     #[cfg(windows)]
     let app = {
         let handle = app.handle();

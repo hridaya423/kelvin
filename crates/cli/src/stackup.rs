@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use kelvin_engine::core::{Call, DocId, Engine};
+use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::fab::stackup::{default_planes, widths, Line, Preset, PRESETS};
 use serde_json::json;
 
@@ -149,7 +149,7 @@ pub fn run(args: &[String]) -> Outcome {
         return failure(1, error.error.to_string());
     }
     let output = options.output.as_ref().unwrap_or(board);
-    if let Err(message) = crate::stitch::save(output, engine.design().render(DocId::Board)) {
+    if let Err(message) = crate::stitch::save(&mut engine, output) {
         return failure(1, message);
     }
     stdout.push_str(&format!("\nSaved {}\n", output.display()));

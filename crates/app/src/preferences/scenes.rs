@@ -53,7 +53,7 @@ pub fn symbol_display(s: &mut State) {
 }
 
 pub fn symbol_colors(s: &mut State) {
-    page(s, 31);
+    colors_page(s, "Symbol Editor");
 }
 
 pub fn symbol_editing(s: &mut State) {
@@ -137,7 +137,7 @@ pub fn simulator(s: &mut State) {
 }
 
 pub fn packages(s: &mut State) {
-    page(s, 28);
+    page(s, super::pages::page_index("Packages and Updates"));
 }
 
 pub fn footprint_display(s: &mut State) {
@@ -149,16 +149,16 @@ pub fn drawing_sheet_display(s: &mut State) {
 }
 
 pub fn maintenance(s: &mut State) {
-    page(s, 29);
+    page(s, super::pages::page_index("Maintenance"));
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 29);
+    page(s, super::pages::page_index("Maintenance"));
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 29);
+    page(s, super::pages::page_index("Maintenance"));
     s.preferences_maintain(Maintenance::ResetAll);
 }
 
@@ -175,7 +175,7 @@ pub fn footprint_grids(s: &mut State) {
 }
 
 pub fn pcb_colors(s: &mut State) {
-    page(s, 30);
+    colors_page(s, "PCB Editor");
 }
 
 pub fn grid_list(s: &mut State) {

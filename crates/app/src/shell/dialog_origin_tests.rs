@@ -36,7 +36,7 @@ fn text(s: &State, name: &str) -> String {
 
 #[test]
 fn the_position_fields_show_and_take_the_display_origin_and_the_axis_directions() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &BOARD_FOOTPRINT_PROPERTIES);
     let internal = args(&s)["x"].as_i64().unwrap();

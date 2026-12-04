@@ -12,7 +12,7 @@ use crate::libeval::drc_rule::Severity;
 use crate::libeval::layers::{LayerSet, PCB_LAYER_ID_COUNT};
 use crate::pcb::board::Board;
 use crate::pcb::layer::{B_SILKS, F_SILKS, PcbLayerId};
-use crate::settings::json_settings::atomic_write;
+use crate::atomic_file::write as atomic_write;
 
 fn format_layer_clause(layer_source: &str) -> String {
     if layer_source.is_empty() {

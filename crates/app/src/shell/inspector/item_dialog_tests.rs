@@ -365,7 +365,7 @@ fn near(value: f64, wanted: f64) -> bool {
 
 #[test]
 fn junction_properties_diameter_sets_the_dot_size_and_zero_selects_the_schematic_size() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let dot = junction(&s);
     select(&mut s, &[dot]);
     assert!(rows(&s).contains(&"Diameter".to_owned()));
@@ -378,7 +378,7 @@ fn junction_properties_diameter_sets_the_dot_size_and_zero_selects_the_schematic
 
 #[test]
 fn junction_properties_colour_sets_the_dot_colour_and_clearing_it_selects_the_editor_colour() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let dot = junction(&s);
     select(&mut s, &[dot]);
     pick_colour(&mut s, "Color", "#336699");
@@ -390,7 +390,7 @@ fn junction_properties_colour_sets_the_dot_colour_and_clearing_it_selects_the_ed
 
 #[test]
 fn line_properties_width_sets_the_stroke_and_zero_selects_the_schematic_width() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let line = graphic_line(&s);
     select(&mut s, &[line]);
     type_in(&mut s, "Line Width", "0.3");
@@ -401,7 +401,7 @@ fn line_properties_width_sets_the_stroke_and_zero_selects_the_schematic_width() 
 
 #[test]
 fn line_properties_colour_sets_the_stroke_colour_and_clearing_it_selects_the_editor_colour() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let line = graphic_line(&s);
     select(&mut s, &[line]);
     pick_colour(&mut s, "Color", "#cc3300");
@@ -412,7 +412,7 @@ fn line_properties_colour_sets_the_stroke_colour_and_clearing_it_selects_the_edi
 
 #[test]
 fn line_properties_style_picks_each_of_the_dash_styles() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let line = graphic_line(&s);
     select(&mut s, &[line]);
     for style in [1, 2, 3, 4, 0] {
@@ -423,7 +423,7 @@ fn line_properties_style_picks_each_of_the_dash_styles() {
 
 #[test]
 fn wire_and_bus_properties_width_sets_a_wire_and_a_bus_together() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let (wire, bus) = (wire(&s), bus(&s));
     select(&mut s, &[wire, bus]);
     type_in(&mut s, "Line Width", "0.25");
@@ -441,7 +441,7 @@ fn wire_and_bus_properties_width_sets_a_wire_and_a_bus_together() {
 
 #[test]
 fn wire_and_bus_properties_colour_sets_a_wire_a_bus_and_a_junction_together() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let (wire, bus, dot) = (wire(&s), bus(&s), junction(&s));
     select(&mut s, &[wire, bus, dot]);
     assert!(rows(&s).contains(&"Color".to_owned()), "{:?}", rows(&s));
@@ -455,7 +455,7 @@ fn wire_and_bus_properties_colour_sets_a_wire_a_bus_and_a_junction_together() {
 
 #[test]
 fn wire_and_bus_properties_style_sets_a_wire_and_a_bus_together() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let (wire, bus) = (wire(&s), bus(&s));
     select(&mut s, &[wire, bus]);
     pick_choice(&mut s, "Wire Style", 2);
@@ -467,7 +467,7 @@ fn wire_and_bus_properties_style_sets_a_wire_and_a_bus_together() {
 
 #[test]
 fn wire_and_bus_properties_junction_size_sets_the_dots_of_the_selection() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let dot = junction(&s);
     select(&mut s, &[dot]);
     type_in(&mut s, "Diameter", "1.2");
@@ -476,7 +476,7 @@ fn wire_and_bus_properties_junction_size_sets_the_dots_of_the_selection() {
 
 #[test]
 fn wire_and_bus_properties_of_a_wire_and_a_junction_show_the_width_and_the_junction_size_and_each_edit_reaches_its_items() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let (wire, dot) = (wire(&s), junction(&s));
     select(&mut s, &[wire, dot]);
     let listed = rows(&s);
@@ -493,7 +493,7 @@ fn wire_and_bus_properties_of_a_wire_and_a_junction_show_the_width_and_the_junct
 
 #[test]
 fn image_properties_position_sets_x_and_y_of_the_picture() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let picture = image(&s);
     select(&mut s, &[picture]);
     type_in(&mut s, "Position X", "100");
@@ -535,7 +535,7 @@ fn table(s: &State) -> Kiid {
 
 #[test]
 fn text_properties_text_sets_the_words_and_the_link_sets_the_hyperlink() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let note = text_item(&s);
     select(&mut s, &[note]);
     type_in(&mut s, "Text", "Check the supply");
@@ -546,7 +546,7 @@ fn text_properties_text_sets_the_words_and_the_link_sets_the_hyperlink() {
 
 #[test]
 fn text_properties_exclude_from_simulation_of_a_text_and_a_text_box_but_not_of_a_label() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let excluded = |s: &State| s.inspected("Exclude From Simulation").map(|row| row.value.clone());
     let note = text_item(&s);
     let boxed = text_box(&s);
@@ -572,7 +572,7 @@ fn text_properties_exclude_from_simulation_of_a_text_and_a_text_box_but_not_of_a
 
 #[test]
 fn text_properties_font_text_size_and_colour_format_the_text() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let note = text_item(&s);
     select(&mut s, &[note]);
     type_in(&mut s, "Font", "Arial");
@@ -589,7 +589,7 @@ fn text_properties_font_text_size_and_colour_format_the_text() {
 
 #[test]
 fn text_properties_border_width_style_and_colour_of_a_text_box() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let boxed = text_box(&s);
     select(&mut s, &[boxed]);
     type_in(&mut s, "Line Width", "0.2");
@@ -607,7 +607,7 @@ fn text_properties_border_width_style_and_colour_of_a_text_box() {
 
 #[test]
 fn label_properties_text_sets_the_name_of_the_label() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let label = local_label(&s);
     select(&mut s, &[label]);
     type_in(&mut s, "Text", "SUPPLY_OK");
@@ -616,7 +616,7 @@ fn label_properties_text_sets_the_name_of_the_label() {
 
 #[test]
 fn label_properties_shape_picks_each_of_the_label_shapes() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let label = global_label(&s);
     select(&mut s, &[label]);
     for shape in ["Output", "Bidirectional", "Tri-state", "Passive", "Input"] {
@@ -626,7 +626,7 @@ fn label_properties_shape_picks_each_of_the_label_shapes() {
 
 #[test]
 fn label_properties_formatting_sets_the_font_the_auto_thickness_the_size_and_the_colour() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let label = local_label(&s);
     select(&mut s, &[label]);
     type_in(&mut s, "Font", "Arial");
@@ -642,7 +642,7 @@ fn label_properties_formatting_sets_the_font_the_auto_thickness_the_size_and_the
 
 #[test]
 fn shape_properties_border_width_colour_and_style_of_a_rectangle() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let shape = rectangle(&s);
     select(&mut s, &[shape]);
     type_in(&mut s, "Line Width", "0.25");
@@ -655,7 +655,7 @@ fn shape_properties_border_width_colour_and_style_of_a_rectangle() {
 
 #[test]
 fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let shape = rectangle(&s);
     select(&mut s, &[shape]);
     pick_label(&mut s, "Fill", "Solid");
@@ -665,7 +665,7 @@ fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
 
 #[test]
 fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a_rename() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let sheet = sheet(&s);
     select(&mut s, &[sheet]);
     let shown = |s: &State| {
@@ -686,7 +686,7 @@ fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a
 
 #[test]
 fn sheet_pin_properties_colour_of_a_sheet_pin_is_set_and_cleared() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let pin_id = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         schematic.screens.iter().flat_map(|screen| &screen.screen.items).find_map(|item| match item {
@@ -713,7 +713,7 @@ fn sheet_pin_properties_colour_of_a_sheet_pin_is_set_and_cleared() {
 
 #[test]
 fn sheet_properties_attributes_and_the_border_of_a_sheet() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let sheet = sheet(&s);
     select(&mut s, &[sheet]);
     for name in ["Exclude From Simulation", "Exclude From Bill of Materials", "Exclude From Board", "Do not Populate"] {
@@ -732,7 +732,7 @@ fn sheet_properties_attributes_and_the_border_of_a_sheet() {
 
 #[test]
 fn table_properties_borders_separators_and_the_line_of_a_table() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let table = table(&s);
     select(&mut s, &[table]);
     for name in ["External Border", "Header Border", "Row Separators", "Cell Separators"] {
@@ -771,7 +771,7 @@ fn edit_field(s: &mut State, field: &str, text: &str) {
 
 #[test]
 fn the_fields_grid_of_a_sheet_and_of_a_global_label_edits_each_field_and_adds_a_user_field() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let sheet = sheet(&s);
     select(&mut s, &[sheet]);
     assert!(s.doc.selection.as_ref().unwrap().actions.contains(&super::super::model::ItemAction::FieldProperties));
@@ -811,7 +811,7 @@ fn the_fields_grid_of_a_sheet_and_of_a_global_label_edits_each_field_and_adds_a_
 
 #[test]
 fn move_up_and_move_down_swap_user_fields_of_a_sheet_but_never_cross_the_mandatory_ones_and_a_symbol_has_neither() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let sheet = sheet(&s);
     select(&mut s, &[sheet]);
     s.item_action(super::super::model::ItemAction::FieldProperties);
@@ -845,7 +845,7 @@ fn move_up_and_move_down_swap_user_fields_of_a_sheet_but_never_cross_the_mandato
 
 #[test]
 fn shape_properties_attribute_checkboxes_belong_to_a_rule_area_and_each_toggles() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let document = "items.kicad_sch";
     s.engine_call(kelvin_engine::core::Call {
         command: "rule_area.add".into(),
@@ -867,7 +867,7 @@ fn shape_properties_attribute_checkboxes_belong_to_a_rule_area_and_each_toggles(
 #[test]
 fn a_selected_label_offers_the_syntax_help_of_schematic_text_and_the_button_opens_its_window() {
     use super::super::model::ItemAction;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let label = global_label(&s);
     select(&mut s, &[label]);
     assert!(s.doc.selection.as_ref().unwrap().actions.contains(&ItemAction::SyntaxHelp));
@@ -881,7 +881,7 @@ fn a_selected_label_offers_the_syntax_help_of_schematic_text_and_the_button_open
 #[test]
 fn label_properties_shape_of_a_directive_label_picks_dot_circle_diamond_and_rectangle() {
     use kelvin_engine::core::Call;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     s.engine_call(Call { command: "label.add".into(), args: serde_json::json!({ "document": "items.kicad_sch", "kind": "netclass_flag", "text": "Power", "at": [150_000_000, 150_000_000] }) });
     let flag = first(&s, |item| matches!(item, SchItem::Label(label) if label.kind == LabelKind::Directive));
     select(&mut s, &[flag]);

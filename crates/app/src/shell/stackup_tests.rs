@@ -24,7 +24,7 @@ fn stackup_page() -> Option<State> {
 
 #[test]
 fn export_to_clipboard_builds_the_report_and_user_defined_opens_the_color_picker() {
-    let Some(mut s) = stackup_page() else { return };
+    let Some(mut s) = stackup_page() else { return crate::test_skip::skipped() };
     let report = s.stackup_report().expect("the page builds its report");
     assert!(report.starts_with("layer \"F.Silkscreen\" type \"Top Silk Screen\""), "{report}");
     assert!(report.contains("layer \"Dielectric 1\" type \"core\"") && report.ends_with("\n"), "{report}");

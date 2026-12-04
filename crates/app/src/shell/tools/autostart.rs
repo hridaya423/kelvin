@@ -136,7 +136,7 @@ mod tests {
     fn a_click_on_a_dangling_wire_end_starts_the_wire_tool_for_one_wire_unless_the_option_is_off() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn the_pointer_over_a_dangling_wire_end_sets_the_wire_cursor_kind_and_away_from_it_clears_it() {
-        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return };
+        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return crate::test_skip::skipped() };
         let point = screen(&s, end);
         select::moved(&mut s, point);
         assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     #[ignore = "judge the window cursor by eye: run kelvin-app on a project, move the pointer over the dangling end of a wire, a bus and a graphic line: the crosshair shows a green bar, a blue bar and a dashed grey bar; the state is checked here"]
     fn interactive_the_window_cursor_over_a_dangling_end_is_the_wire_cursor_of_the_tool() {
-        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return };
+        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return crate::test_skip::skipped() };
         let point = screen(&s, end);
         select::moved(&mut s, point);
         assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
@@ -203,7 +203,7 @@ mod tests {
     fn a_click_on_a_dangling_bus_entry_end_starts_a_bus_and_a_wire_when_the_other_end_sits_on_a_bus() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -238,7 +238,7 @@ mod tests {
         use crate::shell::palette::{Target, disabled};
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());

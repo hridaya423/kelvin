@@ -405,6 +405,22 @@ impl<S: 'static> Host<S> {
     /// Whether a close runs `on_close` (`Life::closes`).
     pub(super) fn closes(&self) -> bool { self.life.closes(self.keep_running, self.win.is_some()) }
 
+    pub(super) fn held(&self) -> bool {
+        !self.life.finished() && self.guard_close.is_some_and(|guard| (guard.holds)(&self.rt.state))
+    }
+
+    pub(super) fn ask(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(guard) = self.guard_close else { return };
+        self.ends_app = false;
+        if let Some(w) = self.shown_win() {
+            w.window.set_minimized(false);
+            w.window.focus_window();
+        }
+        self.rt.update(guard.asked);
+        if let Some(w) = self.shown_win() { w.request_redraw(); }
+        self.shell(event_loop);
+    }
+
     pub(super) fn close_hook(&mut self) {
         if let Some(f) = self.on_close {
             self.rt.update(f);

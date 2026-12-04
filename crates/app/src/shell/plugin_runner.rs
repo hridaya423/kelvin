@@ -457,14 +457,14 @@ mod tests {
 
     #[test]
     fn an_api_plugin_is_listed_after_the_swig_plugins_and_runs_with_the_socket_and_the_token_of_the_session() {
-        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return };
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-plugin") else { return };
+        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return crate::test_skip::skipped() };
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-plugin") else { return crate::test_skip::skipped() };
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
         if s.api_socket().is_none() {
             let _ = std::fs::remove_dir_all(&directory);
-            return;
+            return crate::test_skip::skipped();
         }
         let root = directory.join("plugins");
         let folder = root.join("a");
@@ -511,8 +511,8 @@ exit 3
     #[ignore = "presses the toolbar button of an API plugin with a pointer in a window; run it from C:/kelvin-build/run-interactive-tests.cmd"]
     fn a_pointer_press_on_the_toolbar_button_of_an_api_plugin_starts_it() {
         use crate::shell::layout_tests::{rect_of, runtime};
-        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return };
-        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("api-plugin-click") else { return };
+        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return crate::test_skip::skipped() };
+        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("api-plugin-click") else { return crate::test_skip::skipped() };
         drop(source);
         let root = directory.join("plugins");
         let folder = root.join("a");
@@ -586,16 +586,16 @@ SelectionProbe().register()
     fn a_python_plugin_works_on_the_open_board_sees_the_selection_and_the_unsaved_change_and_one_undo_takes_its_edits_back() {
         let venv = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").map_or_else(|| "C:/kelvin-build/plugin-venv".into(), PathBuf::from));
         let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-live") else { return };
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-live") else { return crate::test_skip::skipped() };
         if !python.is_file() || package_folder().is_none() {
             let _ = std::fs::remove_dir_all(&directory);
-            return;
+            return crate::test_skip::skipped();
         }
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.start_api_for_plugin();
         if s.api_socket().is_none() {
             let _ = std::fs::remove_dir_all(&directory);
-            return;
+            return crate::test_skip::skipped();
         }
         s.ui.common.api_interpreter_path = python.to_string_lossy().into_owned();
         let folder = directory.join("plugins-live");
@@ -645,7 +645,7 @@ SelectionProbe().register()
 
     #[test]
     fn the_board_takes_no_edit_and_no_undo_while_a_plugin_runs_on_the_open_document() {
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-lock") else { return };
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-lock") else { return crate::test_skip::skipped() };
         let (_sender, receiver) = channel();
         s.plugins.running = Some(Running { name: "Plugin".to_owned(), receiver, live_from_undo_depth: Some(0) });
         let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;

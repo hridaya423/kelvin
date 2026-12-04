@@ -79,7 +79,7 @@ fn trust_in(file: &Path, dir: &Path) -> Result<(), Failure> {
         std::fs::create_dir_all(parent).map_err(failed)?;
     }
     let text = serde_json::to_string_pretty(&serde_json::json!({ "trusted": trusted })).expect("a trust list serializes");
-    kelvin_engine::settings::json_settings::atomic_write(file, text.as_bytes()).map_err(failed)
+    kelvin_engine::atomic_file::write(file, text.as_bytes()).map_err(failed)
 }
 
 pub fn check(plugin: &Plugin) -> Result<(), Failure> {

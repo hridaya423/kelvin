@@ -246,6 +246,7 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
         Field::Diameter => &card.diameter,
         Field::Drill => &card.drill,
     }, ty::BODY)
+    .color(c.ink)
     .key(field.key())
     .label(field.label())
     .invalid(invalid)

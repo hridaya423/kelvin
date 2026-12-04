@@ -34,7 +34,7 @@ fn footprint_with_lines(s: &State, query: &str) -> (Kiid, HashSet<Kiid>) {
 
 #[test]
 fn select_unconnected_adds_the_footprints_at_the_ends_of_the_lines_and_grab_unconnected_moves_the_nearest() {
-    let Some(mut s) = board_state(true) else { return };
+    let Some(mut s) = board_state(true) else { return crate::test_skip::skipped() };
     let (from, ends) = footprint_with_lines(&s, "board.select_unconnected");
     s.set_selection(HashSet::from([from]));
     s.run(Action::SelectUnconnected);
@@ -49,7 +49,7 @@ fn select_unconnected_adds_the_footprints_at_the_ends_of_the_lines_and_grab_unco
 
 #[test]
 fn deselect_net_removes_the_items_of_the_net_of_the_selected_items_from_the_selection() {
-    let Some(mut s) = board_state(false) else { return };
+    let Some(mut s) = board_state(false) else { return crate::test_skip::skipped() };
     let track = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|t| match t { BoardTrack::Track(track) if track.net > 0 => Some(track.uuid), _ => None }).unwrap();
     s.set_selection(HashSet::from([track]));
     s.run(Action::SelectNet);

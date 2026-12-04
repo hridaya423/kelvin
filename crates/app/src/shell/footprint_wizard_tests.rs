@@ -31,7 +31,7 @@ fn page(s: &mut State, press: &str) {
 
 #[test]
 fn create_footprint_opens_the_wizard_with_pages_and_exports_the_built_footprint_to_the_editor() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     assert!(super::kicad_action::disabled(&s, ACTION).is_none());
     s.run(Action::Command(ACTION));
     let form = s.palette.form.as_mut().expect("the wizard opens");

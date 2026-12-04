@@ -24,7 +24,7 @@ fn position(s: &State, reference: &str) -> (i32, i32) {
 
 #[test]
 fn the_offset_tool_takes_two_points_asks_for_the_offset_and_moves_the_selection_by_the_changed_vector() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::InteractiveOffset);
     assert!(s.tools.active.is_none(), "an empty selection starts nothing");
     select_footprints(&mut s, &["U1"]);
@@ -58,7 +58,7 @@ fn the_offset_tool_takes_two_points_asks_for_the_offset_and_moves_the_selection_
 
 #[test]
 fn a_dialog_left_with_the_measured_vector_moves_nothing() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     let before = position(&s, "U1");
     s.run(Action::InteractiveOffset);
@@ -71,7 +71,7 @@ fn a_dialog_left_with_the_measured_vector_moves_nothing() {
 
 #[test]
 fn a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.canvases[super::super::BOARD].set_viewport([1200.0, 800.0]);
     s.ui.pointer = Some([600.0, 400.0]);
     s.run(Action::Measure);

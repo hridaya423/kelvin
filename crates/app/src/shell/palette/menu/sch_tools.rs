@@ -966,7 +966,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_the_wire_tool_lists_the_entries_of_its_init_for_the_idle_tool_and_while_a_segment_is_drawn() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -982,7 +982,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_the_other_drawing_tools_holds_leave_sheet_and_the_outline_entries_of_the_rule_area_tool() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -998,7 +998,7 @@ mod tests {
 
     #[test]
     fn the_tools_outside_the_drawing_tools_open_the_basic_menu_of_a_schematic_tool_and_the_symbol_editor_tools_add_finish() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -1097,7 +1097,7 @@ mod tests {
     fn a_selected_group_offers_enter_group_and_the_entered_group_offers_leave_group() {
         let path = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/nested_groups.kicad_sch");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1121,7 +1121,7 @@ mod tests {
     fn merge_cells_shows_for_a_full_block_of_cells_and_unmerge_cells_for_a_merged_cell() {
         let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
         if !Path::new(project).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
@@ -1160,7 +1160,7 @@ mod tests {
     fn the_menu_of_a_selected_cell_offers_the_row_column_edit_and_export_entries_in_order_and_edit_table_opens_the_properties() {
         let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
         if !Path::new(project).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
@@ -1450,7 +1450,7 @@ mod tests {
     fn the_pin_function_submenu_lists_the_alternates_of_the_selected_pin_and_a_pick_sets_the_function() {
         let project = "D:/kelvin/ref/kicad/demos/cm5_minima/CM5_MINIMA_3.kicad_pro";
         if !Path::new(project).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = open(project);
         let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();

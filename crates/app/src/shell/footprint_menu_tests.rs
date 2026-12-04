@@ -56,7 +56,7 @@ const ROTATE: [&str; 5] = ["Rotate Counterclockwise", "Rotate Clockwise", "Chang
 
 #[test]
 fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in_kicads_order_for_each_kind_of_item() {
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     let pads: Vec<Kiid> = footprint(&s).pads.iter().map(|pad| pad.uuid).collect();
     let text = footprint(&s).fields[0].text.uuid;
     let zone = footprint(&s).zones[0].uuid;
@@ -127,7 +127,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
 #[test]
 fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regroups_them() {
     use rune::{Key, KeyEvent, Mods, Tx};
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     s.keymap = super::keymap::Keymap::new(super::keymap::Preset::KiCad);
     let pad = footprint(&s).pads[0].uuid;
     let at = footprint(&s).pads[0].pos;
@@ -139,7 +139,7 @@ fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regr
     let entered = |s: &State| footprint(s).pads.iter().find(|candidate| candidate.uuid == pad).unwrap().entered;
     assert!(!entered(&s));
     select(&mut s, &[pad]);
-    let ctrl_e = KeyEvent { key: Key::Text("e".to_owned()), mods: Mods { ctrl: true, cmd: true, ..Mods::default() } };
+    let ctrl_e = KeyEvent { key: Key::Text("e".to_owned()), mods: super::test_keys::primary() };
     assert!(super::on_key(&mut s, &ctrl_e, &mut Tx::default()), "Ctrl+E is bound in the footprint editor");
     s.rebuild_footprint(false);
     assert!(entered(&s), "Ctrl+E on a selected custom pad opens it as graphic shapes");

@@ -15,6 +15,7 @@ impl Client {
     fn start(project: &Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_kelvin"))
             .arg("mcp")
+            .arg("--full-tools")
             .arg(project)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -41,7 +42,7 @@ impl Client {
         if result["isError"] == true {
             return Err(result["content"][0]["text"].as_str().unwrap_or_default().to_string());
         }
-        Ok(result["structuredContent"].clone())
+        Ok(serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap())
     }
 }
 

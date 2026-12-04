@@ -22,7 +22,7 @@ fn scale(rt: &mut rune::Runtime<State>) -> f64 {
 
 #[test]
 fn a_middle_drag_pans_zooms_or_does_nothing_as_the_middle_button_setting_says() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     let before = centre(&mut rt);
     drag(&mut rt, PointerButton::Middle, at, (at.0 + 60.0, at.1 + 30.0));
     assert_ne!(centre(&mut rt), before, "the default setting pans");
@@ -40,7 +40,7 @@ fn a_middle_drag_pans_zooms_or_does_nothing_as_the_middle_button_setting_says() 
 
 #[test]
 fn the_pan_modifier_pans_the_view_with_the_pointer_motion_while_the_key_is_held_and_not_after_it() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| s.ui.common.input_motion_pan_modifier = 307);
     rt.pointer_move(at.0, at.1);
     rt.frame(1.0 / 60.0);
@@ -70,7 +70,7 @@ fn board_text(rt: &mut rune::Runtime<State>) -> String {
 #[test]
 fn a_left_drag_from_an_unselected_item_moves_it_only_when_the_left_button_setting_is_drag_any() {
     use std::collections::HashSet;
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     let canvas = super::layout_tests::rect_of(&rt, &format!("canvas{BOARD}"));
     let mut start = (0.0f32, 0.0f32);
     let mut target = None;
@@ -121,7 +121,7 @@ fn a_left_drag_from_an_unselected_item_moves_it_only_when_the_left_button_settin
 
 #[test]
 fn the_wheel_zooms_by_the_step_of_the_zoom_speed_setting_and_accelerates_a_second_notch() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| {
         s.ui.common.input_zoom_speed_auto = false;
         s.ui.common.input_zoom_acceleration = false;

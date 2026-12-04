@@ -19,7 +19,7 @@ fn shown(s: &State) -> Vec<String> {
 
 #[test]
 fn select_columns_lists_the_available_columns_and_the_choice_changes_the_shown_columns_of_the_symbol_chooser() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     chooser::scene(&mut s, "resistor", false);
     assert_eq!(shown(&s), ["Item", "Description"], "the default columns");
     s.run(Action::SelectLibTreeColumns);
@@ -45,7 +45,7 @@ fn select_columns_lists_the_available_columns_and_the_choice_changes_the_shown_c
 
 #[test]
 fn the_header_menu_of_the_chooser_offers_select_columns_but_the_block_chooser_has_no_header_menu() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     chooser::scene(&mut s, "resistor", false);
     chooser_columns::menu(&mut s, [100.0, 100.0]);
     assert!(s.palette.menu.is_some(), "a right click on the header opens the menu");

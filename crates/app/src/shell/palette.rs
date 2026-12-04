@@ -1230,7 +1230,7 @@ mod tests {
     fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
         let source = std::path::Path::new("C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard");
         if !source.is_dir() {
-            return;
+            return crate::test_skip::skipped();
         }
         let dir = std::env::temp_dir().join(format!("kelvin-palette-speed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

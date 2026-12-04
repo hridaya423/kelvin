@@ -91,7 +91,7 @@ fn page(s: &State) -> &sheet_sync::Page {
 
 #[test]
 fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_buttons_change_the_design_at_once() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let Some((mut s, sheet)) = with_sheet() else { return crate::test_skip::skipped() };
     add_label(&mut s, "CLK", "input", 2_540_000);
     add_label(&mut s, "DATA", "output", 5_080_000);
     add_pin(&mut s, sheet, "STALE", "input");
@@ -153,7 +153,7 @@ fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_butto
 
 #[test]
 fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_pairs_them_again() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let Some((mut s, sheet)) = with_sheet() else { return crate::test_skip::skipped() };
     add_label(&mut s, "CLK", "input", 2_540_000);
     add_label(&mut s, "DATA", "output", 5_080_000);
     add_pin(&mut s, sheet, "CLK", "input");
@@ -179,7 +179,7 @@ fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_p
 
 #[test]
 fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_names_its_file() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let Some((mut s, sheet)) = with_sheet() else { return crate::test_skip::skipped() };
     add_label(&mut s, "CLK", "input", 2_540_000);
     s.run(Action::SyncAllSheetsPins);
     let dialog = s.sheet_sync.as_ref().expect("the dialog opens");
@@ -190,7 +190,7 @@ fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_n
 
 #[test]
 fn a_sheet_has_undefined_pins_until_each_pin_has_a_hierarchical_label_of_the_same_text() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let Some((mut s, sheet)) = with_sheet() else { return crate::test_skip::skipped() };
     let undefined = |s: &State| {
         let design = s.engine.as_ref().unwrap().design();
         super::sheets::sheet_has_undefined_pins(design.schematic(), s.sheets.as_ref().unwrap(), sheet)

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::board_save_as::ensure_extension;
-use super::{DocId, Engine, SaveError, write_replacing};
+use super::{DocId, Engine, SaveError};
 
 fn copied_sheet_destination(source: &Path, old_root: &Path, new_root: &Path) -> Option<PathBuf> {
     let internal = source.to_string_lossy().starts_with(old_root.to_string_lossy().as_ref());
@@ -25,14 +25,14 @@ impl Engine {
         let old_root = schematic.screens[root].file.parent().map(Path::to_path_buf).unwrap_or_default();
         let new_root = target.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&new_root).map_err(|error| io(&new_root, error))?;
-        write_replacing(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
+        crate::atomic_file::write(&target, self.design.render(DocId::Screen(root)).as_bytes()).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
         for (index, loaded) in schematic.screens.iter().enumerate().filter(|&(index, _)| index != root) {
             let Some(destination) = copied_sheet_destination(&loaded.file, &old_root, &new_root) else { continue };
             if let Some(folder) = destination.parent() {
                 std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
             }
-            write_replacing(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
+            crate::atomic_file::write(&destination, self.design.render(DocId::Screen(index)).as_bytes()).map_err(|error| io(&destination, error))?;
             written.push(destination);
         }
         written.extend(self.write_project_copy(&target.with_extension("kicad_pro"))?);

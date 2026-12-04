@@ -106,10 +106,6 @@ impl Camera {
         }
     }
 
-    pub fn encode(&self, picture: &Picture) -> Vec<u8> {
-        png_of(&picture.rgba, picture.size)
-    }
-
     pub fn compare(&self, mut before: Picture, mut after: Picture, old: &Boxes, new: &Boxes, diff: &Diff) -> Vec<u8> {
         let ids = |changes: &[ItemChange]| changes.iter().filter_map(|change| Kiid::parse(&change.id)).collect::<Vec<_>>();
         for id in ids(&diff.added) {

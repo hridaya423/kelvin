@@ -50,9 +50,8 @@ pub fn test(runner: &mut Runner, plugin: &Plugin, board: &Path, params: &Map<Str
         (None, true) => before.as_ref().and_then(|(camera, picture, old)| camera.picture(engine).map(|after| camera.compare(picture.clone(), after, old, &crate::strip::boxes(engine), &ran.diff))),
     };
     let overlay = previewed.as_ref().and_then(|(png, _)| png.clone());
-    let unchanged = before.filter(|_| ran.outputs.picture.is_none()).map(|(camera, picture, _)| camera.encode(&picture));
     let png = crate::strip::compose(
-        pair.or(unchanged),
+        pair,
         &[("Preview, before the run", overlay), ("What the run produced", ran.outputs.picture.clone())],
     )?;
     let new_errors = [drc, erc].into_iter().flatten().any(|delta| delta.rules.iter().any(|rule| rule.severity == "error" && rule.after > rule.before));

@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use kelvin_engine::core::{DocId, Engine};
 use rune::{AppHandle, Tx};
 
 use super::{State, confirm, plot};
@@ -48,9 +49,13 @@ pub fn left(s: &mut State, _: &mut Tx) {
     crate::project_manager::release(s, keep);
 }
 
+fn library_unsaved(engine: &Engine) -> bool {
+    engine.modified().iter().any(|&doc| matches!(doc, DocId::SymbolLib(_)) && !engine.design().file(doc).as_os_str().is_empty())
+}
+
 impl State {
     pub(crate) fn unsaved_work(&self) -> bool {
-        self.engine.as_ref().is_some_and(|engine| plot::unsaved(engine) || engine.drc_rules_modified()) || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
+        self.engine.as_ref().is_some_and(|engine| plot::unsaved(engine) || library_unsaved(engine) || engine.drc_rules_modified()) || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
     }
 
     pub(crate) fn before_leaving_the_project(&mut self, then: impl FnOnce(&mut State) + 'static) {
@@ -65,7 +70,7 @@ impl State {
         if !self.unsaved_work() {
             return leave(self);
         }
-        let name = self.engine.as_ref().and_then(|engine| engine.project.as_ref()?.path.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let name = self.engine.as_ref().and_then(|engine| engine.project.as_ref()?.path.file_name()).map_or_else(|| self.doc.project.clone(), |name| name.to_string_lossy().into_owned());
         confirm::handle_unsaved_changes(
             self,
             &format!("Save changes to \"{name}\" before closing?"),

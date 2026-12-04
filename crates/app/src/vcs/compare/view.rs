@@ -14,6 +14,8 @@ const PIN: f32 = 22.0;
 const CARD_W: f32 = 296.0;
 const LISTED: usize = 300;
 const MENU_W: f32 = 380.0;
+const WIDE_HEADER: f32 = 1280.0;
+const SHORT_HEADER: f32 = 1080.0;
 
 fn linear(channel: f32) -> f32 {
     if channel <= 0.040_45 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
@@ -82,7 +84,7 @@ fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
         })
         .child(el().absolute(13.25, 0.0).w(1.5).h(size[1]).fill(c.ink.alpha(0.7)))
         .child(
-            row().absolute(0.0, size[1] / 2.0 - 14.0)
+            row().absolute(0.0, size[1] * 0.8)
                 .size(28.0, 28.0)
                 .center()
                 .radius(radius::FULL)
@@ -340,7 +342,19 @@ fn menu(s: &State, compare: &Compare, left: f32, room: f32) -> Option<El> {
     )
 }
 
-fn header(s: &State, compare: &Compare, k: &Kit, lead: f32) -> El {
+fn documents(compare: &Compare, k: &Kit) -> Option<El> {
+    (compare.kinds.len() > 1).then(|| {
+        let selected = usize::from(compare.kind == DocKind::Schematic);
+        SegmentedControl::new(&["Board", "Schematic"], Some(selected))
+            .label("Document")
+            .fit()
+            .on_pick(|s: &mut State, index, _| s.compare_kind(if index == 0 { DocKind::Board } else { DocKind::Schematic }))
+            .build(k)
+            .key("compare-kind")
+    })
+}
+
+fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, width: f32) -> El {
     let c = &s.theme.c;
     let (from, to) = (revision_label(compare, compare.from.as_deref(), "HEAD"), revision_label(compare, compare.to.as_deref(), "Working copy"));
     let versions = pill(c)
@@ -353,18 +367,6 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32) -> El {
         .child(picker(c, "compare-from", from, End::From, compare.menu == Some(End::From)))
         .child(icon(&icons::FORWARD, 12.0).color(c.ink_muted).a11y_hidden())
         .child(picker(c, "compare-to", to, End::To, compare.menu == Some(End::To)));
-    let documents = (compare.kinds.len() > 1).then(|| {
-        let names = ["Board", "Schematic"];
-        let selected = usize::from(compare.kind == DocKind::Schematic);
-        pill(c).px(4.0).child(
-            SegmentedControl::new(&names, Some(selected))
-                .label("Document")
-                .fit()
-                .on_pick(|s: &mut State, index, _| s.compare_kind(if index == 0 { DocKind::Board } else { DocKind::Schematic }))
-                .build(k)
-                .key("compare-kind"),
-        )
-    });
     let modes = pill(c).px(4.0).child(
         SegmentedControl::new(&Mode::NAMES, Some(compare.mode.index()))
             .label("View")
@@ -386,24 +388,25 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32) -> El {
         .child(icon_button(c, "compare-previous".into(), &icons::BACK, space::ROW_H, false).help("Previous change (K or up)").label("Previous change").on_press(|s: &mut State| s.compare_step(-1)))
         .child(row().min_w(76.0).center().child(text(counter).font(ty::FIGURE).color(c.ink_muted)))
         .child(icon_button(c, "compare-next".into(), &icons::FORWARD, space::ROW_H, false).help("Next change (J or down)").label("Next change").on_press(|s: &mut State| s.compare_step(1)));
+    let add = (width >= SHORT_HEADER).then(|| {
+        Button::new("Add pin")
+            .variant(if compare.placing { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
+            .help("Place a review note on the canvas (P)")
+            .on_press(|s: &mut State| s.compare_place())
+            .build(k)
+            .key("compare-place")
+    });
     let actions = pill(c)
         .px(4.0)
         .gap(4.0)
-        .child(
-            Button::new("Add pin")
-                .variant(if compare.placing { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
-                .help("Place a review note on the canvas (P)")
-                .on_press(|s: &mut State| s.compare_place())
-                .build(k)
-                .key("compare-place"),
-        )
+        .children(add)
         .child(Button::new("Done").variant(ButtonVariant::Submit).help("Close the comparison (Escape)").on_press(|s: &mut State| s.compare_close()).build(k).key("compare-done"));
     row().key("compare-header")
         .pin(Some(lead), Some(space::EDGE), Some(space::EDGE), None)
         .gap(8.0)
         .items_center()
         .child(versions)
-        .children(documents)
+        .children(documents(compare, k).filter(|_| width >= WIDE_HEADER).map(|control| pill(c).px(4.0).child(control)))
         .child(spacer())
         .child(modes)
         .child(spacer())
@@ -563,7 +566,7 @@ fn summary(s: &State, compare: &Compare) -> El {
     col().px(PAD).pt(10.0).pb(8.0).gap(8.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).children(sheet).children(detail).children(unsaved).children(problem)
 }
 
-fn panel(s: &State, compare: &Compare, k: &Kit, height: f32) -> El {
+fn panel(s: &State, compare: &Compare, k: &Kit, height: f32, width: f32) -> El {
     let c = &s.theme.c;
     let pins = match compare.open_pins() {
         0 => "Pins".to_owned(),
@@ -596,6 +599,7 @@ fn panel(s: &State, compare: &Compare, k: &Kit, height: f32) -> El {
         .w(PANEL_W)
         .h(height)
         .clip_rounded(radius::PANEL)
+        .children(documents(compare, k).filter(|_| width < WIDE_HEADER).map(|control| row().px(PAD).pt(PAD).child(control)))
         .child(summary(s, compare))
         .child(tab)
         .child(el().h(0.5).w_full().fill(c.rule))
@@ -619,8 +623,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .child(stage(s, compare, size))
         .children(focus_frame(s, compare))
         .children(compare.loaded.is_some().then(|| pins_on_canvas(s, compare)).into_iter().flatten())
-        .child(panel(s, compare, &k, height))
-        .child(header(s, compare, &k, lead))
+        .child(panel(s, compare, &k, height, size[0]))
+        .child(header(s, compare, &k, lead, size[0]))
         .children(pin_card(s, compare, &k, size))
         .children(draft_card(s, compare, &k, size));
     if let Some(left) = compare.menu.map(|end| lead + if end == End::From { 0.0 } else { 170.0 }) {

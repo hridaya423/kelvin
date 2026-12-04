@@ -13,7 +13,7 @@ use super::{board_overlay, DiffColors, Overlay};
 use crate::pcb::layers::{is_copper_layer, BACK_TECH};
 use crate::pcb::paint::{board_outline_loops, view_scale};
 use crate::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, Palette, ViewOptions};
-use crate::{render_rgba, Camera};
+use crate::{Camera, Offscreen};
 
 pub fn inputs(board: &Board) -> Inputs {
     let mut connected = board.clone();
@@ -136,7 +136,7 @@ impl Document for BoardDocument<'_> {
         layer.map(|layer| layer_name(self.after.board, layer))
     }
 
-    fn render(&mut self, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Offscreen, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
         let views = &mut self.views;
         let scene = match which {
             Which::Before => &mut views.before.scene,
@@ -147,7 +147,7 @@ impl Document for BoardDocument<'_> {
             }
         };
         scene.lod_scale = view_scale(camera.pixels_per_nm) as f32;
-        Some(render_rgba(scene, camera, size))
+        Some(gpu.rgba(scene, camera, size))
     }
 }
 

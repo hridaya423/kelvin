@@ -6,7 +6,7 @@ use kelvin_engine::vcs::diff::{Diff, Entry};
 use super::strip::{compose, Document, StripOptions, Which};
 use super::{sheet_overlay, DiffColors, Overlay, SheetSide};
 use crate::sch::{build_sheet_scene, sheet_nets, Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene};
-use crate::{render_rgba, Camera};
+use crate::{Camera, Offscreen};
 
 struct Loaded<'a> {
     loaded: &'a LoadedSchematic,
@@ -99,17 +99,17 @@ impl Document for SchematicDocument {
         None
     }
 
-    fn render(&mut self, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
         let view = &mut self.views[view];
         let scene = match which {
-            Which::Before => &view.before.as_ref()?.scene,
-            Which::After => &view.after.as_ref()?.scene,
+            Which::Before => &mut view.before.as_mut()?.scene,
+            Which::After => &mut view.after.as_mut()?.scene,
             Which::Changes => {
                 view.overlay.decorate(&mut view.changes.scene, camera.pixels_per_nm, None);
-                &view.changes.scene
+                &mut view.changes.scene
             }
         };
-        Some(render_rgba(scene, camera, size))
+        Some(gpu.rgba(scene, camera, size))
     }
 }
 

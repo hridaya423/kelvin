@@ -51,6 +51,34 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
         Frames::Shared(scene) => renderer.upload(&device, &queue, scene),
         Frames::Edited(scene, _) => renderer.sync(&device, &queue, scene),
     }
+    read_frames(&device, &queue, &mut renderer, frames, cameras, size, redraw_all, split_ms, rest)
+}
+
+pub(crate) struct Offscreen {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderers: std::collections::HashMap<u64, Renderer>,
+}
+
+impl Offscreen {
+    pub(crate) fn new() -> Offscreen {
+        let (device, queue) = headless_device();
+        Offscreen { device, queue, renderers: std::collections::HashMap::new() }
+    }
+
+    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
+        let renderer = self.renderers.entry(scene.id).or_insert_with(|| {
+            let mut renderer = Renderer::new(&self.device);
+            renderer.set_full_draw_ms(0.0);
+            renderer
+        });
+        renderer.sync(&self.device, &self.queue, scene);
+        read_frames(&self.device, &self.queue, renderer, Frames::Shared(scene), &[*camera], size, false, None, false)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
     let mut cameras = cameras.to_vec();
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin png"),
@@ -77,7 +105,7 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
         let camera = &camera;
         if let Frames::Edited(scene, edit) = &mut frames {
             edit(frame, scene);
-            renderer.sync(&device, &queue, scene);
+            renderer.sync(device, queue, scene);
         }
         let scene: &Scene = match &frames {
             Frames::Shared(scene) => scene,
@@ -90,7 +118,7 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
             renderer.set_full_draw_ms(ms);
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
-        renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
+        renderer.render_layers(device, queue, &mut encoder, scene, camera, size);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("kelvin png"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -105,7 +133,7 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
             multiview_mask: None,
         });
         let placed = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
-        renderer.composite(&device, &queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
+        renderer.composite(device, queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         drop(pass);
         if rest && frame + 1 == cameras.len() && renderer.pending() && extra < REST_FRAMES {
             extra += 1;

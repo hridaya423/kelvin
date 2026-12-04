@@ -3,6 +3,7 @@ pub mod diff;
 mod encode;
 pub mod gerber;
 mod headless;
+pub(crate) use headless::Offscreen;
 mod hit;
 pub mod library;
 pub mod model3d;

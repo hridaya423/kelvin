@@ -5,7 +5,7 @@ use kelvin_engine::vcs::diff::{Category, Diff, Entry, Status};
 use super::page::{fitted, width, Face, Page};
 use super::{shade, DiffColors};
 use crate::scene::Rgb;
-use crate::Camera;
+use crate::{Camera, Offscreen};
 
 const WIDTH: u32 = 1800;
 const MARGIN: u32 = 30;
@@ -49,7 +49,7 @@ pub(super) trait Document {
     fn smallest_crop(&self) -> i32;
     fn cluster_gap(&self) -> i32;
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String>;
-    fn render(&mut self, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
+    fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
 }
 
 struct Cluster {
@@ -198,6 +198,7 @@ fn overview_height(extent: (V2, V2)) -> u32 {
 }
 
 pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
+    let mut gpu = Offscreen::new();
     let (clusters, board_wide) = clusters(document, diff);
     let shown = clusters.len().min(options.crops);
     let mut overviews: Vec<usize> = (0..document.views()).filter(|&view| clusters.iter().any(|cluster| cluster.view == view)).collect();
@@ -247,7 +248,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         let size = (WIDTH - 2 * MARGIN, tall);
         let (lo, hi) = document.extent(view);
         let frame = Camera::fit(lo, hi, size, 36.0);
-        if let Some(rgba) = document.render(view, Which::Changes, &frame, size) {
+        if let Some(rgba) = document.render(&mut gpu, view, Which::Changes, &frame, size) {
             sheet.page.picture(MARGIN, y, size.0, &rgba);
         }
         let mut placed: Vec<(f32, f32)> = Vec::new();
@@ -298,7 +299,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
                 (Which::Changes, _) => "Changes".into(),
             };
             sheet.page.text(x as f32 + 2.0, line as f32 + 32.0, 21.0, Face::Medium, sheet.look.muted, &name);
-            match document.render(cluster.view, which, &frame, size) {
+            match document.render(&mut gpu, cluster.view, which, &frame, size) {
                 Some(rgba) => sheet.page.picture(x, line + 44, size.0, &rgba),
                 None => {
                     sheet.page.rounded(x as f32, line as f32 + 44.0, size.0 as f32, size.1 as f32, 0.0, sheet.look.ground);

@@ -771,7 +771,7 @@ impl State {
             net_inspector: None,
             search_pane: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             selection_order: Vec::new(),
@@ -1942,6 +1942,12 @@ impl State {
     }
 
     fn run_unflashed(&mut self, a: Action) {
+        if self.vcs.compare.is_some() {
+            if a != Action::QuitEditor {
+                return;
+            }
+            self.compare_close();
+        }
         if a != Action::Revert {
             self.revert_armed = false;
         }
@@ -2760,6 +2766,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.end_intro() {
         return true;
     }
+    if !modal_open(s) && s.confirm.open.is_none() && let Some(taken) = crate::vcs::compare::on_key(s, ev, tx) {
+        return taken;
+    }
     if palette::menu::bar_key(s, ev, tx) {
         return true;
     }
@@ -2922,6 +2931,15 @@ fn drop_later<T: Send + 'static>(value: T) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let compared = s.compare_tick(now, tx);
+    poll_shell(s, now, tx) || compared
+}
+
+pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll {
+    stage::scroll(s)
+}
+
+fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
         return drawing_sheet_editor::poll(s, now, tx);
     }
@@ -3130,6 +3148,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.help_look(tooltip(&s.theme));
     cx.web_focus();
     cx.focus_ring(2.0, 1.0, s.theme.c.accent);
+    if !modal_open(s) && s.confirm.open.is_none() && let Some(compare) = crate::vcs::compare::view(s, cx) {
+        return compare;
+    }
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
     let e = space::EDGE;
     let lead = e.max(cx.titlebar_inset() + 8.0);
@@ -5551,6 +5572,32 @@ Produce PCB")),
     ("vcs-none", crate::vcs::scenes::none),
     ("vcs-error", crate::vcs::scenes::error),
     ("vcs-dirty", crate::vcs::scenes::dirty),
+    ("compare-board", crate::vcs::scenes::compare_board),
+    ("compare-board-focus", crate::vcs::scenes::compare_board_focus),
+    ("compare-board-swipe", crate::vcs::scenes::compare_board_swipe),
+    ("compare-board-before", crate::vcs::scenes::compare_board_before),
+    ("compare-board-buried", crate::vcs::scenes::compare_board_buried),
+    ("compare-board-menu", crate::vcs::scenes::compare_board_menu),
+    ("compare-board-pins", crate::vcs::scenes::compare_board_pins),
+    ("compare-board-draft", crate::vcs::scenes::compare_board_draft),
+    ("compare-schematic", crate::vcs::scenes::compare_schematic),
+    ("compare-schematic-focus", crate::vcs::scenes::compare_schematic_focus),
+    ("compare-board-dark", |s| {
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+        crate::vcs::scenes::compare_board_focus(s);
+    }),
+    ("compare-board-swipe-dark", |s| {
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+        crate::vcs::scenes::compare_board_swipe(s);
+    }),
+    ("compare-board-pins-dark", |s| {
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+        crate::vcs::scenes::compare_board_pins(s);
+    }),
+    ("compare-schematic-dark", |s| {
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+        crate::vcs::scenes::compare_schematic_focus(s);
+    }),
     ("footprint-empty", |s| footprint_editor::scene(s, "empty")),
     ("footprint-open", |s| footprint_editor::scene(s, "open")),
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),

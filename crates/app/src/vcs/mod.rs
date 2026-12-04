@@ -2,6 +2,7 @@
 // common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp and kicad/local_history_pane.cpp: the state of
 // Kelvin's version control panel and the Git calls behind it.
 
+pub mod compare;
 mod panel;
 pub mod scenes;
 #[cfg(test)]
@@ -144,6 +145,7 @@ pub struct Vcs {
     pub pref_name: TextEdit,
     pub pref_email: TextEdit,
     pub pref_interval: TextEdit,
+    pub compare: Option<Box<compare::Compare>>,
     job: Option<Receiver<Done>>,
 }
 
@@ -197,6 +199,7 @@ impl Default for Vcs {
             pref_name: TextEdit::new(""),
             pref_email: TextEdit::new(""),
             pref_interval: TextEdit::new(""),
+            compare: None,
             job: None,
         }
     }

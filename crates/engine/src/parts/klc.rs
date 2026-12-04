@@ -374,7 +374,8 @@ pub fn clear_holes(footprint: &mut Footprint, notes: &mut Vec<String>) {
         let world = V2::new(round(moved.high.0 - moved.low.0), round(moved.high.1 - moved.low.1));
         let swapped = world_size(pad) != Some(pad.size(F_CU));
         pad.padstack.set_size(if swapped { V2::new(world.y, world.x) } else { world }, F_CU);
-        pad.pos = V2::new(((moved.low.0 + moved.high.0) / 2.0).round() as i32, ((moved.low.1 + moved.high.1) / 2.0).round() as i32);
+        let tenth = |value: f64| ((value / 100.0).round() * 100.0) as i32;
+        pad.pos = V2::new(tenth((moved.low.0 + moved.high.0) / 2.0), tenth((moved.low.1 + moved.high.1) / 2.0));
         shortened.insert(pad.number.clone());
     }
     let listed = |set: BTreeSet<String>| set.into_iter().collect::<Vec<_>>().join(", ");

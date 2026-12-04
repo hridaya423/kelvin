@@ -155,6 +155,7 @@ fn pads_keep_clear_of_holes_and_shield_tabs_are_mechanical() {
     assert_eq!(holes.len(), 2);
     for pad in footprint.pads.iter().filter(|pad| pad.attribute == PadAttrib::Smd) {
         let size = pad.size(F_CU);
+        assert_eq!((pad.pos.x % 100, pad.pos.y % 100), (0, 0), "pad {}", pad.number);
         for hole in &holes {
             let dx = f64::from(((pad.pos.x - hole.pos.x).abs() - size.x / 2).max(0));
             let dy = f64::from(((pad.pos.y - hole.pos.y).abs() - size.y / 2).max(0));

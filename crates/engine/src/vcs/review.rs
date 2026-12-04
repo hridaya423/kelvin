@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 const FORMAT: u32 = 1;
 const SUFFIX: &str = "kelvin-review.json";
-const LOCK_WAIT: Duration = Duration::from_secs(5);
+const LOCK_WAIT: Duration = Duration::from_secs(20);
 const LOCK_ABANDONED: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

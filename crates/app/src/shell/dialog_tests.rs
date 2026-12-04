@@ -992,7 +992,7 @@ fn board_statistics_shows_the_report_follows_its_options_and_writes_the_file() {
     assert_ne!(area(&s), before, "subtracting the holes changes the board area");
     s.board_statistics_write();
     let written = std::fs::read_to_string(directory.join("pic_programmer_report.txt")).expect("the report is written beside the board");
-    assert_eq!(written, s.board_statistics.as_ref().unwrap().report);
+    assert_eq!(written, kelvin_engine::richio::text_mode(&s.board_statistics.as_ref().unwrap().report), "KiCad writes the report with wxFopen \"wt\"");
     s.close_board_statistics();
     s.open_board_statistics();
     assert!(s.board_statistics.as_ref().unwrap().options.subtract_holes_from_board, "KiCad keeps the options for the session");

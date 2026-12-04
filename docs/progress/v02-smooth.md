@@ -12,6 +12,7 @@ Branch `lane/smooth`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/smooth`, bu
   - **main-thread CPU**: CPU time of the UI thread inside the frame (`quality.thread_cpu_ms` of the trace; added by this lane to Rune's headless trace, `vendor/rune/src/tooling/headless.rs`). It does not count time the thread waits, so a loaded machine does not inflate it, and it does not count the headless waits for worker threads.
   - **wall**: the frame's wall time minus the headless waits for worker threads (`kelvin: headless ... wait` lines). Under load this includes time the thread was not scheduled.
 - Profiles: `samply record --save-only --unstable-presymbolicate -r 2000 -o X.json.gz <app> ...`, read with `xtask/fixtures/smooth/prof.py X.json.gz <thread regex> [from to top]` (`FOCUS=<name> DEPTH=n` for callers and callees).
+- After each `xctrace record`: delete `$(getconf DARWIN_USER_TEMP_DIR)instruments*.ktrace` (raw recorder scratch, about 1 GB each, never cleaned by xctrace; 17 GB had piled up on 2026-12-04) and keep at most two `.trace` bundles (orchestrator's rule).
 - Memory at rest: `--realtime --fps 30 --frames 900`, `footprint -p <pid>` and `ps -o rss=` after 25 s.
 
 ## Baseline (lane start, `aa7507861` plus the trace field; binary `kelvin-app-base`)
@@ -37,6 +38,8 @@ Profile of the pan run (`pan-base.json.gz`, main thread 4.6 s CPU): 48 % in `wgp
 
 ## Findings outside this lane
 
+- `~/kelvin-build/lane-cargo` line 43 assigns `status`, which zsh treats as read-only: every run prints `read-only variable: status`; builds still finish with exit code 0. Owner: orchestrator.
+- During a part drag, `grid::snap` computes the snap anchors twice per frame (from `tools::edit::moved` and again from `cursor_view::view` through `snap_point`): 121 ms over the drag script, about 0.4 ms per call (profile `~/kelvin-build/tmp-smooth/s3/drag9.json.gz`). Owner: lane craft.
 - On the Mac keymap, Backspace is bound to Delete (`keymap.rs`, `Action::Delete` on Mac) and to `pcbnew.InteractiveSelection.unrouteSegment`; with U21 selected, Backspace ran `board.unroute_segment`, not the delete. The forward Delete key does nothing on a Mac. Owner: lane ship or craft.
 
 ## Done
@@ -55,21 +58,25 @@ Profile of the pan run (`pan-base.json.gz`, main thread 4.6 s CPU): 48 % in `wgp
 - Numbers (same runs): the commit frame wall 2,788 → 647 ms; main thread 381 → 408 ms (now `Carry::carried` 273 ms and the scene patch 111 ms on the frame; next item).
 - Proof: snapshot after the route identical to the base binary's (above).
 
-### 3. Cull only the chunks near the strip (pan GPU p50 6.4 to 2.7 ms)
+### 3. Pan: cull only the chunks near the strips, one pass per slice for both strips (pan GPU p50 6.4 to 2.2 ms)
 
-- How GPU time is measured: Metal System Trace (`xcrun xctrace record --template 'Metal System Trace' --time-limit 60s --output X.trace --env KELVIN_OFFLINE=1 --env KICAD_STOCK_DATA_HOME=... --launch -- <binary> <jetson> --size 1440x900 --scale 2 --fps 120 --frames 720 --script pan.json`), read with `python3 xtask/fixtures/smooth/gpu_time.py X.trace <binary name> 60`: GPU busy time (union of the encoder intervals) per app frame, a frame ending at Rune's command buffer labelled `frame`, the first 60 frames skipped, plus the time per encoder label. Filter by the binary's own name: other lanes run `kelvin-app` at the same time and their frames land in the same trace.
-- Cause (trace of the s1 binary, pan): `kelvin cull` 1,862 ms over 987 cull passes, 1.9 ms each. While a pan reuses the composed board, every new strip runs the cull compute over every primitive of every visible layer (3.43 M primitives and triangles on jetson, 127 MB of GPU buffers), and Metal runs the ~140 dispatches of a pass one after another.
-- Change (`crates/render/src/renderer/chunks.rs`, `passes.rs` `cull`, `coverage.wgsl` `cull_prims`/`cull_tris`/`keep_listed`): each layer keeps, on the CPU, a box per run of 64 primitives (one cull workgroup) and per 64 runs; they are updated from the same dirty ranges as the primitive buffers. Before a cull the CPU lists the runs whose box is near the strip (16 px plus the cross arm plus a float margin, more than the shader's own pad) and dispatches only those workgroups; a layer with no near run gets no dispatch (its draw slot is reset to zero instances by the existing copy). While a drag moves shapes (`moved_by != 0`) every run is listed, as before. A workgroup that keeps nothing no longer takes the global atomic.
-- Measured on the way: a chunk test inside the shader alone gave cull 1.31 ms per pass and pan p50 5.16 ms; skipping whole layers from the CPU gave 0.19 ms per pass and p50 2.78 ms; the CPU list gave 0.15 ms and p95 7.81 ms.
-- Numbers, pan on jetson, GPU busy per frame (traces `~/kelvin-build/tmp-smooth/s2/pan.trace`, `s3/pan5.trace`): p50 6.44 → 2.73 ms, p95 10.04 → 7.81 ms, max 27.35 → 25.28 ms, frames over 8.33 ms 79 → 17; `kelvin cull` 1,862 → 144 ms in total. The 17 frames left over 8.33 ms are the redraw after each pan stops (item In work). Main-thread CPU (load 30): p50 5.09 → 5.25 ms, p95 6.85 → 6.90 ms (the CPU list costs about 0.15 ms a frame).
-- Proof of equal output: snapshots at 2880x1800 from the s1 binary and the new binary, byte-identical (`shasum`): pan at 0.8, 2.4 and 4.6 s (strips drawn on a reused board), zoom at 1.5 s (zoomed in, culled full frame) and 3.0 s (split redraw), drag of U21 at 1.5 s (moving) and 3.6 s (after the drop). Script `~/kelvin-build/tmp-smooth/snaps.sh <binary> <dir>`. The comparison must use a binary whose canvas timer records no samples on Metal: s2 (with the dropped timer change) fed the renderer 0 ms GPU readings, which switched split drawing off and gave a different zoom frame at 3.0 s.
+- How GPU time is measured: Metal System Trace (`xcrun xctrace record --template 'Metal System Trace' --time-limit 60s --output X.trace --env KELVIN_OFFLINE=1 --env KICAD_STOCK_DATA_HOME=... --launch -- <binary> <jetson> --size 1440x900 --scale 2 --fps 120 --frames 720 --script pan.json`), read with `python3 xtask/fixtures/smooth/gpu_time.py X.trace <binary name> 60`: GPU busy time (union of the encoder intervals) per app frame, a frame ending at Rune's command buffer labelled `frame`, the first 60 frames skipped, plus the time per encoder label. Filter by the binary's own name: other lanes run `kelvin-app` at the same time and their frames land in the same trace. A recording sometimes ends without "Output file saved": record again.
+- Cause (trace of the s1 binary, pan): `kelvin cull` 1,862 ms over 987 cull passes, 1.9 ms each. While a pan reuses the composed board, every new strip ran the cull compute over every primitive of every visible layer (3.43 M primitives and triangles on jetson, 127 MB of GPU buffers; Metal runs the ~140 dispatches of a pass one after another), and each of the two strips of a diagonal pan had its own cull and its own render pass per coverage slice (about 37 slices).
+- Change:
+  - `crates/render/src/renderer/chunks.rs`: each layer keeps, on the CPU, a box per run of 64 primitives (one cull workgroup) and per 64 runs, updated from the same dirty ranges as the primitive buffers. Before a cull, `passes.rs` `cull` lists the runs whose box is near a strip (16 px plus the cross arm plus a float margin, more than the shader's own pad), writes the lists to a buffer bound with a dynamic offset per view slot, and dispatches only those workgroups; a layer with no near run gets no dispatch (the existing copy resets its draw slot to zero instances). While a drag moves shapes (`moved_by != 0`) every run is listed, as before. A workgroup that keeps nothing skips the global atomic.
+  - `frame.rs`: the two strips of a frame share one cull (the view's new `also` rectangle carries the second strip; `off_screen` keeps a primitive near either; every drawing view has `also == clip`, so the drawing shaders are unchanged) and `passes.rs` `draw_coverage_of`/`draw_lit` draw both strips in one render pass per slice, switching scissor and view offset inside the pass.
+- Measured on the way (pan GPU per frame p50 / p95, frames over 8.33 ms): s1 6.44 / 10.04, 79. Chunk test in the shader only: 5.16 / 9.24, 50. Plus skipping whole layers from the CPU: 2.78 / 8.44, 35. CPU near lists: 2.73 / 7.81, 17. Strips sharing a cull with the covering box as the GPU test: 2.09 / 15.36, 62 (the box of an L-shaped pair is the whole screen; dropped). With the two-rectangle test (s9): **2.22 / 6.81, 19**, max 27.35 → 29.82 ms.
+- Encoder totals over the run, s1 → s9: `kelvin cull` 1,862 → 106 ms, `kelvin coverage` 1,478 ms over 49,353 passes → 1,220 ms over 26,149 passes.
+- Main-thread CPU of the pan (load 45 to 52, same minute): s1 5.19 / 7.07 / 19.09 ms → s9 4.16 / 5.45 / 9.38 ms (p50 / p95 / max).
+- The frames left over 8.33 ms are the redraw after each pan stops (two to three frames of 21 / 13 / 6 ms; item Remaining).
+- Proof of equal output: snapshots at 2880x1800 from the s1 binary and the s9 binary, byte-identical (`shasum`): pan at 0.8, 2.4 and 4.6 s (strips drawn on a reused board, both directions), zoom at 1.5 s (zoomed in, culled full frame) and 3.0 s (split redraw), drag of U21 at 1.5 s (moving) and 3.6 s (after the drop), route at 3.2 s. Script `~/kelvin-build/tmp-smooth/snaps.sh <binary> <dir>`. The comparison must use a binary whose canvas timer records no samples on Metal: s2 (with the dropped timer change) fed the renderer 0 ms GPU readings, which switched split drawing off and gave a different zoom frame at 3.0 s.
 
 ### 4. Route commit computes the pick tables beside the scene patch
 
 - Cause (profile `~/kelvin-build/tmp-smooth/s1/route.json.gz`): a committed route adds tracks, so the board's lists change and `Pcb::carry` cannot carry the pick tables; `Carry::carried` then rebuilt the footprint boxes, `picks` and `nets` (273 ms) on the UI thread, and only after that `Pcb::rebuilt` patched the scene (111 ms). The route tool is active, so this rebuild runs in the foreground.
 - Change (`crates/app/src/shell/pcb.rs`, one line in `shell/mod.rs`): `Pcb::rebuilt` takes the `Carry` itself. When the pick tables must be made again, a scoped thread makes them (`PickGeometry::carried`, then `Carried::fresh`) while the UI thread patches the scene; inside `Carried::fresh` the footprint boxes, `nets` and `picks` run on three threads. Every function still runs once on the same board, so the tables are the same values.
 - Numbers (route script, s7 → s8, load 25 to 27, main-thread CPU of the commit frame at t = 2.317 s): 463 → 205 ms. The route gesture overall: main-thread CPU p95 9.01 → 8.97 ms, max 463 → 363 ms (the max is now a router move, item Remaining).
-- Proof: same functions on the same input, run concurrently; the route snapshot is compared in the final pass (Remaining).
+- Proof: same functions on the same input, run concurrently; route snapshot at 3.2 s (after the commit) from s1 and s8 byte-identical.
 
 ### Tried and dropped
 
@@ -78,3 +85,36 @@ Profile of the pan run (`pan-base.json.gz`, main thread 4.6 s CPU): 48 % in `wgp
 ## In work
 
 ## Remaining
+
+1. **Router moves on the UI thread (route: main-thread p95 8.84 ms, max 370 ms).** Profile `~/kelvin-build/tmp-smooth/r8/route.json.gz` (s8): `route::moved` 1,834 ms of main-thread CPU over the 120 moves of the script, 15 ms per move on average; the walkaround `rh_walk_base` 1,761 ms, half in `route` and half in `optimize_line` → `check_colliding_opts` → `query_colliding_probe` (829 ms); the worst moves are optimizer runs of 90 to 136 ms (quiet machine) and 190 to 370 ms under load 27. The port matches KiCad (`NODE::CheckColliding` with a limit of one obstacle, R-tree query), so this is KiCad's own per-move work; KiCad also runs it on the UI thread. Floor: a router move cannot fit in a frame on jetson. What would fix it: run `route.move` off the UI thread with the latest pointer position winning, while the UI keeps drawing. The existing engine-away path (`send_away`) holds the whole app while the engine is away, so it would freeze the window instead of dropping frames and only hide the cost from the measurement; I did not do that. A real fix needs the router session apart from the `Engine` (or the UI usable without the engine) and changes the route tool's event flow, which lane craft owns: orchestrator's decision. Smaller, behaviour-identical gain: the rule resolver's caches (`clearance_cache`, `temp_clearance_cache`, `hull_cache`, `items`) hash with SipHash, about 250 ms of the 1,834 ms; a fast hasher would cut about 13 %. Route start (`route.start`, 224 ms at t = 0.7 s) is `sync_world` and the router's construction.
+2. **Split redraw parts after a pan, zoom or drop run long (GPU 21 / 13 / 6 ms in three frames).** The parts are planned from `GUESS_MS_PER_UNIT` (primitive counts) because the canvas GPU timer gets no samples on Metal (`TIMESTAMP_QUERY_INSIDE_ENCODERS` missing); single coverage passes cost 0.1 to 5 ms and the first part takes about 2.5 times its budget (trace `s3/pan9.trace`, frame 123). The part budget is 12 ms (`FRAME_MS` 16), above 8.33 ms anyway. Fix: time each coverage slice pass with pass timestamps (`TIMESTAMP_QUERY` is on), plan parts from the measured slice costs, and set the budget for 120 Hz.
+3. **Memory at rest 2,157 to 2,358 MB against the 800 MB target.** Out of reach without a renderer redesign: see "Memory at rest" below for the split, KiCad's own figure, and the floor.
+4. Drag: three frames of 10 to 15 ms main-thread CPU (a lazy pick box made inside `grid::snap`, the text layout of the first frame); rotate: two frames of 9.4 to 9.7 ms.
+
+## Memory at rest: where 2.2 GB goes, and the floor
+
+Run: `MallocStackLogging=lite`, jetson, `--size 1440x900 --scale 2 --fps 30 --frames 5400 --realtime`; at 40 s `footprint -p <pid>`, `malloc_history <pid> -callTree` (attribution script: each live block goes to its deepest `kelvin_*` frame). GPU sizes from a one-off build that printed each texture and buffer it created (reverted, not committed).
+
+| Part | MB | Source |
+| --- | ---: | --- |
+| Phys footprint | 2,157 | `footprint` (2,358 in the s8 run under load) |
+| Graphics (unmapped owned) | 1,031 | `footprint` |
+| of it: coverage array 2880x1744, 25 slices RGBA8 | 502 | one channel per visible scene layer: jetson shows about 100 |
+| of it: two board textures 2880x1744 RGBA8 | 40 | composed board, kept for the pan reuse |
+| of it: scene buffers (prims 118, tris 18, look 10, emphasis 3) | 149 | |
+| of it: the rest (Rune surfaces and drawables, Metal driver) | about 340 | not split further |
+| Malloc large + small | 971 | `footprint`; 343 MB of small is reclaimable |
+| Live heap | 734 | `malloc_history` total |
+| of it: render scene (CPU copy of the encoded prims, `Scene::insert_all` 134) | 196 | |
+| of it: engine board model (footprints 88, shape line chains 64, KIIDs 42, snap index 29, layers 23, connectivity 23, zones 17, triangulation 16, poly sets 13, pads 8) | about 350 | |
+| of it: hit index 32, pick tables 35, app state 32, schematic bitmaps 11 | about 110 | |
+
+Reference: KiCad's own `kicad-cli pcb export svg --layers F.Cu` on a copy of jetson peaks at **539 MB footprint** (687 MB RSS), with no window and no GPU; `kicad-cli pcb drc` peaks at 922 MB. The board model alone costs KiCad 540 MB.
+
+Floor: the KiCad model (about 540 MB in KiCad, 350 MB live in Kelvin) plus the GPU allocations Kelvin makes for this board at this window size (690 MB) is already 1,040 MB, over the 800 MB target before Rune, the scene's CPU copy, or allocator slack. The target is out of reach without a renderer redesign. The two large items and what each fix would cost:
+
+1. Coverage array (502 MB). Compose straight into one float accumulator in layer order and keep no per-layer coverage: saves about 420 MB (an RGBA32F accumulator is 80 MB). Cost: every change of highlight, hover, opacity or layer visibility re-rasterizes the whole board (the split redraw: 20 to 60 ms of GPU on jetson) where today it only re-composes. Hover runs at pointer rate, so this trades memory for the smoothness this lane is measured on. Not done; renderer owner's decision.
+2. The scene's CPU copy of the prims (196 MB, beside 149 MB on the GPU). The diff refresh of an edit (route commit, delete, undo) patches it and re-uploads ranges; dropping it means a rebuild of the layer from the model on each edit. Not done for the same reason.
+
+Tried and dropped (above): returning freed pages (0 MB) and jemalloc (77 MB).
+

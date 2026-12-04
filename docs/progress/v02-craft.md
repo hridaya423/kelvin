@@ -1,0 +1,50 @@
+# v0.2 craft lane
+
+Scope: section "craft" of `docs/briefs/v02-lanes.md` (spec 4.2 without split view and stackup editing). Branch `lane/craft`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/craft`, build dir `~/kelvin-build/target-craft`, scratch `~/kelvin-build/tmp-craft` (project copies in `designs/`, `run.sh <scene> <project> [args]`, scripts in `scripts/`, strips in `snap/`).
+
+## The user's tasks (design bar, section 5)
+
+- Moving parts: a board designer lines parts up with neighbours and the outline hundreds of times a day. Shortest path: grab, move, see the line the part will land on, release. No dialog, no align command.
+- Navigating: zoom and pan are every second of work. The point under the pointer must stay put; a flick should coast and stop.
+- Routing: while drawing a track, the designer needs length, width, layer, impedance and how close the copper is, without looking away from the head.
+- Moving symbols: a schematic author rearranges wired symbols constantly; losing the wires on Move is the common mistake. The wires should come along.
+
+## Done
+
+1. Smart guides while moving footprints and board text. Edge, centre and origin alignment to nearby parts and the board outline, equal-spacing marks with a value label, magnet 2 to 6 pt, off with Shift or Cmd; KiCad's anchor snap, angle snap lines and cursor-key nudges win; grid result unchanged when no guide applies.
+   - Code: `crates/app/src/canvas/guides.rs` (pure geometry, 7 tests), `crates/app/src/shell/tools/smart_guides.rs` (+ `_tests.rs`, 2 board tests on pic_programmer), `edit.rs` (`guide`).
+   - Judged: `snap/r6.png`, `snap/r6-at.png`, `snap/r6-at-crop.png`.
+2. Input physics. Zoom already held the pointer (wheel and pinch); pan coast existed but ignored reduced motion and survived zoom, scroll and click. Now any other input stops it, slow releases and paused releases do not coast, reduced motion lands flights at once.
+   - Tests: `crates/app/src/canvas/physics_tests.rs` (4).
+   - Judged: `snap/flick.png`, `snap/zoom.png`. Frame CPU while animating: flick p50 4.29 / p95 5.25 ms, zoom p50 5.72 / p95 8.76 ms (debug build).
+3. Routing HUD and keep-out halos.
+   - Engine: `router/router_tool/meter.rs` (read-only: length = fixed segments added minus removed on the route's net plus the live head; pair = mean and skew; copper within `max(2 x clearance, 0.6 mm)` of the head with its keep-out outline), `pcb/impedance.rs` (stackup to ported microstrip/stripline and coupled calculators at 1 GHz; names the model and reference layers, says "default stackup" when the board has none). Tests: `pcb/impedance_tests.rs` (3).
+   - App: `shell/tools/route_hud.rs` (+ `_tests.rs`: board test on pic_programmer, placement test). The card sits across the heading (60 pt look-back, hysteresis) so it covers neither the track behind nor the target ahead; the first-use tool hint moves into the card instead of covering it. Halos: accent ring, stronger when closer; error colour when the head breaks clearance.
+   - Judged: `snap/hud2.png`, `snap/route-frame.png`, `snap/route.png` (strip, `scripts/route.py`).
+   - Numbers: meter per pointer move p50 0.035 ms, p95 0.34 ms, max 0.44 ms (159 calls, pic_programmer). Frame CPU with the HUD on or off is inside run-to-run noise at load 23 to 27 (p50 4.5 to 8.6 ms both ways).
+4. Schematic rubber-band move.
+   - Move (M) keeps wires attached by default through KiCad's drag (`item.drag`); M again while carrying restarts as KiCad's plain move; G unchanged; mouse drag still follows KiCad's `input.drag_is_move`. Setting "Move (M) keeps wires attached" in Preferences, Schematic Editor, Editing Options, stored in `kelvin.json` (`preferences/wires.rs`).
+   - Fixed: every drag preview was rejected (`end_only: []`) since commit 8531a2c19, so neither G nor mouse drag drew anything until the click. The preview also keeps the selection dimming now.
+   - Tests: `shell/tools/rubber_tests.rs` (3, pic_programmer), `preferences/wires.rs` (1). `shell/dialog_tests.rs` row numbers moved by one.
+   - Judged: `snap/rubber.png` (strip, `scripts/rubber.py`), `snap/rubber-frame.png`, `snap/pref.png`.
+
+## Decisions
+
+- Guides: board view only (not footprint editor or schematic). Off for moves that keep connections.
+- Move with Reference and Move Individually stay KiCad's plain moves.
+- KiCad's drag draws a single diagonal wire when a moved pin sits on a junction or directly on another pin (`getConnectedDragItems` marks that new wire `SELECTED_BY_DRAG`, which skips `orthoLineDrag`). The port is exact, so Kelvin keeps it.
+
+## Remaining
+
+- Fresh-eyes pass: dense boards (jetson), far zoom out and in, dark theme, flipped view, text moves, equal spacing and outline strips, differential pair HUD, highlight-collisions mode, reduced motion, keyboard only.
+- `design-slop` audit.
+- Frame numbers again at low load.
+
+## Measured limits
+
+- The schematic drag preview is KiCad-drag work per grid step (engine apply, full sheet scene rebuild, net-collision query). Debug build on pic_programmer at load 28 to 54: apply p50 120 ms, scene p50 309 ms, collision p50 140 ms. At load 28 to 42 the whole frame was p50 11 ms (steps without a grid change) and p95 219 ms. Before the fix the preview did nothing, so this cost is now visible.
+
+## Tests that fail on this Mac and not because of this lane
+
+- `shell::tools::route::action_tests::the_nine_router_actions_have_the_keys_of_kicad` and `preferences::eeschema_tests::the_fast_grid_labels_...`: macOS key symbols against "Alt+...".
+- `shell::checks::run::*`, `shell::checks::inspect::*`: fixed `D:/kelvin` paths.

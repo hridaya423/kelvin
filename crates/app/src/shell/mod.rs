@@ -2404,6 +2404,7 @@ impl State {
                     at = tools::screen(self, to);
                 }
                 self.warp_pointer(at);
+                self.tools.keyed = Some(at);
                 tools::moved(self, at, &mut Tx::default());
             }
             Action::CursorClick | Action::CursorDblClick if self.ui.view != View::Board3d => tools::click_at_cursor(self, a == Action::CursorDblClick),
@@ -4049,6 +4050,7 @@ Produce PCB")),
         s.canvases[BOARD].fit(V2::ZERO, corner, insets);
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
+    ("craft-guides", |s| tools::guides_scene(s, [95.0, 115.0], 18.0)),
     ("move-ratsnest", |s| {
         s.ui.view = View::Board;
         s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });

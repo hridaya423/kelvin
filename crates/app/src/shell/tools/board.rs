@@ -148,7 +148,7 @@ pub fn mirror(s: &State, p: V2) -> V2 {
     if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
 }
 
-fn footprint_shown(host: &Host, f: usize) -> bool {
+pub(super) fn footprint_shown(host: &Host, f: usize) -> bool {
     let (pcb, board) = (host.pcb, host.board);
     let side = board.footprints[f].side();
     if host.footprint_editor {

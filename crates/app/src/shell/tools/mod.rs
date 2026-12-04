@@ -39,6 +39,7 @@ mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
+mod smart_guides;
 pub mod zone_settings;
 pub(in crate::shell) mod edit;
 mod filter;
@@ -178,6 +179,7 @@ pub struct Tools {
     pub design_block_search: String,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
+    pub keyed: Option<[f32; 2]>,
     pub hint: hint::Hint,
 }
 
@@ -488,6 +490,13 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.tools.select.lasso.is_some() {
         return select::lasso_key(s, ev);
+    }
+    if matches!(ev.key, rune::Key::Modifier { .. }) && s.ui.view == View::Board && matches!(s.tools.active, Some(Active::Move(_))) {
+        if let Some(point) = s.ui.pointer {
+            tx.instant();
+            edit::moved(s, point, ev.mods);
+        }
+        return false;
     }
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
@@ -1553,6 +1562,10 @@ pub fn layer(s: &State) -> Vec<El> {
     out.extend(via_net_card::view(s));
     out.extend(autoroute_card::view(s));
     out
+}
+
+pub fn guides_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+    smart_guides::scene(s, at, points_per_mm);
 }
 
 pub fn sizes_scene(s: &mut State, kind: &str) {

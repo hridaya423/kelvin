@@ -1,5 +1,6 @@
 mod auto_pan;
 mod compositor;
+pub mod guides;
 mod timer;
 mod wheel;
 

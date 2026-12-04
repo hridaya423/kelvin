@@ -5,9 +5,10 @@
 
 use std::collections::HashSet;
 
+use kelvin_app::canvas::guides::Guided;
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
-use kelvin_engine::geom::point_types::PT_END;
+use kelvin_engine::geom::point_types::{PT_END, PT_ON_ELEMENT};
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
@@ -18,6 +19,7 @@ use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
+use super::smart_guides;
 use super::{Active, editor, per_point, pick, screen, world};
 
 const GRIP_MARGIN: f64 = 20.0;
@@ -45,6 +47,13 @@ pub struct Move {
     api_client: Option<String>,
     pub(super) net_collision: super::net_collision::NetCollision,
     pub(super) boxes: Option<grid::PartBoxes>,
+    guides: Guides,
+}
+
+#[derive(Default)]
+struct Guides {
+    smart: Option<Box<smart_guides::Smart>>,
+    shown: Guided,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -210,6 +219,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         api_client: None,
         net_collision: Default::default(),
         boxes: None,
+        guides: Guides::default(),
     }));
     if let Some(Active::Move(m)) = &s.tools.active {
         super::courtyard::init(s, &m.ids);
@@ -257,6 +267,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         api_client: None,
         net_collision: Default::default(),
         boxes: None,
+        guides: Guides::default(),
     }));
     true
 }
@@ -337,6 +348,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         api_client: None,
         net_collision: Default::default(),
         boxes: None,
+        guides: Guides::default(),
     }));
 }
 
@@ -440,6 +452,7 @@ fn next_item(s: &mut State, m: Move) {
         api_client: None,
         net_collision: Default::default(),
         boxes: None,
+        guides: Guides::default(),
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -521,12 +534,16 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     let previous = m.origin + m.shown;
-    let cursor = match m.axis.axis {
-        Axis::Free => cursor,
-        Axis::Horizontal => V2::new(cursor.x, previous.y),
-        Axis::Vertical => V2::new(previous.x, cursor.y),
+    let locked = |free: V2| match m.axis.axis {
+        Axis::Free => free,
+        Axis::Horizontal => V2::new(free.x, previous.y),
+        Axis::Vertical => V2::new(previous.x, free.y),
     };
+    let (cursor, raw) = (locked(cursor), locked(at));
+    let line_snapped = s.ui.view != View::Schematic && snapper.lines.get_snap_line_end().is_some();
     m.snapper = snapper;
+    let (cursor, anchor) = guide(s, point, mods, raw, cursor, anchor, line_snapped);
+    let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     m.cursor = Some((cursor, anchor));
     m.eat_first_up = false;
     let movement = cursor - m.origin;
@@ -552,6 +569,27 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         m.drop = drop;
     }
     true
+}
+
+fn guide(s: &mut State, point: [f32; 2], mods: Mods, raw: V2, snapped: V2, anchor: Option<Anchor>, line_snapped: bool) -> (V2, Option<Anchor>) {
+    let keyed = s.tools.keyed.is_some_and(|keyed| (keyed[0] - point[0]).abs() < 0.5 && (keyed[1] - point[1]).abs() < 0.5);
+    let Some(Active::Move(m)) = &mut s.tools.active else { return (snapped, anchor) };
+    m.guides.shown = Guided::default();
+    if mods.shift || mods.cmd || m.keep_connections {
+        return (snapped, anchor);
+    }
+    let kept = m.guides.smart.take();
+    let (ids, origin, axis) = (m.ids.clone(), m.origin, m.axis.axis);
+    let Some(smart) = smart_guides::prepare(s, &ids, kept) else { return (snapped, anchor) };
+    let held_by_kicad = line_snapped || anchor.is_some_and(|anchor| anchor.types & PT_ON_ELEMENT == 0);
+    let free = !keyed && !held_by_kicad;
+    let magnet = [free && axis != Axis::Vertical, free && axis != Axis::Horizontal];
+    let guided = smart_guides::solve(s, &smart, raw - origin, snapped - origin, magnet);
+    let held = guided.held != [false; 2];
+    let cursor = origin + guided.by;
+    let Some(Active::Move(m)) = &mut s.tools.active else { return (snapped, anchor) };
+    m.guides = Guides { smart: Some(smart), shown: guided };
+    (cursor, anchor.filter(|_| !held))
 }
 
 fn drop_target(s: &State, ctrl: bool) -> Option<(Kiid, [V2; 2])> {
@@ -796,6 +834,7 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     out.extend(m.pattern_preview.iter().map(|moved| super::meander::moved_overlay(s, moved)));
     out.extend(super::net_collision::overlay(s, &m.net_collision));
     out.extend(grid::guides(s, &m.snapper));
+    out.extend(smart_guides::overlay(s, &m.guides.shown));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

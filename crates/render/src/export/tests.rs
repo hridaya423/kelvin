@@ -172,6 +172,8 @@ fn the_archive_takes_an_open_board_text_boxes_and_pads_without_a_drill() {
     assert!(scene.len() < 200_000, "a 1 nm placeholder drill is no circle: {} bytes", scene.len());
     assert!(entry(&entries, "layers/F_SilkS.svg").contains("<path"), "the text box is still plotted");
     assert!(entry(&entries, "layers/bounds.toml").contains("size"));
+    let pad = entry(&entries, "pads/_J1_0_0.toml");
+    assert!(pad.contains("pad_type = \"SMD\"") && pad.contains("drill_size = [ 0, 0 ]"), "the importer would solder a hole that is not there: {pad}");
 }
 
 fn exported_polygons(adapter: &BoardAdapter) -> Vec<(String, Vec<Vec<Vec<V2>>>)> {

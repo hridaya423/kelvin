@@ -53,6 +53,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04: `smooth` reported done (`026de03d2..3aa24c6ba`): every jetson gesture but route at main-thread p95 < 8.33 ms; pan GPU p95 10.04 to 6.81 ms; route commit 463 to 205 ms. Unmet: router moves (KiCad's walkaround, ~15 ms per move on the UI thread), split-redraw GPU frames 15-19 ms, memory at rest 2.2 GB (claimed floor ~1,040 MB). Critic started and asked for recommendations on the router and memory decisions, which the orchestrator takes after the review.
 
+- 2026-12-04: `ship` critic (`~/kelvin-build/critic/ship.md`): 24/24 original tests and 34/34 new pass, no test weakened, saves safe under kill -9, full disk, read-only folder. Important: stale v0.1 autosave offered as newer with Restore as default; update request before the wizard's network question and stored in KiCad's own setting; CLI `--force` now replaces read-only files; first-save backup freezes the UI. Suspected file drift on jetson's first saves and after `upgrade --force` (needs the KiCad comparison on the PC). Follow-up on Sonnet, including the parity investigation.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

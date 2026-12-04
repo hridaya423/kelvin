@@ -204,6 +204,10 @@ fn a_model_that_was_missing_is_added_by_the_next_import() {
     let without = bench.import("C900005");
     assert_eq!(without.model, None);
     assert!(without.notes.iter().any(|note| note.contains("not in the part cache")), "{:?}", without.notes);
+    std::fs::write(bench.root.join("cache/model/model05.step"), &CUBE[..CUBE.len() / 2]).unwrap();
+    let cut = bench.import("C900005");
+    assert_eq!(cut.model, None);
+    assert!(cut.notes.iter().any(|note| note.contains("cut off")), "{:?}", cut.notes);
     std::fs::write(bench.root.join("cache/model/model05.step"), CUBE).unwrap();
     let with = bench.import("C900005");
     assert!(with.model.is_some(), "{:?}", with.notes);

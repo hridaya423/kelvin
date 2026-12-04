@@ -4,14 +4,16 @@ use std::sync::mpsc::Sender;
 
 use kelvin_cli::ax::Out;
 use kelvin_engine::ax::{AxError, Fault};
-use kelvin_engine::core::{Author, Diff, DocId, Parked};
+use kelvin_engine::core::{Applied, Author, Diff, DocId, Engine, Parked, Stale};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use serde_json::{Value, json};
 
 use super::super::attach::Pending;
+use super::super::engine_away::{Preview, Returned};
 use super::super::model::Proposal;
+use super::super::sheets::sheets_holding;
 use super::super::{BoardChange, State, View};
 
 const RESULT_LINES: usize = 4;
@@ -24,6 +26,64 @@ pub struct ParkedChange {
     pub label: String,
     pub author: Author,
     pub report: Value,
+}
+
+pub struct Seen {
+    board: Option<Arc<Board>>,
+    on_board: Vec<Kiid>,
+    lit: HashSet<Kiid>,
+    holding: Vec<usize>,
+    summary: String,
+}
+
+pub(in crate::shell) fn inspect(engine: &mut Engine, parked: &mut Parked) -> Option<Seen> {
+    let board_name = engine.design().board.as_ref().map(|_| engine.design().name(DocId::Board));
+    let before = engine.design().board.as_ref().map(|(_, board)| placements(board)).unwrap_or_default();
+    engine
+        .inspect_parked(parked, |design, diff| {
+            let on_board = |document: &str| board_name.as_deref() == Some(document);
+            let touched = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|change| on_board(&change.document));
+            let board = touched.then(|| design.board_snapshot()).flatten();
+            let after = board.as_ref().map(|board| placements(board)).unwrap_or_default();
+            let mut lit = HashSet::new();
+            let mut pours = HashSet::new();
+            let mut unmoved = HashSet::new();
+            for change in diff.added.iter().chain(&diff.modified) {
+                let Some(id) = Kiid::parse(&change.id) else { continue };
+                match change.kind {
+                    "footprint" if before.get(&id).is_some_and(|was| after.get(&id) == Some(was)) => {
+                        unmoved.insert(id);
+                    }
+                    "zone" => {
+                        pours.insert(id);
+                    }
+                    _ => {
+                        lit.insert(id);
+                    }
+                }
+            }
+            if lit.is_empty() {
+                lit = pours;
+            }
+            let on_board: Vec<Kiid> = diff.added.iter().chain(&diff.modified).chain(&diff.removed).filter(|change| on_board(&change.document)).filter_map(|change| Kiid::parse(&change.id)).collect();
+            let holding = design.schematic.as_ref().map(|schematic| sheets_holding(schematic, &lit)).unwrap_or_default();
+            Seen { board, on_board, lit, holding, summary: counts(diff, &unmoved) }
+        })
+        .ok()
+}
+
+pub struct Settled {
+    applied: Result<Applied, Stale>,
+    label: String,
+    report: Value,
+    reply: Option<Sender<Result<Value, String>>>,
+    named: Option<Out>,
+}
+
+impl Settled {
+    pub(in crate::shell) fn diff(&self) -> Option<&Diff> {
+        self.applied.as_ref().ok().map(|applied| &applied.diff)
+    }
 }
 
 pub enum Change {
@@ -112,41 +172,13 @@ pub(super) fn result_lines(report: &Value) -> Vec<String> {
 
 impl State {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn propose_parked(&mut self, mut parked: Parked, label: String, author: Author, session: u64, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, report: Value) {
-        let Some(engine) = self.engine.as_mut() else { return };
-        let board_name = engine.design().board.as_ref().map(|_| engine.design().name(DocId::Board));
-        let before = engine.design().board.as_ref().map(|(_, board)| placements(board)).unwrap_or_default();
-        let sheets = self.sheets.as_ref();
-        let seen = engine.inspect_parked(&mut parked, |design, diff| {
-            let on_board = |document: &str| board_name.as_deref() == Some(document);
-            let touched = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|change| on_board(&change.document));
-            let board = touched.then(|| design.board_snapshot()).flatten();
-            let after = board.as_ref().map(|board| placements(board)).unwrap_or_default();
-            let mut lit = HashSet::new();
-            let mut pours = HashSet::new();
-            let mut unmoved = HashSet::new();
-            for change in diff.added.iter().chain(&diff.modified) {
-                let Some(id) = Kiid::parse(&change.id) else { continue };
-                match change.kind {
-                    "footprint" if before.get(&id).is_some_and(|was| after.get(&id) == Some(was)) => {
-                        unmoved.insert(id);
-                    }
-                    "zone" => {
-                        pours.insert(id);
-                    }
-                    _ => {
-                        lit.insert(id);
-                    }
-                }
-            }
-            if lit.is_empty() {
-                lit = pours;
-            }
-            let ids: Vec<Kiid> = diff.added.iter().chain(&diff.modified).chain(&diff.removed).filter(|change| on_board(&change.document)).filter_map(|change| Kiid::parse(&change.id)).collect();
-            let sheet = design.schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &lit));
-            (board, ids, lit, sheet, counts(diff, &unmoved))
-        });
-        let Ok((board, on_board, lit, sheet, summary)) = seen else { return };
+    pub(super) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, report: Value) {
+        let seen = match seen {
+            Some(seen) => Some(seen),
+            None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
+        };
+        let Some(Seen { board, on_board, lit, holding, summary }) = seen else { return };
+        let sheet = self.sheets.as_ref().and_then(|sheets| sheets.first_of(&holding));
         let name = match &author {
             Author::Agent { name } => name.clone(),
             Author::Human => "a plugin".to_string(),
@@ -159,7 +191,7 @@ impl State {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
             }
-            self.refresh(BoardChange::Items(on_board));
+            self.rebuild_board(BoardChange::Items(on_board));
         } else {
             self.set_view(View::Schematic);
             if let Some(sheet) = sheet.filter(|&k| self.sheets.as_ref().is_some_and(|s| s.current != k)) {
@@ -186,23 +218,41 @@ impl State {
     }
 
     pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, accept: bool) {
-        let ParkedChange { parked, on_board, label, author, mut report, .. } = change;
+        let ParkedChange { parked, on_board, label, author, report, .. } = change;
+        if !accept {
+            let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
+            if let Some(reply) = &reply {
+                let _ = reply.send(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
+            }
+            self.toast("Proposal rejected", label, false);
+            if on_board.is_empty() {
+                self.rebuild_sheet();
+            } else {
+                self.rebuild_board(BoardChange::Items(on_board));
+            }
+            return;
+        }
+        if self.may_go_away() {
+            self.send_away(Preview::None, None, move |engine| {
+                let applied = engine.commit_parked(parked, &label, author);
+                Returned::Settled(Box::new(Settled { applied, label, report, reply, named }))
+            });
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else { return };
+        let applied = engine.commit_parked(parked, &label, author);
+        self.settled(Settled { applied, label, report, reply, named });
+    }
+
+    pub(in crate::shell) fn settled(&mut self, settled: Settled) {
+        let Settled { applied, label, mut report, reply, named } = settled;
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &reply {
                 let _ = reply.send(value);
             }
         };
-        if !accept {
-            let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
-            answer(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
-            self.toast("Proposal rejected", label, false);
-            self.refresh(BoardChange::Items(on_board));
-            return;
-        }
-        let Some(engine) = self.engine.as_mut() else { return };
-        match engine.commit_parked(parked, &label, author) {
+        match applied {
             Ok(applied) => {
-                let board = self.board_change(&applied.diff);
                 report["applied"] = json!(true);
                 report["revision"] = json!(applied.revision);
                 answer(Ok(match named {
@@ -210,7 +260,7 @@ impl State {
                     None => report,
                 }));
                 self.toast("Proposal accepted", format!("{label}. Undo takes it back."), true);
-                self.refresh(board);
+                self.refresh_after(&applied.diff);
             }
             Err(stale) => {
                 answer(Err(stale.to_string()));

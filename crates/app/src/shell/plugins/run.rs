@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::super::engine_away::{Preview, Returned};
 use super::super::{State, tools};
+use super::ghost::{Seen, inspect};
 use super::params::Said;
 
 const STEP: Duration = Duration::from_millis(4);
@@ -127,16 +128,31 @@ impl State {
     }
 
     fn finish_plugin_run(&mut self) {
-        if self.engine.is_none() {
+        let away = self.may_go_away();
+        let Some(run) = self.native.run.as_mut() else { return };
+        let cancel = run.cancel;
+        let Some(session) = run.session.take() else { return };
+        if away {
+            self.send_away(Preview::None, None, move |engine| {
+                let (ran, seen) = ended(engine, *session, cancel);
+                Returned::ScriptEnded(Box::new(ran), seen)
+            });
             return;
         }
-        let Some(mut run) = self.native.run.take() else { return };
-        let (Some(session), Some(engine)) = (run.session.take(), self.engine.as_mut()) else { return };
-        let ran = if run.cancel { session.cancel(engine) } else { session.finish(engine) };
-        self.plugin_finished(run, ran);
+        let Some(engine) = self.engine.as_mut() else { return };
+        let (ran, seen) = ended(engine, *session, cancel);
+        self.plugin_ended(ran, seen);
     }
 
-    fn plugin_finished(&mut self, run: super::Run, mut ran: Outcome) {
+    pub(in crate::shell) fn plugin_ended(&mut self, mut ran: Outcome, seen: Option<Seen>) {
+        let Some(run) = self.native.run.take() else { return };
+        if run.cancel {
+            ran.parked = None;
+        }
+        self.plugin_finished(run, ran, seen);
+    }
+
+    fn plugin_finished(&mut self, run: super::Run, mut ran: Outcome, seen: Option<Seen>) {
         let report = kelvin_plugins::outcome(&ran);
         let parked = ran.parked.take();
         let author = match run.origin {
@@ -149,13 +165,13 @@ impl State {
                     panel.said = Some(if run.cancel { Said::cancelled() } else { Said::of(&ran) });
                 }
                 match parked {
-                    Some(parked) => self.propose_parked(parked, run.title, author, 0, None, None, report),
+                    Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, report),
                     None if ran.result.is_ok() => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
                     None => {}
                 }
             }
             Origin::Agent { session, reply, out, preview } => match parked {
-                Some(parked) => self.propose_parked(parked, run.title, author, session, Some(reply), Some(out), report),
+                Some(parked) => self.propose_parked(parked, seen, run.title, author, session, Some(reply), Some(out), report),
                 None if run.cancel => {
                     let cancelled = Failure::new("cancelled", run.title, "the user stopped the run", "ask the user before running it again");
                     let _ = reply.send(Err(codemode::failed(&cancelled, &ran.logs.lines, out)));
@@ -180,4 +196,10 @@ impl State {
     pub(super) fn plugin_elapsed(&self) -> Option<f64> {
         self.native.run.as_ref().map(|run| (self.ui.now - run.started).max(0.0))
     }
+}
+
+fn ended(engine: &mut kelvin_engine::core::Engine, session: Session, cancel: bool) -> (Outcome, Option<Seen>) {
+    let mut ran = if cancel { session.cancel(engine) } else { session.finish(engine) };
+    let seen = ran.parked.as_mut().and_then(|parked| inspect(engine, parked));
+    (ran, seen)
 }

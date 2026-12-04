@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use kelvin_plugins::{Broken, Mount, Plugin, Registry, Runner};
 
 pub use ghost::Change;
+pub(super) use ghost::{Seen, Settled};
 pub(super) use panel::view as panel;
 pub(super) use params::Panel;
 pub(super) use run::Run;

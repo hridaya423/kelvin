@@ -7,7 +7,7 @@ use kelvin_engine::core::{Applied, BatchError, Call, Diff, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_plugins::{Progress, Session};
+use kelvin_plugins::{Outcome, Progress, Session};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::{Handle, Scene, Stager};
@@ -16,6 +16,7 @@ use serde_json::json;
 use super::keymap::Action;
 use super::model::{ComponentEntry, Document, NetClassCache};
 use super::pcb::{Carry, Pcb};
+use super::plugins::{Seen, Settled};
 use super::sheets::Sheets;
 use super::{BOARD, BoardChange, SHEET, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, fresh_sheets, sheet_colors, sheet_scene, tools};
 
@@ -53,6 +54,8 @@ pub(super) enum Returned {
     History(bool, Option<Applied>),
     PutBack(Option<Applied>, Vec<Call>, Result<Applied, BatchError>),
     Script(Box<Session>, Progress),
+    ScriptEnded(Box<Outcome>, Option<Seen>),
+    Settled(Box<Settled>),
 }
 
 impl Returned {
@@ -60,6 +63,7 @@ impl Returned {
         match self {
             Returned::Call(_, Ok(applied)) if !applied.diff.is_empty() => Some(&applied.diff),
             Returned::History(_, Some(applied)) => Some(&applied.diff),
+            Returned::Settled(settled) => settled.diff().filter(|diff| !diff.is_empty()),
             _ => None,
         }
     }
@@ -419,6 +423,8 @@ impl State {
                 self.history_toast(redo, applied);
             }
             Returned::Script(session, progress) => self.plugin_stepped(session, progress),
+            Returned::ScriptEnded(ran, seen) => self.plugin_ended(*ran, seen),
+            Returned::Settled(settled) => self.settled(*settled),
             Returned::PutBack(undone, calls, applied) => {
                 let _ = self.history_applied(undone);
                 self.set_selection(HashSet::new());

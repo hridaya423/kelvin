@@ -318,6 +318,10 @@ impl Sheets {
         if holds(self.current) { Some(self.current) } else { (0..self.entries.len()).find(|&k| holds(k)) }
     }
 
+    pub fn first_of(&self, holding: &[usize]) -> Option<usize> {
+        if holding.contains(&self.current) { Some(self.current) } else { holding.first().copied() }
+    }
+
     pub fn page_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by(|&a, &b| compare_page_num(&self.entries[a].page, &self.entries[b].page));
@@ -375,6 +379,10 @@ pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) 
 
 pub fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
     (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
+}
+
+pub fn sheets_holding(schematic: &Schematic, ids: &HashSet<Kiid>) -> Vec<usize> {
+    (0..schematic.hierarchy.len()).filter(|&k| screen_of(schematic, k).items.iter().any(|item| ids.contains(&item.uuid()))).collect()
 }
 
 fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {

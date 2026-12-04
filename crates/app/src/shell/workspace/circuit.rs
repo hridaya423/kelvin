@@ -57,12 +57,6 @@ pub fn copy(s: &mut State) {
     s.toast("Circuit copied", detail, false);
 }
 
-fn pending_updates(s: &mut State) -> usize {
-    let Some(engine) = s.engine.as_mut() else { return 0 };
-    let call = Call { command: super::sync::COMMAND.into(), args: json!({ "dry_run": true }) };
-    engine.preview_batch_output(&[call]).map_or(0, |(_, output)| super::sync::changes_of(output.first().unwrap_or(&Value::Null)).0.iter().map(super::sync::Change::count).sum())
-}
-
 pub fn paste(s: &mut State) {
     if s.workspace.circuit.is_none() {
         s.toast("No circuit to paste", "Copy a circuit with Copy circuit first.", false);
@@ -72,11 +66,6 @@ pub fn paste(s: &mut State) {
         s.toast("Not pasted", "Paste a circuit into a project that has a schematic and a board.", false);
         return;
     };
-    let waiting = pending_updates(s);
-    if waiting > 0 {
-        s.toast("Not pasted", format!("The board waits for {waiting} updates from its schematic. Update the board first, so that the paste changes only the new circuit."), false);
-        return;
-    }
     let canvas = &s.canvases[SHEET];
     let viewport = canvas.viewport();
     let centre = canvas.world_at([viewport[0] / 3.0, viewport[1] / 3.0]);

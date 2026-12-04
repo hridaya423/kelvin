@@ -53,6 +53,19 @@ pub mod stroke {
     pub const RING: f32 = 1.5;
 }
 
+pub mod size {
+    pub const DOT: f32 = 6.0;
+    pub const STATUS_DOT: f32 = 8.0;
+    pub const POPOVER_W: f32 = 460.0;
+    pub const TAB_W: f32 = 168.0;
+    pub const TAB_MIN_W: f32 = 72.0;
+    pub const TAB_CLOSE: f32 = 18.0;
+    pub const DRAWER_H: f32 = 264.0;
+    pub const DRAWER_W: f32 = 820.0;
+    pub const GRIP_W: f32 = 4.0;
+    pub const GRIP_H: f32 = 28.0;
+}
+
 pub struct Theme {
     pub c: Colors,
     pub kit: Box<Kit>,

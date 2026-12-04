@@ -436,6 +436,36 @@ type PadBoxes = (std::sync::Weak<Footprint>, i32, Arc<Vec<crate::geom::box2::Box
 const PAD_BOXES_KEPT: usize = 8;
 
 impl Design {
+    pub fn snapshot(&self) -> Design {
+        Design {
+            dir: self.dir.clone(),
+            schematic: self.schematic.clone(),
+            board: self.board.clone(),
+            drawing_sheet_doc: None,
+            sheet_links: self.sheet_links.clone(),
+            net_settings: self.net_settings.clone(),
+            connectivity: None,
+            library_footprints: Vec::new(),
+            footprint_editor: Default::default(),
+            group_widths: self.group_widths.clone(),
+            library_manager: self.library_manager.share(),
+            annotation: self.annotation.clone(),
+            refdes_tracker: self.refdes_tracker.clone(),
+            repeat_items: Vec::new(),
+            drawing: self.drawing.clone(),
+            autoplace_options: self.autoplace_options.clone(),
+            text_vars: self.text_vars.clone(),
+            drc_rules: self.drc_rules.clone(),
+            bus_aliases: self.bus_aliases.clone(),
+            drawing_sheet: self.drawing_sheet.clone(),
+            libraries: Vec::new(),
+            keep_nets_on_commit: self.keep_nets_on_commit,
+            ratsnest_later: self.ratsnest_later,
+            uuid_index: Default::default(),
+            pad_boxes: Default::default(),
+        }
+    }
+
     pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Arc<Board>, ConnectivityData)>, library_manager: LibraryManager) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {

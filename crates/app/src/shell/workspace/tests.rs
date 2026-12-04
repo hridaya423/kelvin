@@ -127,8 +127,8 @@ fn a_schematic_change_offers_the_board_update_and_applies_it_as_one_undo_step() 
     let mut s = State::blank();
     open_here(&mut s, &demo_copy("pic_programmer", "sync"));
     s.ui.view = View::Board;
-    assert!(sync::poll(&mut s, 0.0));
-    assert_eq!(sync::pending(&s), 0, "the demo board matches its schematic: {:?}", s.sync.changes);
+    sync::poll(&mut s, 0.0);
+    assert_eq!(sync::pending(&s), 0, "opening shows no badge: {:?}", s.sync.changes);
     s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
     let depth = s.engine.as_ref().unwrap().undo_depth();
     assert!(sync::poll(&mut s, 1.0), "the first look after an edit waits for the edits to settle");
@@ -177,6 +177,11 @@ fn an_old_board_lists_kicad_updates_grouped_by_kind() {
     open_here(&mut s, &demo_copy("ecc83", "rows"));
     s.ui.view = View::Board;
     sync::poll(&mut s, 0.0);
+    assert_eq!(sync::pending(&s), 0, "the format catch-up waits for an edit");
+    let reference = s.doc.components[0].reference.clone();
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Value", "value": "edited" }] }) });
+    sync::poll(&mut s, 1.0);
+    sync::poll(&mut s, 2.0);
     let sheetname = s.sync.changes.iter().find(|change| change.message.contains("sheetname")).expect("KiCad 10 adds the sheet name to old footprints");
     assert!(sheetname.count() > 10, "{}", sheetname.count());
     assert!(sheetname.shown().contains(&format!(" and {} more", sheetname.count() - 2)), "{}", sheetname.shown());
@@ -212,16 +217,15 @@ fn a_pasted_circuit_is_linked_to_its_new_symbols_with_nets_and_one_undo_step() {
         assert!(text.contains(&format!("(ref \"{}\")", footprint.reference())), "{} takes the new reference", footprint.reference());
     }
     assert!(pasted.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.net > 0), "the pads carry the new nets");
-    s.sync = Default::default();
-    sync::poll(&mut s, 0.0);
-    assert_eq!(sync::pending(&s), 0, "after the paste the board matches its schematic: {:?}", s.sync.changes);
+    let after = sync::changes_of(&s.engine.as_ref().unwrap().update_check().run(&json!({})).unwrap());
+    assert!(after.changes.iter().all(|change| change.kind == sync::Kind::Warning), "after the paste the board matches its schematic: {:?}", after.changes);
     s.run(super::super::keymap::Action::Undo);
     assert_eq!(footprint_count(&s), before.0);
 }
 
 #[test]
-fn with_a_window_the_board_update_check_runs_on_the_engine_thread() {
-    let file = demo_copy("pic_programmer", "away");
+fn the_board_update_check_runs_beside_the_engine_and_no_edit_waits_for_it() {
+    let file = demo_copy("pic_programmer", "beside");
     let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(&file, s.look(), None).unwrap());
@@ -231,23 +235,213 @@ fn with_a_window_the_board_update_check_runs_on_the_engine_thread() {
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }
-    rt.state.first_frame = true;
-    rt.update(|s: &mut State, _| s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) }));
-    let mut edited = false;
-    let mut checked_away = false;
+    let edit = |value: &'static str| move |s: &mut State, _: &mut _| s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": value }] }) });
+    rt.update(edit("4k7"));
+    let mut edited_beside = false;
     for _ in 0..20_000 {
-        rt.frame(if rt.state.away.is_some() { 1.0e-6 } else { 1.0 / 60.0 });
-        if rt.state.away.is_some() {
-            checked_away |= edited;
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            continue;
+        rt.frame(1.0 / 60.0);
+        if rt.state.sync.running.is_some() && !edited_beside {
+            assert!(rt.state.engine.is_some() && rt.state.away.is_none(), "the check holds no engine");
+            assert!(sync::checking(&rt.state), "the badge shows that it checks");
+            rt.update(edit("10k"));
+            edited_beside = true;
         }
-        edited |= rt.state.sync.stale;
-        if sync::pending(&rt.state) > 0 {
+        if edited_beside && rt.state.away.is_none() && !sync::checking(&rt.state) {
             break;
         }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    assert!(edited, "the edit marks the board update stale");
-    assert!(checked_away, "the dry run leaves the window thread");
-    assert!(rt.state.sync.changes.iter().any(|change| change.shown().contains("4k7")), "{:?}", rt.state.sync.changes);
+    assert!(edited_beside, "the check ran on its own thread");
+    let shown: Vec<String> = rt.state.sync.changes.iter().map(sync::Change::shown).collect();
+    assert!(shown.iter().any(|row| row.contains("10k")), "the result of the older design was dropped and the check ran again: {shown:?}");
+    assert!(!shown.iter().any(|row| row.contains("4k7")), "{shown:?}");
+}
+
+fn checked(s: &State) -> sync::Checked {
+    sync::changes_of(&s.engine.as_ref().unwrap().update_check().run(&json!({})).unwrap())
+}
+
+#[test]
+fn the_badge_names_a_locked_part_that_becomes_do_not_place_and_hides_the_dry_runs_phantom_row() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "phantom"));
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Footprint", "value": "Resistor_SMD:R_1206_3216Metric" }] }) });
+    let replaced = checked(&s);
+    assert!(replaced.replaces);
+    assert!(!replaced.changes.iter().any(|change| change.message.contains("Do not place")), "the swap removes the dry run's DNP row: {:?}", replaced.changes);
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("video", "locked"));
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "P1", "field": "Footprint", "value": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical" }] }) });
+    let locked = checked(&s);
+    let danger = locked.changes.iter().find(|change| change.kind == sync::Kind::Danger).expect("the locked part is listed apart");
+    assert!(danger.shown().contains("P1 is locked") && danger.shown().contains("Do not place"), "{}", danger.shown());
+    assert_eq!(locked.changes[0].kind, sync::Kind::Danger, "dangers lead the list");
+}
+
+#[test]
+fn a_symbol_moved_to_another_sheet_is_named_and_the_promise_drops_placement_stays() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "moved"));
+    s.set_view(View::Board);
+    sync::poll(&mut s, 0.0);
+    let design = s.engine.as_ref().unwrap().design();
+    let schematic = design.schematic();
+    let sheet = schematic.screens[schematic.hierarchy[0].screen].screen.items.iter().find_map(|item| match item {
+        kelvin_engine::sch::screen::SchItem::Sheet(sheet) => Some(sheet.uuid),
+        _ => None,
+    });
+    let r1 = s.doc.components.iter().find(|component| component.reference == "R1").unwrap().symbols[0].id;
+    s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": [r1.to_string()], "sheet": sheet.unwrap().to_string(), "dx": 0, "dy": 0 }) });
+    sync::poll(&mut s, 1.0);
+    sync::poll(&mut s, 2.0);
+    let moved = s.sync.changes.iter().find(|change| change.kind == sync::Kind::Danger).expect("the move is listed apart");
+    assert!(moved.shown().starts_with("R1 moved to sheet") && moved.shown().contains("unplaced and unrouted"), "{}", moved.shown());
+    assert!(!sync::promise(&s).contains("Placement and routing stay"), "{}", sync::promise(&s));
+}
+
+#[test]
+fn the_badge_uses_the_update_options_the_user_saved() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "options"));
+    s.set_view(View::Board);
+    sync::poll(&mut s, 0.0);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
+    s.palette.form.as_mut().unwrap().toggle("replace_footprints", false);
+    crate::shell::palette::form::close(&mut s);
+    let fpid = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "R1").map(|f| f.fpid.format());
+    let before = fpid(&s);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Footprint", "value": "Resistor_SMD:R_1206_3216Metric" }] }) });
+    sync::poll(&mut s, 1.0);
+    sync::poll(&mut s, 2.0);
+    assert!(!s.sync.changes.iter().any(|change| change.message.contains("footprint from")), "{:?}", s.sync.changes);
+    assert!(sync::promise(&s).contains("Uses your options"), "{}", sync::promise(&s));
+    sync::apply(&mut s);
+    assert_eq!(fpid(&s), before, "the press keeps the footprint, as the saved option says");
+}
+
+#[test]
+fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
+    let root = std::env::temp_dir().join(format!("kelvin-workspace-shared-{}", std::process::id()));
+    let (a, b) = (root.join("A"), root.join("B"));
+    for dir in [&a, &b] {
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::create_dir_all(dir).unwrap();
+        for entry in std::fs::read_dir(crate::test_ref::reference("kicad/demos/complex_hierarchy")).unwrap().flatten() {
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    std::fs::remove_file(b.join("ampli_ht.kicad_sch")).unwrap();
+    let top = b.join("complex_hierarchy.kicad_sch");
+    let text = std::fs::read_to_string(&top).unwrap().replace("(property \"Sheetfile\" \"ampli_ht.kicad_sch\"", "(property \"Sheetfile\" \"../A/ampli_ht.kicad_sch\"");
+    std::fs::write(&top, text).unwrap();
+    let mut s = State::blank();
+    open_here(&mut s, &a.join("complex_hierarchy.kicad_pro"));
+    park_and_add(&mut s);
+    open_here(&mut s, &b.join("complex_hierarchy.kicad_pro"));
+    poll(&mut s, 0.0);
+    assert!(s.ui.toasts.iter().any(|toast| toast.title == "Shared with another tab"), "opening says that the sheet is shared");
+    assert!(activate(&mut s, 0));
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }) });
+    assert!(s.save_now());
+    let sheet = a.join("ampli_ht.kicad_sch");
+    assert!(std::fs::read_to_string(&sheet).unwrap().contains("from-A"));
+    assert!(activate(&mut s, 1));
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R203", "field": "Value", "value": "from-B" }] }) });
+    assert!(!s.save_now(), "B's save waits for an answer");
+    assert!(s.confirm.is_open(), "B is told that A saved the sheet");
+    assert!(!std::fs::read_to_string(&sheet).unwrap().contains("from-B"), "nothing was written over A's change");
+    super::super::confirm::answer(&mut s, super::super::confirm::Reply::No);
+    assert!(s.save_now(), "Keep this copy lets B save its version");
+    let after = std::fs::read_to_string(&sheet).unwrap();
+    assert!(after.contains("from-B") && !after.contains("from-A"), "the user chose B's copy");
+    poll(&mut s, 1.0);
+    assert!(activate(&mut s, 0));
+    poll(&mut s, 2.0);
+    assert!(s.confirm.is_open(), "A is told in turn");
+    super::super::confirm::answer(&mut s, super::super::confirm::Reply::Yes);
+    for _ in 0..2_000 {
+        if s.take_opened(1.0e9) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let reloaded = s.doc.components.iter().find(|component| component.reference == "R203").map(|component| component.value.clone());
+    assert_eq!(reloaded.as_deref(), Some("from-B"), "Reload takes B's version");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn agent_ask(s: &mut State, send: &std::sync::mpsc::Sender<super::super::attach::Event>, tool: &str, args: serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    send.send(super::super::attach::Event::Call { session: 1, tool: tool.into(), args, reply }).unwrap();
+    for _ in 0..4 {
+        s.agent_events();
+        poll(s, 0.0);
+    }
+    answer
+}
+
+#[test]
+fn an_attached_agent_stays_with_its_project_when_the_window_shows_another_tab() {
+    let (mut s, _, _) = two_projects("agent");
+    assert!(activate(&mut s, 0));
+    let (send, events) = std::sync::mpsc::channel();
+    s.agents.events = Some(events);
+    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+    s.agent_events();
+    let on_pic = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
+    assert!(activate(&mut s, 1));
+    assert!(s.agents.events.is_some(), "the window keeps the agent listener");
+    let after_switch = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
+    assert_eq!(after_switch, on_pic, "the session still reads its own project");
+    let ecc83_depth = s.engine.as_ref().unwrap().undo_depth();
+    let edit = json!({ "calls": [{ "command": "symbol.set_fields", "args": { "edits": [{ "reference": "R1", "field": "Value", "value": "agent-4k7" }] } }] });
+    let answer = agent_ask(&mut s, &send, "apply_batch", edit);
+    assert_eq!(tabs(&s)[0].agent.as_deref(), Some("Probe"), "the pic_programmer tab shows the proposal that waits in it");
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth, "the shown project is untouched");
+    assert!(activate(&mut s, 0));
+    s.settle_proposal(true);
+    assert!(answer.recv().unwrap().is_ok());
+    let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
+    assert!(netlist["text"].as_str().unwrap().contains("agent-4k7"), "the edit lands in the agent's project");
+    assert!(activate(&mut s, 1));
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth);
+}
+
+#[test]
+fn an_open_dialog_stays_with_its_tab_and_applies_to_its_own_project() {
+    let (mut s, _, _) = two_projects("dialog");
+    assert!(activate(&mut s, 0));
+    s.set_view(View::Board);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
+    assert!(s.palette.form.is_some());
+    let pic_depth = s.engine.as_ref().unwrap().undo_depth();
+    assert!(activate(&mut s, 1));
+    assert!(s.palette.form.is_none(), "the dialog of the other tab is hidden");
+    assert!(!s.ui.palette_open);
+    let ecc83_depth = s.engine.as_ref().unwrap().undo_depth();
+    crate::shell::palette::form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth, "nothing applies to the shown project");
+    assert!(activate(&mut s, 0));
+    assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("board.update_from_schematic"), "the dialog shows again in its tab");
+    assert!(s.ui.palette_open);
+    crate::shell::palette::form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), pic_depth + 1, "its apply changes its own project");
+}
+
+#[test]
+fn two_projects_of_one_folder_open_in_two_tabs() {
+    let first = demo_copy("ecc83", "samefolder");
+    let second = first.with_file_name("ecc83-pp_v2.kicad_pro");
+    assert!(second.is_file());
+    let mut s = State::blank();
+    open_here(&mut s, &first);
+    assert_eq!(tab_of(&s, &first), Some(0));
+    assert_eq!(tab_of(&s, &second), None, "the other project of the folder is not this tab");
+    assert_eq!(tab_of(&s, &first.with_extension("kicad_pcb")), Some(0), "the board of the open project shows its tab");
+    assert!(open_project(&mut s, second.clone(), false));
+    assert_eq!(tabs(&s).len(), 2, "ecc83-pp_v2 opens in a tab of its own");
+    assert_eq!(s.workspace.active(), 1);
 }

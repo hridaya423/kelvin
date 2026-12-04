@@ -2,6 +2,7 @@ pub(crate) mod bom;
 pub(crate) mod circuit;
 mod memory;
 pub(crate) mod scenes;
+pub(crate) mod shared;
 pub(crate) mod split;
 pub(crate) mod sync;
 pub(crate) mod tab_strip;
@@ -20,6 +21,7 @@ pub struct Workspace {
     pub split: split::Split,
     pub bom: bom::Bom,
     pub circuit: Option<circuit::Clip>,
+    pub written: Vec<PathBuf>,
 }
 
 #[derive(Default)]
@@ -27,6 +29,8 @@ struct Tab {
     parked: Option<Box<State>>,
     memory: Memory,
     asked: bool,
+    changed: Vec<shared::ChangedElsewhere>,
+    announced: bool,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +47,7 @@ pub struct TabInfo {
     pub unsaved: bool,
     pub active: bool,
     pub memory: Memory,
+    pub agent: Option<String>,
 }
 
 impl Workspace {
@@ -76,6 +81,7 @@ pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
     std::mem::swap(&mut from.updates, &mut to.updates);
     std::mem::swap(&mut from.translations, &mut to.translations);
     std::mem::swap(&mut from.navlib, &mut to.navlib);
+    std::mem::swap(&mut from.api, &mut to.api);
     std::mem::swap(&mut from.workspace, &mut to.workspace);
     std::mem::swap(&mut from.ui, &mut to.ui);
     std::mem::swap(&mut from.ui.view, &mut to.ui.view);
@@ -95,8 +101,29 @@ pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
     }
 }
 
-fn swap_project_files(a: &mut State, b: &mut State) {
-    a.manager.swap_project(&mut b.manager);
+fn hand_tab_to(from: &mut State, to: &mut State) {
+    hand_app_to(from, to);
+    from.manager.swap_project(&mut to.manager);
+    std::mem::swap(&mut from.agents, &mut to.agents);
+    to.agents.events = from.agents.events.take();
+    std::mem::swap(&mut from.palette.form, &mut to.palette.form);
+    std::mem::swap(&mut from.palette.form_from_list, &mut to.palette.form_from_list);
+    std::mem::swap(&mut from.palette.import_layers, &mut to.palette.import_layers);
+    std::mem::swap(&mut from.ui.palette_open, &mut to.ui.palette_open);
+    to.palette.menu = None;
+}
+
+pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> Option<super::attach::Event> {
+    if s.agents.serves(&event) {
+        return Some(event);
+    }
+    match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.serves(&event)) {
+        Some(parked) => {
+            parked.agents.queue(event);
+            None
+        }
+        None => Some(event),
+    }
 }
 
 pub fn tabs(s: &State) -> Vec<TabInfo> {
@@ -104,14 +131,15 @@ pub fn tabs(s: &State) -> Vec<TabInfo> {
     if w.tabs.len() < 2 {
         let title = if s.doc.project.is_empty() && matches!(s.opening, Opening::Empty) { "Kelvin".to_owned() } else { title_of(s) };
         let memory = w.tabs.first().map_or(Memory::Unknown, |tab| tab.memory);
-        return vec![TabInfo { index: 0, title, unsaved: s.doc.dirty || s.symbol_editor.edited, active: true, memory }];
+        return vec![TabInfo { index: 0, title, unsaved: s.doc.dirty || s.symbol_editor.edited, active: true, memory, agent: s.agents.waits_for_review().map(str::to_owned) }];
     }
     w.tabs
         .iter()
         .enumerate()
         .map(|(index, tab)| {
             let state = tab.parked.as_deref().unwrap_or(s);
-            TabInfo { index, title: title_of(state), unsaved: state.doc.dirty || state.symbol_editor.edited, active: index == w.active, memory: tab.memory }
+            let agent = state.agents.waits_for_review().map(str::to_owned);
+            TabInfo { index, title: title_of(state), unsaved: state.doc.dirty || state.symbol_editor.edited, active: index == w.active, memory: tab.memory, agent }
         })
         .collect()
 }
@@ -126,19 +154,27 @@ fn title_of(s: &State) -> String {
     }
 }
 
-fn project_dir(s: &State) -> Option<PathBuf> {
+fn opened_file(s: &State) -> Option<PathBuf> {
     match (&s.opening, s.engine.as_ref()) {
-        (_, Some(engine)) => Some(engine.design().dir.clone()),
-        (Opening::Loading { path, .. } | Opening::Failed { path, .. }, None) => Some(directory_of(path)),
+        (_, Some(engine)) => {
+            let design = engine.design();
+            let root = design.schematic.as_ref().and_then(|schematic| schematic.screens.get(schematic.hierarchy.first()?.screen)).map(|loaded| loaded.file.clone());
+            engine.project.as_ref().map(|project| project.path.clone()).or_else(|| design.board.as_ref().map(|(file, _)| file.clone())).or(root)
+        }
+        (Opening::Loading { path, .. } | Opening::Failed { path, .. }, None) => Some(asked_file(path)),
         _ => None,
     }
 }
 
-fn directory_of(path: &Path) -> PathBuf {
-    if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() }
+fn asked_file(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        return super::open::project_file(path).unwrap_or_else(|_| path.to_path_buf());
+    }
+    let project = path.with_extension("kicad_pro");
+    if project.is_file() { project } else { path.to_path_buf() }
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -146,14 +182,14 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 }
 
 pub fn tab_of(s: &State, path: &Path) -> Option<usize> {
-    let wanted = directory_of(path);
+    let wanted = asked_file(path);
     let w = &s.workspace;
     if w.tabs.is_empty() {
-        return project_dir(s).filter(|dir| same_dir(dir, &wanted)).map(|_| 0);
+        return opened_file(s).filter(|file| same_file(file, &wanted)).map(|_| 0);
     }
     w.tabs.iter().enumerate().find_map(|(index, tab)| {
         let state = tab.parked.as_deref().unwrap_or(s);
-        project_dir(state).filter(|dir| same_dir(dir, &wanted)).map(|_| index)
+        opened_file(state).filter(|file| same_file(file, &wanted)).map(|_| index)
     })
 }
 
@@ -171,6 +207,7 @@ fn settle(s: &mut State) {
     s.ui.marquee = None;
     s.ui.pointer = None;
     s.ui.pointer_held = None;
+    shared::spread(s);
 }
 
 pub fn activate(s: &mut State, index: usize) -> bool {
@@ -181,8 +218,7 @@ pub fn activate(s: &mut State, index: usize) -> bool {
     let Some(mut incoming) = s.workspace.tabs[index].parked.take() else { return false };
     settle(s);
     let left = s.workspace.active;
-    hand_app_to(s, &mut incoming);
-    swap_project_files(s, &mut incoming);
+    hand_tab_to(s, &mut incoming);
     std::mem::swap(s, &mut *incoming);
     s.workspace.tabs[left].parked = Some(incoming);
     s.workspace.active = index;
@@ -205,8 +241,7 @@ fn park_and_add(s: &mut State) {
     settle(s);
     let mut fresh = Box::new(State::blank());
     let left = s.workspace.active;
-    hand_app_to(s, &mut fresh);
-    swap_project_files(s, &mut fresh);
+    hand_tab_to(s, &mut fresh);
     std::mem::swap(s, &mut *fresh);
     s.workspace.tabs[left].parked = Some(fresh);
     s.workspace.tabs.push(Tab::default());
@@ -260,6 +295,7 @@ pub fn close_tab(s: &mut State, index: usize) {
 }
 
 fn remove_active(s: &mut State) {
+    shared::spread(s);
     crate::project_manager::close_current(s);
     s.workspace.ensure_first();
     if s.workspace.tabs.len() == 1 {
@@ -271,9 +307,9 @@ fn remove_active(s: &mut State) {
     let closing = s.workspace.active;
     let next = if closing + 1 < s.workspace.tabs.len() { closing + 1 } else { closing - 1 };
     let mut incoming = s.workspace.tabs[next].parked.take().expect("a parked tab holds its project");
-    hand_app_to(s, &mut incoming);
-    swap_project_files(s, &mut incoming);
+    hand_tab_to(s, &mut incoming);
     std::mem::swap(s, &mut *incoming);
+    incoming.hand_sessions_to(s);
     super::drop_later(incoming.engine.take());
     super::drop_later(incoming.pcb.take());
     drop(incoming);
@@ -323,10 +359,12 @@ pub fn left(s: &mut State) {
 pub fn poll(s: &mut State, now: f64) -> bool {
     measure(s);
     bom::refresh(s);
-    let mut changed = split::follow(s) | sync::poll(s, now);
+    let mut changed = split::follow(s) | sync::poll(s, now) | shared::spread(s);
+    shared::announce(s);
+    shared::ask(s);
     for tab in &mut s.workspace.tabs {
         if let Some(parked) = tab.parked.as_deref_mut() {
-            changed |= parked.autosave_tick(now);
+            changed |= parked.autosave_tick(now) | parked.agent_events();
         }
     }
     changed

@@ -89,7 +89,7 @@ pub use teardrops::TEARDROPS;
 pub use tuning_settings::{TUNING_SETTINGS, fill as fill_tuning_settings};
 pub use migrate_3d_models::MIGRATE_3D_MODELS;
 pub use unused_pads::UNUSED_PADS;
-pub use update_pcb::UPDATE_PCB;
+pub use update_pcb::{UPDATE_PCB, changed_options};
 pub use zone_manager::{ZONE_MANAGER, pick as zone_manager_pick};
 pub use zone_properties::{CONVERT_TO_COPPER_ZONE, CONVERT_TO_NON_COPPER_ZONE, COPPER_ZONE_PROPERTIES, LEGACY_TEARDROP_PROPERTIES, NON_COPPER_ZONE_PROPERTIES, open_convert_to_zone, open_zone_properties};
 #[cfg(test)]

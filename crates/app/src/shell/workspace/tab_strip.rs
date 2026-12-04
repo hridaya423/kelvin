@@ -21,6 +21,9 @@ fn help_of(tab: &TabInfo) -> String {
     if tab.unsaved {
         help.push_str(" · unsaved changes");
     }
+    if let Some(agent) = &tab.agent {
+        help.push_str(&format!(" · {agent} proposes a change for review"));
+    }
     if let Some(note) = memory_note(tab.memory) {
         help.push_str(" · ");
         help.push_str(&note);
@@ -46,7 +49,11 @@ fn close_button(c: &Colors, index: usize, title: &str) -> El {
 fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool) -> El {
     let index = tab.index;
     let ink = if tab.active { c.ink } else { c.ink_muted };
-    let dot = tab.unsaved.then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).a11y_hidden());
+    let dot = match (&tab.agent, tab.unsaved) {
+        (Some(_), _) => Some(el().size(6.0, 6.0).radius(radius::FULL).fill(c.accent).a11y_hidden()),
+        (None, true) => Some(el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).a11y_hidden()),
+        (None, false) => None,
+    };
     let name = text(tab.title.clone()).font(ty::LABEL_STRONG).color(ink).truncate().min_w(0.0).motion(motion::AT_ONCE);
     let mut body = row().key(format!("tab-{index}"))
         .h(space::ROW_H)

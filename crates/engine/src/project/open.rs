@@ -79,7 +79,7 @@ impl LoadedTable {
 
 pub const EMBED_PREFIX: &str = "kicad-embed://";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Project {
     pub path: PathBuf,
     pub name: String,

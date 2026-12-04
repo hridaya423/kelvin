@@ -21,6 +21,7 @@ const CIRCLE_STEPS: usize = 20;
 const DRC_MARGIN_NM: i32 = 1_000_000;
 const OUTLINE: f32 = 1.5;
 const ARROW_HEAD: f32 = 8.0;
+const BADGE_EDGE: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mark {
@@ -28,6 +29,7 @@ pub enum Mark {
     Disc { at: V2, radius: i32 },
     Area(Vec<V2>),
     Frame(Box2I),
+    Body(Box2I),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,7 +103,7 @@ fn hull(marks: &[Mark]) -> Option<Box2I> {
                     add(span(pair[0], pair[1]));
                 }
             }
-            Mark::Frame(b) => add(*b),
+            Mark::Frame(b) | Mark::Body(b) => add(*b),
         }
     }
     all
@@ -113,7 +115,7 @@ pub fn pieces(board: &Board, ids: &HashSet<Kiid>) -> HashMap<Kiid, Piece> {
     for footprint in board.footprints.iter().filter(|footprint| ids.contains(&footprint.uuid)) {
         let mut marks: Vec<Mark> = footprint.pads.iter().map(|pad| Mark::Frame(pad_bbox(pad, max_error))).collect();
         let body = footprint_bbox(board, footprint, false).unwrap_or_else(|| span(footprint.pos, footprint.pos));
-        marks.push(Mark::Frame(body));
+        marks.push(Mark::Body(body));
         out.insert(footprint.uuid, Piece { label: footprint.reference().to_owned(), footprint: true, anchor: footprint.pos, frame: body, marks });
     }
     for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
@@ -307,6 +309,7 @@ fn draw(s: &State, mut shape: Shape, piece: &Piece, fill: rune::Color, edge: run
                 let points = frame_points(s, b);
                 outline(shape.fill(points.clone(), fill), &points, edge)
             }
+            Mark::Body(b) => outline(shape, &frame_points(s, b), edge),
         };
     }
     shape
@@ -372,11 +375,12 @@ pub fn overlay(s: &State) -> Vec<El> {
         );
     }
     if let (Some(words), Some(bounds)) = (ghost.stale.clone().map(|cause| format!("No longer applies: {cause}")).or_else(|| ghost.words()), ghost.bounds()) {
-        let corner = to_screen(s, V2::new(bounds.end().x, bounds.origin().y));
+        let (a, b) = (to_screen(s, bounds.origin()), to_screen(s, bounds.end()));
+        let corner = [a[0].min(b[0]), a[1].min(b[1])];
         let bad = ghost.stale.is_some() || matches!(&ghost.drc, Drc::Delta { new, .. } if !new.is_empty());
         out.push(
             row().key("ghost-drc")
-                .pin(Some(corner[0].round() + 8.0), Some((corner[1] - 24.0).round()), None, None)
+                .pin(Some(corner[0].round().max(BADGE_EDGE)), Some((corner[1] - 30.0).round().max(BADGE_EDGE)), None, None)
                 .h(22.0)
                 .px(8.0)
                 .gap(6.0)

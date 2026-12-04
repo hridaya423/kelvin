@@ -12,6 +12,8 @@ pub const WIDTH: f32 = 640.0;
 const SHOWN_TURNS: usize = 3;
 const REPLY_LINES: usize = 8;
 const SHOWN_STEPS: usize = 6;
+const SPEAKER: f32 = 52.0;
+const INDENT: f32 = SPEAKER + 8.0;
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar));
@@ -83,10 +85,10 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
     };
     col().key(format!("agent-turn-{k}"))
         .gap(6.0)
-        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(44.0).pt(2.0)).child(text(turn.prompt.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(4).shrink()))
-        .children((!turn.steps.is_empty()).then(|| steps.pl(52.0)))
-        .children(waiting_row.map(|row| row.ml(52.0)))
-        .children(answer.map(|answer| row().gap(8.0).items_start().child(text(turn.agent.clone()).font(ty::LABEL_STRONG).color(c.ink_muted).w(44.0).pt(2.0).max_lines(1).truncate()).child(answer.shrink())))
+        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(SPEAKER).min_w(SPEAKER).pt(2.0)).child(text(turn.prompt.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(4).shrink()))
+        .children((!turn.steps.is_empty()).then(|| steps.pl(INDENT)))
+        .children(waiting_row.map(|row| row.ml(INDENT)))
+        .children(answer.map(|answer| row().gap(8.0).items_start().child(text(turn.agent.clone()).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1).truncate().w(SPEAKER).min_w(SPEAKER).pt(2.0)).child(answer.shrink())))
 }
 
 fn chip(s: &State) -> El {
@@ -154,7 +156,7 @@ fn no_agent(s: &State) -> El {
         .gap(6.0)
         .child(text("No agent found on this computer").font(ty::BODY_STRONG).color(c.ink))
         .child(text("Kelvin hands your request to Claude Code, Codex or Droid when one is installed, or to an agent you list in").font(ty::BODY).color(c.ink_muted).max_lines(3))
-        .child(text(config).font(ty::MONO).color(c.ink))
+        .child(text(config).font(ty::MONO).color(c.ink).max_lines(3))
         .child(row().pt(6.0).gap(6.0).items_center().child(spacer()).child(text("Close").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &["Esc".into()])))
 }
 

@@ -385,7 +385,7 @@ impl State {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
             }
-            self.probe_to(area.origin(), area.end(), true);
+            self.go_to(area.origin(), area.end(), true);
         }
         if sheet.is_some() {
             self.set_view(View::Schematic);

@@ -27,6 +27,8 @@ pub struct Opened {
     pub connecting: Option<Receiver<Connected>>,
     pub connected: bool,
     pub doc: Document,
+    pub doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
+    pub net_classes: Option<super::model::NetClassCache>,
     pub board_ready: Option<Prepared>,
     pub sheet_ready: Option<Prepared>,
     pub parse_ms: f64,
@@ -130,7 +132,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
             (board.clone(), BoardScene::Later(board_view(layer_rows(&engine), drawing_sheet, file_name)))
         }
     });
-    let (board_side, (sheets, doc, sheet_scene, sheet_ready, scene_ms)) = std::thread::scope(|s| {
+    let (board_side, (sheets, doc, net_classes, sheet_scene, sheet_ready, scene_ms)) = std::thread::scope(|s| {
         let board_side = s.spawn(move || {
             let started = Instant::now();
             let mut pcb = board.map(|(board, scene)| {
@@ -165,7 +167,8 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         });
         let started = Instant::now();
         let mut sheets = early_sheets.or_else(|| engine.design().schematic.as_ref().map(|schematic| Sheets::new(schematic, engine.project.as_ref())));
-        let doc = Document::from_engine(&engine, &sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).unwrap_or_default());
+        let mut net_classes = None;
+        let doc = Document::from_engine_keeping(&engine, &sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).unwrap_or_default(), None, None, &mut net_classes);
         let sheet_scene = match (engine.design().schematic.as_ref(), sheets.as_mut()) {
             (Some(_), Some(sheets)) => Some(sheets.build(engine.design(), sheet_colors, &eeschema)),
             _ => None,
@@ -173,10 +176,11 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
         let mut sheet_scene = sheet_scene;
         let sheet_ready = sheet_scene.as_mut().zip(sheet_renderer.and_then(|made| made.recv().ok())).map(|(scene, (parts, renderer))| parts.uploaded(renderer, scene));
-        (board_side.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), (sheets, doc, sheet_scene, sheet_ready, scene_ms))
+        (board_side.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), (sheets, doc, net_classes, sheet_scene, sheet_ready, scene_ms))
     });
     let (pcb, board_ready, board_ms) = board_side;
-    Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, connected, doc, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
+    let doc_board = engine.design().board_snapshot();
+    Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 
 pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {

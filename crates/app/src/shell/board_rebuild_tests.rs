@@ -109,6 +109,22 @@ fn the_net_list_is_kept_across_a_track_edit_and_rebuilt_when_a_net_or_a_pad_net_
 }
 
 #[test]
+fn the_document_kept_across_edits_after_an_open_equals_a_fresh_one() {
+    use super::model::Document;
+    let mut s = board(false);
+    assert!(s.doc_board.is_some() && s.net_classes.is_some(), "the open hands over the board and the class cache of its document");
+    let paths = s.sheet_paths();
+    let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
+    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    for ids in [track, footprint] {
+        s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [ids] }) }).unwrap();
+        let fresh = Document::from_engine(s.engine.as_ref().unwrap(), &paths);
+        assert_eq!(s.doc.nets, fresh.nets);
+        assert_eq!(s.doc.components, fresh.components);
+    }
+}
+
+#[test]
 fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebuild() {
     let (mut shown, mut background) = (board(false), board(true));
     let footprints: Vec<String> = {

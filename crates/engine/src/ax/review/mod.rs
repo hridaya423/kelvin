@@ -12,12 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::core::Engine;
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::footprint::Footprint;
 use crate::pcb::track::BoardTrack;
 
 use super::error::{AxError, Fault};
 use super::geometry::arc_points;
-use super::names::{Names, pad_label};
+use super::names::Names;
 use super::{Hint, mm};
 
 pub use rails::{Rail, ground_named, volts_of};

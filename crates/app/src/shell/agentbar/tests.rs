@@ -285,3 +285,27 @@ fn a_waiting_proposal_is_framed_above_the_open_bar() {
     stop(&mut s);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn time_of_calls_temporary() {
+    for name in std::env::var("KELVIN_TIME_BOARDS").unwrap_or_default().split(',').filter(|name| !name.is_empty()) {
+        let dir = scratch(&format!("time-{name}"));
+        let source = PathBuf::from(std::env::var("KELVIN_REF").unwrap()).join("kicad/demos").join(name);
+        for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let project = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_pro")).unwrap();
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        let engine = s.engine.as_mut().unwrap();
+        let uuid = engine.design().board.as_ref().unwrap().1.footprints[0].uuid.to_string();
+        let calls = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [uuid], "dx": 1_000_000 }) }];
+        for round in 0..3 {
+            let started = Instant::now();
+            let ghost = crate::shell::ghost_diff::of_calls(engine, &calls, None);
+            eprintln!("TIMING {name} round {round}: of_calls {:.1} ms, ghost {}", started.elapsed().as_secs_f64() * 1e3, ghost.is_some());
+        }
+        drop(s);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -158,6 +158,7 @@ pub(super) fn pairs(board: &Board) -> Pass {
             }
             _ => {}
         }
+    }
     Pass { looked_at, found }
 }
 

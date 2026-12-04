@@ -4013,6 +4013,10 @@ Produce PCB")),
     ("agent-bar", agentbar::scenes::bar),
     ("agent-bar-empty", agentbar::scenes::empty),
     ("agent-ghost", agentbar::scenes::ghost),
+    ("agent-bar-waiting", agentbar::scenes::waiting),
+    ("agent-ghost-added", agentbar::scenes::added),
+    ("agent-ghost-removed", agentbar::scenes::removed),
+    ("agent-ghost-stale", agentbar::scenes::stale),
     ("agent-bar-dark", |s| {
         agentbar::scenes::bar(s);
         s.show_appearance_of_app(crate::theme::Appearance::Cold);

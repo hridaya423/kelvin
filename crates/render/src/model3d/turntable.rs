@@ -1,6 +1,8 @@
 use super::camera::TrackBall;
 use super::glm;
 
+const FILL: f32 = 0.9;
+
 pub fn reach(camera: &TrackBall, low: [f32; 3], high: [f32; 3]) -> f32 {
     let view_proj = glm::mul(&camera.projection_matrix, &camera.view_matrix);
     (0..8)
@@ -28,15 +30,16 @@ pub fn turntable_camera(mut camera: TrackBall, low: [f32; 3], high: [f32; 3], fr
     if !(start > 0.0 && start <= 1.0) {
         return camera;
     }
+    let target = start.max(FILL);
     for _ in 0..4 {
         let widest = widest_turn(&camera, low, high, frames);
-        if widest <= start * 1.01 {
+        if widest <= target * 1.01 {
             break;
         }
         let mut out = camera.clone();
-        out.zoom(widest / start);
+        out.zoom(widest / target);
         let mut other = camera.clone();
-        other.zoom(start / widest);
+        other.zoom(target / widest);
         camera = if widest_turn(&out, low, high, frames) <= widest_turn(&other, low, high, frames) { out } else { other };
     }
     camera
@@ -54,7 +57,13 @@ mod tests {
         let start = reach(&camera, low, high);
         assert!(start > 0.0 && start <= 1.0 && widest_turn(&camera, low, high, 120) > 1.0, "the board fits the first frame and leaves the turned ones: {start}");
         let turned = turntable_camera(camera.clone(), low, high, 120);
-        assert!(widest_turn(&turned, low, high, 120) <= start * 1.01, "{} > {start}", widest_turn(&turned, low, high, 120));
+        let widest = widest_turn(&turned, low, high, 120);
+        assert!(widest <= start.max(FILL) * 1.01 && widest > 0.8, "every frame holds the board and it stays large: {widest}");
+
+        let mut far = camera.clone();
+        far.zoom(0.25);
+        assert!(widest_turn(&far, low, high, 120) < 1.0);
+        assert_eq!(turntable_camera(far.clone(), low, high, 120).zoom, far.zoom, "a board that fits every frame keeps the user's framing");
 
         camera.zoom(4.0);
         let close = reach(&camera, low, high);

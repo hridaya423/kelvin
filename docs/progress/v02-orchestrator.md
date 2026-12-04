@@ -47,6 +47,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: `ship` reported done (0 failing of 1667 app tests; data-safety faults reproduced and fixed; macOS empty tree = the mini driver's missing grant; 1073 scenes audited; update check). It opened a Kelvin window on the MacBook screen for about ten minutes by launching the app binary instead of the test binary (its runner now takes the name from cargo's output). Critic started.
 - 2026-12-04: `ax` critic (`~/kelvin-build/critic/ax.md`): numbers and TOON (strict decode equals JSON on 35 replies) hold; blocker B1: region DRC reports clean where the full DRC has errors (keeps a violation only by marker position; sub-board misses text); 11 important (nm in `edit`, silent filters, names not accepted back, render rebuild 5-9.6 s after an edit, attach on the UI thread, agent undo reverting the user's edit). Follow-up on Opus xhigh; the plugins follow-up was told to keep its binding thin and re-merge `lane/ax`.
 
+- 2026-12-04: PC drive C at 1.3 GB, still falling (the user's `phonedriver` builds in `C:\pd-v2`). `pc-sh` now sets `CARGO_HOME=D:/kelvin/build/cargo-home`, so PC lanes write nothing to C; the C stop is 300 MB. The user was told.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

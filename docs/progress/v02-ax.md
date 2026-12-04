@@ -27,7 +27,7 @@ A full rebuild instead when: the rules are not local (`fromTo`, mask expansion);
 
 ### Incremental equals full
 
-`an_updated_scene_equals_a_full_one` (pic_programmer, debug) and `an_updated_scene_equals_a_full_one_on_large_boards` (`#[ignore]`, release: jetson U1/U2, cm5 U405/R704, openair C13/NTC1). Each runs the steps: move part A by (0.3, 0.2) mm, move part B by (-0.5, 0), move a track near A by (0.1, 0.1), delete another track near A, undo, move a via. After each step it asserts that the update path was taken (`dirty() > 0`) and that the updated scene's markers (code, position, uuids, detail) equal a full build's. Results with the zone-tree store: pic 1 passed on the Mac (10 s); large boards: running on the PC (release test build in progress at 19:25).
+`an_updated_scene_equals_a_full_one` (pic_programmer, debug) and `an_updated_scene_equals_a_full_one_on_large_boards` (`#[ignore]`, release: jetson U1/U2, cm5 U405/R704, openair C13/NTC1). Each runs the steps: move part A by (0.3, 0.2) mm, move part B by (-0.5, 0), move a track near A by (0.1, 0.1), delete another track near A, undo, move a via. After each step it asserts that the update path was taken (`dirty() > 0`) and that the updated scene's markers (code, position, uuids, detail) equal a full build's. Results with the zone-tree store: pic 1 passed on the Mac (10 s); large boards 1 passed on the PC in release (339 s, `D:/kelvin/build/tmp-v02-ax/ax/large.log`), every step on the update path.
 
 ### Gate (13 boards x 2 modes)
 

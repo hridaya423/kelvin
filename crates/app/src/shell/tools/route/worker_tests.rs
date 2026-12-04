@@ -145,12 +145,15 @@ fn a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_r
         move_to(s, middle);
         settled(s);
     }
+    let before = route(&mut lent).unwrap().preview.clone();
     let asked = Instant::now();
     release(&mut lent, middle);
     assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
     settled(&mut lent);
     release(&mut direct, middle);
-    assert!(segments(&lent) > 0 && route(&mut lent).unwrap().routing);
+    let after = &route(&mut lent).unwrap().preview;
+    assert!(before.items.iter().all(|i| i.head) && after.items.iter().any(|i| !i.head), "the click fixed the head");
+    assert!(route(&mut lent).unwrap().routing, "the route goes on");
     assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
     assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
     let [x, y] = super::screen(&lent, to);

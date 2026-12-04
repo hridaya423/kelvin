@@ -3,15 +3,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{Author, Diff, Engine, Parked};
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
 use crate::clock::{Clock, Limits};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
 use crate::host::Host;
+use crate::invoke;
 use crate::logs::{LogSink, Logs};
+use crate::manifest::Runtime;
 use crate::policy::Permissions;
+use crate::registry::Plugin;
 use crate::sandbox;
+use crate::trust;
 
 const GRACE: Duration = Duration::from_millis(500);
 
@@ -24,6 +29,7 @@ pub struct Script {
     pub permissions: Permissions,
     pub selection: Vec<String>,
     pub limits: Limits,
+    pub callable: Vec<Plugin>,
 }
 
 impl Script {
@@ -37,6 +43,7 @@ impl Script {
             permissions: Permissions::all(),
             selection: Vec::new(),
             limits: Limits::default(),
+            callable: Vec::new(),
         }
     }
 }
@@ -73,7 +80,7 @@ pub fn run(engine: &mut Engine, script: Script, mode: Mode) -> Outcome {
 }
 
 pub(crate) fn finish(engine: &mut Engine, script: Script, mode: Mode, clock: &Clock, logs: &LogSink, guest: Result<impl Guest, Failure>) -> Outcome {
-    let mut host = Host::new(engine, script.permissions, script.selection);
+    let mut host = Host::new(engine, script.permissions, script.selection, script.callable, logs.clone());
     let result = guest.and_then(|mut guest| drive(&mut host, &mut guest, clock, &script.file));
     let result = result.and_then(|text| match text.as_str() {
         "" => Ok(None),
@@ -107,7 +114,10 @@ fn drive(host: &mut Host<'_>, guest: &mut impl Guest, clock: &Clock, file: &str)
                 let started = Instant::now();
                 let reply = catch_unwind(AssertUnwindSafe(|| {
                     let args = serde_json::from_str(&args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))?;
-                    host.call(&op, args)
+                    match op.as_str() {
+                        "plugin" => nested(host, args, clock),
+                        _ => host.call(&op, args),
+                    }
                 }));
                 clock.add_host(started.elapsed());
                 let reply = match reply {
@@ -134,6 +144,54 @@ fn drive(host: &mut Host<'_>, guest: &mut impl Guest, clock: &Clock, file: &str)
                 }
             }
             Event::Lost(cause) => return Err(Failure::new("the script stopped", file, cause, "")),
+        }
+    }
+}
+
+const NESTING: u32 = 3;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nested {
+    id: String,
+    #[serde(default)]
+    params: Option<Map<String, Value>>,
+}
+
+fn nested(host: &mut Host<'_>, args: Value, clock: &Clock) -> Result<Value, Failure> {
+    let call: Nested = serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", "kelvin.plugin", error.to_string(), "kelvin.plugin(id, {name: value})"))?;
+    let Some(plugin) = host.callable.iter().find(|plugin| plugin.manifest.id == call.id).cloned() else {
+        let known: Vec<&str> = host.callable.iter().map(|plugin| plugin.manifest.id.as_str()).collect();
+        return Err(Failure::new("no plugin has this id", call.id, "scripts call plugins that mount mcp", format!("callable: {}", known.join(", "))));
+    };
+    if plugin.manifest.runtime != Runtime::Js {
+        return Err(Failure::new("a Python plugin cannot run inside a script", call.id, "only JavaScript plugins nest", "run it with the plugin tool"));
+    }
+    if host.depth == NESTING {
+        return Err(Failure::new("plugins nest too deep", call.id, format!("the limit is {NESTING}"), ""));
+    }
+    trust::check(&plugin)?;
+    let params = invoke::params(host.engine, &plugin.manifest, &call.params.unwrap_or_default(), &host.selection)?;
+    let limits = Limits { cpu: clock.limits.cpu.saturating_sub(clock.script()), wall: clock.limits.wall.saturating_sub(clock.total()), ..clock.limits };
+    let inner = Arc::new(Clock::start(limits));
+    let request = sandbox::JsRequest { source: plugin.source.clone(), file: format!("{}/{}", plugin.manifest.id, plugin.manifest.entry), params };
+    let file = request.file.clone();
+    let mut guest = sandbox::spawn(request, inner.clone(), host.logs.clone())?;
+    let narrowed = Permissions::of(&plugin.manifest.permissions).within(&host.permissions);
+    let outer = std::mem::replace(&mut host.permissions, narrowed);
+    let outer_marks = std::mem::take(&mut host.marks);
+    let mark = host.draft.mark();
+    host.depth += 1;
+    let result = drive(host, &mut guest, &inner, &file);
+    host.depth -= 1;
+    host.permissions = outer;
+    host.marks = outer_marks;
+    match result {
+        Ok(text) if text.is_empty() => Ok(Value::Null),
+        Ok(text) => serde_json::from_str(&text).map_err(|error| Failure::new("unreadable result", file, error.to_string(), "return plain data")),
+        Err(failure) => {
+            host.engine.rewind_draft(&mut host.draft, mark);
+            Err(failure)
         }
     }
 }

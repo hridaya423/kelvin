@@ -42,6 +42,10 @@ impl Permissions {
         Permissions(list.to_vec())
     }
 
+    pub fn within(&self, outer: &Permissions) -> Permissions {
+        Permissions(self.0.iter().copied().filter(|permission| outer.has(*permission)).collect())
+    }
+
     pub fn has(&self, wanted: Permission) -> bool {
         use Permission::{BoardRead, BoardWrite, SchematicRead, SchematicWrite};
         self.0.contains(&wanted)

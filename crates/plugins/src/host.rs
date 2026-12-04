@@ -5,16 +5,21 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::Failure;
+use crate::logs::LogSink;
 use crate::policy::{self, Permissions};
 use crate::reads::{self, Check, PartKind};
 use crate::reference;
+use crate::registry::Plugin;
 
 pub struct Host<'e> {
     pub(crate) engine: &'e mut Engine,
     pub(crate) draft: Draft,
-    permissions: Permissions,
-    selection: Vec<String>,
-    marks: Vec<DraftMark>,
+    pub(crate) permissions: Permissions,
+    pub(crate) selection: Vec<String>,
+    pub(crate) marks: Vec<DraftMark>,
+    pub(crate) callable: Vec<Plugin>,
+    pub(crate) logs: LogSink,
+    pub(crate) depth: u32,
 }
 
 #[derive(Deserialize)]
@@ -59,9 +64,9 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl<'e> Host<'e> {
-    pub fn new(engine: &'e mut Engine, permissions: Permissions, selection: Vec<String>) -> Host<'e> {
+    pub fn new(engine: &'e mut Engine, permissions: Permissions, selection: Vec<String>, callable: Vec<Plugin>, logs: LogSink) -> Host<'e> {
         let draft = engine.begin_draft();
-        Host { engine, draft, permissions, selection, marks: Vec::new() }
+        Host { engine, draft, permissions, selection, marks: Vec::new(), callable, logs, depth: 0 }
     }
 
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
@@ -91,6 +96,7 @@ impl<'e> Host<'e> {
             "help" => help(args["name"].as_str().unwrap_or_default()),
             "outline" => self.outline(),
             "selection" => Ok(json!(self.selection)),
+            "plugins" => Ok(json!(self.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "mark" => {
                 self.marks.push(self.draft.mark());
                 Ok(json!(self.marks.len() - 1))

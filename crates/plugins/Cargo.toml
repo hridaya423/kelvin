@@ -9,3 +9,4 @@ kelvin-engine.workspace = true
 rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
+toml = "0.8"

@@ -125,6 +125,8 @@
     erc: report("erc"),
     board: Object.freeze({ outline: () => call("outline") }),
     selection: () => call("selection"),
+    plugins: () => call("plugins"),
+    plugin: (id, params) => call("plugin", { id, params: params ?? null }),
     commands: (filter) => call("commands", { filter: filter ?? "" }),
     help: (name) => call("help", { name }),
     log,

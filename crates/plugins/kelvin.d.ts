@@ -121,6 +121,12 @@ declare namespace kelvin {
   /** The references of the parts the user has selected in the app. Empty outside the app. */
   function selection(): string[];
 
+  /** The plugins that mount mcp, with their parameters. */
+  function plugins(): { id: string; name: string; description: string; params: object[] }[];
+
+  /** Runs a JavaScript plugin as part of this run and returns its result. */
+  function plugin(id: string, params?: Record<string, any>): any;
+
   namespace board {
 
     /** The board outline from Edge.Cuts: polygons with their holes (cutouts). closed is false when the edges do not close. */

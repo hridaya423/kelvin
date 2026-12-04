@@ -413,6 +413,12 @@ pub fn preview(s: &State, chooser: &Chooser, width: f32, height: f32) -> Option<
     Some(details)
 }
 
+pub fn waiting_scene(s: &mut State) {
+    scene(s, "C25804", false, false);
+    let number = PartNumber::parse("C25804").expect("the scene number is valid");
+    set_stage(s, Stage::Waiting(Request::Import(number)));
+}
+
 pub fn scene(s: &mut State, text: &str, footprints: bool, run: bool) {
     if footprints {
         s.set_view(super::View::Board);

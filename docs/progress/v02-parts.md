@@ -25,7 +25,7 @@ Engine (`crates/engine/src/parts`), CLI (`kelvin lib import`, `lib search`, `lib
 
 ### Changes to the source drawing (an import is not a straight conversion)
 
-Courtyard added around pads, body and silk. Silk clipped off pads, and removed between the pads of two-pad parts where the body covers it. The body outline drawn in silk where the source has none outside the body. A pin 1 dot added where the source marks pin 1 only under the body. The source's small pin 1 dot inside a chip symbol removed. Hidden fields stacked below the symbol. Fabrication reference sized and turned to fit the body. All-lowercase ground names (`vss`) in capitals. `℃ ℉ Ω 、 ， （ ）` replaced in descriptions, because KiCad's stroke font does not draw some of them.
+Courtyard added around pads, body and silk. Silk clipped off pads. A pin 1 dot added where the source marks pin 1 only under the body. The source's small pin 1 dot inside a chip symbol removed. Hidden fields stacked below the symbol. Fabrication reference sized and turned to fit the body. All-lowercase ground names (`vss`) in capitals. `℃ ℉ Ω 、 ， （ ）` replaced in descriptions, because KiCad's stroke font does not draw some of them.
 
 ## Evidence
 
@@ -64,12 +64,13 @@ Datasheet checks:
 | AO3400A | AOS Rev 3, Dec 2011, p1 | gate alone on one side, pin 1 dot at gate: G=1, S=2, D=3. The datasheet prints no pin numbers |
 | KT-0603R | KENTO A.0, 2018-12-06, p2 | 1 anode, 2 cathode; gap 0.7 mm as suggested |
 | 0603WAF1002T5E | UNI-ROYAL thick film V.3, 2019-02-12, pp2-4 | 10k 1% 1/10 W 0603, 1.6×0.8, terminal 0.30±0.20 |
+| ESP32-S3-WROOM-1-N16R8 | Espressif ESP32-S3-WROOM-1 datasheet v1.8, Figure 3-1 and Table 3-1, pp10-12 | all 41 pin numbers and names match. EN (type I), RXD0 and TXD0 (I/O/T) carry no type in the source and stay unspecified |
 
 ## Snapshots judged and faults corrected
 
 Chooser, light and dark: offer, search offer, search results, importing result (symbol chooser and footprint chooser), offline error, footprint chooser 3D tab for C165948 and C529356. Corrected: wrapped text that ran out of the row; a column header and divider with no hits; a footprint hit that still offered the import (number added to footprint keywords); a success toast half under the dialog (now a status row in the dialog); a primary button that said "Import" when it would search or retry.
 
-Editors and KiCad renders. Corrected: silk outside the courtyard; SOIC pin 1 marked only under the body; hidden pin numbers on transistor symbols; unfilled op-amp and connector bodies; value text on top of bottom pins; an unconnected pin that unbalanced pin groups; exposed pad on a side; hidden fields printed on top of each other; a stray dot in chip symbols; silk under the body of the LED; fabrication reference over the pads of SOT-23; `℃` drawn as a box; `VCC+`/`VCC-` and FPGA `IO_` pins without a type; `vss` in lowercase; no silk on the crystal; search results that could not be imported.
+Editors and KiCad renders. Corrected: silk outside the courtyard; SOIC pin 1 marked only under the body; hidden pin numbers on transistor symbols; unfilled op-amp and connector bodies; value text on top of bottom pins; an unconnected pin that unbalanced pin groups; exposed pad on a side; hidden fields printed on top of each other; a stray dot in chip symbols; fabrication reference over the pads of SOT-23; `℃` drawn as a box; `VCC+`/`VCC-` and FPGA `IO_` pins without a type; `vss` in lowercase; search results that could not be imported.
 
 design-slop audit of the chooser snapshots: corrected a preview note that described an import while an error showed (now "Nothing was written to the project."), a result list that hid how many parts match, and a footprint description that repeated the footprint name. Kept: the symbol preview is light in the dark theme (the chooser draws it in the schematic colour theme, as before this lane).
 
@@ -82,4 +83,4 @@ design-slop audit of the chooser snapshots: corrected a preview note that descri
 
 ## Remaining
 
-- Build and check the last edits (silk outline order, JLCPCB listing filter, ground capitals, symbol dot rule, chooser heading and error note, footprint description): `cargo test -p kelvin-engine --lib -- parts::`, `cargo xtask comments`, `cargo test -p kelvin-app chooser`, chooser snapshots.
+- Build and check the last edits (JLCPCB listing filter, ground capitals, symbol dot rule, chooser heading and error note, footprint description): `cargo test -p kelvin-engine --lib -- parts::`, `cargo xtask comments`, `cargo test -p kelvin-app chooser`, chooser snapshots.

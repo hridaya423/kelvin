@@ -53,8 +53,6 @@ pub fn build(component: &Component, description: &str, keywords: &str, notes: &m
     }
     tidy_pads(&mut footprint);
     clip_silk(&mut footprint, notes);
-    drop_silk_between_two_pads(&mut footprint);
-    outline_in_silk_if_bare(&mut footprint, notes);
     mark_first_pad(&mut footprint, notes);
     finish(&mut footprint, &name, description, keywords, COURTYARD_MARGIN_MM, notes);
     Ok(footprint)
@@ -389,38 +387,6 @@ pub fn clip_silk(footprint: &mut Footprint, notes: &mut Vec<String>) {
     if removed > 0 {
         notes.push(format!("{removed} silkscreen shapes over pads are removed"));
     }
-}
-
-fn outline_in_silk_if_bare(footprint: &mut Footprint, notes: &mut Vec<String>) {
-    if footprint.drawings.iter().any(|drawing| drawing.layer() == F_SILKS) {
-        return;
-    }
-    let Some((low, high)) = body_box(footprint) else { return };
-    let offset = mm_to_iu(0.11);
-    footprint.drawings.push(Drawing::Shape(rectangle(V2::new(low.x - offset, low.y - offset), V2::new(high.x + offset, high.y + offset), F_SILKS, mm_to_iu(0.12))));
-    clip_silk(footprint, notes);
-    notes.push("the source draws no silkscreen outside the body; the body outline is added, clear of the pads".to_string());
-}
-
-fn drop_silk_between_two_pads(footprint: &mut Footprint) {
-    let pads: Vec<&Pad> = numbered_pads(footprint).collect();
-    let [first, second] = pads[..] else { return };
-    if first.attribute != PadAttrib::Smd || second.attribute != PadAttrib::Smd {
-        return;
-    }
-    let (a, b) = (pad_bounds(first), pad_bounds(second));
-    let middle = |pad: &Box2I| V2::new((pad.left() + pad.right()) / 2, (pad.top() + pad.bottom()) / 2);
-    let (from, to) = (middle(&a), middle(&b));
-    let (mut low, mut high) = (V2::new(a.left().min(b.left()), a.top().min(b.top())), V2::new(a.right().max(b.right()), a.bottom().max(b.bottom())));
-    if (to.x - from.x).abs() >= (to.y - from.y).abs() {
-        (low.x, high.x) = (from.x.min(to.x), from.x.max(to.x));
-    } else {
-        (low.y, high.y) = (from.y.min(to.y), from.y.max(to.y));
-    }
-    let Some((body_low, body_high)) = body_box(footprint) else { return };
-    let (low, high) = (V2::new(low.x.max(body_low.x - 1), low.y.max(body_low.y - 1)), V2::new(high.x.min(body_high.x + 1), high.y.min(body_high.y + 1)));
-    let under = |point: V2| point.x > low.x && point.x < high.x && point.y >= low.y && point.y <= high.y;
-    footprint.drawings.retain(|drawing| !matches!(drawing, Drawing::Shape(shape) if shape.layer == F_SILKS && shape.base.shape == ShapeType::Segment && under(shape.base.start) && under(shape.base.end)));
 }
 
 fn mark_first_pad(footprint: &mut Footprint, notes: &mut Vec<String>) {

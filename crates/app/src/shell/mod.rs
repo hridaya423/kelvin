@@ -124,6 +124,8 @@ pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod chooser_online;
+#[cfg(test)]
+mod chooser_online_tests;
 mod append_board;
 mod board_save;
 #[cfg(test)]
@@ -3639,6 +3641,7 @@ Produce PCB")),
         chooser_online::scene(s, "C529356", true, true);
         chooser::show_3d(s, true);
     }),
+    ("parts-waiting", chooser_online::waiting_scene),
     ("parts-search-offer", |s| chooser_online::scene(s, "AMS1117-3.3", false, false)),
     ("parts-search", |s| chooser_online::scene(s, "AMS1117-3.3", false, true)),
     ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),

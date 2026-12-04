@@ -15,7 +15,7 @@ fn footprints(s: &State) -> usize {
 fn append_board_asks_for_a_file_then_adds_its_items_selects_them_and_carries_them_with_the_cursor() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());

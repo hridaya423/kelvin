@@ -108,7 +108,7 @@ mod tests {
     fn the_next_selected_item_is_autorouted_after_the_hand_over_of_a_failed_connection_ends() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -156,7 +156,7 @@ mod tests {
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -197,7 +197,7 @@ mod tests {
     fn escape_in_the_hand_over_ends_the_whole_run() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());

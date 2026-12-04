@@ -55,7 +55,7 @@ fn check(state: &State, expected: &[&str]) {
 
 #[test]
 fn the_context_menu_of_the_symbol_editor_lists_the_entries_of_the_selection_tool_menu_of_kicad_in_its_order() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     s.set_selection(Default::default());
     check(&s, &[
@@ -211,7 +211,7 @@ const TOOLBAR_ABSENT: &[(&str, &str)] = &[];
 
 #[test]
 fn the_actions_flyout_of_the_symbol_editor_lists_the_actions_of_the_toolbars_of_kicad() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let shown: Vec<String> = super::palette::menu::toolbar_rows(&s)
         .iter()
@@ -276,7 +276,7 @@ fn the_actions_flyout_of_the_symbol_editor_lists_the_actions_of_the_toolbars_of_
 fn the_bezier_tool_of_the_symbol_editor_adds_one_curve_after_four_clicks() {
     use crate::shell::keymap::Action;
     use crate::shell::tools::{self, SymbolDrawKind};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
     let before = count(&s);
@@ -293,7 +293,7 @@ fn the_bezier_tool_of_the_symbol_editor_adds_one_curve_after_four_clicks() {
 #[test]
 fn add_symbol_to_schematic_starts_the_placement_of_the_open_symbol_in_the_schematic() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     s.run(Action::SymbolAddToSchematic);
     assert_eq!(s.ui.view, super::View::Schematic);
@@ -302,7 +302,7 @@ fn add_symbol_to_schematic_starts_the_placement_of_the_open_symbol_in_the_schema
 
 #[test]
 fn assign_netclass_and_find_net_in_the_symbol_editor_do_nothing_as_in_kicad_where_no_tool_handles_them() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     select_where(&mut s, &["Pin 1"]);
     let picks: Vec<_> = rows(&s)
@@ -324,7 +324,7 @@ fn assign_netclass_and_find_net_in_the_symbol_editor_do_nothing_as_in_kicad_wher
 fn a_symbol_polyline_offers_create_corner_and_remove_corner_only_with_the_pointer_on_a_corner_and_the_actions_edit_its_points() {
     use kelvin_engine::geom::V2;
     use serde_json::json;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     assert!(s.symbol_call("lib_shape.add", json!({ "kind": "polyline", "points": [[-5_000_000, -5_000_000], [-5_000_000, 5_000_000], [5_000_000, 5_000_000]] })));
     s.set_selection(Default::default());

@@ -47,7 +47,7 @@ pub fn save(dir: &Path, parts: Parts) -> Result<(), String> {
     settings["missing_models"] = json!({ "fill": parts.fill_missing, "hide_synthesized": parts.hide_synthesized });
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let path = dir.join(FILE);
-    std::fs::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes")).map_err(|error| format!("{}: {error}", path.display()))
+    kelvin_engine::atomic_file::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn at_start() -> Parts {

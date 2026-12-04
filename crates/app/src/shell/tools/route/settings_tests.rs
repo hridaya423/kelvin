@@ -4,7 +4,7 @@ use super::*;
 fn only_one_item_or_plain_tracks_can_be_dragged_as_can_inline_drag_decides() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -22,7 +22,7 @@ fn only_one_item_or_plain_tracks_can_be_dragged_as_can_inline_drag_decides() {
 fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -45,7 +45,7 @@ fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {
 fn the_pair_action_starts_a_route_whose_head_is_two_tracks() {
     let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -59,7 +59,7 @@ fn the_pair_action_starts_a_route_whose_head_is_two_tracks() {
 fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -90,7 +90,7 @@ fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
 fn the_width_keys_step_the_selected_tracks_through_the_size_list_when_no_tool_is_active() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -122,7 +122,7 @@ fn the_width_keys_step_the_selected_tracks_through_the_size_list_when_no_tool_is
 fn the_router_settings_dialog_shows_the_engine_options_and_applies_them_without_a_board_change() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -147,7 +147,7 @@ fn the_router_settings_dialog_shows_the_engine_options_and_applies_them_without_
 fn the_autoroute_action_routes_the_selected_pad_and_one_undo_step_takes_the_result_back() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -184,7 +184,7 @@ fn the_autoroute_action_routes_the_selected_pad_and_one_undo_step_takes_the_resu
 fn route_selected_starts_a_route_at_the_unrouted_end_and_escape_ends_the_whole_loop() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -203,7 +203,7 @@ fn route_selected_starts_a_route_at_the_unrouted_end_and_escape_ends_the_whole_l
 fn finishing_a_route_of_route_selected_goes_on_to_the_next_anchor_and_ends_with_the_last() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());

@@ -2315,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "kelvin-api"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "kelvin-engine",
  "prost",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "kelvin-app"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "image",
@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "kelvin-cli"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "kelvin-api",
  "kelvin-engine",
@@ -2364,12 +2364,13 @@ dependencies = [
 
 [[package]]
 name = "kelvin-engine"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "fontdb",
  "getrandom 0.3.4",
  "image",
+ "libc",
  "libloading",
  "libz-sys",
  "miniz_oxide 0.8.9",
@@ -2392,7 +2393,7 @@ dependencies = [
 
 [[package]]
 name = "kelvin-plugins"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "kelvin-engine",
  "rquickjs",
@@ -2403,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "kelvin-render"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "earcut",
@@ -6721,7 +6722,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "kelvin-api",
  "kelvin-cli",

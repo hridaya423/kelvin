@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::library_table::LibraryTableType;
 use kelvin_engine::project::start_wizard::{
-    LibrariesMode, apply_library_defaults, apply_settings_defaults, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, is_kicad_source, previous_version_paths, privacy_needs_user_input,
+    LibrariesMode, apply_library_defaults, apply_settings_defaults, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, is_kicad_source, previous_version_paths,
     settings_need_user_input, source_name, stock_tables_missing,
 };
 use kelvin_engine::project::user_settings_dir;
-use kelvin_engine::settings::common_settings::new_common_settings;
+use kelvin_engine::settings::kicad_settings::new_kicad_settings;
 use kelvin_engine::settings::settings_manager::is_settings_path_valid;
 use rune::{FileDialogOptions, TextEdit, Tx};
 use rune_kit::Kit;
@@ -48,7 +48,7 @@ pub struct StartWizard {
     pub libraries_started: bool,
     pub migrate_built_in: bool,
     pub missing: Vec<LibraryTableType>,
-    pub kicad_updates: bool,
+    pub kelvin_updates: bool,
     pub package_updates: bool,
     pub asking_cancel: bool,
     pub kit: Kit,
@@ -56,8 +56,8 @@ pub struct StartWizard {
 
 impl StartWizard {
     pub fn new(dir: PathBuf, environment: Environment, found: Vec<PathBuf>, kit: Kit) -> Option<StartWizard> {
-        let mut common = new_common_settings();
-        let _ = common.load_from_file(Some(&dir));
+        let mut kicad = new_kicad_settings();
+        let _ = kicad.load_from_file(Some(&dir));
         let missing = invalid_global_tables(&dir);
         let mut pages = vec![Page::Welcome];
         if settings_need_user_input(&dir) {
@@ -66,7 +66,7 @@ impl StartWizard {
         if !missing.is_empty() {
             pages.push(Page::Libraries);
         }
-        if privacy_needs_user_input(&common.values) {
+        if crate::update_notice::answer(&dir).is_none() {
             pages.push(Page::Privacy);
         }
         let import_settings = found.first().is_some_and(|path| is_kicad_source(path) && is_settings_path_valid(path));
@@ -82,7 +82,7 @@ impl StartWizard {
             libraries_started: false,
             migrate_built_in: true,
             missing,
-            kicad_updates: true,
+            kelvin_updates: kicad.values.system_check_for_kicad_updates,
             package_updates: true,
             asking_cancel: false,
             kit,
@@ -168,7 +168,8 @@ impl StartWizard {
             finish_libraries(&self.dir, &self.environment, self.libraries_mode, self.migrate_built_in && self.libraries_mode == LibrariesMode::Import);
         }
         if self.has(Page::Privacy) {
-            finish_privacy(&self.dir, self.kicad_updates, self.package_updates);
+            finish_privacy(&self.dir, self.package_updates);
+            crate::update_notice::set_answer(&self.dir, self.kelvin_updates);
         }
     }
 
@@ -180,7 +181,8 @@ impl StartWizard {
             apply_library_defaults(&self.dir, &self.environment);
         }
         if self.has(Page::Privacy) {
-            finish_privacy(&self.dir, true, true);
+            finish_privacy(&self.dir, true);
+            crate::update_notice::set_answer(&self.dir, false);
         }
     }
 }
@@ -227,7 +229,7 @@ impl State {
             return;
         }
         wizard.finish_all();
-        self.start_wizard = None;
+        self.close_start_wizard();
     }
 
     pub fn start_wizard_ask_cancel(&mut self) {
@@ -240,7 +242,14 @@ impl State {
 
     pub fn start_wizard_cancel(&mut self) {
         wizard(self).apply_defaults();
+        self.close_start_wizard();
+    }
+
+    fn close_start_wizard(&mut self) {
         self.start_wizard = None;
+        if let Some(waker) = self.waker.clone() {
+            crate::update_notice::start(&mut self.updates, waker);
+        }
     }
 
     pub fn start_wizard_import(&mut self, import: bool) {
@@ -276,9 +285,9 @@ impl State {
         wizard.migrate_built_in = !wizard.migrate_built_in;
     }
 
-    pub fn start_wizard_toggle_kicad_updates(&mut self) {
+    pub fn start_wizard_toggle_kelvin_updates(&mut self) {
         let wizard = wizard(self);
-        wizard.kicad_updates = !wizard.kicad_updates;
+        wizard.kelvin_updates = !wizard.kelvin_updates;
     }
 
     pub fn start_wizard_toggle_package_updates(&mut self) {

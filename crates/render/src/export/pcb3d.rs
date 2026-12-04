@@ -184,7 +184,9 @@ fn sanitized(name: &str) -> String {
 fn pad_toml(pad: &Pad, flipped: bool, has_model: bool, assembled: bool) -> String {
     let outer = if flipped { B_CU } else { F_CU };
     let copper = &pad.padstack.copper_layer(if pad.is_on_layer(outer) { outer } else { F_CU }).shape;
+    let undrilled = sanitize::has_placeholder_drill(pad);
     let kind = match pad.attribute {
+        PadAttrib::Pth if undrilled => "SMD",
         PadAttrib::Pth => "THT",
         PadAttrib::Smd => "SMD",
         PadAttrib::Conn => "CONN",
@@ -211,6 +213,7 @@ fn pad_toml(pad: &Pad, flipped: bool, has_model: bool, assembled: bool) -> Strin
         PadProp::None | PadProp::Pressfit => "NONE",
     };
     let paste = pad.is_on_layer(if flipped { B_PASTE } else { F_PASTE });
+    let hole = if undrilled { Default::default() } else { drill.size };
     format!(
         "position = [ {}, {} ]\nis_flipped = {flipped}\nhas_model = {has_model}\nis_tht_or_smd = {assembled}\nhas_paste = {paste}\npad_type = \"{kind}\"\nshape = \"{shape}\"\nsize = [ {}, {} ]\nrotation = {}\nroundness = {}\ndrill_shape = \"{drill_shape}\"\ndrill_size = [ {}, {} ]\nfab_type = \"{fabrication}\"\n",
         millimetres(pad.pos.x),
@@ -219,8 +222,8 @@ fn pad_toml(pad: &Pad, flipped: bool, has_model: bool, assembled: bool) -> Strin
         millimetres(copper.size.y),
         pad.padstack.orientation.as_radians(),
         copper.round_rect_radius_ratio,
-        millimetres(drill.size.x),
-        millimetres(drill.size.y),
+        millimetres(hole.x),
+        millimetres(hole.y),
     )
 }
 

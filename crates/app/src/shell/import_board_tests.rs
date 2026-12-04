@@ -26,7 +26,7 @@ fn import_file(s: &mut State, file: &Path) -> String {
 fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats() {
     let eagle = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd");
     let cadstar = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa");
-    let Some((directory, mut s)) = project_copy("board-form").filter(|_| eagle.is_file() && cadstar.is_file()) else { return };
+    let Some((directory, mut s)) = project_copy("board-form").filter(|_| eagle.is_file() && cadstar.is_file()) else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     assert_eq!(s.keymap.binding(Action::OpenNonKicadBoard).id, "pcbnew.EditorControl.openNonKicadBoard");
     s.run(Action::OpenNonKicadBoard);
@@ -65,7 +65,7 @@ fn rows(s: &State) -> Vec<(String, String)> {
 #[test]
 fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_imports_the_board_with_the_chosen_mapping() {
     let altium = Path::new(ALTIUM);
-    let Some((directory, mut s)) = project_copy("board-layers").filter(|_| altium.is_file()) else { return };
+    let Some((directory, mut s)) = project_copy("board-layers").filter(|_| altium.is_file()) else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     s.run(Action::OpenNonKicadBoard);
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
@@ -102,7 +102,7 @@ fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_import
 #[test]
 fn the_layer_dialog_starts_with_the_saved_keep_names_choice_and_the_advanced_setting_skips_it() {
     let altium = Path::new(ALTIUM);
-    let Some((directory, mut s)) = project_copy("board-layers-keep").filter(|_| altium.is_file()) else { return };
+    let Some((directory, mut s)) = project_copy("board-layers-keep").filter(|_| altium.is_file()) else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     s.ui.pcbnew.import_keep_kicad_layer_names = true;
     s.run(Action::OpenNonKicadBoard);

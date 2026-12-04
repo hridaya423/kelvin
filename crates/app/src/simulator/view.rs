@@ -38,6 +38,14 @@ const VIEW_H: f32 = 32.0;
 const EXPORT_H: f32 = 28.0;
 const ROW_H: f32 = 24.0;
 
+const LIBRARY_HINT: &str = if cfg!(windows) {
+    "Path of the ngspice library, such as C:/Spice64/bin/ngspice.dll"
+} else if cfg!(target_os = "macos") {
+    "Path of the ngspice library, such as /opt/homebrew/lib/libngspice.dylib"
+} else {
+    "Path of the ngspice library, such as /usr/lib/x86_64-linux-gnu/libngspice.so.0"
+};
+
 fn bottom_lines(s: &State) -> &[String] {
     let Some(simulator) = s.simulator.as_ref() else { return &[] };
     let Some(run) = simulator.run.as_ref() else { return &[] };
@@ -695,7 +703,7 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
     let path = TextInput::new(&simulator.path_input)
         .width(None)
         .label("Path of the ngspice library")
-        .placeholder("Path of the ngspice library, such as C:/Spice64/bin/ngspice.dll")
+        .placeholder(LIBRARY_HINT)
         .on_edit(|s: &mut State| &mut sim(s).path_input)
         .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let enter = ev.key == Key::Enter;

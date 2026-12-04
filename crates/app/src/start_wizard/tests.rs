@@ -138,11 +138,12 @@ fn the_privacy_page_keeps_both_update_choices() {
         s.start_wizard_next();
     }
     s.start_wizard_toggle_package_updates();
-    s.start_wizard_toggle_kicad_updates();
+    s.start_wizard_toggle_kelvin_updates();
     s.start_wizard_finish();
     let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kicad.json")).expect("the privacy page writes kicad.json")).unwrap();
     assert_eq!(kicad["pcm"]["check_for_updates"], false);
-    assert_eq!(kicad["system"]["check_for_kicad_updates"], false);
+    assert_eq!(kicad["system"]["check_for_kicad_updates"], true, "Kelvin's switch is off and the switch of KiCad keeps its default");
+    assert_eq!(crate::update_notice::answer(&dir), Some(false));
 }
 
 #[test]

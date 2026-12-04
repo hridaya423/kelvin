@@ -1,0 +1,201 @@
+use std::io;
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use crate::pcb::board::Board;
+use crate::project::first_save::BackupFailed;
+use crate::sch;
+
+use super::{DocId, EMPTY_DRAWING_SHEET_FILE, Engine, SaveError, draft, symbol_edit};
+
+impl Engine {
+    fn save_allowed(&self) -> Result<(), SaveError> {
+        match self.drafting.is_some() {
+            true => Err(SaveError { path: self.design.dir.clone(), error: io::Error::other(draft::BUSY) }),
+            false => Ok(()),
+        }
+    }
+
+    pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        self.backup_before_first_save()?;
+        let path = self.design.library_footprints[index].file();
+        let written = self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?;
+        self.modified.remove(&doc);
+        Ok(written)
+    }
+
+    pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
+        if !self.modified.contains(&doc) {
+            return Ok(Vec::new());
+        }
+        self.backup_before_first_save()?;
+        self.write_document(doc)
+    }
+
+    pub(super) fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        let path = self.design.file(doc).to_path_buf();
+        if path.as_os_str().is_empty() {
+            self.modified.remove(&doc);
+            return Ok(Vec::new());
+        }
+        crate::atomic_file::write(&path, self.design.render(doc).as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
+        if let DocId::SymbolLib(index) = doc {
+            let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
+            symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
+        }
+        self.modified.remove(&doc);
+        Ok(vec![path])
+    }
+
+    pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_writing_board(true).map(|(written, _)| written)
+    }
+
+    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+        self.save_writing_board(false)
+    }
+
+    pub fn mark_unsaved(&mut self, doc: DocId) {
+        self.modified.insert(doc);
+        if let Some(marked) = &mut self.drafting {
+            marked.insert(doc);
+        }
+    }
+
+    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+        self.save_allowed()?;
+        if let Some(schematic) = &self.design.schematic
+            && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
+        {
+            self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
+        }
+        if !self.modified.is_empty() || self.project_modified || self.drc_rules_modified {
+            self.backup_before_first_save()?;
+        }
+        let mut written = Vec::new();
+        let mut later = LaterWrites::default();
+        while let Some(&doc) = self.modified.first() {
+            if let DocId::Footprint(_) = doc {
+                written.extend(self.save_footprint(doc)?);
+                continue;
+            }
+            let path = self.design.file(doc).to_path_buf();
+            if !board_now && !path.as_os_str().is_empty() {
+                let write = match doc {
+                    DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),
+                    DocId::Screen(index) => self.design.schematic.as_ref().map(|schematic| LaterWrite::Screen(schematic.screens[index].screen.clone(), schematic.save_context(index))),
+                    _ => None,
+                };
+                if let Some(write) = write {
+                    written.push(path.clone());
+                    later.writes.push((doc, path, write));
+                    self.modified.remove(&doc);
+                    continue;
+                }
+            }
+            written.extend(self.write_document(doc)?);
+        }
+        if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
+            let written_rules = match &self.design.drc_rules {
+                Some(text) => crate::atomic_file::write(&path, text.as_bytes()),
+                None if path.exists() => std::fs::remove_file(&path),
+                None => Ok(()),
+            };
+            written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
+            self.drc_rules_modified = false;
+            written.push(path);
+        }
+        written.extend(self.save_project()?);
+        Ok((written, (!later.writes.is_empty()).then_some(later)))
+    }
+
+    pub fn use_empty_drawing_sheet(&mut self) {
+        self.design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::empty_sheet();
+        self.empty_drawing_sheet_pending = true;
+        self.project_modified = true;
+    }
+
+    pub fn start_first_save_backup(&mut self, done: impl FnOnce() + Send + 'static) {
+        if let Some(project) = self.project.as_ref().map(|project| project.path.clone()) {
+            self.first_save.start(project, done);
+        }
+    }
+
+    pub fn first_save_backup_running(&self) -> bool {
+        self.first_save.running()
+    }
+
+    pub fn wait_for_first_save_backup(&mut self) {
+        self.first_save.wait();
+    }
+
+    pub fn backup_before_first_save(&mut self) -> Result<(), SaveError> {
+        let Some(project) = self.project.as_ref().map(|project| project.path.clone()) else { return Ok(()) };
+        self.first_save.complete(&project).map_err(|failed: BackupFailed| SaveError {
+            path: project,
+            error: io::Error::other(format!("Kelvin could not write its backup into {} ({}). Save again to save without a backup, or turn off automatic backup in Preferences", failed.folder.display(), failed.cause)),
+        })
+    }
+
+    pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        self.save_allowed()?;
+        if self.project_modified || self.empty_drawing_sheet_pending {
+            self.backup_before_first_save()?;
+        }
+        let mut written = None;
+        if self.empty_drawing_sheet_pending
+            && let Some(project) = &mut self.project
+        {
+            let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
+            if !sheet.exists() {
+                crate::atomic_file::write(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET.as_bytes()).map_err(|error| SaveError { path: sheet.clone(), error })?;
+            }
+            project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
+            project.schematic_drawing_sheet_file = Some(sheet);
+            self.empty_drawing_sheet_pending = false;
+        }
+        if self.project_modified
+            && let Some(project) = &mut self.project
+        {
+            if let Some(schematic) = &self.design.schematic {
+                project.file.set("schematic.variants", schematic.variants.descriptions_json());
+            }
+            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
+            crate::atomic_file::write(&project.path, project.file.write().as_bytes()).map_err(|error| SaveError { path: project.path.clone(), error })?;
+            written = Some(project.path.clone());
+        }
+        self.project_modified = false;
+        Ok(written)
+    }
+}
+
+enum LaterWrite {
+    Board(std::sync::Arc<Board>),
+    Screen(crate::pcb::shared::Shared<sch::screen::Screen>, sch::SaveContext),
+}
+
+#[derive(Default)]
+pub struct LaterWrites {
+    writes: Vec<(DocId, PathBuf, LaterWrite)>,
+}
+
+impl LaterWrites {
+    pub fn documents(&self) -> Vec<DocId> {
+        self.writes.iter().map(|(doc, _, _)| *doc).collect()
+    }
+
+    pub fn write(&self) -> Result<(), SaveError> {
+        for (_, path, write) in &self.writes {
+            let text = match write {
+                LaterWrite::Board(board) => crate::pcb::write_board(board),
+                LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
+            };
+            crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
+        }
+        Ok(())
+    }
+}

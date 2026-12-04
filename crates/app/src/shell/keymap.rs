@@ -1,3 +1,4 @@
+mod dispatch;
 pub mod editor;
 
 use std::collections::HashMap;
@@ -5,7 +6,7 @@ use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
 use kelvin_engine::action::hotkeys_basic::*;
-use kelvin_engine::action::action_manager::{FrameType, promote_user_bound_frame_action};
+use kelvin_engine::action::action_manager::FrameType;
 use kelvin_engine::action::{BoundAction, default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
@@ -1290,7 +1291,7 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolImportSymbol, "eeschema.SymbolLibraryControl.importSymbol", "", "File", Scope::Symbol, ""),
     Row(Action::SymbolSyncedPins, "eeschema.SymbolLibraryControl.toggleSyncedPinsMode", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolUpdateFields, "eeschema.SymbolLibraryControl.updateSymbolFields", "", "Edit", Scope::Symbol, ""),
-    Row(Action::EditWithSymbolEditor, "eeschema.EditorControl.editWithSymbolEditor", "", "Edit", Scope::Sheet, "ctrl+e"),
+    Row(Action::EditWithSymbolEditor, "eeschema.EditorControl.editWithSymbolEditor", "", "Edit", Scope::Sheet, "mod+e"),
     Row(Action::LibraryTreeToggle, "common.Control.showLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeHide, "common.Control.hideLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeSearch, "common.Control.libraryTreeSearch", "", "View", Scope::Symbol, "mod+l"),
@@ -1571,31 +1572,6 @@ impl Keymap {
     pub fn caps(&self, action: Action) -> Vec<String> {
         let platform = KeyPlatform::current();
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
-    }
-
-    pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
-        let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
-        let mut ordered: Vec<&Binding> = hits().filter(|b| b.scope != Scope::Everywhere).collect();
-        ordered.extend(hits().filter(|b| b.scope == Scope::Everywhere));
-        self.promote_user_bound(&mut ordered, ev, tx, area);
-        let mut actions: Vec<Action> = ordered.into_iter().map(|b| b.action).collect();
-        actions.dedup();
-        actions
-    }
-
-    fn promote_user_bound<'a>(&self, ordered: &mut [&'a Binding], ev: &KeyEvent, tx: &Tx, area: Area) {
-        let Some(frame) = frame_of(area) else { return };
-        let slots: Vec<(usize, BoundAction<'static>)> = ordered.iter().enumerate().filter_map(|(slot, b)| Some((slot, *self.user.iter().find(|bound| bound.action.name == b.id)?))).collect();
-        let matched = slots.iter().flat_map(|(_, bound)| [bound.hot_key, bound.hot_key_alt]).find(|&code| code != 0 && kicad_chord(code).is_some_and(|chord| Keybind::new(&chord).matches_tx(ev, tx)));
-        let Some(code) = matched else { return };
-        let mut list: Vec<BoundAction<'static>> = slots.iter().map(|(_, bound)| *bound).collect();
-        promote_user_bound_frame_action(&mut list, frame, code);
-        let originals: Vec<&'a Binding> = slots.iter().map(|&(slot, _)| ordered[slot]).collect();
-        for ((slot, _), bound) in slots.iter().zip(&list) {
-            if let Some(original) = originals.iter().find(|b| b.id == bound.action.name) {
-                ordered[*slot] = original;
-            }
-        }
     }
 }
 

@@ -145,7 +145,7 @@ pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
 }
 
 pub fn step_button(c: &Colors, key: String, glyph: &'static Icon, size: f32) -> El {
-    button_face(c, key, size, false).fill(c.accent_wash).child(icon(glyph, size * 4.0 / 7.0).color(c.accent))
+    button_face(c, key, size, false).child(icon(glyph, size * 4.0 / 7.0).color(c.ink))
 }
 
 pub fn picture_button(c: &Colors, key: String, picture: &rune::Pixels, size: f32, active: bool) -> El {

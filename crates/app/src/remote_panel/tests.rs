@@ -168,7 +168,7 @@ fn a_placement_without_a_schematic_editor_is_refused_after_the_symbol_is_saved()
 fn a_placement_with_a_schematic_open_starts_the_place_tool_for_the_symbol_that_was_just_saved() {
     let pic = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !pic.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let (mut s, directory, _) = shown("place-open", signed_in_provider, false);
     s.install(crate::shell::open::open(pic, s.look(), None).unwrap());

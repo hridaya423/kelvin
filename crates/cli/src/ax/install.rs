@@ -64,12 +64,7 @@ fn free_name(path: &Path) -> PathBuf {
 }
 
 fn replace(path: &Path, text: &str) -> Result<(), AxError> {
-    let temporary = path.with_extension("kelvin-tmp");
-    std::fs::write(&temporary, text).map_err(|error| io_error(path, &error, "nothing was written"))?;
-    std::fs::rename(&temporary, path).map_err(|error| {
-        let _ = std::fs::remove_file(&temporary);
-        io_error(path, &error, "nothing was written")
-    })
+    kelvin_engine::atomic_file::write(path, text.as_bytes()).map_err(|error| io_error(path, &error, "nothing was written"))
 }
 
 fn io_error(path: &Path, error: &std::io::Error, outcome: &str) -> AxError {

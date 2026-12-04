@@ -19,7 +19,7 @@ fn board() -> Option<State> {
 
 #[test]
 fn a_cross_probe_moves_and_zooms_the_view_only_as_the_cross_probing_settings_allow() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     s.set_selection(HashSet::from([id]));
     let view = |s: &State| (s.canvases[BOARD].center, s.canvases[BOARD].points_per_nm);
@@ -40,7 +40,7 @@ fn a_cross_probe_moves_and_zooms_the_view_only_as_the_cross_probing_settings_all
 
 #[test]
 fn the_other_editor_takes_the_selection_only_with_select_objects_corresponding_to_the_selection() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     for (setting, selected) in [(false, false), (true, true)] {
         s.set_view(View::Board);
@@ -54,7 +54,7 @@ fn the_other_editor_takes_the_selection_only_with_select_objects_corresponding_t
 
 #[test]
 fn a_net_of_the_board_highlights_in_the_schematic_only_with_highlight_cross_probed_nets() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let code = s.doc.nets.iter().find(|n| n.name == "GND").map(|n| n.code).unwrap();
     for (setting, highlighted) in [(false, false), (true, true)] {
         s.set_net(None);

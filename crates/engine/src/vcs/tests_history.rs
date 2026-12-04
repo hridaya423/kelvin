@@ -177,4 +177,8 @@ fn a_restore_refuses_a_lock_file_and_an_unknown_commit() {
     let locked = history.restore_commit(&history.head_hash()).unwrap_err();
     assert!(locked.starts_with("Cannot restore - the following files are open by another user:"), "{locked}");
     assert!(locked.contains("~board.kicad_sch.lck"));
+    std::fs::remove_file(dir.join("~board.kicad_sch.lck")).unwrap();
+    let own = crate::project::lockfile::Lockfile::new(&dir.join("board.kicad_sch"));
+    assert!(own.locked());
+    history.restore_commit(&history.head_hash()).expect("the lock of this user does not stop the restore");
 }

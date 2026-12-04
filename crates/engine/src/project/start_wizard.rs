@@ -7,7 +7,7 @@ use regex::Regex;
 
 use super::env_vars::{Environment, versioned_env_var_name};
 use super::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
-use crate::settings::common_settings::{CommonSettings, new_common_settings};
+use crate::settings::common_settings::new_common_settings;
 use crate::settings::kicad_settings::new_kicad_settings;
 use crate::settings::settings_manager::{KICAD_CONFIG_DIR, Platform, SETTINGS_VERSION, SettingsManager, calculate_user_settings_path, is_settings_path_valid, kicad_user_settings_path};
 
@@ -57,7 +57,7 @@ pub fn create_global_table(settings_dir: &Path, environment: &Environment, table
     if populate_default_libraries {
         table.rows.push(chained_row(&stock_table_path(environment, table_type).to_string_lossy()));
     }
-    fs::create_dir_all(settings_dir).is_ok() && fs::write(default_global_table_path(settings_dir, table_type), table.write()).is_ok()
+    fs::create_dir_all(settings_dir).is_ok() && crate::atomic_file::write(&default_global_table_path(settings_dir, table_type), table.write().as_bytes()).is_ok()
 }
 
 fn wildcard_matches(mask: &str, text: &str) -> bool {
@@ -122,7 +122,7 @@ pub fn finish_libraries(settings_dir: &Path, environment: &Environment, mode: Li
             let stock_path = stock_table_path(environment, table_type);
             let Ok(mut table) = LibraryTable::read(&table_path, table_type) else { continue };
             if is_table_valid(&table_path) && migrate_built_in_libraries(&mut table, &stock_path.to_string_lossy(), is_table_valid(&stock_path)) {
-                let _ = fs::write(&table_path, table.write());
+                let _ = crate::atomic_file::write(&table_path, table.write().as_bytes());
             }
         }
     }
@@ -187,19 +187,9 @@ pub fn finish_settings(settings_dir: &Path, import_from: Option<&Path>) {
     }
 }
 
-pub fn privacy_needs_user_input(common: &CommonSettings) -> bool {
-    !common.do_not_show_again_update_check_prompt || !common.do_not_show_again_data_collection_prompt
-}
-
-pub fn finish_privacy(settings_dir: &Path, check_for_kicad_updates: bool, check_for_package_updates: bool) {
+pub fn finish_privacy(settings_dir: &Path, check_for_package_updates: bool) {
     let mut kicad = new_kicad_settings();
     let _ = kicad.load_from_file(Some(settings_dir));
-    kicad.values.system_check_for_kicad_updates = check_for_kicad_updates;
     kicad.values.pcm_check_for_updates = check_for_package_updates;
     kicad.save_to_file(Some(settings_dir), false);
-    let mut common = new_common_settings();
-    let _ = common.load_from_file(Some(settings_dir));
-    common.values.do_not_show_again_update_check_prompt = true;
-    common.values.do_not_show_again_data_collection_prompt = true;
-    common.save_to_file(Some(settings_dir), false);
 }

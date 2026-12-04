@@ -2,13 +2,13 @@ use super::axial::{lead_radius, leg};
 use super::chips::distance;
 use super::leaded::{gull_wing, side_of};
 use super::local::{Local, LocalPad, Rect};
-use super::marking::{print, reading, shown, Reading};
+use super::marking::{print, shown, upright_reading, Reading};
 use super::mesh::{circle, rounded_rect, shift, triangulate, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette::{self, Finish};
 
 fn body_label(builder: &mut Builder, local: &Local, finish: Finish, body: Rect, z: f32, scale: f32) {
-    let Reading { frame, long, short } = reading(local, body, None);
+    let Reading { frame, long, short } = upright_reading(local, body);
     let text = shown(&local.value);
     print(builder, finish, &frame, [0.0, 0.0, z], &text, short * scale, [long * 0.78, short * 0.42]);
 }

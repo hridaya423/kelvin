@@ -58,7 +58,7 @@ fn the_schematic_colors_page_lists_the_layers_of_the_theme_and_a_user_colour_rea
 #[test]
 fn a_colour_of_the_user_theme_reaches_the_wire_layer_of_the_painted_sheet() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
@@ -157,7 +157,7 @@ fn the_footprint_editor_reads_its_own_theme_file_once_the_page_chooses_it() {
 #[test]
 fn the_override_item_colors_checkbox_of_the_schematic_colors_page_follows_the_setting_of_the_sheets() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());

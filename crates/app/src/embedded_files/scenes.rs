@@ -39,7 +39,7 @@ mod tests {
     fn the_changes_of_the_dialog_reach_the_board_at_ok_and_cancel_drops_them() {
         let project = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !project.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(project, s.look(), None).unwrap());
@@ -84,7 +84,7 @@ mod tests {
     fn the_dialog_lists_adds_extracts_and_removes_the_files_of_the_board_and_of_the_schematic() {
         let project = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !project.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(project, s.look(), None).unwrap());

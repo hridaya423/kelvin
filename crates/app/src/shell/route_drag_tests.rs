@@ -37,7 +37,7 @@ fn positions(s: &State) -> Vec<(kelvin_engine::geom::V2, kelvin_engine::geom::V2
 
 #[test]
 fn drag_with_a_selected_footprint_starts_the_router_drag_and_cancel_leaves_the_board_alone() {
-    let Some((mut s, id)) = loaded() else { return };
+    let Some((mut s, id)) = loaded() else { return crate::test_skip::skipped() };
     let before = positions(&s);
     s.set_selection([id].into_iter().collect());
     s.ui.pointer = Some([400.0, 300.0]);
@@ -52,7 +52,7 @@ fn drag_with_a_selected_footprint_starts_the_router_drag_and_cancel_leaves_the_b
 
 #[test]
 fn a_footprint_drags_at_a_free_angle_as_it_does_in_any_other_mode() {
-    let Some((mut s, id)) = loaded() else { return };
+    let Some((mut s, id)) = loaded() else { return crate::test_skip::skipped() };
     s.set_selection([id].into_iter().collect());
     s.ui.pointer = Some([400.0, 300.0]);
     s.run(Action::DragTrackFree);

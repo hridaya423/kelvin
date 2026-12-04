@@ -112,7 +112,9 @@ The local history is offered only if all of these hold: a commit below HEAD carr
 
 ### First-save backup
 
-It starts on a background thread when a project opens. A save or a close that comes first waits for it, and the window shows "Saving". It follows the backup setting of KiCad: with the incremental format (the default) it is a commit in the local history tagged `Save_before-kelvin_1`, with the zip format a `<name>-before-kelvin-<time>.zip` in KiCad's backup folder (project or user folder, as the setting says). A project with a linked project file is zipped in both formats, because the history would hold only the link. The command line takes the same backup before its first save.
+It starts on a background thread when a project opens. A save, a quit or a project switch that comes first is held until it ends, the window stays live and a notice says so. It follows the backup setting of KiCad: with the incremental format (the default) it is a commit in the local history tagged `Save_before-kelvin_1`, with the zip format a `<name>-before-kelvin-<time>.zip` in KiCad's backup folder (project or user folder, as the setting says). A project with a linked project file is zipped in both formats, because the history would hold only the link. The command line takes the same backup before its first save.
+
+Measured on `jetson-agx-thor-baseboard` (97 MB folder) with the `perf` build of `kelvin mcp` on the MacBook at load average 23 to 28, two runs for each format. First save, which takes the backup in the same call: 5.59 and 4.64 s with zip (19.0 MB file), 6.39 and 6.97 s with the local history (22.6 MB). Later saves: 1.03 to 1.91 s. So the backup costs about 4 to 6 s once for each project; in the window it runs beside the work, and a save in those seconds waits for the rest of it. Opening the project took 0.6 to 1.2 s.
 
 ### The rest of item 6
 
@@ -123,6 +125,19 @@ It starts on a background thread when a project opens. A save or a close that co
 - Delete now takes the place of its name among the global actions of one key (`ACTION_MANAGER::m_actionNameIndex` is a `std::map`), on the board and on a schematic. Falling through to the next action when Delete is disabled was already so.
 - Limit: for the other keys that two global actions share, Kelvin keeps the action of the editor first. Applying the name order to all of them would change 16 more keys, where KiCad's result depends on whether the frame has a handler for the common action, which Kelvin does not model.
 - Changed test expectations of the first pass come from two earlier commits: `635837692` hid the status chip that `find_things_tests` read (the keymap name shows only when it is not the default), and `11304b426` (Porcelain) darkens light net colours, which `net_color_tests` now expects (`theme/pcb.rs`).
+
+### Accessibility of a packaged app (item 8)
+
+`cargo build --profile perf -p kelvin-app -p kelvin-cli -p xtask` at `a9e7adecc` (one commit before the last: the quit that waits for the backup), `xtask package` with the stock folders and without 3D models, ad hoc signature. Probed on the Mac mini (macOS 27.0.1) with `scripts/mac-ax-probe.sh Kelvin.app`: `Contents/MacOS/kelvin-app`, 112,113,424 bytes, sha256 `5889f3a43699024bcfb994b72897c0a087210f45e4bc576f5218e86a4ffeb587`. Setup wizard: 28 elements, radio buttons and Cancel and Next named. Project window of `pic_programmer`: 114 elements (view tabs, layer rows and their eye buttons, tool strip, status bar). The first query of a window answers 2 elements, the second the tree. On a first start the intro film stands in front (8 elements, "Skip the intro film"); for the two counts it was switched off with `KELVIN_INTRO_FILM` naming no file, and the project run had a private `KICAD_CONFIG_HOME` with settings and empty library tables. The package and its copy on the mini were deleted after.
+
+### Evidence
+
+- Full `kelvin-app` run after items 1 to 6: 1672 passed, 6 failed, 18 ignored, 1143 s. The six were faults of the new tests (the key helper had no Enter; two tests expected KiCad's switch to be absent from `kicad.json`). After the fix, and after the last change: `autosave::`, `shell::saving`, `shell::leaving`, `shell::keymap`, `update_notice::`, `start_wizard::`, `preferences::`, `symbol_editor::`, `project_manager::`: 223 passed, 0 failed. The full run was not repeated.
+- In that full run 37 tests printed `skipped:` (ngspice and plugin programs that this Mac does not have, bench boards).
+- With the fixes taken out again, 8 new app tests, 2 engine tests and the stitch test failed.
+- Engine library tests filtered to `symbol_edit first_save atomic_file jobs::upgrade project:: vcs:: fab::`: 260 passed, 1 failed (`the_clone_command_...`: `KELVIN_OFFLINE=1` forbids the `ssh` transport). `kelvin-cli`: 23 passed, 1 failed (`the_ray_tracer_draws_a_demo_board_...` reads `D:/kelvin/ref` below `crates/cli`, which this Mac does not have; the file is not changed by this lane).
+- `xtask comments`: 0 forbidden in 0 files. `cargo check --workspace --all-targets` passes.
+- Snapshots judged (`~/kelvin-build/tmp-ship/snaps`, from the `perf` build), dark: `recover-unsaved`, `recover-unsaved-newer-files` (also light), `start-wizard-privacy`, `preferences-packages`, `confirm-unsaved`, `update-notice`, `import-symbols`, `search-pane`, `annotate-messages`, `symbol-editor-colors`. One fault found and fixed: the list of changed files broke inside the time. The white canvas of `symbol-editor-colors` is KiCad's colour theme that the scene picks.
 
 ## Decisions
 

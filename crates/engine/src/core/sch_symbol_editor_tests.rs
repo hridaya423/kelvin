@@ -26,8 +26,9 @@ fn symbol(id: &str, reference: &str, y: f64) -> String {
     )
 }
 
-fn project() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-editor-{}", std::process::id()));
+fn project(test: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-editor-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(
@@ -70,7 +71,7 @@ fn rows(engine: &Engine) -> (Vec<String>, Vec<(String, String, String, String)>)
 
 #[test]
 fn the_symbol_editor_copy_of_a_schematic_symbol_saves_back_into_that_symbol_and_its_cache_entry_only() {
-    let mut engine = project();
+    let mut engine = project("copy");
     let id = Kiid::parse(R1).unwrap();
     let name = engine.open_schematic_symbol(id).unwrap();
 
@@ -101,7 +102,7 @@ fn the_symbol_editor_copy_of_a_schematic_symbol_saves_back_into_that_symbol_and_
 
 #[test]
 fn a_symbol_without_a_cache_entry_or_without_an_open_copy_is_refused() {
-    let mut engine = project();
+    let mut engine = project("refused");
     let missing = Kiid::parse("eeeeeeee-0000-4000-8000-0000000000aa").unwrap();
     assert!(engine.open_schematic_symbol(missing).is_err());
     let refused = engine.apply_batch(&[Call { command: "symbol.update_from_editor".to_string(), args: json!({ "symbol": R1 }) }]);
@@ -110,7 +111,7 @@ fn a_symbol_without_a_cache_entry_or_without_an_open_copy_is_refused() {
 
 #[test]
 fn the_save_takes_the_current_sheet_path_when_it_shows_the_sheet_of_the_symbol_and_falls_back_to_the_first_path_otherwise() {
-    let mut engine = project();
+    let mut engine = project("sheet-path");
     let id = Kiid::parse(R1).unwrap();
     let name = engine.open_schematic_symbol(id).unwrap();
     let path = engine.design().schematic().hierarchy[0].path.as_string();

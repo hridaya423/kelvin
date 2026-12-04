@@ -90,3 +90,23 @@ Paths: `crates/engine/src/fab/` (new), engine commands for via stitching, `crate
 3. Via stitching as engine commands (one transaction): along the board edge or a zone outline for a net, with spacing, offset, via size from the net class, skipping places that break clearance (check with the region DRC once the ax lane lands it, else the existing DRC). Undo restores the board.
 4. Stackup presets: JLCPCB 2/4/6-layer, PCBWay, OSHPark 2/4-layer stackups (thickness, dielectric constants, copper weights from their published pages, cited) as data, applied through the existing board setup model; the width for 50 ohm single and 90/100 ohm differential per layer computed with the ported transmission-line calculator and listed.
 5. Prove each on corpus boards: file lists, the oracle comparison, the HTML opened headless in a browser (a screenshot judged by eye), stitched via counts and a DRC run before and after.
+
+## diff: visual diff and review mode (spec 4.3, first bullet; `kelvin ax diff`)
+
+Builds on the Windows PC through `~/kelvin-build/pc-sh diff '<cmd>'`. Paths: `crates/engine/src/vcs/` (new diff module beside the port), a diff overlay in `crates/render`, the compare view in `crates/app/src/vcs/`, `kelvin pcb diff` in `crates/cli`.
+
+1. An item-level diff of two versions of a board and of a schematic: working tree against a commit, two commits, or two files. Items match by UUID; each is added, removed, moved (with the offset and rotation), or changed (with the changed properties named). Read the existing `crates/engine/src/vcs` (git through the ported code) first and reuse it to read a file at a commit.
+2. A canvas overlay: added copper and silkscreen tinted green, removed red, moved amber with a motion arrow, changed outlined; a swipe slider between the two versions; next/previous change keys that frame the change. Colours from theme tokens. Measure: switching two built versions under 30 ms on jetson.
+3. Review mode: read-only, with review pins that anyone can place on the canvas (a note, a position, an author), kept in a sidecar file next to the project that Kelvin writes and KiCad ignores; pins list in a panel; an agent can add pins through the engine.
+4. `kelvin pcb diff <a> <b> -o out.png` and the schematic equivalent: an annotated PNG strip (whole board plus one crop per change cluster) and a compact text summary of the changes for a pull request comment.
+5. Prove it on a corpus board with real edits (move parts, delete a track, change a value): the strips judged by eye, the summary read, the timing.
+
+## parts: one-paste part import and part creation (spec 2.3 item 2, 1.5 datasheet-to-part)
+
+Builds on the Windows PC through `~/kelvin-build/pc-sh parts '<cmd>'`. Paths: `crates/engine/src/parts/` (new), CLI commands, an import surface in the app (the symbol chooser and the footprint chooser get a "paste an LCSC number" row).
+
+1. Import by LCSC number (`C25804`): fetch the part's symbol, footprint, 3D model and data (MPN, manufacturer, package, datasheet URL, stock, price) from the public JLCPCB/LCSC/EasyEDA endpoints (read how the open-source importers do it, for example easyeda2kicad, then write your own converter: that project is AGPL, copy no code), convert to a KiCad symbol and footprint (exact pin numbers, names, electrical types; pads, courtyard, fab and silkscreen layers; the 3D model as STEP or WRL), and add them to a project library (`<project>/libs/kelvin-parts.kicad_sym` and `.pretty`, registered in the project's library tables). Fields LCSC, MPN, Manufacturer on the symbol. Runs only on the user's action, caches the responses, and fails with a clear message offline.
+2. Search by MPN or keyword returning a short list (number, MPN, package, stock, price) to pick from.
+3. Part from a spec: `kelvin lib create-part --spec part.json` builds a symbol (pins grouped by function, power pins top/bottom, KiCad's library conventions) and an IPC-7351 footprint from package parameters (SOIC, QFN, QFP, SOT, chip, BGA), the target of an agent that reads a datasheet. Both pass the existing symbol and footprint checkers.
+4. Tests run offline on recorded responses for 5 parts (a resistor, an MCU in QFN, a connector, a SOT-23 transistor, an LED); a real-network run on those 5 is recorded in the progress file.
+5. Prove each part opens in the symbol and footprint editors (headless snapshots judged by eye) and places on a board.

@@ -16,7 +16,7 @@ pub const PART_SEARCH: QueryDef = QueryDef {
     title: "Search LCSC parts",
     description: "Finds LCSC parts by part number or keywords, exact part numbers first. Each row has number, mpn, \
                   manufacturer, package, stock, basic and the unit price in USD. exact is true when the first row \
-                  is the part asked for; import it with part_import.",
+                  is the part asked for; import it with the command part.import.",
     args: &[
         ArgDef::new("query", ArgKind::Text, "A part number such as AMS1117-3.3 or C6186, or keywords.").required(),
         ArgDef::new("limit", ArgKind::Integer, "How many rows, 1 to 50.").default("10"),

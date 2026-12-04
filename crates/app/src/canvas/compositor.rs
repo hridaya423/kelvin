@@ -91,6 +91,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let scale = f64::from(f.rt.env.scale);
         let clock = f.rt.t;
         let format = f.format;
+        let calm = f.rt.system_reduced_motion();
         let canvases = (self.access)(&mut f.rt.state);
         let slots: Vec<Option<[f32; 4]>> = (0..canvases.len()).map(|i| slot_rect(&f.rt.instances, CANVAS_MARK + i as u32)).collect();
         gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
@@ -122,6 +123,7 @@ impl<S: 'static> CanvasCompositor<S> {
             if let Some(prepared) = canvas.prepared.take() {
                 *renderer = (prepared.key == key).then_some(prepared.renderer);
             }
+            canvas.calm = calm;
             self.moving |= canvas.step(clock);
             let Some(rect) = slot else { continue };
             let renderer = renderer.get_or_insert_with(|| Renderer::new(device));

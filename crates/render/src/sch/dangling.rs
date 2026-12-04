@@ -143,6 +143,13 @@ impl Dangling {
         out
     }
 
+    pub fn differing(&self, other: &Dangling) -> HashSet<Kiid> {
+        let lines = self.lines.keys().chain(other.lines.keys()).filter(|&&line| self.line_ends(line) != other.line_ends(line)).copied();
+        let labels = self.labels.symmetric_difference(&other.labels).copied();
+        let pins = self.pins.symmetric_difference(&other.pins).map(|&(symbol, _)| symbol);
+        lines.chain(labels).chain(pins).collect()
+    }
+
     pub fn line_ends(&self, line: Kiid) -> (bool, bool) {
         self.lines.get(&line).copied().unwrap_or((false, false))
     }

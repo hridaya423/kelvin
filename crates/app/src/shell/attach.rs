@@ -3,6 +3,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use kelvin_cli::ax::{Out, Syntax, TOOLS, Views, base64, format_of};
+use kelvin_engine::ax::{AxError, Doc, Fault, engine_docs, named, undone};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -25,6 +27,7 @@ pub struct Pending {
     pub change: Change,
     pub changed: HashSet<Kiid>,
     pub bounds: Option<(V2, V2)>,
+    pub named: Option<Out>,
     pub reply: Option<Sender<Result<Value, String>>>,
 }
 
@@ -33,6 +36,8 @@ pub struct Agents {
     pub events: Option<Receiver<Event>>,
     pub sessions: Vec<(u64, String, f64)>,
     pub pending: Option<Pending>,
+    views: Views,
+    docs: Vec<Doc>,
 }
 
 pub enum Event {
@@ -102,7 +107,7 @@ fn calls_of(tool: &str, args: &Value) -> Result<Option<Vec<Call>>, String> {
     Ok(COMMANDS.iter().find(|def| tool_name(def.name) == tool).map(|def| vec![Call { command: def.name.to_owned(), args: args.clone() }]))
 }
 
-fn to_value(applied: Applied) -> Value {
+fn to_value(applied: &Applied) -> Value {
     serde_json::to_value(applied).expect("engine results serialize")
 }
 
@@ -167,6 +172,9 @@ impl State {
         if matches!(tool, "execute" | "plugin") {
             return self.plugin_agent_call(session, tool, args, reply);
         }
+        if TOOLS.iter().any(|def| def.name == tool) {
+            return self.agent_tool(session, tool, args.clone(), reply);
+        }
         if let Some(def) = QUERIES.iter().find(|def| tool_name(def.name) == tool) {
             let _ = reply.send(engine.query(def.name, args).map_err(|error| error.to_string()));
             return;
@@ -185,7 +193,7 @@ impl State {
                 };
                 let board = self.board_change(&applied.diff);
                 self.refresh(board);
-                Ok(to_value(applied))
+                Ok(to_value(&applied))
             }
             "save" => {
                 let written = engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string());
@@ -193,7 +201,7 @@ impl State {
                 written
             }
             _ => match calls_of(tool, args) {
-                Ok(Some(calls)) => return self.propose(session, calls, reply),
+                Ok(Some(calls)) => return self.propose(session, calls, None, reply),
                 Ok(None) => Err(format!("unknown tool: {tool}")),
                 Err(message) => Err(message),
             },
@@ -201,7 +209,64 @@ impl State {
         let _ = reply.send(answer);
     }
 
-    pub fn propose(&mut self, session: u64, calls: Vec<Call>, reply: Sender<Result<Value, String>>) {
+    fn agent_tool(&mut self, session: u64, tool: &str, mut args: Value, reply: Sender<Result<Value, String>>) {
+        let engine = self.engine.as_mut().expect("calls arrive only with a project open");
+        let answer = match tool {
+            "open" | "edit" | "undo" => {
+                let out = match format_of(&mut args) {
+                    Ok(format) => Out { format, syntax: Syntax::Mcp },
+                    Err(error) => {
+                        let _ = reply.send(Err(Out { format: Default::default(), syntax: Syntax::Mcp }.error(&error)));
+                        return;
+                    }
+                };
+                match tool {
+                    "open" => Err(out.error(&AxError::new(Fault::Refused, None, "the app holds its own project", "open the other project in the app"))),
+                    "edit" if args["preview"].as_bool() != Some(true) => {
+                        let calls = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
+                        match calls.and_then(|calls| engine.ax().resolve(&calls)) {
+                            Ok(calls) => return self.propose(session, calls, Some(out), reply),
+                            Err(error) => Err(out.error(&error)),
+                        }
+                    }
+                    "edit" => {
+                        args["format"] = serde_json::to_value(out.format).expect("formats serialize");
+                        self.agent_read(tool, args)
+                    }
+                    _ => {
+                        let redo = args["redo"].as_bool() == Some(true);
+                        match if redo { engine.redo() } else { engine.undo() } {
+                            Some(applied) => {
+                                let edited = undone(engine, &applied, redo);
+                                let text = out.text(&edited, &edited.next);
+                                let board = self.board_change(&applied.diff);
+                                self.refresh(board);
+                                Ok(json!({ "text": text }))
+                            }
+                            None => Err(out.error(&AxError::new(Fault::Refused, None, "there is nothing to take back or make again", "edit makes a change that undo can take back"))),
+                        }
+                    }
+                }
+            }
+            "save" => {
+                let saved = self.agent_read(tool, args);
+                self.refresh(BoardChange::None);
+                saved
+            }
+            _ => self.agent_read(tool, args),
+        };
+        let _ = reply.send(answer);
+    }
+
+    fn agent_read(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        if self.agents.docs.is_empty() {
+            self.agents.docs = engine_docs();
+        }
+        let reply = kelvin_cli::ax::call(self.engine.as_mut(), &mut self.agents.views, &self.agents.docs, tool, args, Syntax::Mcp)?;
+        Ok(json!({ "text": reply.text, "png_base64": reply.images.iter().map(|png| base64(png)).collect::<Vec<_>>() }))
+    }
+
+    pub fn propose(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
         if self.agents.pending.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
@@ -219,7 +284,10 @@ impl State {
         });
         let (diff, (changed, sheet)) = match preview {
             Ok((diff, _)) if diff.is_empty() => {
-                let _ = reply.send(Ok(json!({ "diff": diff })));
+                let _ = reply.send(Ok(match named {
+                    Some(_) => json!({ "text": format!("applied: false\ndescription: {}\nchanged: 0", describe(&calls)) }),
+                    None => json!({ "diff": diff }),
+                }));
                 return;
             }
             Ok(preview) => preview,
@@ -239,7 +307,7 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        self.agents.pending = Some(Pending { session, author, change: Change::Calls(calls), changed, bounds: None, reply: Some(reply) });
+        self.agents.pending = Some(Pending { session, author, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -295,7 +363,11 @@ impl State {
         };
         let title = describe(&calls);
         if !accept {
-            answer(Err("the user rejected the proposal".into()));
+            let refusal = match &pending.named {
+                Some(out) => out.error(&AxError::new(Fault::Refused, None, "the user rejected the proposal", "ask the user what to change, or propose something else")),
+                None => "the user rejected the proposal".into(),
+            };
+            answer(Err(refusal));
             self.toast("Proposal rejected", title, false);
             self.rebuild_sheet();
             return;
@@ -304,8 +376,15 @@ impl State {
         let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls };
         let board = match engine.apply(tx) {
             Ok(applied) => {
+                let value = match &pending.named {
+                    Some(out) => {
+                        let edited = named(engine, &applied);
+                        json!({ "text": out.text(&edited, &edited.next) })
+                    }
+                    None => to_value(&applied),
+                };
                 let board = self.board_change(&applied.diff);
-                answer(Ok(to_value(applied)));
+                answer(Ok(value));
                 self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
                 board
             }
@@ -321,13 +400,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use super::*;
     use crate::shell::open;
 
-    const FEATHER: &str = "D:/kelvin/ref/kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pro";
 
     #[test]
     fn a_connection_sends_hello_then_one_line_per_call() {
@@ -352,9 +430,19 @@ mod tests {
         assert!(matches!(events.recv().unwrap(), Event::Disconnected { session: 7 }));
     }
 
-    fn opened() -> (State, Kiid) {
+    fn pic_programmer(test: &str) -> PathBuf {
+        let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
+        let dir = std::env::temp_dir().join(format!("kelvin-attach-{test}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        dir.join("pic_programmer.kicad_pro")
+    }
+
+    fn opened(test: &str) -> (State, Kiid) {
         let mut s = State::blank();
-        s.install(open::open(Path::new(FEATHER), s.look(), None).unwrap());
+        s.install(open::open(&pic_programmer(test), s.look(), None).unwrap());
         let current = s.sheets.as_ref().unwrap().current;
         let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
         s.agents.sessions.push((1, "Probe".into(), 0.0));
@@ -369,7 +457,7 @@ mod tests {
 
     #[test]
     fn an_agent_edit_waits_for_the_user_and_applies_as_the_agent() {
-        let (mut s, symbol) = opened();
+        let (mut s, symbol) = opened("applies");
         let answer = move_call(&mut s, symbol);
         assert!(s.agents.pending.as_ref().is_some_and(|p| p.changed.contains(&symbol)));
         assert!(s.doc.agent.proposal.is_some());
@@ -386,10 +474,36 @@ mod tests {
 
     #[test]
     fn a_rejected_edit_changes_nothing() {
-        let (mut s, symbol) = opened();
+        let (mut s, symbol) = opened("rejected");
         let answer = move_call(&mut s, symbol);
         s.settle_proposal(false);
         assert_eq!(answer.recv().unwrap(), Err("the user rejected the proposal".to_string()));
         assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 0);
+    }
+
+    #[test]
+    fn an_attached_agent_reads_renders_and_proposes_with_names() {
+        let project = pic_programmer("names");
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        let ask = |s: &mut State, tool: &str, args: Value| {
+            let (reply, answer) = channel();
+            s.agent_call(1, tool, &args, reply);
+            answer
+        };
+        let summary = ask(&mut s, "summary", json!({})).recv().unwrap().unwrap();
+        assert!(summary["text"].as_str().unwrap().contains("parts: 63"), "{summary}");
+        let picture = ask(&mut s, "render", json!({ "focus": "U1" })).recv().unwrap().unwrap();
+        assert!(picture["png_base64"][0].as_str().unwrap().starts_with("iVBORw0KGgo"), "{}", picture["text"]);
+        let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
+        assert!(s.agents.pending.is_some());
+        s.settle_proposal(true);
+        let edited = answer.recv().unwrap().unwrap();
+        let text = edited["text"].as_str().unwrap();
+        assert!(text.contains("applied: true") && text.contains("U1"), "{text}");
+        let undone = ask(&mut s, "undo", json!({})).recv().unwrap().unwrap();
+        assert!(undone["text"].as_str().unwrap().contains("revision"), "{undone}");
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

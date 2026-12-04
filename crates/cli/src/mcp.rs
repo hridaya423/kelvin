@@ -13,13 +13,13 @@ pub struct Tool<S> {
 
 #[derive(Default)]
 pub struct ToolOutput {
-    pub structured: Option<Value>,
-    pub images: Vec<Vec<u8>>,
+    pub text: String,
+    pub png_base64: Vec<String>,
 }
 
 impl ToolOutput {
     pub fn json(value: Value) -> ToolOutput {
-        ToolOutput { structured: Some(value), images: Vec::new() }
+        ToolOutput { text: value.to_string(), png_base64: Vec::new() }
     }
 }
 
@@ -81,37 +81,17 @@ fn handle<S>(session: &mut S, tools: &[Tool<S>], request: &Value) -> Option<Valu
 
 fn tool_result(out: ToolOutput) -> Value {
     let mut content: Vec<Value> = Vec::new();
-    if let Some(structured) = &out.structured {
-        content.push(json!({ "type": "text", "text": structured.to_string() }));
+    if !out.text.is_empty() {
+        content.push(json!({ "type": "text", "text": out.text }));
     }
-    for png in &out.images {
-        content.push(json!({ "type": "image", "data": base64(png), "mimeType": "image/png" }));
+    for png in out.png_base64 {
+        content.push(json!({ "type": "image", "data": png, "mimeType": "image/png" }));
     }
-    let mut result = json!({ "content": content, "isError": false });
-    if let Some(structured) = out.structured.filter(Value::is_object) {
-        result["structuredContent"] = structured;
-    }
-    result
+    json!({ "content": content, "isError": false })
 }
 
 fn error_response(id: Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let group = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
-        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            if index <= chunk.len() {
-                text.push(ALPHABET[(group >> shift) as usize & 63] as char);
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
 }
 
 #[cfg(test)]
@@ -125,7 +105,7 @@ mod tests {
     fn add(total: &mut i64, _: &str, arguments: Value) -> Result<ToolOutput, String> {
         let by = arguments["by"].as_i64().ok_or("`by` must be an integer")?;
         *total += by;
-        Ok(ToolOutput { structured: Some(json!({ "total": *total })), images: vec![vec![1, 2, 3, 4]] })
+        Ok(ToolOutput { text: format!("total: {total}"), png_base64: vec![kelvin_cli::ax::base64(&[1, 2, 3, 4])] })
     }
 
     #[test]
@@ -149,8 +129,9 @@ mod tests {
         assert_eq!(replies.len(), 6);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(replies[1]["result"]["tools"][0]["inputSchema"]["required"][0], "by");
-        assert_eq!(replies[2]["result"]["structuredContent"]["total"], 5);
+        assert_eq!(replies[2]["result"]["content"][0]["text"], "total: 5");
         assert_eq!(replies[2]["result"]["content"][1]["data"], "AQIDBA==");
+        assert!(replies[2]["result"].get("structuredContent").is_none());
         assert_eq!(replies[3]["result"]["isError"], true);
         assert_eq!(replies[4]["error"]["code"], -32602);
         assert_eq!(replies[5]["error"]["code"], -32700);

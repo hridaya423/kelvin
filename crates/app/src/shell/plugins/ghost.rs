@@ -152,7 +152,7 @@ impl State {
         self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report) });
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
-        self.agents.pending = Some(Pending { session, author: name, change, changed: lit, bounds: None, reply });
+        self.agents.pending = Some(Pending { session, author: name, change, changed: lit, bounds: None, named: None, reply });
         if shows_board {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);

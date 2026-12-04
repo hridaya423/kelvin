@@ -75,8 +75,8 @@ pub fn electrical_type(class: PartClass, name: &str, source_code: &str) -> PinTy
     if matches!(source_code, "0" | "2" | "3" | "4") && SUPPLY_OUTPUT.is_match(first) {
         return PinType::PowerOut;
     }
-    let supply_word = !matches!(source_code, "1" | "2") && SUPPLY_WORD.is_match(first) && !SUPPLY_SIGNAL.is_match(first);
-    let power_name = GROUND.is_match(first) || SUPPLY.is_match(first) || supply_word;
+    let supply_word = !matches!(source_code, "1" | "2") && SUPPLY_WORD.is_match(first);
+    let power_name = GROUND.is_match(first) || ((SUPPLY.is_match(first) || supply_word) && !SUPPLY_SIGNAL.is_match(first));
     match source_code {
         "1" => return if power_name { PinType::PowerIn } else { PinType::Input },
         "2" => return PinType::Output,

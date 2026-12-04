@@ -40,7 +40,7 @@
      "TRACK~0.6~3~~3994 2997 4006 2997~t~0",
      "TRACK~0.6~3~~3994 3003 4006 3003~t~0",
      "TRACK~0.6~3~~3992 3000 4000 3000~t~0",
-     "SVGNODE~{\"attrs\": {\"c_rotation\": \"0,0,90\", \"z\": \"0\", \"c_origin\": \"4000,3000\", \"uuid\": \"model07\", \"c_etype\": \"outline3D\", \"title\": \"CON\"}}"
+     "SVGNODE~{\"nodeType\": 1, \"layerid\": \"19\", \"attrs\": {\"c_width\": \"6\", \"c_height\": \"3\", \"c_rotation\": \"0,0,90\", \"z\": \"0\", \"c_origin\": \"4000,3000\", \"uuid\": \"model07\", \"c_etype\": \"outline3D\", \"title\": \"CON\"}}"
     ]
    }
   }

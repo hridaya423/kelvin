@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::PartError;
+use crate::atomic_file::write as atomic_write;
 use crate::http_lib::transport::{get_bytes, post_bytes};
-use crate::settings::json_settings::atomic_write;
 
 pub const CACHE_VARIABLE: &str = "KELVIN_PARTS_CACHE";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);

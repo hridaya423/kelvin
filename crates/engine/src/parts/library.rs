@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{LIBRARY_NICKNAME, PartError, suffixed_name};
+use crate::atomic_file::write as atomic_write;
 use crate::project::backup::sha256_hex;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::pcb::footprint::{Footprint, LibId};
@@ -8,7 +9,6 @@ use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib, write_symbol_lib};
-use crate::settings::json_settings::atomic_write;
 
 const TABLE_DESCRIPTION: &str = "Parts imported or created in Kelvin";
 

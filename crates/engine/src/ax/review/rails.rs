@@ -35,13 +35,13 @@ pub fn rail_of(net: &str) -> Rail {
 pub fn volts_of(name: &str) -> Option<f64> {
     let chars: Vec<char> = name.chars().collect();
     for (at, &c) in chars.iter().enumerate() {
-        if !c.is_ascii_digit() || (at > 0 && (chars[at - 1].is_ascii_digit() || chars[at - 1] == '.')) {
+        if !c.is_ascii_digit() || (at > 0 && (chars[at - 1].is_ascii_digit() || matches!(chars[at - 1], '.' | ','))) {
             continue;
         }
         let whole: String = chars[at..].iter().take_while(|c| c.is_ascii_digit()).collect();
         let mut end = at + whole.len();
         let mut fraction = String::new();
-        if chars.get(end) == Some(&'.') || chars.get(end) == Some(&'P') {
+        if matches!(chars.get(end), Some('.' | ',' | 'P')) {
             let digits: String = chars[end + 1..].iter().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty() && chars.get(end + 1 + digits.len()) == Some(&'V') {
                 fraction = digits;

@@ -7,6 +7,7 @@ fn rails_are_named_by_their_voltage() {
     assert_eq!(volts_of("VCC_1V8"), Some(1.8));
     assert_eq!(volts_of("-12V"), Some(-12.0));
     assert_eq!(volts_of("LED2VIN"), None);
+    assert_eq!(volts_of("/xilinx/+3,3V_OUT"), Some(3.3));
     assert_eq!(rail_of("/power/+5V"), Rail::Power(Some(5.0)));
     assert_eq!(rail_of("VBUS"), Rail::Power(None));
     assert_eq!(rail_of("GNDA"), Rail::Ground);

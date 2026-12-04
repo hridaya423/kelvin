@@ -233,3 +233,7 @@ fn listed(items: &[String], most: usize) -> String {
         n => format!("{} and {} more", items[..most].join(", "), n - most),
     }
 }
+
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
+}

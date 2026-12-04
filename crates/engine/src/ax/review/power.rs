@@ -69,7 +69,7 @@ pub(super) fn power(board: &Board, rails: &Rails) -> (Pass, Vec<RailRow>) {
     let mut thin: Vec<(&i32, &(i32, V2, usize))> = narrowest.iter().collect();
     thin.sort_by_key(|(net, _)| **net);
     for (&net, &(width, at, count)) in thin {
-        found.push(Raw::new(Severity::Info, at, vec![name(net)], format!("{count} track(s) of {} are under {POWER_TRACK_MM} mm, narrowest {} mm; check the current they carry", name(net), round(f64::from(width) / 1e6, 3))));
+        found.push(Raw::new(Severity::Info, at, vec![name(net)], format!("{} of {} {} under {POWER_TRACK_MM} mm, narrowest {} mm; check the current they carry", super::count(count, "track"), name(net), if count == 1 { "is" } else { "are" }, round(f64::from(width) / 1e6, 3))));
     }
     let rows = pads
         .iter()
@@ -134,7 +134,7 @@ pub(super) fn decoupling(board: &Board, rails: &Rails) -> Pass {
             let Some(caps) = decouplers.get(&net) else {
                 let at = footprint.pads[pins[0]].pos;
                 let names: Vec<String> = pins.iter().map(|&p| pad_name(footprint, p)).collect();
-                found.push(Raw::new(Severity::Warning, at, vec![listed(&names, 3), rail.clone()], format!("no capacitor joins {rail} to ground anywhere on the board; {} has {} on it", footprint.reference(), count(pins.len(), "pin"))));
+                found.push(Raw::new(Severity::Warning, at, vec![listed(&names, 3), rail.clone()], format!("no capacitor joins {rail} to ground anywhere on the board; {} has {} on it", footprint.reference(), super::count(pins.len(), "pin"))));
                 continue;
             };
             let mut far: Vec<(usize, f64, &Decoupler)> = Vec::new();
@@ -151,14 +151,10 @@ pub(super) fn decoupling(board: &Board, rails: &Rails) -> Pass {
                     Severity::Warning,
                     footprint.pads[worst].pos,
                     vec![listed(&names, 3), cap.reference.clone()],
-                    format!("{} on {rail} {} no capacitor within {DECOUPLING_REACH_MM} mm; nearest is {} ({}) at {} mm", if far.len() == pins.len() { count(pins.len(), "pin") } else { format!("{} of {} pins", far.len(), pins.len()) }, if far.len() == 1 { "has" } else { "have" }, cap.reference, cap.value, round(distance, 1)),
+                    format!("{} on {rail} {} no capacitor within {DECOUPLING_REACH_MM} mm; nearest is {} ({}) at {} mm", if far.len() == pins.len() { super::count(pins.len(), "pin") } else { format!("{} of {} pins", far.len(), pins.len()) }, if far.len() == 1 { "has" } else { "have" }, cap.reference, cap.value, round(distance, 1)),
                 ));
             }
         }
     }
     Pass { looked_at, found }
-}
-
-fn count(n: usize, noun: &str) -> String {
-    if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
 }

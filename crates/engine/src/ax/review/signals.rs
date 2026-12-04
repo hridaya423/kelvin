@@ -78,7 +78,7 @@ pub(super) fn crystals(board: &Board, rails: &Rails) -> Pass {
         if area > CRYSTAL_LOOP_MM2 || reach > CRYSTAL_REACH_MM {
             let mut detail = format!("loop of {} with {driver} and its load capacitors spans {} mm2 (limit {CRYSTAL_LOOP_MM2}); {driver}'s pin is {} mm away (limit {CRYSTAL_REACH_MM})", crystal.reference(), round(area, 1), round(reach, 1));
             if vias > 0 {
-                detail.push_str(&format!("; the crystal nets pass {vias} via(s)"));
+                detail.push_str(&format!("; the crystal nets pass {}", super::count(vias, "via")));
             }
             found.push(Raw::new(Severity::Warning, crystal.pos, items.clone(), detail));
         }
@@ -120,7 +120,7 @@ pub(super) fn pairs(board: &Board) -> Pass {
             }
             found.push(Raw::new(Severity::Warning, at, vec![p_name, n_name], detail));
         } else if p_vias != n_vias {
-            found.push(Raw::new(Severity::Info, at, vec![p_name.clone(), n_name.clone()], format!("{p_name} passes {p_vias} via(s) and {n_name} {n_vias}; lengths match within {} mm", round(skew, 2))));
+            found.push(Raw::new(Severity::Info, at, vec![p_name.clone(), n_name.clone()], format!("{p_name} passes {} and {n_name} {n_vias}; lengths match within {} mm", super::count(p_vias, "via"), round(skew, 2))));
         }
     }
     Pass { looked_at, found }

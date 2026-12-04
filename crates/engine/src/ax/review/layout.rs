@@ -72,7 +72,7 @@ pub(super) fn thermal(board: &Board) -> Pass {
                 Severity::Warning,
                 footprint.pads[first].pos,
                 vec![listed(&names, 3)],
-                format!("{} through-hole pad(s) join the {net} pour solidly on {}; a thermal relief keeps them solderable by hand", joined.len(), solid[&first].join(", ")),
+                format!("{} the {net} pour solidly on {}; a thermal relief keeps them solderable by hand", if joined.len() == 1 { "1 through-hole pad joins".to_owned() } else { format!("{} through-hole pads join", joined.len()) }, solid[&first].join(", ")),
             ));
         }
         let small = footprint.pads.len() == 2
@@ -192,7 +192,7 @@ pub(super) fn silk(board: &Board) -> Pass {
                 Severity::Warning,
                 at,
                 vec![label.reference.clone(), listed(&covered, 3)],
-                format!("{}'s silkscreen reference on {} covers {} exposed pad(s); the fab clips silk on pads and the label is lost", label.reference, board.layer_name(label.layer), covered.len()),
+                format!("{}'s silkscreen reference on {} covers {}; the fab clips silk on pads and the label is lost", label.reference, board.layer_name(label.layer), super::count(covered.len(), "exposed pad")),
             ));
         }
     }

@@ -101,6 +101,7 @@ fn finish(s: &mut State) {
     let Some(Active::MicrowaveLine(line)) = s.tools.active.as_mut() else { return };
     let Some(origin) = line.origin.take() else { return };
     let end = line.end;
+    let (origin, end) = (super::editor(s).mirror(s, origin), super::editor(s).mirror(s, end));
     s.ui.palette_open = true;
     super::super::palette::open_form(s, COMMAND);
     if let Some(form) = s.palette.form.as_mut() {

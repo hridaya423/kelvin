@@ -208,7 +208,7 @@ pub(super) fn marker_at(s: &State, local: [f32; 2]) -> Option<u32> {
     let scale = if board { BOARD_MARKER_SCALE_NM / (points_per_nm * 25.4e6 / 72.0).sqrt() } else { SCH_MARKER_SCALE };
     let (body, pad) = (MARKER_BODY * scale, MARKER_HIT_POINTS / points_per_nm);
     let sheet = s.sheets.as_ref().and_then(|sheets| sheets.entries.get(sheets.current)).map(|entry| entry.path.as_str());
-    let at = world(s, local);
+    let at = editor(s).mirror(s, world(s, local));
     let listed = |id: u32| s.checks.rows.iter().any(|row| matches!(row, super::checks::Row::Marker(m) if *m == id));
     s.doc
         .violations

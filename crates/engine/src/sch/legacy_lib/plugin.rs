@@ -139,10 +139,10 @@ impl LegacyLibCache {
 
     fn write_to(&self, path: &Path, write_doc_file: bool) -> R<()> {
         let library = self.symbol_lib();
-        crate::atomic_file::write(path.as_ref(), write_library(&library).as_ref()).map_err(|error| io_error(format!("{}: {error}", path.display())))?;
+        crate::atomic_file::write_text(path, &write_library(&library)).map_err(|error| io_error(format!("{}: {error}", path.display())))?;
         if write_doc_file {
             let doc_path = path.with_extension("dcm");
-            crate::atomic_file::write(doc_path.as_ref(), write_doc_library(&library).as_ref()).map_err(|error| io_error(format!("{}: {error}", doc_path.display())))?;
+            crate::atomic_file::write_text(&doc_path, &write_doc_library(&library)).map_err(|error| io_error(format!("{}: {error}", doc_path.display())))?;
         }
         Ok(())
     }

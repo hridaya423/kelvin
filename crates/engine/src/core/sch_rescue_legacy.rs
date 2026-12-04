@@ -178,7 +178,7 @@ pub(super) fn rescue(commit: &mut Commit, candidates: &[Candidate], libs: Vec<Le
         symbol.update_pins(Some(&entry));
         commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
     }
-    commit.stage_files(vec![FileOp::Write { path: file.clone(), text: write_library(&rescue) }]);
+    commit.stage_files(vec![FileOp::WriteText { path: file.clone(), text: write_library(&rescue) }]);
     let mut names: Vec<String> = legacy_lib_names(commit.project_file()?);
     names.retain(|name| *name != nickname);
     names.insert(0, nickname.clone());

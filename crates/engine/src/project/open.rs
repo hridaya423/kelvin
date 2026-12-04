@@ -1,4 +1,5 @@
-// Port of the file lookups of KiCad 10.0.8 common/project.cpp, common/paths.cpp and common/libraries/library_manager.cpp.
+// Port of the file lookups of KiCad 10.0.8 common/project.cpp, common/paths.cpp and common/libraries/library_manager.cpp,
+// and of PROJECT_FILE::LoadFromFile of common/project/project_file.cpp (the default top-level sheet of a project without one).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -211,6 +212,10 @@ impl Project {
 
         let top_level: Vec<PathBuf> = file.top_level_sheets().into_iter().map(|sheet| dir.join(sheet.filename)).collect();
         let root_schematics = if top_level.is_empty() { existing(dir.join(format!("{name}.kicad_sch"))).into_iter().collect() } else { top_level };
+        if file.top_level_sheets().is_empty() {
+            let sheet = serde_json::json!({ "filename": format!("{name}.kicad_sch"), "name": name, "uuid": "00000000-0000-0000-0000-000000000000" });
+            file.set("schematic.top_level_sheets", serde_json::json!([sheet]));
+        }
 
         let tables = |file_name: &str, expected: LibraryTableType| -> Result<Vec<LoadedTable>, ProjectError> {
             let mut loaded = Vec::new();

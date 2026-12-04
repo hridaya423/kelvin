@@ -237,7 +237,7 @@ fn an_import_with_library_tables_registers_each_library_and_saves_into_a_missing
     let footprints = LibraryTable::read(&tables.join("fp-lib-table"), LibraryTableType::Footprint).unwrap();
     assert!(footprints.rows[0].uri.ends_with("testremote_resistor_smd.pretty/"), "{}", footprints.rows[0].uri);
     let saved = std::fs::read_to_string(directory.join("out/symbols/testremote_device.kicad_sym")).unwrap();
-    assert!(saved.starts_with("(kicad_symbol_lib\n\t(version 20251024)") && saved.contains("testremote_resistor_smd:R_0603_1608Metric"), "{saved}");
+    assert!(saved.starts_with(&*crate::richio::text_mode("(kicad_symbol_lib\n\t(version 20251024)")) && saved.contains("testremote_resistor_smd:R_0603_1608Metric"), "{saved}");
     ensure_remote_library_entry(&tables.join("sym-lib-table"), LibraryTableType::Symbol, "testremote_device", "elsewhere.kicad_sym").unwrap();
     let moved = LibraryTable::read(&tables.join("sym-lib-table"), LibraryTableType::Symbol).unwrap();
     assert_eq!((moved.rows.len(), moved.rows[0].uri.as_str()), (1, "elsewhere.kicad_sym"), "an entry of the same name keeps its row and gets the new place");

@@ -74,6 +74,7 @@ pub struct Schematic {
     pub embedded_files: EmbeddedFiles,
     pub errors: Vec<String>,
     pub variants: super::variants::SchematicVariants,
+    pub bus_aliases: Vec<super::items::BusAlias>,
 }
 
 impl Schematic {
@@ -153,6 +154,7 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
         variants: Default::default(),
+        bus_aliases: Vec::new(),
     };
     for (file, uuid) in files {
         let file = normalize(&std::path::absolute(file).map_err(|error| LoadError::Io { file: file.clone(), error })?);
@@ -162,7 +164,7 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
                 let legacy = is_legacy_file(&file);
                 let reader = if legacy { Reader::Legacy { root_uuid: None } } else { Reader::SExpr { root: true } };
                 let mut screen = read_screen(&file, reader)?;
-                take_embedded(&mut schematic, &screen);
+                move_to_schematic(&mut schematic, &mut screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 let legacy_root = legacy.then_some(screen.uuid);
                 let index = push_screen(&mut schematic, file, screen);
@@ -177,7 +179,10 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
     Ok(schematic)
 }
 
-fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
+fn move_to_schematic(schematic: &mut Schematic, screen: &mut Screen) {
+    for alias in std::mem::take(&mut screen.bus_aliases) {
+        super::bus_aliases::add_bus_alias(&mut schematic.bus_aliases, alias);
+    }
     if let Some(fonts) = screen.embedded_fonts {
         schematic.embedded_fonts = fonts;
     }
@@ -222,7 +227,7 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
         let read = read_ahead.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
         let screen = match read {
             Ok(mut screen) => {
-                take_embedded(schematic, &screen);
+                move_to_schematic(schematic, &mut screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 screen
             }

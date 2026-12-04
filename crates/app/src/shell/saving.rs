@@ -164,7 +164,7 @@ impl State {
             return;
         }
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            self.save();
+            super::project_less_save::save(self);
             return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {

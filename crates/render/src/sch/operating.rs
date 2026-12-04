@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::connectivity::items::ItemType;
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::hierarchy::Schematic;
@@ -40,8 +39,8 @@ pub struct OperatingOverlay {
     pub currents: HashMap<Kiid, String>,
 }
 
-pub fn operating_point_overlay(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, values: &HashMap<String, f64>) -> Vec<OperatingOverlay> {
-    with_graph(schematic, project, settings, |graph| {
+pub fn operating_point_overlay(schematic: &Schematic, settings: &SchematicSettings, values: &HashMap<String, f64>) -> Vec<OperatingOverlay> {
+    with_graph(schematic, settings, |graph| {
         let design = graph.design;
         let mut sheets = vec![OperatingOverlay::default(); design.sheets.len()];
         let project_dir = schematic.screens.get(schematic.top_levels[0].screen).and_then(|root| root.file.parent()).filter(|dir| !dir.as_os_str().is_empty());

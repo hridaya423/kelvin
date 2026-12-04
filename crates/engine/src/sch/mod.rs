@@ -9,6 +9,7 @@ pub mod autoplace_fields;
 pub mod bitmap_base;
 pub mod wx_image;
 pub mod bom_plugins;
+pub mod bus_aliases;
 pub mod bounding_box;
 pub mod common;
 pub mod connectivity;

@@ -135,6 +135,9 @@ mod chooser_online;
 mod chooser_online_tests;
 mod append_board;
 mod board_save;
+mod project_less_save;
+#[cfg(test)]
+mod project_less_save_tests;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
@@ -1834,25 +1837,34 @@ impl State {
             return self.can_close_symbol_from_schematic(State::quit_editor);
         }
         let Some(engine) = self.engine.as_ref() else { return };
-        let go = |s: &mut State| s.manager.shown = true;
         if !plot::unsaved(engine) {
-            go(self);
+            self.manager.shown = true;
             return;
         }
         let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let close = |s: &mut State| {
+            if s.engine.as_ref().is_some_and(plot::unsaved) {
+                s.reopen();
+            }
+            s.manager.shown = true;
+        };
         confirm::handle_unsaved_changes(
             self,
             &format!("Save changes to \"{name}\" before closing?"),
-            |s| {
+            move |s| {
+                if project_less_save::drops_bus_aliases(s) {
+                    project_less_save::save_then(s, move |s| {
+                        s.save_now();
+                        if s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine)) {
+                            close(s);
+                        }
+                    });
+                    return false;
+                }
                 s.save_now();
                 s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
             },
-            move |s| {
-                if s.engine.as_ref().is_some_and(plot::unsaved) {
-                    s.reopen();
-                }
-                go(s);
-            },
+            close,
         );
     }
 
@@ -2223,9 +2235,7 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => {
-                self.save();
-            }
+            Action::Save => project_less_save::save(self),
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -2808,8 +2818,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
-    fresh.highlight(schematic, project, std::mem::take(&mut old.highlighted));
-    fresh.set_operating_points(schematic, project, std::mem::take(&mut old.op_values));
+    fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
+    fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
 }
 

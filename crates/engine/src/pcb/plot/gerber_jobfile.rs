@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/gerber_jobfile_writer.cpp.
 
-use std::fs;
 use std::path::Path;
 
 use crate::font::strings::{expand_text_vars, ExpandFlags};
@@ -57,7 +56,7 @@ impl<'a> GerberJobfileWriter<'a> {
         json.set("MaterialStackup", self.json_material_stackup());
         let mut text = json.dump(2);
         text.push('\n');
-        fs::write(full_filename, text).is_ok()
+        crate::richio::write_text(full_filename.as_ref(), text.as_bytes()).is_ok()
     }
 
     fn json_header(&self, date: &DateTime) -> Json {

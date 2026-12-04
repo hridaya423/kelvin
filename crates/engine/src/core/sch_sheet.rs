@@ -125,7 +125,7 @@ fn sheet_save_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let given = Path::new(&name);
     let path = if given.is_absolute() { given.to_path_buf() } else { design.dir.join(given) };
     let text = design.render(doc);
-    commit.stage_files(vec![FileOp::Write { path, text }]);
+    commit.stage_files(vec![FileOp::WriteText { path, text }]);
     Ok(())
 }
 

@@ -14,6 +14,7 @@ use crate::kiid::Kiid;
 pub(crate) mod defaults;
 #[cfg(test)]
 mod defaults_tests;
+mod legacy;
 mod migration;
 #[cfg(test)]
 mod migration_tests;
@@ -277,19 +278,6 @@ pub struct Viewport2d {
     pub h: f64,
 }
 
-fn legacy_group(text: &str, group: &str) -> BTreeMap<String, String> {
-    let mut in_group = false;
-    let mut entries = BTreeMap::new();
-    for line in text.lines().map(str::trim_start) {
-        if let Some(name) = line.strip_prefix('[') {
-            in_group = name.split(']').next() == Some(group);
-        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_group) {
-            entries.insert(key.trim().to_string(), value.trim_start().to_string());
-        }
-    }
-    entries
-}
-
 impl ProjectFile {
     pub fn parse(text: &str) -> Result<ProjectFile, ProjectFileError> {
         let document = json::parse(text).map_err(ProjectFileError::Json)?;
@@ -297,20 +285,6 @@ impl ProjectFile {
             return Err(ProjectFileError::NotAnObject);
         }
         Ok(ProjectFile { document })
-    }
-
-    pub fn migrate_from_legacy(text: &str) -> ProjectFile {
-        let entries = legacy_group(text, "text_variables");
-        let mut variables = BTreeMap::new();
-        for index in 1.. {
-            let Some(entry) = entries.get(&index.to_string()) else { break };
-            if let [name, value] = entry.split(':').collect::<Vec<_>>()[..] {
-                variables.insert(name.to_string(), value.to_string());
-            }
-        }
-        let mut file = ProjectFile { document: json!({}) };
-        file.set_text_variables(&variables);
-        file
     }
 
     pub fn write(&self) -> String {

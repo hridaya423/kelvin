@@ -470,7 +470,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-report".into())
             .spawn(move || {
-                let written = text().and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display())));
+                let written = text().and_then(|text| kelvin_engine::richio::write_text(&path, text.as_bytes()).map_err(|e| format!("Cannot write {}: {e}", path.display())));
                 let _ = send.send(written.map(|()| path));
                 if let Some(waker) = waker {
                     waker();

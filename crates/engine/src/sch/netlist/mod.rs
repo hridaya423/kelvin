@@ -267,13 +267,7 @@ impl<'a> Netlist<'a> {
 }
 
 pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
-    let mut aliases: HashMap<String, Vec<String>> = loaded.project.as_ref().map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
-    for screen in &loaded.schematic.screens {
-        for alias in &screen.screen.bus_aliases {
-            aliases.insert(alias.name.clone(), alias.members.clone());
-        }
-    }
-    aliases
+    crate::sch::bus_aliases::bus_alias_cache(&loaded.schematic.bus_aliases)
 }
 
 fn iso8601_now() -> String {

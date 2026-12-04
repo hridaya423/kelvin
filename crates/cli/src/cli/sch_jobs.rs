@@ -39,8 +39,7 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         Ok(text) => text,
     };
     let out_path = output_path(&job.base, &job.filename, "", extension);
-    let text = if job.format == SchNetlistFormat::KicadXml { text } else { text_mode(text) };
-    Ok(write_output(&out_path, &text, out).unwrap_or(EXIT_OK))
+    Ok(write_output(&out_path, &text, job.format != SchNetlistFormat::KicadXml, out).unwrap_or(EXIT_OK))
 }
 
 pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<i32, CliError> {
@@ -49,7 +48,7 @@ pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<
     };
     report_warnings(&warnings, out);
     let out_path = output_path(&job.base, &job.filename, "-bom", "xml");
-    if let Some(code) = write_output(&out_path, &text, out) {
+    if let Some(code) = write_output(&out_path, &text, false, out) {
         return Ok(code);
     }
     out.out(&format!("Wrote bill of materials to '{out_path}'."));
@@ -70,18 +69,11 @@ pub fn erc(job: &SchErc, out: &mut Outcome) -> Result<i32, CliError> {
     };
     let out_path = output_path(&job.base, &job.rc.filename, "-erc", if json { "json" } else { "rpt" });
     out.out(&format!("Found {violations} violations"));
-    if let Some(code) = write_output(&out_path, &text_mode(report), out) {
+    if let Some(code) = write_output(&out_path, &report, true, out) {
         return Ok(code);
     }
     out.out(&format!("Saved ERC Report to {out_path}"));
     Ok(if job.rc.exit_code_violations && violations > 0 { ERR_RC_VIOLATIONS } else { EXIT_OK })
-}
-
-// Forced by KiCad: it opens these files with `wxFopen( name, "wt" )`, a text-mode formatter or a text-mode
-// `std::ofstream`, so the C runtime of the Windows build writes CRLF. The XML exporters write
-// through a binary stream.
-fn text_mode(text: String) -> String {
-    if cfg!(windows) { text.replace('\n', "\r\n") } else { text }
 }
 
 type Warnings = Vec<&'static str>;
@@ -122,14 +114,18 @@ pub fn output_path(base: &JobBase, schematic: &str, suffix: &str, extension: &st
     base.resolve_output_path(&format!("{stem}{suffix}.{extension}"))
 }
 
-pub fn write_output(path: &str, text: &str, out: &mut Outcome) -> Option<i32> {
+// Forced by KiCad: it opens these files with `wxFopen( name, "wt" )`, a text-mode formatter or a text-mode
+// `std::ofstream`, so the C runtime of the Windows build writes CRLF. The XML exporters write
+// through a binary stream.
+pub fn write_output(path: &str, text: &str, text_mode: bool, out: &mut Outcome) -> Option<i32> {
     if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty())
         && fs::create_dir_all(parent).is_err()
     {
         out.err("Failed to create output directory");
         return Some(ERR_INVALID_OUTPUT_CONFLICT);
     }
-    match fs::write(path, text) {
+    let written = if text_mode { kelvin_engine::richio::write_text(Path::new(path), text.as_bytes()) } else { fs::write(path, text) };
+    match written {
         Ok(()) => None,
         Err(error) => {
             out.err(&error.to_string());

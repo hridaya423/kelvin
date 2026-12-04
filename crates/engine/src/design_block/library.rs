@@ -160,7 +160,7 @@ pub fn create_library(
         description: description.to_string(),
         ..LibraryTableRow::default()
     });
-    ops.push(FileOp::Write { path: table_path, text: table.write() });
+    ops.push(FileOp::WriteText { path: table_path, text: table.write() });
     Ok(ops)
 }
 

@@ -422,7 +422,6 @@ pub struct Design {
     pub autoplace_options: AutoplaceOptions,
     pub text_vars: BTreeMap<String, String>,
     pub drc_rules: Option<String>,
-    pub bus_aliases: BTreeMap<String, Vec<String>>,
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
     pub keep_nets_on_commit: bool,
@@ -501,7 +500,6 @@ impl Design {
             text_vars: BTreeMap::new(),
             net_settings: None,
             drc_rules: None,
-            bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
             keep_nets_on_commit: false,
@@ -674,7 +672,7 @@ impl Design {
         if let Some(footprint) = entry.footprint.as_ref().filter(|_| in_library)
             && entry.on_disk.as_ref().is_none_or(|(file, saved)| *file != target || saved != footprint)
         {
-            crate::atomic_file::write(&target, crate::pcb::write_footprint(footprint).as_bytes())?;
+            crate::atomic_file::write_text(&target, &crate::pcb::write_footprint(footprint))?;
             written.push(target.clone());
         }
         let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());
@@ -1362,6 +1360,10 @@ impl Design {
             page: std::mem::replace(&mut board.page, settings.page),
             properties: std::mem::replace(&mut board.properties, settings.properties),
         }
+    }
+
+    pub(super) fn swap_bus_aliases(&mut self, aliases: Vec<crate::sch::items::BusAlias>) -> Vec<crate::sch::items::BusAlias> {
+        std::mem::replace(&mut self.schematic_mut().bus_aliases, aliases)
     }
 
     pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {

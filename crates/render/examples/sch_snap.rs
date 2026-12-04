@@ -8,6 +8,7 @@ use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::items::LineLayer;
+use kelvin_engine::sch::bus_aliases::schematic_bus_aliases;
 use kelvin_engine::sch::load_schematic;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
@@ -98,7 +99,7 @@ fn connectivity(args: &Args, schematic: &Schematic, project: Option<&ProjectFile
         }
     }
     if let Some(net) = &extras.highlight {
-        if let Some(highlight) = net_highlights(schematic, project, settings, net, false).get(index) {
+        if let Some(highlight) = net_highlights(schematic, settings, net, false).get(index) {
             highlight.apply(&mut connectivity);
         }
     }
@@ -183,8 +184,10 @@ fn pbm(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
 
 fn run(args: Args) -> Result<(), String> {
     let project_name = args.file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let schematic = load_schematic(&args.file, &project_name).map_err(|e| format!("{}: {e:?}", args.file.display()))?;
+    let mut schematic = load_schematic(&args.file, &project_name).map_err(|e| format!("{}: {e:?}", args.file.display()))?;
     let (mut schematic_settings, drawing_sheet, project) = project_settings(&args.file, &schematic);
+    let project_aliases = project.as_ref().map(ProjectFile::bus_aliases).unwrap_or_default();
+    schematic.bus_aliases = schematic_bus_aliases(&project_aliases, std::mem::take(&mut schematic.bus_aliases));
     if let Some(choice) = args.extras.hop {
         schematic_settings.hop_over_size_choice = choice;
     }

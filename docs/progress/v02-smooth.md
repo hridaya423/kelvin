@@ -78,16 +78,36 @@ Profile of the pan run (`pan-base.json.gz`, main thread 4.6 s CPU): 48 % in `wgp
 - Numbers (route script, s7 → s8, load 25 to 27, main-thread CPU of the commit frame at t = 2.317 s): 463 → 205 ms. The route gesture overall: main-thread CPU p95 9.01 → 8.97 ms, max 463 → 363 ms (the max is now a router move, item Remaining).
 - Proof: same functions on the same input, run concurrently; route snapshot at 3.2 s (after the commit) from s1 and s8 byte-identical.
 
+### 5. Split redraw parts budgeted for 120 Hz (worst GPU frame: zoom 25.7 to 15.1 ms, pan 27.5 to 19.0 ms)
+
+`FRAME_MS` 16 → 8.33 for every GPU (it was 8.33 only on discrete GPUs) and `PART_BUDGET_MS` 12 → 5, leaving 2 to 4 ms of the 8.33 ms frame for Rune's passes, the cull and the fills, which the part plan does not count (the canvas GPU timer gets no samples on Metal, so `ui_ms` stays 0).
+
+GPU per frame (`~/kelvin-build/tmp-smooth/gpu.sh <bin> <gesture>`: Metal System Trace, `gpu_time.py`, first 60 frames skipped), s9 → s11, same hour, load 30 to 48:
+
+| Gesture | p50 | p95 | max | frames over 8.33 |
+| --- | --- | --- | --- | --- |
+| zoom | 1.03 → 1.08 | 6.11 → 6.10 | 25.71 → 15.10 | 19 → 23 |
+| pan | 2.08 → 2.07 | 7.71 → 7.72 | 27.51 → 18.95 | 18 → 28 (20 in a second recording) |
+| drag | 1.33 → 1.13 | 5.71 → 5.69 | 25.99 → 23.85 | 4 → 3 |
+
+Main-thread CPU, all eight gestures (`all-s9`, load 27, against `all-s11`, load 35): unchanged within the noise (pan p95 5.54 → 5.63, drag 7.12 → 7.44, route 8.84 → 9.36; route's max 370 → 362 ms is the router, item 1 of Remaining).
+
+Settled frames unchanged: snapshots pan 0.8, 2.4 and 4.8 s, zoom 3.0 and 1.7 s, drag 1.5 and 3.6 s are byte-identical to s1. Pan 4.6 s and zoom 1.5 s differ: they fall 0.1 s after the last input, inside the settle, which now takes about 14 frames (13 parts and the composite, from the planner prints) where it took 3; intermediate parts differ by design.
+
+Why frames over 8.33 ms remain: the parts are planned from primitive counts (`GUESS_MS_PER_UNIT`). Planner prints show the exact redraw after each pan stroke split into 13 parts as designed, but in the trace each part draws about 10 slices in 13 to 15 ms of coverage where the plan priced them at 5 ms: at the full-board view the guess is 2.6 times low (large zone fills cost pixels, not primitives); during the zoom it was close. The planner cannot measure slices on this GPU (see Tried and dropped). What would fix it: a cost model with a pixel term (each layer's on-screen extent area beside its primitive count), fitted offline from Metal System Traces of the gestures. Not done in this lane.
+
 ### Tried and dropped
 
 - Returning freed heap pages after open (`malloc_zone_pressure_relief` after the connectivity, rebuild, pick fill and drop threads): returns 0 MB on this macOS (the default xzone allocator); reverted. jemalloc injected with `DYLD_INSERT_LIBRARIES`: footprint at rest 2,310 MB against 2,387 MB with the system allocator: 77 MB, not worth a new allocator. `heap` at rest: 771 MB of live allocations, so the rest of the 1.2 GB of malloc pages is fragmentation and allocator caches.
+
+- Planning split parts from per-slice GPU times (s10: a timestamp pair on each coverage slice pass, `TIMESTAMP_QUERY` is on; the planner used the measured ms where the slice layout matched). Measured on zoom against s9 the same hour: GPU p95 6.11 → 6.63 ms, frames over 8.33 ms 19 → 23; pan 7.71 → 8.21 ms, 18 → 30; drag unchanged (5.71, 4). Planner prints (`split-dbg`, a one-off build) showed why: (1) the layout changes at every zoom step (25, 26, 27 slices; the LOD hiding changes), so no split ever started with a measured slice; (2) on this Metal GPU the per-pass begin and end stamps overlap: within one part the per-slice times grow steadily (0.35, 0.50, 0.88, ... 1.46 ms), so each is time since a shared start, and a part planned at 10 ms read 3 ms while xctrace showed 11 to 12 ms of coverage. Pass timestamps cannot price a slice here. Reverted. The guess itself is close mid-split (s9 zoom parts: planned 10 to 11.8 ms, xctrace 11 to 12 ms); the fault was the 12 ms part budget.
 
 ## In work
 
 ## Remaining
 
 1. **Router moves on the UI thread (route: main-thread p95 8.84 ms, max 370 ms).** Profile `~/kelvin-build/tmp-smooth/r8/route.json.gz` (s8): `route::moved` 1,834 ms of main-thread CPU over the 120 moves of the script, 15 ms per move on average; the walkaround `rh_walk_base` 1,761 ms, half in `route` and half in `optimize_line` → `check_colliding_opts` → `query_colliding_probe` (829 ms); the worst moves are optimizer runs of 90 to 136 ms (quiet machine) and 190 to 370 ms under load 27. The port matches KiCad (`NODE::CheckColliding` with a limit of one obstacle, R-tree query), so this is KiCad's own per-move work; KiCad also runs it on the UI thread. Floor: a router move cannot fit in a frame on jetson. What would fix it: run `route.move` off the UI thread with the latest pointer position winning, while the UI keeps drawing. The existing engine-away path (`send_away`) holds the whole app while the engine is away, so it would freeze the window instead of dropping frames and only hide the cost from the measurement; I did not do that. A real fix needs the router session apart from the `Engine` (or the UI usable without the engine) and changes the route tool's event flow, which lane craft owns: orchestrator's decision. Smaller, behaviour-identical gain: the rule resolver's caches (`clearance_cache`, `temp_clearance_cache`, `hull_cache`, `items`) hash with SipHash, about 250 ms of the 1,834 ms; a fast hasher would cut about 13 %. Route start (`route.start`, 224 ms at t = 0.7 s) is `sync_world` and the router's construction.
-2. **Split redraw parts after a pan, zoom or drop run long (GPU 21 / 13 / 6 ms in three frames).** The parts are planned from `GUESS_MS_PER_UNIT` (primitive counts) because the canvas GPU timer gets no samples on Metal (`TIMESTAMP_QUERY_INSIDE_ENCODERS` missing); single coverage passes cost 0.1 to 5 ms and the first part takes about 2.5 times its budget (trace `s3/pan9.trace`, frame 123). The part budget is 12 ms (`FRAME_MS` 16), above 8.33 ms anyway. Fix: time each coverage slice pass with pass timestamps (`TIMESTAMP_QUERY` is on), plan parts from the measured slice costs, and set the budget for 120 Hz.
+2. **Split redraw parts after a pan, zoom or drop still run long (since section 5: up to 15 to 19 ms against 26 to 28 ms).** See section 5 for the cause and the fix. Before section 5: The parts are planned from `GUESS_MS_PER_UNIT` (primitive counts) because the canvas GPU timer gets no samples on Metal (`TIMESTAMP_QUERY_INSIDE_ENCODERS` missing); single coverage passes cost 0.1 to 5 ms and the first part takes about 2.5 times its budget (trace `s3/pan9.trace`, frame 123). The part budget is 12 ms (`FRAME_MS` 16), above 8.33 ms anyway. Fix: time each coverage slice pass with pass timestamps (`TIMESTAMP_QUERY` is on), plan parts from the measured slice costs, and set the budget for 120 Hz.
 3. **Memory at rest 2,157 to 2,358 MB against the 800 MB target.** Out of reach without a renderer redesign: see "Memory at rest" below for the split, KiCad's own figure, and the floor.
 4. Drag: three frames of 10 to 15 ms main-thread CPU (a lazy pick box made inside `grid::snap`, the text layout of the first frame); rotate: two frames of 9.4 to 9.7 ms.
 

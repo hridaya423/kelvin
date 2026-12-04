@@ -40,10 +40,9 @@ const DAMAGE_MARGIN_PX: f64 = 4.0;
 const POINTS_PER_VIEW_SCALE: f64 = 3.583e-6;
 const CROSS_ARM: f64 = 5.0;
 const PAN_REBASE_PX: f64 = 2048.0;
-const PART_BUDGET_MS: f32 = 12.0;
+const PART_BUDGET_MS: f32 = 5.0;
 const MIN_PART_MS: f32 = 4.0;
-const FRAME_MS: f32 = 16.0;
-const FRAME_MS_DISCRETE: f32 = 8.33;
+const FRAME_MS: f32 = 8.33;
 const GUESS_MS_PER_UNIT: f64 = 8.6e-6;
 const GUESS_MS_PER_UNIT_DISCRETE: f64 = 4.2e-7;
 const CLEAR_UNITS: f64 = 15_000.0;
@@ -124,7 +123,6 @@ pub struct Renderer {
     camera: Option<Camera>,
     full_ms: Option<f32>,
     guess_ms_per_unit: f64,
-    frame_ms: f32,
     ui_ms: [f32; 4],
     ui_at: usize,
     share: f32,
@@ -543,7 +541,6 @@ impl Renderer {
             camera: None,
             full_ms: None,
             guess_ms_per_unit: if discrete { GUESS_MS_PER_UNIT_DISCRETE } else { GUESS_MS_PER_UNIT },
-            frame_ms: if discrete { FRAME_MS_DISCRETE } else { FRAME_MS },
             ui_ms: [0.0; 4],
             ui_at: 0,
             share: 0.0,
@@ -768,7 +765,7 @@ impl Renderer {
 
     fn part_budget_ms(&self) -> f32 {
         let ui = self.ui_ms.iter().copied().fold(0.0, f32::max);
-        (self.frame_ms - ui).clamp(MIN_PART_MS, PART_BUDGET_MS)
+        (FRAME_MS - ui).clamp(MIN_PART_MS, PART_BUDGET_MS)
     }
 
     pub fn set_full_draw_ms(&mut self, ms: f32) {

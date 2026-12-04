@@ -16,7 +16,6 @@ board `royalblue54L_feather` with a `base` commit and edits in the working tree)
 
 ## Evidence
 
-- `cargo te -q diff::`: `13 passed; 0 failed; 2839 filtered out`.
 - Corpus board saved by Kelvin with no edit (KiCad 9 file upgraded to 10): `kelvin pcb diff` and
   `kelvin sch diff` both print "No differences between the two versions."
 - `kelvin pcb diff RoyalBlue54L-Feather.kicad_pcb` on the edited copy (all edits are the ones made):
@@ -70,6 +69,32 @@ board `royalblue54L_feather` with a `base` commit and edits in the working tree)
   Switching to a built version is a 3 ms frame with the camera unchanged and 11 to 13 ms after a pan, under
   the 30 ms bar. "first" is the upload, which the app does on the comparison thread for the first sheet.
 - `cargo xtask comments`: `0 forbidden in 0 files`.
+- After merging `v02` with `lane/studio3d` (db6c9b9b9): release build exit 0; the scenes `compare-board`,
+  `compare-board-swipe-dark`, `compare-schematic-focus` and the no-change view exit 0 and were judged again;
+  RoyalBlue board strip 10.8 s (judged); jetson `pcb diff` text 2.1 to 2.2 s and board strip 6.2 to 6.8 s in
+  three runs with the PC at 77 % CPU load. One earlier run of the jetson strip took 17.8 s; its cause was
+  not measured.
+
+## Tests on the final tree
+
+Run on the PC after the last merge of `v02` (3e5c74dca), debug profile:
+
+- `cargo test -q -p kelvin-app`: `1660 passed; 6 failed; 28 ignored; finished in 324.32s`.
+- `cargo test -q -p kelvin-render`: `87 passed; 1 failed; 1 ignored`.
+- `cargo te -q diff::`: `13 passed; 0 failed; 2874 filtered out`.
+
+All seven failures also happen on `v02` without this lane. Five app tests and the render test were run on
+c377fed61 and 703d93ece; `an_exported_picture_...` came with `lane/studio3d` and was run on 3e5c74dca, where
+it panics at the same line.
+
+- `project_manager::control_tests::kicad_control_openproject_and_opendemoproject_ask_with_the_right_start_folder`
+- `shell::audit_fix_tests::no_view_tab_is_lit_while_the_manager_covers_the_board_and_a_press_on_any_tab_returns_to_it`
+- `shell::find_things_tests::the_status_bar_says_which_keys_are_on_and_a_click_switches_them`
+- `shell::net_color_tests::while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every_other_net_has_half_its_opacity`
+- `shell::select_actions_tests::a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`
+- `shell::viewer3d::export::tests::an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground`
+  (`viewer3d/export.rs:241`, `unwrap` on `None`)
+- `headless::tests::a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damaged_one`
 
 ## Found outside this lane
 
@@ -84,7 +109,16 @@ board `royalblue54L_feather` with a `base` commit and edits in the working tree)
 
 ## Remaining
 
-- `cargo test -p kelvin-app` and `-p kelvin-render` results.
+Nothing in the lane section is unbuilt. Limits:
+
+- `kelvin ax diff` does not exist: `kelvin ax` belongs to the `ax` lane and was not on `v02` at the last merge.
+- No live window was used. Swipe dragging, placing a pin by click and the keys were checked through headless
+  scenes and app tests only.
+- The 30 ms bar covers switching between two built versions. Building a comparison takes seconds: about 10 s
+  for RoyalBlue (outline-font painting), 0.5 s for its schematic. The jetson bench measured 0.3 s to read,
+  2.3 s to compare and 1.3 s to build the scenes.
+- Visual weak points: front-side ghost silkscreen shows through back-side changes in `Changes` panes, the
+  schematic overview ghost is faint at fit zoom, an open pin popover can cover a neighbouring pin.
 
 ## Decisions
 

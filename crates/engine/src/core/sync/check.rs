@@ -148,11 +148,12 @@ mod tests {
 
     #[test]
     fn the_check_beside_the_engine_reports_what_the_dry_run_of_the_command_reports() {
-        for (name, reference) in [("pic_programmer", "R1"), ("complex_hierarchy", "R1"), ("video", "R1"), ("ecc83", "R1")] {
+        for name in ["pic_programmer", "complex_hierarchy", "video", "ecc83"] {
             let file = copy(name, "same");
             let mut engine = Engine::open(&file).unwrap();
-            edit(&mut engine, reference, "Value", "4k7");
-            edit(&mut engine, reference, "Footprint", "Resistor_SMD:R_1206_3216Metric");
+            let reference = engine.design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).filter(|reference| reference.starts_with('R')).min().unwrap();
+            edit(&mut engine, &reference, "Value", "4k7");
+            edit(&mut engine, &reference, "Footprint", "Resistor_SMD:R_1206_3216Metric");
             for args in [json!({}), json!({ "replace_footprints": false, "update_fields": false }), json!({ "relink_footprints": true })] {
                 let check = engine.update_check();
                 let beside = check.run(&args).unwrap();
@@ -182,6 +183,19 @@ mod tests {
         assert_eq!(answer["orphans"], json!(["C2"]));
         let by_reference = engine.update_check().run(&json!({ "relink_footprints": true })).unwrap();
         assert_eq!(by_reference["moved"], json!([]), "relinking by reference keeps the placed R1");
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_circuit_paste_waits_until_the_board_has_its_schematic_updates() {
+        let file = copy("pic_programmer", "paste");
+        let mut engine = Engine::open(&file).unwrap();
+        edit(&mut engine, "R1", "Value", "4k7");
+        let paste = Call { command: "circuit.paste".into(), args: json!({ "document": "pic_programmer.kicad_sch", "schematic": "" }) };
+        let refused = engine.apply_batch(&[paste.clone()]).unwrap_err().to_string();
+        assert!(refused.contains("waits for 1 updates") && refused.contains("board.update_from_schematic"), "{refused}");
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({}) }]).unwrap();
+        assert!(engine.apply_batch(&[paste]).is_ok(), "after the update the paste runs");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

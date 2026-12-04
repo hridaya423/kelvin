@@ -199,7 +199,7 @@ impl State {
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
-        self.agents.pending = Some(Pending { session, author: name, revision, change, changed: lit, bounds: None, named, reply });
+        self.agents.pending = Some(Pending { project: self.project_key(), session, asked: Vec::new(), author: name, revision, change, changed: lit, bounds: None, named, reply });
         if shows_board {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);

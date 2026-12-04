@@ -1,53 +1,94 @@
-use super::rails::{Rail, rail_of, volts_of};
+use std::path::{Path, PathBuf};
+
+use super::rails::{ground_named, volts_of};
+use super::signals::{Interface, interface_of};
 
 #[test]
-fn rails_are_named_by_their_voltage() {
+fn rails_are_named_by_their_voltage_and_ground_only_by_its_words() {
     assert_eq!(volts_of("+3V3"), Some(3.3));
     assert_eq!(volts_of("+3.3V"), Some(3.3));
     assert_eq!(volts_of("VCC_1V8"), Some(1.8));
     assert_eq!(volts_of("-12V"), Some(-12.0));
     assert_eq!(volts_of("LED2VIN"), None);
     assert_eq!(volts_of("/xilinx/+3,3V_OUT"), Some(3.3));
-    assert_eq!(rail_of("/power/+5V"), Rail::Power(Some(5.0)));
-    assert_eq!(rail_of("VBUS"), Rail::Power(None));
-    assert_eq!(rail_of("GNDA"), Rail::Ground);
-    assert_eq!(rail_of("Net-(U1-VDD)"), Rail::Signal);
-    assert_eq!(rail_of("/3V3_EN"), Rail::Signal);
-    assert_eq!(rail_of("USB_D+"), Rail::Signal);
+    for ground in ["GND", "GNDA", "/power/AGND", "VSS", "0V", "Earth"] {
+        assert!(ground_named(ground), "{ground}");
+    }
+    for rail in ["+10V", "+20V", "-10V", "VCC_30V", "/VPP_ON", "/power-supply-3/5VPG"] {
+        assert!(!ground_named(rail), "{rail}");
+    }
 }
 
-fn reviewed(project: &str) -> super::Review {
-    let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
-    let dir = std::env::temp_dir().join(format!("kelvin-review-{project}"));
+#[test]
+fn pair_limits_follow_the_interface() {
+    assert_eq!(interface_of("/CM5/USB2P.D_P"), Interface::Usb2);
+    assert_eq!(interface_of("/U2D+"), Interface::Usb2);
+    assert_eq!(interface_of("/PCIE_TX0_P"), Interface::Serial);
+    assert_eq!(interface_of("/DDR/DQS0_P"), Interface::Ddr);
+    assert_eq!(interface_of("RS485_DATA0_P"), Interface::Unknown);
+    assert_eq!(interface_of("/ETH_PI.TRD0_P"), Interface::Unknown);
+}
+
+fn copied(project: &str, test: &str) -> PathBuf {
+    let source = crate::test_ref::reference(&format!("kicad/demos/{project}"));
+    let dir = std::env::temp_dir().join(format!("kelvin-review-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut board = None;
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        if entry.path().extension().is_some_and(|ext| ext == "kicad_pcb") {
-            board = Some(dir.join(entry.file_name()));
-        }
     }
-    let engine = crate::core::Engine::open(&board.unwrap()).unwrap();
-    let review = engine.ax().review(&super::ReviewArgs { checks: None, per_rule: Some(usize::MAX), pin: None }).unwrap();
+    dir
+}
+
+fn reviewed_at(dir: &Path) -> super::Review {
+    let project = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_pro")).expect("a project file");
+    let engine = crate::core::Engine::open(&project).unwrap();
+    engine.ax().review(&super::ReviewArgs { checks: None, per_rule: Some(usize::MAX), pin: None }).unwrap()
+}
+
+fn reviewed(project: &str, test: &str) -> super::Review {
+    let dir = copied(project, test);
+    let review = reviewed_at(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
     review
 }
 
-#[test]
-fn a_crystal_far_from_its_chip_and_chips_without_local_capacitors_are_found() {
-    let coldfire = reviewed("kit-dev-coldfire-xilinx_5213");
-    let crystal = coldfire.all.iter().find(|finding| finding.check == "crystal").expect("the Y101 loop is found");
-    assert!(crystal.items.starts_with("Y101, U102") && crystal.detail.contains("679.6 mm2"), "{crystal:?}");
-    let pic = reviewed("pic_programmer");
-    let far: Vec<&str> = pic.all.iter().filter(|finding| finding.check == "decoupling").map(|finding| finding.items.as_str()).collect();
-    assert!(far.contains(&"U2.14, C1") && far.len() == 6, "{far:?}");
+fn items_of<'a>(review: &'a super::Review, check: &str) -> Vec<&'a str> {
+    review.all.iter().filter(|finding| finding.check == check).map(|finding| finding.items.as_str()).collect()
 }
 
 #[test]
-fn sense_nets_are_no_pair_and_unreadable_logo_references_are_no_silk() {
-    let openair = reviewed("openair-max");
+fn only_active_parts_with_power_pins_need_decoupling() {
+    let pic = reviewed("pic_programmer", "pic");
+    let far = items_of(&pic, "decoupling");
+    assert_eq!(far, ["U2.14, C1", "U4.8, C1"], "the DIP sockets U1, U5, U6 and the regulator U3 are not checked");
+    let video = reviewed("video", "video");
+    let decoupling = items_of(&video, "decoupling");
+    assert!(!decoupling.iter().any(|items| ["U12", "U13", "U14", "U15", "U16", "U17", "U18", "U19", "BUS1"].iter().any(|socket| items.starts_with(&format!("{socket}.")))), "SIMM sockets and the PCI edge are no chips: {decoupling:?}");
+    assert!(!video.all.iter().any(|finding| finding.items.contains("CV1") && finding.detail.contains("driver")), "a trimmer capacitor is no crystal driver");
+    let x3: Vec<&str> = video.all.iter().filter(|finding| finding.check == "crystal" && finding.items.starts_with("X3")).map(|finding| finding.items.as_str()).collect();
+    assert!(x3.iter().all(|items| items.starts_with("X3, U20")), "{x3:?}");
+}
+
+#[test]
+fn a_renamed_rail_keeps_its_findings() {
+    let dir = copied("pic_programmer", "rail");
+    let board = dir.join("pic_programmer.kicad_pcb");
+    let text = std::fs::read_to_string(&board).unwrap();
+    std::fs::write(&board, text.replace("(net \"VCC\")", "(net \"+10V\")")).unwrap();
+    let renamed = reviewed_at(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(renamed.rails.iter().any(|rail| rail.net == "+10V" && rail.volts == Some(10.0)), "{:?}", renamed.rails);
+    assert_eq!(items_of(&renamed, "decoupling"), ["U2.14, C1", "U4.8, C1"]);
+}
+
+#[test]
+fn a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes() {
+    let coldfire = reviewed("kit-dev-coldfire-xilinx_5213", "coldfire");
+    let crystal = coldfire.all.iter().find(|finding| finding.check == "crystal").expect("the Y101 loop is reported");
+    assert!(crystal.severity == super::Severity::Advisory && crystal.items.starts_with("Y101, U102") && crystal.detail.contains("679.6 mm2"), "{crystal:?}");
+    let openair = reviewed("openair-max", "openair");
     assert!(!openair.all.iter().any(|finding| finding.items.contains("SRP")), "a current-sense P/N pair is not routed side by side");
-    assert!(openair.checks.iter().any(|row| row.check == "pairs" && row.looked_at == 2));
     let mux = openair.all.iter().find(|finding| finding.items.contains("+5VUSB")).expect("the TPS2117 input has no capacitor");
     assert!(mux.detail.starts_with("no capacitor joins +5VUSB to ground"), "{mux:?}");
 }

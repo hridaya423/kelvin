@@ -55,6 +55,9 @@ pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool:
         Err(error) => return Started::Done(Err(Out { format: Format::Toon, syntax }.error(&error))),
     };
     let out = Out { format, syntax };
+    if tool == "check" && args.get("review") == Some(&Value::Bool(false)) {
+        args.as_object_mut().map(|map| map.remove("review"));
+    }
     let given = args.clone();
     let answer = match (tool, engine) {
         ("search", _) => search(docs, args, out).map(Started::done),
@@ -191,7 +194,7 @@ fn review(engine: &Engine, mut args: Value, out: Out) -> Result<Reply, AxError> 
     if let Some(map) = args.as_object_mut() {
         match map.remove("review") {
             None | Some(Value::Bool(true)) => {}
-            Some(other) => return Err(AxError::argument("review", format!("review is {other}; it takes true"), "pass review: true, or leave it out for DRC")),
+            Some(other) => return Err(AxError::argument("review", format!("review is {other}; it takes true or false"), "pass review: true for the design review, false or nothing for DRC")),
         }
     }
     let args: ReviewArgs = parse("check", args)?;

@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::agents::session_id_ok;
+
 const KEPT_TURNS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,18 +40,33 @@ fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
-pub fn file_for(store: &Path, project: &Path) -> PathBuf {
+pub fn key_of(project: &Path) -> String {
     let canonical = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     let stem = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    store.join(format!("{stem}-{:016x}.json", fnv(&canonical.to_string_lossy())))
+    format!("{stem}-{:016x}", fnv(&canonical.to_string_lossy()))
+}
+
+pub fn file_for(store: &Path, project: &Path) -> PathBuf {
+    store.join(format!("{}.json", key_of(project)))
 }
 
 impl Conversation {
-    pub fn load(file: &Path, project: &Path) -> Conversation {
+    pub fn load(file: &Path, project: &Path) -> (Conversation, Option<String>) {
         let fresh = || Conversation { project: project.to_string_lossy().into_owned(), ..Conversation::default() };
-        match std::fs::read_to_string(file) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| fresh()),
-            Err(_) => fresh(),
+        let Ok(text) = std::fs::read_to_string(file) else { return (fresh(), None) };
+        match serde_json::from_str::<Conversation>(&text) {
+            Ok(mut conversation) => {
+                conversation.sessions.retain(|_, id| session_id_ok(id));
+                (conversation, None)
+            }
+            Err(error) => {
+                let kept = file.with_extension("json.unreadable");
+                let problem = match std::fs::rename(file, &kept) {
+                    Ok(()) => format!("The saved conversation could not be read ({error}); Kelvin kept it as {} and starts a new one.", kept.display()),
+                    Err(moved) => format!("The saved conversation {} could not be read ({error}) or kept aside ({moved}); Kelvin starts a new one.", file.display()),
+                };
+                (fresh(), Some(problem))
+            }
         }
     }
 

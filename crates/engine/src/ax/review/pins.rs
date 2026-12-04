@@ -34,8 +34,12 @@ fn relative(dir: &Path, file: &Path) -> String {
     file.strip_prefix(dir).unwrap_or(file).to_string_lossy().replace('\\', "/")
 }
 
+fn key(finding: &Finding) -> String {
+    format!("{} · {}:", finding.check, finding.items)
+}
+
 fn note(finding: &Finding) -> String {
-    format!("{} · {}: {}", finding.check, finding.items, finding.detail)
+    format!("{} {}", key(finding), finding.detail)
 }
 
 fn symbol_spot(engine: &Engine, names: &Names, finding: &Finding) -> Option<Spot> {
@@ -69,9 +73,10 @@ pub fn pin(engine: &Engine, names: &Names, findings: &[Finding]) -> Result<Pinne
         .collect();
     let mut pinned = Pinned { file: listed["path"].as_str().unwrap_or_default().to_owned(), ..Pinned::default() };
     for finding in findings {
+        let key = key(finding);
         let on_board = Spot { file: board_file.clone(), x_mm: finding.at.x as f64 / PCB_IU_PER_MM, y_mm: finding.at.y as f64 / PCB_IU_PER_MM, note: note(finding) };
         for (spot, schematic) in std::iter::once((on_board, false)).chain(symbol_spot(engine, names, finding).map(|spot| (spot, true))) {
-            if open.iter().any(|(file, note)| *file == spot.file && *note == spot.note) {
+            if open.iter().any(|(file, note)| *file == spot.file && note.starts_with(&key)) {
                 pinned.already += 1;
                 continue;
             }

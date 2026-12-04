@@ -14,13 +14,15 @@ use rune::{El, LineCap, Shape, canvas, el, row, text};
 
 use super::tools::{board as board_tool, screen};
 use super::{State, View};
-use crate::theme::{motion, radius, text as ty};
+use crate::theme::{motion, radius, space, text as ty};
 
 const ARC_STEPS: usize = 16;
 const CIRCLE_STEPS: usize = 20;
 const DRC_MARGIN_NM: i32 = 1_000_000;
 const OUTLINE: f32 = 1.5;
 const ARROW_HEAD: f32 = 8.0;
+const ARROW_GAP: f32 = 10.0;
+const ARROW_HALO: f32 = 3.0;
 const BADGE_EDGE: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +47,7 @@ pub struct Piece {
 pub enum Drc {
     Checking,
     Delta { new: Vec<String>, cleared: Vec<String> },
+    NotRun,
     Unavailable(String),
 }
 
@@ -156,7 +159,7 @@ fn ids_of(diff: &Diff, board_name: &str) -> (Vec<Kiid>, Vec<Kiid>, Vec<Kiid>) {
 
 pub fn compose(diff: &Diff, board_name: &str, before: &HashMap<Kiid, Piece>, after: &HashMap<Kiid, Piece>, revision: u64) -> Ghost {
     let (added, modified, removed) = ids_of(diff, board_name);
-    let mut ghost = Ghost { revision, added: Vec::new(), changed: Vec::new(), moved: Vec::new(), removed: Vec::new(), stale: None, drc: Drc::Unavailable(String::new()), drc_answer: None };
+    let mut ghost = Ghost { revision, added: Vec::new(), changed: Vec::new(), moved: Vec::new(), removed: Vec::new(), stale: None, drc: Drc::NotRun, drc_answer: None };
     ghost.added = added.iter().filter_map(|id| after.get(id).cloned()).collect();
     ghost.removed = removed.iter().filter_map(|id| before.get(id).cloned()).collect();
     for id in &modified {
@@ -187,7 +190,7 @@ impl Ghost {
     }
 
     pub fn stale_at(self, revision: u64, stale: Option<String>) -> Ghost {
-        Ghost { revision, stale, drc: Drc::Unavailable(String::new()), drc_answer: None, ..self }
+        Ghost { revision, stale, drc: Drc::NotRun, drc_answer: None, ..self }
     }
 
     pub fn take_drc(&mut self) -> bool {
@@ -202,7 +205,8 @@ impl Ghost {
             Drc::Checking => Some("DRC near the change: checking".to_owned()),
             Drc::Delta { new, cleared } if new.is_empty() && cleared.is_empty() => Some("DRC near the change: no new violations".to_owned()),
             Drc::Delta { new, cleared } => Some(format!("DRC near the change: {} new, {} cleared", new.len(), cleared.len())),
-            Drc::Unavailable(_) => None,
+            Drc::Unavailable(cause) => Some(format!("DRC near the change did not run: {cause}")),
+            Drc::NotRun => None,
         }
     }
 }
@@ -321,19 +325,28 @@ fn struck(s: &State, mut shape: Shape, piece: &Piece, color: rune::Color) -> Sha
     shape.line(points[1], points[3], OUTLINE, LineCap::Round, color)
 }
 
-fn arrow(mut shape: Shape, from: [f32; 2], to: [f32; 2], color: rune::Color) -> Shape {
+fn arrow(mut shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: rune::Color) -> Shape {
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
     let length = dx.hypot(dy);
     if length < ARROW_HEAD {
         return shape;
     }
     let (ux, uy) = (dx / length, dy / length);
-    shape = shape.line(from, to, OUTLINE, LineCap::Round, color);
+    shape = shape.line(from, to, width, LineCap::Round, color);
     for side in [-1.0f32, 1.0] {
         let wing = [to[0] - ARROW_HEAD * (ux + 0.5 * side * uy), to[1] - ARROW_HEAD * (uy - 0.5 * side * ux)];
-        shape = shape.line(to, wing, OUTLINE, LineCap::Round, color);
+        shape = shape.line(to, wing, width, LineCap::Round, color);
     }
     shape
+}
+
+fn move_arrow(s: &State, shape: Shape, was: &Piece, now: &Piece, halo: rune::Color, color: rune::Color) -> Shape {
+    let (from, to) = (to_screen(s, was.anchor), to_screen(s, now.anchor));
+    let below = frame_points(s, &was.frame).iter().chain(&frame_points(s, &now.frame)).map(|p| p[1]).fold(f32::MIN, f32::max);
+    let shift = below + ARROW_GAP - from[1].min(to[1]);
+    let (from, to) = ([from[0], from[1] + shift], [to[0], to[1] + shift]);
+    let shape = arrow(shape, from, to, OUTLINE + 2.0 * ARROW_HALO, halo);
+    arrow(shape, from, to, OUTLINE + 0.5, color)
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -355,7 +368,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     for (was, now) in &ghost.moved {
         shape = draw(s, shape, was, was_fill, was_edge);
         shape = draw(s, shape, now, add_fill, add_edge);
-        shape = arrow(shape, to_screen(s, was.anchor), to_screen(s, now.anchor), add_edge);
+        shape = move_arrow(s, shape, was, now, c.panel, add_edge);
     }
     for piece in &ghost.added {
         shape = draw(s, shape, piece, add_fill, add_edge);
@@ -379,21 +392,23 @@ pub fn overlay(s: &State) -> Vec<El> {
         let corner = [a[0].min(b[0]), a[1].min(b[1])];
         let bad = ghost.stale.is_some() || matches!(&ghost.drc, Drc::Delta { new, .. } if !new.is_empty());
         out.push(
-            row().key("ghost-drc")
-                .pin(Some(corner[0].round().max(BADGE_EDGE)), Some((corner[1] - 30.0).round().max(BADGE_EDGE)), None, None)
-                .h(22.0)
-                .px(8.0)
+            super::chrome::lifted(
+                row().key("ghost-drc")
+                .pin(Some(corner[0].round().max(BADGE_EDGE)), Some((corner[1] - space::ROW_H - space::STRIP_GAP).round().max(BADGE_EDGE)), None, None)
+                .h(space::ROW_H)
+                .px(space::ROW_PAD)
                 .gap(6.0)
                 .items_center()
                 .radius(radius::KEYCAP)
                 .fill(c.panel)
                 .border(if bad { 1.0 } else { 0.5 }, if bad { c.error } else { c.edge })
-                .box_shadow(rune::Shadow { y: 1.0, blur: 3.0, color: c.shadow.alpha(0.5), ..rune::Shadow::default() })
                 .transition(motion::at_once())
                 .role("status")
                 .label(words.clone())
                 .child(el().size(6.0, 6.0).radius(radius::FULL).fill(if bad { c.error } else { c.accent }))
                 .child(text(words).font(ty::LABEL).color(c.ink)),
+                c,
+            ),
         );
     }
     out

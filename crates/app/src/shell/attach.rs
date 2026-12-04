@@ -24,8 +24,16 @@ pub const DEFAULT_PORT: u16 = 47913;
 const SUMMARY_COMMANDS: usize = 4;
 const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectKey {
+    pub dir: std::path::PathBuf,
+    pub nonce: u64,
+}
+
 pub struct Pending {
+    pub project: Option<ProjectKey>,
     pub session: u64,
+    pub asked: Vec<Call>,
     pub author: String,
     pub revision: u64,
     pub change: Change,
@@ -260,7 +268,7 @@ impl State {
                 written
             }
             _ => match calls_of(tool, args) {
-                Ok(Some(calls)) => return self.propose(session, calls, None, reply),
+                Ok(Some(calls)) => return self.propose(session, calls, None, None, reply),
                 Ok(None) => Err(format!("unknown tool: {tool}")),
                 Err(message) => Err(message),
             },
@@ -283,9 +291,9 @@ impl State {
                 match tool {
                     "open" => Err(out.error(&AxError::new(Fault::Refused, None, "the app holds its own project", "open the other project in the app"))),
                     "edit" if args["preview"].as_bool() != Some(true) => {
-                        let calls = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
-                        match calls.and_then(|calls| engine.ax().resolve(&calls)) {
-                            Ok(calls) => return self.propose(session, calls, Some(out), reply),
+                        let asked = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
+                        match asked.and_then(|asked| engine.ax().resolve(&asked).map(|calls| (asked, calls))) {
+                            Ok((asked, calls)) => return self.propose(session, calls, Some(asked), Some(out), reply),
                             Err(error) => Err(out.error(&error)),
                         }
                     }
@@ -348,7 +356,7 @@ impl State {
         self.agents.running = Some(running);
     }
 
-    pub fn propose(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
+    pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
         if self.agents.pending.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
@@ -387,9 +395,10 @@ impl State {
         let revision = engine.revision();
         let ghost = super::ghost_diff::of_calls(engine, &calls, self.waker.clone()).filter(|ghost| !ghost.is_empty());
         let author = self.agent_name(session);
-        let mut commands: Vec<String> = calls.iter().take(SUMMARY_COMMANDS).map(|c| format!("{} {}", c.command, c.args)).collect();
-        if calls.len() > SUMMARY_COMMANDS {
-            commands.push(format!("and {} more", calls.len() - SUMMARY_COMMANDS));
+        let asked = asked.unwrap_or_else(|| calls.clone());
+        let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
+        if asked.len() > SUMMARY_COMMANDS {
+            commands.push(format!("and {} more", asked.len() - SUMMARY_COMMANDS));
         }
         self.doc.agent.proposal = Some(Proposal {
             title: describe(&calls),
@@ -399,7 +408,7 @@ impl State {
         });
         let on_board = ghost.as_ref().and_then(|ghost| ghost.bounds());
         self.agents.ghost = ghost;
-        self.agents.pending = Some(Pending { session, author, revision, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
+        self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, named, reply: Some(reply) });
         if let (Some(area), None) = (on_board, sheet) {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
@@ -418,8 +427,16 @@ impl State {
         }
     }
 
+    pub fn project_key(&self) -> Option<ProjectKey> {
+        self.engine.as_ref().map(|engine| ProjectKey { dir: engine.design().dir.clone(), nonce: self.engine_nonce })
+    }
+
+    fn pending_here(&self) -> bool {
+        self.agents.pending.as_ref().is_some_and(|pending| pending.project == self.project_key())
+    }
+
     fn ghost_tick(&mut self) -> bool {
-        if self.agents.pending.is_none() {
+        if !self.pending_here() {
             return self.agents.ghost.take().is_some();
         }
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
@@ -440,6 +457,9 @@ impl State {
     }
 
     pub fn ghost(&mut self) -> bool {
+        if !self.pending_here() {
+            return false;
+        }
         let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let eeschema = &self.ui.eeschema;
@@ -474,7 +494,14 @@ impl State {
     pub fn settle_proposal(&mut self, accept: bool) {
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
-        let Pending { session, author, revision, change, named, reply, .. } = pending;
+        if pending.project != self.project_key() {
+            if let Some(reply) = pending.reply {
+                let _ = reply.send(Err(refused(pending.named, "the proposal was made on a project that is no longer in front; it was dropped", "summary shows the project that is open now")));
+            }
+            self.toast("Proposal dropped", format!("{}'s proposal was for another project.", pending.author), false);
+            return;
+        }
+        let Pending { session, author, revision, change, asked, named, reply, .. } = pending;
         let calls = match change {
             Change::Calls(calls) => calls,
             Change::Parked(change) => return self.settle_parked(*change, reply, named, accept),
@@ -490,7 +517,7 @@ impl State {
         let engine = self.engine.as_mut().expect("a proposal needs a project");
         if engine.revision() != revision {
             self.toast("The design changed", "The proposal now shows what it does to the current design. Review it again.", false);
-            return self.propose(session, calls, named, reply);
+            return self.propose(session, calls, Some(asked), named, reply);
         }
         let agent = Author::Agent { name: author.clone() };
         let applied = match named {
@@ -512,6 +539,18 @@ impl State {
             }
         };
         self.refresh(board);
+    }
+}
+
+fn shown_call(call: &Call) -> String {
+    let value = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(|item| item.as_str().map_or_else(|| item.to_string(), str::to_owned)).collect::<Vec<_>>().join(" "),
+        other => other.to_string(),
+    };
+    match &call.args {
+        Value::Object(map) if !map.is_empty() => format!("{}  {}", call.command, map.iter().map(|(key, given)| format!("{key} {}", value(given))).collect::<Vec<_>>().join(", ")),
+        _ => call.command.clone(),
     }
 }
 

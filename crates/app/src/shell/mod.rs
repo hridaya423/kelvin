@@ -504,6 +504,7 @@ pub struct State {
     doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
     net_classes: Option<model::NetClassCache>,
     pub engine: Option<Engine>,
+    pub engine_nonce: u64,
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
@@ -788,6 +789,7 @@ impl State {
             doc_board: None,
             net_classes: None,
             engine: None,
+            engine_nonce: 0,
             sheets: None,
             net_navigator: None,
             net_inspector: None,
@@ -990,6 +992,7 @@ impl State {
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
         self.engine = Some(opened.engine);
+        self.engine_nonce = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), std::time::SystemTime::now());
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
@@ -3447,7 +3450,7 @@ fn propose_move(s: &mut State) {
     let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
     s.agents.sessions.push((1, "Agent".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, reply);
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
     s.agent_status("item move".into());
 }
 

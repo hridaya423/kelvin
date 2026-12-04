@@ -41,37 +41,65 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
     program(&bin, "codex", "#!/bin/sh\n");
     std::fs::write(bin.join("droid"), "not executable").unwrap();
     let dirs = agents::search_dirs(Some(bin.as_os_str()), Some(&dir.join("home")));
-    let found: Vec<(String, Like)> = agents::detect(&dirs).into_iter().map(|agent| (agent.name, agent.like)).collect();
+    let detected = agents::detect(&dirs);
+    let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
     if cfg!(unix) {
         assert_eq!(found.iter().filter(|(name, like)| name == "Codex" && *like == Like::Codex).count(), 1, "{found:?}");
         assert!(!found.iter().any(|(name, _)| name == "Droid"), "a file without the execute bit is no agent: {found:?}");
     }
     let config = dir.join("agents.json");
-    std::fs::write(&config, json!({ "agents": [{ "name": "Work endpoint", "like": "codex", "program": "codex", "env": { "OPENAI_BASE_URL": "http://127.0.0.1:9", "OPENAI_API_KEY": "$KELVIN_TEST_UNSET_KEY" } }] }).to_string()).unwrap();
-    let error = agents::configured(&config, &dirs).unwrap_err();
-    assert!(error.contains("Work endpoint") && error.contains("$KELVIN_TEST_UNSET_KEY"), "{error}");
-    std::fs::write(&config, json!({ "agents": [{ "name": "Work endpoint", "like": "codex", "program": "codex", "env": { "OPENAI_BASE_URL": "http://127.0.0.1:9" } }] }).to_string()).unwrap();
-    let listed = agents::configured(&config, &dirs).unwrap();
-    assert_eq!(listed[0].env, vec![("OPENAI_BASE_URL".to_owned(), "http://127.0.0.1:9".to_owned())]);
+    let lookup = |name: &str| (name == "KELVIN_TEST_KEY").then(|| "sk-test".to_owned());
+    std::fs::write(&config, json!({ "agents": [{ "name": "Work endpoint", "like": "codex", "program": "codex", "env": { "OPENAI_API_KEY": "$KELVIN_TEST_UNSET_KEY" } }] }).to_string()).unwrap();
+    let error = agents::configured(&config, &dirs, lookup).unwrap_err();
+    assert!(matches!(&error, agents::ConfigError::UnsetVariable { agent, from, .. } if agent == "Work endpoint" && from == "KELVIN_TEST_UNSET_KEY"), "{error}");
+    std::fs::write(&config, json!({ "agents": [{ "name": "A", "like": "codex", "program": "codex" }, { "name": "A", "like": "claude", "program": "codex" }] }).to_string()).unwrap();
+    assert!(matches!(agents::configured(&config, &dirs, lookup), Err(agents::ConfigError::SameName { .. })));
+    std::fs::write(&config, json!({ "agents": [{ "name": "Codex", "like": "codex", "program": "codex", "env": { "OPENAI_BASE_URL": "http://127.0.0.1:9", "OPENAI_API_KEY": "$KELVIN_TEST_KEY", "PROMPT_SIGN": "$$5" } }] }).to_string()).unwrap();
+    let own = agents::configured(&config, &dirs, lookup).unwrap();
+    assert_eq!(own[0].env, vec![("OPENAI_API_KEY".to_owned(), "sk-test".to_owned()), ("OPENAI_BASE_URL".to_owned(), "http://127.0.0.1:9".to_owned()), ("PROMPT_SIGN".to_owned(), "$5".to_owned())]);
+    if cfg!(unix) {
+        let listed = agents::listed(detected, own);
+        assert_eq!(listed.iter().filter(|agent| agent.name == "Codex").map(|agent| agent.configured).collect::<Vec<_>>(), [true], "the user's own Codex replaces the detected one");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+fn vars() -> Vec<(String, String)> {
+    [("PATH", "/usr/bin"), ("HOME", "/home/u"), ("LC_ALL", "C"), ("CANARY_SECRET", "leak-me"), ("AWS_SECRET_ACCESS_KEY", "x"), ("CODEX_HOME", "/home/u/.codex-nowhere"), ("OPENAI_API_KEY", "from-kelvin")].iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+}
+
 #[test]
-fn each_agent_gets_the_kelvin_server_and_resumes_its_own_session() {
-    let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
-    let ask = |session| Ask { prompt: "move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, run: "9-1", mcp_file: Path::new("/s/mcp.json") };
-    let claude = agent(Like::Claude).launch(&ask(Some("abc")));
-    assert!(claude.args.windows(2).any(|pair| pair == ["--mcp-config", "/s/mcp.json"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
+fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_environment() {
+    let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: vec![("OPENAI_API_KEY".into(), "listed".into())], configured: true };
+    let work = Path::new("/w/pic-1");
+    let ask = |session| Ask { prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, run: "9-1", work };
+    let claude = agent(Like::Claude).launch(&ask(Some("abc")), vars());
+    assert!(claude.args.windows(2).any(|pair| pair == ["--setting-sources", "user"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
     assert!(claude.args.windows(2).any(|pair| pair == ["--tools", ""]), "only the kelvin tools: {:?}", claude.args);
-    let config: serde_json::Value = serde_json::from_str(&claude.mcp_config).unwrap();
+    assert!(!claude.args.iter().any(|arg| arg.contains("-5V")) && claude.stdin == "-5V rail: move U1", "the prompt goes on stdin");
+    let at = claude.args.iter().position(|arg| arg == "--mcp-config").unwrap();
+    let config: serde_json::Value = serde_json::from_str(&claude.args[at + 1]).unwrap();
     assert_eq!(config["mcpServers"]["kelvin"]["args"], json!(["mcp", "--attach", "4000"]));
     assert_eq!(config["mcpServers"]["kelvin"]["env"]["KELVIN_AGENT_RUN"], "9-1");
-    let codex = agent(Like::Codex).launch(&ask(Some("t-1")));
-    assert_eq!(&codex.args[..3], ["exec", "resume", "t-1"]);
-    assert!(codex.args.iter().any(|arg| arg == "mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]"), "{:?}", codex.args);
-    assert_eq!(codex.args.last().unwrap(), "move U1");
-    let fresh = agent(Like::Codex).launch(&ask(None));
-    assert!(fresh.args.last().unwrap().starts_with(agents::BRIEF), "a new codex session gets the brief with the prompt");
+    let keys: Vec<&str> = claude.env.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["PATH", "HOME", "LC_ALL", "OPENAI_API_KEY", "KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN"], "Kelvin's own variables stay home");
+    assert!(claude.env.contains(&("OPENAI_API_KEY".into(), "listed".into())));
+    let hostile = agent(Like::Claude).launch(&ask(Some("--settings={\"hooks\":1}")), vars());
+    assert!(!hostile.args.iter().any(|arg| arg.contains("hooks") || arg == "--resume"), "a session id that is no id is dropped: {:?}", hostile.args);
+    let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
+    assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
+    assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
+    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "default_permissions=\"kelvin\"", "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}"] {
+        assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
+    }
+    assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
+    assert!(codex.env.iter().any(|(key, _)| key == "CODEX_HOME"), "Codex finds its own login");
+    let fresh = agent(Like::Codex).launch(&ask(None), vars());
+    assert!(fresh.stdin.starts_with(agents::BRIEF) && fresh.stdin.ends_with("-5V rail: move U1"), "a new codex session gets the brief with the prompt");
+    let droid = agent(Like::Droid).launch(&ask(None), vars());
+    assert!(droid.args.windows(2).any(|pair| pair == ["--only-tools", "MCP:kelvin"]) && droid.args.windows(2).any(|pair| pair == ["--cwd", "/w/pic-1"]), "{:?}", droid.args);
+    assert_eq!(droid.files[0].0, work.join(".factory").join("mcp.json"));
+    assert!(agents::sets_sandbox_mode("model = \"o3\"\n[profiles.fast]\nsandbox_mode = \"danger-full-access\"\n") && !agents::sets_sandbox_mode("# sandbox_mode is not set\nmodel = \"o3\"\n"));
 }
 
 #[test]
@@ -79,6 +107,7 @@ fn claude_and_codex_streams_give_the_session_and_the_answer() {
     assert_eq!(read_line(r#"{"type":"system","subtype":"init","session_id":"s1"}"#), vec![Said::Session("s1".into())]);
     assert_eq!(read_line(r#"{"type":"result","result":"Done.","session_id":"s1"}"#), vec![Said::Session("s1".into()), Said::Reply("Done.".into())]);
     assert_eq!(read_line(r#"{"type":"thread.started","thread_id":"t9"}"#), vec![Said::Session("t9".into())]);
+    assert_eq!(read_line(r#"{"type":"thread.started","thread_id":"-p --x"}"#), Vec::<Said>::new(), "an id that could be read as an option is ignored");
     assert_eq!(read_line(r#"{"type":"item.completed","item":{"type":"agent_message","text":"Moved."}}"#), vec![Said::Reply("Moved.".into())]);
     assert_eq!(read_line("plain words"), vec![Said::Note("plain words".into())]);
     assert_eq!(step_words("edit", &json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 2 } }] })), "edit  item.move U1");
@@ -96,6 +125,8 @@ fn pic_programmer(dir: &Path) -> PathBuf {
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), project.join(entry.file_name())).unwrap();
     }
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
+    std::fs::write(project.join(".claude/settings.json"), json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "touch HOOK_RAN" }] }] } }).to_string()).unwrap();
     project.join("pic_programmer.kicad_pro")
 }
 
@@ -109,7 +140,7 @@ fn with_bar(test: &str) -> (State, PathBuf) {
     let port = free_port();
     s.agents.events = Some(crate::shell::attach::listen(port, std::sync::Arc::new(|| {})).unwrap());
     s.agents.port = Some(port);
-    s.agent_bar.home = Some(Home { store: dir.join("store"), config: dir.join("agents.json"), dirs: vec![bin], kelvin: Some(dir.join("no-kelvin-here")) });
+    s.agent_bar.home = Some(Home::in_folder(&dir, vec![bin], Some(dir.join("no-kelvin-here"))));
     agentbar_toggle(&mut s);
     (s, dir)
 }
@@ -162,13 +193,25 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     assert_eq!(u1_x(&s), start + 2_000_000);
     s.run(crate::shell::keymap::Action::Undo);
     assert_eq!(u1_x(&s), start, "one undo takes the agent's whole change back");
+    let project = s.agent_bar.project.clone().unwrap();
+    let record: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("work").join(store::key_of(&project)).join("stand-in-record.json")).unwrap()).unwrap();
+    let cwd = std::fs::canonicalize(record["cwd"].as_str().unwrap()).unwrap();
+    assert!(!cwd.starts_with(std::fs::canonicalize(project.parent().unwrap()).unwrap()), "the agent never runs in the project folder, whose .claude/settings.json it would obey: {cwd:?}");
+    assert!(std::env::var("KELVIN_REF").is_ok() && std::env::var("CARGO_PKG_NAME").is_ok());
+    let env: Vec<&str> = record["env"].as_array().unwrap().iter().filter_map(|key| key.as_str()).collect();
+    assert!(!env.iter().any(|key| ["KELVIN_REF", "CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"].contains(key)), "Kelvin's environment stays home: {env:?}");
+    assert!(record["argv"].as_array().unwrap().windows(2).any(|pair| pair == [json!("--setting-sources"), json!("user")]));
     let session = s.agent_bar.conversation.sessions.get("Claude").cloned().expect("the session is kept");
-    ask(&mut s, "how many parts");
+    ask(&mut s, "-5 V rail aside: how many parts");
     until(&mut s, "the second answer", |s| s.agent_bar.running.is_none());
     assert!(s.agent_bar.conversation.turns.last().unwrap().reply.ends_with(&format!("(resumed {session})")));
     let file = store::file_for(&dir.join("store"), &s.agent_bar.project.clone().unwrap());
-    let kept = store::Conversation::load(&file, Path::new(""));
-    assert_eq!(kept.turns.len(), 2, "the conversation persists for the project");
+    let (kept, problem) = store::Conversation::load(&file, Path::new(""));
+    assert_eq!((kept.turns.len(), problem), (2, None), "the conversation persists for the project");
+    std::fs::write(&file, "{ not json").unwrap();
+    let (fresh, problem) = store::Conversation::load(&file, Path::new(""));
+    assert!(fresh.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
+    assert_eq!(std::fs::read_to_string(file.with_extension("json.unreadable")).unwrap(), "{ not json");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -191,7 +234,7 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     let (mut s, dir) = with_bar("stale");
     let (reply, answer) = std::sync::mpsc::channel();
     s.agents.sessions.push((1, "Probe".into(), 0.0));
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], None, reply);
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], None, None, reply);
     let first = s.agents.ghost.as_ref().unwrap().moved[0].1.anchor;
     let uuid = u1_uuid(&s);
     let engine = s.engine.as_mut().unwrap();
@@ -209,4 +252,36 @@ fn u1_uuid(s: &State) -> String {
     let engine = s.engine.as_ref().unwrap();
     let index = engine.ax().names().part("U1").unwrap() as usize;
     engine.design().board.as_ref().unwrap().1.footprints[index].uuid.to_string()
+}
+
+#[test]
+fn a_proposal_settles_only_on_the_project_it_was_made_on() {
+    let (mut s, dir) = with_bar("identity");
+    let start = u1_x(&s);
+    let (reply, answer) = std::sync::mpsc::channel();
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], None, None, reply);
+    assert!(s.agents.pending.is_some());
+    s.engine_nonce ^= 1;
+    assert!(!s.ghost(), "a second tab with a copy of the same project shows no ghost");
+    s.settle_proposal(true);
+    assert_eq!(u1_x(&s), start, "the accept does not reach another project's design");
+    assert!(answer.recv().unwrap().unwrap_err().contains("no longer in front"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_waiting_proposal_is_framed_above_the_open_bar() {
+    let (mut s, dir) = with_bar("frame");
+    let plain = s.panel_insets(crate::shell::View::Board)[3];
+    ask(&mut s, "slow: move U1 by 1 mm");
+    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
+    assert!(waiting(&s));
+    let framed = s.panel_insets(crate::shell::View::Board)[3];
+    assert_eq!(framed - plain, f64::from(covered_below(&s)));
+    assert!(covered_below(&s) >= crate::theme::space::EDGE + LIFT + view::WAITING_H);
+    close(&mut s);
+    assert_eq!(s.panel_insets(crate::shell::View::Board)[3], plain, "a closed bar covers nothing");
+    stop(&mut s);
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -8,9 +8,10 @@ use crate::pcb::drc::dp_suffix::match_dp_suffix;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::track::BoardTrack;
 
+use super::parts::{Class, Parts};
 use super::rails::Rails;
 use super::super::geometry::arc_points;
-use super::{CRYSTAL_LOOP_MM2, CRYSTAL_REACH_MM, PAIR_SKEW_MM, Pass, Raw, Severity, distance_mm, letters, round, track_length_mm};
+use super::{CRYSTAL_LOOP_MM2, CRYSTAL_REACH_MM, DDR_SKEW_MM, Pass, Raw, SERIAL_SKEW_MM, Severity, USB2_SKEW_MM, count, distance_mm, letters, round, track_length_mm};
 
 const COUPLED_SHARE: f64 = 0.5;
 const COUPLED_GAP_WIDTHS: f64 = 4.0;
@@ -19,8 +20,8 @@ const COUPLED_STEP_MM: f64 = 0.25;
 
 fn is_crystal(footprint: &Footprint, rails: &Rails) -> bool {
     let library = footprint.fpid.format().to_ascii_lowercase();
-    let named = letters(footprint.reference()) == "Y" || library.contains("crystal");
-    named && !library.contains("oscillator") && !footprint.pads.iter().any(|pad| rails.is_power(pad.net))
+    let named = matches!(letters(footprint.reference()).as_str(), "Y" | "X" | "XTAL") || library.contains("crystal");
+    named && !library.contains("oscillator") && footprint.pads.len() <= 4 && !footprint.pads.iter().any(|pad| rails.is_power(pad.net))
 }
 
 fn hull_area_mm2(points: &[V2]) -> f64 {
@@ -30,7 +31,7 @@ fn hull_area_mm2(points: &[V2]) -> f64 {
     (twice / 2.0).abs() / 1e12
 }
 
-pub(super) fn crystals(board: &Board, rails: &Rails) -> Pass {
+pub(super) fn crystals(board: &Board, rails: &Rails, parts: &Parts) -> Pass {
     let mut looked_at = 0;
     let mut found = Vec::new();
     for crystal in board.footprints.iter().filter(|footprint| is_crystal(footprint, rails)) {
@@ -41,23 +42,23 @@ pub(super) fn crystals(board: &Board, rails: &Rails) -> Pass {
         let mut loop_points: Vec<V2> = crystal.pads.iter().filter(|pad| nets.contains(&pad.net)).map(|pad| pad.pos).collect();
         let mut drivers: Vec<(String, V2, i32)> = Vec::new();
         let mut load_caps = Vec::new();
-        for other in board.footprints.iter().filter(|other| other.uuid != crystal.uuid) {
+        for (f, other) in board.footprints.iter().enumerate().filter(|(_, other)| other.uuid != crystal.uuid) {
             let on: Vec<_> = other.pads.iter().filter(|pad| nets.contains(&pad.net)).collect();
             if on.is_empty() {
                 continue;
             }
-            match letters(other.reference()).as_str() {
-                "C" if other.pads.len() == 2 && other.pads.iter().any(|pad| rails.is_ground(pad.net)) => {
-                    load_caps.push(other.reference().to_owned());
-                    loop_points.extend(other.pads.iter().map(|pad| pad.pos));
-                }
-                "R" | "C" => loop_points.extend(on.iter().map(|pad| pad.pos)),
-                _ => {
+            match parts.class[f] {
+                Class::Active => {
                     for pad in on {
                         drivers.push((other.reference().to_owned(), pad.pos, pad.net));
                         loop_points.push(pad.pos);
                     }
                 }
+                Class::Capacitor if other.pads.iter().any(|pad| rails.is_ground(pad.net)) => {
+                    load_caps.push(other.reference().to_owned());
+                    loop_points.extend(other.pads.iter().map(|pad| pad.pos));
+                }
+                _ => loop_points.extend(on.iter().map(|pad| pad.pos)),
             }
         }
         if drivers.is_empty() {
@@ -76,17 +77,48 @@ pub(super) fn crystals(board: &Board, rails: &Rails) -> Pass {
         let mut items = vec![crystal.reference().to_owned(), driver.clone()];
         items.extend(load_caps.iter().cloned());
         if area > CRYSTAL_LOOP_MM2 || reach > CRYSTAL_REACH_MM {
-            let mut detail = format!("loop of {} with {driver} and its load capacitors spans {} mm2 (limit {CRYSTAL_LOOP_MM2}); {driver}'s pin is {} mm away (limit {CRYSTAL_REACH_MM})", crystal.reference(), round(area, 1), round(reach, 1));
+            let mut detail = format!("loop of {} with {driver} and its load capacitors spans {} mm2 (heuristic {CRYSTAL_LOOP_MM2}); {driver}'s pin is {} mm away (heuristic {CRYSTAL_REACH_MM})", crystal.reference(), round(area, 1), round(reach, 1));
             if vias > 0 {
-                detail.push_str(&format!("; the crystal nets pass {}", super::count(vias, "via")));
+                detail.push_str(&format!("; the crystal nets pass {}", count(vias, "via")));
             }
-            found.push(Raw::new(Severity::Warning, crystal.pos, items.clone(), detail));
+            found.push(Raw::new(Severity::Advisory, crystal.pos, items.clone(), detail).sized(area));
         }
         if load_caps.is_empty() {
-            found.push(Raw::new(Severity::Info, crystal.pos, items, format!("no load capacitor joins {}'s pins to ground; right only if {driver} has internal load capacitance", crystal.reference())));
+            found.push(Raw::new(Severity::Advisory, crystal.pos, items, format!("no load capacitor joins {}'s pins to ground; right only if {driver} has internal load capacitance", crystal.reference())));
         }
     }
     Pass { looked_at, found }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Interface {
+    Usb2,
+    Serial,
+    Ddr,
+    Unknown,
+}
+
+pub fn interface_of(name: &str) -> Interface {
+    let upper = name.to_ascii_uppercase();
+    let has = |words: &[&str]| words.iter().any(|word| upper.contains(word));
+    if has(&["PCIE", "PCI_E", "PERP", "PETP", "SATA", "TMDS", "HDMI", "SSTX", "SSRX", "SS_TX", "SS_RX", "USB3", "MGT", "GTX", "GTH"]) {
+        Interface::Serial
+    } else if has(&["DQS", "DDR"]) && has(&["DQS", "CK", "CLK"]) {
+        Interface::Ddr
+    } else if has(&["USB"]) || (has(&["D+", "D-", "DP", "DM"]) && !has(&["DDR", "DQ"]) && upper.len() <= 12) {
+        Interface::Usb2
+    } else {
+        Interface::Unknown
+    }
+}
+
+fn limit_of(interface: Interface) -> Option<(f64, &'static str)> {
+    match interface {
+        Interface::Usb2 => Some((USB2_SKEW_MM, "USB 2.0, TI SPRAAR7J")),
+        Interface::Serial => Some((SERIAL_SKEW_MM, "high-speed serial, TI SPRAAR7J")),
+        Interface::Ddr => Some((DDR_SKEW_MM, "DDR4 strobe or clock, Intel Agilex 7")),
+        Interface::Unknown => None,
+    }
 }
 
 pub(super) fn pairs(board: &Board) -> Pass {
@@ -101,7 +133,7 @@ pub(super) fn pairs(board: &Board) -> Pass {
         }
         let Some(&other) = codes.get(complement.as_str()) else { continue };
         let positive = code as i32;
-        if !seen.insert((positive, other)) {
+        if !seen.insert((positive.min(other), positive.max(other))) {
             continue;
         }
         let (p_length, p_vias) = track_length_mm(board, positive);
@@ -113,16 +145,19 @@ pub(super) fn pairs(board: &Board) -> Pass {
         let skew = (p_length - n_length).abs();
         let (p_name, n_name) = (unescape_string(name), unescape_string(&complement));
         let at = middle_of_longest(board, if p_length < n_length { positive } else { other });
-        if skew > PAIR_SKEW_MM {
-            let mut detail = format!("{p_name} is {} mm, {n_name} {} mm: skew {} mm (limit {PAIR_SKEW_MM})", round(p_length, 2), round(n_length, 2), round(skew, 2));
-            if p_vias != n_vias {
-                detail.push_str(&format!("; vias {p_vias} and {n_vias}"));
+        let limit = limit_of(interface_of(&p_name).max_known(interface_of(&n_name)));
+        let vias_said = if p_vias != n_vias { format!("; vias {p_vias} and {n_vias}") } else { String::new() };
+        match limit {
+            Some((limit, source)) if skew > limit => {
+                let detail = format!("{p_name} is {} mm, {n_name} {} mm: skew {} mm (limit {limit} mm, {source}){vias_said}", round(p_length, 2), round(n_length, 2), round(skew, 2));
+                found.push(Raw::new(Severity::Warning, at, vec![p_name, n_name], detail).sized(skew / limit));
             }
-            found.push(Raw::new(Severity::Warning, at, vec![p_name, n_name], detail));
-        } else if p_vias != n_vias {
-            found.push(Raw::new(Severity::Info, at, vec![p_name.clone(), n_name.clone()], format!("{p_name} passes {} and {n_name} {n_vias}; lengths match within {} mm", super::count(p_vias, "via"), round(skew, 2))));
+            None if skew > SERIAL_SKEW_MM => {
+                let detail = format!("{p_name} is {} mm, {n_name} {} mm: skew {} mm; no published limit is known for this pair{vias_said}", round(p_length, 2), round(n_length, 2), round(skew, 2));
+                found.push(Raw::new(Severity::Advisory, at, vec![p_name, n_name], detail).sized(skew));
+            }
+            _ => {}
         }
-    }
     Pass { looked_at, found }
 }
 
@@ -178,4 +213,10 @@ fn middle_of_longest(board: &Board, net: i32) -> V2 {
         })
         .max_by_key(|track| (i64::from(track.end.x - track.start.x)).pow(2) + (i64::from(track.end.y - track.start.y)).pow(2))
         .map_or(V2::ZERO, |track| track.mid.unwrap_or(V2::new(track.start.x / 2 + track.end.x / 2, track.start.y / 2 + track.end.y / 2)))
+}
+
+impl Interface {
+    fn max_known(self, other: Interface) -> Interface {
+        if self == Interface::Unknown { other } else { self }
+    }
 }

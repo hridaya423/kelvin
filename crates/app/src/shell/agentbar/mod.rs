@@ -15,16 +15,19 @@ use serde_json::Value;
 pub use view::view;
 
 use super::State;
+use crate::theme::space;
 use agents::{Agent, Ask};
 use run::{Ended, Process, Said};
 use store::{Conversation, Outcome, Turn};
 
 const STEP_WORDS: usize = 64;
-pub const LIFT: f32 = crate::theme::space::CONTROL + 16.0;
+pub const LIFT: f32 = space::CONTROL + 16.0;
 
 pub struct Home {
     pub store: PathBuf,
+    pub work: PathBuf,
     pub config: PathBuf,
+    pub consent: PathBuf,
     pub dirs: Vec<PathBuf>,
     pub kelvin: Option<PathBuf>,
 }
@@ -33,7 +36,24 @@ impl Home {
     pub fn of_this_computer() -> Home {
         let base = kelvin_plugins::config_dir().join("agent");
         let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
-        Home { store: base.join("conversations"), config: base.join("agents.json"), kelvin: kelvin_cli(&dirs), dirs }
+        Home { store: base.join("conversations"), work: base.join("work"), config: base.join("agents.json"), consent: base.join("consent.json"), kelvin: kelvin_cli(&dirs), dirs }
+    }
+
+    pub fn in_folder(base: &Path, dirs: Vec<PathBuf>, kelvin: Option<PathBuf>) -> Home {
+        Home { store: base.join("store"), work: base.join("work"), config: base.join("agents.json"), consent: base.join("consent.json"), dirs, kelvin }
+    }
+
+    fn consented(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.consent).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    fn consent_to(&self, key: String) -> std::io::Result<()> {
+        let mut keys = self.consented();
+        keys.push(key);
+        if let Some(dir) = self.consent.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&self.consent, serde_json::to_string_pretty(&keys).expect("strings serialize") + "\n")
     }
 }
 
@@ -63,6 +83,7 @@ pub struct Bar {
     pub project: Option<PathBuf>,
     pub conversation: Conversation,
     pub running: Option<Running>,
+    pub asked: Option<String>,
     runs: u64,
 }
 
@@ -89,13 +110,16 @@ impl Bar {
 
     fn scan(&mut self) {
         let home = self.home.get_or_insert_with(Home::of_this_computer);
-        let mut found = agents::detect(&home.dirs);
+        let found = agents::detect(&home.dirs);
         self.problem = None;
-        match agents::configured(&home.config, &home.dirs) {
-            Ok(listed) => found.extend(listed),
-            Err(problem) => self.problem = Some(problem),
-        }
-        self.agents = found;
+        let own = match agents::configured(&home.config, &home.dirs, |name| std::env::var(name).ok()) {
+            Ok(own) => own,
+            Err(problem) => {
+                self.problem = Some(problem.to_string());
+                Vec::new()
+            }
+        };
+        self.agents = agents::listed(found, own);
         let remembered = self.conversation.agent.as_ref().and_then(|name| self.agents.iter().position(|agent| &agent.name == name));
         self.chosen = remembered.unwrap_or(0);
     }
@@ -114,10 +138,14 @@ fn follow_project(s: &mut State) {
     stop(s);
     let bar = &mut s.agent_bar;
     bar.project = project;
-    bar.conversation = match (bar.file(), &bar.project) {
+    let (conversation, problem) = match (bar.file(), &bar.project) {
         (Some(file), Some(project)) => Conversation::load(&file, project),
-        _ => Conversation::default(),
+        _ => (Conversation::default(), None),
     };
+    bar.conversation = conversation;
+    if problem.is_some() {
+        bar.problem = problem;
+    }
     if let Some(turn) = bar.turn() {
         turn.outcome = Outcome::Stopped;
     }
@@ -130,7 +158,7 @@ pub fn toggle(s: &mut State) {
         s.agent_bar.open = false;
         return;
     }
-    if s.agent_bar.home.is_none() || s.agent_bar.agents.is_empty() {
+    if s.agent_bar.running.is_none() {
         s.agent_bar.scan();
     }
     follow_project(s);
@@ -178,15 +206,31 @@ pub fn submit(s: &mut State) {
         s.agent_bar.problem = Some("The kelvin command is missing beside Kelvin. Reinstall Kelvin so that agents can reach the design.".to_owned());
         return;
     };
+    let work_base = home.work.clone();
+    let consented = home.consented();
+    let Some(project) = s.agent_bar.project.clone() else { return };
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    if let agents::Reach::Files(reason) = agent.reach(&vars) {
+        let key = agent.key();
+        if !consented.contains(&key) {
+            if s.agent_bar.asked.as_ref() != Some(&key) {
+                s.agent_bar.asked = Some(key);
+                s.agent_bar.problem = Some(format!("{reason}. Press Return again to run it anyway; Kelvin asks once."));
+                return;
+            }
+            let home = s.agent_bar.home.as_ref().expect("the home is set above");
+            if let Err(error) = home.consent_to(key) {
+                eprintln!("kelvin: the choice to run {} was not saved to {}: {error}", agent.name, home.consent.display());
+            }
+        }
+    }
+    s.agent_bar.asked = None;
     s.agent_bar.runs += 1;
     let run = format!("{}-{}", std::process::id(), s.agent_bar.runs);
-    let store = home.store.clone();
-    let mcp_file = store.join(format!("mcp-{run}.json"));
+    let work = work_base.join(store::key_of(&project));
     let session = s.agent_bar.conversation.sessions.get(&agent.name).cloned();
-    let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, run: &run, mcp_file: &mcp_file });
-    let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).filter(|dir| dir.is_dir()).unwrap_or_else(std::env::temp_dir);
-    let written = std::fs::create_dir_all(&store).and_then(|()| std::fs::write(&mcp_file, &launch.mcp_config));
-    let started = written.and_then(|()| Process::start(&launch, &dir, s.waker.clone()));
+    let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, run: &run, work: &work }, vars);
+    let started = Process::start(&launch, &work, s.waker.clone());
     let now = s.ui.now;
     let bar = &mut s.agent_bar;
     bar.conversation.agent = Some(agent.name.clone());
@@ -213,14 +257,7 @@ pub fn stop(s: &mut State) {
     if let Some(turn) = bar.turn() {
         turn.outcome = Outcome::Stopped;
     }
-    remove_config(bar, &running.run);
     bar.save();
-}
-
-fn remove_config(bar: &Bar, run: &str) {
-    if let Some(home) = &bar.home {
-        let _ = std::fs::remove_file(home.store.join(format!("mcp-{run}.json")));
-    }
 }
 
 pub fn poll(s: &mut State) -> bool {
@@ -269,13 +306,20 @@ pub fn poll(s: &mut State) -> bool {
                 (false, true) => Outcome::Failed(last_error.unwrap_or_else(|| format!("{agent} stopped without an answer"))),
             };
         }
-        remove_config(bar, &running.run);
         bar.save();
         if s.agents.pending.as_ref().is_some_and(|pending| running.sessions.contains(&pending.session)) {
             s.settle_proposal(false);
         }
     }
     changed
+}
+
+pub fn waiting(s: &State) -> bool {
+    s.agent_bar.running.as_ref().is_some_and(|run| s.agents.pending.as_ref().is_some_and(|pending| run.sessions.contains(&pending.session)))
+}
+
+pub fn covered_below(s: &State) -> f32 {
+    if s.agent_bar.open && waiting(s) { space::EDGE + LIFT + view::WAITING_H + space::EDGE } else { 0.0 }
 }
 
 pub fn joined(s: &mut State, session: u64, run: Option<&str>) {

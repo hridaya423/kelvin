@@ -19,7 +19,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "Runs DRC on the whole board, a box, the area around a target, or named parts; ERC with `erc: true`; a design review with `review: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).",
+        description: "Runs DRC on the whole board, a box, the area around a target, or named parts; ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).",
         schema: check_schema,
     },
     ToolDef {
@@ -94,7 +94,9 @@ fn check_schema() -> Value {
     object(
         json!({
             "erc": { "type": "boolean", "description": "ERC on the schematic instead of DRC." },
-            "review": { "type": "boolean" },
+            "review": { "type": "boolean", "description": "Design review instead of DRC." },
+            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: of decoupling, pairs, thermal, crystal, power." },
+            "pin": { "type": "boolean", "description": "Review: pin shown findings." },
             "box": mm_box(),
             "near": place(),
             "radius": { "type": "number", "description": "mm around `near`. Default 5." },

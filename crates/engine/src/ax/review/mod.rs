@@ -1,4 +1,5 @@
 mod layout;
+mod parts;
 pub mod pins;
 mod power;
 mod rails;
@@ -19,23 +20,25 @@ use super::geometry::arc_points;
 use super::names::{Names, pad_label};
 use super::{Hint, mm};
 
-pub use rails::{Rail, rail_of};
+pub use rails::{Rail, ground_named, volts_of};
 
-pub const DECOUPLING_REACH_MM: f64 = 5.0;
+pub const DECOUPLING_REACH_MM: f64 = 6.0;
+pub const USB2_SKEW_MM: f64 = 1.27;
+pub const SERIAL_SKEW_MM: f64 = 0.127;
+pub const DDR_SKEW_MM: f64 = 0.15;
 pub const CRYSTAL_LOOP_MM2: f64 = 50.0;
 pub const CRYSTAL_REACH_MM: f64 = 10.0;
-pub const PAIR_SKEW_MM: f64 = 0.5;
 pub const POWER_TRACK_MM: f64 = 0.2;
+pub const POWER_TRACK_LENGTH_MM: f64 = 3.0;
 pub const TOMBSTONE_PAD_MM: f64 = 1.0;
 pub const DEFAULT_PER_CHECK: usize = 5;
 
-pub const CHECKS: [(&str, &str); 6] = [
-    ("power", "rails named by voltage; a rail that reaches one pad, two names for one voltage, power tracks under 0.2 mm"),
-    ("decoupling", "each IC power pin has a capacitor from that rail to ground within 5 mm"),
-    ("crystal", "crystal, load capacitors and driver pins span under 50 mm2; driver pin within 10 mm"),
-    ("pairs", "P/N nets routed side by side for half their length or more differ in length by 0.5 mm or less and use the same number of vias"),
-    ("thermal", "through-hole leads of parts with two or more pads join pours with thermal reliefs; two-pad SMD parts with pads up to 1 mm join on both pads or neither"),
-    ("silk", "the strokes of visible silkscreen references 0.3 mm or taller touch no exposed pad and no other reference"),
+pub const CHECKS: [(&str, &str); 5] = [
+    ("power", "rails are nets with power_in or power_out pins or a power symbol; advisory: a rail with one pad, two names for one voltage, power tracks under 0.2 mm and over 3 mm long (Kelvin heuristics)"),
+    ("decoupling", "each active part's power_in pin has a capacitor from that rail to ground within 6 mm (Microchip, Decoupling Capacitors: pin to capacitor within one-quarter inch); sockets, connectors and passives are skipped"),
+    ("crystal", "advisory: the crystal, its load capacitors and the IC pins on its nets span under 50 mm2, the IC pin within 10 mm (Kelvin heuristics; ST AN2867 gives no number)"),
+    ("pairs", "P/N nets routed side by side: USB 2.0 skew 1.27 mm (TI SPRAAR7J: 50 mil), PCIe, SATA, USB 3, HDMI 0.127 mm (SPRAAR7J: 5 mil), DDR strobes and clocks 0.15 mm (Intel Agilex 7 DDR4: under 1 ps, at 6.7 ps/mm); advisory for other pairs"),
+    ("thermal", "through-hole leads join pours through thermal reliefs (IPC-2221A 9.1.3), one finding per pour; advisory: two-pad SMD parts with pads up to 1 mm joined solidly on one pad only"),
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -54,6 +57,7 @@ pub struct ReviewArgs {
 pub enum Severity {
     Warning,
     Info,
+    Advisory,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,8 +96,10 @@ pub struct RailRow {
 pub struct Review {
     pub warnings: usize,
     pub infos: usize,
+    pub advisories: usize,
     pub checks: Vec<CheckRow>,
     pub findings: Vec<Finding>,
+    pub advisory: Vec<Finding>,
     pub rails: Vec<RailRow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<pins::Pinned>,
@@ -109,12 +115,18 @@ struct Raw {
     items: Vec<String>,
     parts: Vec<String>,
     detail: String,
+    size: f64,
 }
 
 impl Raw {
     fn new(severity: Severity, at: V2, items: Vec<String>, detail: String) -> Raw {
         let parts = items.iter().map(|item| item.split('.').next().unwrap_or(item).to_owned()).collect();
-        Raw { severity, at, items, parts, detail }
+        Raw { severity, at, items, parts, detail, size: 0.0 }
+    }
+
+    fn sized(mut self, size: f64) -> Raw {
+        self.size = size;
+        self
     }
 }
 
@@ -137,44 +149,48 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
             .collect::<Result<_, _>>()?,
     };
     let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_CHECK);
-    let rails = rails::Rails::of(board);
-    let mut review = Review { warnings: 0, infos: 0, checks: Vec::new(), findings: Vec::new(), rails: Vec::new(), pinned: None, all: Vec::new(), next: Vec::new() };
+    let design = engine.design();
+    let rails = rails::Rails::of(design, board);
+    let parts = parts::Parts::of(design, names, board);
+    let mut review = Review { warnings: 0, infos: 0, advisories: 0, checks: Vec::new(), findings: Vec::new(), advisory: Vec::new(), rails: Vec::new(), pinned: None, all: Vec::new(), next: Vec::new() };
     for (check, rule) in CHECKS.iter().filter(|(name, _)| wanted.contains(name)) {
         let pass = match *check {
             "power" => {
-                let (pass, rows) = power::power(board, &rails);
+                let (pass, rows) = power::power(board, &rails, &parts);
                 review.rails = rows;
                 pass
             }
-            "decoupling" => power::decoupling(board, &rails),
-            "crystal" => signals::crystals(board, &rails),
+            "decoupling" => power::decoupling(board, &rails, &parts),
+            "crystal" => signals::crystals(board, &rails, &parts),
             "pairs" => signals::pairs(board),
-            "thermal" => layout::thermal(board),
-            _ => layout::silk(board),
+            _ => layout::thermal(board),
         };
         let mut found = pass.found;
-        found.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.items.cmp(&b.items)));
-        let shown = found.len().min(per_rule);
-        for (k, raw) in found.into_iter().enumerate() {
+        found.sort_by(|a, b| a.severity.cmp(&b.severity).then(b.size.total_cmp(&a.size)).then(a.items.cmp(&b.items)));
+        let (mut shown_findings, mut shown_advisory) = (0, 0);
+        for raw in found {
             let n = review.all.len() + 1;
             let finding = Finding { n, check, severity: raw.severity, x: mm(raw.at.x.into()), y: mm(raw.at.y.into()), items: raw.items.join(", "), detail: raw.detail, at: raw.at, parts: raw.parts };
-            match finding.severity {
-                Severity::Warning => review.warnings += 1,
-                Severity::Info => review.infos += 1,
-            }
-            if k < shown {
-                review.findings.push(finding.clone());
+            let (count, shown, list) = match finding.severity {
+                Severity::Warning => (&mut review.warnings, &mut shown_findings, &mut review.findings),
+                Severity::Info => (&mut review.infos, &mut shown_findings, &mut review.findings),
+                Severity::Advisory => (&mut review.advisories, &mut shown_advisory, &mut review.advisory),
+            };
+            *count += 1;
+            if *shown < per_rule {
+                *shown += 1;
+                list.push(finding.clone());
             }
             review.all.push(finding);
         }
         let found = review.all.iter().filter(|finding| finding.check == *check).count();
-        review.checks.push(CheckRow { check, looked_at: pass.looked_at, found, shown, rule });
+        review.checks.push(CheckRow { check, looked_at: pass.looked_at, found, shown: shown_findings + shown_advisory, rule });
     }
     if let Some(first) = review.findings.first() {
         let span = 4.0;
         review.next.push(Hint::new("render", "the first finding").arg("box", serde_json::json!([first.x - span, first.y - span, first.x + span, first.y + span])).arg("annotate", serde_json::json!(["refs"])));
     }
-    if review.findings.len() < review.all.len() {
+    if review.findings.len() + review.advisory.len() < review.all.len() {
         let mut every = Hint::new("check", "every finding of each check").arg("review", true);
         if let Some(checks) = &args.checks {
             every = every.arg("checks", serde_json::json!(checks));
@@ -189,10 +205,6 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
 
 fn letters(reference: &str) -> String {
     reference.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase()
-}
-
-fn is_ic(footprint: &Footprint) -> bool {
-    matches!(letters(footprint.reference()).as_str(), "U" | "IC")
 }
 
 fn distance_mm(a: V2, b: V2) -> f64 {
@@ -221,10 +233,6 @@ fn track_length_mm(board: &Board, net: i32) -> (f64, usize) {
         }
     }
     (length, vias)
-}
-
-fn pad_name(footprint: &Footprint, index: usize) -> String {
-    pad_label(footprint, index)
 }
 
 fn listed(items: &[String], most: usize) -> String {

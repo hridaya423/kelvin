@@ -52,6 +52,7 @@ pub fn ghost(s: &mut State) {
     let Some(moved) = part("U2").or_else(|| board.footprints.first().map(|fp| fp.uuid.to_string())) else { return };
     s.agents.sessions.push((1, "Claude".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [moved], "dx": 3_000_000 }) }], None, reply);
+    let asked = Call { command: "item.move".into(), args: json!({ "ids": ["U2"], "dx": 3 }) };
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [moved], "dx": 3_000_000 }) }], Some(vec![asked]), None, reply);
     s.agent_status("edit".into());
 }

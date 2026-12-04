@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use rune::Waker;
 use serde_json::Value;
 
-use super::agents::Launch;
+use super::agents::{Launch, session_id_ok};
 
 const KEPT_ERRORS: usize = 6;
 
@@ -27,7 +27,7 @@ pub fn read_line(line: &str) -> Vec<Said> {
     let Some(event) = serde_json::from_str::<Value>(line).ok().filter(Value::is_object) else { return vec![Said::Note(line.to_owned())] };
     let mut said = Vec::new();
     for key in ["session_id", "sessionId", "thread_id"] {
-        if let Some(id) = event.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()) {
+        if let Some(id) = event.get(key).and_then(Value::as_str).filter(|id| session_id_ok(id)) {
             said.push(Said::Session(id.to_owned()));
             break;
         }
@@ -103,13 +103,22 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
 }
 
 impl Process {
-    pub fn start(launch: &Launch, dir: &Path, waker: Option<Waker>) -> std::io::Result<Process> {
-        let mut command = Command::new(&launch.program);
-        command.args(&launch.args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        for (key, value) in &launch.env {
-            command.env(key, value);
+    pub fn start(launch: &Launch, work: &Path, waker: Option<Waker>) -> std::io::Result<Process> {
+        std::fs::create_dir_all(work)?;
+        for (file, text) in &launch.files {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(file, text)?;
         }
+        let mut command = Command::new(&launch.program);
+        command.args(&launch.args).current_dir(work).env_clear().envs(launch.env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn()?;
+        let mut stdin = child.stdin.take().expect("stdin is piped");
+        let prompt = launch.stdin.clone();
+        let _ = std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
         let (send, said) = channel();
         let errors = Arc::new(Mutex::new(VecDeque::new()));
         spawn_reader(child.stdout.take().expect("stdout is piped"), Some(send), errors.clone(), waker.clone());

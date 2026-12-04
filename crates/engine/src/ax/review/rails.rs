@@ -1,6 +1,17 @@
 use crate::font::strings::unescape_string;
 use crate::pcb::board::Board;
 
+use std::collections::HashMap;
+
+use crate::core::Design;
+use crate::font::strings::unescape_string;
+use crate::pcb::board::Board;
+use crate::sch::field::FieldId;
+use crate::sch::lib_symbol::PowerKind;
+use crate::sch::screen::SchItem;
+
+use super::parts::is_power_pin;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rail {
     Ground,
@@ -8,28 +19,33 @@ pub enum Rail {
     Signal,
 }
 
-const GROUND_WORDS: [&str; 4] = ["GND", "VSS", "EARTH", "0V"];
-const POWER_PREFIXES: [&str; 19] = ["VCC", "VDD", "VBUS", "VBAT", "VIN", "VSYS", "VCCIO", "AVCC", "AVDD", "DVDD", "DVCC", "VDDA", "VDDIO", "VDDQ", "VCORE", "VPP", "VMOT", "VLED", "V+"];
-const SIGNAL_WORDS: [&str; 15] = ["_EN", "EN_", "ENABLE", "SENSE", "_PG", "PGOOD", "FB", "DET", "MON", "CTRL", "ADC", "_OK", "BUT", "BTN", "KEY"];
+const GROUND_SYMBOL_WORDS: [&str; 4] = ["GND", "VSS", "EARTH", "CHASSIS"];
+const POWER_FLAG: &str = "PWR_FLAG";
 
-pub fn rail_of(net: &str) -> Rail {
+pub fn ground_named(net: &str) -> bool {
     let shown = unescape_string(net);
     let leaf = shown.rsplit('/').next().unwrap_or(&shown).trim().to_ascii_uppercase();
-    if leaf.is_empty() || leaf.starts_with("NET-(") || leaf.starts_with("UNCONNECTED-(") {
-        return Rail::Signal;
+    leaf == "0V" || leaf.starts_with("GND") || leaf.ends_with("GND") || leaf.starts_with("VSS") || leaf.starts_with("EARTH")
+}
+
+fn power_symbols(design: &Design) -> HashMap<String, bool> {
+    let mut found = HashMap::new();
+    let Some(schematic) = design.schematic.as_ref() else { return found };
+    for loaded in &schematic.screens {
+        let screen = &loaded.screen;
+        for item in &screen.items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let Some(lib) = screen.lib_symbols.get(&symbol.sch_symbol_library_name()) else { continue };
+            if lib.power != PowerKind::Global || symbol.lib_id.item_name.eq_ignore_ascii_case(POWER_FLAG) {
+                continue;
+            }
+            let Some(value) = symbol.fields.iter().find(|field| field.id == FieldId::Value).map(|field| field.text.text.clone()) else { continue };
+            let item = symbol.lib_id.item_name.to_ascii_uppercase();
+            let ground = GROUND_SYMBOL_WORDS.iter().any(|word| item.contains(word)) || ground_named(&value);
+            found.insert(value, ground);
+        }
     }
-    if GROUND_WORDS.iter().any(|word| leaf == *word || leaf.starts_with(word) || leaf.ends_with(word)) {
-        return Rail::Ground;
-    }
-    if SIGNAL_WORDS.iter().any(|word| leaf.contains(word)) {
-        return Rail::Signal;
-    }
-    let volts = volts_of(&leaf);
-    let signed = leaf.starts_with('+') || leaf.starts_with('-');
-    if (signed && volts.is_some()) || POWER_PREFIXES.iter().any(|prefix| leaf.starts_with(prefix)) || volts.is_some() {
-        return Rail::Power(volts);
-    }
-    Rail::Signal
+    found
 }
 
 pub fn volts_of(name: &str) -> Option<f64> {
@@ -76,8 +92,31 @@ pub struct Rails {
 }
 
 impl Rails {
-    pub fn of(board: &Board) -> Rails {
-        Rails { of: board.nets.iter().enumerate().map(|(code, name)| if code == 0 { Rail::Signal } else { rail_of(name) }).collect() }
+    pub fn of(design: &Design, board: &Board) -> Rails {
+        let symbols = power_symbols(design);
+        let mut powered = vec![false; board.nets.len()];
+        for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| is_power_pin(pad)) {
+            if let Some(slot) = usize::try_from(pad.net).ok().and_then(|code| powered.get_mut(code)) {
+                *slot = true;
+            }
+        }
+        let of = board
+            .nets
+            .iter()
+            .enumerate()
+            .map(|(code, name)| {
+                let shown = unescape_string(name);
+                match symbols.get(&shown).or_else(|| symbols.get(name)) {
+                    _ if code == 0 => Rail::Signal,
+                    Some(true) => Rail::Ground,
+                    Some(false) => Rail::Power(volts_of(&shown)),
+                    None if !powered[code] => Rail::Signal,
+                    None if ground_named(name) => Rail::Ground,
+                    None => Rail::Power(volts_of(&shown)),
+                }
+            })
+            .collect();
+        Rails { of }
     }
 
     pub fn rail(&self, net: i32) -> Rail {

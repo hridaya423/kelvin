@@ -65,10 +65,11 @@ class Direct:
 
 
 def main():
-    prompt = argument("-p", "")
+    prompt = sys.stdin.read()
     session = argument("--resume") or "stand-in-%d" % os.getpid()
-    with open(argument("--mcp-config")) as file:
-        server = json.load(file)["mcpServers"]["kelvin"]
+    with open("stand-in-record.json", "w") as record:
+        json.dump({"cwd": os.getcwd(), "argv": sys.argv[1:], "env": sorted(os.environ), "prompt": prompt}, record)
+    server = json.loads(argument("--mcp-config"))["mcpServers"]["kelvin"]
     emit({"type": "system", "subtype": "init", "session_id": session, "tools": []})
     kelvin = Mcp(server) if os.path.exists(server["command"]) else Direct(server)
     calls = [("summary", {})]

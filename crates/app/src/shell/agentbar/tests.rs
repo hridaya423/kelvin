@@ -287,6 +287,22 @@ fn a_waiting_proposal_is_framed_above_the_open_bar() {
 }
 
 #[test]
+fn a_schematic_proposal_shows_where_the_symbol_was() {
+    let (mut s, dir) = with_bar("sheet");
+    let current = s.sheets.as_ref().map_or(0, |sheets| sheets.current);
+    let id = s.doc.components.iter().flat_map(|component| &component.symbols).find(|symbol| symbol.sheet == current).map(|symbol| symbol.id).expect("a symbol on the sheet");
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let (reply, _answer) = std::sync::mpsc::channel();
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
+    assert_eq!(s.ui.view, crate::shell::View::Schematic);
+    let pending = s.agents.pending.as_ref().unwrap();
+    let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
+    assert!(now.0.x > was.0.x && now.0.y == was.0.y, "the box moves right: {was:?} to {now:?}");
+    assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn time_of_calls_temporary() {
     for name in std::env::var("KELVIN_TIME_BOARDS").unwrap_or_default().split(',').filter(|name| !name.is_empty()) {
         let dir = scratch(&format!("time-{name}"));

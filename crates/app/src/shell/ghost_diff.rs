@@ -349,7 +349,43 @@ fn move_arrow(s: &State, shape: Shape, was: &Piece, now: &Piece, halo: rune::Col
     arrow(shape, from, to, OUTLINE + 0.5, color)
 }
 
+fn sheet_overlay(s: &State) -> Vec<El> {
+    let Some(pending) = s.agents.pending.as_ref().filter(|_| s.ui.view == View::Schematic) else { return Vec::new() };
+    let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { return Vec::new() };
+    let c = &s.theme.c;
+    let corners = |(lo, hi): (V2, V2)| [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].map(|p| screen(s, p));
+    let centre = |(lo, hi): (V2, V2)| V2::new(lo.x / 2 + hi.x / 2, lo.y / 2 + hi.y / 2);
+    let (from, to) = (centre(was), centre(now));
+    if from == to {
+        return Vec::new();
+    }
+    let (was_points, now_points) = (corners(was), corners(now));
+    let mut shape = outline(Shape::new().fill(was_points.to_vec(), c.ink.alpha(0.06)), &was_points, c.ink_muted.alpha(0.7));
+    let below = was_points.iter().chain(&now_points).map(|p| p[1]).fold(f32::MIN, f32::max) + ARROW_GAP;
+    let (a, b) = (screen(s, from), screen(s, to));
+    let shift = below - a[1].min(b[1]);
+    let (a, b) = ([a[0], a[1] + shift], [b[0], b[1] + shift]);
+    shape = arrow(shape, a, b, OUTLINE + 2.0 * ARROW_HALO, c.panel);
+    shape = arrow(shape, a, b, OUTLINE + 0.5, c.accent);
+    let moved = mm(i64::from(to.x - from.x) * i64::from(super::SCH_IU_NM)).hypot(mm(i64::from(to.y - from.y) * i64::from(super::SCH_IU_NM)));
+    let label = pending.asked.first().and_then(|call| call.args.get("ids")).and_then(|ids| ids.as_array()).and_then(|ids| ids.first()).and_then(|id| id.as_str()).filter(|id| Kiid::parse(id).is_none()).unwrap_or("moved").to_owned();
+    let at = [a[0].max(b[0]), b[1]];
+    vec![
+        canvas(shape).key("ghost-sheet").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once()),
+        el().key("ghost-sheet-move")
+            .pin(Some(at[0].round() + 4.0), Some(at[1].round() + 4.0), None, None)
+            .px(4.0)
+            .radius(radius::KEYCAP)
+            .fill(c.accent)
+            .transition(motion::at_once())
+            .child(text(format!("{label} {moved:.2} mm")).font(ty::MICRO).color(c.accent_ink)),
+    ]
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
+    if s.ui.view == View::Schematic {
+        return sheet_overlay(s);
+    }
     let Some(ghost) = s.agents.ghost.as_ref().filter(|_| s.ui.view == View::Board && s.agents.pending.is_some()) else { return Vec::new() };
     let c = &s.theme.c;
     let (add_fill, add_edge) = (c.accent.alpha(0.28), c.accent);

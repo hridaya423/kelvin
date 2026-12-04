@@ -39,6 +39,7 @@ pub struct Pending {
     pub change: Change,
     pub changed: HashSet<Kiid>,
     pub bounds: Option<(V2, V2)>,
+    pub was: Option<Option<(V2, V2)>>,
     pub named: Option<Out>,
     pub reply: Option<Sender<Result<Value, String>>>,
 }
@@ -408,7 +409,7 @@ impl State {
         });
         let on_board = ghost.as_ref().and_then(|ghost| ghost.bounds());
         self.agents.ghost = ghost;
-        self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, named, reply: Some(reply) });
+        self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, was: None, named, reply: Some(reply) });
         if let (Some(area), None) = (on_board, sheet) {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
@@ -460,6 +461,12 @@ impl State {
         if !self.pending_here() {
             return false;
         }
+        if self.agents.pending.as_ref().is_some_and(|pending| pending.was.is_none() && matches!(pending.change, Change::Calls(_))) {
+            let was = self.sheet_box_now();
+            if let Some(pending) = self.agents.pending.as_mut() {
+                pending.was = Some(was);
+            }
+        }
         let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let eeschema = &self.ui.eeschema;
@@ -489,6 +496,14 @@ impl State {
         }
         self.canvases[SHEET].scene = built.scene;
         true
+    }
+
+    fn sheet_box_now(&self) -> Option<(V2, V2)> {
+        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_ref(), self.engine.as_ref(), &self.sheets) else { return None };
+        let schematic = engine.design().schematic.as_ref()?;
+        let built = sheets.scene_of(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
+        let handles: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
+        box_of(&built.scene, &handles)
     }
 
     pub fn settle_proposal(&mut self, accept: bool) {

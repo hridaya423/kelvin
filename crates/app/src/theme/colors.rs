@@ -55,6 +55,7 @@ pub struct Colors {
     pub bus: Color,
     pub shadow: Color,
     pub scrim: Color,
+    pub axes: [[u8; 3]; 3],
 }
 
 impl Colors {
@@ -86,6 +87,7 @@ impl Colors {
             bus: oklch(0.72, 0.11, 262.0),
             shadow: oklcha(0.08, 0.02, HUE, 0.42),
             scrim: oklcha(0.1, 0.015, HUE, 0.5),
+            axes: [[224, 107, 97], [115, 194, 133], [115, 158, 242]],
         }
     }
 
@@ -117,6 +119,7 @@ impl Colors {
             bus: oklch(0.5, 0.13, 262.0),
             shadow: oklcha(0.3, 0.02, PORCELAIN_HUE, 0.16),
             scrim: oklcha(0.3, 0.01, PORCELAIN_HUE, 0.28),
+            axes: [[189, 77, 56], [56, 138, 87], [56, 107, 184]],
         }
     }
 }

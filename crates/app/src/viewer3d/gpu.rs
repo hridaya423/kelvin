@@ -34,6 +34,7 @@ impl Viewer3dGpu {
         let key = f.device_key();
         let (device, queue) = (f.device, f.queue);
         let scale = f.rt.env.scale;
+        let axes = f.rt.state.theme.c.axes.map(|axis| axis.map(|channel| f32::from(channel) / 255.0));
         let preview = &mut f.rt.state.viewer3d.preview;
         let Some(built) = &preview.built else { return };
         if self.preview.as_ref().is_none_or(|gpu| gpu.key != key) {
@@ -48,6 +49,7 @@ impl Viewer3dGpu {
         preview.scale = scale;
         preview.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
         preview.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
+        preview.gizmo.set_axis_colors(axes);
         gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &preview.camera, &preview.gizmo, &[], size, preview.moving);
     }
 
@@ -56,6 +58,7 @@ impl Viewer3dGpu {
         let key = f.device_key();
         let (device, queue) = (f.device, f.queue);
         let waker = f.rt.state.waker.clone();
+        let axes = f.rt.state.theme.c.axes.map(|axis| axis.map(|channel| f32::from(channel) / 255.0));
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
@@ -70,6 +73,7 @@ impl Viewer3dGpu {
         viewer.scale = f.rt.env.scale;
         viewer.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
+        viewer.gizmo.set_axis_colors(axes);
         if viewer.cfg.render_engine != 0 {
             viewer.tracing.advance(&built.raytrace, &viewer.camera, [size.0, size.1], viewer.generation, waker);
             if let Some(picture) = &viewer.tracing.picture {

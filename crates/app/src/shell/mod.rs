@@ -3048,9 +3048,9 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
-            Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
-            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
-            None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
+            Some(blocks) => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).child(blocks),
+            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).children(search_pane::view(s)),
+            None if s.net_inspector.is_some() => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),

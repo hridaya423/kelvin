@@ -97,7 +97,7 @@ pub struct Viewer3d {
     pub generation: u64,
     mouse_is_moving: bool,
     pub scale: f32,
-    model_cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
+    model_cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
     pub color_settings: ColorSettings,
@@ -483,14 +483,16 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = viewer.shown_parts().model_cache(engine.project.as_ref(), &board_dir);
-            viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
+        let parts = viewer.shown_parts();
+        let key = (board_dir, parts.fill_missing);
+        if viewer.model_cache.as_ref().is_none_or(|(known, _)| *known != key) {
+            let cache = parts.model_cache(engine.project.as_ref(), &key.0);
+            viewer.model_cache = Some((key, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
-        let synthesized = viewer.shown_parts().synthesized();
+        let synthesized = parts.synthesized();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
         let reported = stage.clone();
@@ -628,9 +630,12 @@ impl State {
 
     fn toggle_raytracing(&mut self) -> bool {
         let viewer = &mut self.viewer3d;
+        let before = viewer.shown_parts();
         viewer.set_cfg(|cfg| cfg.render_engine = i32::from(cfg.render_engine == 0));
         viewer.tracing.invalidate();
-        if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.scene_engine == 0)) {
+        if viewer.shown_parts() != before {
+            self.refresh_model_parts();
+        } else if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.scene_engine == 0)) {
             self.new_3d_display();
         }
         true

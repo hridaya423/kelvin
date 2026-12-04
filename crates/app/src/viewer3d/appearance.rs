@@ -557,7 +557,7 @@ fn presets(s: &State, adapter: &BoardAdapter) -> El {
 
 fn missing_model_rows(s: &State) -> El {
     let parts = s.viewer3d.parts;
-    let fill = (!s.viewer3d.look.studio).then(|| {
+    let fill = (!s.viewer3d.studio_shown()).then(|| {
         check_row(s, "fill-models3d", "Fill in missing models", parts.fill_missing, Vec::new(), |s| {
             let parts = s.viewer3d.parts;
             s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, ..parts });

@@ -91,11 +91,16 @@ pub struct Remote {
 }
 
 pub fn attach(port: Option<&str>) -> i32 {
-    let port = port
-        .map(str::to_string)
-        .or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok())
-        .map_or(Ok(ATTACH_PORT), |p| p.parse::<u16>())
-        .unwrap_or(ATTACH_PORT);
+    let port = match port.map(str::to_string).or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok()) {
+        None => ATTACH_PORT,
+        Some(word) => match word.parse::<u16>() {
+            Ok(port) => port,
+            Err(_) => {
+                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {ATTACH_PORT}");
+                return 2;
+            }
+        },
+    };
     let stream = match TcpStream::connect(("127.0.0.1", port)) {
         Ok(stream) => stream,
         Err(error) => {

@@ -8,6 +8,8 @@ use crate::core::checks::{DrcInput, erc_input, run_erc};
 use crate::core::pcb_item::{BoardRef, ids};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
@@ -172,6 +174,7 @@ fn clipped(zone: &Zone, hull: &Box2I) -> Zone {
     let mut zone = zone.clone();
     for fill in zone.fills.values_mut() {
         let mut kept = Vec::new();
+        let mut cut = ShapePolySet::new();
         for outline in &fill.outlines {
             let mut bbox = Box2I::default();
             bbox.compute(&outline.points);
@@ -184,9 +187,15 @@ fn clipped(zone: &Zone, hull: &Box2I) -> Zone {
             }
             let points = clip_ring(&outline.points, hull);
             if points.len() >= 3 {
-                kept.push(LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true });
+                cut.add_outline(&ShapeLineChain::from_points(&points, true));
             }
         }
+        cut.boolean_add(&ShapePolySet::new());
+        cut.fracture(false);
+        kept.extend((0..cut.outline_count()).map(|index| {
+            let points = cut.coutline(index).cpoints().to_vec();
+            LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
+        }));
         fill.outlines = kept;
         fill.islands.clear();
     }
@@ -405,6 +414,7 @@ fn sub_board(board: &Board, names: &Names, scope: &Scope, margin: i32) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ax::nm;
 
     #[test]
     fn a_ring_is_cut_to_the_window() {
@@ -416,5 +426,22 @@ mod tests {
         let triangle = clip_ring(&[V2::new(5, 5), V2::new(15, 5), V2::new(5, 15)], &window);
         assert_eq!(triangle, [V2::new(5, 10), V2::new(5, 5), V2::new(10, 5), V2::new(10, 10), V2::new(10, 10)]);
         assert!(clip_ring(&[V2::new(20, 20), V2::new(30, 20), V2::new(30, 30)], &window).is_empty());
+    }
+
+    #[test]
+    fn a_window_through_a_zone_fill_adds_no_violation() {
+        let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
+        let dir = std::env::temp_dir().join("kelvin-ax-region-window");
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let engine = Engine::open(&dir.join("pic_programmer.kicad_pcb")).unwrap();
+        let whole = engine.ax().drc(&Scope::Board, 0).unwrap();
+        for [x1, y1, x2, y2] in [[175.0, 105.0, 191.0, 121.0], [176.0, 106.0, 190.0, 120.0], [177.0, 107.0, 189.0, 119.0]] {
+            let area = Box2I::by_corners(V2::new(nm(x1), nm(y1)), V2::new(nm(x2), nm(y2)));
+            let region = engine.ax().drc(&Scope::Area(area), 0).unwrap();
+            assert_eq!((region.errors, whole.errors), (0, 0), "{}", region.scope);
+        }
     }
 }

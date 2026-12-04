@@ -4,7 +4,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use kelvin_cli::ax::{Out, Syntax, TOOLS, Views, base64, format_of};
-use kelvin_engine::ax::{AxError, Doc, Fault, engine_docs, named, undone};
+use kelvin_engine::ax::{AxError, Doc, Edited, Fault, engine_docs, named, undone};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -285,7 +285,10 @@ impl State {
         let (diff, (changed, sheet)) = match preview {
             Ok((diff, _)) if diff.is_empty() => {
                 let _ = reply.send(Ok(match named {
-                    Some(_) => json!({ "text": format!("applied: false\ndescription: {}\nchanged: 0", describe(&calls)) }),
+                    Some(out) => {
+                        let unchanged = Edited { revision: engine.revision(), applied: false, description: describe(&calls), added: 0, changed: 0, removed: 0, items: Vec::new(), output: Vec::new(), next: Vec::new() };
+                        json!({ "text": out.text(&unchanged, &[]) })
+                    }
                     None => json!({ "diff": diff }),
                 }));
                 return;

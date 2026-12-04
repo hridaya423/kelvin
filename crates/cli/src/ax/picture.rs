@@ -59,7 +59,7 @@ impl Overlay {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderArgs {
     #[serde(default)]
@@ -126,6 +126,11 @@ pub fn render(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<(P
     };
     if args.sheet.is_some() && view == View::Board {
         return Err(AxError::argument("sheet", "sheet picks a schematic page", "pass view: schematic with it"));
+    }
+    if let Some((check, ..)) = &spot
+        && (*check == Checked::Erc) != (view == View::Schematic)
+    {
+        return Err(AxError::argument("view", "the violation belongs to the other view", "leave view out to draw the violation where it is"));
     }
     match view {
         View::Board => render_board(engine, views, &args, spot, size),
@@ -221,12 +226,15 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
                 drawn.push(format!("ratsnest: {shown} lines"));
             }
             Annotation::Drc => {
-                let (spots, revision) = checked.as_ref().expect("drc spots were gathered");
+                let (spots, source) = checked.as_ref().expect("drc spots were gathered");
                 let shown: Vec<(usize, V2)> = spots.iter().copied().filter(|&(_, at)| frame.contains(at)).collect();
-                for (numbers, at) in clustered(&shown, px(20.0)) {
-                    mark(&mut scene.scene, overlay, &mut added, &numbers, at, px);
+                for &(_, at) in &shown {
+                    ring(&mut scene.scene, overlay, &mut added, at, px);
                 }
-                drawn.push(format!("drc: {} violations of the check at revision {revision}", shown.len()));
+                for (numbers, at) in clustered(&shown, px(80.0), px(40.0)) {
+                    label(&mut scene.scene, overlay, &mut added, &numbers, beside(at, px), px);
+                }
+                drawn.push(format!("drc: {} violations from {source}", shown.len()));
             }
         }
     }
@@ -336,23 +344,23 @@ fn ratsnest(engine: &Engine, board: &Board) -> Vec<(V2, V2)> {
     edges.into_iter().filter(|edge| edge.visible).map(|edge| (edge.source_pos, edge.target_pos)).collect()
 }
 
-fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, u64), AxError> {
+fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, String), AxError> {
     let revision = engine.revision();
     let fresh = views.checked.as_ref().is_some_and(|report| report.check == Checked::Drc && report.revision == revision);
-    if !fresh {
+    let source = if fresh {
+        format!("the check at revision {revision}")
+    } else {
         views.checked = Some(engine.ax().drc(&Scope::Area(frame), 0)?);
-    }
+        "a new DRC of this box; violation numbers now follow it".to_owned()
+    };
     let report = views.checked.as_ref().expect("a DRC report is held");
-    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), report.revision))
+    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), source))
 }
 
 fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
     let schematic = engine.design().schematic.as_ref().ok_or_else(AxError::no_schematic)?;
     if !args.annotate.is_empty() {
         return Err(AxError::argument("annotate", "annotations draw on the board", "leave annotate out for a schematic sheet"));
-    }
-    if spot.is_some_and(|(check, ..)| check == Checked::Drc) {
-        return Err(AxError::argument("violation", "the last check was DRC, whose violations are on the board", "pass view: board"));
     }
     let ax = engine.ax();
     let symbol = match args.focus.as_deref() {
@@ -461,10 +469,10 @@ fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32,
     (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
 }
 
-fn clustered(spots: &[(usize, V2)], reach: i32) -> Vec<(String, V2)> {
+fn clustered(spots: &[(usize, V2)], wide: i32, tall: i32) -> Vec<(String, V2)> {
     let mut clusters: Vec<(Vec<usize>, V2)> = Vec::new();
     for &(n, at) in spots {
-        match clusters.iter_mut().find(|(_, centre)| (centre.x - at.x).abs() <= reach && (centre.y - at.y).abs() <= reach) {
+        match clusters.iter_mut().find(|(_, first)| (first.x - at.x).abs() <= wide && (first.y - at.y).abs() <= tall) {
             Some((numbers, _)) => numbers.push(n),
             None => clusters.push((vec![n], at)),
         }
@@ -482,9 +490,17 @@ fn clustered(spots: &[(usize, V2)], reach: i32) -> Vec<(String, V2)> {
 }
 
 fn mark(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
+    ring(scene, overlay, added, at, px);
+    label(scene, overlay, added, text, beside(at, px), px);
+}
+
+fn ring(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, at: V2, px: impl Fn(f64) -> i32 + Copy) {
     added.push(scene.insert(overlay.halo, &Shape::Ring { center: at, radius: px(16.0), width: px(6.0) }));
     added.push(scene.insert(overlay.marks, &Shape::Ring { center: at, radius: px(16.0), width: px(3.0) }));
-    label(scene, overlay, added, text, V2::new(at.x + px(28.0), at.y - px(18.0)), px);
+}
+
+fn beside(at: V2, px: impl Fn(f64) -> i32) -> V2 {
+    V2::new(at.x + px(28.0), at.y - px(18.0))
 }
 
 fn label(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
@@ -521,8 +537,9 @@ mod tests {
     }
 
     #[test]
-    fn close_markers_share_one_ring() {
+    fn close_markers_share_one_label() {
         let spots = [(1, V2::new(0, 0)), (2, V2::new(500, 0)), (3, V2::new(10_000, 0)), (4, V2::new(0, 900)), (5, V2::new(100, 100)), (6, V2::new(200, 200))];
-        assert_eq!(clustered(&spots, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
+        assert_eq!(clustered(&spots, 1000, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
+        assert_eq!(clustered(&spots, 10_000, 500).len(), 2);
     }
 }

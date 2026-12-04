@@ -7,6 +7,13 @@ use serde_json::{Map, Value, json};
 
 use super::{Format, Out, Reply, Syntax, Views, call};
 
+macro_rules! say {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout().lock(), $($text)*);
+    }};
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flag {
     Text,
@@ -70,7 +77,7 @@ pub fn run(argv: &[String]) -> i32 {
     match argv.first().map(String::as_str) {
         Some("setup") => setup(&argv[1..]),
         Some("--help" | "-h" | "help") => {
-            println!("{}", home_commands());
+            say!("{}", home_commands());
             0
         }
         _ => command(argv),
@@ -97,17 +104,17 @@ fn command(argv: &[String]) -> i32 {
     let mut engine = match open(parsed.project.as_deref()) {
         Ok(engine) => engine,
         Err(error) if command.is_none() => {
-            println!("{}\n{}", out.error(&error), home_commands());
+            say!("{}", out.text(&Lost { error, home: home() }, &[]));
             return 0;
         }
         Err(error) => {
-            println!("{}", out.error(&error));
+            say!("{}", out.error(&error));
             return 1;
         }
     };
     let Some(command) = command else {
         let summary = engine.ax().summary();
-        println!("{}", out.text(&summary, &summary.next));
+        say!("{}", out.text(&summary, &summary.next));
         return 0;
     };
     let mut views = Views::default();
@@ -118,29 +125,37 @@ fn command(argv: &[String]) -> i32 {
     let picture = args.remove("out").and_then(|path| path.as_str().map(PathBuf::from));
     match call(Some(&mut engine), &mut views, &[], command.tool, Value::Object(args), Syntax::Shell) {
         Ok(reply) => {
-            match write_picture(reply, picture) {
+            match write_picture(reply, picture, out) {
                 Ok(text) => {
-                    println!("{text}");
+                    say!("{text}");
                     0
                 }
                 Err(error) => {
-                    println!("{}", out.error(&error));
+                    say!("{}", out.error(&error));
                     1
                 }
             }
         }
         Err(text) => {
-            println!("{text}");
+            say!("{text}");
             1
         }
     }
 }
 
-fn write_picture(reply: Reply, path: Option<PathBuf>) -> Result<String, AxError> {
+fn write_picture(reply: Reply, path: Option<PathBuf>, out: Out) -> Result<String, AxError> {
     let Some(png) = reply.images.first() else { return Ok(reply.text) };
     let path = path.unwrap_or_else(|| PathBuf::from(DEFAULT_PICTURE));
     std::fs::write(&path, png).map_err(|error| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), error.to_string(), "pass --out with a path that can be written"))?;
-    Ok(format!("{}\npng: {}", reply.text, path.display()))
+    let png = path.display().to_string();
+    Ok(match out.format {
+        Format::Toon => format!("{}\n{}", reply.text, toon::to_string(&json!({ "png": png }))),
+        Format::Json => {
+            let mut picture: Value = serde_json::from_str(&reply.text).expect("a JSON reply parses");
+            picture["png"] = json!(png);
+            picture.to_string()
+        }
+    })
 }
 
 struct Parsed {
@@ -215,7 +230,7 @@ fn usage(message: &str, command: Option<&Command>) -> i32 {
         Some(command) => format!("usage: kelvin ax {}{}{} [{COMMON}]", command.name, command.operand.map_or(String::new(), |_| " NAME".to_owned()), flags_of(command)),
         None => home_commands(),
     };
-    println!("error: {message}\n{help}");
+    say!("error: {message}\n{help}");
     2
 }
 
@@ -248,13 +263,26 @@ fn rows() -> Vec<Row> {
     rows
 }
 
+#[derive(Serialize)]
+struct Home {
+    commands: Vec<Row>,
+    flags: &'static str,
+}
+
+#[derive(Serialize)]
+struct Lost {
+    #[serde(flatten)]
+    error: AxError,
+    #[serde(flatten)]
+    home: Home,
+}
+
+fn home() -> Home {
+    Home { commands: rows(), flags: COMMON }
+}
+
 fn home_commands() -> String {
-    #[derive(Serialize)]
-    struct Home {
-        commands: Vec<Row>,
-        flags: &'static str,
-    }
-    toon::to_string(&Home { commands: rows(), flags: COMMON })
+    toon::to_string(&home())
 }
 
 fn open(project: Option<&str>) -> Result<Engine, AxError> {
@@ -305,22 +333,22 @@ fn setup(argv: &[String]) -> i32 {
     let exe = std::env::current_exe().map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|_| "kelvin".to_owned());
     match argv {
         [flag] if flag == "--print" => {
-            println!("{}", skill());
-            println!("---\n\n# MCP registration\n\n{}", registration(&exe));
+            say!("{}", skill());
+            say!("---\n\n# MCP registration\n\n{}", registration(&exe));
             0
         }
         [flag, client] if flag == "--install" => match install(client, &exe) {
             Ok(done) => {
-                println!("{}", toon::to_string(&json!({ "installed": client, "done": done })));
+                say!("{}", toon::to_string(&json!({ "installed": client, "done": done })));
                 0
             }
             Err(error) => {
-                println!("{}", Out { format: Format::Toon, syntax: Syntax::Shell }.error(&error));
+                say!("{}", Out { format: Format::Toon, syntax: Syntax::Shell }.error(&error));
                 1
             }
         },
         _ => {
-            println!("error: setup takes --print or --install claude-code|codex|cursor\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|cursor");
+            say!("error: setup takes --print or --install claude-code|codex|cursor\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|cursor");
             2
         }
     }

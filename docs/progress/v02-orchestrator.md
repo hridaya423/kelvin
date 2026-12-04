@@ -61,6 +61,11 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04: `smooth` critic (`~/kelvin-build/critic/smooth.md`): correctness holds (21/22 settled snapshots byte-identical, one timing-only difference); the 120 Hz split budget is a net regression (more frames over 8.33 ms, longer visible settle); the route-commit gain is CPU-only (wall unchanged); frame wall times miss the targets; the 1,040 MB "floor" is the current design (critic's estimate 850 to 950 MB); the router is not blocked. Decisions: revert the budget unless a pixel-cost model makes parts fit; router on a worker thread with coalesced pointer moves (command API unchanged); merge coverage channels, target under 1,000 MB. Follow-up on Opus.
 
+- 2026-12-04: `studio3d` follow-up closed every critic finding (straight alpha, edge albedo, MSAA tonemap, slope map, Studio shows mask and silk, navigator without a classic redraw; app p95 2.10 ms on jetson with models). Merged into `v02` as `33484f650`; PC `cargo check --workspace --all-targets`: 0 errors.
+- 2026-12-04: `plugins` follow-up closed every critic finding (plugin test trust, MCP 12 tools at ~2,236 tokens, jetson task in 2 calls at ~324 tokens). Not merged: it waits for `lane/ax`; its temporary `Ax::scope` gives way to the facade's scope API at merge.
+- 2026-12-04: `parity` fixed the bus-alias loss on save (jetson netlist 0 diff, `cargo xtask sch-open-save`). Decisions sent: port KiCad's first-save `.kicad_pro` creation and legacy-settings move, CRLF per platform only if KiCad 10.0.8 writes it (proved unstripped on the PC), find the flaky D3D shader-cache test's cause. Critic after that.
+- 2026-12-04: an outside tester reported that DRC crashed on the public release `v0.1.0-preview.1` (platform and board unknown; the tester patched it locally with Claude). Lane `drccrash` (Opus, worktree `kelvin-wt/drccrash`, branch `lane/drccrash` from `main`) reproduces DRC from every app entry point on the whole corpus and on edge-case boards, on macOS and Windows, and fixes each cause; the fix goes to `main` as a patch release and into `v02`.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

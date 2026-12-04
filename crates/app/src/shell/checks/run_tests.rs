@@ -318,3 +318,22 @@ fn a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_g
     s.click_violation(last);
     assert!(!settled(&s), "a jump that the pointer started glides");
 }
+
+#[test]
+fn a_panic_on_a_zone_fill_thread_of_the_check_ends_in_the_drc_not_run_toast() {
+    let mut s = State::blank();
+    let result = super::spawn("kelvin-drc", None, || {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new().name("kelvin-zone-fill".into()).spawn_scoped(scope, || panic!("a zone fill fails")).expect("the test thread starts");
+        });
+        Err("the scope did not pass the panic on".into())
+    });
+    s.start_check(Checker::Design, std::sync::Arc::new(kelvin_engine::progress_reporter::ProgressReporter::new(1)), result);
+    while s.checks.running.is_some() {
+        s.ui.now += 1.0;
+        s.take_check(&mut rune::Tx::default());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let toast = s.ui.toasts.last().expect("the run ends in a toast");
+    assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("DRC not run", "The check stopped before it finished."));
+}

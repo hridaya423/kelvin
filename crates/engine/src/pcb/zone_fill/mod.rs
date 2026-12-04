@@ -225,9 +225,11 @@ impl<'a> Worker<'a> {
     }
 }
 
+const INNER_POOL_STACK: usize = 16 << 20;
+
 pub(super) fn inner_pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().build().expect("the zone fill thread pool starts"))
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().stack_size(INNER_POOL_STACK).build().expect("the zone fill thread pool starts"))
 }
 
 struct Filler<'a> {

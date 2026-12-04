@@ -68,17 +68,16 @@ impl Drop for Running<'_, '_> {
 pub(super) fn run_dag(successors: &[Vec<usize>], in_degree: &[AtomicUsize], seeds: &[usize], work: &(dyn Fn(usize) + Sync)) {
     let dag = Dag { successors, in_degree, queue: Mutex::new(Queue { ready: seeds.iter().copied().collect(), running: 0, failed: false }), changed: Condvar::new() };
     let threads = rayon::current_num_threads().clamp(1, successors.len().max(1));
+    let drain = || {
+        while let Some(item) = dag.next() {
+            let _running = Running { dag: &dag, item };
+            work(item);
+        }
+    };
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            std::thread::Builder::new()
-                .name("kelvin-zone-fill".into())
-                .spawn_scoped(scope, || {
-                    while let Some(item) = dag.next() {
-                        let _running = Running { dag: &dag, item };
-                        work(item);
-                    }
-                })
-                .expect("a zone fill thread starts");
+        let started = (0..threads).take_while(|_| std::thread::Builder::new().name("kelvin-zone-fill".into()).spawn_scoped(scope, drain).is_ok()).count();
+        if started == 0 {
+            drain();
         }
     });
 }

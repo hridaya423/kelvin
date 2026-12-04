@@ -30,12 +30,12 @@ default = true
 name = "render"
 kind = "bool"
 label = "Render a still"
-description = "Renders with Cycles in the background. It takes minutes on a large board"
+description = "Renders a glTF still with Cycles on the processor, without your Blender add-ons or settings"
 default = false
 
 [[params]]
 name = "samples"
 kind = "int"
-default = 64
+default = 32
 min = 1
 max = 4096

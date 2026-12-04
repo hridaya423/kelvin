@@ -43,7 +43,7 @@ pub(crate) struct BlenderArgs {
 }
 
 fn samples() -> u32 {
-    64
+    32
 }
 
 fn resolution() -> [u32; 2] {
@@ -96,18 +96,20 @@ fn script(model: &Path, args: &BlenderArgs) -> String {
     RIG.replace("__CONFIG__", &config.to_string().replace("\"\"\"", "\\\"\\\"\\\""))
 }
 
-fn render(blender: &Path, script: &Path, picture: &Path) -> Result<String, Failure> {
+fn render(blender: &Path, script: &Path, picture: &Path, factory: bool) -> Result<String, Failure> {
     let failed = |cause: String| Failure::new("Blender could not render", OP, cause, "run the script in Blender to see its messages");
     let log = picture.with_extension("log");
     let out = std::fs::File::create(&log).map_err(|error| failed(error.to_string()))?;
     let err = out.try_clone().map_err(|error| failed(error.to_string()))?;
     let _ = std::fs::remove_file(picture);
     let mut child = Command::new(blender)
+        .args(factory.then_some("--factory-startup"))
         .args(["--background", "--python-exit-code", "7", "--python"])
         .arg(script)
         .arg("--")
         .arg("--render")
         .arg(picture)
+        .args(factory.then_some("--cpu"))
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)
@@ -176,7 +178,8 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
     };
     if args.render {
         let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
-        let device = render(&program, &rig, &picture)?;
+        let gltf = model.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("glb"));
+        let device = render(&program, &rig, &picture, gltf)?;
         written.record(&picture);
         written.picture = std::fs::read(&picture).ok();
         reply["picture"] = json!(super::shown(&root, &picture));

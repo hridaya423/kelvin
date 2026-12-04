@@ -81,7 +81,7 @@ def stage(low, high):
     def at(x, y, z):
         return centre + Vector((x, y, z)) * span
 
-    power = span * span * 26
+    power = span * span * 19
     light("Key softbox", at(-0.75, -0.55, 1.15), look["key"], power, span * 0.75, centre)
     light("Fill softbox", at(1.15, -0.35, 0.55), look["fill"], power * 0.35, span * 1.1, centre)
     light("Rim strip", at(0.25, 1.1, 0.5), (1.0, 1.0, 1.0), power * 0.55, span * 0.35, centre)
@@ -105,9 +105,6 @@ def stage(low, high):
     aim(camera, centre)
     data.clip_start = span * 0.01
     data.clip_end = span * 100
-    data.dof.use_dof = True
-    data.dof.focus_distance = (camera.location - centre).length
-    data.dof.aperture_fstop = 1.4
 
     scene.render.engine = "CYCLES"
     scene.cycles.samples = CONFIG["samples"]
@@ -116,18 +113,16 @@ def stage(low, high):
     scene.view_settings.look = "AgX - Medium High Contrast"
 
 
-def accelerate():
+def accelerate(processor):
+    if processor:
+        bpy.context.scene.cycles.device = "CPU"
+        bpy.context.scene.cycles.denoising_use_gpu = False
+        return "CPU"
     preferences = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("METAL", "OPTIX", "CUDA", "HIP"):
-        try:
-            preferences.compute_device_type = kind
-        except TypeError:
-            continue
+    kind = preferences.compute_device_type
+    if kind != "NONE":
         preferences.get_devices()
-        devices = [device for device in preferences.devices if device.type == kind]
-        if devices:
-            for device in preferences.devices:
-                device.use = device.type == kind
+        if any(device.use and device.type == kind for device in preferences.devices):
             bpy.context.scene.cycles.device = "GPU"
             return kind
     return "CPU"
@@ -146,8 +141,8 @@ def show():
 def main():
     low, high = load()
     stage(low, high)
-    device = accelerate()
     arguments = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    device = accelerate("--cpu" in arguments)
     if "--render" in arguments:
         scene = bpy.context.scene
         scene.render.filepath = arguments[arguments.index("--render") + 1]

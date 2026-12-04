@@ -69,8 +69,6 @@ pub fn run(args: &[String]) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use kelvin_engine::jobs::Job;
     use kelvin_engine::pcb::layer::{Lset, EDGE_CUTS, F_MASK, F_PASTE, F_SILKS};
 

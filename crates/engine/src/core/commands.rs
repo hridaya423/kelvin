@@ -374,6 +374,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_pack::PACK_FOOTPRINTS,
     pcb_create::PLACE_FOOTPRINT,
     pcb_via::ADD_VIA,
+    super::stitch_vias::STITCH_VIAS,
     pcb_draw::ADD_LINE,
     pcb_draw::ADD_RECTANGLE,
     pcb_draw::ADD_CIRCLE,

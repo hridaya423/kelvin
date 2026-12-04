@@ -6,6 +6,7 @@ pub mod house;
 pub mod ibom;
 mod preflight;
 pub mod rotations;
+pub mod stitch;
 
 use std::fmt;
 use std::path::PathBuf;

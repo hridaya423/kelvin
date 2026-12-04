@@ -139,6 +139,12 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
     checks
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Rules<'a> {
+    Beside,
+    Text(Option<&'a str>, &'a str),
+}
+
 pub(crate) struct Examined {
     pub board: DrcBoard,
 }
@@ -148,15 +154,18 @@ impl Examined {
         Examined { board: DrcBoard::new(path, board, project) }
     }
 
-    pub fn run(&mut self, rules: Option<&str>) -> Vec<Violation> {
+    pub fn run(&mut self, rules: Rules, every_error: bool) -> Vec<Violation> {
         self.board.rebuild_connectivity();
         let expr = self.board.expr_board();
-        let engine = match rules {
-            Some(rules) => DrcEngine::with_rules_text(&expr, Some(rules), "").0,
-            None => self.board.engine(&expr),
+        let mut engine = match rules {
+            Rules::Beside => self.board.engine(&expr),
+            Rules::Text(text, source) => DrcEngine::with_rules_text(&expr, text, source).0,
         };
+        if every_error {
+            engine.report_every_error();
+        }
         let exclusions = effective_exclusions(&expr);
-        let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+        let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: every_error, test_footprints: false };
         let mut violations = run_tests(&engine, &expr, &self.board.state, options, None);
         resolve_exclusions(&mut violations, &exclusions);
         violations
@@ -175,7 +184,7 @@ pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
     let (own, spacing) = rayon::join(
         || {
             let mut examined = Examined::new(path, board.clone(), project());
-            let violations = examined.run(None);
+            let violations = examined.run(Rules::Beside, false);
             let mut counts = (0, 0, 0);
             for violation in &violations {
                 match violation.severity(&examined.board.design) {
@@ -187,7 +196,7 @@ pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
             }
             counts
         },
-        || Examined::new(path, board.clone(), project()).run(Some(&house_rules)),
+        || Examined::new(path, board.clone(), project()).run(Rules::Text(Some(&house_rules), ""), false),
     );
     let (errors, unconnected, warnings) = own;
     let close: Vec<&Violation> = spacing.iter().filter(|violation| matches!(violation.code, DrcCode::Clearance | DrcCode::ShortingItems | DrcCode::TracksCrossing) && !violation.excluded).collect();

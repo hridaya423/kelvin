@@ -31,7 +31,9 @@ pub fn backup_before_first_save(project_file: &Path, settings: &AutoBackup, now:
     std::fs::create_dir_all(&folder).map_err(|error| failed(error.kind().to_string()))?;
     let target = folder.join(format!("{prefix}{}.zip", now.backup_stamp()));
     let reports = archiver::archive(directory, &target, false, false).map_err(|error| failed(error.to_string()))?;
-    if let Some(Report::Error(cause)) = reports.into_iter().find(|report| matches!(report, Report::Error(_))) {
+    let dangling = archiver::files_to_archive(directory, false).iter().filter(|(_, path)| !path.exists()).count();
+    let mut unread = reports.into_iter().filter_map(|report| if let Report::Error(cause) = report { Some(cause) } else { None });
+    if let Some(cause) = unread.nth(dangling) {
         let _ = std::fs::remove_file(&target);
         return Err(failed(cause));
     }
@@ -59,6 +61,8 @@ mod tests {
         let project = directory.join("amp.kicad_pro");
         std::fs::write(&project, "{}").unwrap();
         std::fs::write(directory.join("amp.kicad_pcb"), "(kicad_pcb as the user left it)").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(directory.join("on-a-drive-that-is-gone"), directory.join("shared.kicad_sym")).unwrap();
 
         assert_eq!(backup_before_first_save(&project, &settings(false), at(1)).unwrap(), None);
         let written = backup_before_first_save(&project, &settings(true), at(2)).unwrap().expect("the first save backs up");

@@ -1106,7 +1106,7 @@ impl Engine {
         let Some(project) = self.project.as_ref().map(|project| project.path.clone()) else { return Ok(()) };
         crate::project::first_save::backup_before_first_save(&project, &AutoBackup::load(), LocalTime::now()).map(drop).map_err(|failed| SaveError {
             path: project,
-            error: std::io::Error::other(format!("Kelvin could not write its backup into {} ({}). Save again to save without a backup", failed.folder.display(), failed.cause)),
+            error: std::io::Error::other(format!("Kelvin could not write its backup into {} ({}). Save again to save without a backup, or turn off automatic backup in Preferences", failed.folder.display(), failed.cause)),
         })
     }
 

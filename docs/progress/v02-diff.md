@@ -43,20 +43,48 @@ board `royalblue54L_feather` with a `base` commit and edits in the working tree)
   the board scene build. The engine's text painting is outside this lane.
 - App scenes, release build, each PNG opened and judged: `compare-board`, `-focus`, `-swipe`, `-before`,
   `-buried`, `-menu`, `-pins`, `-draft`, `compare-schematic`, `-focus`, `compare-board-dark`,
-  `-swipe-dark`, `-pins-dark`, `compare-schematic-dark`. Found and fixed: truncated segment labels, the
-  swipe divider missing the framed change, no name for the layer in front or the sheet, truncated version
-  pickers at 1100 pt (fix not yet re-snapshotted).
+  `-swipe-dark`, `-pins-dark`, `compare-schematic-dark`; `compare-board` and `-swipe` also at 1100×760 and
+  960×640; `compare-board` on a clean clone ("Nothing changed"). Found and fixed: truncated segment labels,
+  the swipe divider missing the framed change, no name for the layer in front or the sheet, truncated
+  version pickers in narrow windows, a brought-forward layer left after clearing the focus.
+- No change: `kelvin pcb diff ... --exit-code` and `kelvin sch diff ... --exit-code` on a clean clone print
+  "No differences between the two versions." and exit 0; the edited copy exits 1. The no-change strip is
+  the header and the board.
+- `kelvin pcb diff --format markdown` on the edited copy: one table per category, read in full.
+- Huge board, `jetson-agx-thor-baseboard` (84 MB) copied to PC scratch, edited through MCP (move, move and
+  rotate on the back, flip, value change, footprint deleted, 4 segments deleted on In4.Cu): `pcb diff` text
+  2.0 s, exact list of the edits; light strip 5.7 s; reversed dark strip (added instead of removed) 6.5 s.
+  Both strips judged: back-side changes drawn with `B.Cu in front`, In4.Cu changes with `In4.Cu in front`.
+- Version switch on jetson at 2880×1800 (release, RTX 4070 Ti),
+  `KELVIN_SWITCH_BOARDS="a.kicad_pcb;b.kicad_pcb" cargo test --release -q -p kelvin-render switching_between
+  -- --ignored --nocapture`:
+
+  ```
+  read 284 ms, compare 2343 ms, 7 entries, scenes 1285 ms
+  before, whole board: first 2123.8 ms, unmoved 2.8 ms, moved 12.1 ms
+  before, 8x: first 819.9 ms, unmoved 2.8 ms, moved 12.8 ms
+  after, whole board: first 305.4 ms, unmoved 2.8 ms, moved 11.4 ms
+  after, 8x: first 301.5 ms, unmoved 2.7 ms, moved 12.5 ms
+  ```
+
+  Switching to a built version is a 3 ms frame with the camera unchanged and 11 to 13 ms after a pan, under
+  the 30 ms bar. "first" is the upload, which the app does on the comparison thread for the first sheet.
 - `cargo xtask comments`: `0 forbidden in 0 files`.
+
+## Found outside this lane
+
+- DATA LOSS (engine load and save, reported to the orchestrator 2026-12-04): saving a KiCad 9 project
+  through Kelvin deletes its bus aliases. Copy of `jetson-agx-thor-baseboard`, MCP open and save with no
+  edit: `m2.kicad_sch` has 12 `(bus_alias` before and 0 after, `.kicad_pro` gains no
+  `schematic.bus_aliases`, and `kelvin sch diff` reports "251 added, 235 changed" nets. A clean clone
+  reports no differences. `sch/sch_read.rs` keeps the aliases on the screen, the writer leaves them out, and
+  nothing moves them into the project as KiCad's `SCHEMATIC::updateProjectBusAliases` does.
+- Outline-font text painting dominates board scene builds (RoyalBlue: 10 s with `Ubuntu Sans`, 1.7 s
+  without).
 
 ## Remaining
 
-- Re-snapshot the narrow header (1100 and 960 pt) and the moved swipe handle.
-- `cargo test -p kelvin-app` (full) and `cargo test -p kelvin-render` after merging `v02` at f9e25de6e.
-- Version switch time on jetson: `KELVIN_SWITCH_BOARDS="<older>;<newer>" cargo test --release -p kelvin-render
-  switching_between -- --ignored --nocapture`.
-- Harsh pass: jetson (huge board) diff text, strip and time; no changes; deleted net; both themes.
-- Blocked since 2026-12-04: the PC's drive C has under 1 GB free and `pc-sh` refuses to build (exit 75).
-  The orchestrator has been told.
+- `cargo test -p kelvin-app` and `-p kelvin-render` results.
 
 ## Decisions
 

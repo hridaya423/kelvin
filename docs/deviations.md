@@ -504,3 +504,20 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Why: one wrong line in a library would end the process.
 - Test: `libeval::tests_nesting::a_spice_library_that_includes_itself_reports_it_and_keeps_its_models`
 - Outputs: a library without a cycle gives the same models in the same order.
+
+## Lane parity
+
+### A schematic opened without a project file: the save names the bus aliases it drops
+
+- Lane: parity
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SaveProject` returns false for a read-only project), `eeschema/schematic.cpp` (`AddBusAlias` keeps the aliases in memory, `updateProjectBusAliases` writes them only into the project), `eeschema/files-io.cpp` 1451-1455 (only Save As with "Create a new project for this schematic" creates the project: `Prj().SetReadOnly( !createNewProject ); SaveProjectAs(...)`).
+- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format, which keeps bus aliases only in the project file, and writes no project file. The aliases are gone from disk without a message. A schematic beside a legacy `<name>.pro` is not affected: its project is writable, and the save writes the migrated `.kicad_pro` with the aliases (Kelvin does the same, see `core/sch_project.rs`).
+- Kelvin does: the files stay as KiCad writes them, and the loss is no longer silent.
+  - App: Save, Save All and the save of "Save changes before closing?" of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) runs the engine command `project.create`, which writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with "Create a new project for this schematic" writes them and opens the project, then saves; "Save without them" saves as KiCad does; "Cancel" writes nothing and keeps the editor open.
+  - Agents (MCP `save` on the default surface and on `--full-tools`, attached agents through the same `save`): the save writes as KiCad does; each save that writes a sheet while the aliases have no project file to go to (KiCad rewrites every sheet of a KiCad 9 schematic on each save) carries a warning with their names and, on the default surface, a `next` hint that runs `edit` with `project.create`. The command is listed by `search` and run by `edit`; it adds no tool.
+- Why: the exact port silently deletes bus aliases, which changes the netlist of the design (on the jetson demo, 7505 netlist lines).
+- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `mcp::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_project_create_keeps_them`, `ax::tests::a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them`, `shell::project_less_save_tests` (Save, "Save without them", and the close prompt).
+- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file. The project file of `project.create` is a port of KiCad's Save As; its bytes are `unverified: ` against KiCad (Save As runs only in KiCad's GUI, and no agent machine runs it).
+- Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").
+

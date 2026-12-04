@@ -84,10 +84,18 @@ fn commit_temp(temp: &Path, target: &Path) -> io::Result<()> {
 }
 
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_with(path, |file| file.write_all(contents))
+}
+
+pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
+    write_with(path, |file| crate::richio::write_text_mode(file, text.as_bytes()))
+}
+
+fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let target = resolve_symlink_target(path);
     refuse_read_only(&target)?;
     let (mut file, temp) = open_unique_sibling_temp(&target)?;
-    let written = file.write_all(contents).and_then(|()| flush_to_disk(&file));
+    let written = fill(&mut file).and_then(|()| flush_to_disk(&file));
     drop(file);
     written.and_then(|()| commit_temp(&temp, &target)).inspect_err(|_| {
         let _ = fs::remove_file(&temp);

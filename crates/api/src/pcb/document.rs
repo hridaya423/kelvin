@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{apply_loaded_net_settings, Call, Engine};
-use kelvin_engine::jobs::upgrade::text_mode;
+use kelvin_engine::richio::write_text;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
@@ -83,7 +83,7 @@ pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<
 
 fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std::io::Result<()> {
     let (source, board) = board(engine);
-    fs::write(destination, text_mode(&write_board(board)))?;
+    write_text(destination, write_board(board).as_bytes())?;
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()

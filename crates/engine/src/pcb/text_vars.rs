@@ -35,7 +35,10 @@ pub fn set_project(board: &mut Board, path: &Path) {
     let project_path = path.with_extension("kicad_pro");
     let project_file = match fs::read_to_string(&project_path) {
         Ok(text) => ProjectFile::parse(&text).ok(),
-        Err(_) => fs::read_to_string(project_path.with_extension("pro")).ok().map(|text| ProjectFile::migrate_from_legacy(&text)),
+        Err(_) => {
+            let legacy = project_path.with_extension("pro");
+            fs::read_to_string(&legacy).ok().map(|text| ProjectFile::migrate_from_legacy(&text, &legacy))
+        }
     };
     let net_settings = NetSettings::load(project_file.as_ref(), &board.legacy);
     let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();

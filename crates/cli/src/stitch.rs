@@ -85,7 +85,7 @@ fn summary(report: &Value) -> String {
 
 pub(crate) fn save(engine: &mut Engine, path: &Path) -> Result<(), String> {
     engine.backup_before_first_save().map_err(|failed| failed.to_string())?;
-    kelvin_engine::atomic_file::write(path, engine.design().render(DocId::Board).as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
+    kelvin_engine::atomic_file::write_text(path, &engine.design().render(DocId::Board)).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn run(args: &[String]) -> Outcome {

@@ -30,13 +30,13 @@ Courtyard added around pads, body and silk. Silk clipped off pads. A pin 1 dot a
 
 ## Evidence
 
-Tests, on the PC:
+Tests, on the PC, after the merge of `v02` at 33484f650 (commit 88701e816):
 
 | Command | Result |
 | --- | --- |
 | `cargo test -p kelvin-engine --lib -- parts::` | 13 passed, 0 failed (recorded replies for C25804, C529356, C165948, C20917, C2286; network forbidden) |
 | `cargo test -p kelvin-app chooser` | 21 passed, 0 failed, 2 ignored |
-| `cargo test -p kelvin-cli` | 24 passed, 0 failed |
+| `cargo test -p kelvin-cli` | 25 passed, 0 failed |
 | `cargo xtask comments` | 0 forbidden in 0 files |
 | `cargo check --workspace --all-targets` | exit 0 |
 

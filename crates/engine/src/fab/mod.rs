@@ -3,6 +3,7 @@ pub mod bundle;
 mod canvas;
 pub mod checks;
 pub mod house;
+pub mod ibom;
 mod preflight;
 pub mod rotations;
 

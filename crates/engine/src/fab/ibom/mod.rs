@@ -1,0 +1,125 @@
+mod geometry;
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use serde_json::{json, Value};
+
+use crate::pcb::board::Board;
+use crate::sch::items::base64_encode;
+
+use super::assembly::{parts, Part};
+use super::bundle::load;
+use super::{write, FabError};
+
+const TEMPLATE: &str = include_str!("viewer.html");
+const STYLE: &str = include_str!("viewer.css");
+const SCRIPT: &str = include_str!("viewer.js");
+
+pub struct Options {
+    pub board: PathBuf,
+    pub output: PathBuf,
+    pub tracks: bool,
+}
+
+pub struct Summary {
+    pub lines: usize,
+    pub parts: usize,
+    pub bytes: usize,
+}
+
+fn groups(parts: &[&Part]) -> (Vec<Value>, HashMap<usize, usize>) {
+    let mut found: HashMap<[&str; 6], usize> = HashMap::new();
+    let mut members: Vec<(&Part, Vec<usize>)> = Vec::new();
+    let mut group_of = HashMap::new();
+    for (at, part) in parts.iter().enumerate() {
+        if part.excluded_from_bom {
+            continue;
+        }
+        let key = [part.value.as_str(), &part.footprint, &part.mpn, &part.manufacturer, &part.lcsc, if part.dnp { "dnp" } else { "" }];
+        let group = *found.entry(key).or_insert_with(|| {
+            members.push((part, Vec::new()));
+            members.len() - 1
+        });
+        members[group].1.push(at);
+        group_of.insert(at, group);
+    }
+    let listed = members
+        .into_iter()
+        .map(|(part, refs)| json!({ "refs": refs, "value": part.value, "footprint": part.footprint, "mpn": part.mpn, "maker": part.manufacturer, "lcsc": part.lcsc, "description": part.description, "dnp": part.dnp }))
+        .collect();
+    (listed, group_of)
+}
+
+fn data(board: &Board, path: &Path, tracks: bool) -> Result<(Value, usize, usize), FabError> {
+    let all = parts(board, path);
+    let shown: Vec<&Part> = all.iter().filter(|part| part.has_pads || !part.excluded_from_bom).collect();
+    let (groups, group_of) = groups(&shown);
+    let placed: Vec<Value> = shown
+        .iter()
+        .enumerate()
+        .map(|(at, part)| {
+            let footprint = &board.footprints[part.index];
+            json!({
+                "ref": part.reference,
+                "value": part.value,
+                "back": part.bottom,
+                "box": geometry::outline_box(board, footprint),
+                "pads": geometry::pads(board, footprint),
+                "group": group_of.get(&at),
+                "dnp": part.dnp,
+            })
+        })
+        .collect();
+    let layers = geometry::plotted(board, path)?;
+    let bounds = layers.bounds.unwrap_or_else(|| geometry::footprint_bounds(board));
+    let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = &board.title_block;
+    let value = json!({
+        "title": if title.title.trim().is_empty() { stem.clone() } else { title.title.clone() },
+        "file": stem,
+        "revision": title.revision,
+        "date": title.date,
+        "company": title.company,
+        "bounds": bounds,
+        "edges": layers.edges,
+        "silk": [layers.front_silk, layers.back_silk],
+        "fab": [layers.front_fab, layers.back_fab],
+        "nets": board.nets,
+        "tracks": tracks.then(|| geometry::tracks(board)),
+        "parts": placed,
+        "groups": groups,
+    });
+    Ok((value, groups.len(), shown.len()))
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+pub fn render(board_path: &Path, tracks: bool) -> Result<(String, Summary), FabError> {
+    let board = load(board_path)?;
+    let (value, lines, parts) = data(&board, board_path, tracks)?;
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+    let packed = encoder.write_all(value.to_string().as_bytes()).and_then(|()| encoder.finish()).map_err(|error| FabError::Io(board_path.to_path_buf(), error))?;
+    let title = escaped(value["title"].as_str().unwrap_or_default());
+    let (head, rest) = TEMPLATE.split_once("/*STYLE*/").expect("the template has a style slot");
+    let (body, rest) = rest.split_once("/*DATA*/").expect("the template has a data slot");
+    let (between, tail) = rest.split_once("/*SCRIPT*/").expect("the template has a script slot");
+    let html = [&head.replace("{{title}}", &title), STYLE, &body.replace("{{title}}", &title), &base64_encode(&packed), between, SCRIPT, tail].concat();
+    let bytes = html.len();
+    Ok((html, Summary { lines, parts, bytes }))
+}
+
+pub fn build(options: &Options) -> Result<Summary, FabError> {
+    let board = std::path::absolute(&options.board).map_err(|error| FabError::Io(options.board.clone(), error))?;
+    let (html, summary) = render(&board, options.tracks)?;
+    if let Some(parent) = options.output.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|error| FabError::Io(parent.to_path_buf(), error))?;
+    }
+    write(&options.output, html.as_bytes())?;
+    Ok(summary)
+}

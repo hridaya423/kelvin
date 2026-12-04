@@ -24,6 +24,7 @@ const OFFSET_KEYS: &[&str] = &["ftpositionoffset", "positionoffset", "posoffset"
 const ORIGIN_KEYS: &[&str] = &["ftorigin", "origin"];
 const SIDE_KEYS: &[&str] = &["ftlayeroverride", "layeroverride"];
 const ROW_LIMIT: usize = 200;
+const UTF8_MARK: &str = "\u{feff}";
 
 #[derive(Debug, Clone)]
 pub struct Part {
@@ -311,7 +312,7 @@ fn grouped<'a>(parts: &[(String, &'a Part)], key: impl Fn(&Part) -> Vec<String>)
 fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
     let Selection { parts, mut report } = select(board_parts, |part| !part.excluded_from_pos && (!smd_only || part.smd));
     let groups = grouped(&parts, |part| vec![part.value.clone(), jlc_footprint_name(&part.footprint), part.lcsc.clone()]);
-    report.bom = super::csv_row(&["Comment", "Designator", "Footprint", "LCSC Part #"]);
+    report.bom = format!("{UTF8_MARK}{}", super::csv_row(&["Comment", "Designator", "Footprint", "LCSC Part #"]));
     for group in &groups {
         let part = group.part;
         report.bom.push_str(&super::csv_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), &part.lcsc]));
@@ -334,7 +335,7 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
 fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
     let Selection { parts, mut report } = select(board_parts, |part| !smd_only || part.smd);
     let groups = grouped(&parts, |part| vec![part.value.clone(), part.footprint.clone(), part.mpn.clone(), part.manufacturer.clone()]);
-    report.bom = super::csv_row(&["Item #", "Designator", "Qty", "Manufacturer", "Mfg Part #", "Description / Value", "Package/Footprint", "Type", "Notes"]);
+    report.bom = format!("{UTF8_MARK}{}", super::csv_row(&["Item #", "Designator", "Qty", "Manufacturer", "Mfg Part #", "Description / Value", "Package/Footprint", "Type", "Notes"]));
     for (index, group) in groups.iter().enumerate() {
         let part = group.part;
         let description = match part.description.trim() {
@@ -420,7 +421,7 @@ mod tests {
     fn bom_rows_group_equal_parts_and_rename_duplicates() {
         let parts = [part("R1", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric")];
         let assembly = jlc(&parts, false).unwrap();
-        assert_eq!(assembly.bom, "Comment,Designator,Footprint,LCSC Part #\r\n10k,\"R1,R2_1,R2_2\",0402,C25804\r\n");
+        assert_eq!(assembly.bom, "\u{feff}Comment,Designator,Footprint,LCSC Part #\r\n10k,\"R1,R2_1,R2_2\",0402,C25804\r\n");
         assert_eq!(assembly.duplicates, ["R2"]);
         assert!(assembly.cpl.contains("R2_2,10,-20,Top,0\r\n"));
     }

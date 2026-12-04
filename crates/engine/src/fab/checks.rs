@@ -229,7 +229,7 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
         checks.push(Check::new(Level::Pass, "Not populated", listed(&assembly.not_populated)));
     }
     if !assembly.left_out.is_empty() {
-        checks.push(Check::new(Level::Pass, "Left out of assembly", listed(&assembly.left_out)));
+        checks.push(Check::new(Level::Pass, "Left out of assembly", format!("excluded from the BOM or placement files: {}", listed(&assembly.left_out))));
     }
     if !house.assembles() {
         checks.push(Check::new(Level::Warn, "Assembly", format!("{} does not assemble boards: the BOM and placement files are for another assembler", house.name())));

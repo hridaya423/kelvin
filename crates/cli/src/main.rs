@@ -21,6 +21,8 @@ fn main() {
         kelvin_cli::plot::run(&argv[3..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "fab") {
         kelvin_cli::fab::run(&argv[3..])
+    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "ibom") {
+        kelvin_cli::ibom::run(&argv[3..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "place") {
         kelvin_cli::exporters::run_place(&argv[3..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "vrml") {

@@ -103,6 +103,14 @@ fn export(options: &Options, board: &Board, stem: &str) -> Result<Vec<(String, V
     Ok(files)
 }
 
+fn design_rules(options: &Options, board: &Board) -> Vec<Check> {
+    let mut checked = board.clone();
+    if options.check_zones {
+        crate::pcb::zone_fill::fill_board_zones(&mut checked, &options.board);
+    }
+    drc_checks(options.house, &options.board, &checked)
+}
+
 pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let absolute = |path: &Path| std::path::absolute(path).map_err(|error| FabError::Io(path.to_path_buf(), error));
     let options = Options { board: absolute(&options.board)?, out: absolute(&options.out)?, ..*options };
@@ -110,7 +118,8 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let board = load(&options.board)?;
     let stem = options.board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     directory(&options.out)?;
-    let files = export(&options, &board, &stem)?;
+    let (files, design_rules) = rayon::join(|| export(&options, &board, &stem), || options.drc.then(|| design_rules(&options, &board)));
+    let files = files?;
 
     let gerber_directory = options.out.join("gerbers");
     directory(&gerber_directory)?;
@@ -132,13 +141,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
 
     let produced = preflight::read(&files);
     let mut checks = board_checks(house, &board);
-    if options.drc {
-        let mut checked = board.clone();
-        if options.check_zones {
-            crate::pcb::zone_fill::fill_board_zones(&mut checked, &options.board);
-        }
-        checks.extend(drc_checks(house, &options.board, &checked));
-    }
+    checks.extend(design_rules.into_iter().flatten());
     checks.extend(assembly_checks(house, &assembly));
     if !unrelated.is_empty() {
         checks.push(Check::new(Level::Warn, "Other files", format!("gerbers/ also holds files that are not in the zip: {}", unrelated.join(", "))));
@@ -161,6 +164,8 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
 
     let file_name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let zipped: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    let layers = house.layers(board.enabled_layers);
+    let equivalent = [house.gerber_cli_args(&options.board, &layers, &gerber_directory, options.check_zones), house.drill_cli_args(&options.board, &gerber_directory)];
     let report = output("-report.json");
     let listed: Vec<Value> = checks.iter().map(|check| json!({ "level": check.level.word().to_lowercase(), "title": check.title, "detail": check.detail })).collect();
     let summary = json!({
@@ -178,6 +183,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
         "preflight": file_name(&preflight),
         "checks": listed,
         "requirements": house.sources(),
+        "kicad_cli_equivalent": equivalent,
     });
     write(&report, format!("{summary:#}\n").as_bytes())?;
     Ok(Bundle { zip, zipped, bom, cpl, preflight, report, checks, assembly })

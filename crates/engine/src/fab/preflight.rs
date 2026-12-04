@@ -49,7 +49,7 @@ pub struct Produced {
     image: GerberImage,
 }
 
-fn file_function(text: &str) -> &str {
+pub(super) fn file_function(text: &str) -> &str {
     text.split_once("TF.FileFunction,").map_or("", |(_, rest)| rest.split(['*', '\n', '\r']).next().unwrap_or(""))
 }
 
@@ -119,6 +119,22 @@ fn trace(geo: &Geo, view: &Viewport, mut mark: impl FnMut(i64, i64)) {
         }
         _ => {}
     }
+}
+
+fn hairline(image: &GerberImage, view: &Viewport) -> Vec<u8> {
+    let (width, height) = ((view.width / SAMPLES) as i64, (view.height / SAMPLES) as i64);
+    let coarse = Viewport { pitch: view.pitch * f64::from(SAMPLES), width: width as u32, height: height as u32, ..*view };
+    let mut line = vec![0u8; (width * height) as usize];
+    for item in &image.items {
+        if let Some(geo) = image.prepare(item) {
+            trace(&geo, &coarse, |x, y| {
+                if x >= 0 && y >= 0 && x < width && y < height {
+                    line[(y * width + x) as usize] = 255;
+                }
+            });
+        }
+    }
+    line
 }
 
 fn board_area(edge: &GerberImage, view: &Viewport) -> Option<Vec<u8>> {
@@ -236,6 +252,12 @@ fn level_color(level: Level) -> Rgb {
     }
 }
 
+fn common_stem(files: &[Produced]) -> &str {
+    let Some(first) = files.first() else { return "" };
+    let shared = files.iter().fold(first.name.len(), |shared, file| first.name.bytes().zip(file.name.bytes()).take(shared).take_while(|(a, b)| a == b).count());
+    first.name[..shared].rfind(['-', '.']).map_or("", |at| &first.name[..=at])
+}
+
 pub struct Sheet<'a> {
     pub title: &'a str,
     pub facts: &'a str,
@@ -279,21 +301,26 @@ pub fn render(sheet: &Sheet) -> Result<Vec<u8>, String> {
     }
 
     let tile_view = view_for(&bounds, tile_width, TILE_HEIGHT);
-    let outline: Vec<Vec<u8>> = sheet.files.iter().filter(|file| file.function == Function::Edge).map(|file| coverage(&file.image.scene(), &tile_view)).collect();
+    let stem = common_stem(sheet.files);
+    let outline: Vec<Vec<u8>> = sheet.files.iter().filter(|file| file.function == Function::Edge).map(|file| hairline(&file.image, &tile_view)).collect();
     for (index, file) in sheet.files.iter().enumerate() {
         let x = MARGIN + (index as u32 % TILES) * (tile_width + GAP);
         let y = tiles_top + (index as u32 / TILES) * (TILE_HEIGHT + 28 + GAP);
         canvas.fill(i64::from(x), i64::from(y), i64::from(tile_width), i64::from(TILE_HEIGHT), DARK);
         for edge in &outline {
-            canvas.paint(i64::from(x), i64::from(y), tile_width, edge, MUTED, 1.0);
+            canvas.paint(i64::from(x), i64::from(y), tile_width, edge, MUTED, 0.7);
         }
-        let ink = coverage(&file.image.scene(), &tile_view);
+        let mut ink = coverage(&file.image.scene(), &tile_view);
+        if file.function == Function::Edge {
+            ink = hairline(&file.image, &tile_view);
+        }
         let empty = file.image.items.is_empty();
         canvas.paint(i64::from(x), i64::from(y), tile_width, &ink, tile_color(file.function), 1.0);
         if empty {
             canvas.text(f64::from(x + 12), f64::from(y + 20), 13.0, PAPER, "empty layer");
         }
-        canvas.fitted_text(f64::from(x), f64::from(y + TILE_HEIGHT + 14), 13.0, f64::from(tile_width), INK, &file.name);
+        let label = file.name.get(stem.len()..).filter(|_| !stem.is_empty()).unwrap_or(&file.name);
+        canvas.fitted_text(f64::from(x), f64::from(y + TILE_HEIGHT + 14), 13.0, f64::from(tile_width), INK, label);
     }
 
     canvas.text(f64::from(MARGIN), f64::from(checks_top + 8), 18.0, INK, "Preflight");

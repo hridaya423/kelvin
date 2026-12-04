@@ -80,6 +80,7 @@ fn outlines(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Vec<Vec<i64>> {
 }
 
 fn marked_numbers<'a>(numbers: &BTreeSet<&'a str>) -> Vec<&'a str> {
+    let numbers: BTreeSet<&'a str> = numbers.iter().copied().filter(|number| !number.is_empty()).collect();
     if let Some(cathode) = numbers.get("K") {
         return vec![*cathode];
     }
@@ -302,6 +303,7 @@ mod tests {
         assert_eq!(marked(&["A", "K"]), "K");
         assert_eq!(marked(&["A1", "A2", "K"]), "K");
         assert_eq!(marked(&["A", "C"]), "C");
+        assert_eq!(marked(&["", "A", "C"]), "C");
         assert_eq!(marked(&["A", "K1", "K2"]), "");
         assert_eq!(marked(&["A", "RK", "GK", "BK"]), "");
         assert_eq!(marked(&["1", "2"]), "1");

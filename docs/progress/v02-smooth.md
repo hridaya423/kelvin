@@ -71,14 +71,14 @@ Profile of the pan run (`pan-base.json.gz`, main thread 4.6 s CPU): 48 % in `wgp
 - The frames left over 8.33 ms are the redraw after each pan stops (two to three frames of 21 / 13 / 6 ms; item Remaining).
 - Proof of equal output: snapshots at 2880x1800 from the s1 binary and the s9 binary, byte-identical (`shasum`): pan at 0.8, 2.4 and 4.6 s (strips drawn on a reused board, both directions), zoom at 1.5 s (zoomed in, culled full frame) and 3.0 s (split redraw), drag of U21 at 1.5 s (moving) and 3.6 s (after the drop), route at 3.2 s. Script `~/kelvin-build/tmp-smooth/snaps.sh <binary> <dir>`. The comparison must use a binary whose canvas timer records no samples on Metal: s2 (with the dropped timer change) fed the renderer 0 ms GPU readings, which switched split drawing off and gave a different zoom frame at 3.0 s.
 
-### 4. Route commit computes the pick tables beside the scene patch
+### 4. Route commit computes the pick tables beside the scene patch (superseded: round 2, item 2)
 
 - Cause (profile `~/kelvin-build/tmp-smooth/s1/route.json.gz`): a committed route adds tracks, so the board's lists change and `Pcb::carry` cannot carry the pick tables; `Carry::carried` then rebuilt the footprint boxes, `picks` and `nets` (273 ms) on the UI thread, and only after that `Pcb::rebuilt` patched the scene (111 ms). The route tool is active, so this rebuild runs in the foreground.
 - Change (`crates/app/src/shell/pcb.rs`, one line in `shell/mod.rs`): `Pcb::rebuilt` takes the `Carry` itself. When the pick tables must be made again, a scoped thread makes them (`PickGeometry::carried`, then `Carried::fresh`) while the UI thread patches the scene; inside `Carried::fresh` the footprint boxes, `nets` and `picks` run on three threads. Every function still runs once on the same board, so the tables are the same values.
 - Numbers (route script, s7 → s8, load 25 to 27, main-thread CPU of the commit frame at t = 2.317 s): 463 → 205 ms. The route gesture overall: main-thread CPU p95 9.01 → 8.97 ms, max 463 → 363 ms (the max is now a router move, item Remaining).
 - Proof: same functions on the same input, run concurrently; route snapshot at 3.2 s (after the commit) from s1 and s8 byte-identical.
 
-### 5. Split redraw parts budgeted for 120 Hz (worst GPU frame: zoom 25.7 to 15.1 ms, pan 27.5 to 19.0 ms)
+### 5. Split redraw parts budgeted for 120 Hz (reverted in round 2, item 1: more frames over 8.33 ms and a longer settle)
 
 `FRAME_MS` 16 → 8.33 for every GPU (it was 8.33 only on discrete GPUs) and `PART_BUDGET_MS` 12 → 5, leaving 2 to 4 ms of the 8.33 ms frame for Rune's passes, the cull and the fills, which the part plan does not count (the canvas GPU timer gets no samples on Metal, so `ui_ms` stays 0).
 
@@ -102,15 +102,149 @@ Why frames over 8.33 ms remain: the parts are planned from primitive counts (`GU
 
 - Planning split parts from per-slice GPU times (s10: a timestamp pair on each coverage slice pass, `TIMESTAMP_QUERY` is on; the planner used the measured ms where the slice layout matched). Measured on zoom against s9 the same hour: GPU p95 6.11 → 6.63 ms, frames over 8.33 ms 19 → 23; pan 7.71 → 8.21 ms, 18 → 30; drag unchanged (5.71, 4). Planner prints (`split-dbg`, a one-off build) showed why: (1) the layout changes at every zoom step (25, 26, 27 slices; the LOD hiding changes), so no split ever started with a measured slice; (2) on this Metal GPU the per-pass begin and end stamps overlap: within one part the per-slice times grow steadily (0.35, 0.50, 0.88, ... 1.46 ms), so each is time since a shared start, and a part planned at 10 ms read 3 ms while xctrace showed 11 to 12 ms of coverage. Pass timestamps cannot price a slice here. Reverted. The guess itself is close mid-split (s9 zoom parts: planned 10 to 11.8 ms, xctrace 11 to 12 ms); the fault was the 12 ms part budget.
 
-## In work
+## Round 2: the critic's fixes (2026-12-04)
+
+The critic's report is `~/kelvin-build/critic/smooth.md`. The orchestrator's order: do all five fixes. Binaries for this round, all perf builds copied to `~/kelvin-build/tmp-smooth/`:
+
+- `kelvin-app-mb`: the merge base `b14a8a763` (a detached worktree, removed after the build). Reference for the snapshot diff.
+- `kelvin-app-s11`: the lane's code before this round (`f358bcb4d`; the lane head `3aa24c6ba` adds only v02's DRC files to it). "Before" in every table below.
+- `kelvin-app-k1` (deleted), `-k2`, `-k3`: this round's builds. k2 = items 1, 2, 3 (with the scripted-run fix of item 3), 5. k3 = k2 plus the router drop on a thread. Where a table says k1, the gesture does not reach the code that changed between k1 and k3.
+
+Load: other lanes built the whole time. Load averages are beside each run; main-thread CPU is the robust figure, wall and GPU move with the load.
+
+### 1. Split budget reverted to 12/16 ms (`f482e7175`)
+
+`PART_BUDGET_MS` 5 → 12, `FRAME_MS` 8.33 → 16 again (16 on integrated GPUs, 8.33 on discrete ones, as before the lane's section 5).
+
+GPU per frame, Metal System Trace (`critic/gpu.sh <bin> <tag> <absolute script path>`, then `gpu_time.py`, first 60 frames skipped):
+
+| Gesture | Binary | p50 | p95 | max | frames over 8.33 ms |
+| --- | --- | --- | --- | --- | --- |
+| pan | s11 | 2.11 | 9.12 | 19.17 | 35 |
+| pan | k2 | 2.08 | 7.52 | 26.97 | 17 (20 in a second recording) |
+| zoom | s11 | 1.08 | 6.16 | 19.24 | 21 |
+| zoom | k2 | 1.08 | 6.22 | 26.52 | 21 |
+
+Settle after the last wheel step of the zoom (t = 5.0 s; `critic/snapat.sh` at 5.025 to 5.15 s, each compared with the same binary's 6.0 s frame by `critic/cmp0.py`): s11 shows the final image from 5.125 s (5.100 still differs by 824,093 pixels), k2 from 5.050 s. So the stale-LOD pop lasts at most 6 frames again, against 12 to 15.
+
+Cost model with a pixel term: not built. The planner can price a part only from what the CPU knows; the fit needs the GPU time of each coverage pass beside its primitive count and on-screen extent. xctrace gives the pass times (each coverage pass is its own encoder), so the fit is possible offline: a one-off build that logs, per split part, the slices it draws with their primitive count and the pixel area of each layer's extent inside the view; match the parts in order to the `kelvin coverage` encoders of a Metal System Trace; least squares for ms = a·primitives + b·pixels + c·slices; put `b` into `units` in `frame.rs` (each layer's `extent` is already on `LayerBuffers`). Not done in this round (two one-off builds and the trace matching; the other four items came first). The budget stays at 12/16 ms until a fitted model shows parts that fit in 8.33 ms.
+
+### 2. The commit frame does not wait for the pick tables (`121ef8ba1`)
+
+`crates/app/src/shell/pcb.rs`: the five pick tables (footprint boxes, picks, nets, owners, pick geometry) are one value, `Tables`, either `Ready` or `Coming` (a thread named `kelvin-pick-tables` and a `OnceLock`). `Pcb::built` no longer joins that thread: the frame installs the patched scene at once. The pick fill thread waits for the tables itself, off the UI thread.
+
+What a click does in the window: every read of a table (`painted`, `bounds`, `on_board`, `net_bounds`, `emphasize`, `footprint_box`, `geometry`, `holds`, `footprint_owners`, spawning a pick job) goes through `Tables::get`, which waits for the thread if it has not finished, then answers from the new tables. So a click in the window waits (at most the thread's remaining time) and picks exactly what a click after it picks; it never reads tables of the old board, whose indices would name the wrong items after an edit. The wait is logged (`kelvin: pick tables wait N ms`). Writes (`carry`, `complete_pick_data`) take the tables out of the `Coming` state first. Test: `board_rebuild_tests::a_click_while_the_pick_tables_of_an_edit_are_made_waits_for_them_and_picks_as_a_later_click` (pic_programmer copy, a track deleted in the foreground; every footprint, pad, via and track midpoint picks the same as on a board whose tables were ready): passes.
+
+Measured: the first read after a route commit waited 0.014 to 0.083 ms in every run (the tables are ready before anything asks).
+
+Commit frame (route script, frame at 2.317 s; main-thread CPU / wall ms):
+
+| Run | s11 | after |
+| --- | --- | --- |
+| scripted (`run.py route`, load 19 to 24) | 213 / 586 | 184 / 504 (k3) |
+| realtime, same load 92 to 112, samply (`rt-try/c-*.json.gz`) | 261 / 1038 | 264 / 965 (k3) |
+
+The wall time of the commit frame did not get measurably shorter. The profile shows why: the frame's own work is the engine commit (`commit_route` 86 ms: `pcb_route::apply` → `Commit::add` 63 ms, dropping the router 22 ms, now on a thread in k3) and the scene patch (`BoardScene::patched` 103 ms, of it SipHash in `part_uuids` and `pair_footprints` 37 ms), plus 73 to 79 ms of `device.poll` waiting for the GPU (equal in s11 and k3); the rest of the wall is scheduling at load 20 to 110. The join the critic found is gone (0.02 ms), but it was not the main cost of that frame.
+
+### 3. Router moves on a worker thread (`1b888af62`, `37d82f6ec`, `66ba321c9`)
+
+- Engine (`core/route_steps.rs`, `core/mod.rs`): `Engine::lend_route_tool` takes the `RouterTool` out of the session while a route is in progress and returns a `RouteLoan` (the tool, an `Arc` of the board, a channel back). `RouteLoan::run` runs a step definition (the same `StepDef` as `route_step`); `give_back` sends it home. `Engine::take_route_back` takes a returned loan without blocking and finishes the step exactly as `route_step` does (status, highlight, `take_changes`, `commit_route`). Every engine path that touches the tool first takes the loan back, blocking: `route_tool()` (so every `route_step`), `end_route` (so every edit, undo and redo), `drop_route_tool`, `route_allows_drc_violations`, `route_dynamic_ratsnest`. So no step, edit or undo can run while a move is out, and order is kept: an edit during a route still commits the route's fixed part first.
+- App (`tools/route.rs`, `tools/route/worker.rs`): a thread `kelvin-router` takes `(loan, args)` jobs, runs `route.move`, gives the loan back and wakes the window. A pointer move while routing (not dragging, not route-selected looping) lends the tool if it is home; if a move is out, the new position replaces `pending` (coalescing to the latest). `tools::poll` calls `take_moved`: it shows the result (preview, hidden items, highlight, layer, as `step` did) and sends the pending move. The UI draws the last preview and never blocks on a move.
+- Generation: the loan is the generation. Escape (`route.cancel`) drops the pending move and then runs the cancel, which takes the running move back first (blocking for at most that one move), because KiCad's cancel commits the fixed part and must come after the move in order. A tool change drops `Route` and its pending move; the loan returns to the engine and its result is not shown (`take_moved` shows a result only while the route tool is routing). Undo, edits and a document switch take the loan back inside the engine (or the old engine drops it). A result can therefore only surface through `take_route_back` of an unreclaimed loan, so no stale preview can show. Every other step first runs the pending move on the UI thread (`run_pending_move`), so a click, a width key, a layer change or a via sees the latest pointer first, as before.
+- Only a real clock coalesces: the worker is used when the window has a waker and the run is not a scripted headless run (`!s.loads_wait`). First version used it in scripted runs too, and 5 of the 22 snapshots differed (`ru-2.0` to `ru-6.4`): the router's result depends on which moves it saw, so coalescing changed the committed track. Scripted runs (snapshots, `--script` without `--realtime`) and the command/MCP API (`route.move` through `route_step`) still run every move in order; their outputs are unchanged.
+- Fx hash in `PcbnewRuleResolver` (`items`, `clearance_cache`, `temp_clearance_cache`, `hull_cache`): `rustc-hash` 2.1.3, already in the lock file through Rune and truck (no new crate compiled). Checked: these maps are only read with `get`, written with `insert`/`entry`, and pruned with `retain`/`clear`; nothing iterates them for a result.
+- The router's board copy drops on a thread (`kelvin-router-drop`) when the session drops the tool (22 ms of the commit frame).
+- Tests: engine `route_tests::a_move_on_a_lent_tool_answers_as_the_step_does_and_a_later_step_or_edit_waits_for_it` (a lent move on another thread gives the same `RouteStep` and preview as `route_step` on a twin engine; a fix sent while a slow lent move runs equals the direct fix; an edit while a move is out commits the same fixed part): passes. App `tools::route::worker_tests::pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows` (pic_programmer copy: three moves while one runs give one pending move; the shown preview equals the UI-thread preview after moves 1 and 3; Escape with a move out and one pending leaves no loan, no pending move, no late result, and the same tracks as the direct path): passes. All 47 engine route and font tests pass; the 36 other app route and board-rebuild tests pass. `action_tests::the_nine_router_actions_have_the_keys_of_kicad` fails on this Mac before and after (it expects `Alt+Shift+V`, the Mac label is `⌥+⇧+V`); not this lane's.
+
+Route gesture with a real clock (`SHIFT=8 EXTRA=--realtime run.py route`: the script starts 8 s in, after the board opened; frames 9.0 to 10.15 s are the 120 pointer moves, 138 frames):
+
+| Binary, run | load | frames over 16.7 ms during the moves (wall) | worst move frame wall / thread ms | moves shown, lag p50 / p95 / max ms |
+| --- | --- | --- | --- | --- |
+| s11, 1 | 19.1 | 17 | 278.9 / 278.8 | all 120 on the UI thread |
+| s11, 2 | 18.3 | 17 | 289.7 / 289.5 | all 120 on the UI thread |
+| k2, 1 | 19.5 | 0 | 2.8 / 2.8 | 79, 8.3 / 33.3 / 175.0 |
+| k2, 2 | 17.1 | 0 | 7.7 / 5.2 | 74, 8.3 / 58.3 / 183.3 |
+| k3, 1 | 27.6 | 0 | 15.5 / under 5 | 69, 8.3 / 8.3 / 125.0 |
+| k3, 2 | 29.1 | 1 | 16.9 / 4.2 | 69, 8.3 / 8.3 / 125.0 |
+
+Lag is measured in the app's frame clock from sending a move to showing its result: one frame (8.3 ms at 120 fps) at the median; the tail is the router's own cost for one move (up to 183 ms under load), during which the UI keeps drawing the previous preview. The k3 frame of 16.9 ms had 4.2 ms of main-thread CPU (the thread was not scheduled). Target "route preview within one or two frames": met at the median and at p95 in k3's runs, not at the max, which is the cost of a single router move.
+
+Frames over 16.7 ms that remain in the route gesture: the route start (`route.start` builds the router: 128 to 209 ms main thread), the finish click (it runs the pending move on the UI thread first: 52 to 64 ms), the commit (above). The scripted route (every move on the UI thread, by design) is unchanged: main-thread p95 8.99 → 8.41 ms, max 342 → 281 ms (s11 → k3, `r-s11`, `r-k3`).
+
+### 4. Memory
+
+Attribution at rest (one-off build, not committed: `~/kelvin-build/tmp-smooth/memdbg/apply.py` and `apply2.py` patch `vendor/wgpu-hal/src/metal/device.rs` to log every live Metal buffer and texture with `allocatedSize`, `frame.rs` to count channels, the app to print the scene's pool sizes; jetson, `--size 1440x900 --scale 2 --fps 30 --realtime`, 40 s):
+
+| Part | MB |
+| --- | ---: |
+| `footprint` graphics (owned unmapped) | 1,031 |
+| live Metal resources, all | 884 |
+| of it: coverage array 2880x1744x25 RGBA8 | 498.4 |
+| of it: Kelvin scene buffers (251: prims, tris, looks, emphasis, culls) | 158.9 |
+| of it: Rune `readback` buffers (4) and `offscreen` 2880x1800 (headless only; a window has drawables instead) | 79.1 + 20.6 |
+| of it: two board textures 2880x1744 | 39.9 |
+| of it: Rune `kept instances` 2880x702 RGBA32F, `kept regions` 2880x1800 | 31.1 + 20.6 |
+| of it: Rune `isolated group` targets RGBA16F | about 25 |
+| of it: images, glyph atlas, small buffers | about 10 |
+| graphics not in any resource (driver heaps, pipelines, command buffers) | about 147 |
+
+So the 340 MB "rest" of section Memory is 187 MB of Rune and headless targets plus about 147 MB of Metal driver overhead.
+
+Coverage channel merge: on jetson at rest 100 visible channels; 45 adjacent pairs share colour, opacity, plain mode and LOD state; 40 distinct tones; 64 channels at full opacity. Merging adjacent same-tone layers would take 100 → 55 channels, 25 → 14 slices: about 219 MB. Not done, because it cannot keep settled frames byte-identical: the composite draws each channel with `mix(under, colour, cover·α)` in layer order, and coverage inside a channel combines with `max`. Two layers A and B with coverage a and b give `under·(1−aα)(1−bα) + colour·(1−(1−aα)(1−bα))`; one merged channel gives `under·(1−mα) + colour·mα` with m = max(a, b). They differ wherever both layers have partial coverage at the same pixel (antialiased edges where a track meets a pad edge, and any overlap when α < 1). Blending the merged channel with `over` makes them equal in exact arithmetic for α = 1 only, and the 8-bit storage then rounds a different value (±1 at those pixels). This needs the orchestrator's decision: 219 MB against small pixel differences at overlapping edges.
+
+Scene CPU copy: no slack. Pools at open: prims 109.5 MB used of 109.5 MB capacity, tris 17.3 of 17.3 MB (`reserve_slowly` grows exactly). The critic's suspected 47 MB of `Vec` slack does not exist in these pools.
+
+At-rest footprint (`~/kelvin-build/tmp-smooth/rest.sh <bin> <tag>`, 40 s, `--realtime`):
+
+| Binary | phys footprint MB | graphics MB | malloc small + large MB | RSS MB |
+| --- | --- | --- | --- | --- |
+| mb (merge base), 4 runs | 2,014 / 2,031 / 2,128 / 2,121 | 1,030 | 883 / 899 / 958 / 953 | 1,328 to 1,398 |
+| s11, 2 runs | 2,075 / 2,089 | 1,031 | 906 / 920 | 1,259 / 1,313 |
+| k3, 2 runs | 2,010 / 2,063 | 1,031 | 841 / 928 | 1,304 / 1,305 |
+
+No change from this round: the graphics part is fixed by design, malloc varies by 100 MB between runs of one binary. The target of 1,000 MB is not met. What the next cuts cost:
+
+1. Coverage channel merge: −219 MB, small pixel differences (above).
+2. One coverage accumulator per change class instead of one channel per layer (KiCad keeps a few cached targets): about −420 MB; a layer visibility or opacity change re-rasterizes the board (20 to 60 ms of GPU on jetson, a split redraw); hover stays cheap because highlight uses the separate `lit` target.
+3. Heap: live 734 MB (section Memory) inside 840 to 960 MB of malloc; the engine model is about 350 MB of it and the rest is the scene copy (196), hit index, pick tables and app state. 800 MB would need items 1 or 2 and a smaller engine model.
+
+### 5. Hygiene
+
+- `.pyc` files removed, `__pycache__/` in `.gitignore` (`dd1d9063c`).
+- Font cache: `font::fontconfig_tests::an_embedded_font_file_replaces_a_remembered_substitute` (KiCad's `qa/resources/fonts/symbol_pua_test.ttf`, family `KiCadSymbolTest`, not installed: the first match is remembered as a substitute; with the file embedded the match is that file; the new match is remembered): passes (`56e7091c3`).
+- `renderer/mod.rs` 1,031 → 830 lines: `sync`, `write_moved`, `write_layer`, `grow_layers`, `upload_image` moved to `renderer/upload.rs` (205 lines), unchanged.
+- The suspected full-primitive scan at layer upload: over the whole realtime route run on jetson (open, route, commit), `Renderer::sync` costs 6.3 ms of UI-thread CPU (`rt-try/commit.json.gz`); full uploads (with `scan_layer` and the chunk bounds) run on the stager thread. No UI-thread cost to remove on this path; a scene that is not staged (tests, a board without a stager) still scans on the calling thread.
+- Harness: `run.py` takes `EXTRA` (for example `--realtime`) and `SHIFT` (seconds added to every event, so a realtime run starts after the board opened); `measure.py` reports the route preview lag.
+
+### Correctness: 22 snapshots against the merge base
+
+`critic/ab.sh <tag> <binary>` (route and commit, click on the new track, undo, redo, router drag committed and undone, pan mid-strip and settled, four layer-toggle states, part drag moving and dropped), compared by `critic/cmp0.py` (any channel difference counts): k2 against mb, **22 of 22 identical, 0 differing pixels** in each. Two opened by eye (`k2-ru-2.9`, after the route commit; `k2-pan-3.3`): the board, the routed track and the history pill are right.
+
+### Before and after (s11 → k1/k3; main-thread CPU and frame wall p50 / p95 / max ms, frames over 16.7 ms wall; scripted runs `r-s11`, `r-k1`, `r-k3`, load 17 to 27)
+
+| Gesture | main-thread CPU | wall | over 16.7 | GPU p95, over 8.33 (pan, zoom) |
+| --- | --- | --- | --- | --- |
+| pan | 4.10 / 5.55 / 8.34 → 4.27 / 5.54 / 10.15 | 4.07 / 6.54 / 49.3 → 4.41 / 5.98 / 36.9 | 11 → 12 | 9.12, 35 → 7.52, 17 |
+| zoom | 1.85 / 4.05 / 6.65 → 1.84 / 4.01 / 7.01 | 1.80 / 4.05 / 25.7 → 1.80 / 4.21 / 26.7 | 2 → 2 | 6.16, 21 → 6.22, 21 |
+| drag | 5.44 / 7.34 / 16.3 → 5.49 / 7.37 / 13.7 | 5.81 / 7.88 / 34.4 → 5.43 / 7.41 / 27.9 | 10 → 1 | |
+| delete | 1.77 / 2.48 / 6.58 → 1.72 / 2.52 / 6.85 | 1.71 / 2.58 / 7.49 → 1.65 / 2.62 / 8.94 | 0 → 0 | |
+| undo | 1.81 / 2.55 / 7.23 → 1.72 / 2.39 / 7.12 | 1.78 / 3.52 / 33.2 → 1.68 / 5.06 / 21.6 | 1 → 2 | |
+| rotate | 1.94 / 2.30 / 11.0 → 1.86 / 2.05 / 9.77 | 1.87 / 3.01 / 26.9 → 1.80 / 2.45 / 13.8 | 2 → 0 | |
+| layer toggle | 1.70 / 2.07 / 6.78 → 1.69 / 2.00 / 5.98 | 1.64 / 2.85 / 59.4 → 1.63 / 2.77 / 40.2 | 5 → 4 | |
+| route, scripted (every move on the UI thread) | 1.85 / 8.99 / 342 → 1.83 / 8.41 / 281 | 1.86 / 9.32 / 592 → 1.83 / 13.6 / 546 | 21 → 22 | |
+| route, realtime, moves only | worst 279 / 290 → 2.8 to 5.2 | worst 279 / 290 → 2.8 to 16.9 | 17 → 0 or 1 | |
+| memory at rest | footprint 2,075 / 2,089 → 2,010 / 2,063 MB; graphics 1,031 → 1,031 MB | | | |
+
+The frame targets of the brief (every gesture's frame p95 under 8.33 ms, no frame over 16.7 ms) remain unmet in wall time: every gesture has a few frames over 16.7 ms of wall, mostly frames whose main-thread CPU is small (the thread waited for the GPU or was not scheduled at load 20+), and the route's start and commit frames. On main-thread CPU, every gesture but the scripted route stays at p95 under 8.33 ms.
 
 ## Remaining
 
-1. **Router moves on the UI thread (route: main-thread p95 8.84 ms, max 370 ms).** Profile `~/kelvin-build/tmp-smooth/r8/route.json.gz` (s8): `route::moved` 1,834 ms of main-thread CPU over the 120 moves of the script, 15 ms per move on average; the walkaround `rh_walk_base` 1,761 ms, half in `route` and half in `optimize_line` → `check_colliding_opts` → `query_colliding_probe` (829 ms); the worst moves are optimizer runs of 90 to 136 ms (quiet machine) and 190 to 370 ms under load 27. The port matches KiCad (`NODE::CheckColliding` with a limit of one obstacle, R-tree query), so this is KiCad's own per-move work; KiCad also runs it on the UI thread. Floor: a router move cannot fit in a frame on jetson. What would fix it: run `route.move` off the UI thread with the latest pointer position winning, while the UI keeps drawing. The existing engine-away path (`send_away`) holds the whole app while the engine is away, so it would freeze the window instead of dropping frames and only hide the cost from the measurement; I did not do that. A real fix needs the router session apart from the `Engine` (or the UI usable without the engine) and changes the route tool's event flow, which lane craft owns: orchestrator's decision. Smaller, behaviour-identical gain: the rule resolver's caches (`clearance_cache`, `temp_clearance_cache`, `hull_cache`, `items`) hash with SipHash, about 250 ms of the 1,834 ms; a fast hasher would cut about 13 %. Route start (`route.start`, 224 ms at t = 0.7 s) is `sync_world` and the router's construction.
-2. **Split redraw parts after a pan, zoom or drop still run long (since section 5: up to 15 to 19 ms against 26 to 28 ms).** See section 5 for the cause and the fix. Before section 5: The parts are planned from `GUESS_MS_PER_UNIT` (primitive counts) because the canvas GPU timer gets no samples on Metal (`TIMESTAMP_QUERY_INSIDE_ENCODERS` missing); single coverage passes cost 0.1 to 5 ms and the first part takes about 2.5 times its budget (trace `s3/pan9.trace`, frame 123). The part budget is 12 ms (`FRAME_MS` 16), above 8.33 ms anyway. Fix: time each coverage slice pass with pass timestamps (`TIMESTAMP_QUERY` is on), plan parts from the measured slice costs, and set the budget for 120 Hz.
-3. **Memory at rest 2,157 to 2,358 MB against the 800 MB target.** Out of reach without a renderer redesign: see "Memory at rest" below for the split, KiCad's own figure, and the floor.
-4. Drag: three frames of 10 to 15 ms main-thread CPU (a lazy pick box made inside `grid::snap`, the text layout of the first frame); rotate: two frames of 9.4 to 9.7 ms. Not fixed: `grid::snap` and the drag tool belong to lane craft (canvas tools). In s11 these frames stay under 16.7 ms (drag max 16.46 ms at load 35, rotate 10.10 ms).
-5. GPU time of Rune's own passes (`isolated group`, `frame`: 1 to 5 ms in a split frame) is not visible to the part plan on Metal: the compositor's timer needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`, which Rune's Metal backend does not offer, and pass timestamps overlap (Tried and dropped). The 5 ms part cap stands in for it.
+1. Route start (128 to 209 ms main thread: `route.start` builds the `RouterTool`, `sync_world`). It could be built on a thread when the route tool is chosen (the X key comes about 0.2 s before the click), from an `Arc<Board>` snapshot; needs an engine call that makes the tool off the session and hands it in.
+2. Route commit frame (184 to 264 ms main thread): `Commit::add` (63 ms, hashing in `reader_ids_among`), `BoardScene::patched` (103 ms, SipHash in `part_uuids` and `pair_footprints`: a faster hasher needs an order check, since `patched` builds scene order), and a GPU wait in `device.poll` (73 to 79 ms).
+3. Split part cost model with a pixel term (item 1 above): the method is written there; the budget stays at 12/16 ms until it is done.
+4. Memory under 1,000 MB: needs the coverage merge (orchestrator's decision on pixel differences) or the accumulator redesign; see item 4.
+5. Drag: three frames of 10 to 16 ms main-thread CPU (`grid::snap` twice per frame; lane craft). Unchanged.
+6. GPU time of Rune's own passes is invisible to the part plan on Metal (no `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
 
 ## Memory at rest: where 2.2 GB goes, and the floor
 
@@ -132,7 +266,7 @@ Run: `MallocStackLogging=lite`, jetson, `--size 1440x900 --scale 2 --fps 30 --fr
 
 Reference: KiCad's own `kicad-cli pcb export svg --layers F.Cu` on a copy of jetson peaks at **539 MB footprint** (687 MB RSS), with no window and no GPU; `kicad-cli pcb drc` peaks at 922 MB. The board model alone costs KiCad 540 MB.
 
-Floor: the KiCad model (about 540 MB in KiCad, 350 MB live in Kelvin) plus the GPU allocations Kelvin makes for this board at this window size (690 MB) is already 1,040 MB, over the 800 MB target before Rune, the scene's CPU copy, or allocator slack. The target is out of reach without a renderer redesign. The two large items and what each fix would cost:
+This "floor" was wrong (critic finding 4): 1,040 MB is the present design's allocation, not a floor. Round 2, item 4 splits the graphics part fully and gives the cuts with their costs. The first analysis of the two large items:
 
 1. Coverage array (502 MB). Compose straight into one float accumulator in layer order and keep no per-layer coverage: saves about 420 MB (an RGBA32F accumulator is 80 MB). Cost: every change of highlight, hover, opacity or layer visibility re-rasterizes the whole board (the split redraw: 20 to 60 ms of GPU on jetson) where today it only re-composes. Hover runs at pointer rate, so this trades memory for the smoothness this lane is measured on. Not done; renderer owner's decision.
 2. The scene's CPU copy of the prims (196 MB, beside 149 MB on the GPU). The diff refresh of an edit (route commit, delete, undo) patches it and re-uploads ranges; dropping it means a rebuild of the layer from the model on each edit. Not done for the same reason.

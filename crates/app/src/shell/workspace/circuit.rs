@@ -32,7 +32,7 @@ fn left_out(answer: &Value, why: &str) -> String {
 
 fn named(references: &[String]) -> String {
     match references {
-        [] => "no parts".to_owned(),
+        [] => String::new(),
         [one] => one.clone(),
         [first, .., last] if references.len() > 4 => format!("{first} … {last}"),
         many => many.join(", "),
@@ -59,7 +59,8 @@ pub fn copy(s: &mut State) {
     let text = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
     let references: Vec<String> = answer["references"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let tracks = answer["tracks"].as_u64().unwrap_or(0);
-    let detail = format!("{} with {tracks} tracks and vias.{} Paste it into another project tab with Paste circuit.", named(&references), left_out(&answer, "they also reach parts outside the copy"));
+    let what = if references.is_empty() { "Wires and labels only: the selection holds no parts on this sheet.".to_owned() } else { format!("{} with {tracks} tracks and vias.{}", named(&references), left_out(&answer, "they also reach parts outside the copy")) };
+    let detail = format!("{what} Paste it into another project tab with Paste circuit.");
     s.workspace.circuit = Some(Clip { project: s.doc.project.clone(), schematic: text("schematic"), board: text("board") });
     s.toast("Circuit copied", detail, false);
 }
@@ -97,7 +98,8 @@ pub fn paste(s: &mut State) {
     let added: std::collections::HashSet<_> = std::mem::take(&mut s.last_added).into_iter().collect();
     s.set_selection(added);
     let tracks = output["tracks"].as_u64().unwrap_or(0);
-    s.toast("Circuit pasted", format!("{} from {from}, linked to the new symbols, with {tracks} tracks and vias.{} Undo removes all of it.", named(&references), left_out(&output, "their pads have different nets here")), false);
+    let what = if references.is_empty() { format!("Wires and labels from {from}, no parts.") } else { format!("{} from {from}, linked to the new symbols, with {tracks} tracks and vias.{}", named(&references), left_out(&output, "their pads have different nets here")) };
+    s.toast("Circuit pasted", format!("{what} Undo removes all of it."), false);
     if s.ui.view == View::Board {
         s.zoom_to_selection(false);
     }

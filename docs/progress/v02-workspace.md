@@ -94,8 +94,8 @@ PC round 3 (`critic/round3.sh`): release build of `5838e9274`, `critic_circuit_p
 
 ## Remaining
 
-- A release build measurement of the tab switch and split pan (debug numbers only; the Mac disk sits near the 12 GB floor).
-- The sync dry run holds edits while it runs on the engine thread (as every engine command does); on jetson in debug that is about 3 s after an edit settles in split view. A snapshot-based check beside the engine would remove the hold; not started.
+- Real speed and memory benchmarks: after the code phase, on a restarted, cleaned PC (commands above). The release numbers above are under load and indicative only.
+- Not verifiable in a still scene: the BOM's reveal of the selected line (minor 9).
 - Memory per tab for tabs opened synchronously (scenes) is not measured.
 
 ## Decisions
@@ -104,9 +104,9 @@ PC round 3 (`critic/round3.sh`): release build of `5838e9274`, `critic_circuit_p
 - Instant switching keeps the GPU upload of each parked tab: the canvas compositor parks a renderer whose scene belongs to a parked tab (`kept_scenes`) and takes it back when that scene shows again; parked renderers of closed tabs are dropped.
 - Opening a project while one is open adds a tab (KiCad replaces the project). Opening a project that is already open shows its tab.
 - Memory per tab is the growth of the process footprint (macOS `ri_phys_footprint`, Linux RSS, Windows working set) from the start of the open until the board scene, connectivity and rebuilds settle. It is shown in the tab's tooltip.
-- The sync badge runs `board.update_from_schematic` with `dry_run` through `Engine::preview_batch_output`, which changes nothing and adds no undo step; the apply runs the same command with KiCad's default options (no deletion of extra footprints), so the board result is exactly KiCad's Update PCB result.
+- The sync badge runs `board.update_from_schematic` with `dry_run` through `Engine::preview_batch_output`, which changes nothing and adds no undo step; the apply runs the same command with the options the user saved in the Update PCB dialog (KiCad's defaults until then), and only with the options its check used, so the board result is exactly KiCad's Update PCB result for those options.
 - The BOM uses the engine's port of KiCad's fields table (`symbol.fields_table`, preset "Grouped By Value and Footprint"). Stock and price are read from the `parts` lane's cache files (`<cache>/data/<LCSC>.json`, the same reply format) with a small reader in the app, because `lane/parts` is not merged into `v02` yet; once it is, the reader can call `kelvin_engine::parts::jlc` instead. No network access.
 - Circuit paste is a new Kelvin command beside the port (`circuit.copy`, `circuit.paste`): the schematic part is KiCad's paste (unique references); footprints keep their own geometry and library ids and get the paths of the new symbols; then KiCad's Update PCB assigns references, fields and nets; tracks and vias take the nets their pads now have. The paste is refused while the target board waits for other schematic updates, so it never applies unrelated changes.
 - KiCad's dry run reports "Add <ref> 'Do not place' fabrication attribute." after a footprint change, because in a dry run the footprint is not swapped yet (`board_netlist_updater.cpp`, applyComponentVariants). The badge shows that row as KiCad does; after the apply the row is gone.
 - In split view the tool strip stays centered on the window, not on the focused pane: centered on the schematic pane it would cover the Sheets panel at 1440 pt. The view switch marks the focused pane.
-- The dry run goes to the engine thread with `send_away` when a window exists, the same path as every engine command; headless runs and tests run it in place.
+- The dry run runs on a snapshot of the design beside the engine (`Engine::update_check`, thread `kelvin-update-check`); no engine command waits for it, and its result is dropped when the engine revision moved meanwhile. Headless runs and tests run it in place.

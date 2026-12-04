@@ -200,6 +200,29 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_wire_that_merges_with_the_sheets_wires_leaves_the_board_in_step_with_the_schematic() {
+        let from = copy("video", "merge-from");
+        let source = Engine::open(&from).unwrap();
+        let schematic = source.design().schematic();
+        let root = schematic.hierarchy[0].screen;
+        let ids: Vec<String> = schematic.screens[root]
+            .screen
+            .items
+            .iter()
+            .filter(|item| !matches!(item, crate::sch::screen::SchItem::Symbol(_) | crate::sch::screen::SchItem::Sheet(_)))
+            .map(|item| item.uuid().to_string())
+            .collect();
+        let clip = source.query("circuit.copy", &json!({ "ids": ids })).unwrap();
+        let into = copy("pic_programmer", "merge-into");
+        let mut engine = Engine::open(&into).unwrap();
+        let paste = json!({ "document": "pic_programmer.kicad_sch", "schematic": clip["schematic"], "board": clip["board"] });
+        engine.apply_batch(&[Call { command: "circuit.paste".into(), args: paste }]).unwrap();
+        assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref()).unwrap(), 0, "the paste updates the board from the schematic after KiCad's wire cleanup");
+        std::fs::remove_dir_all(from.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(into.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn copying_one_unit_of_a_part_takes_its_footprint() {
         let file = copy("ecc83", "unit");
         let engine = Engine::open(&file).unwrap();

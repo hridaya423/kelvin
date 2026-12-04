@@ -169,6 +169,7 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let current = current_sheet(commit.design(), doc, args.opt_text("page"))?;
     let at = args.opt_point("at").map(|at| sch_create::point_iu("at", at)).transpose()?;
     let renamed = paste(commit, doc, &current, args.text("schematic"), Some(PasteMode::Unique), true, at.map(|at| (at, Anchor::TopLeft)))?;
+    super::sch_wire::push_hook(commit)?;
     let paths = new_paths(commit, &renamed)?;
     let mut clip = match args.text("board") {
         "" => Board::default(),

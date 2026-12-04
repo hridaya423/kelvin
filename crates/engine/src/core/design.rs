@@ -455,7 +455,6 @@ impl Design {
             autoplace_options: self.autoplace_options.clone(),
             text_vars: self.text_vars.clone(),
             drc_rules: self.drc_rules.clone(),
-            bus_aliases: self.bus_aliases.clone(),
             drawing_sheet: self.drawing_sheet.clone(),
             libraries: Vec::new(),
             keep_nets_on_commit: self.keep_nets_on_commit,

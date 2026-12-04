@@ -37,6 +37,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
 
+- 2026-12-04: `studio3d` critic (`~/kelvin-build/critic/studio3d.md`): classic invariant holds (3D gates 60/60 and 66/66 on the PC, default `pcb render` byte-identical on 9 PNGs); 8 important look defects (premultiplied alpha, dark board edge, MSAA before tonemap, no key specular, relief sawtooth, mask energy, jetson measured without models, Studio on an unmasked board). Follow-up on Opus. Decision: Studio shows the board as manufactured (mask and silkscreen on) whatever KiCad's plot preset; Classic keeps KiCad's behaviour.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

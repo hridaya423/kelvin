@@ -6,6 +6,8 @@ pub mod kelvin;
 pub mod layers;
 mod page;
 pub mod paint;
+#[cfg(test)]
+mod occupancy_tests;
 mod rebuild;
 
 pub use rebuild::footprint_items;

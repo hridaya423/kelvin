@@ -103,6 +103,27 @@ fn a_track_drawn_again_with_the_same_geometry_is_not_a_change() {
     assert!(diff_boards(&base(), &board(&[FOOTPRINT, GROUND, &again])).is_empty());
 }
 
+const TEARDROP: &str = "(zone (net \"SIG\") (layer \"F.Cu\") (uuid \"44444444-0000-4000-8000-000000000001\") (name \"$teardrop_padvia$\") (hatch edge 0.5) (priority 30000)
+ (attr (teardrop (type padvia))) (connect_pads yes (clearance 0)) (min_thickness 0.0254) (filled_areas_thickness no) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+ (polygon (pts (xy 11 10) (xy 12 10.5) (xy 12 9.5))))";
+
+#[test]
+fn a_teardrop_drawn_again_is_not_a_change_and_a_lost_one_has_no_place_of_its_own() {
+    let before = board(&[FOOTPRINT, GROUND, INNER, TEARDROP]);
+    let again = TEARDROP.replace("44444444-0000-4000-8000-000000000001", "44444444-0000-4000-8000-000000000002");
+    assert!(diff_boards(&before, &board(&[FOOTPRINT, GROUND, INNER, &again])).is_empty());
+    let diff = diff_boards(&before, &base());
+    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
+    assert_eq!((diff.entries[0].name.as_str(), diff.entries[0].status, diff.entries[0].area), ("Teardrops", Status::Removed, None));
+}
+
+#[test]
+fn a_font_outline_cache_is_not_a_change() {
+    let text = |x: &str| format!("(gr_text \"BAT\" (at 20 20) (layer \"F.SilkS\") (uuid \"55555555-0000-4000-8000-000000000001\") (effects (font (face \"Ubuntu Sans\") (size 1 1))) (render_cache \"BAT\" 0 (polygon (pts (xy {x} 19) (xy 21 19) (xy 21 21)))))");
+    let diff = diff_boards(&board(&[&text("19")]), &board(&[&text("19.5")]));
+    assert!(diff.is_empty(), "{:?}", diff.changes);
+}
+
 const ROOT: &str = "33333333-0000-4000-8000-0000000000ff";
 const WIRE: &str = "(wire (pts (xy 50.8 46.99) (xy 63.5 46.99)) (stroke (width 0) (type default)) (uuid \"33333333-0000-4000-8000-000000000010\"))";
 const LABEL: &str = "(label \"SIG\" (at 55.88 46.99 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"33333333-0000-4000-8000-000000000011\"))";

@@ -86,6 +86,7 @@ pub fn diff_boards(before: &Board, after: &Board) -> Diff {
     let mut changes = footprint_changes(&boards);
     changes.extend(track_changes(&boards));
     changes.extend(zone_changes(&boards));
+    changes.extend(teardrop_changes(&boards));
     changes.extend(drawing_changes(&boards));
     changes.extend(point_changes(&boards));
     changes.extend(net_changes(&boards));
@@ -427,8 +428,48 @@ fn fill_property(old: &Zone, new: &Zone) -> Property {
     }
 }
 
+type TeardropShape = (String, Vec<PcbLayerId>, Vec<Vec<V2>>);
+
+fn teardrop_shape(board: &Board, zone: &Zone) -> TeardropShape {
+    (board.net_name(zone.net).to_string(), zone.layers.seq(), zone.outline.iter().map(|chain| chain.points.clone()).collect())
+}
+
+fn teardrop_record(status: Status, count: usize) -> Change {
+    let mut change = Change::new(status, ItemKind::Teardrop, "Teardrops");
+    change.description = format!("{count} teardrop{}, redrawn from the copper around them", if count == 1 { "" } else { "s" });
+    change
+}
+
+fn teardrop_changes(boards: &Boards) -> Vec<Change> {
+    let mut old: HashMap<TeardropShape, Vec<Kiid>> = HashMap::new();
+    for zone in boards.before.zones.iter().filter(|zone| zone.is_teardrop_area()) {
+        old.entry(teardrop_shape(boards.before, zone)).or_default().push(zone.uuid);
+    }
+    let mut added = Vec::new();
+    for zone in boards.after.zones.iter().filter(|zone| zone.is_teardrop_area()) {
+        if old.get_mut(&teardrop_shape(boards.after, zone)).and_then(Vec::pop).is_none() {
+            added.push(zone.uuid);
+        }
+    }
+    let gone: HashSet<Kiid> = old.into_values().flatten().collect();
+    let removed: Vec<Kiid> = boards.before.zones.iter().map(|zone| zone.uuid).filter(|uuid| gone.contains(uuid)).collect();
+    let mut changes = Vec::new();
+    if !removed.is_empty() {
+        let mut change = teardrop_record(Status::Removed, removed.len());
+        change.before = removed;
+        changes.push(change);
+    }
+    if !added.is_empty() {
+        let mut change = teardrop_record(Status::Added, added.len());
+        change.after = added;
+        changes.push(change);
+    }
+    changes
+}
+
 fn zone_changes(boards: &Boards) -> Vec<Change> {
-    let (both, removed, added) = matched(boards.before.zones.iter(), boards.after.zones.iter(), |zone| zone.uuid);
+    let plain = |zone: &&Zone| !zone.is_teardrop_area();
+    let (both, removed, added) = matched(boards.before.zones.iter().filter(plain), boards.after.zones.iter().filter(plain), |zone| zone.uuid);
     let mut changes = Vec::new();
     for (was, is) in both {
         let mut old = was.clone();
@@ -525,6 +566,16 @@ fn drawing_record(board: &Board, status: Status, drawing: &Drawing) -> Change {
     change
 }
 
+pub(super) fn drop_render_cache(drawing: &mut Drawing) {
+    match drawing {
+        Drawing::Text(text) => text.base.render_cache = None,
+        Drawing::TextBox(textbox) => textbox.text.render_cache = None,
+        Drawing::Dimension(dimension) => dimension.text.base.render_cache = None,
+        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.text.render_cache = None),
+        Drawing::Shape(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Barcode(_) => {}
+    }
+}
+
 fn drawing_area(board: &Board, drawing: &Drawing) -> Option<Box2I> {
     drawing_bbox(board, None, drawing)
 }
@@ -568,11 +619,13 @@ fn drawing_changes(boards: &Boards) -> Vec<Change> {
     let (both, removed, added) = matched(boards.before.drawings.iter(), boards.after.drawings.iter(), Drawing::uuid);
     let mut changes = Vec::new();
     for (was, is) in both {
-        let mut old = was.clone();
+        let (mut old, mut new) = (was.clone(), is.clone());
         if let Drawing::Shape(shape) = &mut old {
             shape.net = boards.nets.in_after(shape.net);
         }
-        if old == *is {
+        drop_render_cache(&mut old);
+        drop_render_cache(&mut new);
+        if old == new {
             continue;
         }
         let mut change = drawing_record(boards.after, Status::Changed, is);
@@ -586,12 +639,12 @@ fn drawing_changes(boards: &Boards) -> Vec<Change> {
         };
         let mut shifted = old.clone();
         move_drawing(&mut shifted, delta);
-        if delta != V2::ZERO && shifted == *is {
+        if delta != V2::ZERO && shifted == new {
             let from = change.before_area.map_or(V2::ZERO, |area| area.centre());
             change.status = Status::Moved;
             change.motion = Some(translation(from, from + delta));
         } else {
-            change.properties = drawing_properties(boards, &old, is);
+            change.properties = drawing_properties(boards, &old, &new);
         }
         changes.push(change);
     }

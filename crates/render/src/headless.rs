@@ -73,7 +73,7 @@ impl Offscreen {
             renderer
         });
         renderer.sync(&self.device, &self.queue, scene);
-        read_frames(&self.device, &self.queue, renderer, Frames::Shared(scene), &[*camera], size, false, None, false)
+        read_frames(&self.device, &self.queue, renderer, Frames::Shared(scene), &[*camera], size, true, None, true)
     }
 }
 

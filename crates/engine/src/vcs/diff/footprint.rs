@@ -15,7 +15,7 @@ use crate::pcb::out::{Out, CTL_FOR_BOARD};
 use crate::pcb::pad::Pad;
 use crate::pcb::text::{FieldId, Text};
 
-use super::board::{layer_name, layer_names, length, locked, Boards};
+use super::board::{drop_render_cache, layer_name, layer_names, length, locked, Boards};
 use super::{degrees, joined, Change, ItemKind, Motion, Property, Status};
 
 const SLACK: i32 = 3;
@@ -134,7 +134,18 @@ fn align(board: &Board, was: &Footprint, is: &Footprint) -> Aligned {
     Aligned { footprint, flipped, turn: if rotated { turn } else { 0.0 }, pure_shift: !flipped && !rotated }
 }
 
+fn authored(footprint: &Footprint) -> Footprint {
+    let mut copy = footprint.clone();
+    copy.fields.iter_mut().for_each(|field| field.text.base.render_cache = None);
+    copy.drawings.iter_mut().for_each(drop_render_cache);
+    copy
+}
+
 fn compare(boards: &Boards, was: &Footprint, is: &Footprint) -> Option<Change> {
+    if was.uuid == is.uuid && identical(boards, was, is) {
+        return None;
+    }
+    let (was, is) = (&authored(was), &authored(is));
     if was.uuid == is.uuid && identical(boards, was, is) {
         return None;
     }

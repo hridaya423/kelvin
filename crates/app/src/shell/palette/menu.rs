@@ -1398,17 +1398,11 @@ mod tests {
     #[test]
     fn the_select_menu_of_the_board_is_the_select_menu_of_kicad() {
         use crate::shell::kicad_menu_source;
-        if !kicad_menu_source::available() {
-            return crate::test_skip::skipped();
-        }
         let kicad: Vec<String> = kicad_menu_source::class_menu("pcbnew/tools/pcb_selection_tool.cpp", "class SELECT_MENU");
         let kelvin: Vec<String> = SELECT_MENU.iter().map(|name| (*name).to_owned()).collect();
         assert_eq!(kelvin, kicad);
 
-        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-        if !std::path::Path::new(path).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
         let mut s = State::blank();
         s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1441,10 +1435,7 @@ mod tests {
 
     #[test]
     fn the_entries_of_the_edit_menu_of_the_board_are_the_entries_of_edit_tool_cpp_in_its_order() {
-        use crate::shell::kicad_menu_source::{available, conditional_menu};
-        if !available() {
-            return crate::test_skip::skipped();
-        }
+        use crate::shell::kicad_menu_source::conditional_menu;
         let file = "pcbnew/tools/edit_tool.cpp";
         let menus = [("gateSwapSubMenu", "Swap Gate Nets..."), ("fpAttributesMenu", "Attributes"), ("shapeModificationSubMenu", "Shape Modification"), ("positioningToolsSubMenu", "Position")];
         let menu = conditional_menu(file, "CONDITIONAL_MENU& menu = m_selectionTool->GetToolMenu().GetMenu();", "// clang-format on", "menu.", &menus);
@@ -1482,10 +1473,7 @@ mod tests {
 
     #[test]
     fn the_whole_context_menu_of_the_board_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
-        use crate::shell::kicad_menu_source::{available, conditional_menu};
-        if !available() {
-            return crate::test_skip::skipped();
-        }
+        use crate::shell::kicad_menu_source::conditional_menu;
         let selection = conditional_menu("pcbnew/tools/pcb_selection_tool.cpp", "bool PCB_SELECTION_TOOL::Init()", "void PCB_SELECTION_TOOL::Reset", "menu.", &[("selectMenu", "Select")]);
         let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
         let mut kicad: Vec<String> = selection;
@@ -1535,10 +1523,7 @@ mod tests {
 
     #[test]
     fn the_whole_context_menu_of_the_schematic_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
-        use crate::shell::kicad_menu_source::{available, conditional_menu};
-        if !available() {
-            return crate::test_skip::skipped();
-        }
+        use crate::shell::kicad_menu_source::conditional_menu;
         let selection = conditional_menu("eeschema/tools/sch_selection_tool.cpp", "auto& menu = m_menu->GetMenu();", "m_disambiguateTimer.SetOwner", "menu.", &[]);
         let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
         let mut kicad = selection;
@@ -1648,9 +1633,6 @@ mod tests {
 
     #[test]
     fn the_context_menu_of_the_3d_viewer_has_the_entries_of_the_kicad_source_in_its_order() {
-        if !crate::shell::kicad_source::has("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp") {
-            return crate::test_skip::skipped();
-        }
         let mut s = State::blank();
         s.set_view(View::Board3d);
         let kicad = kicad_3d_context_menu();
@@ -1676,10 +1658,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_the_drawing_tool_shows_the_tuner_entries_only_while_tuning_and_the_via_sizes_only_for_the_via_tool() {
-        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-        if !std::path::Path::new(path).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
         let mut s = State::blank();
         s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1700,10 +1679,7 @@ mod tests {
 
     #[test]
     fn the_zone_priority_entries_are_enabled_by_the_priorities_of_the_overlapping_zones_and_run_without_a_form() {
-        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-        if !std::path::Path::new(path).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
         let mut s = State::blank();
         s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1730,10 +1706,7 @@ mod tests {
 
     #[test]
     fn the_microwave_entries_of_the_board_menu_open_the_form_of_their_command_and_adding_places_a_footprint() {
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);

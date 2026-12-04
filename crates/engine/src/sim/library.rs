@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_library.cpp, eeschema/sim/sim_library_spice.cpp and
 // eeschema/sim/spice_library_parser.cpp.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::model::SimModel;
@@ -51,7 +52,7 @@ impl SimLibrary {
 
     fn read_spice_file(&mut self, reporter: &mut Reporter, resolver: PathResolver) -> Result<(), SimError> {
         let mut queue = Vec::new();
-        parse_file(&self.file_path.clone(), reporter, resolver, &mut queue);
+        parse_file(&self.file_path.clone(), reporter, resolver, &mut queue, &mut Vec::new());
         self.model_names = queue.iter().map(|(name, _)| name.clone()).collect();
         self.models = vec![None; queue.len()];
         for (ii, (_, source)) in queue.iter().enumerate() {
@@ -88,7 +89,12 @@ fn library_selector(rule: Rule) -> bool {
     )
 }
 
-fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, queue: &mut Vec<(String, String)>) {
+fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, queue: &mut Vec<(String, String)>, including: &mut Vec<PathBuf>) {
+    let identity = std::fs::canonicalize(file_path).unwrap_or_else(|_| PathBuf::from(file_path));
+    if including.contains(&identity) {
+        reporter.report(&format!("File '{file_path}' includes itself."), Severity::Error);
+        return;
+    }
     let contents = match safe_read_file(file_path) {
         Ok(contents) => contents,
         Err(error) => {
@@ -103,6 +109,7 @@ fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, 
             return;
         }
     };
+    including.push(identity);
     for node in &root {
         match node.kind {
             Rule::ModelUnit => {
@@ -112,9 +119,10 @@ fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, 
             Rule::DotInclude => {
                 let path = node.children.first().map_or("", |child| child.text(&contents));
                 let library = resolver(path, file_path, reporter);
-                parse_file(&library, reporter, resolver, queue);
+                parse_file(&library, reporter, resolver, queue, including);
             }
             _ => {}
         }
     }
+    including.pop();
 }

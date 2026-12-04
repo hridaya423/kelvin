@@ -3,7 +3,9 @@ use std::path::Path;
 
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer")
+}
 
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).unwrap();
@@ -23,12 +25,9 @@ fn libraries(s: &State) -> Vec<String> {
 
 #[test]
 fn a_new_footprint_library_and_a_dropped_pretty_folder_join_the_project_table_and_the_tree() {
-    if !Path::new(PIC).is_dir() {
-        return crate::test_skip::skipped();
-    }
     let dir = std::env::temp_dir().join(format!("kelvin-fp-libraries-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(PIC), &dir);
+    copy_dir(Path::new(pic_path()), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.set_view(View::Footprint);
@@ -60,12 +59,9 @@ fn a_pinned_footprint_library_moves_to_the_top_of_the_tree_until_it_is_unpinned_
     use super::palette::menu::Row;
     use super::palette::{Target, disabled};
     use kelvin_engine::library::LibraryKind;
-    if !Path::new(PIC).is_dir() {
-        return crate::test_skip::skipped();
-    }
     let dir = std::env::temp_dir().join(format!("kelvin-fp-pin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(PIC), &dir);
+    copy_dir(Path::new(pic_path()), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.set_view(View::Footprint);

@@ -75,3 +75,21 @@ fn the_chosen_layer_mapping_decides_which_kicad_layer_takes_each_imported_layer_
     assert!(refused.to_string().contains("not a KiCad layer"), "{refused}");
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn an_eagle_import_without_a_layer_mapping_writes_a_board_that_opens_again() {
+    for (name, relative) in [("eagle-23016", "pcbnew/plugins/eagle/test_eagle_23016/test_eagle.brd"), ("eagle-aht20", "pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd")] {
+        let directory = private_directory(name);
+        let project = directory.join("target.kicad_pro");
+        fs::write(&project, "{}\n").expect("the project is written");
+        let input = directory.join("input.brd");
+        fs::copy(reference(relative), &input).expect("the Eagle board is copied");
+        project_op("project.import_board", &json!({ "project": project, "input": input })).expect("the board imports");
+        let board = project.with_extension("kicad_pcb");
+        let text = fs::read_to_string(&board).expect("the board is written");
+        assert_eq!(text.matches("\"UNDEFINED\"").count(), 0, "{name}: no item is on an undefined layer");
+        super::Engine::open(&board).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(text.contains("(footprint ") && text.contains("\"Edge.Cuts\""), "{name}: the matched layers are kept");
+        let _ = fs::remove_dir_all(&directory);
+    }
+}

@@ -178,15 +178,16 @@ mod tests {
     use super::*;
     use crate::shell::View;
 
-    const PROJECT: &str = "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro";
+    fn project_path() -> &'static str {
+        crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
+    }
 
-    fn state() -> Option<State> {
-        let path = std::path::Path::new(PROJECT);
-        path.is_file().then_some(())?;
+    fn state() -> State {
+        let path = std::path::Path::new(project_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
-        Some(s)
+        s
     }
 
     fn shown(s: &State) -> usize {
@@ -195,7 +196,7 @@ mod tests {
 
     #[test]
     fn collapse_all_hides_the_children_expand_all_shows_them_and_going_to_a_sheet_reveals_it() {
-        let Some(mut s) = state() else { return crate::test_skip::skipped() };
+        let mut s = state();
         let total = s.sheets.as_ref().unwrap().entries.len();
         assert!(total > 1, "the project has a hierarchy: {total} sheets");
         assert_eq!(shown(&s), total, "every sheet shows at first");
@@ -211,7 +212,7 @@ mod tests {
 
     #[test]
     fn the_context_menu_of_a_sheet_row_offers_expand_all_and_collapse_all() {
-        let Some(mut s) = state() else { return crate::test_skip::skipped() };
+        let mut s = state();
         row_menu(&mut s, "/", [10.0, 10.0]);
         let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
         assert_eq!(labels, ["Select on Board", "Expand All", "Collapse All"]);

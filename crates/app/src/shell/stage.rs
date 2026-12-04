@@ -409,7 +409,8 @@ impl State {
     }
 
     pub fn fit(&mut self, view: View, animate: bool) {
-        let Some(extent) = self.view_extent(view) else { return };
+        let document = self.pcb.as_ref().filter(|_| view == View::Board).map(|pcb| pcb.zoom_to_fit_extent());
+        let Some(extent) = document.or_else(|| self.view_extent(view)) else { return };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
@@ -653,3 +654,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(super::autoplace::overlay(s));
     out
 }
+
+#[cfg(test)]
+#[path = "stage_tests.rs"]
+mod tests;

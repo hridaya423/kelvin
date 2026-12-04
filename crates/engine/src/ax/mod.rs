@@ -1,4 +1,5 @@
 mod check;
+mod diff;
 mod edit;
 mod error;
 mod find;
@@ -22,6 +23,7 @@ use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::expr::item::ItemId;
 
+pub use diff::{Compared, DiffPicture, DiffReport, DocumentDiff, diff_fault, diff_targets};
 pub use check::{CheckArgs, CheckJob, Checked, DEFAULT_PER_RULE, Report, RuleGroup, Scope, Spot, Spotted, Totals, Violation};
 pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, batch_error, named, undo, undone};
 pub use error::{AxError, Fault};

@@ -27,7 +27,7 @@ fn libraries(root: &Path, found: &mut Vec<PathBuf>) {
 
 #[test]
 fn every_corpus_library_reads_again_as_it_was_written() {
-    let reference = PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_owned())).join("kicad");
+    let reference = crate::test_ref::reference("kicad");
     let mut found = Vec::new();
     libraries(&reference, &mut found);
     found.sort();

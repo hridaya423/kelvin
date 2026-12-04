@@ -49,3 +49,5 @@ pub mod update_check;
 pub mod validators;
 pub mod vcs;
 pub mod zint;
+#[cfg(test)]
+mod test_ref;

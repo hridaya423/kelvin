@@ -2,87 +2,105 @@
 
 Scope: section "export3d" of `docs/briefs/v02-lanes.md` (spec 3.2 and 3.3).
 
+## State (2026-12-04)
+
+The lane is complete. The findings of the critic round (`~/kelvin-build/critic/export3d.md`) are fixed. `v02` with `studio3d` and `craft` is merged into the lane.
+
 ## Decisions
 
 - `kelvin pcb export glb` is a port of KiCad's exporter and stays byte-compatible. The new glTF is opt-in: `kelvin pcb export glb --studio`. `crates/cli/src/main.rs` takes it, and `pcb export pcb3d`, before the ported command tree.
-- Procedural parts are stand-in VRML files in the user cache (`kelvin/10.0/3d/synth/`), appended to a copy of the board that only the 3D view, the preview and the exporters see. The board file never changes.
-- Installed KiCad 3D libraries are used only by Kelvin's own surfaces (`ModelCache::with_installed_libraries`). The set is empty by default, so the ported commands resolve models as before. In an installed library a missing `.wrl` finds the STEP file of the same name, because newer libraries ship STEP only.
-- Back-side parts stand the same distance from their face as front parts. KiCad places them on the copper, 10 um inside the mask.
-- A footprint with no model whose pads are all unpasted surface copper (edge plugs, antennas, edge fingers) gets no stand-in.
-- The 3D Export dialog offers "GLB for Blender and web viewers" and "PCB3D for pcb2blender" beside the nine ported formats. Both run on the dialog's output worker thread.
-- The synthesized mark: a pill in the 3D view (press to highlight the stand-ins), a row in the board inspector with the same switch, and a line in the 3D Models panel.
+- Procedural parts are stand-in VRML files in the user cache (`kelvin/10.0/3d/synth/`, pruned to 64 MB), appended to a copy of the board that only the 3D view, the preview, the studio render and the exporters see. The board file never changes.
+- Installed KiCad 3D libraries are used only by Kelvin's own surfaces (`ModelCache::with_installed_libraries`). The set is empty by default, so the ported commands resolve models as before. In an installed library a missing `.wrl` finds the STEP file of the same name.
+- Missing models are filled in (installed libraries, then stand-ins) where the Studio picture shows. The Classic look is KiCad's behaviour until the user turns on "Fill in missing models". A raytraced view counts as Classic, because the look bar says so. "Hide synthesized parts" works in both looks. The choice is in `kelvin.json`, key `missing_models`.
+- `kelvin pcb render --studio` fills in missing models; `--no-synth` keeps only the installed-library models. `pcb render` without `--studio`, and the VRML and STEP exports, are KiCad's.
+- A plated pad with a drill below 1 um is a pad without a drill. KiCad's parser gives a `thru_hole` pad with no drill token a 1 nm drill; the ported VRML formula then makes about 200,000 vertices for each such pad. The glb, the pcb3d and the stand-ins treat it as a surface pad. `pcb export vrml` is unchanged (KiCad's source has the same formula; not verified with `kicad-cli`).
+- `.pcb3d` layer plots come from the board in memory. Its VRML leaves out text boxes, tables, dimensions and hatched footprint shapes, which the ported VRML exporter does not take. A board without a closed outline uses its bounding box.
+- Solder paste is off in the glb when parts are exported; `--paste` turns it on. Textures stop at 4096 px on the long side.
+- A stand-in height that nothing states is marked: "estimated height" in the inspector, the 3D Models panel and the pill's tooltip, and `height_estimated: true` in the node extras.
+- The matcher reads the library, then the footprint name, then the pad geometry. A through-hole R or D is axial only if its body lies between the pads.
+- Chip and package markings read with pin 1 at the lower left.
+- Back-side parts stand the same distance from their face as front parts.
+- A footprint with no model whose pads are all unpasted surface copper gets no stand-in.
 - `.pcb3d` member names are ASCII, because the ported zip writer sets no UTF-8 flag.
 
 ## The user's task (design bar section 5)
 
-- Export for rendering or mechanical review: a board designer, a few times per project. Shortest path: the 3D Export dialog, choose GLB or PCB3D, Enter. The output name and options have defaults.
-- Trusting the 3D view: anyone who opens a board with missing models, every session on such a board. Shortest path: the pill says how many parts are stand-ins; one press highlights them. Selecting a footprint on the board says in the inspector that its model is synthesized and which package Kelvin built; the tooltip names the path that was tried.
-
-## Done
-
-- `crates/render/src/model3d/synth/`: procedural packages, including DIP and ZIF sockets, battery holders, right-angle headers and sockets, and EasyEDA names with `L-W-H` dimensions.
-- `crates/engine/src/pcb/model3d/discovery.rs`: installed model libraries (`KICAD*_3DMODEL_DIR`, macOS, Windows, Linux paths).
-- `crates/render/src/export/`: studio glTF (`gltf.rs`, `board3d.rs`, `textures.rs`, `components.rs`) and pcb2blender archive (`pcb3d.rs`).
-- CLI: `kelvin pcb export glb --studio`, `kelvin pcb export pcb3d`.
-- App: stand-in hook in `viewer3d/mod.rs` `build()` (`viewer3d/stand_ins.rs`), the three marks, the two dialog formats (`shell/export_studio.rs`).
+- Export for rendering or mechanical review: a board designer, a few times per project. Shortest path: the 3D Export dialog, choose GLB or PCB3D, Enter.
+- Trusting the 3D view: anyone who opens a board with missing models. Shortest path: the pill says how many parts are synthesized; one press highlights them. Selecting a footprint says in the inspector which package Kelvin built and whether its height is estimated.
 
 ## Evidence
 
-Final exports, debug build, Mac under a load average of 15 to 45 from other lanes:
+Release-profile (`perf`) CLI, load average 20 to 33, memory sampled by `~/kelvin-build/tmp-export3d/fix/watch.py`:
 
-| Board | glb | triangles | parts (model / synthesized) | wall, peak RSS | pcb3d |
+| Export | size | wall | peak memory | before (critic) |
+|---|---|---|---|---|
+| jetson glb | 12.61 MB | 6.8 s | 624 MB | 28.67 MB |
+| jetson glb `--paste` | 25.87 MB | 5.2 s | 655 MB | |
+| jetson pcb3d | 19.23 MB | 27.2 s | 970 MB | 63.6 s |
+| vme-wren glb | 17.40 MB | 4.8 s | 765 MB | 18.7 s, 2.99 GB |
+| vme-wren pcb3d | 23.54 MB | 52.1 s | 1.27 GB | |
+| VCU118 pcb3d | 45.47 MB | 152.7 s | 1.43 GB | killed, 75 GB footprint |
+
+- VCU118 glb, debug build: 20.74 MB, 743,766 triangles, 1884 synthesized, 45.3 s, 860 MB.
+- Khronos validator: 0 errors, 0 warnings on jetson (both), vme-wren and VCU118.
+- The 55 boards that pcb3d refused in the critic's sweep (and could read) all export now (debug build).
+- Corpus synthesis sweep: 710 parts, 247 footprints without a body, no panic, no non-finite vertex, 334 with an estimated height, one stray (StickHub C38, a can that lies off the board edge).
+- Still guessed from geometry, by class: generic body 113, chip capacitor 6, radial electrolytic 6, SMD diode 5, ball grid array 5, chip resistor 4, disc capacitor 4, pin header 3, power inductor 3, gull-wing 2, leadless 2, axial diode 2, axial resistor 2, trimmer 2, SMD electrolytic 1, chip LED 1.
+
+### Stand-in heights against KiCad's stock models
+
+43 stock footprints, model top above the board in mm; difference with the name kept / with the name removed. Boards in `~/kelvin-build/tmp-export3d/fix/syn/`, table by `python3 ~/kelvin-build/tmp-export3d/critic/dims.py <three glbs>`.
+
+| Footprint | stock | kept / removed | Footprint | stock | kept / removed |
 |---|---|---|---|---|---|
-| pic_programmer | 5.21 MB | 128,370 | 56 / 0 | 14.8 s (6.4 s on a quiet Mac), 0.99 GB | 1.76 MB, 18.3 s |
-| pic, model paths broken | 5.65 MB | 123,632 | 0 / 56 | 17.2 s, 0.98 GB | 1.55 MB, 17.3 s |
-| video | 15.59 MB | 282,097 | 170 / 14 | 33.1 s (15.4 s quiet), 1.50 GB | 7.57 MB, 66.8 s |
-| video, model paths broken | 16.13 MB | 306,737 | 0 / 184 | 12.0 s, 1.49 GB | 7.50 MB, 20.3 s |
-| jetson | 28.67 MB | 694,575 | 0 / 894 | 56.3 s (33.7 s quiet), 1.69 GB | 19.23 MB, 51.3 s |
-| vme-wren | 29.91 MB | 851,063 | 1,312 / 165 | 78.7 s, 2.9 GB | not run |
+| BGA-100 | 1.43 | -.01 / -.01 | LQFP-48 | 1.53 | +.11 / +1.26 |
+| Buzzer_12x9.5 | 9.56 | -.02 / +2.47 | L_Bourns_SRN6045 | 4.23 | +.31 / +.01 |
+| CP_Elec_6.3x7.7 | 7.73 | +.01 / +.56 | MSOP-10 | 1.13 | +.01 / +.46 |
+| CP_Radial_D8.0 | 8.03 | +3.50 / +3.50 | PinHeader_1x04 | 8.57 | 0 / 0 |
+| C_0402 | 0.53 | 0 / 0 | PinHeader_2x05 | 8.57 | 0 / 0 |
+| C_0603 | 0.83 | 0 / 0 | Pulse_P0926NL | 4.00 | 0 / 0 |
+| C_0805 | 1.28 | 0 / 0 | QFN-32 | 0.80 | +.12 / +2.24 |
+| C_1206 | 1.63 | 0 / 0 | R_0402 | 0.38 | 0 / 0 |
+| Artesyn ATA | 8.28 | +.01 / -.24 | R_0603 | 0.48 | 0 / 0 |
+| HC49-4H | 4.13 | +.01 / +.56 | R_0805 | 0.48 | +.05 / +.05 |
+| Crystal_SMD_3225 | 0.67 | +.33 / +.87 | R_Axial_DIN0207 | 2.53 | +.12 / +.12 |
+| DFN-8 | 0.92 | 0 / 0 | Relay RYII | 12.33 | +.01 / -2.19 |
+| DIP-8 | 3.71 | +.18 / +2.68 | SOIC-16W | 2.78 | +.01 / +.01 |
+| D_SMA | 2.25 | +.04 / -.11 | SOIC-8 | 1.78 | +.01 / +.01 |
+| D_SOD-123 | 1.29 | 0 / +.01 | SOT-223 | 1.73 | +.11 / +.06 |
+| Fuse_1206 | 0.58 | +.46 / +.46 | SOT-23 | 1.23 | +.01 / +.01 |
+| JST_PH_B4B | 6.03 | 0 / -1.08 | SOT-23-5 | 1.58 | +.01 / +.01 |
+| LED_0603 | 1.13 | 0 / -.44 | SOT-89 | 1.55 | +.04 / -.01 |
+| LED_D5.0mm | 11.63 | 0 / 0 | SW PTS645Sx43 | 4.33 | 0 / -.69 |
+| TO-220-3 | 18.81 | +.02 / +.02 | TO-252 | 2.35 | +.04 / +1.59 |
+| TSSOP-20 | 1.23 | +.01 / +.56 | TO-92 | 7.33 | 0 / -3.06 |
+| USB_C GCT | 3.34 | +.04 / +1.11 | | | |
 
-- Synthesis cost on jetson, same load: 61.7 s with `--no-synth`, 70.1 s with stand-ins.
-- Khronos validator 2.0.0-dev.3.10: 0 errors, 0 warnings on the five boards above, vme-wren, StickHub, openair-max, CM5 Minima, RoyalBlue54L (board and NFC antenna) and a synthetic board with a round outline and cutouts.
-- pcb2blender's reader (`PCB3D.from_file`) loads the five archives with no errors or warnings; component instances 56, 56, 184, 184, 894 all resolve. The importer itself ran in Blender 5.0.0 on pic (`FINISHED`, 295 meshes, 238 solder joints; its manifest asks for Blender 5.1).
-- Blender 5.0.0 imports measured: pic 160.02 x 99.06 x 1.6 mm, video 312.04 x 106.68 x 1.6 mm, jetson 180 x 100 x 1.711 mm, centred at the origin. Renders opened and judged: pic with real models and synthesized, video both ways, jetson, StickHub and openair top and underside, the synthetic board top and underside.
-- Corpus sweep (`every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint`, ignored by default): 709 distinct footprints get a part, 248 get none by rule, no panic, no non-finite vertex. One part sits outside its footprint: StickHub C38, a can that lies off the board edge and is synthesized upright (it has a real model in the project).
-- App snapshots judged (in `~/kelvin-build/tmp-export3d/out/app/`): `pic_programmer-3d.png`, `pic_programmer_nomodels-3d.png`, `inspect-footprint.png`, `footprint-3d-models.png`, `dialog.png`, `dialog-glb.png`, `dialog-pcb3d.png`; and `out/final/jetson-app.png`.
-- Both dialog formats wrote their files from a headless dialog run: GLB 5.21 MB (validator 0 errors), pcb3d 1.76 MB.
-- Checks after the last `git merge v02` (7bc7f2839): `check --workspace --all-targets` finished; `test -p kelvin-render --lib` 107 passed, 1 ignored; `test -p kelvin-app -- export inspector stand_ins viewer3d` 113 passed, 1 ignored; `xtask comments` 0 forbidden. Before that merge, `test -p kelvin-engine --lib -- model3d` 64 passed.
-- The command line build of that head, load average 32 to 38: pic 12.0 s, openair-max 15.3 s, jetson 73.3 s (1.71 GB); the three GLB files validate with 0 errors, 0 warnings. openair-max rendered from above and below in Blender and judged.
+With names kept no stand-in is more than 0.02 mm low. With names removed 40 of the 43 are marked estimated; the other three (both headers, TO-220) are within 0.02 mm. The 8 mm radial can stays tall on purpose (common cans are 11.5 mm) and is marked.
 
-## Design audit (`design-slop`, audit mode, on the snapshots above)
+### Checks
 
-No floor findings. Corrected: the 3D exports blocked the interface thread (now on the output worker); the inspector switch beside "Synthesized 3D" read as an off switch for synthesis (now its own line, "Highlight in the 3D view"); a heading-side label truncated the package name.
+- `test -p kelvin-render --lib`: 121 passed, 2 ignored.
+- `test -p kelvin-app -- export inspector stand_ins viewer3d parts models_panel dialog checks studio`: 431 passed, 1 failed, 2 ignored. The failure (`the_hotkeys_page_sits_under_common...`, R against Alt+F7) is on the base too.
+- `test -p kelvin-cli --lib -- studio`: 1 passed.
+- `xtask comments`: 0 forbidden.
+- `check --workspace --all-targets`: finished.
+- All of these ran after the `craft` merge. The measurements and the corpus sweep above ran before the `studio3d` merge, except the VCU118 glb and the footprint table; the exporters did not change after them.
+- App tests need `crates/app/D:/kelvin/ref -> ~/kelvin-ref` in the worktree (listed in `.git/info/exclude`).
 
-Open, minor:
+### Snapshots judged (`~/kelvin-build/tmp-export3d/out/app/`)
 
-- The pill counts stand-ins on parts marked DNP, which the view hides by default (jetson: 1002 in the pill, 894 in the export). The older "3D models not found" count does the same.
-- The pill is a toggle but looks like a status pill until hovered; its tooltip says what a press does.
-- The dialog's shared worker path has no cancel, and its result line repeats the file name ("Wrote x.glb into /path/x.glb"). Both are older than this lane and apply to every output job.
+`studio.png`, `hidden.png`, `cfilled.png`, `classic.png`, `raytraced.png`, `inspect.png`, `models.png`, `glb.png`, `pcb3d-run.png`. `kelvin pcb render --studio`, with `--no-synth`, and without `--studio` on pic_programmer with broken model paths were rendered and judged.
 
-## Fixed in the fresh-eyes pass
+Corrected from snapshots: axial electrolytic values were printed black on a blue sleeve.
 
-- Panic on EasyEDA footprints whose Fab layer holds only a pin-1 dot (openair-max, CM5 Minima).
-- DIP sockets drawn as chips on sockets; the textool ZIF socket drawn as an oversized DIP.
-- Socket and coax faces capped over their holes, with z-fighting caps.
-- Axial can stripes z-fighting (28 sides over 32).
-- `100µF` printed as `100F`.
-- A 1x01 right-angle pin header pointing sideways; right-angle pin sockets standing upright beside their pads.
-- EasyEDA parts with a missing model and no outline getting no body.
-- A metal USB receptacle over a USB plug etched into the board edge.
-- An 18650 holder drawn as a flat slab.
-- A glTF material left unused when a board has no plated hole walls.
+## Open
 
-## Not done, with reasons
-
-- `kelvin.export.*` in Code Mode (spec 3.2): Code Mode is not on this branch; it belongs to the `ax` lane. The two calls are `kelvin_render::export::glb` and `kelvin_render::export::pcb3d`.
-- On-demand download of stock models (spec 3.3, first bullet after discovery): not in the lane section; part import belongs to `plugins`.
-- `pcb render --studio` of the `studio3d` lane does not use stand-ins yet. It needs `ModelCache::with_installed_libraries()` and `synth::with_stand_ins`.
-- Release-build timings: not measured, the shared disk was near its floor.
-- Ported behaviour: no parser or writer changed, and `ModelCache` without installed libraries resolves as before. No oracle gate was run on the PC.
-
-## Merge notes
-
-`lane/studio3d` edits `viewer3d/mod.rs` `build()` next to the stand-in hook. Its `StudioScene::new` call must stay after `load_3d_models`; it then sees the stand-ins. `crates/cli/src/main.rs` and `crates/render/src/model3d/mod.rs` can conflict in a few lines.
+- The synthesized-parts pill is a toggle and looks like a status pill until hovered.
+- `kelvin.export.*` in Code Mode (spec 3.2) is not part of this lane. The calls are `kelvin_render::export::glb` and `kelvin_render::export::pcb3d`.
+- On-demand download of stock models (spec 3.3) is not in the lane section.
+- `pcb export vrml` of a board with drill-less `thru_hole` pads (Allegro imports) is expected to need the memory that KiCad needs.
+- No oracle gate was run on the PC. No parser or writer of a KiCad file changed.
 
 ## How to check
 
@@ -92,4 +110,4 @@ Open, minor:
 ~/kelvin-build/lane-cargo export3d build -p kelvin-cli
 ```
 
-Large outputs and the Blender add-on dependencies were deleted from the scratch folder; the commands below recreate the outputs. Corpus copies are in `~/kelvin-build/tmp-export3d/proj/`; `make_odd.py` there writes the synthetic board. Validator: `node ~/kelvin-build/tmp-export3d/validator/validate.js <files>`. Blender render: `~/kelvin-build/tmp-export3d/render_many.sh <glb> <png> <view>` with `render.py` beside it (CPU Cycles; the Metal compiler stalls in an agent session).
+Never export a board over 20 MB without a memory cap: `~/kelvin-build/tmp-export3d/fix/watch.py 6000 <command>`. Validator: `node ~/kelvin-build/tmp-export3d/validator/validate.js <files>`. Blender render: `~/kelvin-build/tmp-export3d/render_many.sh <glb> <png> <view>`.

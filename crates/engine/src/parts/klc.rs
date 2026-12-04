@@ -402,8 +402,8 @@ mod tests {
 
     #[test]
     fn a_ball_grid_drawn_upside_down_gets_a1_top_left() {
-        let pad = |number: &str, x: i32, y: i32| format!(r#"(pad "{number}" smd circle (at {x} {y}) (size 0.4 0.4) (layers "F.Cu" "F.Paste" "F.Mask"))"#);
-        let text = format!(r#"(footprint "B" (layer "F.Cu") {} {} {} {})"#, pad("A1", 1, 1), pad("A2", 0, 1), pad("B1", 1, 0), pad("B2", 0, 0));
+        let pad = |number: &str, x: f64, y: f64| format!(r#"(pad "{number}" smd circle (at {x} {y}) (size 0.4 0.4) (layers "F.Cu" "F.Paste" "F.Mask"))"#);
+        let text = format!(r#"(footprint "B" (layer "F.Cu") {} {} {} {})"#, pad("A1", 0.5, 0.5), pad("A2", -0.5, 0.5), pad("B1", 0.5, -0.5), pad("B2", -0.5, -0.5));
         let mut footprint = crate::pcb::parse_footprint(&text).unwrap();
         let motion = orient(&mut footprint, Layout::ByPinOne, &mut Vec::new());
         assert_eq!(motion.quarters, 2);

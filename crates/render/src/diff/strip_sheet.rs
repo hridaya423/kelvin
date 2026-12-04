@@ -101,8 +101,8 @@ impl Document for SchematicDocument {
         None
     }
 
-    fn focus_layer(&mut self, _: &[usize], _: &Diff) -> Option<String> {
-        None
+    fn focus_layer(&mut self, _: &[usize], _: &Diff) -> [Option<String>; 2] {
+        [None, None]
     }
 
     fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {

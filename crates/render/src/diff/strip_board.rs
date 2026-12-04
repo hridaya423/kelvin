@@ -6,7 +6,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::settings::layer_ids::{B_CU, F_CU};
-use kelvin_engine::vcs::diff::{layer_name, Diff, Entry};
+use kelvin_engine::vcs::diff::{layer_name, Change, Diff, Entry};
 
 use super::strip::{compose, Document, StripOptions, Which};
 use super::{board_overlay, DiffColors, Overlay};
@@ -64,24 +64,41 @@ impl BoardViews {
     }
 }
 
-pub fn buried_layer(board: &Board, entries: &[usize], diff: &Diff) -> Option<PcbLayerId> {
+pub fn buried_layers(board: &Board, entries: &[usize], diff: &Diff) -> [Option<PcbLayerId>; 2] {
     let names: HashMap<String, PcbLayerId> = board.enabled_layers.seq().iter().map(|&layer| (layer_name(board, layer), layer)).collect();
-    let layers: BTreeSet<&str> = entries
-        .iter()
-        .flat_map(|&at| diff.entries[at].changes.iter())
-        .map(|&change| diff.changes[change].layer.as_str())
-        .filter(|layer| !layer.is_empty())
-        .collect();
-    let ids: Vec<PcbLayerId> = layers.iter().filter_map(|name| names.get(*name).copied()).collect();
-    if ids.len() != layers.len() || ids.is_empty() {
-        return None;
+    let changes: Vec<&Change> = entries.iter().flat_map(|&at| diff.entries[at].changes.iter()).map(|&change| &diff.changes[change]).filter(|change| !change.layer.is_empty()).collect();
+    [true, false].map(|before| {
+        let ids: Option<Vec<PcbLayerId>> = changes
+            .iter()
+            .map(|change| {
+                let layer = *names.get(change.layer.as_str())?;
+                Some(if before && change.motion.is_some_and(|motion| motion.flipped) { other_face(layer) } else { layer })
+            })
+            .collect();
+        only_buried(&ids?)
+    })
+}
+
+fn other_face(layer: PcbLayerId) -> PcbLayerId {
+    match layer.0 {
+        F_CU => PcbLayerId(B_CU),
+        B_CU => PcbLayerId(F_CU),
+        _ => layer,
     }
+}
+
+fn only_buried(layers: &[PcbLayerId]) -> Option<PcbLayerId> {
     let behind = |layer: &PcbLayerId| (is_copper_layer(layer.0) && layer.0 != F_CU) || BACK_TECH.contains(&layer.0);
-    if !ids.iter().all(behind) {
+    if layers.is_empty() || !layers.iter().all(behind) {
         return None;
     }
-    let copper: BTreeSet<i32> = ids.iter().map(|layer| if is_copper_layer(layer.0) { layer.0 } else { B_CU }).collect();
+    let copper: BTreeSet<i32> = layers.iter().map(|layer| if is_copper_layer(layer.0) { layer.0 } else { B_CU }).collect();
     (copper.len() == 1).then(|| PcbLayerId(*copper.first().expect("one layer")))
+}
+
+pub fn bring_forward(drawing: &mut BoardScene, board: &Board, inputs: &Inputs, view: &ViewOptions, layer: Option<PcbLayerId>) {
+    let (active, mode) = layer.map_or((view.active_layer, view.high_contrast), |layer| (layer.0, HighContrastMode::Dimmed));
+    drawing.set_active_layer(board, inputs, active, mode);
 }
 
 struct Side<'a> {
@@ -122,22 +139,16 @@ impl Document for BoardDocument<'_> {
     }
 
     fn depth(&self, entry: usize, diff: &Diff) -> Option<i32> {
-        buried_layer(self.after.board, &[entry], diff).map(|layer| layer.0)
+        let layers = buried_layers(self.after.board, &[entry], diff);
+        let [before, after] = layers.map(|layer| layer.map_or(-1, |layer| layer.0));
+        layers.iter().any(Option::is_some).then(|| (before + 1) * 1000 + after + 1)
     }
 
-    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String> {
-        let layer = buried_layer(self.after.board, entries, diff);
-        let mut view = self.view.clone();
-        if let Some(layer) = layer {
-            view.active_layer = layer.0;
-            view.high_contrast = HighContrastMode::Dimmed;
-        }
-        for (side, scene) in [(&self.before, &mut self.views.before), (&self.after, &mut self.views.after)] {
-            if scene.view() != &view {
-                scene.set_view(side.board, &side.inputs, view.clone());
-            }
-        }
-        layer.map(|layer| layer_name(self.after.board, layer))
+    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2] {
+        let [before, after] = buried_layers(self.after.board, entries, diff);
+        bring_forward(&mut self.views.before, self.before.board, &self.before.inputs, &self.view, before);
+        bring_forward(&mut self.views.after, self.after.board, &self.after.inputs, &self.view, after);
+        [before, after].map(|layer| layer.map(|layer| layer_name(self.after.board, layer)))
     }
 
     fn render(&mut self, gpu: &mut Offscreen, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {

@@ -18,7 +18,7 @@ use crate::scene::{Handle, LayerId, LayerStyle, Rgb, Scene, Shape};
 pub use board::board_overlay;
 pub use sheet::{sheet_overlay, SheetSide};
 pub use strip::StripOptions;
-pub use strip_board::{board_strip, buried_layer, inputs, view_options, BoardViews};
+pub use strip_board::{board_strip, bring_forward, buried_layers, inputs, view_options, BoardViews};
 pub use strip_sheet::{schematic_strip, sheet_views, SheetView};
 
 #[derive(Clone, Copy, Debug, PartialEq)]

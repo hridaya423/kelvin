@@ -49,7 +49,7 @@ pub(super) trait Document {
     fn smallest_crop(&self) -> i32;
     fn cluster_gap(&self) -> i32;
     fn depth(&self, entry: usize, diff: &Diff) -> Option<i32>;
-    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String>;
+    fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2];
     fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
 }
 
@@ -314,18 +314,17 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
             sheet.page.text(MARGIN as f32 + 96.0, line as f32 + 21.0, 22.0, Face::Regular, sheet.look.muted, &more);
             line += LINE as u32;
         }
-        let layer = document.focus_layer(&cluster.entries, diff);
+        let [before, after] = document.focus_layer(&cluster.entries, diff);
         let size = (PANE_WIDTH, PANE_HEIGHT);
         let frame = camera(&cluster.area, document.smallest_crop(), size, 1.7);
         for (column, which) in [Which::Before, Which::After, Which::Changes].into_iter().enumerate() {
             let x = MARGIN + column as u32 * (PANE_WIDTH + GAP);
-            let name = match (which, &layer) {
-                (Which::Before, Some(layer)) => format!("Before \u{b7} {layer} in front"),
-                (Which::After, Some(layer)) => format!("After \u{b7} {layer} in front"),
-                (Which::Before, None) => "Before".into(),
-                (Which::After, None) => "After".into(),
-                (Which::Changes, _) => "Changes".into(),
+            let (pane, layer) = match which {
+                Which::Before => ("Before", before.as_ref()),
+                Which::After => ("After", after.as_ref()),
+                Which::Changes => ("Changes", None),
             };
+            let name = layer.map_or_else(|| pane.to_owned(), |layer| format!("{pane} \u{b7} {layer} in front"));
             sheet.page.text(x as f32 + 2.0, line as f32 + 32.0, 21.0, Face::Medium, sheet.look.muted, &name);
             match document.render(&mut gpu, cluster.view, which, &frame, size) {
                 Some(rgba) => sheet.page.picture(x, line + 44, size.0, &rgba),

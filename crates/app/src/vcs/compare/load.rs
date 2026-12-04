@@ -6,8 +6,8 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::vcs::diff::{Diff, DocKind, Pair, resolve_pair};
 use kelvin_render::Scene;
-use kelvin_render::diff::{BoardViews, DiffColors, Overlay, buried_layer, inputs, sheet_views, view_options};
-use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ViewOptions};
+use kelvin_render::diff::{BoardViews, DiffColors, Overlay, bring_forward, buried_layers, inputs, sheet_views, view_options};
+use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::sch::SheetScene;
 use kelvin_app::canvas::{GpuParts, Prepared};
 use serde_json::json;
@@ -75,17 +75,9 @@ pub struct Built {
 }
 
 impl Detail {
-    pub fn show(&self, drawing: &mut BoardScene, side: usize, entries: &[usize], diff: &Diff) -> Option<String> {
-        let layer = buried_layer(&self.boards[1], entries, diff);
-        let mut view = self.view.clone();
-        if let Some(layer) = layer {
-            view.active_layer = layer.0;
-            view.high_contrast = HighContrastMode::Dimmed;
-        }
-        if drawing.view() != &view {
-            drawing.set_view(&self.boards[side], &self.inputs[side], view);
-        }
-        layer.map(|layer| kelvin_engine::vcs::diff::layer_name(&self.boards[1], layer))
+    pub fn show(&self, drawing: &mut BoardScene, side: usize, entries: &[usize], diff: &Diff) {
+        let layer = buried_layers(&self.boards[1], entries, diff)[side];
+        bring_forward(drawing, &self.boards[side], &self.inputs[side], &self.view, layer);
     }
 }
 

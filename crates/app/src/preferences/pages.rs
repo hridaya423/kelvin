@@ -73,6 +73,7 @@ pub enum Row {
     ActionPlugins,
     Adapter,
     Appearance,
+    KelvinUpdates,
     Hotkeys,
 }
 
@@ -662,7 +663,7 @@ static GERBVIEW_DISPLAY: [Row; 16] = [
 
 static PACKAGES: [Row; 8] = [
     Row::Group("Updates"),
-    Row::Check("Check for Kelvin updates on startup", "system.check_for_kicad_updates"),
+    Row::KelvinUpdates,
     Row::Group("Plugin and Content Manager"),
     Row::Check("Check for package updates on startup", "pcm.check_for_updates"),
     Row::Group("Library Package Handling"),
@@ -851,6 +852,7 @@ impl Row {
             Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames | Row::Hotkeys => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
+            Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

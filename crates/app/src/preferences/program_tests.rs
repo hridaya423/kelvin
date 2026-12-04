@@ -113,3 +113,14 @@ fn each_scene_of_a_program_or_colour_page_opens_the_page_that_its_name_says() {
         assert_eq!((page.group, page.title), (group, title));
     }
 }
+
+#[test]
+fn the_kelvin_update_check_is_kelvins_own_switch_and_never_the_setting_of_kicad() {
+    let mut s = opened(*PACKAGES);
+    assert!(!s.preferences.as_ref().unwrap().updates, "unanswered means off");
+    s.preferences_toggle(*PACKAGES, row(*PACKAGES, "Check for Kelvin updates on startup"));
+    let preferences = s.preferences.as_ref().unwrap();
+    assert!(preferences.updates);
+    assert!(!preferences.touched[File::Kicad as usize], "the kicad file is not written for it");
+    assert_eq!(kicad(&s, "system.check_for_kicad_updates"), Some(true.into()), "KiCad keeps its own switch");
+}

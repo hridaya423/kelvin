@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kelvin_engine::settings::kicad_settings::new_kicad_settings;
 use kelvin_engine::update_check::{self, Release};
 use rune::{Cursor, El, Waker, row, text};
 use serde_json::{Value, json};
@@ -39,10 +38,12 @@ fn remembered(settings: &Value) -> Option<Release> {
     Some(Release { version: release["version"].as_str()?.to_owned(), page: release["page"].as_str()?.to_owned() })
 }
 
-fn wanted(dir: &Path) -> bool {
-    let mut kicad = new_kicad_settings();
-    let _ = kicad.load_from_file(Some(dir));
-    kicad.values.system_check_for_kicad_updates
+pub fn answer(dir: &Path) -> Option<bool> {
+    read(dir).pointer("/update/enabled").and_then(Value::as_bool)
+}
+
+pub fn set_answer(dir: &Path, allowed: bool) {
+    remember(dir, "enabled", json!(allowed));
 }
 
 pub fn start(updates: &mut Updates, waker: Waker) {
@@ -55,7 +56,7 @@ pub fn start(updates: &mut Updates, waker: Waker) {
 }
 
 fn check(updates: &mut Updates, dir: &Path, now: u64, waker: Waker, ask: impl FnOnce() -> Result<Release, String> + Send + 'static) {
-    if !wanted(dir) {
+    if answer(dir) != Some(true) {
         return;
     }
     let settings = read(dir);
@@ -164,11 +165,48 @@ mod tests {
     }
 
     #[test]
+    fn no_request_goes_out_before_the_question_of_the_first_run_is_answered_with_yes() {
+        let dir = std::env::temp_dir().join(format!("kelvin-update-consent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let waker: Waker = Arc::new(|| {});
+        let mut at = 1_000_000;
+        let mut requests = move |dir: &Path| {
+            at += 100_000;
+            let counted = asked.clone();
+            let mut updates = Updates::default();
+            check(&mut updates, dir, at, waker.clone(), move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(release("99.0.0"))
+            });
+            settle(&mut updates);
+            asked.load(Ordering::SeqCst)
+        };
+        assert_eq!(requests(&dir), 0, "nothing is asked of the network on a first start");
+        assert!(!dir.join(FILE).exists(), "and nothing is recorded as checked");
+
+        let mut s = State::blank();
+        let wizard = crate::start_wizard::StartWizard::new(dir.clone(), kelvin_engine::project::env_vars::Environment::new(), vec![], crate::theme::kit(&s.theme.c)).unwrap();
+        s.open_start_wizard(wizard);
+        assert_eq!(requests(&dir), 0, "not while the wizard is open");
+        for _ in 0..3 {
+            s.start_wizard_next();
+        }
+        s.start_wizard_finish();
+        assert_eq!(requests(&dir), 1, "yes was answered");
+        let kicad: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kicad.json")).unwrap()).unwrap();
+        assert_eq!(kicad.pointer("/system/check_for_kicad_updates"), None, "the setting of KiCad is not Kelvin's to write");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_newer_release_is_noticed_once_a_day_remembered_and_switched_off_by_the_preference() {
         let dir = std::env::temp_dir().join(format!("kelvin-update-notice-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
+        set_answer(&dir, true);
         let asked = Arc::new(AtomicUsize::new(0));
         let ask = |version: &'static str| {
             let asked = asked.clone();
@@ -195,10 +233,7 @@ mod tests {
         assert_eq!((asked.load(Ordering::SeqCst), next_day.found), (2, None), "the running version is the latest one: no notice");
         assert_eq!(crate::preferences::appearance::load(&dir), crate::theme::Appearance::Cold, "the other settings of kelvin.json stay");
 
-        let mut kicad = new_kicad_settings();
-        let _ = kicad.load_from_file(Some(&dir));
-        kicad.values.system_check_for_kicad_updates = false;
-        kicad.save_to_file(Some(&dir), true);
+        set_answer(&dir, false);
         let mut off = Updates::default();
         check(&mut off, &dir, 9_000_000, waker, ask("99.2.0"));
         settle(&mut off);

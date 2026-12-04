@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::env_vars::Environment;
 use super::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use super::start_wizard::{
-    LibrariesMode, apply_library_defaults, create_global_table, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, migrate_built_in_libraries, privacy_needs_user_input, settings_need_user_input,
+    LibrariesMode, apply_library_defaults, create_global_table, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, migrate_built_in_libraries, settings_need_user_input,
     stock_tables_missing,
 };
 use crate::settings::common_settings::new_common_settings;
@@ -158,17 +158,13 @@ fn the_settings_page_imports_a_previous_version_or_writes_the_defaults() {
 }
 
 #[test]
-fn the_privacy_page_asks_until_both_prompts_are_answered_and_then_writes_the_choices() {
+fn the_privacy_page_writes_the_package_choice_and_leaves_what_kicad_asks_for_itself() {
     let settings = scratch("privacy");
-    let mut common = new_common_settings();
-    assert!(privacy_needs_user_input(&common.values));
-    common.values.do_not_show_again_update_check_prompt = true;
-    assert!(privacy_needs_user_input(&common.values), "the data collection prompt counts too");
-    finish_privacy(&settings, false, true);
+    finish_privacy(&settings, false);
     let mut kicad = new_kicad_settings();
     kicad.load_from_file(Some(&settings)).unwrap();
-    assert_eq!((kicad.values.system_check_for_kicad_updates, kicad.values.pcm_check_for_updates), (false, true));
-    let mut written = new_common_settings();
-    written.load_from_file(Some(&settings)).unwrap();
-    assert!(!privacy_needs_user_input(&written.values));
+    assert_eq!((kicad.values.system_check_for_kicad_updates, kicad.values.pcm_check_for_updates), (true, false));
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(Some(&settings));
+    assert!(!common.values.do_not_show_again_update_check_prompt && !common.values.do_not_show_again_data_collection_prompt);
 }

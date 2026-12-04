@@ -43,11 +43,7 @@ impl Client {
     }
 
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
-        let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }));
-        if result["isError"] == true {
-            return Err(result["content"][0]["text"].as_str().unwrap_or_default().to_string());
-        }
-        Ok(result["structuredContent"].clone())
+        self.text(tool, arguments).map(|text| serde_json::from_str(&text).unwrap_or_else(|error| panic!("{tool} replied no JSON ({error}): {text}")))
     }
 
     fn text(&mut self, tool: &str, arguments: Value) -> Result<String, String> {

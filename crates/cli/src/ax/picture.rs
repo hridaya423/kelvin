@@ -59,7 +59,7 @@ impl Overlay {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderArgs {
     #[serde(default)]
@@ -126,6 +126,11 @@ pub fn render(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<(P
     };
     if args.sheet.is_some() && view == View::Board {
         return Err(AxError::argument("sheet", "sheet picks a schematic page", "pass view: schematic with it"));
+    }
+    if let Some((check, ..)) = &spot
+        && (*check == Checked::Erc) != (view == View::Schematic)
+    {
+        return Err(AxError::argument("view", "the violation belongs to the other view", "leave view out to draw the violation where it is"));
     }
     match view {
         View::Board => render_board(engine, views, &args, spot, size),
@@ -221,12 +226,12 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
                 drawn.push(format!("ratsnest: {shown} lines"));
             }
             Annotation::Drc => {
-                let (spots, revision) = checked.as_ref().expect("drc spots were gathered");
+                let (spots, source) = checked.as_ref().expect("drc spots were gathered");
                 let shown: Vec<(usize, V2)> = spots.iter().copied().filter(|&(_, at)| frame.contains(at)).collect();
                 for (numbers, at) in clustered(&shown, px(20.0)) {
                     mark(&mut scene.scene, overlay, &mut added, &numbers, at, px);
                 }
-                drawn.push(format!("drc: {} violations of the check at revision {revision}", shown.len()));
+                drawn.push(format!("drc: {} violations from {source}", shown.len()));
             }
         }
     }
@@ -336,23 +341,23 @@ fn ratsnest(engine: &Engine, board: &Board) -> Vec<(V2, V2)> {
     edges.into_iter().filter(|edge| edge.visible).map(|edge| (edge.source_pos, edge.target_pos)).collect()
 }
 
-fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, u64), AxError> {
+fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, String), AxError> {
     let revision = engine.revision();
     let fresh = views.checked.as_ref().is_some_and(|report| report.check == Checked::Drc && report.revision == revision);
-    if !fresh {
+    let source = if fresh {
+        format!("the check at revision {revision}")
+    } else {
         views.checked = Some(engine.ax().drc(&Scope::Area(frame), 0)?);
-    }
+        "a new DRC of this box; violation numbers now follow it".to_owned()
+    };
     let report = views.checked.as_ref().expect("a DRC report is held");
-    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), report.revision))
+    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), source))
 }
 
 fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
     let schematic = engine.design().schematic.as_ref().ok_or_else(AxError::no_schematic)?;
     if !args.annotate.is_empty() {
         return Err(AxError::argument("annotate", "annotations draw on the board", "leave annotate out for a schematic sheet"));
-    }
-    if spot.is_some_and(|(check, ..)| check == Checked::Drc) {
-        return Err(AxError::argument("violation", "the last check was DRC, whose violations are on the board", "pass view: board"));
     }
     let ax = engine.ax();
     let symbol = match args.focus.as_deref() {

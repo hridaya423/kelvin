@@ -14,7 +14,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "find",
-        description: "Lists the parts, symbols, pads, nets, tracks, vias or zones that match every filter given, nearest first with `near`. With `near` and no `kind`, lists every kind around the target. Ids appear only when `fields` asks for `id`.",
+        description: "Lists the parts, symbols, pads, nets, tracks, vias or zones that match every filter given, nearest first with `near`. With `near` and no `kind`, lists every kind around the target. Tracks, vias and zones carry an `id`; other kinds show it when `fields` asks.",
         schema: find_schema,
     },
     ToolDef {

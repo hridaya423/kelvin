@@ -7,11 +7,16 @@ use std::io::Write;
 fn main() {
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if argv.get(1).is_some_and(|command| command == "mcp") {
-        if argv.get(2).is_some_and(|flag| flag == "--attach") {
-            std::process::exit(session::attach(argv.get(3).map(String::as_str)));
+        let words = &argv[2..];
+        let full_tools = words.iter().any(|word| word == "--full-tools");
+        if words.first().is_some_and(|flag| flag == "--attach") {
+            if full_tools {
+                eprintln!("--full-tools serves the old tool list over stdio only; an attached app serves the v2 tools");
+                std::process::exit(2);
+            }
+            std::process::exit(session::attach(words.get(1).map(String::as_str)));
         }
-        let full_tools = argv[2..].iter().any(|flag| flag == "--full-tools");
-        let project = argv[2..].iter().find(|word| *word != "--full-tools").map(String::as_str);
+        let project = words.iter().find(|word| *word != "--full-tools").map(String::as_str);
         std::process::exit(session::serve(project, full_tools));
     }
     if argv.get(1).is_some_and(|command| command == "ax") {

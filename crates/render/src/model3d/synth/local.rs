@@ -109,6 +109,18 @@ impl Local {
         self.electrical().map(|pad| pad.area).reduce(Rect::union)
     }
 
+    pub fn outline_from_dimensions(&mut self, length: f32, width: f32, lead_span: Option<f32>) {
+        let Some(pads) = self.pad_bounds() else { return };
+        let across = match lead_span {
+            Some(span) => usize::from((pads.height() - span).abs() < (pads.width() - span).abs()),
+            None => usize::from(pads.width() >= pads.height()),
+        };
+        let mut size = [length; 2];
+        size[across] = width;
+        let centre = pads.center();
+        self.fab = Some(Rect { min: [centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0], max: [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0] });
+    }
+
     pub fn body(&self) -> Option<Rect> {
         if let Some(fab) = self.fab {
             return Some(fab);

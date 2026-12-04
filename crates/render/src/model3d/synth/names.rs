@@ -32,11 +32,23 @@ impl<'a> Name<'a> {
     }
 
     pub fn labelled(&self, label: &str) -> Option<f32> {
-        self.tokens().find_map(|token| millimetres(token.strip_prefix(label)?))
+        self.tokens().find_map(|token| millimetres(token.strip_prefix(label)?)).or_else(|| self.dashed(label))
+    }
+
+    fn dashed(&self, label: &str) -> Option<f32> {
+        let label = if label == "D" { "BD" } else { label };
+        self.text.split(['_', '-', ' ']).find_map(|segment| segment.strip_prefix(label).filter(|number| number.contains('.'))?.parse().ok())
+    }
+
+    pub fn chip_prefix(&self) -> Option<&str> {
+        let first = self.lower.split(['_', '-', ' ']).next()?;
+        let letters = first.find(|c: char| c.is_ascii_digit())?;
+        let (prefix, code) = first.split_at(letters);
+        (code.len() == 4 && Name::new(code).imperial_chip().is_some()).then_some(prefix)
     }
 
     pub fn pitch(&self) -> Option<f32> {
-        self.tokens().find_map(|token| millimetres(token.strip_prefix('P').or_else(|| token.strip_prefix("Pitch"))?))
+        self.tokens().find_map(|token| millimetres(token.strip_prefix('P').or_else(|| token.strip_prefix("Pitch"))?)).or_else(|| self.dashed("P"))
     }
 
     pub fn size(&self) -> Option<(f32, f32, Option<f32>)> {
@@ -80,7 +92,7 @@ impl<'a> Name<'a> {
             ("2512", 6.3, 3.2),
             ("2220", 5.7, 5.0),
         ];
-        self.tokens().find_map(|token| SIZES.iter().find(|(code, _, _)| *code == token).map(|(_, l, w)| (*l, *w)))
+        self.text.split(['_', '-', ' ']).find_map(|token| SIZES.iter().find(|(code, _, _)| *code == token.trim_start_matches(|c: char| c.is_ascii_alphabetic())).map(|(_, l, w)| (*l, *w)))
     }
 }
 
@@ -171,5 +183,10 @@ mod tests {
         assert_eq!((axial.labelled("L"), axial.labelled("D"), axial.pitch()), (Some(6.3), Some(2.5), Some(10.16)));
         let qfn = Name::new("QFN-32-1EP_5x5mm_P0.5mm_EP3.45x3.45mm");
         assert_eq!(qfn.size(), Some((5.0, 5.0, None)));
+        let imported = Name::new("R0805_L2.0-W1.3-H0.6");
+        assert_eq!((imported.labelled("L"), imported.labelled("W"), imported.height(), imported.chip_prefix()), (Some(2.0), Some(1.3), Some(0.6), Some("r")));
+        let header = Name::new("HDR-TH_4P-P2.54-V-F");
+        assert_eq!((header.pitch(), header.labelled("L"), header.chip_prefix()), (Some(2.54), None, None));
+        assert_eq!(Name::new("Crystal_HC49-U").height(), None);
     }
 }

@@ -72,17 +72,22 @@ fn built(local: &local::Local, text: &str, package: Package) -> Option<S3dModel>
 
 pub fn synthesize(board: &Board, footprint: &Footprint) -> Option<Synthesized> {
     let thickness = (f64::from(board.design.board_thickness) / 1e6) as f32;
-    let local = local::analyze(board, footprint, thickness);
+    let mut local = local::analyze(board, footprint, thickness);
     if classify::is_not_a_part(&local) {
         return None;
     }
     let names = name_hints(footprint);
+    if local.fab.is_none() && local.courtyard.is_none() {
+        if let Some((length, width, span)) = names.iter().map(|text| Name::new(text)).find_map(|name| Some((name.labelled("L")?, name.labelled("W")?, name.labelled("LS")))) {
+            local.outline_from_dimensions(length, width, span);
+        }
+    }
     let (package, text) = classify::classify(&local, &names);
     if let Some(model) = (package != Package::Block).then(|| built(&local, text, package)).flatten() {
         return Some(Synthesized { package, model });
     }
     let has_outline = local.fab.is_some() || local.courtyard.is_some();
-    if !has_outline || footprint.attributes & FP_BOARD_ONLY != 0 {
+    if !has_outline && footprint.models.is_empty() || footprint.attributes & FP_BOARD_ONLY != 0 {
         return None;
     }
     built(&local, text, Package::Block).map(|model| Synthesized { package: Package::Block, model })

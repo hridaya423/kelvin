@@ -137,7 +137,9 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
     let surface = local.pads.iter().any(|pad| pad.plated && !pad.through_hole);
     let package = if starts(&["spacer", "standoff", "mech_"]) && name.labelled("H").is_some() {
         Package::Spacer
-    } else if has(&["pinheader", "pin_header", "pinhdr"]) {
+    } else if starts(&["hdr-", "hdr_"]) && (name.lower.ends_with("-f") || name.has("-f-") || name.has("-f_")) {
+        Package::PinSocket
+    } else if has(&["pinheader", "pin_header", "pinhdr"]) || starts(&["hdr-", "hdr_"]) {
         Package::PinHeader
     } else if has(&["pinsocket", "pin_socket"]) {
         Package::PinSocket
@@ -205,6 +207,10 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::Chip(Chip::Capacitor)
     } else if starts(&["fb_", "ferrite", "bead"]) && surface {
         Package::Chip(Chip::Bead)
+    } else if let Some(kind) = name.chip_prefix().and_then(chip_of).filter(|_| surface) {
+        Package::Chip(kind)
+    } else if starts(&["led-th"]) && through {
+        Package::ThroughLed
     } else if starts(&["l_"]) && chip_sized && surface {
         Package::Chip(Chip::Inductor)
     } else if starts(&["l_radial", "l_toroid"]) && through {
@@ -213,7 +219,7 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::PowerInductor
     } else if has(&["hc49", "hc-49", "crystal_round", "crystal_c", "crystal_hc"]) && through {
         Package::CanCrystal
-    } else if has(&["crystal", "oscillator", "xtal", "resonator"]) && surface {
+    } else if (has(&["crystal", "oscillator", "xtal", "resonator"]) || starts(&["osc-", "osc_"])) && surface {
         Package::SurfaceCrystal
     } else if has(&["crystal"]) && through {
         Package::CanCrystal
@@ -221,18 +227,29 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::TerminalBlock
     } else if has(&["usb"]) && !has(&["hole"]) {
         Package::Usb
-    } else if starts(&["sw_", "switch", "button"]) {
+    } else if starts(&["sw_", "sw-", "key-", "switch", "button"]) {
         Package::Switch
     } else if starts(&["potentiometer", "trimmer", "trimpot"]) || has(&["_pot_", "bourns_3296"]) {
         Package::Trimmer
     } else if starts(&["module"]) {
         Package::Module
-    } else if starts(&["conn", "jst", "molex", "bus_", "dsub", "samtec", "amphenol", "hirose", "te_", "wurth", "ffc", "fpc"]) || has(&["_conn", "connector", "dsub", "jack", "rj45", "hdmi", "sfp", "_ffc", "_fpc", "socket", "receptacle", "header"]) {
+    } else if starts(&["conn", "dc-in", "jst", "molex", "bus_", "dsub", "samtec", "amphenol", "hirose", "te_", "wurth", "ffc", "fpc"]) || has(&["_conn", "connector", "dsub", "jack", "rj45", "hdmi", "sfp", "_ffc", "_fpc", "socket", "receptacle", "header"]) {
         Package::Connector
     } else {
         return None;
     };
     Some(package)
+}
+
+fn chip_of(prefix: &str) -> Option<Chip> {
+    match prefix {
+        "r" | "ntc" => Some(Chip::Resistor),
+        "c" => Some(Chip::Capacitor),
+        "l" => Some(Chip::Inductor),
+        "fb" => Some(Chip::Bead),
+        "led" => Some(Chip::Led),
+        _ => None,
+    }
 }
 
 fn by_reference(local: &Local) -> Option<Package> {

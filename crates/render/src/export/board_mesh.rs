@@ -174,14 +174,18 @@ fn board(shape: &BoardShape, grid: &Grid, materials: &mut Materials, document: &
     let (front_triangles, back_triangles) = rayon::join(|| triangulated(&shape.front.solid), || triangulated(&shape.back.solid));
     flat(shape, &front_triangles, shape.front.z, true, Some(grid), &mut top);
     flat(shape, &back_triangles, shape.back.z, false, Some(grid), &mut bottom);
-    let mut sides = [
-        Primitive::new(materials.add(Material::solid("Board edge FR4", FR4_EDGE, 0.0, 0.62))),
-        Primitive::new(materials.add(Material::solid("Plated holes", shape.finish_colour, 1.0, 0.34))),
-    ];
+    let mut sides = [Primitive::new(0), Primitive::new(0)];
     let holes = Rings::of(&shape.holes);
     walls(shape, &shape.substrate, [shape.back.z, shape.front.z], |x, y| usize::from(holes.contains(x, y)), &mut sides);
-    let [edge, barrels] = sides;
-    let mut primitives = vec![top, bottom, edge, barrels];
+    let finishes = [Material::solid("Board edge FR4", FR4_EDGE, 0.0, 0.62), Material::solid("Plated holes", shape.finish_colour, 1.0, 0.34)];
+    let mut primitives = vec![top, bottom];
+    for (mut primitive, material) in sides.into_iter().zip(finishes) {
+        if primitive.indices.is_empty() {
+            continue;
+        }
+        primitive.material = materials.add(material);
+        primitives.push(primitive);
+    }
     for front in [true, false] {
         let caps: Vec<[V2; 3]> = shape.caps.iter().filter(|cap| cap.front == front).flat_map(|cap| triangulated(&cap.outline)).collect();
         if caps.is_empty() {

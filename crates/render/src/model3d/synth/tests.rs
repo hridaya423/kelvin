@@ -116,6 +116,14 @@ fn every_package_builds_closed_normals() {
 }
 
 #[test]
+fn an_imported_footprint_without_outlines_takes_its_dimensions_from_the_name() {
+    let text = footprint("BAT-SMD_L12.0-W6.0-H4.0", "BAT1", "cell", false, 0.0, &[("1", -7.0, 0.0, 2.0, 3.0, 0.0), ("2", 7.0, 0.0, 2.0, 3.0, 0.0)], (1.0, 1.0), "(model \"gone.wrl\")\n").replace("F.Fab\"))\n(pad", "F.SilkS\"))\n(pad");
+    let part = only(text);
+    let (low, high) = bounds(&part.model);
+    assert!((high[2] - 4.0).abs() < 0.1 && (high[0] - low[0] - 16.0).abs() < 2.5 && (high[1] - low[1] - 6.0).abs() < 0.5, "{low:?} {high:?}");
+}
+
+#[test]
 fn a_single_right_angle_pin_runs_where_the_fab_outline_goes() {
     let pin: Pads = &[("1", 0.0, 0.0, 1.7, 1.7, 1.0)];
     let part = only(footprint("PinHeader_1x01_P2.54mm_Horizontal", "J1", "Conn", false, 0.0, pin, (3.0, 2.54), "(fp_line (start 4 0) (end 10 0) (stroke (width 0.1) (type solid)) (layer \"F.Fab\"))\n"));

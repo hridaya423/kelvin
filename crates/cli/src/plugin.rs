@@ -36,7 +36,7 @@ pub fn test(runner: &mut Runner, dir: &Path, board: &Path, params: &Map<String, 
         let design = engine.design();
         design.documents().into_iter().find(|doc| matches!(doc, DocId::Screen(_)) && design.name(*doc) == change.document)
     });
-    let png = match (schematic_sheet, ran.result.is_ok()) {
+    let png = match (schematic_sheet, ran.result.is_ok() && !ran.diff.is_empty()) {
         (_, false) => None,
         (Some(sheet), true) => crate::strip::sheet_pair(&open(board)?, engine, sheet, &changed),
         (None, true) => before.and_then(|(camera, picture, old)| camera.picture(engine).map(|after| camera.compare(picture, after, &old, &crate::strip::boxes(engine), &ran.diff))),
@@ -167,9 +167,7 @@ fn command(args: &[String]) -> Result<Ran, String> {
         "run" => {
             let board = board()?;
             let dir = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
-            let installed = Registry::new(options.project.as_deref().or_else(|| board.parent()));
-            let scope = installed.plugins().iter().find(|plugin| plugin.dir == dir).map_or(Scope::Project, |plugin| plugin.scope);
-            let plugin = Plugin::load(&dir, scope).map_err(said)?;
+            let plugin = Plugin::load(&dir, kelvin_plugins::scope_of(&dir)).map_err(said)?;
             let mut engine = open(&board).map_err(said)?;
             let mode = if options.preview { Mode::Preview } else { Mode::Apply };
             let invocation = Invocation { params: &options.params, selection: &options.select, callable: Vec::new(), mode, limits: None };

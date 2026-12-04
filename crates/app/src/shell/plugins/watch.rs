@@ -70,17 +70,18 @@ mod tests {
         let plugin = kelvin_plugins::scaffold(&kelvin_plugins::project_plugins(&project), "probe", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
         let registry = Registry::at(Some(kelvin_plugins::project_plugins(&project)), project.join("user"));
         let watch = Watch::start(registry, Arc::new(|| {})).unwrap();
-        let mut worst = Duration::ZERO;
+        let mut took = Vec::new();
         for round in 0..20 {
             std::thread::sleep(Duration::from_millis(7));
             let written = Instant::now();
             std::fs::write(plugin.join("index.js"), format!("return {round}")).unwrap();
             let found = watch.found.recv_timeout(Duration::from_secs(2)).unwrap();
-            worst = worst.max(written.elapsed());
+            took.push(written.elapsed());
             assert_eq!(found.changed, ["probe"]);
             assert_eq!(found.plugins[0].source, format!("return {round}"));
         }
-        eprintln!("plugin hot reload: worst of 20 edits {:.1} ms", worst.as_secs_f64() * 1000.0);
-        assert!(worst < Duration::from_millis(250), "{worst:?}");
+        took.sort();
+        eprintln!("plugin hot reload of 20 edits: median {:?}, 19th {:?}, worst {:?}", took[10], took[18], took[19]);
+        assert!(took[18] < Duration::from_millis(50), "{took:?}");
     }
 }

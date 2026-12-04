@@ -83,6 +83,6 @@ pub fn sheet(s: &mut State) {
 pub fn running(s: &mut State) {
     opened(s, "via-stitch", &[]);
     let Some(engine) = s.engine.as_mut() else { return };
-    let session = Session::start(engine, Script::agent("for (;;) {}"), Mode::Park);
+    let Ok(session) = Session::start(engine, Script::agent("for (;;) {}"), Mode::Park) else { return };
     s.run_session(session, Origin::User { id: "via-stitch".into() }, "Via stitching".into(), "Via stitching".into());
 }

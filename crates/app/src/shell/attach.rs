@@ -354,7 +354,7 @@ impl State {
         self.doc.agent.proposal = None;
         let calls = match pending.change {
             Change::Calls(calls) => calls,
-            Change::Parked(change) => return self.settle_parked(*change, pending.reply, accept),
+            Change::Parked(change) => return self.settle_parked(*change, pending.reply, pending.named, accept),
         };
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &pending.reply {

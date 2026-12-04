@@ -7,7 +7,7 @@ use kelvin_engine::ax::{Doc, engine_docs};
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
-use crate::codemode;
+use crate::plugin_tools;
 use crate::mcp::{self, Tool, ToolOutput};
 use crate::render;
 
@@ -15,7 +15,7 @@ pub struct Session {
     pub(crate) engine: Option<Engine>,
     pub(crate) views: Views,
     docs: Vec<Doc>,
-    pub(crate) codemode: codemode::State,
+    pub(crate) plugins: kelvin_cli::codemode::Plugins,
 }
 
 pub struct Extension {
@@ -23,13 +23,13 @@ pub struct Extension {
     pub docs: fn() -> Vec<Doc>,
 }
 
-pub const EXTENSIONS: &[Extension] = &[Extension { tools: codemode::tools, docs: codemode::docs }];
+pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools, docs: plugin_tools::docs }];
 
 impl Session {
     fn new(engine: Option<Engine>) -> Session {
         let mut docs = engine_docs();
         docs.extend(EXTENSIONS.iter().flat_map(|extension| (extension.docs)()));
-        Session { engine, views: Views::default(), docs, codemode: codemode::State::default() }
+        Session { engine, views: Views::default(), docs, plugins: Default::default() }
     }
 }
 
@@ -123,7 +123,7 @@ pub fn attach(port: Option<&str>) -> i32 {
             Tool { name: def.name.to_owned(), description: format!("{}{note}", def.description), input_schema: (def.schema)(), call: forward }
         })
         .collect();
-    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()).map(|tool| Tool { name: tool.name, description: tool.description, input_schema: tool.input_schema, call: forward }));
+    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()).map(|tool| Tool { name: tool.name, description: format!("{}{PROPOSAL_NOTE}", tool.description), input_schema: tool.input_schema, call: forward }));
     let stdin = std::io::stdin();
     match mcp::serve(&mut remote, &tools, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,

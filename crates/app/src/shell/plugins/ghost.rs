@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use kelvin_cli::ax::Out;
+use kelvin_engine::ax::{AxError, Fault};
 use kelvin_engine::core::{Author, Diff, DocId, Parked};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -110,7 +112,7 @@ pub(super) fn result_lines(report: &Value) -> Vec<String> {
 
 impl State {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn propose_parked(&mut self, mut parked: Parked, label: String, author: Author, session: u64, reply: Option<Sender<Result<Value, String>>>, report: Value) {
+    pub(super) fn propose_parked(&mut self, mut parked: Parked, label: String, author: Author, session: u64, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, report: Value) {
         let Some(engine) = self.engine.as_mut() else { return };
         let board_name = engine.design().board.as_ref().map(|_| engine.design().name(DocId::Board));
         let before = engine.design().board.as_ref().map(|(_, board)| placements(board)).unwrap_or_default();
@@ -152,7 +154,7 @@ impl State {
         self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report) });
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
-        self.agents.pending = Some(Pending { session, author: name, change, changed: lit, bounds: None, named: None, reply });
+        self.agents.pending = Some(Pending { session, author: name, change, changed: lit, bounds: None, named, reply });
         if shows_board {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
@@ -183,7 +185,7 @@ impl State {
         }
     }
 
-    pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Sender<Result<Value, String>>>, accept: bool) {
+    pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, accept: bool) {
         let ParkedChange { parked, on_board, label, author, mut report, .. } = change;
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &reply {
@@ -191,7 +193,8 @@ impl State {
             }
         };
         if !accept {
-            answer(Err("the user rejected the proposal; nothing changed".into()));
+            let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
+            answer(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
             self.toast("Proposal rejected", label, false);
             self.refresh(BoardChange::Items(on_board));
             return;
@@ -202,7 +205,10 @@ impl State {
                 let board = self.board_change(&applied.diff);
                 report["applied"] = json!(true);
                 report["revision"] = json!(applied.revision);
-                answer(Ok(report));
+                answer(Ok(match named {
+                    Some(out) => super::agent::text(out.text(&report, &[])),
+                    None => report,
+                }));
                 self.toast("Proposal accepted", format!("{label}. Undo takes it back."), true);
                 self.refresh(board);
             }

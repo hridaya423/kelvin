@@ -1,5 +1,5 @@
-mod codemode;
 mod mcp;
+mod plugin_tools;
 mod render;
 mod session;
 

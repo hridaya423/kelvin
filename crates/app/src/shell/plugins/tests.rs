@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
 use kelvin_engine::core::Call;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::{State, open};
 use super::Panel;
@@ -103,16 +103,17 @@ fn an_attached_agent_script_waits_for_the_user() {
     let (mut s, _) = opened("agent", MOVE);
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE }), reply);
+    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE, "format": "json" }), reply);
     finish(&mut s);
     assert!(answer.try_recv().is_err() && s.agents.pending.is_some());
     s.settle_proposal(true);
-    let report = answer.recv().unwrap().unwrap();
+    let report: Value = serde_json::from_str(answer.recv().unwrap().unwrap()["text"].as_str().unwrap()).unwrap();
     assert_eq!((report["result"].as_str(), report["applied"].as_bool()), (Some("R1"), Some(true)));
     let (reply, answer) = channel();
     s.plugin_agent_call(1, "execute", &json!({ "code": "return kelvin.footprint('R1').x" }), reply);
     finish(&mut s);
-    assert_eq!(answer.recv().unwrap().unwrap()["result"], 111_130_000);
+    let text = answer.recv().unwrap().unwrap()["text"].as_str().unwrap().to_string();
+    assert!(text.starts_with("result: 111130000"), "{text}");
     let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
     assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
 }
@@ -128,4 +129,41 @@ fn an_edited_plugin_reaches_the_open_panel() {
     s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
     let panel = s.native.panel.as_ref().unwrap();
     assert_eq!((panel.fields.len(), panel.fields[0].text.text.as_str()), (3, "R1"));
+}
+
+#[test]
+fn an_attached_agent_uses_the_shared_plugin_tool() {
+    let (mut s, plugin) = opened("agent-tool", MOVE);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let ask = |s: &mut State, args: Value| {
+        let (reply, answer) = channel();
+        s.plugin_agent_call(1, "plugin", &args, reply);
+        answer
+    };
+    let made = ask(&mut s, json!({ "action": "scaffold", "id": "py-tool", "runtime": "python" })).recv().unwrap().unwrap();
+    let made = made["text"].as_str().unwrap();
+    assert!(made.contains("next") && made.contains("kelvin plugin trust"), "{made}");
+    let refused = ask(&mut s, json!({ "action": "test", "id": "py-tool" })).recv().unwrap();
+    let refused = refused.unwrap_err();
+    assert!(refused.contains("not trusted") && refused.contains("changed: nothing"), "{refused}");
+    let first = ask(&mut s, json!({ "action": "test", "id": "mover", "params": { "refs": "R1" } }));
+    let second = ask(&mut s, json!({ "action": "test", "dir": plugin.display().to_string(), "params": { "refs": "R1" } }));
+    let third = ask(&mut s, json!({ "action": "test", "id": "mover" })).recv().unwrap();
+    assert!(third.unwrap_err().contains("tests run"));
+    while s.native.tests.len() > 0 {
+        s.take_plugin_tests();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for answer in [first, second] {
+        let tested = answer.recv().unwrap().unwrap();
+        assert!(tested["text"].as_str().unwrap().contains("passed: true"), "{tested}");
+        assert_eq!(tested["png_base64"].as_array().map(Vec::len), Some(1));
+    }
+    std::fs::write(plugin.join("index.js"), "return 1").unwrap();
+    let unchanged = ask(&mut s, json!({ "action": "test", "id": "mover", "params": { "refs": "R1" } }));
+    while s.native.tests.len() > 0 {
+        s.take_plugin_tests();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(unchanged.recv().unwrap().unwrap()["png_base64"].as_array().map(Vec::len), Some(0));
 }

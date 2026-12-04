@@ -1,8 +1,10 @@
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use kelvin_cli::ax::Out;
+use kelvin_cli::codemode;
 use kelvin_engine::core::Author;
-use kelvin_plugins::{Invocation, Mode, Outcome, Progress, Session};
+use kelvin_plugins::{Failure, Invocation, Mode, Outcome, Progress, Session};
 use serde_json::Value;
 
 use super::super::engine_away::{Preview, Returned};
@@ -14,7 +16,7 @@ const AWAY: Duration = Duration::from_millis(5);
 
 pub(super) enum Origin {
     User { id: String },
-    Agent { session: u64, reply: Sender<Result<Value, String>> },
+    Agent { session: u64, reply: Sender<Result<Value, String>>, out: Out, preview: bool },
 }
 
 pub(in crate::shell) struct Run {
@@ -147,19 +149,19 @@ impl State {
                     panel.said = Some(if run.cancel { Said::cancelled() } else { Said::of(&ran) });
                 }
                 match parked {
-                    Some(parked) => self.propose_parked(parked, run.title, author, 0, None, report),
+                    Some(parked) => self.propose_parked(parked, run.title, author, 0, None, None, report),
                     None if ran.result.is_ok() => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
                     None => {}
                 }
             }
-            Origin::Agent { session, reply } => match (parked, &ran.result) {
-                (Some(parked), _) => self.propose_parked(parked, run.title, author, session, Some(reply), report),
-                (None, Ok(_)) => {
-                    let _ = reply.send(Ok(report));
+            Origin::Agent { session, reply, out, preview } => match parked {
+                Some(parked) => self.propose_parked(parked, run.title, author, session, Some(reply), Some(out), report),
+                None if run.cancel => {
+                    let cancelled = Failure::new("cancelled", run.title, "the user stopped the run", "ask the user before running it again");
+                    let _ = reply.send(Err(codemode::failed(&cancelled, &ran.logs.lines, out)));
                 }
-                (None, Err(failure)) => {
-                    let cause = if run.cancel { "the user cancelled the run".to_string() } else { failure.to_string() };
-                    let _ = reply.send(Err(super::agent::refused(&cause, &ran)));
+                None => {
+                    let _ = reply.send(codemode::answer(&ran, preview, out).map(super::agent::text));
                 }
             },
         }

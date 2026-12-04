@@ -5,10 +5,8 @@ mod surface;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Place, Query, Report, Scope, mm, nm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Place, Query, Report, mm, sch_mm};
 use kelvin_engine::core::{Author, Call, CommandError, Engine};
-use kelvin_engine::geom::V2;
-use kelvin_engine::geom::box2::Box2I;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -158,19 +156,7 @@ fn check(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Re
         }
         ax.erc(per_rule)?
     } else {
-        let scope = match (args.area, args.near, args.parts.is_empty()) {
-            (None, None, true) => Scope::Board,
-            (Some([x1, y1, x2, y2]), None, true) => Scope::Area(Box2I::by_corners(V2::new(nm(x1), nm(y1)), V2::new(nm(x2), nm(y2)))),
-            (None, Some(place), true) => {
-                let mut area = ax.place_box(&place)?;
-                let radius = nm(args.radius.unwrap_or(DEFAULT_RADIUS_MM));
-                area.inflate(radius, radius);
-                Scope::Area(area)
-            }
-            (None, None, false) => Scope::Parts(args.parts.clone()),
-            _ => return Err(AxError::argument("box", "box, near and parts each pick the area", "pass one of them")),
-        };
-        ax.drc(&scope, per_rule)?
+        ax.drc(&ax.scope(args.area, args.near.as_ref(), args.radius, &args.parts)?, per_rule)?
     };
     let mut report = report;
     for hint in report.next.iter_mut().filter(|hint| hint.tool == "check") {

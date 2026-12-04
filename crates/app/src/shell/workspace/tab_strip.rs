@@ -3,10 +3,7 @@ use rune::{Color, Cursor, El, el, icon, row, text};
 use super::super::keymap::Action;
 use super::super::{State, icons};
 use super::{Memory, TabInfo, tabs};
-use crate::theme::{Colors, motion, radius, space, text as ty};
-
-const TAB_MAX_W: f32 = 168.0;
-const CLOSE: f32 = 18.0;
+use crate::theme::{Colors, motion, radius, size, space, text as ty};
 
 fn memory_note(memory: Memory) -> Option<String> {
     match memory {
@@ -33,7 +30,7 @@ fn help_of(tab: &TabInfo) -> String {
 
 fn close_button(c: &Colors, index: usize, title: &str) -> El {
     el().key(format!("tab-close-{index}"))
-        .size(CLOSE, CLOSE)
+        .size(size::TAB_CLOSE, size::TAB_CLOSE)
         .center()
         .radius(radius::TIP)
         .role("button")
@@ -46,22 +43,22 @@ fn close_button(c: &Colors, index: usize, title: &str) -> El {
         .child(icon(&rune_kit::glyphs::CLOSE, 10.0).color(c.ink_muted))
 }
 
-fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool) -> El {
+fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool, width: f32) -> El {
     let index = tab.index;
     let ink = if tab.active { c.ink } else { c.ink_muted };
     let dot = match (&tab.agent, tab.unsaved) {
-        (Some(_), _) => Some(el().size(6.0, 6.0).radius(radius::FULL).fill(c.accent).a11y_hidden()),
-        (None, true) => Some(el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).a11y_hidden()),
+        (Some(_), _) => Some(el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.accent).a11y_hidden()),
+        (None, true) => Some(el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.ink_muted).a11y_hidden()),
         (None, false) => None,
     };
     let name = text(tab.title.clone()).font(ty::LABEL_STRONG).color(ink).truncate().min_w(0.0).motion(motion::AT_ONCE);
     let mut body = row().key(format!("tab-{index}"))
         .h(space::ROW_H)
-        .max_w(TAB_MAX_W)
+        .max_w(width)
         .min_w(0.0)
-        .pl(8.0)
-        .pr(if closable { 4.0 } else { 8.0 })
-        .gap(6.0)
+        .pl(space::ROW_PAD)
+        .pr(if closable { space::STRIP_PAD } else { space::ROW_PAD })
+        .gap(size::DOT)
         .items_center()
         .radius(radius::ROW)
         .fill(if tab.active && closable { c.active } else { Color::TRANSPARENT })
@@ -84,10 +81,54 @@ fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool) -> El {
     if closable { body.child(close_button(c, index, &tab.title)) } else { body }
 }
 
+fn room_for_chips() -> Option<f32> {
+    let (identity, search, strip) = (rune::memo::layout("identity"), rune::memo::layout("search"), rune::memo::layout_size("tabs"));
+    let ([identity_x, _, identity_w, _], [search_x, ..], [strip_w, _]) = (identity?, search?, strip?);
+    let others = identity_w - strip_w;
+    Some(search_x - space::EDGE - identity_x - others - 2.0 * (space::ROW_H + space::STRIP_GAP))
+}
+
+fn shown(list: &[TabInfo], room: Option<f32>) -> (Vec<&TabInfo>, Vec<&TabInfo>) {
+    let fit = room.map_or(list.len(), |room| (((room + space::STRIP_GAP) / (size::TAB_MIN_W + space::STRIP_GAP)).floor().max(1.0)) as usize);
+    if fit >= list.len() {
+        return (list.iter().collect(), Vec::new());
+    }
+    let active = list.iter().position(|tab| tab.active).unwrap_or(0);
+    let start = active.saturating_sub(fit - 1).min(list.len() - fit);
+    let shown: Vec<&TabInfo> = list[start..start + fit].iter().collect();
+    let hidden: Vec<&TabInfo> = list[..start].iter().chain(&list[start + fit..]).collect();
+    (shown, hidden)
+}
+
+fn more_button(c: &Colors, hidden: &[&TabInfo]) -> El {
+    let next = hidden[0].index;
+    let names: Vec<&str> = hidden.iter().map(|tab| tab.title.as_str()).collect();
+    el().key("tab-more")
+        .h(space::ROW_H)
+        .min_w(space::ROW_H)
+        .px(space::STRIP_PAD)
+        .center()
+        .radius(radius::ROW)
+        .role("button")
+        .label(format!("{} more tabs", hidden.len()))
+        .help(format!("Show {}. Also open: {}", names[0], names.join(", ")))
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .motion(motion::FAST)
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            super::activate(s, next);
+        })
+        .child(text(format!("+{}", hidden.len())).font(ty::LABEL_STRONG).color(c.ink_muted))
+}
+
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let list = tabs(s);
     let closable = list.len() > 1;
+    let room = room_for_chips();
+    let (chips, hidden) = shown(&list, room);
     let add = el().key("tab-new")
         .size(space::ROW_H, space::ROW_H)
         .center()
@@ -105,13 +146,15 @@ pub fn view(s: &State) -> El {
             s.run(Action::NewTab);
         })
         .child(icon(&icons::PLUS, 14.0).color(c.ink_muted));
+    let width = room.map_or(size::TAB_W, |room| (room / chips.len() as f32 - space::STRIP_GAP).clamp(size::TAB_MIN_W, size::TAB_W));
     row().key("tabs")
         .role("tablist")
         .label("Projects")
         .focus_group()
-        .gap(2.0)
+        .gap(space::STRIP_GAP)
         .items_center()
         .min_w(0.0)
-        .children(list.iter().map(|info| tab(s, c, info, closable)))
+        .children(chips.into_iter().map(|info| tab(s, c, info, closable, width)))
+        .children((!hidden.is_empty()).then(|| more_button(c, &hidden)))
         .child(add)
 }

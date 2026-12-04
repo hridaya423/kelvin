@@ -88,22 +88,30 @@ fn split_button(s: &State, c: &Colors) -> El {
         })
 }
 
+const COMPACT_BELOW: f32 = 1280.0;
+
 pub fn search_trigger(s: &State) -> El {
     let c = &s.theme.c;
-    pill(c)
+    let compact = rune::memo::layout_size("shell").is_some_and(|[w, _]| w < COMPACT_BELOW);
+    let trigger = pill(c)
         .key("search")
         .role("button")
         .label("Search or run a command")
-        .pl(12.0)
-        .pr(8.0)
-        .gap(10.0)
+        .help_keys(s.keymap.caps(Action::Palette))
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
         .on_press_tx(|s: &mut State, tx| {
             tx.instant();
             s.run(Action::Palette);
         })
-        .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
+        .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted));
+    if compact {
+        return trigger.w(space::CONTROL).center();
+    }
+    trigger
+        .pl(12.0)
+        .pr(8.0)
+        .gap(10.0)
         .child(text("Search or run a command").font(ty::LABEL).color(c.ink_muted))
         .child(el().w(24.0))
         .child(caps(c, &s.keymap.caps(Action::Palette)))

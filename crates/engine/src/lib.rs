@@ -21,6 +21,7 @@ pub mod import_gfx;
 pub mod jobs;
 pub mod json_schema;
 pub mod kiid;
+pub mod lemon;
 pub mod libeval;
 pub mod library;
 pub mod oauth;

@@ -177,11 +177,65 @@ fn string_comparison_is_case_insensitive_and_wildcards_match() {
     assert_eq!(eval(r"'it\'s' == 'IT\'s'").unwrap().as_double(), 1.0);
 }
 
+fn rep(piece: &str, count: usize) -> String {
+    piece.repeat(count)
+}
+
+fn deep_conditions(x: &str) -> Vec<(String, String)> {
+    let mut cases = vec![("ctrl".to_string(), x.to_string())];
+    cases.push(("minus99_not".into(), format!("{}!({x})", rep("-", 99))));
+    for k in [100, 101, 5000] {
+        cases.push((format!("not{k}"), format!("{}({x})", rep("!", k))));
+    }
+    for k in [96, 97, 98, 99, 100, 150, 5000] {
+        cases.push((format!("paren{k}"), format!("{}{x}{}", rep("(", k), rep(")", k))));
+    }
+    cases.push(("plusparen5000".into(), format!("{}{x}{}", rep("1 + (", 5000), rep(")", 5000))));
+    cases.push(("orchain3000".into(), format!("{}{x}", rep(&format!("{x} || "), 3000))));
+    cases
+}
+
 #[test]
-fn nesting_deeper_than_the_kicad_parser_stack_is_a_syntax_error_not_a_stack_overflow() {
-    let nested = |depth: usize| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
-    assert_eq!(eval(&nested(40)).map(|value| value.as_double()), Ok(1.0));
-    for deep in [nested(5000), format!("{}1", "!".repeat(5000)), format!("{}1mm", "-".repeat(5000)), format!("{}1", "1 + (".repeat(5000))] {
-        assert_eq!(eval(&deep).err().as_deref(), Some("Syntax error"));
+fn conditions_past_the_parser_stack_truncate_or_fail_as_kicads_lemon_parser_does() {
+    let syntax_error = || Err("Syntax error".to_string());
+    let expected: Vec<(&str, Result<f64, String>)> = vec![
+        ("ctrl", Ok(0.0)),
+        ("minus99_not", Ok(0.0)),
+        ("not100", Ok(0.0)),
+        ("not101", Ok(1.0)),
+        ("not5000", Ok(0.0)),
+        ("paren96", Ok(0.0)),
+        ("paren97", syntax_error()),
+        ("paren98", syntax_error()),
+        ("paren99", syntax_error()),
+        ("paren100", syntax_error()),
+        ("paren150", syntax_error()),
+        ("paren5000", syntax_error()),
+        ("plusparen5000", syntax_error()),
+        ("orchain3000", Ok(0.0)),
+    ];
+    let actual: Vec<(String, Result<f64, String>)> = deep_conditions("1 > 2").into_iter().map(|(name, expr)| (name, eval(&expr).map(|value| value.as_double()))).collect();
+    assert_eq!(actual.iter().map(|(name, outcome)| (name.as_str(), outcome.clone())).collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn a_condition_chain_that_overflows_kicads_stack_evaluates() {
+    let chain = format!("{}1 > 2", rep("1 > 2 || ", 100000));
+    assert_eq!(eval(&chain).map(|value| value.as_double()), Ok(0.0));
+}
+
+#[test]
+fn numeric_input_past_the_parser_stack_follows_the_lemon_parser() {
+    let mut eval = NumericEvaluator::new(EdaUnits::Mm);
+    for (input, valid, result) in [
+        (format!("{}1{}", rep("(", 97), rep(")", 97)), true, "1"),
+        (format!("{}1{}", rep("(", 100000), rep(")", 100000)), false, "1"),
+        (format!("{}1", rep("-", 99)), true, "0"),
+        (format!("{}1", rep("-", 100000)), true, "1"),
+        (format!("{}1", rep("1+", 100000)), true, "100001"),
+    ] {
+        eval.clear();
+        assert_eq!(eval.process(&input), valid, "{}", &input[..20]);
+        assert_eq!(eval.result(), result, "{}", &input[..20]);
     }
 }

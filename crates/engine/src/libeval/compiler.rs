@@ -1,10 +1,8 @@
-// Port of KiCad 10.0.8 common/libeval_compiler/libeval_compiler.cpp (lexer, tree, Compile) and common/libeval_compiler/grammar.lemon (parser).
+// Port of KiCad 10.0.8 common/libeval_compiler/libeval_compiler.cpp (lexer, tree, Compile).
 
 use super::units::{NoUnits, UnitResolver};
-use super::vm::{
-    EnvFamily, ErrorCallback, TR_OP_BOOL_AND, TR_OP_BOOL_NOT, TR_OP_BOOL_OR, TR_OP_ADD, TR_OP_DIV, TR_OP_EQUAL, TR_OP_GREATER,
-    TR_OP_GREATER_EQUAL, TR_OP_LESS, TR_OP_LESS_EQUAL, TR_OP_MUL, TR_OP_NOT_EQUAL, TR_OP_SUB, Uop,
-};
+use super::vm::{EnvFamily, ErrorCallback, Uop};
+use crate::lemon::Parser;
 
 pub const TR_UNDEFINED: i32 = 0;
 pub const TR_NUMBER: i32 = 1;
@@ -15,8 +13,6 @@ pub const TR_STRING: i32 = 5;
 pub const TR_UNIT: i32 = 6;
 pub const TR_ARG_LIST: i32 = 7;
 pub const TR_NULL: i32 = 8;
-
-const YYSTACKDEPTH: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompilationStage {
@@ -67,35 +63,6 @@ struct Token {
     idx: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Assoc {
-    Left,
-    Right,
-    Nonassoc,
-}
-
-type Context = Option<(i32, Assoc)>;
-
-fn infix(tok: Tok) -> Option<(i32, Assoc, i32)> {
-    Some(match tok {
-        Tok::Comma => (2, Assoc::Left, TR_ARG_LIST),
-        Tok::BoolAnd => (3, Assoc::Left, TR_OP_BOOL_AND),
-        Tok::BoolOr => (4, Assoc::Left, TR_OP_BOOL_OR),
-        Tok::LessThan => (6, Assoc::Nonassoc, TR_OP_LESS),
-        Tok::GreaterThan => (6, Assoc::Nonassoc, TR_OP_GREATER),
-        Tok::LessEqual => (6, Assoc::Nonassoc, TR_OP_LESS_EQUAL),
-        Tok::GreaterEqual => (6, Assoc::Nonassoc, TR_OP_GREATER_EQUAL),
-        Tok::Equal => (6, Assoc::Nonassoc, TR_OP_EQUAL),
-        Tok::NotEqual => (6, Assoc::Nonassoc, TR_OP_NOT_EQUAL),
-        Tok::Plus => (8, Assoc::Left, TR_OP_ADD),
-        Tok::Minus => (8, Assoc::Left, TR_OP_SUB),
-        Tok::Divide => (9, Assoc::Left, TR_OP_DIV),
-        Tok::Mult => (9, Assoc::Left, TR_OP_MUL),
-        Tok::StructRef => (10, Assoc::Nonassoc, TR_STRUCT_REF),
-        _ => return None,
-    })
-}
-
 pub struct TreeNode<F: EnvFamily> {
     pub text: Option<String>,
     pub num: f64,
@@ -120,12 +87,12 @@ pub struct Compiler<F: EnvFamily> {
     pos: usize,
     source_pos: i32,
     lexer_state: LexerState,
-    cur: Token,
+    parser: Option<Parser<grammar::Minor>>,
+    parse_finished: bool,
     pub(super) error_status: ErrorStatus,
     error_callback: Option<ErrorCallback>,
     pub(super) nodes: Vec<TreeNode<F>>,
     pub(super) tree: Option<usize>,
-    depth: usize,
 }
 
 fn c_isalnum(c: char) -> bool {
@@ -140,12 +107,12 @@ impl<F: EnvFamily> Compiler<F> {
             pos: 0,
             source_pos: 0,
             lexer_state: LexerState::Default,
-            cur: Token { tok: Tok::Ends, text: None, idx: -1 },
+            parser: Some(Parser::default()),
+            parse_finished: false,
             error_status: ErrorStatus { pending_error: false, stage: CompilationStage::Parse, message: String::new(), src_pos: 0 },
             error_callback: None,
             nodes: Vec::new(),
             tree: None,
-            depth: 0,
         }
     }
 
@@ -331,11 +298,6 @@ impl<F: EnvFamily> Compiler<F> {
         }
     }
 
-    fn advance(&mut self) {
-        self.source_pos = self.pos as i32;
-        self.cur = self.get_token();
-    }
-
     pub(super) fn new_node(&mut self, op: i32, text: Option<String>, num: f64, idx: i32) -> usize {
         self.nodes.push(TreeNode {
             text,
@@ -367,155 +329,49 @@ impl<F: EnvFamily> Compiler<F> {
         node
     }
 
-    fn syntax_error<T>(&mut self) -> Result<T, ()> {
-        self.report_error(CompilationStage::Parse, "Syntax error", None);
-        Err(())
-    }
-
-    fn parse_expr(&mut self, ctx: Context) -> Result<usize, ()> {
-        if self.depth == YYSTACKDEPTH {
-            return self.syntax_error();
-        }
-        self.depth += 1;
-        let parsed = self.parse_operations(ctx);
-        self.depth -= 1;
-        parsed
-    }
-
-    fn parse_operations(&mut self, ctx: Context) -> Result<usize, ()> {
-        let mut left = self.parse_prefix()?;
-
-        while let Some((prec, assoc, op)) = infix(self.cur.tok) {
-            if let Some((rule_prec, rule_assoc)) = ctx {
-                if prec < rule_prec {
-                    break;
-                }
-                if prec == rule_prec {
-                    match rule_assoc {
-                        Assoc::Left => break,
-                        Assoc::Right => {}
-                        Assoc::Nonassoc => return self.syntax_error(),
-                    }
-                }
-            }
-            self.advance();
-            let right = self.parse_expr(Some((prec, assoc)))?;
-            left = self.new_op(op, Some(left), Some(right));
-        }
-
-        Ok(left)
-    }
-
-    fn parse_prefix(&mut self) -> Result<usize, ()> {
-        match self.cur.tok {
-            Tok::BoolNot => {
-                self.advance();
-                let operand = self.parse_expr(Some((7, Assoc::Right)))?;
-                Ok(self.new_op(TR_OP_BOOL_NOT, Some(operand), None))
-            }
-            Tok::Plus => {
-                self.advance();
-                let operand = self.parse_expr(Some((8, Assoc::Left)))?;
-                Ok(self.copy_node(operand))
-            }
-            Tok::Minus => {
-                self.advance();
-                let operand = self.parse_expr(Some((8, Assoc::Left)))?;
-                let zero = self.new_node(TR_NUMBER, None, 0.0, 0);
-                Ok(self.new_op(TR_OP_SUB, Some(zero), Some(operand)))
-            }
-            Tok::ParenL => {
-                self.advance();
-                let inner = self.parse_expr(None)?;
-                if self.cur.tok != Tok::ParenR {
-                    return self.syntax_error();
-                }
-                let node = self.copy_node(inner);
-                self.advance();
-                Ok(node)
-            }
-            Tok::Value => {
-                let text = self.cur.text.clone();
-                self.advance();
-                if self.cur.tok == Tok::Unit {
-                    let unit_idx = self.cur.idx;
-                    let node = self.new_node(TR_NUMBER, text, 0.0, -1);
-                    let unit = self.new_node(TR_UNIT, None, 0.0, unit_idx);
-                    self.nodes[node].leaf[0] = Some(unit);
-                    self.advance();
-                    Ok(node)
-                } else {
-                    Ok(self.new_node(TR_NUMBER, text, 0.0, -1))
-                }
-            }
-            Tok::Str => {
-                let text = self.cur.text.clone();
-                let node = self.new_node(TR_STRING, text, 0.0, -1);
-                self.advance();
-                Ok(node)
-            }
-            Tok::Identifier => {
-                let name = self.cur.text.clone();
-                self.advance();
-                if self.cur.tok != Tok::ParenL {
-                    return Ok(self.new_node(TR_IDENTIFIER, name, 0.0, -1));
-                }
-                self.advance();
-                let args = if self.cur.tok == Tok::ParenR {
-                    None
-                } else {
-                    let args = self.parse_expr(None)?;
-                    if self.cur.tok != Tok::ParenR {
-                        return self.syntax_error();
-                    }
-                    Some(args)
-                };
-                let call = self.new_node(super::vm::TR_OP_FUNC_CALL, None, 0.0, 0);
-                let callee = self.new_node(TR_IDENTIFIER, name, 0.0, -1);
-                let args = match args {
-                    Some(args) => args,
-                    None => self.new_node(TR_NULL, None, 0.0, 0),
-                };
-                self.nodes[call].leaf = [Some(callee), Some(args)];
-                self.advance();
-                Ok(call)
-            }
-            _ => self.syntax_error(),
-        }
-    }
-
     fn new_string(&mut self, source: &str) {
         self.nodes.clear();
         self.tree = None;
-        self.depth = 0;
         self.lexer_state = LexerState::Default;
         self.chars = source.chars().collect();
         self.pos = 0;
     }
 
+    fn parse(&mut self, major: u8, minor: grammar::Minor) {
+        let mut parser = self.parser.take().expect("the parser is not in use");
+        parser.parse(self, major, minor);
+        self.parser = Some(parser);
+    }
+
     pub fn compile(&mut self, source: &str, code: &mut super::vm::Ucode<F>, preflight: &mut super::vm::Context<'_, F>) -> bool {
         self.new_string(source);
+        self.tree = None;
+        self.parse_finished = false;
 
         if source.is_empty() {
+            self.parse_finished = true;
             return self.generate_ucode(code, preflight);
         }
 
-        self.advance();
+        loop {
+            self.source_pos = self.pos as i32;
+            let token = self.get_token();
+            let ends = token.tok == Tok::Ends;
+            self.parse(grammar::major(token.tok), grammar::Minor::Token(token.clone()));
 
-        if self.cur.tok != Tok::Ends {
-            match self.parse_expr(None) {
-                Ok(root) if self.cur.tok == Tok::Ends => self.tree = Some(root),
-                Ok(_) => {
-                    let _ = self.syntax_error::<()>();
-                }
-                Err(()) => {}
+            if self.error_status.pending_error {
+                return false;
             }
-        }
 
-        if self.error_status.pending_error {
-            return false;
+            if self.parse_finished || ends {
+                self.parse(0, grammar::Minor::Token(token));
+                break;
+            }
         }
 
         self.generate_ucode(code, preflight)
     }
 }
+
+#[path = "grammar.rs"]
+mod grammar;

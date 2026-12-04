@@ -19,10 +19,10 @@ impl<F: EnvFamily> Compiler<F> {
     }
 
     fn prepare_tree(&mut self, node: usize) {
-        self.nodes[node].is_visited = false;
-        let leaves = self.nodes[node].leaf;
-        for leaf in leaves.into_iter().flatten() {
-            self.prepare_tree(leaf);
+        let mut pending = vec![node];
+        while let Some(node) = pending.pop() {
+            self.nodes[node].is_visited = false;
+            pending.extend(self.nodes[node].leaf.into_iter().flatten());
         }
     }
 

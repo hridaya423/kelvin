@@ -359,14 +359,14 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 
 ## Lane drccrash
 
-### Rule expressions nested deeper than KiCad's parser stack
+### Expression chains longer than KiCad's stack
 
 - Lane: drccrash
-- Reason class: crashes (Kelvin's parser recursed until the thread's stack overflowed); KiCad's own behaviour at that depth corrupts the rule.
-- KiCad source: `common/libeval_compiler/grammar.lemon` (a Lemon parser, `YYSTACKDEPTH 100` from `thirdparty/lemon/lemon.c`), `thirdparty/lemon/lempar.c` (`yyStackOverflow`), `common/libeval_compiler/libeval_compiler.cpp` (`COMPILER::Compile`).
-- KiCad does: when an expression needs more than 100 parser stack entries, `yyStackOverflow` empties the stack without an error and parsing goes on from the empty state with the tokens that are left, so the rule keeps a truncated condition or fails later on an unmatched token.
-- Kelvin does: `Compiler::parse_expr` (`crates/engine/src/libeval/compiler.rs`) stops at 100 levels of nesting and reports KiCad's grammar error "Syntax error". Every level is at least one token still on KiCad's parser stack, so Kelvin refuses only expressions on which KiCad's stack overflowed.
-- Why: the exact behaviour cannot be ported without KiCad's parser tables, and the parser that Kelvin has recursed once per level: a condition or value nested a few thousand levels deep aborted the app on the board-lookup thread at open and on the DRC thread (exit 134, "has overflowed its stack").
-- Test: `libeval::tests::nesting_deeper_than_the_kicad_parser_stack_is_a_syntax_error_not_a_stack_overflow`.
-- Outputs: every expression that KiCad parses without a stack overflow compiles as before; no file that Kelvin writes changes.
-- Decided: 2026-12-04, the orchestrator's drccrash brief ("as a recorded deviation only if KiCad behaves differently"); listed for the orchestrator in `docs/progress/v02-drccrash.md`.
+- Reason class: crashes (KiCad's own process dies).
+- KiCad source: `common/text_eval/text_eval_parser.cpp` (`EVAL_VISITOR::operator()`, which calls `Accept` on both operands, and the `std::unique_ptr<NODE>` destructors), `common/libeval_compiler/libeval_compiler.cpp` (`COMPILER::prepareTree`).
+- KiCad does: walks the expression tree recursively. The Lemon parsers bound the nesting of parentheses, prefix operators and right operands, but a left-associative chain such as `1+1+…+1` in a board text or `c || c || …` in a rule condition reduces as it goes and builds a tree as deep as the chain is long. `kicad-cli` 10.0.8 dies on such input: `pcb drc` and `pcb export svg` on `pic_programmer` with a board text `@{1+1+…+1}` of 5,000 or 50,000 terms, and `pcb drc` with a rule condition of 100,000 `1 > 2 ||` terms, end with exit 127 and no output (measured on the PC on 2026-12-04).
+- Kelvin does: evaluates the left spine of a text expression in a loop (`EvalVisitor::evaluate`, `crates/engine/src/text_eval/visitor.rs`), drops it in a loop (`Drop for Node`, `crates/engine/src/text_eval/parser.rs`), and clears the rule tree's visit marks in a loop (`prepare_tree`, `crates/engine/src/libeval/codegen.rs`). The order of evaluation and of error returns is KiCad's, so the result is the one KiCad's recursion computes when its stack is large enough.
+- Why: the recursion aborted Kelvin's DRC and plots on such a board too (exit 134, "has overflowed its stack", macOS).
+- Test: `text_eval::tests::a_text_expression_chain_that_overflows_kicads_stack_evaluates`, `libeval::tests::a_condition_chain_that_overflows_kicads_stack_evaluates`.
+- Outputs: none differ on input that KiCad finishes; on the input above KiCad writes nothing.
+- Decided: proposed by lane drccrash on 2026-12-04 for the orchestrator (rule 37); listed in `docs/progress/v02-drccrash.md`.

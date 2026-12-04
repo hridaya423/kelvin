@@ -161,8 +161,9 @@ fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[Preview
     };
     let mut pads = hud.pads.borrow_mut();
     pads.refresh(host.board, neighbourhood);
+    let view = super::canvas(s);
     for &(_, bounds, net) in pads.pads.iter().filter(|&&(f, bounds, _)| near(bounds) && board::footprint_shown(&host, f)) {
-        let rect = spanned(screen(s, bounds.0), screen(s, bounds.1));
+        let rect = spanned(super::screen_on(view, bounds.0), super::screen_on(view, bounds.1));
         let routed = meter.nets.iter().any(|routed| routed.code > 0 && routed.code == net);
         if routed { around.targets.push(rect) } else { around.pads.push(rect) }
     }

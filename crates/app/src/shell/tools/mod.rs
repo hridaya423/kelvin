@@ -233,7 +233,10 @@ pub fn world(s: &State, point: [f32; 2]) -> V2 {
 }
 
 pub fn screen(s: &State, at: V2) -> [f32; 2] {
-    let c = canvas(s);
+    screen_on(canvas(s), at)
+}
+
+fn screen_on(c: &Canvas, at: V2) -> [f32; 2] {
     let viewport = c.viewport();
     [
         ((f64::from(at.x) - c.center[0]) * c.points_per_nm + viewport[0] / 2.0) as f32,

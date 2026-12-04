@@ -118,34 +118,50 @@ fn cost(around: &Around, r: Rect, spot: Spot, held: bool) -> f32 {
     away + targets * TARGET_COST + pads + ahead + loose - if held { HOLD } else { 0.0 }
 }
 
-pub fn place(around: &Around, size: [f32; 2], held: Option<Spot>) -> Option<(Spot, Rect)> {
-    let mut best: Option<(f32, Spot, Rect)> = None;
-    let mut consider = |spot: Spot| {
-        let r = rect_at(around, spot, size);
-        if allowed(around, r) {
-            let price = cost(around, r, spot, held == Some(spot));
-            if best.is_none_or(|(least, ..)| price < least) {
-                best = Some((price, spot, r));
-            }
-        }
-        best.map(|(price, ..)| price)
-    };
-    let mut least = held.and_then(&mut consider);
-    for gap in 0..GAPS.len() {
-        for side in 0..SIDES.len() {
-            least = consider(Spot::Beside { gap, side });
+fn floor(around: &Around, r: Rect, spot: Spot, held: bool) -> f32 {
+    let cursor = around.cursor;
+    let away = (r[0] - cursor[0]).max(cursor[0] - r[2]).max(0.0).hypot((r[1] - cursor[1]).max(cursor[1] - r[3]).max(0.0));
+    let loose = if matches!(spot, Spot::Fixed(_)) { OFF_THE_CURSOR_COST } else { 0.0 };
+    away + loose - if held { HOLD } else { 0.0 }
+}
+
+type Best = Option<(f32, usize, Spot, Rect)>;
+
+fn consider(best: &mut Best, around: &Around, held: Option<Spot>, order: usize, spot: Spot, r: Rect) {
+    if allowed(around, r) {
+        let price = cost(around, r, spot, held == Some(spot));
+        if best.is_none_or(|(least, first, ..)| price < least || (price == least && order < first)) {
+            *best = Some((price, order, spot, r));
         }
     }
-    if least.is_none_or(|price| price >= TARGET_COST - HOLD) {
+}
+
+pub fn place(around: &Around, size: [f32; 2], held: Option<Spot>) -> Option<(Spot, Rect)> {
+    let mut best: Best = None;
+    let beside = (0..GAPS.len()).flat_map(|gap| (0..SIDES.len()).map(move |side| Spot::Beside { gap, side }));
+    for spot in held.into_iter().chain(beside) {
+        consider(&mut best, around, held, 0, spot, rect_at(around, spot, size));
+    }
+    if best.is_none_or(|(price, ..)| price >= TARGET_COST - HOLD) {
         let columns = ((around.viewport[0] - size[0] - 2.0 * EDGE) / GRID_STEP).max(0.0) as usize;
         let rows = ((around.viewport[1] - size[1] - 2.0 * EDGE) / GRID_STEP).max(0.0) as usize;
-        for row in 0..=rows {
-            for column in 0..=columns {
-                consider(Spot::Fixed([EDGE + column as f32 * GRID_STEP, EDGE + row as f32 * GRID_STEP]));
+        let mut grid: Vec<(f32, usize, Spot, Rect)> = (0..=rows)
+            .flat_map(|row| (0..=columns).map(move |column| Spot::Fixed([EDGE + column as f32 * GRID_STEP, EDGE + row as f32 * GRID_STEP])))
+            .enumerate()
+            .map(|(order, spot)| {
+                let r = rect_at(around, spot, size);
+                (floor(around, r, spot, held == Some(spot)), order + 1, spot, r)
+            })
+            .collect();
+        grid.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (floor, order, spot, r) in grid {
+            if best.is_some_and(|(least, ..)| floor > least) {
+                break;
             }
+            consider(&mut best, around, held, order, spot, r);
         }
     }
-    best.map(|(_, spot, r)| (spot, r))
+    best.map(|(_, _, spot, r)| (spot, r))
 }
 
 #[cfg(test)]

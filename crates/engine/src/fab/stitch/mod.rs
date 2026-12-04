@@ -254,7 +254,12 @@ impl Shaped {
                 if zone.net != request.net {
                     return Err(FabError::Invalid(format!("zone {id} is on net {:?}", board.net_name(zone.net))));
                 }
-                (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN), zone_outline_poly_set(zone))
+                let mut area = zone_outline_poly_set(zone);
+                let (closed, outline) = crate::pcb::board_outline::board_polygon_outlines(board, false);
+                if closed {
+                    area.boolean_intersection(&outline);
+                }
+                (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN), area)
             }
         };
         Ok(Shaped { diameter, drill, offset, area, design, nets })

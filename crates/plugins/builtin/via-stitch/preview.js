@@ -7,14 +7,18 @@ const plans = zones.map((zone) => kelvin.board.stitchPlan(zone ? { ...wanted, zo
 const shapes = [];
 let fits = 0;
 let blocked = 0;
+const taken = [];
+const apart = (diameter, clearance) => (x, y) => taken.every(([tx, ty]) => Math.hypot(x - tx, y - ty) >= diameter + clearance);
 for (const plan of plans) {
   const via = Math.round(plan.diameter / 2);
+  const free = apart(plan.diameter, plan.clearance);
   for (const [x, y, room] of plan.places) {
-    if (room) {
+    if (room && free(x, y)) {
+      taken.push([x, y]);
       fits += 1;
       shapes.push({ kind: "circle", at: [x, y], radius: via + plan.clearance, tone: "halo" });
       shapes.push({ kind: "circle", at: [x, y], radius: via, tone: "add", fill: true });
-    } else {
+    } else if (!room) {
       blocked += 1;
       shapes.push({ kind: "circle", at: [x, y], radius: via, tone: "blocked" });
     }

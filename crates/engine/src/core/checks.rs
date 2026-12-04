@@ -364,6 +364,7 @@ impl ScopedDrc {
             let expr = drc.expr_board();
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
             checker.report_every_error();
+            checker.skip_ignored_providers();
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
             let mut violations = run_tests(&checker, &expr, &drc.state, options, None);

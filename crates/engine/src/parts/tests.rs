@@ -5,6 +5,7 @@ use super::import::ImportOptions;
 use super::{Fetcher, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, import_part, search};
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::lib_symbol::{LibItem, PinType};
+use crate::sch::shape::ShapeKind;
 use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
 macro_rules! recorded {
@@ -116,6 +117,16 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
         assert!(again.written.iter().all(|path| !path.ends_with("kelvin-parts.kicad_sym")), "{number}: {:?}", again.written);
     }
 
+    let mcu_name = "STM32G431CBU6";
+    let drawing = bench.library.symbols().unwrap();
+    let marks = drawing.symbol(mcu_name).unwrap().items.iter().filter(|item| matches!(item, LibItem::Shape(shape) if shape.kind == ShapeKind::Circle)).count();
+    assert_eq!(marks, 0, "the source's pin 1 dot is not part of a KiCad symbol");
+    let supplies = bench.pins(&format!("{LIBRARY_NICKNAME}:{mcu_name}"));
+    for number in ["1", "21", "23", "35", "48", "49"] {
+        let pin = supplies.iter().find(|(found, ..)| found == number).unwrap();
+        assert_eq!(pin.2, PinType::PowerIn, "{} {}", pin.0, pin.1);
+    }
+
     let symbols = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
     assert_eq!(write_symbol_lib(&parse_symbol_lib(&symbols).unwrap()), symbols);
     let mut footprints = 0;
@@ -191,6 +202,7 @@ fn a_created_part_passes_both_checkers_and_round_trips() {
     assert!(report.verification.clean(), "{:?}", report.verification);
     assert_eq!(report.footprint_id, "kelvin-parts:SOT-23");
     assert_eq!(bench.pad_centres(&report.footprint_id), [("1".to_string(), -0.94, -0.95), ("2".to_string(), -0.94, 0.95), ("3".to_string(), 0.94, 0.0)]);
+
     let symbols = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
     assert_eq!(write_symbol_lib(&parse_symbol_lib(&symbols).unwrap()), symbols);
 

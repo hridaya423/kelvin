@@ -63,6 +63,7 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
     assign_pin_types(&mut symbol, class, &source_codes, notes);
     tidy_pins(&mut symbol, class == PartClass::Transistor);
     if matches!(class, PartClass::Integrated | PartClass::Regulator) || prefix == "J" {
+        drop_corner_mark(&mut symbol);
         fill_body(&mut symbol);
     }
     centre_on_grid(&mut symbol, notes);
@@ -178,6 +179,26 @@ fn tidy_pins(symbol: &mut LibSymbol, keep_numbers: bool) {
     }
     symbol.show_pin_names = !names_hidden;
     symbol.show_pin_numbers = !numbers_hidden;
+}
+
+fn drop_corner_mark(symbol: &mut LibSymbol) {
+    let (largest_mark, from_corner) = (mils_to_iu(20.0), mils_to_iu(100.0));
+    let bodies: Vec<(i32, V2, V2)> = symbol
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            LibItem::Shape(shape) if shape.kind == ShapeKind::Rectangle => bounds([shape.start, shape.end].into_iter()).map(|(low, high)| (shape.unit, low, high)),
+            _ => None,
+        })
+        .collect();
+    let near = |value: i32, low: i32, high: i32| value >= low && value <= high && (value - low <= from_corner || high - value <= from_corner);
+    symbol.items.retain(|item| {
+        let LibItem::Shape(shape) = item else { return true };
+        if shape.kind != ShapeKind::Circle || shape.radius() > largest_mark {
+            return true;
+        }
+        !bodies.iter().any(|&(unit, low, high)| unit == shape.unit && near(shape.start.x, low.x, high.x) && near(shape.start.y, low.y, high.y))
+    });
 }
 
 fn fill_body(symbol: &mut LibSymbol) {

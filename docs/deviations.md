@@ -356,3 +356,52 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `checks::run_tests::a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides`.
 - Outputs: none.
 - Decided: 2026-12-01, the orchestrator's polish brief.
+
+## Lane bugs (v0.2): unbounded nesting in user files
+
+KiCad has no bound in these four readers; it crashes or does not answer. The orchestrator confirms the entries; they are one commit.
+
+### Nested text markup
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `include/markup_parser.h`, `common/markup_parser.cpp`
+- KiCad does: the PEGTL grammar parses the inside of each markup twice for each level, so about 40 levels of `~{` never finish, and deeper nesting runs out of stack.
+- Kelvin does: `crates/engine/src/font/markup.rs` remembers where each markup ends, and reads a markup below level 100 as text.
+- Why: one text item in a file would stop the program.
+- Test: `libeval::tests_nesting::nested_markup_parses_in_the_time_of_its_length_and_keeps_its_stack`
+- Outputs: every text of 100 levels or fewer gives the same nodes as KiCad.
+
+### Nested lists in an s-expression file
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `common/dsnlexer.cpp` and the parsers that read it, which recurse on the grammar of each format
+- KiCad does: no file format of KiCad nests past a few tens of lists; a parser that skips an unknown section reads any depth.
+- Kelvin does: `crates/engine/src/sexpr.rs` `parse` refuses a file with more than 1,000 open lists (`TooDeep`), because it builds the whole tree and dropping a tree of 200,000 levels overflows the stack.
+- Why: a damaged or hostile file would end the process and the unsaved work in it.
+- Test: `libeval::tests_nesting::a_file_of_nested_lists_is_refused_without_a_stack_overflow`
+- Outputs: no file that KiCad writes nests that deep.
+
+### Nested VRML nodes
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `plugins/3d/vrml/v2/vrml2_base.cpp` and `vrml2_transform.cpp` (each node reads its children by recursion)
+- KiCad does: the 3D model reader runs out of stack.
+- Kelvin does: `crates/engine/src/pcb/model3d/vrml/v2.rs` `read_node` fails the model below 256 levels.
+- Why: opening the 3D view of a board with such a model would end the process.
+- Test: `libeval::tests_nesting::a_vrml_model_of_nested_groups_is_refused_without_a_stack_overflow`
+- Outputs: none.
+
+### A SPICE library that includes itself
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `eeschema/sim/spice_library_parser.cpp` `SPICE_LIBRARY_PARSER::parseFile`
+- KiCad does: follows `.include` with no memory of the files it is inside, until the stack ends.
+- Kelvin does: `crates/engine/src/sim/library.rs` `parse_file` reports an include of a file that is being read and goes on with the next line.
+- Why: one wrong line in a library would end the process.
+- Test: `libeval::tests_nesting::a_spice_library_that_includes_itself_reports_it_and_keeps_its_models`
+- Outputs: a library without a cycle gives the same models in the same order.
+

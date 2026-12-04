@@ -446,7 +446,7 @@ fn check_libraries(commit: &mut Commit, file: &Path, names: &[String], continue_
         LibraryTable { table_type: LibraryTableType::Symbol, version: None, rows: Vec::new() }
     };
     project.rows.extend(added);
-    commit.stage_files(vec![FileOp::Write { path: project_table, text: project.write() }]);
+    commit.stage_files(vec![FileOp::WriteText { path: project_table, text: project.write() }]);
     Ok(())
 }
 

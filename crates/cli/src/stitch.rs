@@ -84,7 +84,7 @@ fn summary(report: &Value) -> String {
 }
 
 pub(crate) fn save(path: &Path, text: String) -> Result<(), String> {
-    kelvin_engine::fab::replace_file(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
+    kelvin_engine::fab::replace_file(path, kelvin_engine::richio::text_mode(&text).as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn run(args: &[String]) -> Outcome {

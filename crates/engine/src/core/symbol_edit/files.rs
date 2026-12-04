@@ -200,7 +200,7 @@ pub(super) fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> R
         disabled: false,
         hidden: false,
     });
-    Ok(FileOp::Write { path: table_path, text: table.write() })
+    Ok(FileOp::WriteText { path: table_path, text: table.write() })
 }
 
 fn read_table(path: &Path) -> Result<LibraryTable, CommandError> {
@@ -230,7 +230,7 @@ fn replaced_table_entry(commit: &Commit, nickname: &str, file: &Path) -> Result<
         .ok_or_else(|| CommandError::Refused(format!("the table {} has no row {nickname}", row.table.display())))?;
     entry.uri = uri;
     entry.library_type = "KiCad".to_string();
-    Ok(FileOp::Write { path: row.table.clone(), text: table.write() })
+    Ok(FileOp::WriteText { path: row.table.clone(), text: table.write() })
 }
 
 fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -239,7 +239,7 @@ fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), Comman
     kicad_sym(&file)?;
     let symbols = commit.design().lib(doc).symbols.clone();
     let mut ops: Vec<FileOp> = backup(&file)?.into_iter().collect();
-    ops.push(FileOp::Write { path: file.clone(), text: merged_file(&file, symbols)? });
+    ops.push(FileOp::WriteText { path: file.clone(), text: merged_file(&file, symbols)? });
     match args.text("table") {
         "project" => ops.push(added_table_entry(commit, &file, false)?),
         "global" => ops.push(added_table_entry(commit, &file, true)?),
@@ -272,7 +272,7 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     }
     kicad_sym(&file)?;
     let text = merged_file(&file, vec![flattened])?;
-    commit.stage_files(vec![FileOp::Write { path: file, text }]);
+    commit.stage_files(vec![FileOp::WriteText { path: file, text }]);
     Ok(())
 }
 

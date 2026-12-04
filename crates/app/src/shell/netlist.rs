@@ -157,7 +157,7 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
         return Ok(Box::new(move || -> Result<Written, String> {
             let text = with_netlist(&root, |netlist| netlist.write_spice_from_sheet(format, &page))?;
             std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-            std::fs::write(&file, kelvin_engine::jobs::upgrade::text_mode(&text)).map_err(|error| error.to_string())?;
+            std::fs::write(&file, kelvin_engine::richio::text_mode(&text)).map_err(|error| error.to_string())?;
             Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
         }));
     }

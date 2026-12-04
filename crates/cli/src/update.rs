@@ -58,7 +58,7 @@ pub fn run(args: &[String]) -> Outcome {
         }
     }
     if !dry_run && engine.modified().contains(&DocId::Board) {
-        if let Err(error) = std::fs::write(board, engine.design().render(DocId::Board)) {
+        if let Err(error) = kelvin_engine::richio::write_text_file(Path::new(board), &engine.design().render(DocId::Board)) {
             return Outcome { code: 1, stdout, stderr: format!("{board}: {error}\n"), ..Outcome::default() };
         }
         stdout.push_str(&format!("Saved {board}\n"));

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::board_save_as::ensure_extension;
-use super::{DocId, Engine, SaveError, write_replacing};
+use super::{DocId, Engine, SaveError};
 
 fn copied_sheet_destination(source: &Path, old_root: &Path, new_root: &Path) -> Option<PathBuf> {
     let internal = source.to_string_lossy().starts_with(old_root.to_string_lossy().as_ref());
@@ -25,14 +25,14 @@ impl Engine {
         let old_root = schematic.screens[root].file.parent().map(Path::to_path_buf).unwrap_or_default();
         let new_root = target.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&new_root).map_err(|error| io(&new_root, error))?;
-        write_replacing(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
+        crate::richio::write_text_file(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
         for (index, loaded) in schematic.screens.iter().enumerate().filter(|&(index, _)| index != root) {
             let Some(destination) = copied_sheet_destination(&loaded.file, &old_root, &new_root) else { continue };
             if let Some(folder) = destination.parent() {
                 std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
             }
-            write_replacing(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
+            crate::richio::write_text_file(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
             written.push(destination);
         }
         written.extend(self.write_project_copy(&target.with_extension("kicad_pro"))?);
@@ -79,10 +79,10 @@ mod tests {
         let written = engine.save_schematic_copy(&new.join("moved")).unwrap();
         assert_eq!(written.len(), screens.len() + 1, "every sheet and the project");
         let root = engine.design().schematic.as_ref().unwrap().top_levels[0].screen;
-        assert_eq!(std::fs::read_to_string(new.join("moved.kicad_sch")).unwrap(), engine.design().render(DocId::Screen(root)));
+        assert_eq!(std::fs::read_to_string(new.join("moved.kicad_sch")).unwrap(), crate::richio::text_mode(&engine.design().render(DocId::Screen(root))));
         for (index, loaded) in screens.iter().enumerate().filter(|&(index, _)| index != root) {
             let name = loaded.file.file_name().unwrap();
-            assert_eq!(std::fs::read_to_string(new.join(name)).unwrap(), engine.design().render(DocId::Screen(index)), "{name:?}");
+            assert_eq!(std::fs::read_to_string(new.join(name)).unwrap(), crate::richio::text_mode(&engine.design().render(DocId::Screen(index))), "{name:?}");
         }
         assert!(std::fs::read_to_string(new.join("moved.kicad_pro")).unwrap().contains("\"filename\": \"moved.kicad_pro\""));
         assert!(old.join("complex_hierarchy.kicad_sch").is_file());

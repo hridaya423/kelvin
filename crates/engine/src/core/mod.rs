@@ -953,7 +953,7 @@ impl Engine {
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();
@@ -1025,7 +1025,7 @@ impl Engine {
             self.modified.remove(&doc);
             return Ok(Vec::new());
         }
-        write_replacing(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
+        crate::richio::write_text_file(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
         if let DocId::SymbolLib(index) = doc {
             let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
             symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
@@ -1105,7 +1105,7 @@ impl Engine {
         {
             let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
             if !sheet.exists() {
-                write_replacing(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
+                crate::richio::write_text_file(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
             }
             project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
             project.schematic_drawing_sheet_file = Some(sheet);
@@ -1551,7 +1551,7 @@ impl LaterWrites {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
-            write_replacing(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
+            crate::richio::write_text_file(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
         }
         Ok(())
     }

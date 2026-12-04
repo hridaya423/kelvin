@@ -27,7 +27,7 @@ impl Engine {
     pub fn save_board_copy(&self, path: &Path, create_project: bool) -> Result<Vec<PathBuf>, SaveError> {
         let target = ensure_board_extension(path);
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };
-        write_replacing(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;
+        crate::richio::write_text_file(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
         let project_file = target.with_extension("kicad_pro");
         if create_project && !project_file.exists() {
@@ -95,7 +95,7 @@ mod tests {
 
         let written = engine.save_board_copy(&target.join("new"), true).unwrap();
         assert_eq!(written.len(), 3);
-        assert_eq!(std::fs::read_to_string(target.join("new.kicad_pcb")).unwrap(), engine.design().render(super::super::DocId::Board));
+        assert_eq!(std::fs::read_to_string(target.join("new.kicad_pcb")).unwrap(), crate::richio::text_mode(&engine.design().render(super::super::DocId::Board)));
         assert!(std::fs::read_to_string(target.join("new.kicad_pro")).unwrap().contains("\"filename\": \"new.kicad_pro\""));
         assert_eq!(std::fs::read_to_string(target.join("new.kicad_dru")).unwrap(), "(version 1)\n");
         assert!(source.join("old.kicad_pro").exists() && std::fs::read_to_string(source.join("old.kicad_pro")).unwrap().contains("old.kicad_pro"));

@@ -396,7 +396,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     }
     reporter.report(format!("Saved DRC Report to {shown}\n"), Severity::Action);
     if job.refill_zones && job.save_board {
-        if fs::write(input, write_board(&drc.board)).is_ok() {
+        if crate::richio::write_text_file(Path::new(&input), &write_board(&drc.board)).is_ok() {
             reporter.report("Saved board\n", Severity::Action);
         } else {
             reporter.report("Failed to save board.\n", Severity::Error);

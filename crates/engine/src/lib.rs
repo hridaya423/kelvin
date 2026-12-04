@@ -34,6 +34,7 @@ pub mod progress_reporter;
 pub mod properties;
 pub mod rc_tree;
 pub mod remote_provider;
+pub mod richio;
 pub mod router;
 pub mod sch;
 pub mod settings;

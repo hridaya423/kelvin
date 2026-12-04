@@ -642,7 +642,7 @@ impl Design {
         if let Some(footprint) = entry.footprint.as_ref().filter(|_| in_library)
             && entry.on_disk.as_ref().is_none_or(|(file, saved)| *file != target || saved != footprint)
         {
-            super::write_replacing(&target, &crate::pcb::write_footprint(footprint))?;
+            crate::richio::write_text_file(&target, &crate::pcb::write_footprint(footprint))?;
             written.push(target.clone());
         }
         let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());

@@ -52,6 +52,13 @@ fn replace_after(text: &str, anchor: &str, old: &str, new: &str) -> String {
     format!("{}{new}{}", &text[..at], &text[at + old.len()..])
 }
 
+fn saved_board(path: &std::path::Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    let lines = text.replace("\r\n", "\n");
+    assert_eq!(text, crate::richio::text_mode(&lines), "a saved board has the line ends that KiCad writes on this platform");
+    lines
+}
+
 #[test]
 fn constraints_write_the_rule_as_kicad_stores_it() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "constraints") else { return };
@@ -217,14 +224,14 @@ fn mask_and_paste_change_the_board_setup_and_the_project_and_undo_restores_both(
     engine.redo().unwrap();
     let written = engine.save().unwrap();
     assert!(written.contains(&pcb) && written.contains(&pro), "{written:?}");
-    let board = std::fs::read_to_string(&pcb).unwrap();
+    let board = saved_board(&pcb);
     assert_eq!(board, board_before.replacen("(pad_to_mask_clearance 0)\n", "(pad_to_mask_clearance 0)\n\t\t(solder_mask_min_width 0.1)\n", 1));
     let mut expected = design_settings(&before);
     expected["rules"]["solder_mask_to_copper_clearance"] = json!(0.05);
     assert_eq!(design_settings(&std::fs::read_to_string(&pro).unwrap()), expected);
     engine.undo().unwrap();
     engine.save().unwrap();
-    assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (board_before, before));
+    assert_eq!((saved_board(&pcb), std::fs::read_to_string(&pro).unwrap()), (board_before, before));
 }
 
 #[test]
@@ -300,12 +307,12 @@ fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
     let user = page["layers"].as_array().unwrap().iter().find(|row| row["id"] == "User.1").unwrap().clone();
     assert_eq!((user["enabled"].as_bool(), user["type"].as_str()), (Some(true), Some("front")));
     engine.save().unwrap();
-    let after = std::fs::read_to_string(&pcb).unwrap();
+    let after = saved_board(&pcb);
     assert!(after.contains("(2 \"B.Cu\" power \"bottom_layer\")"), "{}", &after[..after.find("(setup").unwrap()]);
     assert!(after.contains("(39 \"User.1\" front)"), "{}", &after[..after.find("(setup").unwrap()]);
     engine.undo().unwrap();
     engine.save().unwrap();
-    assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
+    assert_eq!(saved_board(&pcb), before);
 }
 
 #[test]
@@ -362,7 +369,7 @@ fn board_stackup_adds_a_sublayer_and_sums_the_board_thickness() {
     ]);
     apply(&mut engine, "board_stackup.set", json!({ "impedance_controlled": true, "items": [{ "dielectric_id": 1, "sublayers": sublayers }] }));
     engine.save().unwrap();
-    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let pcb = saved_board(&pro.with_extension("kicad_pcb"));
     assert!(pcb.contains("(general
 		(thickness 1.7)") && pcb.contains("(dielectric_constraints yes)"), "{}", &pcb[..400]);
     let page = Engine::open(&pro).unwrap().query("setup", &json!({ "page": "board_stackup" })).unwrap();
@@ -394,7 +401,7 @@ fn board_finish_writes_the_stackup_keywords() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "finish") else { return };
     apply(&mut engine, "board_finish.set", json!({ "finish": "ENIG", "edge_connector": "bevelled", "edge_plating": true }));
     engine.save().unwrap();
-    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let pcb = saved_board(&pro.with_extension("kicad_pcb"));
     let finish = "			(copper_finish \"ENIG\")
 			(dielectric_constraints no)
 			(edge_connector bevelled)
@@ -412,11 +419,11 @@ fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
     assert_eq!(page, json!({ "layers": [{ "layer": "F.Cu", "name": "top_layer", "offset": null }, { "layer": "B.Cu", "name": "bottom_layer", "offset": null }] }));
     apply(&mut engine, "zone_hatch_offsets.set", page);
     engine.save().unwrap();
-    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let pcb = saved_board(&pro.with_extension("kicad_pcb"));
     assert!(pcb.contains("(zone_defaults)"), "the page applied as read gives every copper layer an entry, so KiCad writes an empty zone_defaults");
     apply(&mut engine, "zone_hatch_offsets.set", json!({ "layers": [{ "layer": "B.Cu", "offset": [100_000, -250_000] }] }));
     engine.save().unwrap();
-    let pcb = std::fs::read_to_string(pro.with_extension("kicad_pcb")).unwrap();
+    let pcb = saved_board(&pro.with_extension("kicad_pcb"));
     let start = pcb.find("(zone_defaults").expect("the board has zone_defaults");
     let section = &pcb[start..start + pcb[start..].find("(pcbplotparams").unwrap()];
     assert!(section.contains("(layer \"B.Cu\")") && section.contains("0.1 -0.25") && !section.contains("F.Cu"), "{section}");
@@ -438,7 +445,7 @@ fn plot_settings_change_the_board_plot_options_and_undo_restores_them() {
     let again = engine.apply_batch(&[Call { command: "plot_settings.set".to_string(), args }]).unwrap();
     assert!(again.diff.is_empty(), "the same settings again change nothing");
     engine.save().unwrap();
-    let written = std::fs::read_to_string(&pcb).unwrap();
+    let written = saved_board(&pcb);
     for line in [
         "(usegerberattributes no)",
         "(outputdirectory \"gerbers/out\")",
@@ -453,7 +460,7 @@ fn plot_settings_change_the_board_plot_options_and_undo_restores_them() {
     assert_eq!(error.error.to_string(), "argument `layers`: `Nowhere` is not a layer name");
     engine.undo().unwrap();
     engine.save().unwrap();
-    assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (before, pro_before));
+    assert_eq!((saved_board(&pcb), std::fs::read_to_string(&pro).unwrap()), (before, pro_before));
 }
 
 #[test]

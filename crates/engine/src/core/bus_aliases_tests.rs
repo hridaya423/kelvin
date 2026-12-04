@@ -40,7 +40,7 @@ fn kicad_9_bus_aliases_move_into_the_project_file_on_open_and_save_and_the_first
     assert_eq!(project_aliases(&dir), json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     let upgraded = fs::read_to_string(fixture().join("alias.kicad_sch.expected")).unwrap();
     let top_level_sheet = upgraded.strip_suffix(")\n").unwrap().to_string() + "\t(embedded_fonts no)\n)\n";
-    assert_eq!(fs::read_to_string(dir.join("alias.kicad_sch")).unwrap(), top_level_sheet);
+    assert_eq!(fs::read_to_string(dir.join("alias.kicad_sch")).unwrap(), crate::richio::text_mode(&top_level_sheet));
     assert!(!fs::read_to_string(dir.join("sub.kicad_sch")).unwrap().contains("bus_alias"));
 
     let mut reopened = Engine::open(&dir.join("alias.kicad_pro")).unwrap();

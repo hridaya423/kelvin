@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::pcb::{self, footprint::LibId};
+use kelvin_engine::richio::text_mode;
 
 use crate::oracle_run::{KICAD_BOARD_LOAD_CRASH_EXIT_CODE, KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE, run_child, run_oracle};
 
@@ -123,7 +124,7 @@ pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracl
     let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");
     let current = source.contains(CURRENT_VERSION) && source.contains("(generator_version \"10.0\")");
     let expected = if current {
-        source.clone()
+        text_mode(&source)
     } else {
         match upgraded_with(path, relative, oracle_root, is_board, oracle) {
             Ok(text) => text,
@@ -163,6 +164,7 @@ pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracl
             Err(e) => return Outcome::Error(e.to_string()),
         }
     };
+    let written = text_mode(&written);
     let known: HashSet<&str> = uuids(&source).collect();
     let (mut expected, written) = (mask_new_uuids(&expected, &known), mask_new_uuids(&written, &known));
     if expected == written {
@@ -176,7 +178,7 @@ pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracl
             }
         }
     }
-    if is_board && same_but_pointer_order(&expected, &written) {
+    if is_board && expected.matches("\r\n").count() == written.matches("\r\n").count() && same_but_pointer_order(&expected, &written) {
         return Outcome::PointerOrder;
     }
     if let Ok(dir) = env::var("KELVIN_PCB_DIFF_DIR") {
@@ -208,7 +210,7 @@ fn footprint_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn same_but_pointer_order(expected: &str, written: &str) -> bool {
+pub(crate) fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     let blocks = |text: &str| -> Vec<String> {
         let mut blocks: Vec<String> = Vec::new();
         for line in text.split_inclusive('\n') {
@@ -354,7 +356,7 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 
 fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use crate::pcb::board::SEXPR_BOARD_FILE_VERSION;
 use crate::pcb::export::jobs::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, JobOutcome, OK, absolute, get_board};
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::footprint::LibId;
+use crate::richio::text_mode;
 use crate::sch;
 use crate::sch::legacy_lib::LegacyLibCache;
 
@@ -24,10 +25,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         _ => return None,
     };
     Some(JobOutcome { code, reporter })
-}
-
-pub fn text_mode(text: &str) -> String {
-    if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
 }
 
 fn pcb_upgrade(job: &PcbUpgrade, reporter: &mut Reporter) -> i32 {

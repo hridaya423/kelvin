@@ -83,6 +83,7 @@ pub enum FileOp {
     CreateLibrary(PathBuf),
     CreateDir(PathBuf),
     Write { path: PathBuf, text: String },
+    WriteText { path: PathBuf, text: String },
     RemoveDir(PathBuf),
 }
 
@@ -230,6 +231,9 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
             FileOp::Write { path, text } => {
                 crate::settings::json_settings::atomic_write(path, text.as_bytes())
                     .map_err(|write| error(format!("{}: {write}", path.display())))?;
+            }
+            FileOp::WriteText { path, text } => {
+                crate::richio::write_text_file(path, text).map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::RemoveDir(dir) => {
                 std::fs::remove_dir_all(dir).map_err(|_| error(format!("Design block folder '{}' could not be deleted.", dir.display())))?;

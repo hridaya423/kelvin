@@ -31,7 +31,7 @@ use crate::sch::{SymbolLib, write_screen, write_symbol_lib};
 
 use super::commit::Commit;
 use super::design::{Design, DocId};
-use super::project_import::{kicad_row, project_table, refused, write};
+use super::project_import::{kicad_row, project_table, refused, write, write_text};
 use super::{CommandError, sch_wire};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -281,12 +281,12 @@ pub(super) fn import_schematic(
     let library_file = match &imported.library {
         Some((name, library)) => {
             let file = dir.join(format!("{name}.kicad_sym"));
-            write(&file, &write_symbol_lib(library))?;
+            write_text(&file, &write_symbol_lib(library))?;
             let (table_file, mut table) = project_table(dir, LibraryTableType::Symbol)?;
             if table.row(name).is_none() {
                 table.rows.push(kicad_row(name, &format!("{name}.kicad_sym"), ""));
             }
-            write(&table_file, &table.write())?;
+            write_text(&table_file, &table.write())?;
             Some(file)
         }
         None => None,
@@ -297,7 +297,7 @@ pub(super) fn import_schematic(
         if loaded.file.as_os_str().is_empty() {
             continue;
         }
-        write(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
+        write_text(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
         files.push(loaded.file.clone());
     }
     let top_levels: Vec<Value> = schematic

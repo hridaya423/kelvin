@@ -395,6 +395,8 @@ use crate::project::drawing_sheet::DrawingSheet;
 use crate::pcb::lexer::PcbError;
 use crate::library::LibraryManager;
 use crate::project::{Project, ProjectError};
+use crate::project::backup::AutoBackup;
+use crate::project::platform::LocalTime;
 use crate::sch::{self, LoadError};
 
 pub use args::{ArgDef, ArgKind, Args};
@@ -594,6 +596,7 @@ pub struct Engine {
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
+    first_save_backed_up: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -631,6 +634,7 @@ impl Engine {
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save_backed_up: false,
         }
     }
 
@@ -754,6 +758,7 @@ impl Engine {
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save_backed_up: false,
         };
         Ok((engine, early))
     }
@@ -1000,6 +1005,7 @@ impl Engine {
 
     pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        self.backup_before_first_save()?;
         let path = self.design.library_footprints[index].file();
         let written = self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?;
         self.modified.remove(&doc);
@@ -1007,7 +1013,11 @@ impl Engine {
     }
 
     pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
-        if self.modified.contains(&doc) { self.write_document(doc) } else { Ok(Vec::new()) }
+        if !self.modified.contains(&doc) {
+            return Ok(Vec::new());
+        }
+        self.backup_before_first_save()?;
+        self.write_document(doc)
     }
 
     fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
@@ -1042,6 +1052,9 @@ impl Engine {
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
+        }
+        if !self.modified.is_empty() || self.project_modified || self.drc_rules_modified {
+            self.backup_before_first_save()?;
         }
         let mut written = Vec::new();
         let mut later = LaterWrites::default();
@@ -1086,7 +1099,21 @@ impl Engine {
         self.project_modified = true;
     }
 
+    pub fn backup_before_first_save(&mut self) -> Result<(), SaveError> {
+        if std::mem::replace(&mut self.first_save_backed_up, true) {
+            return Ok(());
+        }
+        let Some(project) = self.project.as_ref().map(|project| project.path.clone()) else { return Ok(()) };
+        crate::project::first_save::backup_before_first_save(&project, &AutoBackup::load(), LocalTime::now()).map(drop).map_err(|failed| SaveError {
+            path: project,
+            error: std::io::Error::other(format!("Kelvin could not write its backup into {} ({}). Save again to save without a backup", failed.folder.display(), failed.cause)),
+        })
+    }
+
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        if self.project_modified || self.empty_drawing_sheet_pending {
+            self.backup_before_first_save()?;
+        }
         let mut written = None;
         if self.empty_drawing_sheet_pending
             && let Some(project) = &mut self.project
@@ -1464,6 +1491,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save_backed_up: false,
     }
 }
 
@@ -1524,5 +1552,6 @@ impl LaterWrites {
 }
 
 fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    crate::settings::json_settings::atomic_write(path, text.as_bytes())
+    crate::atomic_file::refuse_read_only(path)?;
+    crate::atomic_file::write(path, text.as_bytes())
 }

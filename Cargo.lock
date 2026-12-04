@@ -2365,6 +2365,7 @@ dependencies = [
  "fontdb",
  "getrandom 0.3.4",
  "image",
+ "libc",
  "libloading",
  "libz-sys",
  "miniz_oxide 0.8.9",

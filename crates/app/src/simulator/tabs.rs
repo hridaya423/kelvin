@@ -150,7 +150,7 @@ impl State {
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
         let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals, "cursor_formats": cursor_formats })).map_err(|error| error.to_string())).and_then(|reply| {
-            std::fs::write(&file, reply["workbook"].as_str().unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))
+            kelvin_engine::atomic_file::write(file.as_ref(), reply["workbook"].as_str().unwrap_or_default().as_bytes()).map_err(|error| format!("{}: {error}", file.display()))
         });
         match saved {
             Ok(()) => self.toast(TITLE, format!("Saved the workbook {}", file.display()), false),

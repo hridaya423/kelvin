@@ -55,7 +55,7 @@ pub fn save(dir: &Path, adapter: &Adapter) -> std::io::Result<()> {
     let mut settings = read(dir);
     settings["rendering"] = json!({ "adapter": adapter.setting() });
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+    kelvin_engine::atomic_file::write(&dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes())
 }
 
 pub fn start_up_environment(dir: &Path, is_set: impl Fn(&str) -> bool) -> Option<(&'static str, String)> {

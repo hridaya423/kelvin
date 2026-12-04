@@ -30,7 +30,7 @@ pub fn save(dir: &Path, appearance: Appearance) -> std::io::Result<()> {
     let mut settings = read(dir);
     settings["appearance"] = json!({ "theme": setting(appearance) });
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+    kelvin_engine::atomic_file::write(&dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes())
 }
 
 pub fn at_start() -> Appearance {

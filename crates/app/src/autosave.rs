@@ -152,7 +152,7 @@ fn file_stamp(path: &Path) -> String {
 pub fn restore(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
-        match std::fs::copy(autosave, source) {
+        match kelvin_engine::atomic_file::copy(autosave, source) {
             Ok(_) => {
                 let _ = std::fs::remove_file(autosave);
             }
@@ -172,7 +172,7 @@ pub fn keep_both(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
         let target = recovered_file_name(source, &file_stamp(autosave));
-        match std::fs::copy(autosave, &target) {
+        match kelvin_engine::atomic_file::copy(autosave, &target) {
             Ok(_) => {
                 let _ = std::fs::remove_file(autosave);
             }

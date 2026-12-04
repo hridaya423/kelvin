@@ -92,6 +92,12 @@ fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
     s.set_selection(HashSet::from([first_track(&s)]));
     press(&mut s, "pcbnew.InteractiveSelection.unrouteSegment");
     assert_eq!(track_count(&s), all - 1, "Backspace deletes the selected segment");
+    if cfg!(target_os = "macos") {
+        assert!(s.selected.is_empty(), "Backspace is Delete on a Mac in KiCad, and Delete leaves nothing selected");
+        s.set_selection(HashSet::from([first_track(&s)]));
+        s.run(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"));
+        assert_eq!(track_count(&s), all - 2, "Unroute Segment deletes the selected segment");
+    }
     assert!(!s.selected.is_empty(), "the segments that touched it stay selected, as in KiCad");
 
     let all = track_count(&s);

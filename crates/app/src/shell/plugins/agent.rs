@@ -106,8 +106,7 @@ impl State {
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
                 let invocation = Invocation { params: &params, selection: &selection, callable, mode: if preview { Mode::Preview } else { Mode::Park }, limits: None };
                 let run = self.native.runner.start(engine, &plugin, invocation).map_err(said)?;
-                let name = plugin.manifest.name.clone();
-                self.run_session(run, Origin::Agent { session, reply: reply.clone() }, name.clone(), name);
+                self.run_session(run, Origin::Agent { session, reply: reply.clone() }, plugin.manifest.name.clone(), author);
             }
             "list" | "reload" => {
                 let registry = current();

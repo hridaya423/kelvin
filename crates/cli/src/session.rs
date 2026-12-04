@@ -68,7 +68,7 @@ pub fn attach(port: Option<&str>) -> i32 {
         eprintln!("{error}");
         return 1;
     }
-    let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
+    let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch", "execute", "plugin"].map(str::to_string)).collect();
     let tools: Vec<Tool<Remote>> = tools()
         .into_iter()
         .filter(|tool| tool.name != "open" && tool.name != "render" && !PROJECT_OPS.iter().any(|def| tool_name(def.name) == tool.name))

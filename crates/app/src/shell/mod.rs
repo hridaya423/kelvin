@@ -563,6 +563,7 @@ pub struct State {
     keep_view: Option<View>,
     first_frame: bool,
     loads_wait: bool,
+    timed: bool,
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
@@ -668,6 +669,7 @@ pub fn init() -> State {
         s.take_the_theme_of_a_snapshot(args.theme.as_deref());
     }
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
+    s.timed = args.trace.is_some();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
@@ -845,6 +847,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             loads_wait: rune::is_headless(),
+            timed: false,
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
@@ -1215,6 +1218,10 @@ impl State {
         ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved }
     }
 
+    pub(crate) fn rebuilding_board(&self) -> bool {
+        self.rebuilding.is_some()
+    }
+
     fn take_rebuilt(&mut self) -> bool {
         let Some((done, since)) = &self.rebuilding else { return false };
         let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
@@ -1287,6 +1294,9 @@ impl State {
         }
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
+        }
+        if self.rebuilding.is_none() {
+            tools::route::board_installed(self);
         }
     }
 
@@ -1393,7 +1403,7 @@ impl State {
     }
 
     fn prepare_board_rebuild_beside(&mut self, change: BoardChange, beside: &mut Option<impl FnOnce(&mut State) -> bool>) -> Option<Rebuild> {
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        let in_background = self.waker.is_some() && self.first_frame && (!tools::any_active(self) || tools::route::rebuilds_beside(self));
         if in_background && self.rebuilding.is_some() {
             self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
             return None;
@@ -1443,7 +1453,7 @@ impl State {
             (BoardChange::Items(ids), Some(mut old)) => {
                 let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                Some(carry.carried(board))
+                Some(carry)
             }
             (_, old) => {
                 drop_later(old);

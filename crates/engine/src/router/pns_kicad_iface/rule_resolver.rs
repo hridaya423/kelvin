@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_PCBNEW_RULE_RESOLVER).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -111,7 +111,7 @@ fn segment_box(a: V2, b: V2) -> Box2I {
 
 impl<'b> PcbnewRuleResolver<'b> {
     pub fn new(rules: &'b BoardRules, board: &'b Board) -> PcbnewRuleResolver<'b> {
-        let mut items = HashMap::new();
+        let mut items = HashMap::default();
         for item in all_items(board) {
             items.entry(item.uuid(board)).or_insert(item);
         }

@@ -333,3 +333,29 @@ fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edi
 fn drawn_digest_of(s: &State) -> Vec<u64> {
     s.canvases[BOARD].scene.digest_drawn()
 }
+
+fn corpus_board(name: &str) -> State {
+    let project = crate::test_ref::demo_for(&format!("pick-tables-{name}"), "pic_programmer/pic_programmer.kicad_pro");
+    let mut s = State::blank();
+    s.install(open::open(Path::new(project), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    connect(&mut s);
+    s
+}
+
+#[test]
+fn a_click_while_the_pick_tables_of_an_edit_are_made_waits_for_them_and_picks_as_a_later_click() {
+    let (mut early, mut late) = (corpus_board("early"), corpus_board("late"));
+    let track = early.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
+    let delete = Call { command: "board_item.delete".into(), args: json!({ "ids": [track] }) };
+    for s in [&mut early, &mut late] {
+        s.engine_apply(delete.clone()).unwrap();
+        assert!(s.rebuilding.is_none(), "with no window the edit rebuilds the board on the frame");
+    }
+    while !late.pcb.as_ref().unwrap().pick_tables_ready() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let points = pick_points(&late);
+    assert_eq!(picks_at(&early, &points), picks_at(&late, &points));
+    assert!(early.pcb.as_ref().unwrap().pick_tables_ready());
+}

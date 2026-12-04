@@ -166,6 +166,10 @@ fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El 
         Row::FieldNames => super::field_names::view(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::Hotkeys => p.hotkeys.as_ref().map_or_else(el, |editor| crate::shell::palette::hotkeys::page(editor, t)),
+        Row::KelvinUpdates => {
+            let check = Checkbox::new(p.updates).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label("Check for Kelvin updates on startup");
+            row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text("Check for Kelvin updates on startup").font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
+        }
         Row::MoveKeepsWires => {
             let check = Checkbox::new(p.move_keeps_wires).on_toggle(|s: &mut State| s.preferences_toggle_move_keeps_wires()).build(&p.kit).key("preferences-move-keeps-wires").label(super::wires::LABEL);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(super::wires::LABEL).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))

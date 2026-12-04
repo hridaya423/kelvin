@@ -25,7 +25,7 @@ fn typed(s: &State, name: &str) -> String {
 
 #[test]
 fn the_length_controls_show_their_unit_beside_the_value() {
-    let Some(s) = opened() else { return };
+    let Some(s) = opened() else { return crate::test_skip::skipped() };
     let form = s.palette.form.as_ref().unwrap();
     for name in ["text_size", "line_width", "junction_size"] {
         let field = form.fields.iter().find(|field| field.def.name == name).unwrap();
@@ -35,7 +35,7 @@ fn the_length_controls_show_their_unit_beside_the_value() {
 
 #[test]
 fn the_filters_come_back_when_the_dialog_opens_again() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let form = s.palette.form.as_mut().unwrap();
     for (name, text) in [("filter_field_name", "Val*"), ("filter_reference", "R*"), ("filter_symbol", "Device:*"), ("filter_net", "GND")] {
         assert!(form.fill(name, text));
@@ -50,7 +50,7 @@ fn the_filters_come_back_when_the_dialog_opens_again() {
 
 #[test]
 fn the_bold_italic_and_visible_controls_are_three_state_boxes_that_cycle_through_unchecked_checked_and_leave() {
-    let Some(s) = opened() else { return };
+    let Some(s) = opened() else { return crate::test_skip::skipped() };
     let form = s.palette.form.as_ref().unwrap();
     for field in &form.fields {
         let expected = matches!(field.def.name, "bold" | "italic" | "visible" | "show_field_names");
@@ -66,7 +66,7 @@ fn the_bold_italic_and_visible_controls_are_three_state_boxes_that_cycle_through
 #[test]
 fn the_color_controls_are_swatches_that_show_the_typed_color_and_offer_the_color_table_of_kicad() {
     use super::palette::form::swatch_color;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let form = s.palette.form.as_mut().unwrap();
     for field in &form.fields {
         let expected = matches!(field.def.name, "text_color" | "line_color" | "fill_color" | "junction_color");

@@ -305,7 +305,7 @@ fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
 
 #[test]
 fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_the_baseline() {
-    let Some(lacking) = lacking_in_context_menus() else { return };
+    let Some(lacking) = lacking_in_context_menus() else { return crate::test_skip::skipped() };
     let baseline: BTreeSet<String> = std::fs::read_to_string(context_baseline_path()).expect("the baseline exists").lines().filter_map(|line| line.split('\t').next()).map(str::to_owned).filter(|line| !line.is_empty()).collect();
     let found: BTreeSet<String> = lacking.keys().cloned().collect();
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();

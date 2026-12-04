@@ -115,7 +115,7 @@ fn status(s: &State) -> String {
 
 #[test]
 fn a_move_takes_the_wires_along_with_right_angles_unless_the_user_asks_for_kicads_move() {
-    let Some(mut s) = schematic("rubber") else { return };
+    let Some(mut s) = schematic("rubber") else { return crate::test_skip::skipped() };
     let (id, wired) = wired_symbol(&s);
     let before = wires(&s);
     let from = carry(&mut s, id);
@@ -147,7 +147,7 @@ fn a_move_takes_the_wires_along_with_right_angles_unless_the_user_asks_for_kicad
 
 #[test]
 fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again() {
-    let Some(mut s) = schematic("rubber-again") else { return };
+    let Some(mut s) = schematic("rubber-again") else { return crate::test_skip::skipped() };
     let (id, _) = wired_symbol(&s);
     let before = wires(&s);
     let from = carry(&mut s, id);
@@ -166,7 +166,7 @@ fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again(
 
 #[test]
 fn the_carried_sheet_shows_the_wires_following_and_gives_the_scene_back_when_the_move_ends() {
-    let Some(mut s) = schematic("rubber-preview") else { return };
+    let Some(mut s) = schematic("rubber-preview") else { return crate::test_skip::skipped() };
     let (id, wired) = wired_symbol(&s);
     let before = wires(&s);
     let drawn = |s: &State| s.canvases[SHEET].scene.primitive_count();

@@ -48,7 +48,11 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let reply = match engine.query("lib_symbol.file_symbols", &json!({ "library": library, "path": path.to_string_lossy() })) {
             Ok(reply) => reply,
-            Err(error) => return confirm::display_error(self, &error.to_string()),
+            Err(error) => {
+                let text = error.to_string();
+                let (message, reason) = text.split_once('\n').unwrap_or((&text, ""));
+                return confirm::display_error_message(self, message, reason);
+            }
         };
         let rows: Vec<(String, bool)> = reply["symbols"]
             .as_array()

@@ -33,7 +33,7 @@ fn pointer(s: &State, at: V2) -> [f32; 2] {
 
 #[test]
 fn moving_a_footprint_onto_another_shades_the_colliding_courtyards_and_the_setting_turns_it_off() {
-    let Some((mut s, pair)) = loaded() else { return };
+    let Some((mut s, pair)) = loaded() else { return crate::test_skip::skipped() };
     s.set_selection([pair.moving].into_iter().collect());
     s.ui.pointer = Some(pointer(&s, pair.from));
     s.run(Action::Move);
@@ -55,7 +55,7 @@ fn moving_a_footprint_onto_another_shades_the_colliding_courtyards_and_the_setti
 
 #[test]
 fn a_router_drag_of_a_footprint_shades_the_courtyards_it_comes_onto() {
-    let Some((mut s, pair)) = loaded() else { return };
+    let Some((mut s, pair)) = loaded() else { return crate::test_skip::skipped() };
     s.set_selection([pair.moving].into_iter().collect());
     s.ui.pointer = Some(pointer(&s, pair.from));
     s.run(Action::DragTrack45);

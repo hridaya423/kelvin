@@ -1207,7 +1207,7 @@ mod tests {
     fn the_line_mode_actions_set_free_45_and_90_and_a_line_in_progress_follows_the_new_mode() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1255,10 +1255,10 @@ mod tests {
 
     #[test]
     fn the_hotkey_of_a_drawing_tool_places_its_first_point_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
         s.ui.pointer = Some([700.0, 400.0]);
-        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { ctrl: true, cmd: true, shift: true, ..rune::Mods::default() } };
+        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { shift: true, ..crate::shell::test_keys::primary() } };
         assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
         assert_eq!(draw(&mut s).expect("the line tool is active").points.len(), 1, "the hotkey with the pointer on the canvas sets the first point");
         s.tools.active = None;
@@ -1274,7 +1274,7 @@ mod tests {
 
     #[test]
     fn the_width_keys_change_the_width_of_the_shapes_by_a_step_and_stop_above_the_step() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         start(&mut s, Kind::Line);
         let width = |s: &mut State| {
             let d = match s.tools.active.take() {
@@ -1299,7 +1299,7 @@ mod tests {
 
     #[test]
     fn the_arc_posture_key_flips_the_direction_and_locks_it_and_the_last_point_comes_back_with_backspace() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         start(&mut s, Kind::Arc);
         assert!(!draw(&mut s).unwrap().clockwise);
         click_at(&mut s, 100, 80);
@@ -1316,7 +1316,7 @@ mod tests {
 
     #[test]
     fn a_line_in_progress_ends_on_the_layer_that_became_active_after_its_first_point() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let layer_of = |s: &State, name: &str| s.doc.layers.iter().find(|row| row.name == name).unwrap().id;
         let (first, second) = (layer_of(&s, "F.Silkscreen"), layer_of(&s, "F.Fab"));
         let before = drawings(&s);
@@ -1333,7 +1333,7 @@ mod tests {
 
     #[test]
     fn delete_last_point_takes_a_line_back_one_segment_and_undoes_its_commit() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let before = drawings(&s);
         start(&mut s, Kind::Line);
         click_at(&mut s, 100, 80);
@@ -1351,7 +1351,7 @@ mod tests {
     fn a_zone_asks_for_its_properties_at_the_first_corner_and_commits_them_with_the_outline_in_one_step() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1388,7 +1388,7 @@ mod tests {
     fn closing_the_zone_dialog_drops_the_first_corner() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1404,7 +1404,7 @@ mod tests {
 
     #[test]
     fn the_footprint_editor_draws_a_rule_area_into_the_open_footprint_without_asking_for_properties() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
@@ -1477,7 +1477,7 @@ mod tests {
 
     #[test]
     fn the_via_tool_places_a_via_per_click_stays_active_and_one_undo_takes_the_via_back() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let vias = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Via(_))).count();
         let before = vias(&s);
         start(&mut s, Kind::Via);
@@ -1492,7 +1492,7 @@ mod tests {
 
     #[test]
     fn the_via_tool_takes_allow_drc_violations_from_the_router_settings() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         assert_eq!(via_args(&mut s, V2::ZERO)["allow_drc_violations"], json!(false), "the router starts without it");
         s.engine.as_mut().unwrap().route_step("route.set_settings", &json!({ "mode": "mark_obstacles", "allow_drc_violations": true })).expect("the settings are set");
         assert_eq!(via_args(&mut s, V2::ZERO)["allow_drc_violations"], json!(true));
@@ -1502,7 +1502,7 @@ mod tests {
 
     #[test]
     fn a_via_on_a_filled_copper_polygon_snaps_to_its_position_only_when_the_polygon_is_small_against_the_via() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let mm = |value: i32| value * 1_000_000;
         let small = json!({ "layer": "F.Cu", "points": [[mm(60), mm(60)], [mm(61), mm(60)], [mm(60), mm(61)]], "width": 0 });
         let large = json!({ "layer": "F.Cu", "points": [[mm(80), mm(60)], [mm(90), mm(60)], [mm(85), mm(70)]], "width": 0 });
@@ -1517,7 +1517,7 @@ mod tests {
 
     #[test]
     fn a_via_beside_the_outline_of_an_unfilled_copper_polygon_snaps_onto_its_nearest_side_and_not_from_inside() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let mm = |value: i32| value * 1_000_000;
         s.engine_apply(Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.Cu", "points": [[mm(60), mm(60)], [mm(70), mm(60)], [mm(65), mm(70)]], "width": 0 }) }).expect("the polygon is added");
         let id = s.last_added.first().copied().expect("the polygon has an id");
@@ -1533,7 +1533,7 @@ mod tests {
     fn a_via_clicked_beside_a_track_snaps_onto_it_takes_its_net_and_splits_it() {
         use kelvin_engine::geom::seg::Seg;
         use kelvin_engine::pcb::track::BoardTrack;
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let count = |s: &State| {
             let tracks = &s.engine.as_ref().unwrap().design().pcb().tracks;
             (tracks.iter().filter(|track| matches!(track, BoardTrack::Via(_))).count(), tracks.iter().filter(|track| matches!(track, BoardTrack::Track(_))).count())

@@ -23,7 +23,7 @@ fn names(s: &State) -> Vec<String> {
 
 #[test]
 fn the_action_opens_the_inspector_with_a_row_for_each_net_that_has_a_pad_and_closes_it_again() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let inspector = s.net_inspector.as_ref().expect("the action opens the panel");
     assert!(inspector.rows.len() > 50, "the board lists its nets");
     assert!(inspector.rows.iter().all(|net| net.pads > 0), "a net without a pad is hidden until the option is set");
@@ -34,7 +34,7 @@ fn the_action_opens_the_inspector_with_a_row_for_each_net_that_has_a_pad_and_clo
 
 #[test]
 fn a_click_on_the_header_sorts_the_column_and_a_second_click_reverses_it() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     net_inspector::sort_by(&mut s, Column::Total);
     let total = |s: &State| s.net_inspector.as_ref().unwrap().rows.clone();
     let order = |s: &State| {
@@ -51,7 +51,7 @@ fn a_click_on_the_header_sorts_the_column_and_a_second_click_reverses_it() {
 
 #[test]
 fn the_filter_keeps_the_nets_whose_name_or_class_has_the_text_and_an_option_never_removes_a_net() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let all = names(&s).len();
     s.net_inspector.as_mut().unwrap().filter = TextEdit::new("data".to_owned());
     net_inspector::refresh(&mut s);
@@ -66,7 +66,7 @@ fn the_filter_keeps_the_nets_whose_name_or_class_has_the_text_and_an_option_neve
 
 #[test]
 fn grouping_by_net_class_adds_a_line_for_each_class_and_a_click_on_it_folds_the_members() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let nets = s.net_inspector.as_ref().unwrap().lines();
     s.net_inspector.as_mut().unwrap().group_by_class = true;
     net_inspector::refresh(&mut s);
@@ -80,7 +80,7 @@ fn grouping_by_net_class_adds_a_line_for_each_class_and_a_click_on_it_folds_the_
 
 #[test]
 fn a_click_on_a_net_highlights_it_on_the_board() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let (code, line) = {
         let inspector = s.net_inspector.as_ref().unwrap();
         let line = 3;
@@ -92,7 +92,7 @@ fn a_click_on_a_net_highlights_it_on_the_board() {
 
 #[test]
 fn delay_replaces_the_lengths_with_the_delays_of_the_net() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     s.net_inspector.as_mut().unwrap().delay = true;
     net_inspector::refresh(&mut s);
     let inspector = s.net_inspector.as_ref().unwrap();

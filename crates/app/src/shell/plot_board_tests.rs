@@ -43,7 +43,7 @@ fn tick(s: &mut State, layer: &str, on: bool) {
 
 #[test]
 fn the_plot_on_all_layers_list_starts_in_stackup_order_and_the_arrows_and_the_stackup_button_move_layers() {
-    let Some((directory, mut s)) = board_copy("order") else { return };
+    let Some((directory, mut s)) = board_copy("order") else { return crate::test_skip::skipped() };
     s.plot_board();
     let at = list_at(&s);
     let stackup = order(&s);
@@ -72,7 +72,7 @@ fn the_plot_on_all_layers_list_starts_in_stackup_order_and_the_arrows_and_the_st
 
 #[test]
 fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
-    let Some((directory, mut s)) = board_copy("remember") else { return };
+    let Some((directory, mut s)) = board_copy("remember") else { return crate::test_skip::skipped() };
     let out = directory.join("fab-out");
     s.plot_board();
     let form = s.palette.form.as_mut().unwrap();
@@ -99,7 +99,7 @@ fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
 
 #[test]
 fn run_drc_in_the_plot_form_reports_the_known_violations_and_exclusions() {
-    let Some((directory, mut s)) = board_copy("drc") else { return };
+    let Some((directory, mut s)) = board_copy("drc") else { return crate::test_skip::skipped() };
     s.plot_board();
     assert_eq!(plot_board::drc_summary(&s), None, "no result of a run: no line");
     s.run_drc();
@@ -113,7 +113,7 @@ fn run_drc_in_the_plot_form_reports_the_known_violations_and_exclusions() {
 
 #[test]
 fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_width_is_not_zero() {
-    let Some((directory, mut s)) = board_copy("alert") else { return };
+    let Some((directory, mut s)) = board_copy("alert") else { return crate::test_skip::skipped() };
     s.plot_board();
     assert!(!plot_board::mask_alert_shown(&s), "the board has no mask expansion and no minimum width");
     let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
@@ -126,7 +126,7 @@ fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_wid
 
 #[test]
 fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_in_the_same_directory() {
-    let Some((directory, mut s)) = board_copy("drill") else { return };
+    let Some((directory, mut s)) = board_copy("drill") else { return crate::test_skip::skipped() };
     s.plot_board();
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(directory.join("gen").to_string_lossy().as_ref());
     plot_board::generate_drill_files(&mut s);
@@ -139,7 +139,7 @@ fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_
 
 #[test]
 fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() {
-    let Some((directory, mut s)) = board_copy("background") else { return };
+    let Some((directory, mut s)) = board_copy("background") else { return crate::test_skip::skipped() };
     s.plot_board();
     let values = |s: &State| s.palette.form.as_ref().unwrap().values();
     let shown = |s: &State| plot_board::shown(&serde_json::Value::Object(values(s)), "background_color");
@@ -165,7 +165,7 @@ fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() 
 
 #[test]
 fn the_dxf_font_option_plots_single_line_text_as_editable_text_only_with_the_contour_option_off() {
-    let Some((directory, mut s)) = board_copy("dxf-font") else { return };
+    let Some((directory, mut s)) = board_copy("dxf-font") else { return crate::test_skip::skipped() };
     let mut editable_texts = |polygon_mode: bool, kicad_font: bool| -> usize {
         s.plot_board();
         let out = directory.join(format!("dxf-{polygon_mode}-{kicad_font}"));
@@ -208,7 +208,7 @@ fn tick_layers(s: &mut State, wanted: &[&str]) {
 
 #[test]
 fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_or_all_layers_on_one_page() {
-    let Some((directory, mut s)) = board_copy("print") else { return };
+    let Some((directory, mut s)) = board_copy("print") else { return crate::test_skip::skipped() };
     s.print_board();
     s.palette.form.as_mut().unwrap().choose("black_and_white", "Color");
     let form = s.palette.form.as_ref().unwrap();
@@ -254,7 +254,7 @@ fn the_board_print_scale_is_fit_to_page_one_to_one_or_a_custom_scale_inside_the_
     assert_eq!(scale("0", 3.0), "0");
     assert_eq!(scale("1", 3.0), "1");
 
-    let Some((directory, mut s)) = board_copy("print-scale") else { return };
+    let Some((directory, mut s)) = board_copy("print-scale") else { return crate::test_skip::skipped() };
     let mut bytes = Vec::new();
     for (name, scale, custom) in [("fit", "0", None), ("half", "custom", Some(0.5))] {
         s.print_board();
@@ -303,7 +303,7 @@ fn interactive_print_hands_the_pdf_to_the_system_printer() {
     const PRINTER: &str = "Microsoft Print to PDF";
     let (printers, _) = kelvin_engine::print::printer_list::get_printer_list();
     assert!(printers.iter().any(|name| name == PRINTER), "the printer {PRINTER} does not exist; printers: {printers:?}");
-    let Some((directory, mut s)) = board_copy("print-system") else { return };
+    let Some((directory, mut s)) = board_copy("print-system") else { return crate::test_skip::skipped() };
     s.print_board();
     tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
     let out = directory.join("system");
@@ -323,7 +323,7 @@ fn interactive_print_hands_the_pdf_to_the_system_printer() {
 #[test]
 fn the_print_dialog_has_the_five_layer_commands_of_kicad_and_enables_the_edges_only_with_a_page_for_each_layer() {
     use super::palette::form_many::{select_fab_layers, set_copper};
-    let Some((directory, mut s)) = board_copy("print-commands") else { return };
+    let Some((directory, mut s)) = board_copy("print-commands") else { return crate::test_skip::skipped() };
     s.print_board();
     let at = s.palette.form.as_ref().unwrap().fields.iter().position(|field| field.def.name == "layers").unwrap();
     assert!(s.palette.form.as_ref().unwrap().fields[at].layer_commands);

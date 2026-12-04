@@ -2,6 +2,7 @@
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
 pub mod cache;
+pub mod discovery;
 mod idf;
 mod idf_board;
 #[cfg(test)]

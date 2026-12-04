@@ -190,7 +190,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -222,7 +222,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -234,6 +234,7 @@ mod tests {
             s.take_3d_build(f64::MAX);
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        s.viewer3d.look.studio = false;
         let built = s.viewer3d.built.as_ref().unwrap();
         let screen = [built.adapter.bg_color_top, built.adapter.bg_color_bot];
         assert_eq!(screen, [s.theme.c.ground.premul_srgb(1.0); 2], "the view shows the chrome ground");
@@ -272,7 +273,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -284,6 +285,7 @@ mod tests {
             s.take_3d_build(f64::MAX);
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        s.viewer3d.look.studio = false;
         s.viewer3d.camera.set_cur_window_size([320, 240]);
         let (rgba, size) = s.capture_3d(None).expect("the capture works").expect("the raster picture is ready at once");
         assert_eq!(size, [320, 240]);

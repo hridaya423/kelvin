@@ -1243,7 +1243,7 @@ fn step_field(s: &mut State, index: usize, name: &'static str, up: bool, tens: b
 pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let name = field.def.name;
     let stepping = field.is_number();
-    let input = text_input(edit, ty::BODY)
+    let input = text_input(edit, ty::BODY).color(c.ink)
         .key(format!("arg-{}", field.def.name))
         .label(field.label.clone())
         .description(field.def.description)
@@ -1675,11 +1675,13 @@ fn footer(s: &State, form: &Form) -> El {
     let k = &s.theme.kit;
     let summary = text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2);
     let bar = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
-    let cancel = button(k, "dialog-cancel", "Cancel", Weight::Secondary).on_press(close);
+    let running = form.export.as_ref().is_some_and(|export| export.running.is_some());
+    let finished = form.export.as_ref().is_some_and(|export| export.log.is_some());
+    let cancel = button(k, "dialog-cancel", if running { "Close" } else { "Cancel" }, Weight::Secondary).on_press(close);
     let main = |key: String, label: &str| button_caps(k, c, key, label, vec!["Enter".to_owned()], Weight::Primary).on_press(enter).opacity(if ready { 1.0 } else { 0.4 });
     let Some(dialog) = form.dialog else {
         let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() });
-        return bar.child(summary).child(cancel).child(main("dialog-apply".to_owned(), verb).default_button());
+        return bar.child(summary).children((!finished).then_some(cancel)).child(main("dialog-apply".to_owned(), verb).default_button());
     };
     let others: Vec<El> = dialog.buttons.iter().enumerate().map(|(i, b)| {
         if dialog.default == Some(i) { main(format!("dialog-button-{i}"), b.label).default_button() } else { button(k, format!("dialog-button-{i}"), b.label, Weight::Secondary).on_press(b.press) }

@@ -32,8 +32,8 @@ pub struct ModelRow {
 
 pub struct ModelsPanel {
     pub(crate) kit: Kit,
-    footprint: Kiid,
-    document: Option<String>,
+    pub(super) footprint: Kiid,
+    pub(super) document: Option<String>,
     reference: String,
     pub(crate) rows: Vec<ModelRow>,
     selected: usize,
@@ -42,6 +42,7 @@ pub struct ModelsPanel {
     directories_open: bool,
     pub(crate) select: Option<Box<super::select_model::SelectModel>>,
     pub(super) embeds: Vec<std::path::PathBuf>,
+    pub(super) stand_in: Option<super::stand_ins::PanelStandIn>,
 }
 
 #[derive(Clone, Copy)]
@@ -128,7 +129,7 @@ impl ModelsPanel {
         &self.directory
     }
 
-    fn models(&self) -> Option<Vec<Model3d>> {
+    pub(super) fn models(&self) -> Option<Vec<Model3d>> {
         self.rows.iter().map(ModelRow::model).collect()
     }
 }
@@ -157,6 +158,7 @@ impl State {
             directories_open: false,
             select: None,
             embeds: Vec::new(),
+            stand_in: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.palette.form = None;
@@ -178,6 +180,7 @@ impl State {
             directories_open: false,
             select: None,
             embeds: Vec::new(),
+            stand_in: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.kept_form = self.palette.form.take().map(Box::new);
@@ -189,6 +192,7 @@ impl State {
     }
 
     pub(super) fn refresh_models_preview(&mut self) {
+        self.refresh_panel_stand_in();
         let Some(panel) = self.viewer3d.models_panel.as_ref() else { return };
         if self.viewer3d.preview.building() {
             return;
@@ -398,7 +402,21 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             }))
         }))
     };
-    let models = col().gap(4.0).child(group_label(c, "3D models")).child(list);
+    let in_view = s.viewer3d.shown_parts().synthesized();
+    let synthesized = p.stand_in.as_ref().and_then(|stand_in| stand_in.found).map(|(package, height_estimated)| {
+        let line = |words: String| text(words).font(ty::LABEL).color(c.ink_muted).truncate().shrink();
+        let marked = row()
+            .gap(8.0)
+            .items_center()
+            .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+            .child(line(match in_view {
+                true => format!("No model loads, so the 3D view shows a synthesized {package}."),
+                false => format!("No model loads. Studio exports use a synthesized {package}."),
+            }));
+        let estimated = height_estimated.then(|| row().pl(16.0).child(line("Its height is estimated. Check it before a mechanical fit.".to_owned())));
+        col().key("models-stand-in").gap(2.0).px(space::ROW_PAD).child(marked).children(estimated)
+    });
+    let models = col().gap(4.0).child(group_label(c, "3D models")).child(list).children(synthesized);
     let detail = p.rows.get(p.selected).map(|model| {
         let selected = p.selected;
         col()

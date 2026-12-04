@@ -1,4 +1,6 @@
 pub mod action;
+pub mod atomic_file;
+pub mod ax;
 pub mod background_jobs;
 pub mod bitmap2component;
 pub mod calc;
@@ -41,6 +43,7 @@ pub mod sexpr;
 pub mod sim;
 pub mod specctra;
 pub mod text_eval;
+pub mod update_check;
 pub mod validators;
 pub mod vcs;
 pub mod zint;

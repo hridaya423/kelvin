@@ -34,7 +34,7 @@ pub struct Preview3d {
     framing: f32,
     pub moving: bool,
     running: Option<Receiver<Result<Built, String>>>,
-    cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
+    cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
 }
 
 impl Default for Preview3d {
@@ -58,6 +58,13 @@ impl Default for Preview3d {
 impl Preview3d {
     pub fn building(&self) -> bool {
         self.running.is_some()
+    }
+
+    pub(super) fn forget_models(&mut self) {
+        self.cache = None;
+        self.running = None;
+        self.built = None;
+        self.lib_id.clear();
     }
 
     pub(super) fn covers(&self, key: &str) -> bool {
@@ -143,18 +150,21 @@ impl State {
         let mut board = Board::default();
         board.footprints.push(footprint.into());
         let board_dir = engine.design().board.as_ref().and_then(|(path, _)| path.parent().map(Path::to_path_buf)).unwrap_or_default();
-        if viewer.preview.cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
-            viewer.preview.cache = Some((board_dir, Arc::new(Mutex::new(cache))));
+        let parts = viewer.shown_parts();
+        let key = (board_dir, parts.fill_missing);
+        if viewer.preview.cache.as_ref().is_none_or(|(known, _)| *known != key) {
+            let cache = parts.model_cache(engine.project.as_ref(), &key.0);
+            viewer.preview.cache = Some((key, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
+        let synthesized = parts.synthesized();
         let (send, result) = channel();
         let waker = self.waker.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-3d".into())
             .spawn(move || {
-                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, &AtomicU8::new(0)));
+                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, synthesized, &AtomicU8::new(0)));
                 if let Some(waker) = waker {
                     waker();
                 }

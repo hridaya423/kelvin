@@ -19,7 +19,7 @@ pub(in crate::shell) fn editor() -> Option<State> {
 
 #[test]
 fn hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("74xx:74LS280".into(), true);
     let drawn = |s: &crate::shell::State| s.canvases[crate::shell::SYMBOL].scene.primitive_count();
     let shown = drawn(&s);
@@ -32,7 +32,7 @@ fn hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off() {
 
 #[test]
 fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     assert_eq!(s.ui.view, View::Symbol);
     assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { matches: None, .. })));
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
@@ -75,7 +75,7 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
 
 #[test]
 fn a_filter_lists_the_libraries_that_hold_a_match_and_an_unknown_symbol_does_not_open() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.symbol_editor.filter = TextEdit::new("lm358");
     s.symbol_rows();
     assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { nickname, matches: Some(_) }) if nickname == "Amplifier_Operational"));
@@ -86,7 +86,7 @@ fn a_filter_lists_the_libraries_that_hold_a_match_and_an_unknown_symbol_does_not
 
 #[test]
 fn the_best_match_waits_under_the_cursor_and_enter_opens_it_and_leaves_for_the_view_it_came_from() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let back = s.symbol_editor.back;
     s.symbol_editor.filter = TextEdit::new("lm358");
     s.symbol_filter_changed();
@@ -102,7 +102,7 @@ fn the_best_match_waits_under_the_cursor_and_enter_opens_it_and_leaves_for_the_v
 
 #[test]
 fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.show_symbol_editor();
     s.set_view(View::Schematic);
     assert_eq!(s.selected_library_symbol(), None);
@@ -127,7 +127,7 @@ fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol
 
 #[test]
 fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), false);
     assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Reference" && row.text == "R"));
     assert!(!s.symbol_editor.edited);
@@ -146,7 +146,7 @@ fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text
 
 #[test]
 fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), false);
     let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
     assert_eq!(numbers, ["1", "2", "3"]);
@@ -157,7 +157,7 @@ fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
 
 #[test]
 fn the_next_and_previous_symbol_walk_the_listed_symbols_and_stop_at_the_ends() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.symbol_editor.filter = TextEdit::new("lm358");
     s.symbol_filter_changed();
     s.activate_symbol_row();
@@ -173,7 +173,7 @@ fn the_next_and_previous_symbol_walk_the_listed_symbols_and_stop_at_the_ends() {
 
 #[test]
 fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let t = s.pin_table.as_ref().expect("the table opens on a symbol");
@@ -203,7 +203,7 @@ fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back()
 
 #[test]
 fn the_library_references_dialog_relinks_a_symbol_and_reports_a_missing_library_without_closing() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.set_view(View::Schematic);
     s.run(crate::shell::keymap::Action::EditSymbolLibraryLinks);
     let links = s.lib_links.as_ref().expect("the dialog opens on a schematic");
@@ -223,7 +223,7 @@ fn the_library_references_dialog_relinks_a_symbol_and_reports_a_missing_library_
 
 #[test]
 fn a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let mut tx = rune::Tx::default();
@@ -239,7 +239,7 @@ fn a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table() {
 #[test]
 fn the_library_fields_table_edits_cells_adds_a_field_and_one_undo_takes_all_of_it_back() {
     use crate::lib_fields::{Step, table};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
     table(&mut s).filter = TextEdit::new("LM358");
@@ -278,7 +278,7 @@ fn the_library_fields_table_edits_cells_adds_a_field_and_one_undo_takes_all_of_i
 #[test]
 fn the_library_fields_table_groups_symbols_by_a_field_shows_mixed_values_and_one_edit_reaches_every_member() {
     use crate::lib_fields::{MIXED, Step, table};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
     table(&mut s).filter = TextEdit::new("LM3*");
@@ -317,7 +317,7 @@ fn the_library_fields_table_groups_symbols_by_a_field_shows_mixed_values_and_one
 #[test]
 fn a_change_of_scope_in_the_library_fields_table_keeps_the_edits_that_are_not_applied() {
     use crate::lib_fields::{Scope, Step, table};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
     let mut tx = rune::Tx::default();
@@ -343,7 +343,7 @@ fn a_change_of_scope_in_the_library_fields_table_keeps_the_edits_that_are_not_ap
 #[test]
 fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_moves_the_anchor() {
     use super::super::tools::{self, SymbolDrawKind};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let first_pin_x = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["pins"][0]["at"][0].as_i64().unwrap();
     let before = first_pin_x(&s);
@@ -364,7 +364,7 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
 #[test]
 fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width_and_one_undo_takes_each_back() {
     use super::super::tools::{self, SymbolDrawKind};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
     let widths = |s: &State| -> Vec<i32> {
@@ -390,7 +390,7 @@ fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width
 fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_selected_symbol() {
     use crate::shell::keymap::Action;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.run(Action::SymbolEditor);
     assert_eq!(s.ui.view, View::Board, "the action returns to the view that it came from");
     s.set_view(View::Schematic);
@@ -421,7 +421,7 @@ fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_s
 #[test]
 fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.run(Action::SymbolExportSvg);
     assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken");
     assert!(!s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken once");
@@ -440,7 +440,7 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
 #[test]
 fn export_view_as_png_asks_for_a_file_once_for_each_request_and_says_when_no_symbol_is_open() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.run(Action::SymbolExportView);
     assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken");
     assert!(!s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken once");
@@ -453,7 +453,7 @@ fn export_view_as_png_asks_for_a_file_once_for_each_request_and_says_when_no_sym
 #[test]
 fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R_Network03_Split".into(), true);
     assert!(s.symbol_editor.units > 1 && !s.symbol_editor.units_locked && s.synced_pins_on(), "interchangeable units start synchronized: units {} locked {} parent {:?}", s.symbol_editor.units, s.symbol_editor.units_locked, s.symbol_editor.parent);
     s.run(Action::SymbolSyncedPins);
@@ -476,7 +476,7 @@ fn pin_names(s: &State) -> Vec<(String, String)> {
 #[test]
 fn the_pin_table_groups_pins_by_name_edits_a_group_as_one_and_renumbers_it_from_its_number_list() {
     use crate::pin_table::{NAME, NUMBER};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let names: std::collections::HashSet<String> = s.pin_table.as_ref().unwrap().rows.iter().map(|draft| draft.cells[NAME].clone()).collect();
@@ -513,7 +513,7 @@ fn the_pin_table_groups_pins_by_name_edits_a_group_as_one_and_renumbers_it_from_
 #[test]
 fn the_pin_table_groups_the_ticked_rows_shows_mixed_values_and_sets_a_cell_in_all_of_them() {
     use crate::pin_table::{NAME, rows::MIXED};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     s.pin_table_group_selected();
@@ -553,7 +553,7 @@ fn the_pin_table_groups_the_ticked_rows_shows_mixed_values_and_sets_a_cell_in_al
 #[test]
 fn the_pin_table_filters_by_unit_body_style_and_selection() {
     use crate::pin_table::{BODY, Filter};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let rows = |s: &State| s.pin_table.as_ref().unwrap().layout.len();
@@ -576,7 +576,7 @@ fn the_pin_table_filters_by_unit_body_style_and_selection() {
 
 #[test]
 fn the_pin_table_exports_all_pins_or_only_the_shown_pins_with_the_edits_that_ok_has_not_applied() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let mut tx = rune::Tx::default();
@@ -597,7 +597,7 @@ fn the_pin_table_exports_all_pins_or_only_the_shown_pins_with_the_edits_that_ok_
 #[test]
 fn the_pin_table_imports_a_table_to_replace_or_to_append_and_asks_about_the_messages_first() {
     use crate::pin_table::transfer::Source;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_pin_table();
     let (csv, _) = s.pin_table_export_text().unwrap();
@@ -638,7 +638,7 @@ fn lib_symbol(s: &State, name: &str) -> kelvin_engine::sch::lib_symbol::LibSymbo
 #[test]
 fn the_symbol_properties_dialog_writes_name_keywords_fields_and_pin_text_options_as_one_undo_step() {
     use kelvin_engine::sch::common::HAlign;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_lib_properties();
     let p = s.lib_properties.as_mut().unwrap();
@@ -675,7 +675,7 @@ fn the_symbol_properties_dialog_writes_name_keywords_fields_and_pin_text_options
 fn the_symbol_properties_dialog_sets_power_units_body_styles_filters_and_jumpers_and_refuses_bad_input() {
     use crate::lib_properties::Tab;
     use kelvin_engine::sch::lib_symbol::PowerKind;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_lib_properties();
     s.lib_properties_tab(Tab::Units);
@@ -723,7 +723,7 @@ fn the_symbol_properties_dialog_sets_power_units_body_styles_filters_and_jumpers
 #[test]
 fn the_symbol_properties_dialog_of_a_derived_symbol_keeps_its_parent_units_and_owns_only_the_fields_it_changes() {
     use crate::lib_properties::Tab;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     s.open_lib_properties();
     let p = s.lib_properties.as_ref().unwrap();
@@ -745,7 +745,7 @@ fn the_symbol_properties_dialog_of_a_derived_symbol_keeps_its_parent_units_and_o
 
 #[test]
 fn the_symbol_properties_dialog_deletes_and_renames_a_user_field_and_keeps_the_mandatory_fields() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.open_lib_properties();
     s.lib_properties_add_field();
@@ -773,7 +773,7 @@ fn the_symbol_properties_dialog_deletes_and_renames_a_user_field_and_keeps_the_m
 #[test]
 fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol() {
     use serde_json::json;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     s.open_lib_properties();
     s.lib_properties_tab(crate::lib_properties::Tab::Fields);
@@ -801,7 +801,7 @@ fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol()
 #[test]
 fn the_library_tree_hides_and_shows_and_takes_the_search_focus() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     assert!(s.ui.library_tree_open);
     s.run(Action::LibraryTreeHide);
     assert!(!s.ui.library_tree_open);
@@ -816,7 +816,7 @@ fn the_library_tree_hides_and_shows_and_takes_the_search_focus() {
 fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
     use crate::shell::keymap::Action;
     use crate::shell::palette::{Target, disabled};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let libraries = |s: &State| -> Vec<String> { s.symbol_editor.rows.iter().filter_map(|row| match row { TreeRow::Library { nickname, .. } => Some(nickname.clone()), _ => None }).collect() };
     let before = libraries(&s);
     let last = before.last().cloned().unwrap();
@@ -833,7 +833,7 @@ fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
 
 #[test]
 fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     assert!(s.keymap.binds.iter().any(|b| b.id == "eeschema.InspectionTool.checkSymbol" && b.action == crate::shell::keymap::Action::SymbolChecker), "the Inspect menu entry resolves to an action");
     s.open_library_symbol("Device:R".into(), true);
     s.run(crate::shell::keymap::Action::SymbolChecker);
@@ -854,7 +854,7 @@ fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol(
 #[test]
 fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
     use crate::shell::clipboard::Clip;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     assert!(s.keymap.binds.iter().any(|b| b.id == "common.Interactive.copyAsText" && b.action == crate::shell::keymap::Action::CopyAsText), "the Edit menu entry resolves to an action");
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     assert!(s.selection_as_text().is_none(), "nothing selected, nothing to copy");
@@ -869,7 +869,7 @@ fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
 
 #[test]
 fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_selected() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let parts = |s: &crate::shell::State| s.symbol_editor.parts.iter().filter(|part| part.field.is_none()).count();
     let before = parts(&s);
@@ -892,7 +892,7 @@ fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_se
 
 #[test]
 fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let libraries = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
     assert!(libraries > 1);
     let started = std::time::Instant::now();
@@ -919,9 +919,9 @@ EnableLibDir=1");
 
 #[test]
 fn save_all_writes_every_changed_library_and_says_so_when_none_changed() {
-    let Some(source) = std::path::Path::new(PIC).parent() else { return };
+    let Some(source) = std::path::Path::new(PIC).parent() else { return crate::test_skip::skipped() };
     if !source.is_dir() {
-        return;
+        return crate::test_skip::skipped();
     }
     let directory = std::env::temp_dir().join(format!("kelvin-save-all-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
@@ -949,7 +949,7 @@ fn the_shape_properties_dialog_sets_the_line_the_fill_and_private_of_a_selected_
     use crate::shell::palette::form;
     use kelvin_engine::sch::common::FillType;
     use kelvin_engine::sch::lib_symbol::LibItem;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let shape = |s: &State| {
         let library = s.engine.as_ref().unwrap().design().library_view("Device").unwrap();
@@ -977,7 +977,7 @@ fn the_shape_properties_dialog_sets_the_line_the_fill_and_private_of_a_selected_
 
 #[test]
 fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills_the_form() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let dir = s.engine.as_ref().unwrap().design().dir.clone();
     let tables = |s: &State| s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { nickname, .. } if nickname == "ChosenNew")).count();
     assert_eq!(tables(&s), 0);
@@ -992,7 +992,7 @@ fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills
 
 #[test]
 fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let file = std::path::Path::new("C:/kelvin-build/tmp-schematic/dropped.kicad_sym");
     s.dropped_file(file);
     let form = s.palette.form.as_ref().expect("the add form opens");
@@ -1002,7 +1002,7 @@ fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
 
 #[test]
 fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let dir = s.engine.as_ref().unwrap().design().dir.clone();
     let has_global = s.engine.as_ref().unwrap().design().library_manager.global_table_file(kelvin_engine::library::LibraryKind::Symbol).is_some();
     s.library_file_chosen(true, dir.join("AskedNew"), &mut rune::Tx::default());
@@ -1014,7 +1014,7 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
 #[test]
 fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_symbol_without_parent_is_refused() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
     s.run(Action::SymbolUpdateFields);
     assert!(s.palette.form.is_none(), "a symbol without a parent has nothing to update from");
@@ -1033,10 +1033,10 @@ fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_
 #[test]
 fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_ones_into_the_library() {
     use crate::shell::confirm;
-    let Some(mut s) = editor() else { return };
-    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let file = std::path::absolute("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").unwrap();
     if !file.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let before = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
     s.choose_symbols_to_import("Amplifier_Operational".into(), file);
@@ -1051,10 +1051,10 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
 #[test]
 fn an_import_conflict_is_decided_on_each_symbol_row() {
     use crate::shell::confirm;
-    let Some(mut s) = editor() else { return };
-    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let file = std::path::absolute("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").unwrap();
     if !file.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.choose_symbols_to_import("Amplifier_Operational".into(), file.clone());
     confirm::mark_rows(&mut s, None, true);
@@ -1072,7 +1072,7 @@ fn an_import_conflict_is_decided_on_each_symbol_row() {
 #[test]
 fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     s.run(Action::RepeatItem);
     assert!(s.symbol_editor.last_pin.is_none() && !s.engine.as_ref().unwrap().can_undo(), "no pin was placed: nothing repeats");
@@ -1098,7 +1098,7 @@ fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_th
 #[test]
 fn new_symbol_opens_kicads_dialog_for_the_library_of_the_tree_and_ok_creates_and_opens_the_symbol() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
     s.run(Action::SymbolNewSymbol);
     let form = s.palette.form.as_mut().expect("the dialog opens");
@@ -1117,7 +1117,7 @@ fn the_pin_properties_dialog_edits_the_selected_pin_and_one_undo_takes_it_back()
     use crate::shell::keymap::Action;
     use crate::shell::palette::form;
     use kelvin_engine::sch::lib_symbol::{LibItem, Pin, PinShape};
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let pin = |s: &State, number: &str| -> Pin {
         s.symbol_view("Device", "R").unwrap().items.iter().find_map(|item| match item { LibItem::Pin(pin) if pin.number == number => Some(pin.clone()), _ => None }).unwrap()
@@ -1145,9 +1145,9 @@ fn the_pin_properties_dialog_edits_the_selected_pin_and_one_undo_takes_it_back()
 #[test]
 fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_symbol_editor() {
     use crate::shell::keymap::Action;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.set_view(View::Schematic);
-    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), ["Ctrl", "E"]);
+    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), if cfg!(target_os = "macos") { ["⌘", "E"] } else { ["Ctrl", "E"] });
     let symbol = s
         .engine
         .as_ref()
@@ -1181,7 +1181,7 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
     use crate::shell::keymap::Action;
     use kelvin_engine::sch::screen::SchItem;
     use serde_json::json;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.set_view(View::Schematic);
     let (id, value) = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -1224,7 +1224,7 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
 fn save_all_leaves_the_schematic_copy_alone_because_only_save_to_schematic_writes_it() {
     use crate::shell::keymap::Action;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.set_view(View::Schematic);
     let id = s
         .engine
@@ -1257,7 +1257,7 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     use kelvin_engine::sch::field::FieldId;
     use kelvin_engine::sch::screen::SchItem;
     use serde_json::json;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.set_view(View::Schematic);
     let id = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -1309,7 +1309,7 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
 #[test]
 fn import_symbol_with_no_library_selected_asks_for_a_library_and_goes_on_with_the_choice() {
     use crate::shell::confirm;
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.symbol_editor.rows.clear();
     s.symbol_editor.open = None;
     assert!(s.symbol_library_target().is_none());

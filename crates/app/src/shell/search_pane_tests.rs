@@ -29,7 +29,7 @@ fn cells(s: &State, column: usize) -> Vec<String> {
 
 #[test]
 fn the_action_opens_the_pane_on_the_footprints_tab_and_closes_it_again() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let pane = s.search_pane.as_ref().expect("Ctrl+G opens the pane");
     assert_eq!(pane.columns, ["Reference", "Value", "Layer", "X", "Y", "Library Link", "Library Description"]);
     assert!(pane.rows.len() > 20, "an empty search lists every footprint");
@@ -39,7 +39,7 @@ fn the_action_opens_the_pane_on_the_footprints_tab_and_closes_it_again() {
 
 #[test]
 fn the_text_filters_the_rows_and_a_tab_lists_the_zones_nets_or_texts() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let all = s.search_pane.as_ref().unwrap().rows.len();
     search(&mut s, "r1*");
     let found = cells(&s, 0);
@@ -62,7 +62,7 @@ fn the_text_filters_the_rows_and_a_tab_lists_the_zones_nets_or_texts() {
 
 #[test]
 fn a_click_on_the_header_sorts_by_the_column_in_natural_order_and_a_second_click_reverses_it() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::sort_by(&mut s, 0);
     let up = cells(&s, 0);
     let position = |name: &str| up.iter().position(|reference| reference == name);
@@ -74,7 +74,7 @@ fn a_click_on_the_header_sorts_by_the_column_in_natural_order_and_a_second_click
 
 #[test]
 fn a_click_on_a_footprint_row_selects_it_and_pans_or_zooms_to_it_as_the_setting_says() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search(&mut s, "u1");
     assert_eq!(cells(&s, 0), ["U1"]);
     let canvas = super::BOARD;
@@ -95,7 +95,7 @@ fn a_click_on_a_footprint_row_selects_it_and_pans_or_zooms_to_it_as_the_setting_
 
 #[test]
 fn a_click_on_a_net_row_highlights_the_net() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::set_tab(&mut s, 2);
     search(&mut s, "gnd");
     let code: i32 = s.search_pane.as_ref().unwrap().rows[0].id.parse().unwrap();
@@ -115,7 +115,7 @@ fn sheet_opened() -> Option<State> {
 
 #[test]
 fn the_key_opens_the_schematic_pane_on_the_symbols_tab_lists_the_symbols_of_every_sheet_and_follows_the_view() {
-    let Some(mut s) = sheet_opened() else { return };
+    let Some(mut s) = sheet_opened() else { return crate::test_skip::skipped() };
     let pane = s.search_pane.as_ref().expect("Ctrl+G opens the pane in the schematic view");
     assert_eq!(pane.view, View::Schematic);
     assert_eq!(pane.columns[..6], ["Reference", "Value", "Footprint", "Page", "X", "Y"]);
@@ -138,7 +138,7 @@ fn the_key_opens_the_schematic_pane_on_the_symbols_tab_lists_the_symbols_of_ever
 
 #[test]
 fn the_other_tabs_of_the_schematic_pane_list_the_power_symbols_texts_labels_and_groups() {
-    let Some(mut s) = sheet_opened() else { return };
+    let Some(mut s) = sheet_opened() else { return crate::test_skip::skipped() };
     let tab = |s: &mut State, at: usize, columns: &[&str]| {
         search_pane::set_tab(s, at);
         assert_eq!(s.search_pane.as_ref().unwrap().columns, columns);
@@ -156,7 +156,7 @@ fn the_other_tabs_of_the_schematic_pane_list_the_power_symbols_texts_labels_and_
 
 #[test]
 fn a_click_on_a_symbol_row_goes_to_its_sheet_selects_the_symbol_and_pans_to_it() {
-    let Some(mut s) = sheet_opened() else { return };
+    let Some(mut s) = sheet_opened() else { return crate::test_skip::skipped() };
     let (here, rows) = {
         let sheets = s.sheets.as_ref().unwrap();
         (sheets.entries[sheets.current].path.clone(), s.search_pane.as_ref().unwrap().rows.clone())
@@ -172,7 +172,7 @@ fn a_click_on_a_symbol_row_goes_to_its_sheet_selects_the_symbol_and_pans_to_it()
 #[test]
 fn control_and_shift_extend_the_selection_of_rows_and_the_rows_copy_as_tab_separated_lines() {
     use super::search_pane::Click;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::click(&mut s, 0, Click::Replace);
     search_pane::click(&mut s, 3, Click::Toggle);
     assert_eq!(s.search_pane.as_ref().unwrap().selected, [0, 3]);
@@ -196,7 +196,7 @@ fn control_and_shift_extend_the_selection_of_rows_and_the_rows_copy_as_tab_separ
 #[test]
 fn several_net_rows_highlight_all_their_nets() {
     use super::search_pane::Click;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::set_tab(&mut s, 2);
     search_pane::click(&mut s, 1, Click::Replace);
     search_pane::click(&mut s, 3, Click::Toggle);
@@ -205,7 +205,7 @@ fn several_net_rows_highlight_all_their_nets() {
 
 #[test]
 fn the_drills_tab_lists_each_kind_of_hole_and_a_click_selects_every_pad_and_via_of_that_kind() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::set_tab(&mut s, 6);
     let pane = s.search_pane.as_ref().unwrap();
     assert_eq!(pane.columns, ["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"]);
@@ -218,7 +218,7 @@ fn the_drills_tab_lists_each_kind_of_hole_and_a_click_selects_every_pad_and_via_
 
 #[test]
 fn the_ratsnest_and_groups_tabs_list_nets_with_connections_to_route_and_the_groups_of_the_board() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::set_tab(&mut s, 3);
     assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"]);
     search_pane::set_tab(&mut s, 5);
@@ -227,7 +227,7 @@ fn the_ratsnest_and_groups_tabs_list_nets_with_connections_to_route_and_the_grou
 
 #[test]
 fn a_double_click_opens_the_properties_of_the_row_and_on_a_net_row_the_net_classes_of_the_board_setup() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search_pane::activate(&mut s, 0);
     let first = kelvin_engine::kiid::Kiid::parse(&s.search_pane.as_ref().unwrap().rows[0].id).unwrap();
     assert!(s.selected.contains(&first), "the row is selected before the properties open");
@@ -239,7 +239,7 @@ fn a_double_click_opens_the_properties_of_the_row_and_on_a_net_row_the_net_class
 
 #[test]
 fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_preferences() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     search(&mut s, "u1");
     let plain = (s.search_pane.as_ref().unwrap().rows[0].cells[3].clone(), s.search_pane.as_ref().unwrap().rows[0].cells[4].clone());
     s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
@@ -251,7 +251,7 @@ fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_pr
 
 #[test]
 fn a_new_search_lists_the_rows_sorted_on_the_first_column_and_the_drills_by_their_numeric_keys() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let pane = s.search_pane.as_ref().unwrap();
     let references: Vec<&str> = pane.rows.iter().map(|hit| hit.cells[0].as_str()).collect();
     let mut sorted = references.clone();

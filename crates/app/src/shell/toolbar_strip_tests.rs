@@ -15,7 +15,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 fn the_board_strip_draws_the_buttons_of_the_stored_toolbar_in_its_order() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {

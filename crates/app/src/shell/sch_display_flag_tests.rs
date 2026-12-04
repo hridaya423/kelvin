@@ -18,7 +18,7 @@ fn drawn(s: &State) -> usize {
 
 #[test]
 fn the_schematic_draws_hidden_pins_and_hidden_fields_only_with_their_display_options() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let flags: [(&str, fn(&mut State, bool)); 2] = [
         ("hidden pins", |s, on| s.ui.eeschema.appearance_show_hidden_pins = on),
         ("hidden fields", |s, on| s.ui.eeschema.appearance_show_hidden_fields = on),
@@ -43,7 +43,7 @@ fn the_schematic_draws_the_erc_markers_of_each_severity_only_with_its_display_op
     use kelvin_engine::kiid::Kiid;
     use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
     use kelvin_render::sch::{ErcMarker, ScreenMarker};
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let screen = {
         let sheets = s.sheets.as_ref().unwrap();
         s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy[sheets.current].screen
@@ -77,7 +77,7 @@ fn the_schematic_draws_directive_labels_and_the_alternate_pin_icons_only_with_th
     use super::sheets::{alternate_pins, directive_label, show_sheet_with};
     const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
     if !Path::new(JETSON).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(JETSON), s.look(), None).unwrap());
@@ -99,7 +99,7 @@ fn the_schematic_draws_directive_labels_and_the_alternate_pin_icons_only_with_th
 
 #[test]
 fn the_schematic_draws_the_page_limits_only_with_their_display_option() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     s.ui.eeschema.appearance_show_page_limits = true;
     s.rebuild_sheet();
     let with = drawn(&s);
@@ -111,7 +111,7 @@ fn the_schematic_draws_the_page_limits_only_with_their_display_option() {
 #[test]
 fn the_painter_takes_the_selection_and_highlight_settings_of_the_display_options() {
     use kelvin_render::sch::SchRenderSettings;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let cfg = &mut s.ui.eeschema;
     cfg.selection_thickness = 7;
     cfg.selection_highlight_thickness = 5;
@@ -132,7 +132,7 @@ fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_op
     use std::collections::HashSet;
 
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
@@ -151,7 +151,7 @@ fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_op
 
 #[test]
 fn the_override_individual_item_colors_action_reaches_the_settings_of_the_schematic_painter() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let override_of = |s: &State| s.sheets.as_ref().unwrap().render_settings(&s.ui.eeschema).override_item_colors;
     assert!(!override_of(&s), "KiCad's default: the items keep their own colours");
     s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);

@@ -39,7 +39,7 @@ fn shown(s: &State, name: &str) -> bool {
 
 #[test]
 fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_derived_symbol() {
-    let Some((mut s, directory)) = copied_editor("new-symbol") else { return };
+    let Some((mut s, directory)) = copied_editor("new-symbol") else { return crate::test_skip::skipped() };
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let parents = picks(&s, "parent");
@@ -71,7 +71,7 @@ fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_
 
 #[test]
 fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_user_typed() {
-    let Some((mut s, directory)) = copied_editor("new-symbol-power") else { return };
+    let Some((mut s, directory)) = copied_editor("new-symbol-power") else { return crate::test_skip::skipped() };
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let open = s.palette.form.as_mut().unwrap();
@@ -100,7 +100,7 @@ fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_use
 
 #[test]
 fn new_symbol_asks_before_it_replaces_a_symbol_of_the_same_name_and_overwrite_writes_it() {
-    let Some((mut s, directory)) = copied_editor("new-symbol-overwrite") else { return };
+    let Some((mut s, directory)) = copied_editor("new-symbol-overwrite") else { return crate::test_skip::skipped() };
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let open = s.palette.form.as_mut().unwrap();
@@ -132,7 +132,7 @@ fn field_text(file: &str, symbol: &str, field: &str) -> Option<String> {
 
 #[test]
 fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes_only_the_ticked_ones() {
-    let Some((mut s, directory)) = copied_editor("update-fields") else { return };
+    let Some((mut s, directory)) = copied_editor("update-fields") else { return crate::test_skip::skipped() };
     s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
     s.open_library_symbol("pic_programmer:DERIVED".into(), true);
     s.open_lib_properties();
@@ -158,7 +158,7 @@ fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes
 
 #[test]
 fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
-    let Some((mut s, directory)) = copied_editor("update-fields-none") else { return };
+    let Some((mut s, directory)) = copied_editor("update-fields-none") else { return crate::test_skip::skipped() };
     s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
     s.open_library_symbol("pic_programmer:DERIVED".into(), true);
     s.open_lib_properties();
@@ -175,7 +175,7 @@ fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
 #[test]
 fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the_saved_library_file() {
     use crate::lib_fields::{Step, table};
-    let Some((mut s, directory)) = copied_editor("fields-group") else { return };
+    let Some((mut s, directory)) = copied_editor("fields-group") else { return crate::test_skip::skipped() };
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolLibraryFieldsTable);
     let t = table(&mut s);
@@ -200,7 +200,7 @@ fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the
 fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes_the_rest_into_the_library_file() {
     use crate::shell::palette::form_alternates::{add, delete};
     use kelvin_engine::sch::lib_symbol::LibItem;
-    let Some((mut s, directory)) = copied_editor("pin-alternates") else { return };
+    let Some((mut s, directory)) = copied_editor("pin-alternates") else { return crate::test_skip::skipped() };
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     let pin = s.symbol_view("pic_programmer", "24C16").unwrap().items.iter().find_map(|item| match item { LibItem::Pin(pin) => Some(pin.clone()), _ => None }).unwrap();
     s.set_selection([pin.uuid].into_iter().collect());

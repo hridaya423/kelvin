@@ -702,11 +702,11 @@ pub fn view(s: &State) -> Option<rune::El> {
     let c = &s.theme.c;
     let k = &kit(c);
     let shown = shown_texts(s)?;
-    let mut body = col().grow(1.0).gap(6.0);
+    let mut body = col().grow(1.0).min_w(0.0).gap(6.0);
     if let Some(blocks) = &dialog.html {
         body = body.child(confirm_html::view(c, blocks));
     } else if !shown.message.is_empty() {
-        body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
+        body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap_anywhere());
     }
     if let Some(list) = &dialog.list {
         match &dialog.details {
@@ -755,7 +755,7 @@ pub fn view(s: &State) -> Option<rune::El> {
         ));
     }
     if let Some(extra) = shown.extra {
-        body = body.child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap());
+        body = body.child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap_anywhere());
     }
     if !dialog.options.is_empty() {
         let mut group = RadioGroup::new();

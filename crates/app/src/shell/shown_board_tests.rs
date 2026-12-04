@@ -44,7 +44,7 @@ fn settled(s: &mut State) -> Drawn {
 
 #[test]
 fn a_selection_and_a_net_highlight_made_while_the_rebuild_runs_draw_the_content_of_a_rebuild_on_the_frame() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return crate::test_skip::skipped() };
     let pcb = shown.engine.as_ref().unwrap().design().pcb();
     let mut by_pads: Vec<_> = pcb.footprints.iter().collect();
     by_pads.sort_by_key(|f| std::cmp::Reverse(f.pads.len()));
@@ -76,7 +76,7 @@ fn a_selection_and_a_net_highlight_made_while_the_rebuild_runs_draw_the_content_
 #[test]
 fn hidden_nets_stay_hidden_when_an_edit_rebuilds_the_board() {
     for in_background in [false, true] {
-        let Some(mut s) = board(in_background) else { return };
+        let Some(mut s) = board(in_background) else { return crate::test_skip::skipped() };
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
         let shown = Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 5_270_000, "dy": -3_635_000 }) };
         s.engine_apply(shown).unwrap();
@@ -95,7 +95,7 @@ fn hidden_nets_stay_hidden_when_an_edit_rebuilds_the_board() {
 
 #[test]
 fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_frame() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return crate::test_skip::skipped() };
     let steps: [(&str, fn(&mut State)); 11] = [
         ("high contrast", |s| s.run(Action::HighContrastToggle)),
         ("next layer", |s| s.run(Action::LayerNext)),

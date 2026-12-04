@@ -98,3 +98,29 @@ fn the_maintenance_page_has_four_buttons_with_a_label() {
     assert_eq!(PAGES[*MAINTENANCE].title, "Maintenance");
     assert!(PAGES[*MAINTENANCE].rows.iter().filter(|row| matches!(row, Row::Button(..))).count() == 4);
 }
+
+#[test]
+fn each_scene_of_a_program_or_colour_page_opens_the_page_that_its_name_says() {
+    for (scene, group, title) in [
+        (super::scenes::packages as fn(&mut State), "Program", "Packages and Updates"),
+        (super::scenes::maintenance, "Program", "Maintenance"),
+        (super::scenes::pcb_colors, "Colors", "PCB Editor"),
+        (super::scenes::symbol_colors, "Colors", "Symbol Editor"),
+    ] {
+        let mut s = State::blank();
+        scene(&mut s);
+        let page = &PAGES[s.preferences.as_ref().expect("the scene opens the preferences").page];
+        assert_eq!((page.group, page.title), (group, title));
+    }
+}
+
+#[test]
+fn the_kelvin_update_check_is_kelvins_own_switch_and_never_the_setting_of_kicad() {
+    let mut s = opened(*PACKAGES);
+    assert!(!s.preferences.as_ref().unwrap().updates, "unanswered means off");
+    s.preferences_toggle(*PACKAGES, row(*PACKAGES, "Check for Kelvin updates on startup"));
+    let preferences = s.preferences.as_ref().unwrap();
+    assert!(preferences.updates);
+    assert!(!preferences.touched[File::Kicad as usize], "the kicad file is not written for it");
+    assert_eq!(kicad(&s, "system.check_for_kicad_updates"), Some(true.into()), "KiCad keeps its own switch");
+}

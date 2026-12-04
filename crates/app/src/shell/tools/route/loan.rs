@@ -117,7 +117,7 @@ pub(super) fn cancel_lent(s: &mut State) {
 }
 
 pub(super) fn send_move(s: &mut State, args: Value) {
-    if forget_ended(s) {
+    if forget_ended(s) || route(s).is_none_or(|r| !r.routing && r.starting.is_none()) {
         return;
     }
     let now = s.ui.now;

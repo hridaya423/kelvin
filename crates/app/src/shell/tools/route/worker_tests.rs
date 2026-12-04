@@ -58,6 +58,24 @@ fn settled(s: &mut State) {
     }
 }
 
+fn geometry(s: &State) -> Vec<String> {
+    let mut shapes: Vec<String> = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .map(|track| match track {
+            BoardTrack::Track(t) => format!("track {:?} {:?} {:?} {} {:?} {}", t.start, t.mid, t.end, t.width, t.layer, t.net),
+            BoardTrack::Via(v) => format!("via {:?} {}", v.pos, v.net),
+        })
+        .collect();
+    shapes.sort();
+    shapes
+}
+
 fn segments(s: &State) -> usize {
     s.engine.as_ref().unwrap().design().pcb().tracks.len()
 }
@@ -115,6 +133,34 @@ fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_f
     assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
     assert!(segments(&lent) > 0);
     assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
+}
+
+#[test]
+fn a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_route_does() {
+    let ((mut lent, from, to), (mut direct, ..)) = (routing("fix"), routing("fix-direct"));
+    woken(&mut lent);
+    settled(&mut lent);
+    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+    for s in [&mut lent, &mut direct] {
+        move_to(s, middle);
+        settled(s);
+    }
+    let asked = Instant::now();
+    release(&mut lent, middle);
+    assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
+    settled(&mut lent);
+    release(&mut direct, middle);
+    assert!(segments(&lent) > 0 && route(&mut lent).unwrap().routing);
+    assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
+    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
+    let [x, y] = super::screen(&lent, to);
+    let double = Drag::at_point(Phase::Up, x, y, 0.0, 0.0, 2);
+    primary(&mut lent, &double, Mods::default());
+    assert!(lent.engine.as_ref().unwrap().route_lent(), "the finish runs on the router thread");
+    settled(&mut lent);
+    primary(&mut direct, &double, Mods::default());
+    assert!(!route(&mut lent).unwrap().routing && !route(&mut direct).unwrap().routing, "the double click ends both routes");
+    assert_eq!(geometry(&lent), geometry(&direct), "the finish committed the same tracks");
 }
 
 #[test]

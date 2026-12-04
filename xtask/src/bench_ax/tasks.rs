@@ -325,7 +325,8 @@ const PAIR: [&str; 2] = ["/D+", "/D-"];
 
 fn seed_unrouted_pair(work: &Path) -> Result<(), String> {
     edit_file(&work.join(STICKHUB), |text| {
-        let (text, removed) = without_items(text, |item| matches!(item.name(), "segment" | "arc" | "via") && PAIR.contains(&super::seed::net_of(item).as_str()))?;
+        let names = board::net_names(&kelvin_engine::sexpr::parse(text).map_err(|e| e.to_string())?);
+        let (text, removed) = without_items(text, |item| matches!(item.name(), "segment" | "arc" | "via") && PAIR.contains(&board::net_name(item, &names).as_str()))?;
         if removed < 10 { Err(format!("only {removed} items of the pair found")) } else { Ok(text) }
     })
 }

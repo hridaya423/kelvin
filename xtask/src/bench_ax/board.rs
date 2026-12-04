@@ -68,8 +68,19 @@ pub fn point(list: Option<&List>) -> (f64, f64) {
     list.map(|at| (number(at, 0), number(at, 1))).unwrap_or((0.0, 0.0))
 }
 
-fn last_text(list: &List) -> String {
-    list.args().iter().rev().find_map(Node::as_atom).map(|atom| atom.text().into_owned()).unwrap_or_default()
+pub type NetNames = std::collections::BTreeMap<String, String>;
+
+pub fn net_names(root: &List) -> NetNames {
+    root.children().filter(|item| item.name() == "net" && item.args().len() == 2).map(|net| (text_of(net, 0), text_of(net, 1))).collect()
+}
+
+pub fn net_name(item: &List, names: &NetNames) -> String {
+    let Some(net) = item.child("net") else { return String::new() };
+    if let Some(quoted) = net.args().iter().filter_map(Node::as_atom).find(|atom| atom.quoted) {
+        return quoted.text().into_owned();
+    }
+    let number = text_of(net, 0);
+    names.get(&number).cloned().unwrap_or(number)
 }
 
 pub fn property<'a>(list: &'a List, name: &str) -> Option<&'a List<'a>> {
@@ -88,12 +99,13 @@ pub fn read(path: &Path) -> Result<String, String> {
 pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
     let source = read(path)?;
     let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    let names = net_names(&root);
     let mut pcb = Pcb { parts: Vec::new(), tracks: Vec::new(), vias: Vec::new(), edges: Vec::new() };
     for item in root.children() {
         match item.name() {
-            "footprint" => pcb.parts.push(part(item)),
+            "footprint" => pcb.parts.push(part(item, &names)),
             "segment" | "arc" => pcb.tracks.push(Track {
-                net: item.child("net").map(last_text).unwrap_or_default(),
+                net: net_name(item, &names),
                 layer: item.child("layer").map(|l| text_of(l, 0)).unwrap_or_default(),
                 start: point(item.child("start")),
                 end: point(item.child("end")),
@@ -101,7 +113,7 @@ pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
             }),
             "via" => {
                 let (x, y) = point(item.child("at"));
-                pcb.vias.push(Via { net: item.child("net").map(last_text).unwrap_or_default(), x, y });
+                pcb.vias.push(Via { net: net_name(item, &names), x, y });
             }
             "gr_line" | "gr_arc" | "gr_rect" | "gr_circle" if item.child("layer").is_some_and(|l| text_of(l, 0) == "Edge.Cuts") => {
                 pcb.edges.extend(edge_segments(item));
@@ -177,7 +189,7 @@ pub fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     distance(p, (a.0 + t * dx, a.1 + t * dy))
 }
 
-fn part(item: &List) -> Part {
+fn part(item: &List, names: &NetNames) -> Part {
     let (x, y) = point(item.child("at"));
     let rot = item.child("at").map(|at| number(at, 2)).unwrap_or(0.0);
     let pads = item
@@ -185,7 +197,7 @@ fn part(item: &List) -> Part {
         .filter(|child| child.name() == "pad")
         .map(|pad| {
             let offset = rotate(point(pad.child("at")), rot);
-            Pad { number: text_of(pad, 0), net: pad.child("net").map(last_text).unwrap_or_default(), x: x + offset.0, y: y + offset.1 }
+            Pad { number: text_of(pad, 0), net: net_name(pad, names), x: x + offset.0, y: y + offset.1 }
         })
         .collect();
     let reference_text = property(item, "Reference").map(|field| {

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::board::{Pcb, Symbol, distance, parse_pcb, parse_symbols};
 use super::oracle::{self, describe, no_new_violations};
-use super::seed::{edit_file, replace_once};
+use super::seed::edit_file;
 use super::tasks::{no_seed, parts_by_ref};
 use super::{Checking, Task, Verdict};
 

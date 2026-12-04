@@ -26,4 +26,5 @@ class SilkNormalize(pcbnew.ActionPlugin):
         pcbnew.Refresh()
 
 
-SilkNormalize().register()
+if pcbnew.GetBoard() is not None:
+    SilkNormalize().register()

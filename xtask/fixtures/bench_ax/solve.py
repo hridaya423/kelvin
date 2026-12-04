@@ -86,17 +86,18 @@ def stitching(work):
         steps = int(math.hypot(bx - ax, by - ay) // pitch)
         ring += [(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps) for i in range(steps)]
     gnd = board.FindNet("GND")
-    settings = board.GetDesignSettings()
-    diameter, drill = settings.GetCurrentViaSize(), settings.GetCurrentViaDrill()
-    margin = MM(0.6)
-    obstacles = [item.GetBoundingBox() for item in list(board.GetTracks()) + [p for f in board.GetFootprints() for p in f.Pads()] if item.GetNetCode() != gnd.GetNetCode()]
-    obstacles += [f.GetBoundingBox(False) for f in board.GetFootprints()]
+    sample = next(item for item in board.GetTracks() if isinstance(item, pcbnew.PCB_VIA))
+    diameter, drill = sample.GetWidth(pcbnew.F_Cu), sample.GetDrillValue()
+    reach = diameter // 2 + MM(0.35)
+    copper = [item for item in list(board.GetTracks()) + [p for f in board.GetFootprints() for p in f.Pads()] if item.GetNetCode() != gnd.GetNetCode()]
+    holes = [p for f in board.GetFootprints() for p in f.Pads() if p.GetNetCode() == gnd.GetNetCode()]
     keepouts = [z for z in board.Zones() if z.GetIsRuleArea()]
     placed = 0
     for x, y in ring:
         point = at(x, y)
-        probe = pcbnew.BOX2I(pcbnew.VECTOR2I(point.x - diameter // 2 - margin, point.y - diameter // 2 - margin), pcbnew.VECTOR2L(diameter + 2 * margin, diameter + 2 * margin))
-        if any(box.Intersects(probe) for box in obstacles) or any(z.HitTestFilledArea(pcbnew.F_Cu, point) or z.GetBoundingBox().Contains(point) for z in keepouts):
+        if any(item.HitTest(point, reach) for item in copper) or any(p.HitTest(point, reach) for p in holes):
+            continue
+        if any(z.GetBoundingBox().Contains(point) and z.Outline().Contains(point) for z in keepouts):
             continue
         via = pcbnew.PCB_VIA(board)
         via.SetPosition(point)

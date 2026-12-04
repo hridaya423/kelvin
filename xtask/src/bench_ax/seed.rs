@@ -34,9 +34,6 @@ fn line_span(text: &str, span: Range<usize>) -> Range<usize> {
     start..end
 }
 
-pub fn net_of(item: &List) -> String {
-    item.child("net").and_then(|net| net.args().iter().rev().find_map(|a| a.as_atom())).map(|a| a.text().into_owned()).unwrap_or_default()
-}
 
 pub fn footprint<'a>(root: &'a List<'a>, reference: &str) -> Result<&'a List<'a>, String> {
     root.children()
@@ -83,7 +80,8 @@ mod tests {
 
     #[test]
     fn items_are_removed_with_their_lines() {
-        let (text, count) = without_items(BOARD, |item| item.name() == "segment" && super::net_of(item) == "A").unwrap();
+        let names = Default::default();
+        let (text, count) = without_items(BOARD, |item| item.name() == "segment" && crate::bench_ax::board::net_name(item, &names) == "A").unwrap();
         assert_eq!(count, 1);
         assert!(!text.contains("\"A\"") && text.contains("\"B\"") && !text.contains("\n\n"));
     }

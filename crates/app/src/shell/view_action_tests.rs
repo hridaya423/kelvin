@@ -144,7 +144,8 @@ fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing()
 fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
     use super::keymap::{Keymap, Preset};
     for preset in [Preset::KiCad, Preset::Kelvin] {
-        assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), vec!["F5".to_owned()], "F5 refreshes in both presets");
+        let keys: &[&str] = if cfg!(target_os = "macos") && preset == Preset::KiCad { &["⌘", "R"] } else { &["F5"] };
+        assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), keys, "KiCad's refresh key of this platform; the Kelvin preset keeps F5");
     }
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {

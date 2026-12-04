@@ -105,25 +105,26 @@ fn hotkey_row(editor: &crate::shell::keymap::editor::Editor, name: &str) -> (usi
 fn the_hotkeys_page_sits_under_common_and_holds_the_editor_that_ok_writes_as_user_hotkeys() {
     use kelvin_engine::action::hotkeys_basic::key_code_from_key_name;
 
+    let alt_f7 = if cfg!(target_os = "macos") { "Option+F7" } else { "Alt+F7" };
     let (mut s, page) = opened("Common", "Hotkeys");
     assert!(matches!(PAGES[page].rows, [Row::Hotkeys]), "one control: KiCad's PANEL_HOTKEYS_EDITOR");
     let rotate = "pcbnew.InteractiveEdit.rotateCcw";
     let editor = s.preferences.as_mut().unwrap().hotkeys.as_mut().expect("opening the page creates the editor");
     let row = hotkey_row(editor, rotate);
     assert_eq!(editor.columns(row)[1], "R", "the page shows the key that KiCad binds");
-    editor.edit_item(row, key_code_from_key_name("Alt+F7"), false);
+    editor.edit_item(row, key_code_from_key_name(alt_f7), false);
     editor.accept_conflict();
-    assert_eq!(editor.columns(row)[1], "Alt+F7");
+    assert_eq!(editor.columns(row)[1], alt_f7);
     editor.reset_all(false);
     assert_eq!(editor.columns(row)[1], "R", "Undo All Changes returns to the keys of the file");
-    editor.edit_item(row, key_code_from_key_name("Alt+F7"), false);
+    editor.edit_item(row, key_code_from_key_name(alt_f7), false);
     editor.accept_conflict();
 
     let dir = std::env::temp_dir().join(format!("kelvin-dialogs-extra-hotkeys-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(super::save_hotkeys(s.preferences.as_mut().unwrap(), &dir));
     let file = std::fs::read_to_string(dir.join("user.hotkeys")).unwrap();
-    assert!(file.contains(&format!("{rotate}\tAlt+F7\t\n")), "{file}");
+    assert!(file.contains(&format!("{rotate}\t{alt_f7}\t\n")), "{file}");
     assert!(file.contains("pcbnew.InteractiveEdit.flip\tF\t\n"), "the other keys stay");
 
     let mut again = State::blank();
@@ -131,7 +132,7 @@ fn the_hotkeys_page_sits_under_common_and_holds_the_editor_that_ok_writes_as_use
     again.preferences_page(page);
     let editor = again.preferences.as_mut().unwrap().hotkeys.as_mut().unwrap();
     editor.import(&dir.join("user.hotkeys"));
-    assert_eq!(editor.columns(hotkey_row(editor, rotate))[1], "Alt+F7", "Import Hotkeys reads the file back");
+    assert_eq!(editor.columns(hotkey_row(editor, rotate))[1], alt_f7, "Import Hotkeys reads the file back");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -3447,10 +3447,11 @@ fn select_first_component(s: &mut State) {
 
 fn propose_move(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
-    let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
+    let Some((reference, id)) = s.doc.components.iter().find_map(|c| c.symbols.iter().find(|r| r.sheet == current).map(|r| (c.reference.clone(), r.id))) else { return };
     s.agents.sessions.push((1, "Agent".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
+    let asked = Call { command: "item.move".into(), args: json!({ "ids": [reference], "dx": 2.54 }) };
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], Some(vec![asked]), None, reply);
     s.agent_status("item move".into());
 }
 

@@ -305,17 +305,17 @@ fn the_via_actions_end_the_head_in_a_via_and_a_second_press_takes_the_via_back()
 #[test]
 fn the_nine_router_actions_have_the_keys_of_kicad() {
     let s = State::blank();
-    for (action, key) in [
-        (Action::RoutePlaceVia, "V"),
-        (Action::RoutePlaceBlindVia, "Alt+Shift+V"),
-        (Action::RoutePlaceMicroVia, "Ctrl+V"),
-        (Action::RouteSwitchPosture, "/"),
-        (Action::RouteCornerNext, "Ctrl+/"),
-        (Action::RouteCorner45, "Ctrl+W"),
-        (Action::RouteCorner90, "Ctrl+Alt+W"),
-        (Action::RouteCornerArc45, "Ctrl+Shift+W"),
-        (Action::RouteCornerArc90, "Alt+W"),
+    for (action, chord) in [
+        (Action::RoutePlaceVia, "v"),
+        (Action::RoutePlaceBlindVia, "alt+shift+v"),
+        (Action::RoutePlaceMicroVia, "mod+v"),
+        (Action::RouteSwitchPosture, "slash"),
+        (Action::RouteCornerNext, "mod+slash"),
+        (Action::RouteCorner45, "mod+w"),
+        (Action::RouteCorner90, "mod+alt+w"),
+        (Action::RouteCornerArc45, "mod+shift+w"),
+        (Action::RouteCornerArc90, "alt+w"),
     ] {
-        assert_eq!(s.keymap.caps(action).join("+"), key, "{action:?}");
+        assert_eq!(s.keymap.caps(action), rune::Keybind::new(chord).chords()[0].keycaps_on(rune::KeyPlatform::current()), "{action:?}");
     }
 }

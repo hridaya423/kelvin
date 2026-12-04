@@ -9,8 +9,7 @@ use super::super::super::open;
 use super::super::super::{State, View};
 use super::super::edit::{CheckPick, Level, exclude, marker_menu, pick_now, press_row};
 use super::{Checker, Section, Severity};
-
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
+use crate::test_ref::reference;
 
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).unwrap();
@@ -27,7 +26,7 @@ fn copy_dir(source: &Path, target: &Path) {
 fn opened(name: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-checks-panel-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(PIC), &dir);
+    copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     (s, dir)

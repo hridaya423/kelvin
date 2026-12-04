@@ -124,7 +124,7 @@ fn the_default_key_of_each_done_action_that_kicad_offers_in_the_gerber_and_3d_vi
 fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
     let id = "common.Control.zoomRedraw";
     let chord = kicad_chord(find_action(id).expect("KiCad has the action").get_default_hot_key()).expect("KiCad gives the action a key");
-    assert_eq!(chord, "f5");
+    assert_eq!(chord, if cfg!(target_os = "macos") { "mod+r" } else { "f5" });
     let keymap = Keymap::new(Preset::KiCad);
     for area in [Area::Board, Area::Schematic, Area::Symbol, Area::Gerber, Area::Viewer3d, Area::DrawingSheet] {
         let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();

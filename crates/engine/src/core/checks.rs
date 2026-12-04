@@ -272,13 +272,18 @@ pub struct DrcInput {
 
 impl DrcInput {
     pub fn new(engine: &Engine) -> Result<DrcInput, CommandError> {
+        let board = engine.design().board.as_ref().map(|(_, board)| (**board).clone());
+        DrcInput::with_board(engine, board.ok_or_else(|| CommandError::Refused("the design has no board to check".to_string()))?)
+    }
+
+    pub fn with_board(engine: &Engine, board: Board) -> Result<DrcInput, CommandError> {
         let design = engine.design();
-        let Some((path, board)) = &design.board else {
+        let Some((path, _)) = &design.board else {
             return Err(CommandError::Refused("the design has no board to check".to_string()));
         };
         Ok(DrcInput {
             path: path.clone(),
-            board: (**board).clone(),
+            board,
             project: project_file(engine),
             rules: design.drc_rules.clone(),
             rules_file: design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -294,6 +299,10 @@ impl DrcInput {
             return None;
         }
         Some(self.board.clone())
+    }
+
+    pub fn with_other_board(&self, board: Board) -> DrcInput {
+        DrcInput { path: self.path.clone(), board, project: self.project.clone(), rules: self.rules.clone(), rules_file: self.rules_file.clone() }
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {

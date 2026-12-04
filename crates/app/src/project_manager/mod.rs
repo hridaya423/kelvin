@@ -317,9 +317,9 @@ fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
     project.and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path)
 }
 
-fn open_directory(ask: Ask, project: Option<&Path>) -> Option<PathBuf> {
+fn open_directory(ask: Ask, project: Option<&Path>, stock: Option<PathBuf>) -> Option<PathBuf> {
     match ask {
-        Ask::OpenDemo => welcome::demo_folder().or_else(|| browse_directory(project)),
+        Ask::OpenDemo => welcome::demo_folder_in(stock).or_else(|| browse_directory(project)),
         _ => browse_directory(project),
     }
 }
@@ -430,7 +430,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             });
         }
         Ask::OpenProject | Ask::OpenDemo => {
-            let directory = open_directory(ask, project.as_deref());
+            let directory = open_directory(ask, project.as_deref(), kelvin_engine::project::env_vars::stock_data_dir());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
             let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
             tx.open_file(options, |s: &mut State, result, _| {

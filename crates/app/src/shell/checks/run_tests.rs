@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use kelvin_engine::jobs::RPT_SEVERITY_WARNING;
 use serde_json::{Value, json};
 
@@ -7,12 +5,11 @@ use super::super::super::keymap::Action;
 use super::super::super::open;
 use super::super::super::{State, View};
 use super::{Checker, Section, Severity};
-
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pro";
+use crate::test_ref::reference;
 
 fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(&reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s
 }
 
@@ -115,7 +112,7 @@ fn history_len(s: &State) -> usize {
 #[test]
 fn the_selected_drc_marker_shows_its_path_and_an_unselected_one_does_not() {
     let mut s = State::blank();
-    s.install(open::open(Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro"), s.look(), None).unwrap());
+    s.install(open::open(&reference("kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro"), s.look(), None).unwrap());
     s.run(Action::RunDrc);
     finish(&mut s);
     let with_path = s.checks.drc.as_ref().unwrap().markers.markers.iter().position(|m| m.drawn() && m.path.is_some()).expect("the board has a marker with a path");
@@ -178,7 +175,7 @@ fn the_all_errors_options_start_from_the_saved_settings_and_change_what_the_run_
     let dir = std::env::temp_dir().join(format!("kelvin-show-all-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy("D:/kelvin/ref/kicad/qa/data/eeschema/issue24328/issue24328.kicad_sch", dir.join("issue24328.kicad_sch")).unwrap();
+    std::fs::copy(reference("kicad/qa/data/eeschema/issue24328/issue24328.kicad_sch"), dir.join("issue24328.kicad_sch")).unwrap();
     let mut s = State::blank();
     s.install(open::open(&dir.join("issue24328.kicad_sch"), s.look(), None).unwrap());
     assert!(!s.ui.eeschema.erc_show_all_errors && !s.ui.pcbnew.drc_report_all_track_errors, "KiCad saves both options off");

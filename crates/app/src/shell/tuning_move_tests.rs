@@ -12,7 +12,7 @@ const BOARD: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.ki
 fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in_one_undo_step() {
     let source = Path::new(BOARD);
     if !source.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-tuning-move-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -45,7 +45,7 @@ fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in
 fn a_click_on_a_track_of_a_tuning_pattern_selects_the_whole_pattern_as_kicads_selection_tool_does() {
     let source = Path::new(BOARD);
     if !source.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-tuning-click-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

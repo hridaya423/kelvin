@@ -330,19 +330,10 @@ impl<T: Params + Default> JsonSettings<T> {
                 }
             }
         }
-        atomic_write(&path, payload.as_bytes()).map_err(|error| SettingsError::Io(path.clone(), error))?;
+        crate::atomic_file::write(&path, payload.as_bytes()).map_err(|error| SettingsError::Io(path.clone(), error))?;
         self.doc.modified = false;
         Ok(true)
     }
-}
-
-pub(crate) fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let mut temp_name = path.file_name().map(|name| name.to_os_string()).unwrap_or_default();
-    temp_name.push(".tmp");
-    let temp = path.with_file_name(temp_name);
-    fs::write(&temp, contents).and_then(|()| fs::rename(&temp, path)).inspect_err(|_| {
-        let _ = fs::remove_file(&temp);
-    })
 }
 
 #[derive(Debug)]

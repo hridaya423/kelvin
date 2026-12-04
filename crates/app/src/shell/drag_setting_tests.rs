@@ -8,7 +8,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 #[test]
 fn the_left_button_drag_setting_decides_whether_a_drag_moves_an_object_or_draws_the_selection_rectangle() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());

@@ -27,7 +27,7 @@ fn routing_from_an_unrouted_pad() -> Option<State> {
 
 #[test]
 fn the_layer_pair_action_opens_the_card_for_the_pair_and_a_set_pair_step_keeps_the_default_pair_unnamed() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     assert!(!s.tools.pair_card);
     s.run(Action::RouteLayerPair);
     assert!(s.tools.pair_card, "the action opens the layer pair card");
@@ -41,7 +41,7 @@ fn the_layer_pair_action_opens_the_card_for_the_pair_and_a_set_pair_step_keeps_t
 
 #[test]
 fn the_custom_size_action_opens_the_size_card_with_the_current_custom_sizes() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     assert!(s.tools.sizes.is_none());
     s.run(Action::RouteCustomSize);
     assert!(s.tools.sizes.is_some(), "the action opens the track and via size card");
@@ -56,10 +56,10 @@ fn the_custom_size_action_opens_the_size_card_with_the_current_custom_sizes() {
 
 #[test]
 fn the_via_actions_open_the_layer_card_of_their_via_type_only_while_a_route_runs() {
-    let Some(mut idle) = board() else { return };
+    let Some(mut idle) = board() else { return crate::test_skip::skipped() };
     idle.run(Action::RouteSelectLayerVia);
     assert!(idle.tools.via_card.is_none(), "no route, no card");
-    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return crate::test_skip::skipped() };
     for (action, via_type) in [(Action::RouteSelectLayerVia, "through"), (Action::RouteSelectLayerBlindVia, "blind"), (Action::RouteSelectLayerMicroVia, "micro")] {
         s.run(action);
         assert_eq!(s.tools.via_card, Some(via_type), "{via_type}");
@@ -73,7 +73,7 @@ fn the_via_actions_open_the_layer_card_of_their_via_type_only_while_a_route_runs
 
 #[test]
 fn the_break_track_action_splits_the_track_under_the_pointer_in_one_undo_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
     let middle = s
         .engine
@@ -97,7 +97,7 @@ fn the_break_track_action_splits_the_track_under_the_pointer_in_one_undo_step() 
 
 #[test]
 fn route_selected_and_from_end_start_a_looping_route_and_skip_goes_on_to_the_next_anchor() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let (id, _) = unrouted_pad(&mut s);
     for (action, from_end) in [(Action::RouteSelected, false), (Action::RouteSelectedFromEnd, true)] {
         s.set_selection(HashSet::from([id]));
@@ -123,7 +123,7 @@ fn two_unrouted_pads(s: &mut State) -> (Kiid, Kiid) {
 
 #[test]
 fn route_selected_visits_the_anchors_in_the_order_that_the_items_were_selected() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let (a, b) = two_unrouted_pads(&mut s);
     let anchor = |s: &State, id: Kiid| {
         let answer = s.engine.as_ref().unwrap().query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).unwrap();
@@ -142,7 +142,7 @@ fn route_selected_visits_the_anchors_in_the_order_that_the_items_were_selected()
 
 #[test]
 fn a_route_of_route_selected_is_one_undo_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let (id, _) = unrouted_pad(&mut s);
     let other = s.engine.as_ref().unwrap().query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).unwrap()["anchors"][0]["other"].clone();
     let target = V2::new(other[0].as_i64().unwrap() as i32, other[1].as_i64().unwrap() as i32);
@@ -161,7 +161,7 @@ fn a_route_of_route_selected_is_one_undo_step() {
 
 #[test]
 fn breaking_a_locked_track_asks_first_and_the_confirmation_breaks_it_in_one_undo_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
     let track = first_long_track(&s).expect("the board has a long horizontal track");
     s.engine_apply(Call { command: "board_item.lock".into(), args: json!({ "ids": [track.to_string()], "mode": "lock" }) }).unwrap();
@@ -191,7 +191,7 @@ fn breaking_a_locked_track_asks_first_and_the_confirmation_breaks_it_in_one_undo
 
 #[test]
 fn the_track_drag_setting_chooses_what_the_mouse_drag_of_a_track_does_and_the_keys_keep_their_mode() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let track = first_long_track(&s).expect("the board has a long horizontal track");
     for (setting, router_drag, free_angle) in [(0, false, false), (1, true, false), (2, true, true)] {
         s.ui.pcbnew.editing_track_drag_action = setting;
@@ -214,7 +214,7 @@ fn the_track_drag_setting_chooses_what_the_mouse_drag_of_a_track_does_and_the_ke
 
 #[test]
 fn the_layer_card_of_a_via_opens_at_the_end_point_of_the_track() {
-    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return crate::test_skip::skipped() };
     s.canvases[crate::shell::BOARD].set_viewport([1440.0, 860.0]);
     let end = head_end(&s).expect("the route has a head end");
     let point = screen(&s, end);
@@ -228,7 +228,7 @@ fn the_layer_card_of_a_via_opens_at_the_end_point_of_the_track() {
 
 #[test]
 fn the_arrow_keys_walk_the_rows_of_the_size_card_and_enter_chooses_the_row() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let press = |s: &mut State, key: rune::Key| super::super::size_card::on_key(s, &rune::KeyEvent { key, mods: Mods::default() }, &mut rune::Tx::default());
     s.run(Action::RouteCustomSize);
     assert!(!press(&mut s, rune::Key::Enter), "Enter before a row is walked is left to the fields");
@@ -250,7 +250,7 @@ fn head_shape(s: &mut State) -> Vec<String> {
 
 #[test]
 fn the_corner_mode_actions_set_the_corner_of_the_head_and_the_switch_walks_the_four_modes() {
-    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return crate::test_skip::skipped() };
     for (action, mode) in [
         (Action::RouteCornerArc90, "rounded_90"),
         (Action::RouteCorner90, "mitered_90"),
@@ -274,7 +274,7 @@ fn the_corner_mode_actions_set_the_corner_of_the_head_and_the_switch_walks_the_f
 
 #[test]
 fn the_switch_posture_action_swaps_the_straight_and_the_diagonal_part_of_the_head() {
-    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return crate::test_skip::skipped() };
     let end = head_end(&s).expect("the route has a head end");
     let point = screen(&s, V2::new(end.x - 6_000_000, end.y + 2_500_000));
     moved(&mut s, point, Mods::default());
@@ -289,7 +289,7 @@ fn the_switch_posture_action_swaps_the_straight_and_the_diagonal_part_of_the_hea
 #[test]
 fn the_via_actions_end_the_head_in_a_via_and_a_second_press_takes_the_via_back() {
     for action in [Action::RoutePlaceVia, Action::RoutePlaceBlindVia, Action::RoutePlaceMicroVia] {
-        let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+        let Some(mut s) = routing_from_an_unrouted_pad() else { return crate::test_skip::skipped() };
         let end = head_end(&s).expect("the route has a head end");
         let point = screen(&s, V2::new(end.x + 6_000_000, end.y + 2_500_000));
         moved(&mut s, point, Mods::default());
@@ -305,17 +305,17 @@ fn the_via_actions_end_the_head_in_a_via_and_a_second_press_takes_the_via_back()
 #[test]
 fn the_nine_router_actions_have_the_keys_of_kicad() {
     let s = State::blank();
-    for (action, key) in [
-        (Action::RoutePlaceVia, "V"),
-        (Action::RoutePlaceBlindVia, "Alt+Shift+V"),
-        (Action::RoutePlaceMicroVia, "Ctrl+V"),
-        (Action::RouteSwitchPosture, "/"),
-        (Action::RouteCornerNext, "Ctrl+/"),
-        (Action::RouteCorner45, "Ctrl+W"),
-        (Action::RouteCorner90, "Ctrl+Alt+W"),
-        (Action::RouteCornerArc45, "Ctrl+Shift+W"),
-        (Action::RouteCornerArc90, "Alt+W"),
+    for (action, chord) in [
+        (Action::RoutePlaceVia, "v"),
+        (Action::RoutePlaceBlindVia, "alt+shift+v"),
+        (Action::RoutePlaceMicroVia, "mod+v"),
+        (Action::RouteSwitchPosture, "slash"),
+        (Action::RouteCornerNext, "mod+slash"),
+        (Action::RouteCorner45, "mod+w"),
+        (Action::RouteCorner90, "mod+alt+w"),
+        (Action::RouteCornerArc45, "mod+shift+w"),
+        (Action::RouteCornerArc90, "alt+w"),
     ] {
-        assert_eq!(s.keymap.caps(action).join("+"), key, "{action:?}");
+        assert_eq!(s.keymap.caps(action), rune::Keybind::new(chord).chords()[0].keycaps_on(rune::KeyPlatform::current()), "{action:?}");
     }
 }

@@ -15,10 +15,10 @@ fn press(rt: &mut rune::Runtime<State>, key: &str) {
 
 #[test]
 fn no_view_tab_is_lit_while_the_manager_covers_the_board_and_a_press_on_any_tab_returns_to_it() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     let lit = |rt: &rune::Runtime<State>| super::layout_tests::rect_of(rt, "view-indicator")[2];
     assert!(lit(&rt) > 0.0, "the board tab is lit over the board");
-    rt.update(|s: &mut State, _| s.manager.shown = true);
+    rt.update(|s: &mut State, _| s.run(super::keymap::Action::ProjectManager));
     rt.frame(1.0 / 60.0);
     assert_eq!(lit(&rt), 0.0, "the manager covers the board: no tab is lit");
     press(&mut rt, "view-Board");

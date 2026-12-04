@@ -17,6 +17,7 @@ kelvin-api.workspace = true
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
 kelvin-cli = { path = "../cli" }
+kelvin-plugins.workspace = true
 rune = { workspace = true, features = ["tooling", "native-file-dialog"] }
 rune-kit.workspace = true
 wgpu.workspace = true

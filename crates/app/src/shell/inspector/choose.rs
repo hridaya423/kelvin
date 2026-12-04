@@ -157,6 +157,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
     let count = options.len();
     let filter = filtered(list).then(|| {
         text_input(search, ty::LABEL)
+            .color(c.ink)
             .key("choose-search")
             .label(if list == ChoiceList::Nets { "Filter nets" } else { "Filter fonts" })
             .single_line()

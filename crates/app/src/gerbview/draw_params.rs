@@ -98,6 +98,7 @@ impl State {
 fn field(s: &State, key: &'static str, label: &'static str, unit: &'static str, pick: fn(&mut State) -> &mut TextEdit, edit: &TextEdit) -> El {
     let c = &s.theme.c;
     let input = text_input(edit, ty::LABEL)
+        .color(c.ink)
         .key(key)
         .label(label)
         .single_line()

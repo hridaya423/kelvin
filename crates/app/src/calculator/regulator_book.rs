@@ -136,7 +136,7 @@ impl Book {
     pub fn write_data_file(&mut self) -> bool {
         let tool = format!("kelvin {BUILD_VERSION}");
         let text = regulator_data::format(&self.list, &DateTime::now().iso8601(), &tool);
-        if fs::write(self.data_filename(), text).is_err() {
+        if kelvin_engine::atomic_file::write(self.data_filename().as_ref(), text.as_bytes()).is_err() {
             return false;
         }
         self.changed = false;

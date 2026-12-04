@@ -7,7 +7,7 @@ use kelvin_engine::pcb::pad::{Pad, PadAttrib};
 
 use crate::model3d::synth::SMALLEST_DRILL_NM;
 
-fn has_placeholder_drill(pad: &Pad) -> bool {
+pub(super) fn has_placeholder_drill(pad: &Pad) -> bool {
     let size = pad.padstack.drill.size;
     pad.attribute == PadAttrib::Pth && (1..SMALLEST_DRILL_NM).contains(&size.x.max(size.y))
 }

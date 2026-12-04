@@ -21,7 +21,7 @@ fn footprints(s: &State) -> usize {
 
 #[test]
 fn a_copied_footprint_pastes_as_a_new_selected_footprint_and_a_cut_removes_the_original() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let before = footprints(&s);
     select_footprints(&mut s, &["U1"]);
     let text = s.selection_text().expect("the selection copies");
@@ -36,7 +36,7 @@ fn a_copied_footprint_pastes_as_a_new_selected_footprint_and_a_cut_removes_the_o
 
 #[test]
 fn an_empty_selection_copies_nothing() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     assert!(s.selection_text().is_none());
 }
 
@@ -46,7 +46,7 @@ fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad
     use kelvin_engine::geom::V2;
     assert_eq!(image_size(V2 { x: 297_000_000, y: 210_000_000 }), (3508, 2480), "A4 at 300 pixels per inch");
     assert_eq!(image_size(V2 { x: 1_189_000_000, y: 841_000_000 }), (5600, 3961), "A0 stops at 5,600 pixels");
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.set_view(super::View::Schematic);
     s.run(super::keymap::Action::DrawSheetOnClipboard);
     assert_eq!(s.clipboard, Some(Clip::SheetImage));
@@ -61,7 +61,7 @@ fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad
 fn copy_as_text_in_the_board_editor_takes_the_shown_text_of_the_selected_texts_and_fields() {
     use super::keymap::Action;
     use serde_json::json;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     s.engine_apply(kelvin_engine::core::Call { command: "board.add_text".into(), args: json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": " Hello board " }) }).expect("the text is added");
     let text = s.last_added[0];
@@ -134,7 +134,7 @@ fn interactive_cut_copy_and_paste_go_through_the_clipboard_of_windows() {
 
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut rt = rune::Runtime::new(State::blank(), |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
     let memory = rune::clipboard::memory();

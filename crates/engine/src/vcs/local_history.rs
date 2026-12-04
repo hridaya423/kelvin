@@ -353,7 +353,7 @@ impl LocalHistory {
                 let Ok(kind) = entry.file_type() else { continue };
                 if kind.is_dir() {
                     find(&entry.path(), found);
-                } else if kind.is_file() && name.starts_with('~') && name.ends_with(".lck") {
+                } else if kind.is_file() && name.starts_with('~') && name.ends_with(".lck") && !crate::project::lockfile::is_held_by_this_user(&entry.path()) {
                     found.push(entry.path());
                 }
             }

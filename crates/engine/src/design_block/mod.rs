@@ -229,7 +229,7 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
                 }
             }
             FileOp::Write { path, text } => {
-                crate::settings::json_settings::atomic_write(path, text.as_bytes())
+                crate::atomic_file::write(path, text.as_bytes())
                     .map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::Parts(writes) => {

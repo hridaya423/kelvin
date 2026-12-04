@@ -175,6 +175,7 @@ pub fn status(s: &State) -> El {
                 .on_press(|s: &mut State| s.run(Action::SwitchKeymap))
                 .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
         }))
+        .children(crate::update_notice::notice(s))
         .children(s.engine.is_some().then(|| text(if unsaved(s) { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")
         .h(space::STATUS_H)

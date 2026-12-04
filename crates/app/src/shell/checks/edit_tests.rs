@@ -9,8 +9,7 @@ use super::super::super::open;
 use super::super::super::{State, View};
 use super::super::edit::{CheckPick, Level, exclude, marker_menu, pick_now, press_row};
 use super::{Checker, Section, Severity};
-
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
+use crate::test_ref::reference;
 
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).unwrap();
@@ -27,7 +26,7 @@ fn copy_dir(source: &Path, target: &Path) {
 fn opened(name: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-checks-panel-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(PIC), &dir);
+    copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     (s, dir)
@@ -280,7 +279,7 @@ fn common_checker_excludemarker_runs_on_the_selected_erc_marker_in_the_schematic
 
 #[test]
 fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item() {
-    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("inject-drc") else { return };
+    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("inject-drc") else { return crate::test_skip::skipped() };
     let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
     let args = serde_json::json!({ "severity": "error", "message": "Injected by a plugin", "items": [footprint.to_string()], "point": [1_000_000, 2_000_000] });
     s.engine_apply(kelvin_engine::core::Call { command: "board.inject_marker".into(), args }).unwrap();

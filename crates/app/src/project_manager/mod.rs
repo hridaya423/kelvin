@@ -167,7 +167,7 @@ fn locking() -> bool {
     session()
 }
 
-fn project_of(path: &Path) -> PathBuf {
+pub(crate) fn project_of(path: &Path) -> PathBuf {
     crate::shell::open::project_file(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -285,6 +285,10 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
         s.manager.shown = false;
         return;
     }
+    s.before_leaving_the_project(move |s| open_in_place(s, file, override_foreign));
+}
+
+pub(crate) fn open_in_place(s: &mut State, file: PathBuf, override_foreign: bool) {
     close_current(s);
     let Some(locks) = claim(s, &file, override_foreign) else { return };
     remember(&file);
@@ -298,9 +302,19 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
 }
 
 pub fn close(s: &mut State) {
-    close_current(s);
-    s.switch_project(None);
-    start(s);
+    s.before_leaving_the_project(|s| {
+        close_current(s);
+        s.switch_project(None);
+        start(s);
+    });
+}
+
+pub fn release(s: &mut State, keep_history_open: bool) {
+    if keep_history_open {
+        s.manager.locks.clear();
+    } else {
+        close_current(s);
+    }
 }
 
 pub fn saved(s: &State) {
@@ -317,9 +331,9 @@ fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
     project.and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path)
 }
 
-fn open_directory(ask: Ask, project: Option<&Path>) -> Option<PathBuf> {
+fn open_directory(ask: Ask, project: Option<&Path>, stock: Option<PathBuf>) -> Option<PathBuf> {
     match ask {
-        Ask::OpenDemo => welcome::demo_folder().or_else(|| browse_directory(project)),
+        Ask::OpenDemo => welcome::demo_folder_in(stock).or_else(|| browse_directory(project)),
         _ => browse_directory(project),
     }
 }
@@ -430,7 +444,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             });
         }
         Ask::OpenProject | Ask::OpenDemo => {
-            let directory = open_directory(ask, project.as_deref());
+            let directory = open_directory(ask, project.as_deref(), kelvin_engine::project::env_vars::stock_data_dir());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
             let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
             tx.open_file(options, |s: &mut State, result, _| {

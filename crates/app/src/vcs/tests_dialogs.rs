@@ -62,7 +62,7 @@ fn log(s: &State) -> serde_json::Value {
 
 #[test]
 fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_that_were_typed() {
-    let Some((directory, mut s)) = started("commit") else { return };
+    let Some((directory, mut s)) = started("commit") else { return crate::test_skip::skipped() };
     std::fs::write(directory.join("assembly.md"), "first line\n").unwrap();
     std::fs::write(directory.join("notes.md"), "left out\n").unwrap();
     s.vcs_refresh();
@@ -95,7 +95,7 @@ fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_th
 
 #[test]
 fn the_branch_dialog_starts_on_the_current_branch_adds_a_new_name_and_switches_to_an_existing_one() {
-    let Some((directory, mut s)) = started("switch") else { return };
+    let Some((directory, mut s)) = started("switch") else { return crate::test_skip::skipped() };
     run(&mut s, "vcs.commit", json!({ "paths": ["pic_programmer.kicad_pro"], "message": "First", "author_name": "Ada", "author_email": "ada@example.com" }));
     s.vcs.new_branch = TextEdit::new("");
     s.vcs_open_section(Section::Branches);
@@ -120,7 +120,7 @@ fn the_branch_dialog_starts_on_the_current_branch_adds_a_new_name_and_switches_t
 
 #[test]
 fn the_restore_dialog_lists_snapshots_shows_the_details_and_restores_the_selected_one() {
-    let Some((directory, mut s)) = started("restore") else { return };
+    let Some((directory, mut s)) = started("restore") else { return crate::test_skip::skipped() };
     let project = VcsProject::of(s.engine.as_ref().unwrap());
     let file = directory.join("fp-lib-table");
     std::fs::write(&file, "version one\n").unwrap();

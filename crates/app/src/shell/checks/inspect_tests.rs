@@ -6,8 +6,7 @@ use super::super::super::open;
 use super::super::super::{State, View};
 use super::super::Checker;
 use super::{Block, blocks, kind_of};
-
-const DEMOS: &str = "D:/kelvin/ref/kicad/demos";
+use crate::test_ref::reference;
 
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).unwrap();
@@ -24,7 +23,7 @@ fn copy_dir(source: &Path, target: &Path) {
 fn opened(name: &str, project: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-checks-inspect-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(&Path::new(DEMOS).join(project), &dir);
+    copy_dir(&reference("kicad/demos").join(project), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join(format!("{project}.kicad_pro")), s.look(), None).unwrap());
     (s, dir)
@@ -150,7 +149,7 @@ fn a_bus_to_net_conflict_marker_offers_the_bus_syntax_help_and_the_entry_opens_t
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("erc_test_dynamic_power_symbol_subsheet.kicad_sch");
-    fs::copy("D:/kelvin/ref/kicad/qa/data/eeschema/erc_test_dynamic_power_symbol_subsheet.kicad_sch", &file).unwrap();
+    fs::copy(reference("kicad/qa/data/eeschema/erc_test_dynamic_power_symbol_subsheet.kicad_sch"), &file).unwrap();
     let mut s = State::blank();
     s.install(open::open(&file, s.look(), None).unwrap());
     s.run(Action::RunErc);
@@ -192,7 +191,7 @@ fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_li
     let footprint = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some());
     let Some(footprint) = footprint else {
         let _ = fs::remove_dir_all(dir);
-        return;
+        return crate::test_skip::skipped();
     };
     s.selected = [footprint].into_iter().collect();
     s.diff_selected_footprint();

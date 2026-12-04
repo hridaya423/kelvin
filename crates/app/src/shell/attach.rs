@@ -14,6 +14,7 @@ use rune::Waker;
 use serde_json::{Value, json};
 
 use super::model::{AgentSession, Proposal};
+use super::plugins::Change;
 use super::sheets::box_of;
 use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
@@ -25,11 +26,11 @@ pub struct Pending {
     pub session: u64,
     pub author: String,
     pub revision: u64,
-    pub calls: Vec<Call>,
+    pub change: Change,
     pub changed: HashSet<Kiid>,
     pub bounds: Option<(V2, V2)>,
-    named: Option<Out>,
-    reply: Sender<Result<Value, String>>,
+    pub named: Option<Out>,
+    pub reply: Option<Sender<Result<Value, String>>>,
 }
 
 #[derive(Default)]
@@ -163,10 +164,14 @@ impl State {
 
     fn agent_left(&mut self, session: u64) {
         self.agents.sessions.retain(|s| s.0 != session);
+        self.cancel_agent_run(session);
         if let Some(pending) = self.agents.pending.take_if(|pending| pending.session == session) {
             self.doc.agent.proposal = None;
             self.toast("The agent left", format!("{} disconnected; its proposal was dropped.", pending.author), false);
-            self.rebuild_sheet();
+            match pending.change {
+                Change::Parked(change) if !change.on_board.is_empty() => self.rebuild_board(BoardChange::Items(change.on_board)),
+                _ => self.rebuild_sheet(),
+            }
         }
     }
 
@@ -176,7 +181,9 @@ impl State {
         self.agents.queued.retain(|event| !matches!(event, Event::Call { .. }));
         if let Some(pending) = self.agents.pending.take() {
             self.doc.agent.proposal = None;
-            let _ = pending.reply.send(Err(refused(pending.named, "the user opened another project; the proposal was dropped", "summary shows the project that is open now")));
+            if let Some(reply) = pending.reply {
+                let _ = reply.send(Err(refused(pending.named, "the user opened another project; the proposal was dropped", "summary shows the project that is open now")));
+            }
         }
     }
 
@@ -198,6 +205,9 @@ impl State {
             let _ = reply.send(Err("the app has no project open".into()));
             return;
         };
+        if matches!(tool, "execute" | "plugin") {
+            return self.plugin_agent_call(session, tool, args, reply);
+        }
         if TOOLS.iter().any(|def| def.name == tool) {
             return self.agent_tool(session, tool, args.clone(), reply);
         }
@@ -315,6 +325,10 @@ impl State {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
         }
+        if self.native.running() {
+            let _ = reply.send(Err("a script runs; try again when it ends".into()));
+            return;
+        }
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
         let sheets = self.sheets.as_ref();
         let preview = engine.preview_batch_with(&calls, |design, diff| {
@@ -354,7 +368,7 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        self.agents.pending = Some(Pending { session, author, revision, calls, changed, bounds: None, named, reply });
+        self.agents.pending = Some(Pending { session, author, revision, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -368,10 +382,21 @@ impl State {
     }
 
     pub fn ghost(&mut self) -> bool {
-        let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
+        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
-        let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, &self.ui.eeschema)));
-        let Ok((_, Some(mut built))) = built else { return false };
+        let eeschema = &self.ui.eeschema;
+        let scene = |design: &kelvin_engine::core::Design| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, eeschema));
+        let built = match &mut pending.change {
+            Change::Calls(calls) => engine.preview_batch_with(calls, |design, _| scene(design)).ok().and_then(|(_, built)| built),
+            Change::Parked(change) => engine
+                .inspect_parked(&mut change.parked, |design, diff| {
+                    let drawn = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|c| c.document.ends_with(".kicad_sch"));
+                    drawn.then(|| scene(design)).flatten()
+                })
+                .ok()
+                .flatten(),
+        };
+        let Some(mut built) = built else { return false };
         built.scene.dim_normal = true;
         let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
         for &h in changed.iter().filter(|h| !built.backgrounds.contains(h)) {
@@ -391,33 +416,38 @@ impl State {
     pub fn settle_proposal(&mut self, accept: bool) {
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
-        let title = describe(&pending.calls);
+        let Pending { session, author, revision, change, named, reply, .. } = pending;
+        let calls = match change {
+            Change::Calls(calls) => calls,
+            Change::Parked(change) => return self.settle_parked(*change, reply, named, accept),
+        };
+        let reply = reply.expect("an agent's calls carry its reply");
+        let title = describe(&calls);
         if !accept {
-            let _ = pending.reply.send(Err(refused(pending.named, "the user rejected the proposal", "ask the user what to change, or propose something else")));
+            let _ = reply.send(Err(refused(named, "the user rejected the proposal", "ask the user what to change, or propose something else")));
             self.toast("Proposal rejected", title, false);
             self.rebuild_sheet();
             return;
         }
         let engine = self.engine.as_mut().expect("a proposal needs a project");
-        if engine.revision() != pending.revision {
-            let Pending { session, calls, named, reply, .. } = pending;
+        if engine.revision() != revision {
             self.toast("The design changed", "The proposal now shows what it does to the current design. Review it again.", false);
             return self.propose(session, calls, named, reply);
         }
-        let author = Author::Agent { name: pending.author.clone() };
-        let applied = match pending.named {
-            Some(out) => facade::apply_resolved(engine, pending.calls, author).map(|(edited, applied)| (json!({ "text": out.text(&edited, &edited.next) }), applied)).map_err(|error| (out.error(&error), error.cause)),
-            None => engine.apply(Transaction { label: title.clone(), author, calls: pending.calls }).map(|applied| (to_value(&applied), applied)).map_err(|error| (error.to_string(), error.to_string())),
+        let agent = Author::Agent { name: author.clone() };
+        let applied = match named {
+            Some(out) => facade::apply_resolved(engine, calls, agent).map(|(edited, applied)| (json!({ "text": out.text(&edited, &edited.next) }), applied)).map_err(|error| (out.error(&error), error.cause)),
+            None => engine.apply(Transaction { label: title.clone(), author: agent, calls }).map(|applied| (to_value(&applied), applied)).map_err(|error| (error.to_string(), error.to_string())),
         };
         let board = match applied {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
-                let _ = pending.reply.send(Ok(answer));
-                self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
+                let _ = reply.send(Ok(answer));
+                self.toast("Proposal accepted", format!("{title}, by {author}."), true);
                 board
             }
             Err((answer, cause)) => {
-                let _ = pending.reply.send(Err(answer));
+                let _ = reply.send(Err(answer));
                 let words = self.refusal_words(cause);
                 self.toast("Proposal failed", words, false);
                 BoardChange::None

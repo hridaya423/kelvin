@@ -11,7 +11,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 fn a_barcode_placed_by_its_form_is_selected_and_its_hidden_layer_is_shown() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -36,7 +36,7 @@ fn a_barcode_placed_by_its_form_is_selected_and_its_hidden_layer_is_shown() {
 fn a_text_and_a_text_box_placed_by_their_forms_are_selected() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -65,7 +65,7 @@ fn a_text_and_a_text_box_placed_by_their_forms_are_selected() {
 fn the_text_box_form_takes_the_size_style_angle_lock_and_border_before_the_commit() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());

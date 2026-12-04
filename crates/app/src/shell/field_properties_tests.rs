@@ -49,7 +49,7 @@ fn text(s: &State, name: &str) -> String {
 
 #[test]
 fn text_item_properties_edits_the_text_attributes_of_one_field_of_the_selected_symbol() {
-    let Some((mut s, symbol)) = schematic() else { return };
+    let Some((mut s, symbol)) = schematic() else { return crate::test_skip::skipped() };
     assert!(s.doc.selection.as_ref().unwrap().actions.contains(&ItemAction::FieldProperties));
     s.item_action(ItemAction::FieldProperties);
     let form = s.palette.form.as_mut().expect("the dialog opens for one symbol");
@@ -86,7 +86,7 @@ fn text_item_properties_edits_the_text_attributes_of_one_field_of_the_selected_s
 
 #[test]
 fn text_item_properties_needs_one_selected_item() {
-    let Some((mut s, _)) = schematic() else { return };
+    let Some((mut s, _)) = schematic() else { return crate::test_skip::skipped() };
     s.set_selection(std::collections::HashSet::new());
     s.item_action(ItemAction::FieldProperties);
     assert!(s.palette.form.is_none());
@@ -113,7 +113,7 @@ fn press(s: &mut State, label: &str) {
 
 #[test]
 fn the_field_dialog_adds_a_user_field_to_the_symbol_and_deletes_it_and_keeps_the_mandatory_fields() {
-    let Some((mut s, symbol)) = schematic() else { return };
+    let Some((mut s, symbol)) = schematic() else { return crate::test_skip::skipped() };
     s.item_action(ItemAction::FieldProperties);
     let before = field_names(&s, symbol);
     press(&mut s, "Add Field");
@@ -132,7 +132,7 @@ fn the_field_dialog_adds_a_user_field_to_the_symbol_and_deletes_it_and_keeps_the
 
 #[test]
 fn the_field_dialog_lists_the_template_fields_that_the_symbol_lacks_and_ok_adds_the_one_that_is_set() {
-    let Some((mut s, symbol)) = schematic() else { return };
+    let Some((mut s, symbol)) = schematic() else { return crate::test_skip::skipped() };
     s.engine_call(kelvin_engine::core::Call { command: "field_name_templates.set".into(), args: json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }) });
     s.item_action(ItemAction::FieldProperties);
     let form = s.palette.form.as_mut().unwrap();
@@ -152,7 +152,7 @@ fn the_field_dialog_lists_the_template_fields_that_the_symbol_lacks_and_ok_adds_
 
 #[test]
 fn text_item_properties_offers_the_unit_with_the_reference_of_a_multi_unit_symbol_and_sets_it() {
-    let Some((mut s, _)) = schematic() else { return };
+    let Some((mut s, _)) = schematic() else { return crate::test_skip::skipped() };
     let multi = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
@@ -192,7 +192,7 @@ fn text_item_properties_offers_the_unit_with_the_reference_of_a_multi_unit_symbo
 
 #[test]
 fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice_fills_the_footprint_field() {
-    let Some((mut s, id)) = schematic() else { return };
+    let Some((mut s, id)) = schematic() else { return crate::test_skip::skipped() };
     s.item_action(ItemAction::FieldProperties);
     let dialog = s.palette.form.as_ref().and_then(|form| form.dialog).expect("the dialog opens");
     let button = dialog.buttons.iter().find(|button| button.label == "Choose Footprint").expect("the form has the button");
@@ -208,7 +208,7 @@ fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice
     assert!(chooser.footprints && chooser.for_field == Some("text"));
     chooser.filter = rune::TextEdit::new("R_0603");
     super::chooser::search_again(&mut s);
-    let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+    let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return crate::test_skip::skipped() };
     super::chooser::pick(&mut s, Some(0));
     assert!(s.chooser.is_none(), "the choice closes the chooser");
     assert_eq!(s.palette.form.as_ref().unwrap().values().get("text"), Some(&json!(chosen)), "the text of the field is the chosen footprint");
@@ -225,7 +225,7 @@ fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice
 
 #[test]
 fn text_item_properties_disables_the_text_of_a_generated_field_and_enables_it_for_the_others() {
-    let Some((mut s, id)) = schematic() else { return };
+    let Some((mut s, id)) = schematic() else { return crate::test_skip::skipped() };
     s.engine_call(kelvin_engine::core::Call { command: "symbol.field_add".into(), args: json!({ "id": id.to_string(), "name": "${QUANTITY}" }) });
     s.item_action(ItemAction::FieldProperties);
     let read_only = |s: &State| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == "text").unwrap().read_only;

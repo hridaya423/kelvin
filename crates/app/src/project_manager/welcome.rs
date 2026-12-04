@@ -107,7 +107,11 @@ fn card(project: &Path, kind: Kind) -> Card {
 }
 
 pub fn demo_folder() -> Option<PathBuf> {
-    kelvin_engine::project::env_vars::stock_data_dir().map(|dir| dir.join("demos")).filter(|folder| folder.is_dir())
+    demo_folder_in(kelvin_engine::project::env_vars::stock_data_dir())
+}
+
+pub(super) fn demo_folder_in(stock: Option<PathBuf>) -> Option<PathBuf> {
+    stock.map(|dir| dir.join("demos")).filter(|folder| folder.is_dir())
 }
 
 fn demos() -> Vec<PathBuf> {

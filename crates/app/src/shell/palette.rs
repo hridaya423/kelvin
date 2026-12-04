@@ -52,6 +52,7 @@ pub enum Target {
     Menu(&'static str),
     Language(usize),
     Plugin(usize),
+    Native(String),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -123,7 +124,19 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
         name: Some(def.name),
         meta: ENGINE_META.to_owned(),
     });
-    actions.chain(commands).collect()
+    actions.chain(commands).chain(natives(s)).collect()
+}
+
+fn natives(s: &State) -> Vec<Runnable> {
+    if !matches!(s.ui.view, View::Board | View::Schematic) {
+        return Vec::new();
+    }
+    let listed = s.native.listed().map(|plugin| {
+        let meta = if plugin.scope == kelvin_plugins::Scope::Project { "Project plugin" } else { "Plugin" };
+        Runnable { target: Target::Native(plugin.manifest.id.clone()), label: plugin.manifest.name.clone(), name: None, meta: meta.to_owned() }
+    });
+    let broken = s.native.broken().iter().map(|broken| Runnable { target: Target::Native(broken.id.clone()), label: broken.id.clone(), name: None, meta: "Plugin with an error".to_owned() });
+    listed.chain(broken).collect()
 }
 
 #[cfg(test)]
@@ -378,6 +391,8 @@ pub fn search(s: &State) -> Vec<Group> {
         groups.push(Group { title: "Recent".to_owned(), hits: pick(&s.palette.recent) });
         let suggested: Vec<Target> = SUGGESTED.iter().map(|&a| Target::Command(a)).filter(|t| !s.palette.recent.contains(t)).collect();
         groups.push(Group { title: "Suggested".to_owned(), hits: pick(&suggested) });
+        let plugins: Vec<Target> = natives(s).into_iter().map(|r| r.target).filter(|t| !s.palette.recent.contains(t)).take(RECENT).collect();
+        groups.push(Group { title: "Plugins".to_owned(), hits: pick(&plugins) });
         groups.retain(|g| !g.hits.is_empty());
         return groups;
     }
@@ -386,7 +401,8 @@ pub fn search(s: &State) -> Vec<Group> {
         for (at, r) in all.iter().enumerate() {
             let by_label = fuzzy_score(&pq, &r.label);
             let by_name = r.name.and_then(|name| fuzzy_score(&pq, name)).map(|score| score - 10);
-            let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).filter_map(|(_, word)| fuzzy_score(&pq, word)).map(|score| score + KEYWORD_BONUS).max();
+            let plugin = matches!(r.target, Target::Native(_)).then_some("plugin");
+            let by_keyword = KEYWORDS.iter().filter(|(action, _)| r.target == Target::Command(*action)).map(|(_, word)| *word).chain(plugin).filter_map(|word| fuzzy_score(&pq, word)).map(|score| score + KEYWORD_BONUS).max();
             let Some((score, labelled)) = [(by_label, true), (by_name, false), (by_keyword, false)].into_iter().filter_map(|(score, labelled)| Some((score?, labelled))).reduce(|a, b| if b.0 > a.0 { b } else { a }) else { continue };
             let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };
             found.push((score + recency(s, &r.target) - engine, r.label.len(), (at, labelled)));
@@ -479,6 +495,7 @@ fn verb(s: &State, hit: &Hit) -> String {
         Target::Menu(_) => String::new(),
         Target::Language(_) => "Set the language".into(),
         Target::Plugin(_) => "Run the plugin".into(),
+        Target::Native(_) => "Open the plugin".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
             Some(Place::Board { .. }) => "Show on the board".into(),
@@ -495,7 +512,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) | Target::Native(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -563,6 +580,11 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
         }
         Target::Language(index) => s.select_language(index),
         Target::Plugin(index) => s.run_plugin(index),
+        Target::Native(ref id) => {
+            let id = id.clone();
+            s.palette.remember(hit.target);
+            s.open_plugin(&id, tx);
+        }
         Target::Engine(_) | Target::Menu(_) => {}
         Target::Part(index) => s.travel_to_component(index, true),
         Target::Violation(id) => {
@@ -1208,7 +1230,7 @@ mod tests {
     fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
         let source = std::path::Path::new("C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard");
         if !source.is_dir() {
-            return;
+            return crate::test_skip::skipped();
         }
         let dir = std::env::temp_dir().join(format!("kelvin-palette-speed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

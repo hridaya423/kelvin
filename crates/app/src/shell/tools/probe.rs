@@ -60,7 +60,7 @@ mod tests {
     fn a_probe_click_on_a_sheet_below_the_root_adds_the_net_of_that_sheet() {
         let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
         if !source.is_dir() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate().is_err() {
-            return;
+            return crate::test_skip::skipped();
         }
         let directory = std::env::temp_dir().join(format!("kelvin-probe-sheet-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
@@ -107,7 +107,7 @@ mod tests {
         use rune::{Key, KeyEvent, Mods, Tx};
         let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
         if !source.is_dir() {
-            return;
+            return crate::test_skip::skipped();
         }
         let directory = std::env::temp_dir().join(format!("kelvin-probe-keys-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);

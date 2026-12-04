@@ -83,8 +83,9 @@ fn summary(report: &Value) -> String {
     )
 }
 
-pub(crate) fn save(path: &Path, text: String) -> Result<(), String> {
-    kelvin_engine::fab::replace_file(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
+pub(crate) fn save(engine: &mut Engine, path: &Path) -> Result<(), String> {
+    engine.backup_before_first_save().map_err(|failed| failed.to_string())?;
+    kelvin_engine::atomic_file::write(path, engine.design().render(DocId::Board).as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn run(args: &[String]) -> Outcome {
@@ -112,7 +113,7 @@ pub fn run(args: &[String]) -> Outcome {
     if report["placed"] == 0 {
         stdout.push_str("Nothing placed: the board is unchanged\n");
     } else if !options.dry_run {
-        if let Err(message) = save(&options.output, engine.design().render(DocId::Board)) {
+        if let Err(message) = save(&mut engine, &options.output) {
             return Outcome { code: 1, stdout, stderr: format!("{message}\n"), ..Outcome::default() };
         }
         stdout.push_str(&format!("Saved {}\n", options.output.display()));
@@ -125,19 +126,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saving_replaces_the_board_instead_of_truncating_it() {
+    fn a_stitched_board_is_saved_as_a_save_is_with_a_backup_of_the_project_and_without_truncating_it() {
         let directory = std::env::temp_dir().join(format!("kelvin-stitch-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
-        let (board, other) = (directory.join("b.kicad_pcb"), directory.join("other-name.kicad_pcb"));
-        let _ = std::fs::remove_file(&other);
-        std::fs::write(&board, "old board").unwrap();
+        let (board, other) = (directory.join("b.kicad_pcb"), directory.join("other-name"));
+        let before = "(kicad_pcb (version 20241229) (generator \"pcbnew\"))";
+        std::fs::write(directory.join("b.kicad_pro"), "{}").unwrap();
+        std::fs::write(&board, before).unwrap();
         std::fs::hard_link(&board, &other).unwrap();
-        save(&board, "new board".to_string()).unwrap();
-        assert_eq!(std::fs::read_to_string(&board).unwrap(), "new board");
-        assert_eq!(std::fs::read_to_string(&other).unwrap(), "old board", "the old bytes were never written over");
-        let mut left: Vec<_> = std::fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().file_name()).collect();
-        left.sort();
-        assert_eq!(left, ["b.kicad_pcb", "other-name.kicad_pcb"]);
+        let mut engine = Engine::open(&board).unwrap();
+        save(&mut engine, &board).unwrap();
+        assert_ne!(std::fs::read_to_string(&board).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), before, "the old bytes were never written over");
+        let history = std::process::Command::new("git").arg("-C").arg(directory.join(".history")).args(["show", "Save_before-kelvin_1:b.kicad_pcb"]).output().unwrap();
+        let zipped = directory.join("b-backups").is_dir();
+        assert!(zipped || String::from_utf8_lossy(&history.stdout) == before, "the board as it was is kept");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

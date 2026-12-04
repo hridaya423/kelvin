@@ -8,7 +8,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 #[test]
 fn a_cross_probe_flashes_the_selection_every_half_second_and_ends_with_it_restored_only_with_the_setting_on() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
@@ -40,7 +40,7 @@ fn a_cross_probe_flashes_the_selection_every_half_second_and_ends_with_it_restor
 #[test]
 fn a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_gets_it_even_when_the_view_does_not_move() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());

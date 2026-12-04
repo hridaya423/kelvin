@@ -19,7 +19,7 @@ fn board_text(s: &State) -> String {
 
 #[test]
 fn save_a_copy_writes_the_board_and_a_project_and_keeps_the_open_board() {
-    let Some((directory, mut s)) = board_copy("save-copy") else { return };
+    let Some((directory, mut s)) = board_copy("save-copy") else { return crate::test_skip::skipped() };
     s.run(Action::SaveCopy);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");
     assert!(!s.take_save_board(&mut rune::Tx::default()), "once");
@@ -35,7 +35,7 @@ fn save_a_copy_writes_the_board_and_a_project_and_keeps_the_open_board() {
 
 #[test]
 fn save_as_writes_the_board_with_its_changes_and_opens_the_new_file() {
-    let Some((directory, mut s)) = board_copy("save-as") else { return };
+    let Some((directory, mut s)) = board_copy("save-as") else { return crate::test_skip::skipped() };
     s.run(Action::SaveAs);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");
     let target = folder("as-target");
@@ -53,7 +53,7 @@ fn save_as_writes_the_board_with_its_changes_and_opens_the_new_file() {
 
 #[test]
 fn save_as_in_the_schematic_editor_writes_every_sheet_and_a_project_and_keeps_the_open_one() {
-    let Some((directory, mut s)) = board_copy("sch-save-as") else { return };
+    let Some((directory, mut s)) = board_copy("sch-save-as") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Schematic);
     s.run(Action::SaveAs);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");

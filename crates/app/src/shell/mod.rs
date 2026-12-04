@@ -53,6 +53,8 @@ mod hud;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
+mod bell;
+pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
@@ -70,6 +72,8 @@ mod layout_tests;
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
+pub(crate) mod test_keys;
 #[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
@@ -100,6 +104,7 @@ mod pcb;
 mod ratsnest;
 mod probe;
 mod sync_selection;
+mod saving;
 mod kiway;
 mod view_events;
 #[cfg(test)]
@@ -259,6 +264,7 @@ mod web_help;
 mod language;
 mod plugin_directory;
 pub(crate) mod plugin_runner;
+mod plugins;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -338,7 +344,6 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
@@ -534,10 +539,13 @@ pub struct State {
     returned: Option<Box<engine_away::Prepared>>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
-    saving: Option<Saving>,
+    saving: Option<saving::Saving>,
+    after_backup: Option<saving::Deferred>,
     library_load: Option<library_load::LibraryLoad>,
     parts_job: Option<chooser_online::PartsJob>,
     pub waker: Option<Waker>,
+    pub(crate) leaving: leaving::Leaving,
+    pub(crate) updates: crate::update_notice::Updates,
     pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -555,6 +563,7 @@ pub struct State {
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
+    native: plugins::Native,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
@@ -652,6 +661,9 @@ pub fn init() -> State {
     let extra: Vec<String> = launch_args.iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
     let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
+    if args.headless() {
+        s.take_the_theme_of_a_snapshot(args.theme.as_deref());
+    }
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
@@ -811,9 +823,11 @@ impl State {
             defer_refresh: false,
             net_colors: None,
             saving: None,
+            after_backup: None,
             library_load: None,
             parts_job: None,
             waker: None,
+            updates: Default::default(),
             navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
@@ -831,6 +845,7 @@ impl State {
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
+            native: plugins::Native::default(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
@@ -891,6 +906,7 @@ impl State {
             last_changed: 0,
             vcs: Box::default(),
             autosave: Default::default(),
+            leaving: Default::default(),
             find_bar: None,
             console: None,
             auto_repeat: Default::default(),
@@ -915,12 +931,21 @@ pub fn setup(s: &mut State, waker: Waker) {
         s.open_project(path, waker.clone());
     }
     s.background_jobs.set_notify(Some(waker.clone()));
+    crate::update_notice::start(&mut s.updates, waker.clone());
     s.waker = Some(waker);
+    s.start_first_save_backup();
     s.sync_api_server();
     s.start_queued_gerbers();
 }
 
 impl State {
+    #[cfg(test)]
+    pub(crate) fn save_in_background_for_test(&mut self) -> bool {
+        self.waker = Some(std::sync::Arc::new(|| {}));
+        self.first_frame = true;
+        self.save() && self.saving.is_some()
+    }
+
     #[cfg(test)]
     pub(crate) fn open_for_test(&mut self, path: &std::path::Path) {
         self.install(open::open(path, self.look(), None).unwrap());
@@ -984,8 +1009,10 @@ impl State {
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
         self.vcs_refresh();
+        self.plugins_opened();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
+        self.start_first_save_backup();
     }
 
     pub fn reopen(&mut self) {
@@ -1369,7 +1396,7 @@ impl State {
             return None;
         }
         self.finish_board_rebuild();
-        let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
+        let board = &self.ghost_board().or_else(|| self.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board.clone()))?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
@@ -1781,36 +1808,6 @@ impl State {
         }
     }
 
-    fn save_all(&mut self) {
-        if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            self.save();
-            return;
-        }
-        if self.ui.view == View::Symbol && !self.commit_symbol_field() {
-            return;
-        }
-        let symbols = self.ui.view == View::Symbol;
-        let Some(engine) = self.engine.as_mut() else { return };
-        let copy = engine.design().library(kelvin_engine::core::design::SCHEMATIC_COPY);
-        let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| Some(*doc) != copy).filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
-        let mut written = Vec::new();
-        for doc in docs {
-            if !symbols && engine.design().library_footprint(doc).board_origin.is_some() {
-                continue;
-            }
-            match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
-                Ok(files) => written.extend(files),
-                Err(error) => return self.toast("Not saved", words::save_failure(&error.to_string(), false), false),
-            }
-        }
-        if written.is_empty() {
-            return self.toast("Nothing to save", "No library changed since the last save.", false);
-        }
-        let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
-        self.toast("Saved", names.join(", "), false);
-        self.refresh(BoardChange::None);
-    }
-
     fn expand_all_libraries(&mut self, expand: bool) {
         if chooser::expand_all(self, expand) {
             return;
@@ -1842,7 +1839,7 @@ impl State {
             self,
             &format!("Save changes to \"{name}\" before closing?"),
             |s| {
-                s.save();
+                s.save_now();
                 s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
             },
             move |s| {
@@ -1852,94 +1849,6 @@ impl State {
                 go(s);
             },
         );
-    }
-
-    pub(super) fn save(&mut self) -> bool {
-        self.finish_saving();
-        let Some(engine) = self.engine.as_mut() else { return false };
-        let saved = engine.save_board_later().map_err(|error| error.to_string());
-        let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
-        match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
-            Ok((files, None)) if files.is_empty() => {
-                self.toast("Nothing to save", "No document changed since the last save.", false);
-                true
-            }
-            Ok((files, None)) => {
-                self.saved(&files);
-                true
-            }
-            Ok((files, Some(writes))) => {
-                let waker = self.waker.clone();
-                let documents = writes.documents();
-                let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
-                    let written = writes.write().map_err(|error| error.to_string());
-                    if let Some(waker) = waker {
-                        waker();
-                    }
-                    written
-                });
-                match writing {
-                    Ok(writing) => self.saving = Some(Saving { files, documents, writing: Some(writing) }),
-                    Err(error) => self.save_failed(&documents, error.to_string()),
-                }
-                if self.waker.is_some() && self.first_frame {
-                    return true;
-                }
-                self.finish_saving();
-                self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
-            }
-            Err(error) => {
-                self.toast_save_failed(&error.to_string());
-                false
-            }
-        }
-    }
-
-    pub(super) fn save_now(&mut self) -> bool {
-        let saved = self.save();
-        self.finish_saving();
-        saved && self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
-    }
-
-    fn saved(&mut self, files: &[PathBuf]) {
-        let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-        self.toast("Saved", names.join(", "), false);
-        self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
-        self.autosave_saved();
-        self.vcs_refresh();
-        crate::project_manager::saved(self);
-    }
-
-    fn save_failed(&mut self, documents: &[DocId], error: String) {
-        if let Some(engine) = self.engine.as_mut() {
-            for &doc in documents {
-                engine.mark_unsaved(doc);
-            }
-        }
-        self.toast_save_failed(&error);
-    }
-
-    fn take_saved(&mut self) -> bool {
-        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(JoinHandle::is_finished);
-        if self.saving.is_none() || !(finished || rune::is_headless()) {
-            return false;
-        }
-        self.finish_saving();
-        true
-    }
-
-    pub(crate) fn finish_saving(&mut self) {
-        let Some(mut saving) = self.saving.take() else { return };
-        let Some(writing) = saving.writing.take() else { return };
-        let started = std::time::Instant::now();
-        let written = writing.join().unwrap_or_else(|_| Err("The save stopped before it finished.".into()));
-        if rune::is_headless() {
-            eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
-        }
-        match written {
-            Ok(_) => self.saved(&saving.files),
-            Err(error) => self.save_failed(&saving.documents, error),
-        }
     }
 
     pub fn run(&mut self, a: Action) {
@@ -2758,7 +2667,14 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
         },
         _ => false,
     };
-    match s.keymap.actions(ev, tx, s.area()).as_slice() {
+    let mut candidates = s.keymap.actions(ev, tx, s.area());
+    if s.tools.active.is_none() {
+        candidates.retain(|action| !matches!(action, Action::RouteUndoSegment | Action::DrawDeleteLastPoint));
+    }
+    if candidates.first() == Some(&Action::Delete) {
+        candidates.truncate(1);
+    }
+    match candidates.as_slice() {
         [Action::Undo | Action::Redo] => true,
         [Action::HighContrastToggle | Action::HighContrastCycle | Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom] => s.ui.view == View::Board,
         [action] => edit_tail::defers(*action) && shown_board_current(),
@@ -2793,6 +2709,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = modal_open(s);
+    if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.native.running() {
+        s.cancel_plugin_run();
+        return true;
+    }
     if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && tx.focused().is_some_and(|key| !key.starts_with("canvas")) && let Some(canvas) = canvas_key(s) {
         tx.focus(canvas, tx.focus_visible());
         return true;
@@ -2828,20 +2748,6 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         tx.live_only();
     }
     true
-}
-
-struct Saving {
-    files: Vec<PathBuf>,
-    documents: Vec<DocId>,
-    writing: Option<JoinHandle<Result<(), String>>>,
-}
-
-impl Drop for Saving {
-    fn drop(&mut self) {
-        if let Some(writing) = self.writing.take() {
-            let _ = writing.join();
-        }
-    }
 }
 
 fn board_only(engine: &Engine, diff: &Diff) -> bool {
@@ -2961,11 +2867,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
-    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
+    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
+    let called = s.agent_events() | s.plugins_poll() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
@@ -3053,9 +2959,9 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
-            Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
-            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
-            None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
+            Some(blocks) => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).child(blocks),
+            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).children(search_pane::view(s)),
+            None if s.net_inspector.is_some() => col().gap(8.0).child(row().child(layers_panel::collapsed(s))).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),
@@ -3084,13 +2990,16 @@ fn right(s: &State, room: f32) -> El {
     }
     column = column.w(inspector::WIDTH);
     let room = room - toasts::lane(s);
+    let plugin = matches!(s.opening, Opening::Ready).then(|| plugins::panel(s)).flatten().filter(|_| matches!(s.ui.view, View::Board | View::Schematic));
+    let plugged = plugin.is_some();
+    column = column.children(plugin);
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
     let violation_owns = checks_shown && violation_owns_selection(s);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if violation_owns {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector).on_press(|s: &mut State| s.ui.selected_violation = None)
-        } else if s.ui.inspector_open {
+        } else if s.ui.inspector_open && !plugged {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
                 (false, _) => 0.0,
@@ -3107,7 +3016,7 @@ fn right(s: &State, room: f32) -> El {
         });
     }
     if checks_shown {
-        column = column.child(match (s.ui.checks_open, compact_checks) {
+        column = column.child(match (s.ui.checks_open && !plugged, compact_checks) {
             (false, _) => collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks),
             (true, true) => checks::compact(s),
             (true, false) => checks::view(s),
@@ -3129,8 +3038,8 @@ pub(super) fn canvas_key(s: &State) -> Option<String> {
 }
 
 fn top_center(s: &State) -> Option<El> {
-    let session = s.doc.agent.session.as_ref()?;
-    Some(col().gap(8.0).items_center().child(agent::presence(s, session)).children(s.doc.agent.proposal.as_ref().map(|p| agent::proposal(s, p))))
+    let (session, proposal) = (s.doc.agent.session.as_ref(), s.doc.agent.proposal.as_ref());
+    (session.is_some() || proposal.is_some()).then(|| col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p))))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -3530,6 +3439,22 @@ fn close_up_3d(s: &mut State) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("plugin-palette", plugins::scenes::palette),
+    ("plugin-form", plugins::scenes::form),
+    ("plugin-suggestions", plugins::scenes::suggestions),
+    ("plugin-proposal", plugins::scenes::proposal),
+    ("plugin-aligned", plugins::scenes::aligned),
+    ("plugin-failed", plugins::scenes::failed),
+    ("plugin-proposal-sheet", plugins::scenes::sheet),
+    ("plugin-running", plugins::scenes::running),
+    ("plugin-proposal-dark", |s| {
+        plugins::scenes::proposal(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("plugin-form-dark", |s| {
+        plugins::scenes::form(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("background-jobs", background_jobs::scene),
     ("nets", |s| {
         s.set_view(View::Board);
@@ -3735,6 +3660,7 @@ Produce PCB")),
     ("move-free-pad", tools::free_pad_scene),
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
+    ("update-notice", |s| crate::update_notice::scene(&mut s.updates)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("layer-viewports", |s| layers_panel::viewports::scene(s, false)),
     ("layer-viewport-switcher", |s| layers_panel::viewports::scene(s, true)),
@@ -4631,7 +4557,7 @@ Produce PCB")),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-        s.choose_symbols_to_import("Amplifier_Operational".into(), "D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym".into());
+        s.choose_symbols_to_import("Amplifier_Operational".into(), std::path::PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_owned())).join("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym"));
         confirm::mark_rows(s, None, false);
     }),
     ("update-symbol-fields", |s| {
@@ -5483,6 +5409,8 @@ Produce PCB")),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
     ("autosave-recovery-none", crate::autosave::scenes::recovery_none_checked),
+    ("recover-unsaved", crate::autosave::scenes::unsaved_after_crash),
+    ("recover-unsaved-newer-files", crate::autosave::scenes::unsaved_over_newer_files),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -5726,6 +5654,8 @@ impl State {
         std::mem::swap(&mut fresh.manager, &mut self.manager);
         std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
         std::mem::swap(&mut fresh.palette, &mut self.palette);
+        std::mem::swap(&mut fresh.updates, &mut self.updates);
+        self.leaving.hand_to(&mut fresh.leaving);
         fresh.waker = self.waker.take();
         fresh.ui.layer_colors = self.ui.layer_colors;
         fresh.ui.toasts = std::mem::take(&mut self.ui.toasts);

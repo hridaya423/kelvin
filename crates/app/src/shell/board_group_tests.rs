@@ -47,7 +47,7 @@ fn on(first: bool) -> (i32, i32) {
 
 #[test]
 fn a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in_place_of_its_members() {
-    let Some(f) = fixture() else { return };
+    let Some(f) = fixture() else { return crate::test_skip::skipped() };
     let (x, y) = on(true);
     assert_eq!(picked(&f.s, x, y), [f.group], "the click on a member takes the group");
     assert_eq!(picked(&f.s, 155_000_000, 110_000_000), [f.outside], "a track of no group stays itself");
@@ -57,7 +57,7 @@ fn a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in
 
 #[test]
 fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
-    let Some(mut f) = fixture() else { return };
+    let Some(mut f) = fixture() else { return crate::test_skip::skipped() };
     f.s.set_selection(HashSet::from([f.group]));
     assert!(disabled(&f.s, &Target::Command(Action::GroupEnter)).is_none(), "one selected group can be entered");
     assert!(disabled(&f.s, &Target::Command(Action::GroupLeave)).is_some(), "no group is entered yet");
@@ -74,7 +74,7 @@ fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
 
 #[test]
 fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_selection_is_cleared() {
-    let Some(mut f) = fixture() else { return };
+    let Some(mut f) = fixture() else { return crate::test_skip::skipped() };
     f.s.set_selection(HashSet::from([f.group]));
     f.s.run(Action::GroupEnter);
     f.s.ui.pointer = Some(screen(&f.s, V2::new(155_000_000, 110_000_000)));
@@ -91,7 +91,7 @@ fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_se
 
 #[test]
 fn a_double_click_on_a_member_of_a_group_enters_the_group() {
-    let Some(mut f) = fixture() else { return };
+    let Some(mut f) = fixture() else { return crate::test_skip::skipped() };
     let (x, y) = on(true);
     f.s.ui.pointer = Some(screen(&f.s, V2::new(x, y)));
     click_at_cursor(&mut f.s, false);
@@ -103,7 +103,7 @@ fn a_double_click_on_a_member_of_a_group_enters_the_group() {
 
 #[test]
 fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_painter_and_a_group_that_is_neither_gets_none() {
-    let Some(mut f) = fixture() else { return };
+    let Some(mut f) = fixture() else { return crate::test_skip::skipped() };
     let frames = |s: &State| super::tools::overlay(s).len();
     assert_eq!(frames(&f.s), 0, "no group is selected or entered");
     f.s.set_selection(HashSet::from([f.group]));
@@ -123,7 +123,7 @@ fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_paint
 
 #[test]
 fn a_group_selected_on_its_own_and_an_entered_group_get_the_frame_and_the_members_of_an_entered_group_do_not() {
-    let Some(mut f) = fixture() else { return };
+    let Some(mut f) = fixture() else { return crate::test_skip::skipped() };
     assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "no frame while no group is selected or entered");
     f.s.set_selection(HashSet::from([f.group]));
     assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "a group selected on its own gets the frame");

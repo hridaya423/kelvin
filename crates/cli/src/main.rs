@@ -1,4 +1,5 @@
 mod mcp;
+mod plugin_tools;
 mod render;
 mod session;
 
@@ -27,6 +28,8 @@ fn main() {
     }
     let outcome = if argv.get(1).is_some_and(|command| command == "lib") {
         kelvin_cli::parts::run(&argv[2..])
+    } else if argv.get(1).is_some_and(|command| command == "plugin") {
+        kelvin_cli::plugin::run(&argv[2..])
     } else if kelvin_cli::cli::pcb_studio::wanted(&argv) {
         kelvin_cli::cli::pcb_studio::run(&argv)
     } else if argv.get(1).is_some_and(|command| command == "render") {

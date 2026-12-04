@@ -44,7 +44,7 @@ fn leftover_copies() -> Vec<PathBuf> {
 #[test]
 fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let directory = std::env::temp_dir().join(format!("kelvin-plot-memory-test-{}", std::process::id()));
     let saved = plot_current_page_svg(&mut s, &directory);
     let root = s.engine.as_ref().unwrap().design().file(kelvin_engine::core::DocId::Screen(0)).to_path_buf();
@@ -66,7 +66,7 @@ fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
 #[test]
 fn open_file_after_plot_is_a_pdf_option_that_names_the_written_pdf() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.plot();
     let form = s.palette.form.as_ref().unwrap();
     assert!(form.fields.iter().any(|f| f.def.name == "open_file_after_plot"), "the form has the option");
@@ -115,7 +115,7 @@ fn colours(svg: &str) -> std::collections::BTreeSet<String> {
 #[test]
 fn the_output_mode_writes_a_pdf_an_svg_a_dxf_and_a_postscript_file() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     assert!(plot_with(&mut s, "mode-pdf", "pdf", |_| {}).starts_with(b"%PDF"));
     assert!(svg_of(&mut s, "mode-svg", |_| {}).contains("<svg"));
     assert!(String::from_utf8_lossy(&plot_with(&mut s, "mode-dxf", "dxf", |_| {})).contains("SECTION"));
@@ -125,7 +125,7 @@ fn the_output_mode_writes_a_pdf_an_svg_a_dxf_and_a_postscript_file() {
 #[test]
 fn the_page_size_plots_the_size_of_each_sheet_or_one_chosen_size_and_the_drawing_sheet_can_be_left_out() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let sheet = svg_of(&mut s, "size-auto", |_| {});
     let ansi_a = svg_of(&mut s, "size-a", |form| form.choose("page_size", "A"));
     assert_ne!(sheet, ansi_a, "a chosen size changes the page");
@@ -137,7 +137,7 @@ fn the_page_size_plots_the_size_of_each_sheet_or_one_chosen_size_and_the_drawing
 #[test]
 fn the_color_theme_the_black_and_white_mode_and_the_background_colour_change_the_colours_of_the_plot() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let themes = choices_of(&mut s, "color_theme");
     if themes.len() >= 2 {
         let first = svg_of(&mut s, "theme-first", |form| form.choose("color_theme", &themes[0]));
@@ -154,7 +154,7 @@ fn the_color_theme_the_black_and_white_mode_and_the_background_colour_change_the
 #[test]
 fn the_minimum_line_width_widens_the_thin_lines_of_the_plot() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let thin = svg_of(&mut s, "width-default", |_| {});
     let wide = svg_of(&mut s, "width-wide", |form| form.fill_number("min_pen_width", 1.0));
     assert_ne!(thin, wide);
@@ -165,7 +165,7 @@ fn the_minimum_line_width_widens_the_thin_lines_of_the_plot() {
 #[test]
 fn a_design_variant_plots_the_value_that_the_variant_sets() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let base = svg_of(&mut s, "variant-base", |_| {});
     let id = {
         let schematic = s.engine.as_ref().unwrap().design().schematic();
@@ -188,7 +188,7 @@ fn a_design_variant_plots_the_value_that_the_variant_sets() {
 #[test]
 fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_pdf() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let on = plot_with(&mut s, "pdf-on", "pdf", |_| {});
     let popups = plot_with(&mut s, "pdf-popups", "pdf", |form| form.toggle("pdf_property_popups", false));
     assert!(popups.len() < on.len(), "{} against {}", popups.len(), on.len());
@@ -217,7 +217,7 @@ fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_
 #[test]
 fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_or_black_and_white() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.print_schematic();
     let form = s.palette.form.as_mut().expect("Print opens its form on the schematic view");
     form.choose("black_and_white", "Color");

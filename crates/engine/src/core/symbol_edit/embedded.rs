@@ -61,6 +61,6 @@ impl Engine {
         let file = held.embedded_files.0.get(name).ok_or_else(|| format!("The symbol has no embedded file '{name}'."))?;
         let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
             .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
-        crate::settings::json_settings::atomic_write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+        crate::atomic_file::write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
     }
 }

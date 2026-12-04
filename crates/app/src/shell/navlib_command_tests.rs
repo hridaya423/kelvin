@@ -19,7 +19,7 @@ fn opened() -> Option<State> {
 
 #[test]
 fn a_command_id_of_the_device_runs_the_action_of_that_name_and_an_empty_or_unknown_id_does_nothing() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     let before = s.viewer3d.camera.projection_type;
     assert_eq!(set_active_command(&mut s, ""), Ok(()));
     assert_eq!(set_active_command(&mut s, "3DViewer.Control.noSuchAction"), Ok(()));
@@ -32,7 +32,7 @@ fn a_command_id_of_the_device_runs_the_action_of_that_name_and_an_empty_or_unkno
 
 #[test]
 fn a_command_of_the_device_is_refused_while_a_dialog_is_open() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     s.open_preferences();
     assert!(super::modal_open(&s));
     let before = s.viewer3d.camera.projection_type;

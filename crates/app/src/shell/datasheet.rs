@@ -274,7 +274,7 @@ echo \"$1\" > \"{}\"
         };
         std::fs::write(&viewer, body).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::PermissionsExt::set_mode(&mut std::fs::metadata(&viewer).unwrap().permissions(), 0o755);
+        std::fs::set_permissions(&viewer, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let file = directory.join("part.pdf");
         let mut child = run_pdf_viewer(&viewer.to_string_lossy(), &file).expect("the viewer starts");
         assert!(child.wait().unwrap().success());

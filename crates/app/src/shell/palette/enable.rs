@@ -19,6 +19,9 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
+        Target::Native(_) if !open => return Some("Open a project first."),
+        Target::Native(_) if s.native.running() => return Some("A plugin is running."),
+        Target::Native(_) if s.agents.pending.is_some() => return Some("Review the proposal first."),
         _ => return None,
     };
     let engine = s.engine.as_ref();

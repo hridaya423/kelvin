@@ -906,7 +906,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (routing, lent) = (r.routing, !r.dragging && !r.looping);
     if routing {
         let args = json!({ "at": at(s, cursor) });
-        if lent && s.waker.is_some() {
+        if lent && s.waker.is_some() && !s.loads_wait {
             send_move(s, args);
         } else {
             step(s, "route.move", args);

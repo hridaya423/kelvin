@@ -60,4 +60,23 @@ The app already has a boundary for a panic on the DRC thread: the thread works o
 
 ## Evidence after the fix
 
-In work: release build of the fixed app and CLI; the same reproductions; `zones-compare` and `drc-compare` on the PC.
+The fixed binaries are `cargo build --release -p kelvin-app -p kelvin-cli` at `f67f1371d`, copied into a copy of the published bundle (macOS `fix/Kelvin.app`, Windows `D:/kelvin/build/tmp-v02-drccrash/fix/Kelvin`), so the stock data and settings are the release's.
+
+| Run (same command before and after) | Release | Fixed |
+| --- | --- | --- |
+| macOS app `--scene drc` issue21482, `RAYON_NUM_THREADS=4` | exit 134, stack overflow, 2 s | exit 0, 41 s, 973 violations (759 errors, 214 warnings, creepage included) |
+| same, `RAYON_NUM_THREADS=2` | exit 134 | exit 0, 36 s |
+| same, default threads, `RUST_MIN_STACK` 512 KB / 1 MB | exit 134 / 134 | exit 0 / 0 |
+| macOS CLI `pcb drc --refill-zones` issue21482, 2 threads | exit 134, stack overflow | exit 0, "Found 973 violations" |
+| Windows app issue21482, 4 and 2 threads | `thread '<unknown>' has overflowed its stack` | exit 0 (56 s, 48 s), no overflow |
+| Windows CLI `pcb drc --refill-zones` issue21482, 2 threads | stack overflow | exit 0, "Found 973 violations" |
+| macOS app, whole corpus (307), 4 threads, stock libraries | 306 exit 0, 1 exit 134 | 307 exit 0 (summed time 5,006 s vs 6,253 s) |
+| macOS app, whole corpus, `RUST_MIN_STACK=512 KB` | issue21482 aborts | 307 exit 0 |
+| macOS app, rules nested 5,000 deep (`(`, `!`, `-`) | exit 134 at open (`kelvin-board-lookups`) | exit 0, board checked |
+
+Gates on the Windows PC (`pc-sh drccrash`, `perf` profile, fixed code):
+
+- `zones-compare` (Kelvin's fills against KiCad's stored fills): boards 159 equal, 0 different, 0 without oracle; zones 6,769 equal, 0 different, 0 open. issue21482 alone has 3,954 zone fills.
+- `drc-compare` (whole corpus against the stored `kicad-cli pcb drc` output): differences listing empty (`differences-56684.txt`, 0 bytes), every per-type count equal; 10 min 14 s.
+
+Tests: `cargo test -p kelvin-engine --lib -- zone_fill libeval::tests` 86 passed on macOS (both pins and the zone-filler suite). `xtask comments`: 0 forbidden.

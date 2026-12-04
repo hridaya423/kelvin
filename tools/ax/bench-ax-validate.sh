@@ -1,12 +1,12 @@
 #!/bin/bash
 # Runs on the Windows PC from the lane's checkout (through pc-sh): for each task, the pass check must fail on the
 # seeded copy and pass on a hand-solved copy. Usage: sh tools/ax/bench-ax-validate.sh <task>...
-v=D:/kelvin/build/bench-ax/validate
+v=C:/kelvin-build/tmp-v02-bench/validate
 export KELVIN_REF=D:/kelvin/ref KELVIN_KICAD_CONFIG=C:/kelvin-build/kicad-config
 kcli=C:/kelvin-build/kcli
 demos=D:/kelvin/ref/kicad/demos
 kipython() { KICAD_CONFIG_HOME=C:/kelvin-build/kicad-config KICAD_CACHE_HOME=C:/kelvin-build/kicad-cache BENCH_AX_STOCK=D:/KiCad/share/kicad D:/KiCad/bin/python.exe "$@"; }
-xtask=D:/kelvin/build/target-v02-bench/debug/xtask.exe
+xtask=$CARGO_TARGET_DIR/debug/xtask.exe
 for t in "$@"; do
   d=$v/t$t
   rm -rf $d; mkdir -p $d/seeded $d/solved

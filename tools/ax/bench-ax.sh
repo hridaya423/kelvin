@@ -1,21 +1,22 @@
 #!/bin/zsh
 # Usage: tools/ax/bench-ax.sh <label> <kelvin|kicad|both|check-kelvin|check-kicad> <task>...
 # Both arms run and are checked on the Windows PC (the Mac disk is at its floor, orchestrator's note of 2026-12-04 16:10).
-# Build first: pc-sh bench 'cargo build -p xtask && cargo build --release -p kelvin-cli --bin kelvin'.
+# Build first: pc-sh bench 'cargo xtask tasks && cargo build --release -p kelvin-cli --bin kelvin' (binaries and boards on drive C).
 # Agent runs go one at a time; each check runs in the background beside the next agent run.
-# The PC keeps each run in D:/kelvin/build/bench-ax/runs/<label>/<arm>/tNN; records come back to ~/kelvin-build/tmp-bench/runs.
+# The PC keeps each run in C:/kelvin-build/tmp-v02-bench/runs/<label>/<arm>/tNN; records come back to ~/kelvin-build/tmp-bench/runs.
 set -u
 label=$1; mode=$2; shift 2
 root=$HOME/kelvin-build/tmp-bench/runs/$label
-pc_root=D:/kelvin/build/bench-ax/runs/$label
-kelvin=${BENCH_AX_KELVIN:-D:/kelvin/build/target-v02-bench/release/kelvin.exe}
+pc_root=C:/kelvin-build/tmp-v02-bench/runs/$label
+kelvin=${BENCH_AX_KELVIN:-C:/kelvin-build/target-v02-bench/release/kelvin.exe}
 mkdir -p $root
 
 pc() {
   ssh -o BatchMode=yes win-pc bash -s <<EOF 2>&1 | grep -v -E "mux_client|ControlSocket"
 cd /d/kelvin/build/v02-bench
-export CARGO_TARGET_DIR=D:/kelvin/build/target-v02-bench CARGO_HOME=D:/kelvin/build/cargo-home CARGO_INCREMENTAL=0
-export TMP=D:/kelvin/build/tmp-v02-bench TEMP=D:/kelvin/build/tmp-v02-bench
+export CARGO_TARGET_DIR=C:/kelvin-build/target-v02-bench CARGO_HOME=D:/kelvin/build/cargo-home CARGO_INCREMENTAL=0
+mkdir -p /c/kelvin-build/tmp-v02-bench/tmp
+export TMP=C:/kelvin-build/tmp-v02-bench/tmp TEMP=C:/kelvin-build/tmp-v02-bench/tmp
 export BENCH_AX_CLAUDE=C:/Users/mukes/bin/npm-global/node_modules/@anthropic-ai/claude-code/bin/claude.exe
 $1
 sh C:/kelvin-build/user-files-check
@@ -24,7 +25,7 @@ EOF
 
 fetch() {
   mkdir -p $root/$1/$2
-  ssh -o BatchMode=yes win-pc "cd /d/kelvin/build/bench-ax/runs/$label/$1/$2 && tar -cf - $3" 2>/dev/null | tar -C $root/$1/$2 -xf -
+  ssh -o BatchMode=yes win-pc "cd /c/kelvin-build/tmp-v02-bench/runs/$label/$1/$2 && tar -cf - $3" 2>/dev/null | tar -C $root/$1/$2 -xf -
 }
 
 check() {

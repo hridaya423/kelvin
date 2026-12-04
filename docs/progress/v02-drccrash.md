@@ -79,4 +79,4 @@ Gates on the Windows PC (`pc-sh drccrash`, `perf` profile, fixed code):
 - `zones-compare` (Kelvin's fills against KiCad's stored fills): boards 159 equal, 0 different, 0 without oracle; zones 6,769 equal, 0 different, 0 open. issue21482 alone has 3,954 zone fills.
 - `drc-compare` (whole corpus against the stored `kicad-cli pcb drc` output): differences listing empty (`differences-56684.txt`, 0 bytes), every per-type count equal; 10 min 14 s.
 
-Tests: `cargo test -p kelvin-engine --lib -- zone_fill libeval::tests` 86 passed on macOS (both pins and the zone-filler suite). `xtask comments`: 0 forbidden.
+Tests: `cargo test -p kelvin-engine --lib -- zone_fill libeval::tests` 86 passed on macOS (both pins and the zone-filler suite); the three pin tests 3 passed on Windows. `xtask comments`: 0 forbidden.

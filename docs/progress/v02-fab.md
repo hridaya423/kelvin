@@ -9,8 +9,8 @@ Branch `lane/fab`, worktree `kelvin-wt/fab`. Builds and runs on the Windows PC t
 | --- | --- |
 | 1. `kelvin pcb fab` | done |
 | 2. `kelvin pcb ibom` | done |
-| 3. via stitching | not started |
-| 4. stackup presets and impedance widths | not started |
+| 3. via stitching | done |
+| 4. stackup presets and impedance widths | done |
 
 ## Commands
 
@@ -18,6 +18,10 @@ Branch `lane/fab`, worktree `kelvin-wt/fab`. Builds and runs on the Windows PC t
   writes `gerbers/`, `<board>-<house>-gerbers.zip`, `-bom.csv`, `-cpl.csv`, `-preflight.png`, `-report.json`.
   Exit 0 when no check failed, 5 when the files were written and a check failed.
 - `kelvin pcb ibom BOARD [-o FILE.html] [--tracks]` writes one offline HTML file.
+- `kelvin pcb stitch BOARD --net NAME [--along edge|zone] [--zone UUID] [--spacing MM] [--offset MM]
+  [--via D/d] [-o FILE] [--dry-run]`; engine command `board.stitch_vias`, one undo step.
+- `kelvin pcb stackup --list`, `kelvin pcb stackup [BOARD] --preset ID [--planes L,L] [--gap MM] [-o FILE]`;
+  engine command `board_stackup.apply_preset`, one undo step.
 
 ## Evidence
 
@@ -52,9 +56,45 @@ string `10.0.8-kelvin` to `10.0.8`, and dates, the same masks as `xtask/src/fab_
 
 Generation on the PC (debug): 0.6 s, 1.1 s, 8.3 s. Switching on jetson's fabrication layer: 26 ms.
 
+Search takes references, values, footprints, part numbers and net names; a net name lights the net and
+lists the parts on it.
+
 Judged by eye at 1600x1000 and 390x844, light and dark: table, both board views, ref search with
 highlight, hover tooltip, row selection, keyboard check marks with progress, net highlight, rotation,
 CSV export (content read back in the page).
+
+### Via stitching
+
+Candidates lie on the board outline or zone outline moved inward, evenly spaced. A geometric prefilter drops
+places without room (two or more layers of the net's pours, clearances, holes, via keepouts, board edge). The
+board with the vias is then refilled and checked with the full ported DRC with every error reported; a via
+behind a violation that was not there before is removed and the check repeats until none is new.
+
+Runs on copies of KiCad demos, 2026-12-04, checked a second time by `kicad-cli pcb drc --refill-zones
+--severity-all` on the board before and after:
+
+| Board, net GND | Places | No room | Removed by DRC | Placed | Kelvin DRC before/after | kicad-cli before/after |
+| --- | --- | --- | --- | --- | --- | --- |
+| StickHub | 54 | 34 | 0 | 20 (0.5/0.3) | 0 / 0 | 0 / 0 |
+| RoyalBlue54L-Feather | 76 | 60 | 3 | 13 (0.8/0.4) | 305 / 305 | 305 / 305 |
+| jetson-agx-thor-baseboard | 276 | 124 | 0 | 152 (0.45/0.1) | 1148 / 1148 | 222 / 222 (also with `--all-track-errors`) |
+
+On jetson `kicad-cli` stops `lib_footprint_issues` at its limit of 199 (the private settings folder has no
+library table); no other type is near a limit. The 0.1 mm drill is the board's own GND class.
+
+Tests (`core/stitch_vias.rs`): a two-layer board with a foreign track along one edge; vias keep clear of it,
+no violation is added, one undo restores the board byte for byte. A net poured on one layer is refused.
+
+### Stackup presets
+
+`jlcpcb-2`, `jlcpcb-4-7628`, `jlcpcb-4-3313`, `jlcpcb-6-3313`, `jlcpcb-6-7628`, `pcbway-4`, `pcbway-6`,
+`oshpark-2`, `oshpark-4`; data and source URLs in `fab/stackup/mod.rs`. Widths come from the ported KiCad
+calculators at 1 GHz: microstrip and coupled microstrip synthesis for outer layers, stripline synthesis for
+inner ones. Pair widths on inner layers solve for the target with the coupled stripline model on each side
+and combine the two as KiCad does for an asymmetric single stripline; the table marks off-centre layers.
+The microstrip models leave the solder mask out, so house calculators give slightly narrower outer tracks.
+OSH Park's page gives one Dk (3.61 at 1 GHz) for FR408HR, used for core and prepreg; its changelog of
+2026-01-28 mentions a temporary alternate stackup on some 4 layer orders.
 
 ## Requirement pages (read 2026-12-03)
 
@@ -78,7 +118,8 @@ PCBWay
 OSH Park
 - https://docs.oshpark.com/design-tools/kicad/generating-kicad-gerbers/
 - http://docs.oshpark.com/troubleshooting/naming-pattern/
-- https://docs.oshpark.com/services/two-layer/ and https://docs.oshpark.com/services/four-layer/
+- https://docs.oshpark.com/services/two-layer/ and https://docs.oshpark.com/services/four-layer/ (stackups;
+  four layer read again 2026-12-04)
 
 Rotation corrections: https://github.com/bennymeg/Fabrication-Toolkit `plugins/transformations.csv`,
 commit 038cd1ddbe36c1e013aa3b4f284b0326cc4bdb77, Apache-2.0, vendored as `fab/jlc_rotations.csv`.
@@ -93,8 +134,10 @@ Origin, offset, bottom-side rotation and the footprint field overrides follow it
   to their naming pattern, `.gbrjob` left out of the zip because it lists the old names.
 - Zones are refilled in memory before plotting and checking (JLCPCB and OSH Park ask for it); `--no-refill`
   turns it off. The board file is not written.
-- BOM and placement list the same parts: not DNP, not excluded from the BOM or from position files, with pads.
-  A value `DNP` or a `dnp` field also counts as DNP, as in Fabrication-Toolkit.
+- JLCPCB: BOM and placement list the same parts: not DNP, not excluded from the BOM or from position files,
+  with pads. PCBWay and OSH Park: the placement file is KiCad's own; the BOM lists every part with pads that is
+  neither DNP nor excluded from the BOM. A value `DNP` or a `dnp` field also counts as DNP, as in
+  Fabrication-Toolkit.
 - Part number fields come from the footprint, with the schematic beside the board as a fallback.
 - BOM CSV files start with a UTF-8 mark so that `µ` survives Excel; the PCBWay and OSH Park placement CSV is
   KiCad's own and does not.
@@ -104,6 +147,9 @@ Origin, offset, bottom-side rotation and the footprint field overrides follow it
 - iBOM: own viewer (Canvas2D, gzip data, no library), pin 1 marked on the lit parts, on every part as an
   option.
 
+- Stitching refuses a net whose zones cover fewer than two copper layers; no via goes in a pad, of any net.
+- The DRC engine has an opt-in switch that lifts KiCad's per-code error limits; only stitching uses it.
+
 ## Remaining
 
-Items 3 and 4.
+Measurements to repeat after the last stitching change, then the fresh-eyes pass.

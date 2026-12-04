@@ -57,6 +57,13 @@
       });
     });
     const refIndex = new Map(data.parts.map((part, at) => [part.ref.toLowerCase(), at]));
+    const netIndex = new Map();
+    data.nets.forEach((name, at) => {
+      if (!name) return;
+      netIndex.set(name.toLowerCase(), at);
+      netIndex.set(name.toLowerCase().replace(/^\//, ""), at);
+    });
+    const searchedNet = () => (refIndex.has(state.search.toLowerCase()) ? 0 : netIndex.get(state.search.toLowerCase()) || 0);
 
     const persist = () => store.write({ options, sourced: [...checks.sourced], placed: [...checks.placed] });
     const onSide = (part) => options.side === "FB" || (options.side === "B") === part.back;
@@ -66,12 +73,14 @@
 
     function visibleRows() {
       const words = state.search.toLowerCase().split(/\s+/).filter(Boolean);
+      const net = searchedNet();
       const rows = [];
       for (const group of groups) {
         if (group.dnp && !options.dnp) continue;
-        const here = group.parts.filter((at) => onSide(data.parts[at]));
+        let here = group.parts.filter((at) => onSide(data.parts[at]));
+        if (net) here = here.filter((at) => data.parts[at].pads.some((pad) => pad.n === net));
+        else if (!words.every((word) => group.haystack.includes(word))) continue;
         if (!here.length) continue;
-        if (!words.every((word) => group.haystack.includes(word))) continue;
         rows.push({ group, here });
       }
       const { key, direction } = state.sort;
@@ -750,7 +759,10 @@
     });
 
     function applySearch(text) {
+      const left = searchedNet();
       state.search = text.trim();
+      const net = searchedNet();
+      if (net || left) state.net = net;
       renderTable();
       const at = refIndex.get(state.search.toLowerCase());
       if (at !== undefined && data.parts[at].group !== null) {

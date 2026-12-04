@@ -52,7 +52,6 @@ impl RouterTool {
             let pair = router.mode() == RouterMode::RouteDiffPair;
             let nets = router.get_current_nets();
             let placer = router.placer_mut()?;
-            let fixed_node = placer.current_node(false)?;
             let head_node = placer.current_node(true)?;
             let heads = placer.traces();
             let head_end = placer.current_end();

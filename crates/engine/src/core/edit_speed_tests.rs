@@ -313,3 +313,28 @@ fn the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_und
 fn the_incremental_net_propagation_equals_a_full_propagation_on_jetson() {
     incremental_equals_full(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "nets-jetson");
 }
+
+#[test]
+#[ignore]
+fn the_cost_of_the_board_copy_that_an_edit_makes_while_a_snapshot_is_held_on_jetson() {
+    let Some((engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "copy") else { return };
+    let board = engine.design().pcb().clone();
+    eprintln!("kcount tracks {} footprints {} zones {} drawings {}", board.tracks.len(), board.footprints.len(), board.zones.len(), board.drawings.len());
+    for round in 0..5 {
+        let start = Instant::now();
+        let whole = board.clone();
+        let whole_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        let tracks: Vec<_> = (*board.tracks).clone();
+        let tracks_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        let footprints: Vec<_> = board.footprints.iter().map(|footprint| (**footprint).clone()).collect();
+        let footprints_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        let zones: Vec<_> = (*board.zones).clone();
+        let zones_ms = start.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("kcopy round {round} board (shared parts) {whole_ms:.3} ms, deep copies: tracks {tracks_ms:.2} ms, every footprint {footprints_ms:.2} ms, zones {zones_ms:.2} ms");
+        drop((whole, tracks, footprints, zones));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

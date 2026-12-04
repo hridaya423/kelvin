@@ -430,7 +430,7 @@ mod tests {
         let turned = turntable_camera(camera.clone(), low, high);
         assert!(widest_turn(&turned, low, high) <= start * 1.01, "{} > {start}", widest_turn(&turned, low, high));
 
-        camera.zoom(0.25);
+        camera.zoom(4.0);
         let close = reach(&camera, low, high);
         assert!(close > 1.0);
         assert_eq!(turntable_camera(camera.clone(), low, high).zoom, camera.zoom, "a view on part of the board is the user's framing");

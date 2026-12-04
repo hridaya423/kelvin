@@ -87,6 +87,9 @@ fn options(args: &[String]) -> Result<Options, String> {
     if output.is_some() && board.is_none() {
         return Err("-o needs a board".to_string());
     }
+    if output.is_some() && !targets.is_empty() {
+        return Err("--target writes the tuning profiles into the board's own project file; leave out -o".to_string());
+    }
     Ok(Options { board, output, preset, planes, named_planes: named, gap, targets })
 }
 
@@ -219,5 +222,35 @@ pub fn run(args: &[String]) -> Outcome {
         return failure(1, message);
     }
     stdout.push_str(&format!("\nSaved {}\n", output.display()));
+    if !options.targets.is_empty() {
+        match engine.save_project() {
+            Ok(Some(project)) => stdout.push_str(&format!("Saved {}\n", project.display())),
+            Ok(None) => return failure(1, "the board has no project file to hold the tuning profiles".to_string()),
+            Err(error) => return failure(1, error.to_string()),
+        }
+    }
     Outcome { stdout, ..Outcome::default() }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn targets_land_in_the_project_file_of_the_board() {
+        let dir = std::env::temp_dir().join(format!("kelvin-stackup-targets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let board = dir.join("t.kicad_pcb");
+        std::fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\"))\n").unwrap();
+        std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"track_width\": 0.2}], \"meta\": {\"version\": 4}}}\n").unwrap();
+        let args: Vec<String> = ["--preset", "jlcpcb-4-7628", "--target", "Default=50", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
+        let outcome = super::run(&args);
+        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
+        let project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("t.kicad_pro")).unwrap()).unwrap();
+        assert_eq!(project["tuning_profiles"]["tuning_profiles_impedance_geometric"][0]["profile_name"], "50 ohm", "{}", outcome.stdout);
+        let classes = project["net_settings"]["classes"].as_array().unwrap();
+        assert!(classes.iter().any(|class| class["name"] == "Default" && class["tuning_profile"] == "50 ohm"), "{classes:?}");
+        let with_output: Vec<String> = ["--preset", "jlcpcb-4-7628", "--target", "Default=50", "-o", "x.kicad_pcb", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
+        assert_ne!(super::run(&with_output).code, 0, "the profiles belong to the board's own project");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

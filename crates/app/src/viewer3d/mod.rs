@@ -957,7 +957,7 @@ mod tests {
         let mut board = Board::default();
         board.footprints.push(footprint.into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
-        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, false, &AtomicU8::new(0)).expect("a board without an outline builds");
+        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, Parts::default(), &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 

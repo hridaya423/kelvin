@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::atomic_file::write as atomic_write;
-use crate::http_lib::transport::get_with_headers;
+use crate::http_lib::transport::get_from_one_host;
 use crate::pcb::board::Board;
 use crate::project::backup::sha256_hex;
 use crate::project::env_vars::stock_data_dir;
@@ -20,7 +20,10 @@ pub const REPOSITORY: &str = "https://gitlab.com/api/v4/projects/kicad%2Flibrari
 pub const LIBRARY_TAG: &str = "10.0.8";
 const MANIFEST: &str = "stock.tsv";
 const PARTIAL: &str = ".kelvin-part.";
+const NOT_IN_LIBRARY: &str = "not in KiCad's model library";
 const WORKERS: usize = 4;
+pub const MAX_MODEL_BYTES: u64 = 100_000_000;
+static PARTIALS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn cache_dir() -> Option<PathBuf> {
     Some(user_cache_base()?.join("kelvin").join("10.0").join("3d").join("stock"))
@@ -92,6 +95,20 @@ fn write_manifest(dir: &Path, manifest: &Manifest) -> std::io::Result<()> {
     atomic_write(&dir.join(MANIFEST), text.as_bytes())
 }
 
+pub fn forget_absent(dir: &Path) -> std::io::Result<usize> {
+    let mut manifest = read_manifest(dir);
+    let forgotten = manifest.absent.len();
+    if forgotten > 0 {
+        manifest.absent.clear();
+        write_manifest(dir, &manifest)?;
+    }
+    Ok(forgotten)
+}
+
+fn is_plain_relative(relative: &str) -> bool {
+    !relative.is_empty() && relative.split(['/', '\\']).all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
+}
+
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -129,7 +146,7 @@ fn model_lines(text: &str) -> impl Iterator<Item = &str> {
 
 pub fn stock_model_named(libraries: &[PathBuf], name: &str) -> Option<String> {
     let (stem, extension) = stem_and_extension(name);
-    if stem.is_empty() || stem.contains(['/', '\\']) {
+    if !is_plain_relative(stem) || stem.contains(['/', '\\']) {
         return None;
     }
     let wanted_extension = extension.filter(|extension| matches!(extension.to_ascii_lowercase().as_str(), "step" | "stp" | "wrl"));
@@ -157,7 +174,7 @@ pub fn plan(board: &Board, cache: &ModelCache, stock_footprints: Option<&Path>) 
             }
             let reference = footprint.reference().to_owned();
             let (relative, name) = match library_relative(&model.filename) {
-                Some(relative) if !relative.split(['/', '\\']).any(|part| part == "..") => (Some(relative.replace('\\', "/")), None),
+                Some(relative) if is_plain_relative(relative) => (Some(relative.replace('\\', "/")), None),
                 Some(_) => (None, None),
                 None => {
                     let name = file_name(&model.filename).to_owned();
@@ -165,7 +182,7 @@ pub fn plan(board: &Board, cache: &ModelCache, stock_footprints: Option<&Path>) 
                     (found, Some(name))
                 }
             };
-            let Some(relative) = relative.filter(|relative| !cache.absent_from_stock_library(relative)) else {
+            let Some(relative) = relative.filter(|relative| is_plain_relative(relative) && !cache.absent_from_stock_library(relative)) else {
                 unmatched.push((reference, model.filename.clone()));
                 continue;
             };
@@ -227,6 +244,10 @@ impl Outcome {
         self.fetched.iter().map(|file| file.size).sum()
     }
 
+    pub fn lacked(&self) -> usize {
+        self.failed.iter().filter(|(_, reason)| reason.starts_with(NOT_IN_LIBRARY)).count()
+    }
+
     pub fn offline(&self) -> bool {
         self.fetched.is_empty() && !self.failed.is_empty() && self.failed.iter().all(|(_, reason)| is_offline_reason(reason))
     }
@@ -241,7 +262,7 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 }
 
 fn not_in_library(tag: &str) -> String {
-    format!("not in KiCad's model library {tag}")
+    format!("{NOT_IN_LIBRARY} {tag}")
 }
 
 fn verified(status: u16, headers: &[(String, String)], body: &[u8], tag: &str) -> Result<String, String> {
@@ -256,10 +277,10 @@ fn verified(status: u16, headers: &[(String, String)], body: &[u8], tag: &str) -
         Some(_) => return Err("the download does not match the library's checksum".to_owned()),
         None => return Err("the server sent no checksum".to_owned()),
     }
-    if let Some(size) = header(headers, "x-gitlab-size").and_then(|size| size.parse::<usize>().ok())
-        && size != body.len()
-    {
-        return Err(format!("the download has {} bytes, the library {size}", body.len()));
+    match header(headers, "x-gitlab-size").map(|size| size.parse::<usize>()) {
+        Some(Ok(size)) if size == body.len() => {}
+        Some(Ok(size)) => return Err(format!("the download has {} bytes, the library {size}", body.len())),
+        _ => return Err("the server sent no size".to_owned()),
     }
     Ok(sha256)
 }
@@ -276,11 +297,14 @@ fn loads(path: &Path) -> bool {
 
 fn store(dir: &Path, relative: &str, body: &[u8]) -> Result<(), String> {
     let target = dir.join(relative);
+    if !is_plain_relative(relative) || !target.starts_with(dir) {
+        return Err("the model path leaves the cache folder".to_owned());
+    }
     let parent = target.parent().ok_or("the model path has no folder")?;
     fs::create_dir_all(parent).map_err(|error| format!("the cache folder cannot be made: {error}"))?;
     let name = file_name(relative);
     let (stem, extension) = stem_and_extension(name);
-    let partial = parent.join(format!("{stem}{PARTIAL}{}.{}", std::process::id(), extension.unwrap_or("bin")));
+    let partial = parent.join(format!("{stem}{PARTIAL}{}-{}.{}", std::process::id(), PARTIALS.fetch_add(1, Ordering::Relaxed), extension.unwrap_or("bin")));
     fs::write(&partial, body).map_err(|error| format!("the model cannot be written: {error}"))?;
     if !loads(&partial) {
         let _ = fs::remove_file(&partial);
@@ -304,7 +328,7 @@ fn alternatives(relative: &str) -> Vec<String> {
 fn fetch_one(source: &Source, dir: &Path, relative: &str) -> Result<FetchedFile, String> {
     let mut last = String::new();
     for candidate in alternatives(relative) {
-        let (status, headers, body) = get_with_headers(&source.url(&candidate), &[], true)?;
+        let (status, headers, body) = get_from_one_host(&source.url(&candidate), MAX_MODEL_BYTES)?;
         match verified(status, &headers, &body, &source.tag) {
             Ok(sha256) => {
                 store(dir, &candidate, &body)?;

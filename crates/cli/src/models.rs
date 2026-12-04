@@ -8,7 +8,7 @@ use crate::cli::Outcome;
 use crate::fab::failure;
 
 const USAGE: &str = "usage: kelvin pcb models BOARD [--fetch]\n\
-       kelvin pcb models --cache [--clear]\n\
+       kelvin pcb models --cache [--clear | --forget-missing]\n\
 \n\
 Lists the 3D models that BOARD names and that are not on this machine, and which of them KiCad's\n\
 model library (kicad-packages3D 10.0.8 on gitlab.com) holds. A model outside KiCad's library is\n\
@@ -16,7 +16,9 @@ matched by its file name to the stock footprint of that name.\n\
 --fetch downloads exactly those models into Kelvin's model cache. Each one is checked against\n\
 the library's SHA-256 and size and loaded once before it is kept. The 3D view, studio renders\n\
 and the glb and pcb3d exports use them; KiCad's own commands and the board file do not change.\n\
---cache prints the cache folder and its size; --clear deletes it.";
+A model that the library does not hold is remembered and left out of the next plan.\n\
+--cache prints the cache folder and its size; --clear deletes it; --forget-missing forgets the\n\
+remembered misses and keeps the models.";
 
 const LISTED: usize = 40;
 
@@ -24,7 +26,7 @@ fn cache_dir() -> Result<PathBuf, String> {
     stock::cache_dir().ok_or_else(|| "this machine has no user cache folder (HOME is not set)".to_owned())
 }
 
-fn cache(clear: bool) -> Outcome {
+fn cache(clear: bool, forget_missing: bool) -> Outcome {
     let dir = match cache_dir() {
         Ok(dir) => dir,
         Err(message) => return failure(3, message),
@@ -35,8 +37,14 @@ fn cache(clear: bool) -> Outcome {
             Err(error) => failure(1, format!("{}: {error}", dir.display())),
         };
     }
+    if forget_missing {
+        return match stock::forget_absent(&dir) {
+            Ok(forgotten) => Outcome { stdout: format!("Forgot {forgotten} models that KiCad's library {LIBRARY_TAG} did not hold\n"), ..Outcome::default() },
+            Err(error) => failure(1, format!("{}: {error}", dir.display())),
+        };
+    }
     let manifest = stock::read_manifest(&dir);
-    let stdout = format!("{}\n{} in {} models, {} names matched to stock models\n", dir.display(), megabytes(stock::cache_size(&dir)), manifest.files.len(), manifest.names.len());
+    let stdout = format!("{}\n{} in {} models, {} names matched to stock models, {} not in the library\n", dir.display(), megabytes(stock::cache_size(&dir)), manifest.files.len(), manifest.names.len(), manifest.absent.len());
     Outcome { stdout, ..Outcome::default() }
 }
 
@@ -76,11 +84,11 @@ pub fn run(args: &[String]) -> Outcome {
         return Outcome { stdout: format!("{USAGE}\n"), code: if args.is_empty() { 1 } else { 0 }, ..Outcome::default() };
     }
     let flag = |name: &str| args.iter().any(|arg| arg == name);
-    if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-') && !matches!(arg.as_str(), "--fetch" | "--cache" | "--clear")) {
+    if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-') && !matches!(arg.as_str(), "--fetch" | "--cache" | "--clear" | "--forget-missing")) {
         return failure(1, format!("unknown argument {unknown}\n{USAGE}"));
     }
     if flag("--cache") {
-        return cache(flag("--clear"));
+        return cache(flag("--clear"), flag("--forget-missing"));
     }
     let boards: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
     let [board] = boards.as_slice() else { return failure(1, format!("name one board\n{USAGE}")) };

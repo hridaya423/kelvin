@@ -176,7 +176,11 @@ fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El 
                 bytes => format!("Downloaded 3D models: {} from KiCad's library, used by the 3D view and the studio exports.", kelvin_engine::pcb::model3d::stock::megabytes(bytes)),
             };
             let clear = (p.stock_models > 0).then(|| chip("preferences-stock-models-clear".to_owned(), "Delete downloaded 3D models".to_owned(), false, c).on_press(|s: &mut State| s.preferences_clear_stock_models()));
-            col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(text(line).font(ty::LABEL).color(c.ink).wrap().min_w(0.0)).children(clear)
+            let forget = (p.stock_absent > 0).then(|| {
+                let label = if p.stock_absent == 1 { "Look again for 1 model the library lacked".to_owned() } else { format!("Look again for {} models the library lacked", p.stock_absent) };
+                chip("preferences-stock-models-forget-absent".to_owned(), label, false, c).on_press(|s: &mut State| s.preferences_forget_absent_stock_models())
+            });
+            col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(text(line).font(ty::LABEL).color(c.ink).wrap().min_w(0.0)).child(row().gap(6.0).flex_wrap().children(clear).children(forget))
         }
         Row::MoveKeepsWires => {
             let check = Checkbox::new(p.move_keeps_wires).on_toggle(|s: &mut State| s.preferences_toggle_move_keeps_wires()).build(&p.kit).key("preferences-move-keeps-wires").label(super::wires::LABEL);

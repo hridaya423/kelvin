@@ -108,10 +108,17 @@ impl State {
         };
         let (title, detail) = summary(&outcome);
         self.toast(title, detail, false);
-        if !outcome.fetched.is_empty() || outcome.present > 0 {
+        if !outcome.fetched.is_empty() || outcome.present > 0 || outcome.lacked() > 0 {
             self.viewer3d.forget_models();
         }
         true
+    }
+
+    pub fn forget_absent_stock_models(&mut self) -> Result<usize, String> {
+        let dir = stock::cache_dir().ok_or("This machine has no user cache folder (HOME is not set).")?;
+        let forgotten = stock::forget_absent(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        self.viewer3d.forget_models();
+        Ok(forgotten)
     }
 
     pub fn clear_stock_models(&mut self) -> Result<u64, String> {

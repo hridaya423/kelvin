@@ -180,3 +180,28 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     write(&report, format!("{summary:#}\n").as_bytes())?;
     Ok(Bundle { zip, zipped, bom, cpl, preflight, report, checks, assembly })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_counts_facts_apart_from_passes() {
+        let part = "(footprint \"R_0402_1005Metric\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000001\") (at 5 5) (attr smd exclude_from_bom) \
+                    (property \"Reference\" \"TP1\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"bbbbbbbb-0000-4000-8000-000000000002\")) \
+                    (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\")))";
+        let (_, board) = super::super::house_rules::tests::board("report", None, &[part]);
+        let directory = std::env::temp_dir().join(format!("kelvin-fab-report-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("r.kicad_pcb");
+        std::fs::write(&file, crate::pcb::write_board(&board)).unwrap();
+        let built = build(&Options { house: House::Jlcpcb, board: file, out: directory.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
+        let report: Value = serde_json::from_str(&std::fs::read_to_string(&built.report).unwrap()).unwrap();
+        let rows = report["checks"].as_array().unwrap();
+        let graded = |level: &str| rows.iter().filter(|row| row["level"] == level).count();
+        assert!(rows.iter().any(|row| row["title"] == "Assembly files" && row["level"] == "info"), "{report:#}");
+        assert!(rows.iter().any(|row| row["title"] == "Left out of assembly" && row["level"] == "warn"), "{report:#}");
+        assert_eq!(report["counts"], json!({ "pass": graded("pass"), "info": graded("info"), "warn": graded("warn"), "fail": graded("fail") }), "{report:#}");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+}

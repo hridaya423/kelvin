@@ -23,6 +23,8 @@ use candidates::Obstacles;
 pub const DEFAULT_SPACING: i32 = 2_000_000;
 const DEFAULT_SIZE: (i32, i32) = (600_000, 300_000);
 const OFFSET_MARGIN: i32 = 250_000;
+const BLAME_MARGIN: i32 = 1_000_000;
+pub const MAX_ROUNDS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Along {
@@ -52,6 +54,7 @@ pub struct Counts {
     pub no_room: usize,
     pub removed_by_drc: usize,
     pub rounds: usize,
+    pub gave_up: bool,
     pub violations_before: usize,
     pub violations_after: usize,
 }
@@ -148,18 +151,51 @@ fn caused<'a>(before: &[Violation], after: &'a [Violation], added: &HashSet<Kiid
     caused
 }
 
-fn blamed(vias: &[Via], caused: &[&Violation]) -> BTreeSet<usize> {
+fn blamed(vias: &[Via], caused: &[&Violation], reach: i32) -> BTreeSet<usize> {
     let mut blamed = BTreeSet::new();
+    let mut far = Vec::new();
     for violation in caused {
         let involved: Vec<usize> = vias.iter().enumerate().filter(|(_, via)| violation.items.contains(&via.uuid)).map(|(index, _)| index).collect();
-        if involved.is_empty() {
-            let distance = |via: &Via| f64::from(via.pos.x - violation.position.x).hypot(f64::from(via.pos.y - violation.position.y));
-            blamed.extend((0..vias.len()).min_by(|&a, &b| distance(&vias[a]).total_cmp(&distance(&vias[b]))));
-        } else {
+        if !involved.is_empty() {
             blamed.extend(involved);
+            continue;
+        }
+        let distance = |via: &Via| f64::from(via.pos.x - violation.position.x).hypot(f64::from(via.pos.y - violation.position.y));
+        let Some(nearest) = (0..vias.len()).min_by(|&a, &b| distance(&vias[a]).total_cmp(&distance(&vias[b]))) else { continue };
+        if distance(&vias[nearest]) <= f64::from(reach) {
+            blamed.insert(nearest);
+        } else {
+            far.push(nearest);
         }
     }
+    if blamed.is_empty() {
+        blamed.extend(far);
+    }
     blamed
+}
+
+fn settle<T>(vias: &mut Vec<Via>, before: &[Violation], reach: i32, counts: &mut Counts, mut first: Option<(T, Vec<Violation>)>, mut examine: impl FnMut(&[Via]) -> (T, Vec<Violation>)) -> Option<T> {
+    while !vias.is_empty() {
+        counts.rounds += 1;
+        let (candidate, after) = first.take().unwrap_or_else(|| examine(vias));
+        let added: HashSet<Kiid> = vias.iter().map(|via| via.uuid).collect();
+        let mut remove = blamed(vias, &caused(before, &after, &added), reach);
+        if remove.is_empty() {
+            counts.violations_after = after.len();
+            return Some(candidate);
+        }
+        if counts.rounds >= MAX_ROUNDS {
+            counts.gave_up = true;
+            counts.removed_by_drc += vias.len();
+            vias.clear();
+            break;
+        }
+        counts.removed_by_drc += remove.len();
+        while let Some(index) = remove.pop_last() {
+            vias.remove(index);
+        }
+    }
+    None
 }
 
 fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
@@ -216,30 +252,15 @@ pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Sti
     let places = candidates::along(&area, offset, request.spacing, design.max_error);
     let mut vias: Vec<Via> = places.iter().filter(|&&place| obstacles.accept(place)).map(|&place| through_via(place, request.net, diameter, drill)).collect();
     let mut counts = Counts { candidates: places.len(), no_room: places.len() - vias.len(), ..Counts::default() };
-    let examined = |vias: &[Via]| {
+    let examine = |vias: &[Via]| {
         let candidate = with_vias(&original, vias, setting);
         let found = violations(&candidate, setting);
         (candidate, found)
     };
-    let (before, mut first) = rayon::join(|| violations(&original, setting), || (!vias.is_empty()).then(|| examined(&vias)));
+    let (before, first) = rayon::join(|| violations(&original, setting), || (!vias.is_empty()).then(|| examine(&vias)));
     counts.violations_before = before.len();
     counts.violations_after = before.len();
-    let mut filled = None;
-    while !vias.is_empty() {
-        counts.rounds += 1;
-        let (candidate, after) = first.take().unwrap_or_else(|| examined(&vias));
-        let added: HashSet<Kiid> = vias.iter().map(|via| via.uuid).collect();
-        let mut remove = blamed(&vias, &caused(&before, &after, &added));
-        if remove.is_empty() {
-            counts.violations_after = after.len();
-            filled = Some(candidate);
-            break;
-        }
-        counts.removed_by_drc += remove.len();
-        while let Some(index) = remove.pop_last() {
-            vias.remove(index);
-        }
-    }
+    let filled = settle(&mut vias, &before, diameter + BLAME_MARGIN, &mut counts, first, examine);
     Ok(Stitched { vias, filled, counts, diameter, drill, offset })
 }
 
@@ -247,6 +268,38 @@ pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Sti
 mod tests {
     use super::*;
     use crate::pcb::drc::report::MarkerLayer;
+
+    fn placed(at: i32) -> Via {
+        through_via(V2::new(at, 0), 1, 450_000, 200_000)
+    }
+
+    fn at(code: DrcCode, items: Vec<Kiid>, x: i32) -> Violation {
+        Violation::new(code, items, V2::new(x, 0), MarkerLayer::Board(F_CU))
+    }
+
+    #[test]
+    fn a_violation_far_from_every_via_waits_while_a_closer_cause_is_removed() {
+        let vias = [placed(0), placed(50_000_000)];
+        let own = at(DrcCode::Clearance, vec![vias[0].uuid], 0);
+        let far = at(DrcCode::UnconnectedItems, vec![Kiid::random()], 100_000_000);
+        let beside = at(DrcCode::StarvedThermal, vec![Kiid::random()], 50_900_000);
+        assert_eq!(blamed(&vias, &[&own, &far], 1_450_000), BTreeSet::from([0]));
+        assert_eq!(blamed(&vias, &[&far], 1_450_000), BTreeSet::from([1]));
+        assert_eq!(blamed(&vias, &[&own, &beside], 1_450_000), BTreeSet::from([0, 1]));
+    }
+
+    #[test]
+    fn stitching_gives_up_after_a_fixed_number_of_rounds_and_places_nothing() {
+        let mut vias: Vec<Via> = (0..40).map(|index| placed(index * 2_000_000)).collect();
+        let mut counts = Counts::default();
+        let mut checks = 0;
+        let kept = settle(&mut vias, &[], 1_450_000, &mut counts, None, |_| {
+            checks += 1;
+            ((), vec![at(DrcCode::UnconnectedItems, vec![Kiid::random()], -500_000_000)])
+        });
+        assert!(kept.is_none() && vias.is_empty() && counts.gave_up);
+        assert_eq!((checks, counts.rounds, counts.removed_by_drc), (MAX_ROUNDS, MAX_ROUNDS, 40));
+    }
 
     #[test]
     fn only_violations_beyond_the_ones_already_there_are_caused() {

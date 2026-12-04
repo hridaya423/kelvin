@@ -1,12 +1,10 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::report::Violation;
-use crate::pcb::layer::F_CU;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::units::mm_to_iu;
 

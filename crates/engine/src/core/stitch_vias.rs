@@ -18,7 +18,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
                   layers. Places that would break a clearance, hole, keepout or edge rule are skipped: the board is \
                   checked with the full DRC and refilled zones, and a via behind a new violation is taken out again. \
                   Zones are refilled. The output counts the places tried, skipped and filled, and the violations \
-                  before and after.",
+                  before and after. After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
     args: &[
         ArgDef::new("net", ArgKind::Text, "The net of the vias. Required along the edge; along a zone it picks the zone when no zone is given."),
         ArgDef::new("along", ArgKind::Text, "Where the vias go.").values(&["edge", "zone"]).default("\"edge\""),
@@ -73,6 +73,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "removed_by_drc": stitched.counts.removed_by_drc,
         "placed": stitched.vias.len(),
         "drc_rounds": stitched.counts.rounds,
+        "gave_up": stitched.counts.gave_up,
         "violations_before": stitched.counts.violations_before,
         "violations_after": stitched.counts.violations_after,
     });

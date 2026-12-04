@@ -34,6 +34,24 @@ Scope: the spec items no lane covered: (1) on-demand 3D model cache (spec 3.3), 
   - `prefs.png`: Preferences > Maintenance: "Downloaded 3D models: 2.8 MB from KiCad's library, used by the 3D view and the studio exports." with the chip "Delete downloaded 3D models".
   - Files: `~/kelvin-build/tmp-gaps/evidence/`.
 
+## Item 2: evidence (impedance targets)
+
+- Engine tests (PC): `four_and_six_layer_widths_hold_the_target_in_the_routing_card_calculator_and_bind_classes_without_their_own_width`, `a_layer_switch_before_the_first_segment_takes_the_width_of_the_new_layer`, `with_automatic_track_width_off_a_via_mid_route_takes_the_width_of_the_new_layer` pass (3 of 3). The widths come from KiCad's tuning profile calculator; craft's routing-card calculator (`pcb::impedance::track_impedance`, the HUD's) checks each, with plane zones added on the reference layers:
+
+  | Stackup | Profile | Layer | Width | Craft's calculator |
+  | --- | --- | --- | --- | --- |
+  | jlcpcb-4-7628 | 50 ohm | F.Cu, B.Cu | 0.3812 mm | 50.00 ohm |
+  | jlcpcb-4-7628 | 90 ohm differential | F.Cu, B.Cu | 0.3303 mm | 90.07 ohm |
+  | jlcpcb-6-3313 | 50 ohm | F.Cu, B.Cu | 0.1838 mm (under the 0.2 mm board minimum: reported, the router clamps to 0.2 mm as KiCad does) | 50.00 ohm |
+  | jlcpcb-6-3313 | 50 ohm | In2.Cu, In3.Cu | 0.4992 mm | 50.00 ohm |
+  | jlcpcb-6-3313 | 90 ohm differential | F.Cu, B.Cu | 0.1966 mm | 90.06 ohm |
+  | jlcpcb-6-3313 | 90 ohm differential | In2.Cu, In3.Cu | 0.2266 mm | 89.91 ohm |
+  | jlcpcb-6-7628 | 50 ohm | F.Cu, B.Cu / In2.Cu, In3.Cu | 0.3812 / 0.3962 mm | (routing test) |
+
+- The fab lane's stackup table (`kelvin pcb stackup --preset jlcpcb-6-7628`) gives 0.4007 mm for In2.Cu 50 ohm where KiCad's tuning profile calculator gives 0.3962 mm (1.1 %): two calculators, the fab table's stripline model and KiCad's. The profiles use KiCad's, which the router and DRC read.
+- CLI on a copy of pic_programmer (PC): `kelvin pcb stackup --preset jlcpcb-6-7628 --planes In1.Cu,In4.Cu --target Default=50` prints the profile (F.Cu 0.3812, In2.Cu 0.3962, In3.Cu 0.3962, B.Cu 0.3812 mm) and saves the board and the project; the project then holds `Default -> "50 ohm"` while POWER (its own 0.8 mm) stays unbound. Defect found on the way and fixed: the CLI saved only the board, so the profile never reached routing; test `targets_land_in_the_project_file_of_the_board` (CLI).
+- Frame strip in the app (`--scene route-tool-idle`, a click on R16's pad, then `+` three times; `hud-strip.png`, crops of `route-{1.3,2.3,3.3,4.3}.png`): top_layer 0.500 mm (KiCad's automatic track width takes the existing 0.5 mm track on that pad), In1.Cu 0.500 mm (a plane layer, no profile row: the net class width), In2.Cu 0.396 mm, In3.Cu 0.396 mm. The HUD's ohm figure (94 ohm on In2) is craft's estimate from the zones on this board, which has no poured plane on In1/In4; with the planes poured it is the 50 ohm of the table.
+
 ## Item 4: turntable from the app's button
 
 - Run: pic_programmer, `--scene 3d --script turntable.json` (a click on the look bar's video button, key `viewer3d-kelvin.3DViewer.captureTurntable`), headless on the PC (RTX): exit 0, 87 s wall. It wrote `pic_programmer-turntable.frames/` next to the board with 120 PNG frames and `pic_programmer.mp4`: `ffprobe` h264, 1458x1080 (the view's 1440x900 shape fitted into 1920x1080), yuv420p, 30 fps, 120 frames, 4.000 s, 7.1 MB.
@@ -48,7 +66,7 @@ Checked against the code of `v02` at this lane's base and against `lane/smooth` 
 | Incremental net propagation | Done in the engine before v0.2 (KiCad's dirty-net propagation, ported) | `core/edit_speed_tests.rs`: `the_incremental_net_propagation_equals_a_full_propagation_on_jetson` and the corpus variant compare it with a full propagation after each edit, undo and redo |
 | Zero-JSON drag courtyard query | Done (A11 `speed/drag`, 157 ms to 0.9 ms per frame) | `Engine::courtyard_conflicts` calls `pcb_courtyard_conflicts::moving_conflicts` directly (no JSON); it keeps a cached board and rule state per revision, clones a footprint only when it is first displaced, and moves the dragged ones by the offset delta; `the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache` pins it |
 | Edit spikes on the UI thread | Done by smooth: delete, undo, rotate on jetson have main-thread p95 2.4 to 2.3 ms; connectivity (178 ms after a delete of U21) runs on the `kelvin-connectivity` thread | smooth's table, rows "delete of U21", "undo", "rotate U21 twice" |
-| Chunked tracks / track list cloned on delete | See measurements below | |
+| Chunked tracks / track list cloned on delete | Not done, measured: not the cost | `the_cost_of_the_board_copy_that_an_edit_makes_while_a_snapshot_is_held_on_jetson` (ignored bench, PC, debug): jetson has 25,386 tracks, 1,125 footprints, 125 zones. With a snapshot held, the board copy is 0.3 to 0.7 ms, because footprints (one `Shared` each), tracks, zones and drawings are already copy-on-write. The deep copy of the whole track list that a track edit makes is 1.9 to 2.3 ms (one 5.6 ms outlier) of a 5.5 to 10 ms track edit (`the_engine_time_of_each_edit_on_jetson`, 3 rounds: track delete 7.5 to 10.0, move track 7.0 to 7.6, undo 3.5 to 6.4 ms). The large edit costs are elsewhere: lock of the 699-pad part 78 to 87 ms, its move 44 to 52 ms (first 105 ms), rotate and flip 38 to 43 ms, delete 13 to 24 ms. Chunking the track list would save at most about 2 ms (debug) per track edit; not worth a model change across the engine |
 | `virtual-fill` 26 ms frame | Not seen in any jetson gesture trace; found in two older motion traces, see below | |
 
 ### `virtual-fill`

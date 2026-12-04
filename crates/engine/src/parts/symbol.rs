@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::easyeda::{Component, Sheet};
-use super::pin_types::{PartClass, electrical_type};
+use super::pin_types::{PartClass, electrical_type, is_ground};
 use super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use crate::geom::V2;
 use crate::import::easyeda::sch_parser::SchParser;
@@ -138,6 +138,9 @@ fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(
     for pin in pins_mut(symbol) {
         let code = codes.get(&(pin.unit, pin.number.clone())).map(String::as_str).unwrap_or("0");
         pin.kind = electrical_type(class, &pin.name, code);
+        if pin.kind == PinType::PowerIn && is_ground(&pin.name) && !pin.name.contains(|letter: char| letter.is_ascii_uppercase()) {
+            pin.name = pin.name.to_ascii_uppercase();
+        }
         if pin.kind == PinType::Unspecified {
             unknown.push(pin.number.clone());
         }
@@ -191,13 +194,29 @@ fn drop_corner_mark(symbol: &mut LibSymbol) {
             _ => None,
         })
         .collect();
-    let near = |value: i32, low: i32, high: i32| value >= low && value <= high && (value - low <= from_corner || high - value <= from_corner);
+    let near = |value: i32, low: i32, high: i32| value - low <= from_corner || high - value <= from_corner;
+    let first_pins: Vec<(i32, V2)> = symbol
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            LibItem::Pin(pin) if pin.number == "1" || pin.number == "A1" => {
+                let along = direction(pin.orientation);
+                Some((pin.unit, pin.position + V2::new(along.x * pin.length, along.y * pin.length)))
+            }
+            _ => None,
+        })
+        .collect();
+    let beside = |a: V2, b: V2| (a.x - b.x).abs() <= from_corner && (a.y - b.y).abs() <= from_corner * 2;
     symbol.items.retain(|item| {
         let LibItem::Shape(shape) = item else { return true };
         if shape.kind != ShapeKind::Circle || shape.radius() > largest_mark {
             return true;
         }
-        !bodies.iter().any(|&(unit, low, high)| unit == shape.unit && near(shape.start.x, low.x, high.x) && near(shape.start.y, low.y, high.y))
+        !bodies.iter().any(|&(unit, low, high)| {
+            let inside = shape.start.x > low.x && shape.start.x < high.x && shape.start.y > low.y && shape.start.y < high.y;
+            let cornered = near(shape.start.x, low.x, high.x) && near(shape.start.y, low.y, high.y);
+            unit == shape.unit && inside && (cornered || first_pins.iter().any(|&(of, end)| (of == unit || unit == 0) && beside(shape.start, end)))
+        })
     });
 }
 

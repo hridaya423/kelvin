@@ -7,6 +7,7 @@ use crate::project::backup::sha256_hex;
 
 pub const SEARCH_URL: &str = "https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList";
 pub const SEARCH_LIMIT: usize = 50;
+const NO_DRAWING_BRAND: &str = "JLCPCB Assembly";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PriceBreak {
@@ -48,13 +49,14 @@ pub fn search(fetcher: &Fetcher, query: &str, limit: usize) -> Result<SearchResu
         return Err(PartError::BadNumber(String::new()));
     }
     let limit = limit.clamp(1, SEARCH_LIMIT);
-    let body = json!({ "keyword": query, "pageSize": limit, "currentPage": 1 }).to_string();
+    let body = json!({ "keyword": query, "pageSize": SEARCH_LIMIT, "currentPage": 1 }).to_string();
     let slug: String = file_safe_name(&query.to_lowercase()).chars().take(40).collect();
     let digest: String = sha256_hex(body.as_bytes()).chars().take(12).collect();
     let key = format!("search/{slug}-{digest}.json");
     let what = format!("the search for {query:?}");
     let (mut result, fetched) = fetcher.fetch(&key, &what, Freshness::Day, Request::PostJson(SEARCH_URL, &body), |bytes| parse_search(bytes, &what))?;
     result.stale = fetched.stale_since.is_some();
+    result.parts.truncate(limit);
     Ok(result)
 }
 
@@ -80,6 +82,9 @@ pub fn parse_search(bytes: &[u8], what: &str) -> Result<SearchResult, PartError>
 fn part_of(entry: &Value) -> Option<PartData> {
     let text = |key: &str| entry[key].as_str().unwrap_or_default().trim().to_string();
     let number = PartNumber::parse(&text("componentCode")).ok()?.as_str().to_string();
+    if text("componentBrandEn") == NO_DRAWING_BRAND {
+        return None;
+    }
     let mut prices: Vec<PriceBreak> = entry["componentPrices"]
         .as_array()
         .into_iter()

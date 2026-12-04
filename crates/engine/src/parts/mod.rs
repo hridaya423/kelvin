@@ -37,7 +37,7 @@ impl PartNumber {
             text
         };
         let digits = candidate.strip_prefix(['C', 'c']).unwrap_or("");
-        if digits.is_empty() || digits.len() > 12 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        if digits.is_empty() || digits.starts_with('0') || digits.len() > 12 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(PartError::BadNumber(text.to_string()));
         }
         Ok(PartNumber(format!("C{digits}")))
@@ -73,7 +73,7 @@ impl fmt::Display for PartError {
             PartError::BadNumber(text) => write!(f, "{text:?} is not an LCSC part number; write C followed by digits, such as C25804"),
             PartError::Offline { what } => write!(f, "network access is off and {what} is not in the part cache; connect, then try again"),
             PartError::Network { what, message } => write!(f, "{what} could not be fetched: {message}; check the connection, then try again"),
-            PartError::NotFound(number) => write!(f, "no part has the number {number}; search by name to find the right number"),
+            PartError::NotFound(number) => write!(f, "LCSC has no drawing for {number}; check the number, or search by name for another listing"),
             PartError::BadResponse { what, message } => write!(f, "{what} has an unexpected form: {message}"),
             PartError::NoDrawing { number, missing } => {
                 write!(f, "{number} has no {missing} in the EasyEDA library; draw it with create-part from the datasheet")

@@ -18,11 +18,11 @@ fn pattern(text: &str) -> Regex {
 
 static GROUND: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(GND|AGND|DGND|PGND|SGND|VSS|VSSA|VSSD|VSSIO|GNDA|GNDD)[A-Z0-9_]{0,6}$"));
 static SUPPLY: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"^(\+?\d+V\d*|V(CC|DD|EE|BAT|IN|DDA|DDIO|CCIO|CCA|CCD|M|PP|S)[A-Z0-9_]{0,6}|[ADP]V(CC|DD|IN)[0-9_]{0,4}|IOVDD[0-9]{0,2}|V[+-]|VREF\+|PVIN[0-9]?)$")
+    pattern(r"^(\+?\d+V\d*|V(CC|DD|EE|BAT|IN|DDA|DDIO|CCIO|CCA|CCD|M|PP|S)[A-Z0-9_]{0,6}[+-]?|[ADP]V(CC|DD|IN)[0-9_]{0,4}|IOVDD[0-9]{0,2}|V[+-]|VREF\+|PVIN[0-9]?)$")
 });
 static NOT_CONNECTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(NC|N\.C\.?|DNC)[0-9_]{0,3}$"));
 static REGULATOR_OUTPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(VOUT|OUT|VO)[0-9]?$"));
-static PORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(P[A-K][0-9]{1,2}|GPIO_?[0-9]{1,3}|IO[0-9]{1,3}|D[0-9]{1,2})([-_/( ].*)?$"));
+static PORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(P[A-K][0-9]{1,2}|GPIO_?[0-9]{1,3}|IO[0-9]{1,3}|IO_[A-Z0-9]+|D[0-9]{1,2})([-_/( ].*)?$"));
 static AMPLIFIER_INPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([0-9]?IN[0-9]?[+-]|[+-]IN[0-9]?)$"));
 static AMPLIFIER_OUTPUT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([0-9]OUT|OUT[0-9A-D]?)$"));
 
@@ -88,6 +88,9 @@ mod tests {
         }
         assert_eq!(kind("PG10-NRST"), PinType::Bidi);
         assert_eq!(kind("PF0-OSC_IN"), PinType::Bidi);
+        assert_eq!(kind("IO_L1P_T0_34"), PinType::Bidi);
+        assert_eq!(kind("VCC+"), PinType::PowerIn);
+        assert_eq!(kind("VCC-"), PinType::PowerIn);
         assert_eq!(kind("IN1-"), PinType::Input);
         assert_eq!(kind("OUT1"), PinType::Output);
         assert_eq!(kind("NC"), PinType::Nc);

@@ -120,7 +120,13 @@ pub fn follow_filter(s: &mut State) {
         drop_job(s);
     }
     let Some(chooser) = s.chooser.as_mut() else { return };
-    if matches!(chooser.online.stage(), Some(Stage::Offered(Request::Import(_)) | Stage::Waiting(_) | Stage::Failed(..) | Stage::Found(_))) {
+    let nothing_to_pick = chooser.hits.iter().all(|hit| hit.lib_id.is_empty());
+    let online_first = match chooser.online.stage() {
+        Some(Stage::Offered(Request::Import(_))) => nothing_to_pick,
+        Some(Stage::Waiting(_) | Stage::Failed(..) | Stage::Found(_)) => true,
+        _ => false,
+    };
+    if online_first {
         chooser.cursor = chooser.hits.len();
     }
 }
@@ -361,11 +367,20 @@ pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
                 .child(col().grow(1.0).min_w(0.0).child(text(summary.clone()).font(ty::LABEL).color(c.ink_muted).wrap())),
         ],
     };
-    let heading = matches!(stage, Stage::Found(found) if !found.parts.is_empty()).then(|| {
-        let old = matches!(stage, Stage::Found(found) if found.stale);
-        let title = if old { "LCSC parts, from an old cached reply" } else { "LCSC parts" };
-        row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink_muted))
-    });
+    let heading = match stage {
+        Stage::Found(found) if !found.parts.is_empty() => {
+            let shown = found.parts.len().min(RESULTS);
+            let mut title = "LCSC parts".to_owned();
+            if found.total > shown as u64 {
+                title.push_str(&format!(", {shown} of {}", grouped(found.total)));
+            }
+            if found.stale {
+                title.push_str(", from an old cached reply");
+            }
+            Some(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink_muted)))
+        }
+        _ => None,
+    };
     let divider = (!chooser.hits.is_empty()).then(|| el().h(0.5).w_full().fill(c.rule));
     Some(col().key("chooser-online").gap(2.0).pt(4.0).children(divider).children(heading).children(rows))
 }
@@ -373,14 +388,15 @@ pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
 pub fn preview(s: &State, chooser: &Chooser, width: f32, height: f32) -> Option<El> {
     let c = &s.theme.c;
     let at = selected(chooser)?;
-    let part = match chooser.online.stage()? {
+    let stage = chooser.online.stage()?;
+    let part = match stage {
         Stage::Found(found) => found.parts.get(at),
         _ => None,
     };
-    let note = if part.is_some() {
-        "Import the part to see its symbol, footprint and 3D model."
-    } else {
-        "An import adds the symbol, footprint and 3D model to the project library kelvin-parts."
+    let note = match stage {
+        Stage::Found(_) if part.is_some() => "Import the part to see its symbol, footprint and 3D model.",
+        Stage::Failed(..) => "Nothing was written to the project.",
+        _ => "An import adds the symbol, footprint and 3D model to the project library kelvin-parts.",
     };
     let well = col().key("chooser-online-well").w(width).h(height).px(24.0).radius(radius::ROW).fill(c.well).justify_center().child(text(note).font(ty::LABEL).color(c.ink_muted).wrap());
     let fact = |label: &'static str, value: String| col().gap(1.0).child(text(label).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::LABEL).color(c.ink).wrap());

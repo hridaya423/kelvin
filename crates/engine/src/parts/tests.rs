@@ -131,6 +131,12 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
         assert_eq!(pin.2, PinType::PowerIn, "{} {}", pin.0, pin.1);
     }
 
+    let shared = bench.library.footprint_dir().join("R0603.kicad_mod");
+    let unmarked = std::fs::read_to_string(&shared).unwrap().replace(" C25804", "");
+    std::fs::write(&shared, unmarked).unwrap();
+    bench.import("C25804");
+    assert!(bench.library.footprint("R0603").unwrap().keywords.contains("C25804"), "a shared footprint learns each number that uses it");
+
     let symbols = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
     assert_eq!(write_symbol_lib(&parse_symbol_lib(&symbols).unwrap()), symbols);
     let mut footprints = 0;
@@ -189,7 +195,7 @@ fn failures_name_the_part_and_write_nothing() {
     assert!(matches!(import("C500"), PartError::BadResponse { .. }));
     assert!(!bench.library.symbol_file().exists());
     assert!(matches!(search(&bench.fetcher, "never searched", 5), Err(PartError::Offline { .. })));
-    for bad in ["", "25804", "C", "CX1", "C25804; rm"] {
+    for bad in ["", "25804", "C", "CX1", "C0603", "C25804; rm"] {
         assert!(matches!(PartNumber::parse(bad), Err(PartError::BadNumber(_))), "{bad:?}");
     }
     assert_eq!(PartNumber::parse(" https://www.lcsc.com/product-detail/C25804.html?s=1 ").unwrap().as_str(), "C25804");

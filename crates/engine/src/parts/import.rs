@@ -71,7 +71,7 @@ pub fn prepare_import(fetcher: &Fetcher, number: &PartNumber) -> Result<Prepared
     };
     let facts = Facts::of(&component, data.as_ref());
     let keywords = format!("{} {number}", component.tags.join(" "));
-    let drawn = footprint::build(&component, &format!("{} land pattern from LCSC {number}", component.package), keywords.trim(), &mut notes)?;
+    let drawn = footprint::build(&component, &format!("Land pattern for {}, LCSC {number}", facts.mpn), keywords.trim(), &mut notes)?;
     let model = prepare_model(fetcher, &component, &drawn, &mut notes);
     Ok(Prepared { number: number.clone(), component, facts, data, data_is_old, footprint: drawn, model, notes })
 }
@@ -117,6 +117,11 @@ pub fn commit_import(library: &PartLibrary, prepared: Prepared, options: ImportO
             });
         }
         written.push(library.save_footprint(&drawn, &footprint_name)?);
+    } else if let Some(mut shared) = library.footprint(&footprint_name)
+        && !shared.keywords.split_whitespace().any(|word| word == number.as_str())
+    {
+        shared.keywords = format!("{} {number}", shared.keywords).trim().to_string();
+        written.push(library.save_footprint(&shared, &footprint_name)?);
     }
     let saved_symbol = match existing {
         Some(existing) if !options.replace => {

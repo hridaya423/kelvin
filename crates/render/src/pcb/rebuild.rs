@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -83,7 +82,7 @@ impl Remap {
 
 struct Plan {
     remap: Remap,
-    released: HashSet<ItemId>,
+    released: FxHashSet<ItemId>,
     painted: FxHashSet<ItemId>,
     again: FxHashMap<ItemId, ItemId>,
 }
@@ -269,7 +268,7 @@ impl BoardScene {
             return None;
         }
         let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
-        let plan = Plan { remap: Remap::default(), released: HashSet::new(), painted: FxHashSet::default(), again: FxHashMap::default() };
+        let plan = Plan { remap: Remap::default(), released: FxHashSet::default(), painted: FxHashSet::default(), again: FxHashMap::default() };
         let mut pairing = Pairing { wanted: &wanted, found: FxHashSet::default(), plan };
         let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
         let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();

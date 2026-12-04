@@ -1,31 +1,43 @@
+use std::cell::Cell;
+
 use kelvin_engine::geom::V2;
-use kelvin_engine::pcb::impedance::{track_impedance, LineModel, TrackImpedance};
-use kelvin_engine::pcb::layer::PcbLayerId;
-use kelvin_engine::router::router_tool::RouteMeter;
+use kelvin_engine::pcb::impedance::{track_impedance, LineModel, NoImpedance, TrackImpedance};
+use kelvin_engine::router::pns_kicad_iface::{PreviewItem, PreviewShape};
+use kelvin_engine::router::router_tool::{RouteMeter, RouteNet};
+use kelvin_render::pcb::ItemId as Painted;
 use rune::{El, LineCap, Shape, canvas, col, el, row, text};
 
 use super::super::State;
 use super::super::chrome::surface;
 use super::super::model::LayerId;
-use super::measure;
-use super::{editor, screen};
+use super::super::sheets::box_of;
+use super::{board, editor, measure, screen, world};
 use crate::theme::{motion, radius, text as ty};
 
+mod place;
+
+use place::{Around, Rect, Spot, place};
+
 const WIDTH: f32 = 204.0;
-const OFFSET: f32 = 18.0;
-const EDGE: f32 = 8.0;
+const PAD_Y: f32 = 7.0;
+const GAP: f32 = 2.0;
+const ROW: f32 = 16.0;
+const SMALL_ROW: f32 = 14.0;
+const RULE_ROW: f32 = 7.0;
 const VIOLATION: i32 = -100;
 const SMALLEST_CLEARANCE: f64 = 1.0;
-const BEHIND: f32 = -0.35;
-const STAY: f32 = 0.5;
 const LOOK_BACK: f32 = 60.0;
-const SIDES: [[f32; 2]; 4] = [[-1.0, 1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
+const PADS_WITHIN: f32 = 480.0;
+const MATCHED_NM: i64 = 500;
+const SAME_LENGTH_NM: i64 = 1_000;
+const FLOATING: [&str; 14] = ["identity", "search", "layers", "board-tools", "checks", "inspector", "history", "agent", "proposal", "toasts", "console-panel", "find-bar", "search-pane", "net-inspector"];
+const FLOATING_ALSO: [&str; 3] = ["design-blocks", "vertex-pane", "autoplace-progress"];
 
 #[derive(Default)]
 pub struct Hud {
     meter: Option<RouteMeter>,
-    impedance: Option<(PcbLayerId, i32, Option<i32>, Option<TrackImpedance>)>,
-    side: Option<[f32; 2]>,
+    impedance: Option<Result<TrackImpedance, NoImpedance>>,
+    spot: Cell<Option<Spot>>,
 }
 
 impl Hud {
@@ -38,24 +50,15 @@ impl Hud {
         self.meter.as_ref()
     }
 
-    pub fn refresh(&mut self, s: &mut State, head: &[V2]) {
+    pub fn refresh(&mut self, s: &mut State) {
         self.meter = s.engine.as_mut().and_then(|engine| engine.route_meter());
         let Some(meter) = &self.meter else {
-            self.side = None;
+            self.spot.set(None);
+            self.impedance = None;
             return;
         };
-        let drawn: Vec<[f32; 2]> = head.iter().map(|&p| screen(s, editor(s).mirror(s, p))).collect();
-        self.side = Some(side(self.side, heading(&drawn)));
-        let key = (meter.layer, meter.width, meter.pair_gap);
-        if self.impedance.as_ref().is_some_and(|(layer, width, gap, _)| (*layer, *width, *gap) == key) {
-            return;
-        }
-        let impedance = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| track_impedance(board, key.0, key.1, key.2));
-        self.impedance = Some((key.0, key.1, key.2, impedance));
-    }
-
-    fn impedance(&self) -> Option<&TrackImpedance> {
-        self.impedance.as_ref().and_then(|(.., impedance)| impedance.as_ref())
+        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref());
+        self.impedance = board.map(|(_, board)| track_impedance(board, meter.layer, meter.width, meter.pair_gap, meter.head_end));
     }
 }
 
@@ -75,21 +78,52 @@ fn heading(points: &[[f32; 2]]) -> [f32; 2] {
     [end[0] - previous[0], end[1] - previous[1]]
 }
 
-fn side(held: Option<[f32; 2]>, heading: [f32; 2]) -> [f32; 2] {
-    let length = heading[0].hypot(heading[1]);
-    if length <= f32::EPSILON {
-        return held.unwrap_or(SIDES[0]);
-    }
-    let cost = |side: [f32; 2]| {
-        let facing = (side[0] * heading[0] + side[1] * heading[1]) / (length * std::f32::consts::SQRT_2);
-        match facing {
-            f if f > 0.0 => 1.5 * f - BEHIND,
-            f if f < BEHIND => 2.0 * (BEHIND - f),
-            f => f - BEHIND,
+fn on_screen(s: &State, p: V2) -> [f32; 2] {
+    screen(s, editor(s).mirror(s, p))
+}
+
+fn spanned(a: [f32; 2], b: [f32; 2]) -> Rect {
+    [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]
+}
+
+fn around(s: &State, meter: &RouteMeter, cursor: V2, items: &[PreviewItem]) -> Around {
+    let scale = super::canvas(s).points_per_nm as f32;
+    let mut around = Around { cursor: on_screen(s, cursor), viewport: super::canvas(s).viewport().map(|v| v as f32), ..Around::default() };
+    for item in items {
+        match &item.shape {
+            PreviewShape::Chain { points, width } => {
+                let points: Vec<[f32; 2]> = points.iter().map(|&p| on_screen(s, p)).collect();
+                if item.head {
+                    around.heading = heading(&points);
+                }
+                around.track.push((points, *width as f32 * scale / 2.0));
+            }
+            PreviewShape::Via { center, diameter, .. } => {
+                let (at, half) = (on_screen(s, *center), *diameter as f32 * scale / 2.0);
+                around.vias.push([at[0] - half, at[1] - half, at[0] + half, at[1] + half]);
+            }
+            PreviewShape::Solid { .. } => {}
         }
-    };
-    let best = SIDES.into_iter().min_by(|a, b| cost(*a).total_cmp(&cost(*b))).unwrap_or(SIDES[0]);
-    held.filter(|&held| cost(held) <= cost(best) + STAY).unwrap_or(best)
+    }
+    around.panels = FLOATING.iter().chain(&FLOATING_ALSO).filter_map(|key| rune::memo::layout(key)).filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [x, y, x + w, y + h]).collect();
+    let Some(host) = board::host(s) else { return around };
+    let scene = &s.canvases[host.canvas].scene;
+    let [x, y] = around.cursor;
+    let (a, b) = (world(s, [x - PADS_WITHIN, y - PADS_WITHIN]), world(s, [x + PADS_WITHIN, y + PADS_WITHIN]));
+    let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    let near = |(from, to): (V2, V2)| from.x <= hi.x && to.x >= lo.x && from.y <= hi.y && to.y >= lo.y;
+    for (f, footprint) in host.board.footprints.iter().enumerate().filter(|&(f, _)| board::footprint_shown(&host, f)) {
+        if !host.pcb.footprint_box(f, true).is_some_and(near) {
+            continue;
+        }
+        for (p, pad) in footprint.pads.iter().enumerate() {
+            let Some(bounds) = box_of(scene, host.pcb.handles(Painted::FpPad(f, p))).filter(|&bounds| near(bounds)) else { continue };
+            let rect = spanned(screen(s, bounds.0), screen(s, bounds.1));
+            let routed = meter.nets.iter().any(|net| net.code > 0 && net.code == pad.net);
+            if routed { around.targets.push(rect) } else { around.pads.push(rect) }
+        }
+    }
+    around
 }
 
 pub fn halos(s: &State, hud: &Hud) -> Vec<El> {
@@ -126,79 +160,93 @@ pub struct Lines {
     pub size: String,
     pub impedance: Option<String>,
     pub model: String,
-    pub skew: Option<String>,
+    pub total: Option<String>,
+    pub pair: Option<PairLines>,
+}
+
+pub struct PairLines {
+    pub nets: [String; 2],
+    pub skew: String,
+}
+
+fn short(net: &RouteNet) -> &str {
+    net.name.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(&net.name)
 }
 
 pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
     let meter = hud.meter.as_ref()?;
     let board = &s.engine.as_ref()?.design().board.as_ref()?.1;
     let units = measure::units(s);
-    let length = |nm: f64| measure::dimension_label("", nm, units, true);
+    let length = |nm: i64| measure::dimension_label("", nm as f64, units, true);
     let size = match meter.pair_gap {
-        None => format!("{} wide", length(f64::from(meter.width))),
-        Some(gap) => format!("{} / {} gap", measure::dimension_label("", f64::from(meter.width), units, false), length(f64::from(gap))),
+        None => format!("{} wide", length(i64::from(meter.width))),
+        Some(gap) => format!("{} / {} gap", measure::dimension_label("", f64::from(meter.width), units, false), length(i64::from(gap))),
     };
-    let impedance = hud.impedance().map(|z| {
-        let kind = if meter.pair_gap.is_some() { " diff" } else { "" };
-        format!("\u{2248} {:.0} \u{3a9}{kind}", z.ohms)
-    });
-    let model = match hud.impedance() {
-        Some(z) => {
+    let (impedance, model) = match &hud.impedance {
+        Some(Ok(z)) => {
+            let kind = if meter.pair_gap.is_some() { " diff" } else { "" };
             let name = match z.model {
                 LineModel::Microstrip => "Microstrip over",
+                LineModel::BuriedMicrostrip => "Buried microstrip over",
                 LineModel::Stripline => "Stripline between",
             };
             let planes: Vec<String> = z.references.iter().map(|&layer| board.layer_name(layer).to_string()).collect();
-            let assumed = if z.stackup_from_board { "" } else { ", default stackup" };
-            format!("{name} {}{assumed}", planes.join(" and "))
+            let assumed = if !z.stackup_from_board { ", default stackup" } else if z.planes_assumed { ", plane assumed" } else { "" };
+            (Some(format!("\u{2248} {:.0} \u{3a9}{kind}", z.ohms)), format!("{name} {}{assumed}", planes.join(" and ")))
         }
-        None => "No reference layer for impedance".to_owned(),
+        Some(Err(NoImpedance::NoPlaneHere)) => (None, "No plane under the head".to_owned()),
+        Some(Err(NoImpedance::LayerOutsideStackup)) | None => (None, "No reference layer for impedance".to_owned()),
     };
-    Some(Lines {
-        layer: board.layer_name(meter.layer).to_string(),
-        length: length(meter.length as f64),
-        size,
-        impedance,
-        model,
-        skew: meter.skew.map(|skew| format!("skew {}", length(skew.abs() as f64))),
-    })
+    let (total, pair) = match meter.nets.as_slice() {
+        [p, n] => {
+            let skew = meter.skew.unwrap_or(0);
+            let words = if skew.abs() < MATCHED_NM { "P and N matched".to_owned() } else { format!("{} longer by {}", short(if skew > 0 { p } else { n }), length(skew.abs())) };
+            (None, Some(PairLines { nets: [format!("P {}", length(p.length)), format!("N {}", length(n.length))], skew: words }))
+        }
+        nets => (nets.first().filter(|net| (net.length - meter.length).abs() > SAME_LENGTH_NM).map(|net| format!("Whole net {}", length(net.length))), None),
+    };
+    Some(Lines { layer: board.layer_name(meter.layer).to_string(), length: length(meter.length), size, impedance, model, total, pair })
 }
 
-pub fn card(s: &State, hud: &Hud, cursor: V2) -> Option<El> {
+pub fn card(s: &State, hud: &Hud, cursor: V2, items: &[PreviewItem]) -> Option<El> {
     let lines = lines(s, hud)?;
     let meter = hud.meter.as_ref()?;
     let c = &s.theme.c;
-    let hint = super::hint::shown(s);
-    let height = if lines.skew.is_some() { 86.0 } else { 68.0 } + if hint.is_some() { 24.0 } else { 0.0 };
-    let at = screen(s, editor(s).mirror(s, cursor));
-    let viewport = super::canvas(s).viewport().map(|v| v as f32);
-    let side = hud.side.unwrap_or(SIDES[0]);
-    let axis = |axis: usize, extent: f32| {
-        let place = |forward: bool| if forward { at[axis] + OFFSET } else { at[axis] - OFFSET - extent };
-        let fits = |p: f32| p >= EDGE && p + extent <= viewport[axis] - EDGE;
-        let wanted = place(side[axis] > 0.0);
-        let other = place(side[axis] <= 0.0);
-        (if fits(wanted) || !fits(other) { wanted } else { other }).clamp(EDGE, (viewport[axis] - extent - EDGE).max(EDGE))
-    };
-    let (x, y) = (axis(0, WIDTH), axis(1, height));
+    let figure = |words: String, color| el().child(text(words).font(ty::FIGURE).color(color));
+    let strong = |words: String| el().child(text(words).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink));
+    let between = |left: El, right: El| row().h(ROW).items_center().justify_between().gap(8.0).child(left).child(right);
     let swatch = el().w(8.0).h(8.0).radius(radius::MARK).fill(s.layer_color(LayerId(meter.layer.0 as u8))).a11y_hidden();
-    let between = |left: El, right: El| row().items_center().justify_between().gap(8.0).child(left).child(right);
-    let head = between(
-        row().items_center().gap(6.0).min_w(0.0).child(swatch).child(text(lines.layer).font(ty::LABEL_STRONG).color(c.ink).truncate()),
-        el().child(text(lines.length).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink)),
-    );
+    let layer = row().items_center().gap(6.0).min_w(0.0).child(swatch).child(text(lines.layer).font(ty::LABEL_STRONG).color(c.ink).truncate());
+    let ohms = lines.impedance.unwrap_or_default();
     let size = el().min_w(0.0).child(text(lines.size).font(ty::FIGURE).color(c.ink_muted).truncate());
-    let impedance = el().child(text(lines.impedance.unwrap_or_default()).font(ty::FIGURE).color(c.ink));
-    let mut body = col().gap(2.0).child(head);
-    body = match lines.skew {
-        Some(skew) => body.child(size).child(between(el().child(text(skew).font(ty::FIGURE).color(c.ink_muted)), impedance)),
-        None => body.child(between(size, impedance)),
-    };
-    body = body.child(text(lines.model).font(ty::MICRO).color(c.ink_muted).truncate());
-    if let Some(hint) = hint {
-        body = body.child(el().h(1.0).my(3.0).fill(c.rule).a11y_hidden()).child(text(hint).font(ty::LABEL).color(c.ink).truncate());
+    let one_line = |words: String, font, color| row().items_center().min_w(0.0).child(text(words).font(font).color(color).truncate());
+    let mut rows: Vec<(f32, El)> = Vec::new();
+    match lines.pair {
+        Some(pair) => {
+            let [p, n] = pair.nets;
+            rows.push((ROW, between(layer, figure(ohms, c.ink))));
+            rows.push((ROW, between(figure(p, c.ink), figure(n, c.ink))));
+            rows.push((ROW, one_line(pair.skew, ty::LABEL_STRONG.features("'tnum' 1"), c.ink)));
+            rows.push((ROW, between(size, el())));
+        }
+        None => {
+            rows.push((ROW, between(layer, strong(lines.length))));
+            rows.push((ROW, between(size, figure(ohms, c.ink))));
+            if let Some(total) = lines.total {
+                rows.push((ROW, one_line(total, ty::FIGURE, c.ink_muted)));
+            }
+        }
     }
-    let placed = surface(c).key("route-hud").pin(Some(x), Some(y), None, None).w(WIDTH).px(10.0).py(7.0);
+    rows.push((SMALL_ROW, one_line(lines.model, ty::MICRO, c.ink_muted)));
+    if let Some(hint) = super::hint::shown(s) {
+        rows.push((RULE_ROW, col().justify_center().child(el().h(1.0).fill(c.rule).a11y_hidden())));
+        rows.push((ROW, one_line(hint.to_string(), ty::LABEL, c.ink)));
+    }
+    let height = 2.0 * PAD_Y + rows.iter().map(|(h, _)| h).sum::<f32>() + GAP * rows.len().saturating_sub(1) as f32;
+    let (spot, at) = place(&around(s, meter, cursor, items), [WIDTH, height], hud.spot.get())?;
+    hud.spot.set(Some(spot));
+    let body = col().gap(GAP).children(rows.into_iter().map(|(h, content)| content.h(h)));
+    let placed = surface(c).key("route-hud").pin(Some(at[0]), Some(at[1]), None, None).size(WIDTH, height).px(10.0).py(PAD_Y);
     Some(placed.transition(motion::at_once()).instant_changes().child(body))
 }
 

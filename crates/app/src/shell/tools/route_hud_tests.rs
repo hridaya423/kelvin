@@ -35,6 +35,18 @@ fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
     assert!(meter.width > 0 && meter.skew.is_none());
     let lines = lines(&s, hud(&s)).unwrap();
     assert!(lines.length.ends_with("mm"), "{}", lines.length);
+    assert_eq!((meter.nets[0].length, lines.total), (meter.length, None), "the head reaches the other pad, so the router takes the old track out: the net is this route");
+    let aside = V2::new(start.x + 2_500_000, start.y + 1_500_000);
+    route::session_step(&mut s, "route.move", json!({ "at": [aside.x, aside.y] }), "Move").unwrap();
+    let open = hud(&s).meter().unwrap().clone();
+    let on_board: i64 = s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Track(track) if track.net == open.nets[0].code => Some(i64::from((track.end - track.start).euclidean_norm())),
+        _ => None,
+    }).sum();
+    assert!(on_board > 0 && (open.nets[0].length - on_board - open.length).abs() < 1_000, "{} = {on_board} already there + {} drawn", open.nets[0].length, open.length);
+    let said = super::lines(&s, hud(&s)).unwrap().total;
+    assert!(said.as_deref().is_some_and(|total| total.starts_with("Whole net ")), "a net with other copper says its whole length: {said:?}");
+    let lines = super::lines(&s, hud(&s)).unwrap();
     assert!(lines.impedance.as_deref().is_some_and(|z| z.starts_with('\u{2248}') && z.ends_with('\u{3a9}')), "{:?}", lines.impedance);
     assert!(lines.model.starts_with("Microstrip over "), "{}", lines.model);
 
@@ -55,28 +67,43 @@ fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
 }
 
 #[test]
-fn the_card_sits_off_the_head_and_stays_put_while_the_heading_only_wavers() {
-    let right = side(None, [10.0, 0.0]);
-    assert!(right[0] < 0.0 && right[1] > 0.0, "heading right, the card is behind and below: {right:?}");
-    let diagonal = side(None, [7.0, 7.0]);
-    assert_eq!(diagonal[0] * 1.0 + diagonal[1] * 1.0, 0.0, "heading down-right, the card is across the track: {diagonal:?}");
-    assert_eq!(side(Some(right), [10.0, 1.0]), right);
-    assert_eq!(side(Some(right), [10.0, -1.0]), right);
-    let left = side(Some(right), [-10.0, 0.0]);
-    assert!(left[0] > 0.0, "reversing moves the card out of the way: {left:?}");
-    let climbing = side(Some(right), [7.0, -7.0]);
-    assert_eq!(climbing[0] * 7.0 - climbing[1] * 7.0, 0.0, "a card left on the incoming track moves across it: {climbing:?}");
-    let smoothed = heading(&[[0.0, 0.0], [100.0, 0.0], [103.0, -3.0]]);
-    assert!(smoothed[0] > 50.0 && smoothed[1] == -3.0, "a short last jog does not turn the heading: {smoothed:?}");
-}
-
-#[test]
 fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
     let Some(mut s) = pic("route-hud-pair") else { return };
     route::scene(&mut s, "pair");
     let meter = hud(&s).meter().expect("routing a pair has a meter").clone();
     assert!(meter.skew.is_some() && meter.pair_gap.is_some());
     assert!(meter.near.is_empty(), "the pair runs over empty board, so only its partner is near: {:?}", meter.near);
+    let [p, n] = meter.nets.as_slice() else { panic!("a pair has two nets: {:?}", meter.nets) };
+    assert_eq!(meter.skew, Some(p.length - n.length), "the skew keeps its sign");
     let lines = lines(&s, hud(&s)).unwrap();
-    assert!(lines.size.ends_with("gap") && lines.impedance.as_deref().is_some_and(|z| z.ends_with("diff")), "{} {:?}", lines.size, lines.impedance);
+    assert!(lines.size.ends_with("gap"), "{}", lines.size);
+    assert_eq!((lines.impedance, lines.model.as_str()), (None, "No plane under the head"), "the fixture pads lie off the ground pour");
+    let pair = lines.pair.expect("a pair names both lengths");
+    assert!(pair.nets[0].starts_with("P ") && pair.nets[1].starts_with("N "), "{:?}", pair.nets);
+}
+
+#[test]
+fn a_pair_continued_from_its_own_stubs_counts_them_in_both_net_lengths() {
+    let Some(mut s) = pic("route-hud-stubs") else { return };
+    route::scene(&mut s, "pair");
+    let first = hud(&s).meter().expect("routing a pair has a meter").clone();
+    let end = first.head_end;
+    let fixed = s.engine.as_mut().unwrap().route_step("route.fix", &json!({ "at": [end.x, end.y] })).unwrap();
+    assert!(fixed.applied.is_some(), "the router commits the fixed leg of a pair");
+    let copper = |s: &State, code: i32| -> Vec<(V2, V2)> {
+        s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter_map(|track| match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) if track.net == code => Some((track.start, track.end)),
+            _ => None,
+        }).collect()
+    };
+    let stubs: Vec<i64> = first.nets.iter().map(|net| copper(&s, net.code).into_iter().map(|(a, b)| i64::from((b - a).euclidean_norm())).sum()).collect();
+    let tip = copper(&s, first.nets[0].code).into_iter().flat_map(|(a, b)| [a, b]).max_by_key(|p| p.x).expect("a committed stub");
+    s.engine.as_mut().unwrap().route_step("route.start", &json!({ "at": [tip.x, tip.y], "layer": "F.Cu", "mode": "walkaround", "diff_pair": true })).unwrap();
+    route::session_step(&mut s, "route.move", json!({ "at": [tip.x + 6_000_000, tip.y] }), "Move").unwrap();
+    let then = hud(&s).meter().expect("the pair routes on from its stubs").clone();
+    assert!(then.length > 0, "new track is drawn");
+    for (net, stub) in then.nets.iter().zip(&stubs) {
+        assert!(*stub > 0 && net.length > stub + 1_000_000, "{}: {} with {stub} already there", net.name, net.length);
+    }
+    assert_eq!(then.skew, Some(then.nets[0].length - then.nets[1].length));
 }

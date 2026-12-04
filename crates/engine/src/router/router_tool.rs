@@ -35,7 +35,7 @@ use super::pns_via::ViaType;
 
 mod meter;
 
-pub use meter::{RouteMeter, RouteNear};
+pub use meter::{RouteMeter, RouteNear, RouteNet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteFailure {

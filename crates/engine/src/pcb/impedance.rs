@@ -1,15 +1,19 @@
 use crate::calc::{coupled_microstrip, coupled_stripline, microstrip, stripline};
+use crate::geom::V2;
 
 use super::board::Board;
 use super::board_stackup::board_stackup;
-use super::layer::PcbLayerId;
+use super::layer::{PcbLayerId, B_CU, F_CU};
+use super::polyline::LineChain;
 use super::setup::{Stackup, StackupItemType};
+use super::zone::{TeardropType, Zone};
 
 const FREQUENCY_HZ: f64 = 1e9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineModel {
     Microstrip,
+    BuriedMicrostrip,
     Stripline,
 }
 
@@ -19,6 +23,13 @@ pub struct TrackImpedance {
     pub model: LineModel,
     pub references: Vec<PcbLayerId>,
     pub stackup_from_board: bool,
+    pub planes_assumed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoImpedance {
+    LayerOutsideStackup,
+    NoPlaneHere,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,15 +52,19 @@ struct Section {
     below: Option<Neighbour>,
 }
 
-pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: Option<i32>) -> Option<TrackImpedance> {
-    let section = section(&board_stackup(board), layer)?;
+pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: Option<i32>, at: V2) -> Result<TrackImpedance, NoImpedance> {
+    let planes: Vec<&Zone> = board.zones.iter().filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None).collect();
+    let assumed = planes.is_empty();
+    let reference = |other: PcbLayerId, adjacent: bool| if assumed { adjacent } else { planes.iter().any(|zone| covers(zone, other, at)) };
+    let section = section(&board_stackup(board), layer, reference).ok_or(NoImpedance::LayerOutsideStackup)?;
     let metres = |nm: f64| nm * 1e-9;
     let width_m = metres(f64::from(width));
     let copper_m = metres(section.copper_nm);
+    let outer = layer == F_CU || layer == B_CU;
     let (ohms, model, references) = match (section.above, section.below) {
         (Some(above), Some(below)) => {
             let plane_m = metres(above.slab.height_nm + section.copper_nm + below.slab.height_nm);
-            let slab = blend(&[above.slab, below.slab])?;
+            let slab = blend(&[above.slab, below.slab]).ok_or(NoImpedance::LayerOutsideStackup)?;
             let ohms = match pair_gap {
                 None => {
                     stripline::analyse(&stripline::StriplineInput {
@@ -65,16 +80,22 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                     .z0_ohm
                 }
                 Some(gap) => {
-                    coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
-                        epsilon_r: slab.epsilon_r,
-                        frequency_hz: FREQUENCY_HZ,
-                        substrate_height_m: plane_m,
-                        conductor_thickness_m: copper_m,
-                        width_m,
-                        spacing_m: metres(f64::from(gap)),
-                        ..coupled_stripline::CoupledStriplineInput::default()
-                    })
-                    .z_diff_ohm
+                    let centred = |between_m: f64| {
+                        coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
+                            epsilon_r: slab.epsilon_r,
+                            frequency_hz: FREQUENCY_HZ,
+                            substrate_height_m: between_m,
+                            conductor_thickness_m: copper_m,
+                            width_m,
+                            spacing_m: metres(f64::from(gap)),
+                            ..coupled_stripline::CoupledStriplineInput::default()
+                        })
+                        .z_diff_ohm
+                    };
+                    let above_m = metres(above.slab.height_nm);
+                    let upper = centred(2.0 * above_m + copper_m);
+                    let lower = centred(2.0 * (plane_m - above_m) - copper_m);
+                    2.0 / (1.0 / upper + 1.0 / lower)
                 }
             };
             (ohms, LineModel::Stripline, vec![above.layer, below.layer])
@@ -107,11 +128,37 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                     .z_diff_ohm
                 }
             };
-            (ohms, LineModel::Microstrip, vec![only.layer])
+            (ohms, if outer { LineModel::Microstrip } else { LineModel::BuriedMicrostrip }, vec![only.layer])
         }
-        (None, None) => return None,
+        (None, None) => return Err(NoImpedance::NoPlaneHere),
     };
-    (ohms.is_finite() && ohms > 0.0).then(|| TrackImpedance { ohms, model, references, stackup_from_board: board.design.has_stackup })
+    if !(ohms.is_finite() && ohms > 0.0) {
+        return Err(NoImpedance::NoPlaneHere);
+    }
+    Ok(TrackImpedance { ohms, model, references, stackup_from_board: board.design.has_stackup, planes_assumed: assumed })
+}
+
+fn covers(zone: &Zone, layer: PcbLayerId, at: V2) -> bool {
+    if !zone.layers.contains(layer) {
+        return false;
+    }
+    match zone.fills.get(&layer) {
+        Some(fill) => fill.outlines.iter().any(|outline| encloses(outline, at)),
+        None => !zone.is_filled && zone.outline.iter().enumerate().fold(false, |held, (k, outline)| if k == 0 { encloses(outline, at) } else { held && !encloses(outline, at) }),
+    }
+}
+
+fn encloses(chain: &LineChain, p: V2) -> bool {
+    let points = &chain.points;
+    let (x, y) = (f64::from(p.x), f64::from(p.y));
+    (0..points.len()).fold(false, |inside, i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        if (a.y > p.y) == (b.y > p.y) {
+            return inside;
+        }
+        let (ax, ay, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(b.x), f64::from(b.y));
+        inside != (x < (bx - ax) * (y - ay) / (by - ay) + ax)
+    })
 }
 
 fn blend(slabs: &[Slab]) -> Option<Slab> {
@@ -123,7 +170,7 @@ fn blend(slabs: &[Slab]) -> Option<Slab> {
     })
 }
 
-fn section(stackup: &Stackup, layer: PcbLayerId) -> Option<Section> {
+fn section(stackup: &Stackup, layer: PcbLayerId, reference: impl Fn(PcbLayerId, bool) -> bool) -> Option<Section> {
     let copper: Vec<usize> = (0..stackup.items.len()).filter(|&i| stackup.items[i].item_type == StackupItemType::Copper).collect();
     let at = copper.iter().position(|&i| stackup.items[i].layer == layer)?;
     let between = |from: usize, to: usize| -> Option<Slab> {
@@ -135,12 +182,17 @@ fn section(stackup: &Stackup, layer: PcbLayerId) -> Option<Section> {
             .collect();
         blend(&slabs)
     };
-    let neighbour = |other: usize, from: usize, to: usize| Some(Neighbour { layer: stackup.items[other].layer, slab: between(from, to)? });
     let own = copper[at];
+    let nearest = |others: Vec<usize>| {
+        others.into_iter().find(|&k| reference(stackup.items[copper[k]].layer, k.abs_diff(at) == 1)).and_then(|k| {
+            let other = copper[k];
+            Some(Neighbour { layer: stackup.items[other].layer, slab: between(other.min(own), other.max(own))? })
+        })
+    };
     Some(Section {
         copper_nm: f64::from(stackup.items[own].sublayers.first()?.thickness),
-        above: at.checked_sub(1).and_then(|previous| neighbour(copper[previous], copper[previous], own)),
-        below: copper.get(at + 1).and_then(|&next| neighbour(next, own, next)),
+        above: nearest((0..at).rev().collect()),
+        below: nearest((at + 1..copper.len()).collect()),
     })
 }
 

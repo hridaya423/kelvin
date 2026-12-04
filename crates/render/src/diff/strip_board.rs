@@ -54,7 +54,8 @@ fn union((a, b): (V2, V2), (c, d): (V2, V2)) -> (V2, V2) {
 impl BoardViews {
     pub fn build(before: (&Board, &Inputs), after: (&Board, &Inputs), diff: &Diff, view: &ViewOptions, colors: DiffColors, pixels_per_nm: f64) -> BoardViews {
         let built = |(board, inputs): (&Board, &Inputs)| BoardScene::build(board, inputs, view.clone(), pixels_per_nm);
-        let (old, (new, mut changes)) = rayon::join(|| built(before), || rayon::join(|| built(after), || built(after)));
+        let (old, new) = rayon::join(|| built(before), || built(after));
+        let mut changes = new.fork();
         let overlay = board_overlay(&mut changes, before, after, diff, colors);
         let changed = diff.entries.iter().filter_map(|entry| entry.area).map(|area| (V2::new(area.left(), area.top()), V2::new(area.right(), area.bottom())));
         let outline = bounds(before.0).into_iter().chain(bounds(after.0)).reduce(union);
@@ -96,9 +97,9 @@ fn only_buried(layers: &[PcbLayerId]) -> Option<PcbLayerId> {
     (copper.len() == 1).then(|| PcbLayerId(*copper.first().expect("one layer")))
 }
 
-pub fn bring_forward(drawing: &mut BoardScene, board: &Board, inputs: &Inputs, view: &ViewOptions, layer: Option<PcbLayerId>) {
+pub fn bring_forward(drawing: &mut BoardScene, view: &ViewOptions, layer: Option<PcbLayerId>) {
     let (active, mode) = layer.map_or((view.active_layer, view.high_contrast), |layer| (layer.0, HighContrastMode::Dimmed));
-    drawing.set_active_layer(board, inputs, active, mode);
+    drawing.restyle_for_active_layer(active, mode);
 }
 
 struct Side<'a> {
@@ -146,8 +147,8 @@ impl Document for BoardDocument<'_> {
 
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2] {
         let [before, after] = buried_layers(self.after.board, entries, diff);
-        bring_forward(&mut self.views.before, self.before.board, &self.before.inputs, &self.view, before);
-        bring_forward(&mut self.views.after, self.after.board, &self.after.inputs, &self.view, after);
+        bring_forward(&mut self.views.before, &self.view, before);
+        bring_forward(&mut self.views.after, &self.view, after);
         [before, after].map(|layer| layer.map(|layer| layer_name(self.after.board, layer)))
     }
 

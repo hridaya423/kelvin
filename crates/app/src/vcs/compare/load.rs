@@ -7,7 +7,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::vcs::diff::{Diff, DocKind, Pair, resolve_pair};
 use kelvin_render::Scene;
 use kelvin_render::diff::{BoardViews, DiffColors, Overlay, bring_forward, buried_layers, inputs, sheet_views, view_options};
-use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
+use kelvin_render::pcb::{BoardScene, ViewOptions};
 use kelvin_render::sch::SheetScene;
 use kelvin_app::canvas::{GpuParts, Prepared};
 use serde_json::json;
@@ -34,8 +34,7 @@ pub struct Commit {
 }
 
 pub struct Detail {
-    boards: [Board; 2],
-    inputs: [Inputs; 2],
+    board: Board,
     view: ViewOptions,
 }
 
@@ -76,8 +75,7 @@ pub struct Built {
 
 impl Detail {
     pub fn show(&self, drawing: &mut BoardScene, side: usize, entries: &[usize], diff: &Diff) {
-        let layer = buried_layers(&self.boards[1], entries, diff)[side];
-        bring_forward(drawing, &self.boards[side], &self.inputs[side], &self.view, layer);
+        bring_forward(drawing, &self.view, buried_layers(&self.board, entries, diff)[side]);
     }
 }
 
@@ -122,7 +120,7 @@ fn board(request: &Request, pair: &Pair) -> Result<(Diff, Vec<Page>, Option<Box<
         drawings: [Drawing::Board(Box::new(views.changes)), Drawing::Board(Box::new(views.before)), Drawing::Board(Box::new(views.after))],
         overlay: views.overlay,
     };
-    Ok((diff, vec![page], Some(Box::new(Detail { boards: [before, after], inputs: [old, new], view }))))
+    Ok((diff, vec![page], Some(Box::new(Detail { board: after, view }))))
 }
 
 fn schematic(request: &Request, pair: &Pair) -> Result<(Diff, Vec<Page>, Option<Box<Detail>>), String> {

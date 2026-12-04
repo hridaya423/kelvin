@@ -1243,8 +1243,7 @@ fn step_field(s: &mut State, index: usize, name: &'static str, up: bool, tens: b
 pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let name = field.def.name;
     let stepping = field.is_number();
-    let input = text_input(edit, ty::BODY)
-        .color(c.ink)
+    let input = text_input(edit, ty::BODY).color(c.ink)
         .key(format!("arg-{}", field.def.name))
         .label(field.label.clone())
         .description(field.def.description)

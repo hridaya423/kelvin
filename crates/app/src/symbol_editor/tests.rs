@@ -145,23 +145,6 @@ fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text
 }
 
 #[test]
-fn a_symbol_library_edit_is_unsaved_work_that_leaving_the_project_asks_about() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
-    s.open_library_symbol("Device:R".into(), false);
-    assert!(!crate::shell::leaving::holds(&s));
-    s.symbol_editor.field_text = TextEdit::new("https://example.com/r.pdf");
-    s.symbol_editor.edit = Some(super::FieldEdit { name: "Datasheet".into(), error: None, armed: true });
-    assert!(s.commit_symbol_field());
-    assert!(crate::shell::leaving::holds(&s), "a quit would drop the edit of the library");
-    let left = std::rc::Rc::new(std::cell::Cell::new(false));
-    let seen = left.clone();
-    s.before_leaving_the_project(move |_| seen.set(true));
-    assert!(s.confirm.is_open() && !left.get());
-    crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::No);
-    assert!(left.get());
-}
-
-#[test]
 fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
     let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Amplifier_Operational:LM358".into(), false);

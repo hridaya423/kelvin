@@ -399,4 +399,15 @@ mod tests {
         let Drawing::Shape(shape) = &footprint.drawings[0] else { panic!("a polygon") };
         assert_eq!(shape.base.poly[0][0].points, [V2::new(0, 0), V2::new(1_000_000, 0), V2::new(1_000_000, 1_000_000)]);
     }
+
+    #[test]
+    fn a_ball_grid_drawn_upside_down_gets_a1_top_left() {
+        let pad = |number: &str, x: i32, y: i32| format!(r#"(pad "{number}" smd circle (at {x} {y}) (size 0.4 0.4) (layers "F.Cu" "F.Paste" "F.Mask"))"#);
+        let text = format!(r#"(footprint "B" (layer "F.Cu") {} {} {} {})"#, pad("A1", 1, 1), pad("A2", 0, 1), pad("B1", 1, 0), pad("B2", 0, 0));
+        let mut footprint = crate::pcb::parse_footprint(&text).unwrap();
+        let motion = orient(&mut footprint, Layout::ByPinOne, &mut Vec::new());
+        assert_eq!(motion.quarters, 2);
+        let at: Vec<V2> = footprint.pads.iter().map(|pad| pad.pos).collect();
+        assert_eq!(at, [V2::new(-500_000, -500_000), V2::new(500_000, -500_000), V2::new(-500_000, 500_000), V2::new(500_000, 500_000)]);
+    }
 }

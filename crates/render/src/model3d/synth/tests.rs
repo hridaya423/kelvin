@@ -89,6 +89,39 @@ fn the_back_side_and_the_rotation_do_not_change_the_part() {
     }
 }
 
+fn printed_lean(name: &str, reference: &str, pads: Pads, body: (f32, f32)) -> [f32; 2] {
+    let triangles = |value: &str| -> Vec<[[f32; 3]; 3]> {
+        let part = only(footprint(name, reference, value, false, 0.0, pads, body, ""));
+        part.model.meshes.iter().flat_map(|mesh| mesh.face_idx.chunks_exact(3).map(|t| [0, 1, 2].map(|i| mesh.positions[t[i] as usize]))).collect()
+    };
+    let blank = triangles("~");
+    let ink: Vec<[[f32; 3]; 3]> = triangles("LL").into_iter().filter(|triangle| !blank.contains(triangle)).collect();
+    assert!(!ink.is_empty(), "{name} prints nothing");
+    let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
+    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for [a, b, c] in &ink {
+        let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+        total += area;
+        for i in 0..2 {
+            sum[i] += area * (a[i] + b[i] + c[i]) / 3.0;
+            low[i] = low[i].min(a[i]).min(b[i]).min(c[i]);
+            high[i] = high[i].max(a[i]).max(b[i]).max(c[i]);
+        }
+    }
+    std::array::from_fn(|i| sum[i] / total - (low[i] + high[i]) / 2.0)
+}
+
+#[test]
+fn a_top_label_reads_upright_on_an_unturned_part_wherever_pin_one_is() {
+    for side in [-1.0f32, 1.0] {
+        let crystal = [("1", 1.25 * side, 0.0, 1.0, 1.8, 0.0), ("2", -1.25 * side, 0.0, 1.0, 1.8, 0.0)];
+        let trimmer = [("1", 2.54 * side, 0.0, 1.44, 1.44, 0.8), ("2", 0.0, 0.0, 1.44, 1.44, 0.8), ("3", -2.54 * side, 0.0, 1.44, 1.44, 0.8)];
+        for lean in [printed_lean("Crystal_SMD_3215-2Pin_3.2x1.5mm", "Y1", &crystal, (3.2, 1.5)), printed_lean("Potentiometer_Bourns_3296W_Vertical", "RV1", &trimmer, (9.5, 4.8))] {
+            assert!(lean[0] < 0.0 && lean[1] < 0.0, "pin 1 at {side}: an L carries its ink low and to the left, found {lean:?}");
+        }
+    }
+}
+
 #[test]
 fn through_hole_leads_pass_the_board_at_their_pads() {
     let part = only(footprint("R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "R2", "4k7", false, 0.0, AXIAL, (6.3, 2.5), ""));

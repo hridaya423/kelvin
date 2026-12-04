@@ -10,7 +10,7 @@ fn active_alpha(s: &State) -> f64 {
 
 #[test]
 fn the_opacity_commands_step_the_active_layer_by_a_twentieth_inside_the_limits_of_kicad_and_the_layer_list_shows_the_value() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let layer = s.doc.active_layer;
     let start = active_alpha(&s);
     s.run(Action::OpacityDown);
@@ -31,7 +31,7 @@ fn the_opacity_commands_step_the_active_layer_by_a_twentieth_inside_the_limits_o
 
 #[test]
 fn highlight_net_takes_the_net_under_the_pointer_toggles_it_off_on_a_second_use_and_clears_it_over_empty_board() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (middle, net) = {
         let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
         let track = board
@@ -59,7 +59,7 @@ fn highlight_net_takes_the_net_under_the_pointer_toggles_it_off_on_a_second_use_
 
 #[test]
 fn every_command_that_changes_the_active_layer_gives_the_new_layer_to_the_view_as_kicads_layer_changed_event_does() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let scene_layer = |s: &State| s.pcb.as_ref().unwrap().high_contrast_layer();
     assert_eq!(scene_layer(&s), i32::from(s.doc.active_layer.0));
     for action in [Action::LayerBottom, Action::LayerTop, Action::LayerNext, Action::LayerPrev, Action::LayerToggle, Action::LayerToggle] {
@@ -73,7 +73,7 @@ fn every_command_that_changes_the_active_layer_gives_the_new_layer_to_the_view_a
 
 #[test]
 fn showing_one_item_replaces_the_selection_with_it_and_an_empty_set_clears_the_selection_as_highlight_item_does() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let pads: Vec<_> = {
         let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
         board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).take(2).map(|pad| pad.uuid).collect()
@@ -90,7 +90,7 @@ fn showing_one_item_replaces_the_selection_with_it_and_an_empty_set_clears_the_s
 
 #[test]
 fn a_layer_change_during_a_drawing_tool_shows_the_hidden_layer_and_outside_one_leaves_it_hidden() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let visible = |s: &State, layer: super::LayerId| s.doc.layers.iter().find(|row| row.id == layer).unwrap().visible;
     s.doc.layers.iter_mut().find(|row| row.id == super::LayerId::B_CU).unwrap().visible = false;
     s.run(Action::LayerBottom);

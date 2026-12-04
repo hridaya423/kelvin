@@ -10,18 +10,17 @@ use super::{Editor, SheetEditor};
 use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn opened() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.canvases[SHEET].points_per_nm = 0.01;
-    Some(s)
+    s
 }
 
 fn free_pin(s: &State) -> Option<(Kiid, Kiid, V2)> {
@@ -42,7 +41,7 @@ fn free_pin(s: &State) -> Option<(Kiid, Kiid, V2)> {
 
 #[test]
 fn a_click_on_a_symbol_pin_selects_the_pin_and_a_click_on_the_body_selects_the_symbol() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (symbol, pin, at) = free_pin(&s).expect("a symbol pin that nothing else covers");
     let picked = point(&s, at, 6.0, Modifiers::default());
     assert_eq!(picked.kept.iter().map(|candidate| candidate.id).collect::<Vec<_>>(), vec![pin], "the click takes the pin and not its symbol");
@@ -61,7 +60,7 @@ fn a_click_on_a_symbol_pin_selects_the_pin_and_a_click_on_the_body_selects_the_s
 
 #[test]
 fn the_pins_filter_off_leaves_the_symbol_under_a_click_on_its_pin() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (symbol, pin, at) = free_pin(&s).expect("a symbol pin that nothing else covers");
     super::filter::turn_off(&mut s, &[super::filter::Row::Pins]);
     let picked = point(&s, at, 6.0, Modifiers::default());
@@ -103,7 +102,7 @@ fn pin_wire(s: &mut State, pin: Kiid) {
 
 #[test]
 fn pin_wire_starts_the_drag_of_the_new_wire_end_and_a_click_ends_it_in_one_undo_step() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (pin, at) = unconnected_pin(&mut s).expect("a symbol pin with nothing on it");
     s.canvases[SHEET].set_viewport([1200.0, 800.0]);
     let before = lines(&s);
@@ -127,7 +126,7 @@ fn pin_wire_starts_the_drag_of_the_new_wire_end_and_a_click_ends_it_in_one_undo_
 
 #[test]
 fn escape_during_pin_wire_removes_the_new_wires() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (pin, _) = unconnected_pin(&mut s).expect("a symbol pin with nothing on it");
     s.canvases[SHEET].set_viewport([1200.0, 800.0]);
     let before = lines(&s);
@@ -148,7 +147,7 @@ fn symbol_field(s: &State, symbol: Kiid, index: usize) -> kelvin_engine::sch::fi
 
 #[test]
 fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_and_the_symbol_stays() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let sheets = s.sheets.as_ref().unwrap();
     let scene = &s.canvases[SHEET].scene;
     let (symbol, field, at) = sheets
@@ -184,7 +183,7 @@ fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_an
 
 #[test]
 fn the_field_dialog_opens_for_a_lone_selected_field_and_the_selection_stays_the_field() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let field = s.sheets.as_ref().unwrap().subs.iter().find(|sub| sub.kind == "symbol field").expect("a symbol field").id;
     s.set_selection(std::iter::once(field).collect());
     crate::dialogs::sch::field_properties::open_field(&mut s, "Value");

@@ -9,15 +9,16 @@ use super::test_keys::event_of;
 use super::tools::edit_keys::Edit;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn board() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.keymap = Keymap::new(Preset::KiCad);
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 fn chord_of(s: &State, id: &str) -> String {
@@ -42,7 +43,7 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 
 #[test]
 fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let add_corner = if cfg!(target_os = "macos") { "f1" } else { "insert" };
     let chords: Vec<String> = ["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveEdit.deleteFull", "pcbnew.InteractiveEdit.packAndMoveFootprints", "pcbnew.InteractiveEdit.swap", "pcbnew.EditorControl.toggleLock", "pcbnew.ZoneFiller.zoneFillAll", "pcbnew.ZoneFiller.zoneUnfillAll", "pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.PointEditor.addCorner", "pcbnew.EditorControl.EditFpInFpEditor"].into_iter().map(|id| chord_of(&s, id)).collect();
     assert_eq!(chords, ["r", "shift+r", "f", "shift+delete", "p", "alt+s", "l", "b", "mod+b", "backspace", add_corner, "mod+e"]);
@@ -84,7 +85,7 @@ fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() 
 
 #[test]
 fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let track_count = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.len();
     let first_track = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
 
@@ -125,7 +126,7 @@ fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
 
 #[test]
 fn the_key_of_select_connection_takes_the_tracks_that_the_selected_track_reaches() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
     s.set_selection(HashSet::from([track]));
     let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == Scope::Board).unwrap().keys.chords_on(KeyPlatform::current())[0].to_string();
@@ -138,7 +139,7 @@ fn the_key_of_select_connection_takes_the_tracks_that_the_selected_track_reaches
 fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_update_the_board() {
     use kelvin_engine::sch::screen::SchItem;
 
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(View::Schematic);
     let symbols: Vec<_> = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -193,7 +194,7 @@ fn each_edit_key_is_the_key_of_the_hotkeys_page_and_the_kelvin_preset_has_it_too
 
 #[test]
 fn ctrl_e_on_a_selected_table_opens_the_table_properties() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
@@ -206,7 +207,7 @@ fn ctrl_e_on_a_selected_table_opens_the_table_properties() {
 fn rotate_and_field_edit_place_the_fields_again_only_while_the_option_automatically_place_symbol_fields_is_on() {
     use kelvin_engine::core::Call;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(View::Schematic);
     let document = super::palette::form::sheet_of(&s).0.expect("the sheet has a document");
     s.engine_call(Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Device:R", "at": [127_000_000, 127_000_000], "annotate": true }) });
@@ -234,7 +235,7 @@ fn rotate_and_field_edit_place_the_fields_again_only_while_the_option_automatica
 fn a_unit_change_places_the_fields_again_only_while_the_option_automatically_place_symbol_fields_is_on() {
     use kelvin_engine::core::Call;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(View::Schematic);
     let document = super::palette::form::sheet_of(&s).0.expect("the sheet has a document");
     s.engine_call(Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Amplifier_Operational:LM358", "at": [127_000_000, 127_000_000], "annotate": true }) });

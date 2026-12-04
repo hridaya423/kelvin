@@ -38,6 +38,7 @@ pub mod progress_reporter;
 pub mod properties;
 pub mod rc_tree;
 pub mod remote_provider;
+pub mod richio;
 pub mod router;
 pub mod sch;
 pub mod settings;
@@ -49,3 +50,5 @@ pub mod update_check;
 pub mod validators;
 pub mod vcs;
 pub mod zint;
+#[cfg(test)]
+mod test_ref;

@@ -457,15 +457,12 @@ mod tests {
 
     #[test]
     fn an_api_plugin_is_listed_after_the_swig_plugins_and_runs_with_the_socket_and_the_token_of_the_session() {
-        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return crate::test_skip::skipped() };
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-plugin") else { return crate::test_skip::skipped() };
+        let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()).expect("the stock data holds the API schema");
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("api-plugin");
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
-        if s.api_socket().is_none() {
-            let _ = std::fs::remove_dir_all(&directory);
-            return crate::test_skip::skipped();
-        }
+        assert!(s.api_socket().is_some(), "the API server of the app starts");
         let root = directory.join("plugins");
         let folder = root.join("a");
         std::fs::create_dir_all(&folder).unwrap();
@@ -511,8 +508,8 @@ exit 3
     #[ignore = "presses the toolbar button of an API plugin with a pointer in a window; run it from C:/kelvin-build/run-interactive-tests.cmd"]
     fn a_pointer_press_on_the_toolbar_button_of_an_api_plugin_starts_it() {
         use crate::shell::layout_tests::{rect_of, runtime};
-        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return crate::test_skip::skipped() };
-        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("api-plugin-click") else { return crate::test_skip::skipped() };
+        let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()).expect("the stock data holds the API schema");
+        let (directory, source) = crate::shell::plot_board_tests::board_copy("api-plugin-click");
         drop(source);
         let root = directory.join("plugins");
         let folder = root.join("a");
@@ -583,20 +580,15 @@ SelectionProbe().register()
 "#;
 
     #[test]
+    #[ignore = "needs a plugin Python (KELVIN_PLUGIN_VENV) and the pcbnew package beside the program"]
     fn a_python_plugin_works_on_the_open_board_sees_the_selection_and_the_unsaved_change_and_one_undo_takes_its_edits_back() {
-        let venv = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").map_or_else(|| "C:/kelvin-build/plugin-venv".into(), PathBuf::from));
+        let venv = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").expect("KELVIN_PLUGIN_VENV names the plugin Python environment"));
         let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-live") else { return crate::test_skip::skipped() };
-        if !python.is_file() || package_folder().is_none() {
-            let _ = std::fs::remove_dir_all(&directory);
-            return crate::test_skip::skipped();
-        }
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("plugin-live");
+        assert!(python.is_file() && package_folder().is_some(), "the plugin Python {} and the pcbnew package are there", python.display());
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.start_api_for_plugin();
-        if s.api_socket().is_none() {
-            let _ = std::fs::remove_dir_all(&directory);
-            return crate::test_skip::skipped();
-        }
+        assert!(s.api_socket().is_some(), "the API server of the app starts");
         s.ui.common.api_interpreter_path = python.to_string_lossy().into_owned();
         let folder = directory.join("plugins-live");
         std::fs::create_dir_all(&folder).unwrap();
@@ -645,7 +637,7 @@ SelectionProbe().register()
 
     #[test]
     fn the_board_takes_no_edit_and_no_undo_while_a_plugin_runs_on_the_open_document() {
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-lock") else { return crate::test_skip::skipped() };
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("plugin-lock");
         let (_sender, receiver) = channel();
         s.plugins.running = Some(Running { name: "Plugin".to_owned(), receiver, live_from_undo_depth: Some(0) });
         let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
@@ -670,12 +662,12 @@ SelectionProbe().register()
     #[test]
     #[ignore = "opens the real wx window of two plugins on the desktop for about two seconds each; run it from C:/kelvin-build/run-interactive-tests.cmd"]
     fn a_wx_plugin_shows_its_window_on_the_desktop() {
-        let python = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").map_or_else(|| "C:/kelvin-build/plugin-venv".into(), PathBuf::from)).join("Scripts/python.exe");
-        let fixtures = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_FIXTURES").unwrap_or_else(|| "D:/kelvin/plugin-fixtures".into()));
+        let python = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").expect("KELVIN_PLUGIN_VENV names the plugin Python environment")).join("Scripts/python.exe");
+        let fixtures = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_FIXTURES").expect("KELVIN_PLUGIN_FIXTURES names the plugin fixtures"));
         let kelvin = kelvin_program().expect("stage kelvin.exe next to the test program or set KELVIN_BINARY");
         let package = package_folder().expect("the package pcbnew is found");
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/fixtures/kipy/wx_visible.py");
-        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("wx-plugin") else { panic!("the pic_programmer project is missing") };
+        let (directory, source) = crate::shell::plot_board_tests::board_copy("wx-plugin");
         drop(source);
         let thirdparty = directory.join("3rdparty");
         let plugins = [("com.github.bennymeg.JLC-Plugin-for-KiCad-5.3.0", "Fabrication Toolkit", "KiCadToJLCForm"), ("org.openscopeproject.InteractiveHtmlBom-2.12.0", "Generate Interactive HTML BOM", "SettingsDialog")];

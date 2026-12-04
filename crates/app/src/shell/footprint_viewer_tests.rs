@@ -99,13 +99,13 @@ fn add_footprint_to_board_closes_the_viewer_and_places_the_footprint_on_the_boar
 }
 
 #[test]
+#[ignore = "needs KiCad's 3D model library, which this reference set does not hold: run where KICAD10_3DMODEL_DIR names it"]
 fn the_3d_tab_of_the_viewer_draws_the_library_model_of_the_footprint_with_its_body() {
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-    if !std::path::Path::new(PIC).is_file() || !std::path::Path::new("D:/KiCad/share/kicad/3dmodels/Resistor_SMD.3dshapes/R_0603_1608Metric.step").is_file() {
-        return crate::test_skip::skipped();
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
     }
     let mut s = State::blank();
-    s.install(crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());
+    s.install(crate::shell::open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     s.open_footprint_viewer();
     s.fpv_click_library("Resistor_SMD");

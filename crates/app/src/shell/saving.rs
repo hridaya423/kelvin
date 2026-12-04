@@ -160,7 +160,7 @@ impl State {
             return;
         }
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            self.save();
+            super::project_less_save::save(self);
             return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
@@ -197,21 +197,20 @@ mod tests {
 
     use super::*;
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer")
+    }
     const SCHEMATIC: &str = "pic_programmer.kicad_sch";
 
-    fn copied(name: &str) -> Option<PathBuf> {
-        let source = Path::new(PIC);
-        if !source.is_dir() {
-            return None;
-        }
+    fn copied(name: &str) -> PathBuf {
+        let source = Path::new(pic_path());
         let directory = std::env::temp_dir().join(format!("kelvin-saving-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
         }
-        Some(directory)
+        directory
     }
 
     fn retitle(s: &mut State, title: &str) {
@@ -221,7 +220,7 @@ mod tests {
 
     #[test]
     fn a_quit_without_edits_waits_for_a_running_backup_in_a_live_window() {
-        let Some(directory) = copied("leaves") else { return crate::test_skip::skipped() };
+        let directory = copied("leaves");
         let lock = directory.join(".history").join(".repo.lock");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         std::fs::write(&lock, "").unwrap();
@@ -246,7 +245,7 @@ mod tests {
 
     #[test]
     fn a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready() {
-        let Some(directory) = copied("waits") else { return crate::test_skip::skipped() };
+        let directory = copied("waits");
         let before = std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap();
         let lock = directory.join(".history").join(".repo.lock");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();

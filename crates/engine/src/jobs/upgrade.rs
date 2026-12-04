@@ -26,16 +26,11 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-pub fn text_mode(text: &str) -> String {
-    if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
-}
-
 fn pcb_upgrade(job: &PcbUpgrade, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     if job.force || board.file_format_version_at_load < SEXPR_BOARD_FILE_VERSION {
         crate::pcb::connectivity::build_connectivity(&mut board);
-        let text = text_mode(&crate::pcb::write_board(&board));
-        if let Err(error) = crate::atomic_file::write(&board_file.path, text.as_bytes()) {
+        if let Err(error) = crate::atomic_file::write_text(&board_file.path, &crate::pcb::write_board(&board)) {
             reporter.report(format!("Error saving board file '{}'.\n{error}", job.filename), Severity::Error);
             return ERR_UNKNOWN;
         }
@@ -93,7 +88,7 @@ fn sch_upgrade(job: &SchUpgrade, reporter: &mut Reporter) -> i32 {
         reporter.report("Schematic file was not updated\n", Severity::Error);
         return OK;
     }
-    if let Err(error) = crate::atomic_file::write(&path, text_mode(&text).as_bytes()) {
+    if let Err(error) = crate::atomic_file::write_text(&path, &text) {
         reporter.report(format!("Error saving schematic file '{}'.\n{error}", path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
@@ -168,7 +163,7 @@ fn save_footprints(footprints: &[(String, crate::pcb::footprint::Footprint)], di
         fs::create_dir(directory)?;
     }
     for (file_name, footprint) in footprints {
-        crate::atomic_file::write(&directory.join(file_name), text_mode(&crate::pcb::write_footprint(footprint)).as_bytes())?;
+        crate::atomic_file::write_text(&directory.join(file_name), &crate::pcb::write_footprint(footprint))?;
     }
     Ok(())
 }
@@ -214,7 +209,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
             }
             reporter.report("Saving symbol library in updated format\n", Severity::Action);
             let target = if job.output_library_path.is_empty() { library.as_path() } else { output };
-            if crate::atomic_file::write(target.as_ref(), text_mode(&sch::write_symbol_lib(&symbols)).as_bytes()).is_err() {
+            if crate::atomic_file::write_text(target.as_ref(), &sch::write_symbol_lib(&symbols)).is_err() {
                 reporter.report("Unable to save library\n", Severity::Error);
                 return ERR_UNKNOWN;
             }
@@ -222,7 +217,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
         SymbolLibraryKind::Legacy => {
             let converted = LegacyLibCache::load(&library).map(|cache| sch::write_symbol_lib(&cache.convert()));
             match converted {
-                Ok(text) if crate::atomic_file::write(output.as_ref(), text_mode(&text).as_bytes()).is_ok() => {}
+                Ok(text) if crate::atomic_file::write_text(output.as_ref(), &text).is_ok() => {}
                 _ => {
                     reporter.report("Unable to convert library\n", Severity::Error);
                     return ERR_UNKNOWN;

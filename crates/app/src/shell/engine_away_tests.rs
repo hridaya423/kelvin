@@ -75,7 +75,7 @@ fn board_text(rt: &rune::Runtime<State>) -> String {
 
 #[test]
 fn a_command_that_runs_long_holds_a_key_until_it_ends_and_shows_the_progress_cursor_meanwhile() {
-    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, at) = board();
     editing(&mut rt);
     rt.pointer_move(at.0, at.1);
     rt.frame(1.0 / 120.0);
@@ -106,7 +106,7 @@ fn a_command_that_runs_long_holds_a_key_until_it_ends_and_shows_the_progress_cur
 
 #[test]
 fn keys_and_clicks_sent_while_the_engine_is_away_wait_and_end_as_inputs_sent_one_at_a_time() {
-    let (Some((mut burst, at)), Some((mut one, _))) = (board(), board()) else { return crate::test_skip::skipped() };
+    let ((mut burst, at), (mut one, _)) = (board(), board());
     editing(&mut burst);
     editing(&mut one);
     for input in INPUTS {
@@ -178,7 +178,7 @@ fn enter(rt: &mut rune::Runtime<State>, entry: Entry, at: (f32, f32)) {
 
 #[test]
 fn drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time() {
-    let (Some((mut burst, at)), Some((mut one, _))) = (board(), board()) else { return crate::test_skip::skipped() };
+    let ((mut burst, at), (mut one, _)) = (board(), board());
     for rt in [&mut burst, &mut one] {
         editing(rt);
         rt.state.ui.common.input_mouse_left = -1;
@@ -238,7 +238,7 @@ fn sheet_editing(rt: &mut rune::Runtime<State>) -> (f32, f32) {
 
 #[test]
 fn schematic_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time() {
-    let (Some((mut burst, _)), Some((mut one, _))) = (board(), board()) else { return crate::test_skip::skipped() };
+    let ((mut burst, _), (mut one, _)) = (board(), board());
     let at = sheet_editing(&mut burst);
     sheet_editing(&mut one);
     for input in SHEET_INPUTS {
@@ -270,8 +270,8 @@ fn shown(s: &mut State) -> Shown {
     (pcb.drawn_digest(&mut s.canvases[super::BOARD].scene), boxes)
 }
 
-fn dropped(keep: bool) -> Option<(Shown, Shown)> {
-    let (mut rt, at) = board()?;
+fn dropped(keep: bool) -> (Shown, Shown) {
+    let (mut rt, at) = board();
     editing(&mut rt);
     rt.state.ui.common.input_mouse_left = -1;
     enter(&mut rt, Entry::Move(40.0, 25.0), at);
@@ -294,19 +294,19 @@ fn dropped(keep: bool) -> Option<(Shown, Shown)> {
     assert!(rt.state.rebuilding.is_some(), "the carried board is shown while the rebuild runs");
     let carried = shown(&mut rt.state);
     rt.state.finish_board_rebuild();
-    Some((carried, shown(&mut rt.state)))
+    (carried, shown(&mut rt.state))
 }
 
 #[test]
 fn a_move_drop_carried_on_the_command_thread_draws_what_a_carry_on_the_frame_draws() {
-    let (Some(thread), Some(frame)) = (dropped(false), dropped(true)) else { return crate::test_skip::skipped() };
+    let (thread, frame) = (dropped(false), dropped(true));
     assert_eq!(thread.0, frame.0, "the carried scene and footprint boxes");
     assert_eq!(thread.1, frame.1, "the rebuilt scene and footprint boxes");
 }
 
 #[test]
 fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
-    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, _) = board();
     editing(&mut rt);
     let footprint = rt.state.selected.iter().next().copied().unwrap();
     let seen = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -322,11 +322,13 @@ fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
     assert_eq!(seen.get(), Some(true), "the rest ran once, on the refreshed document");
 }
 
-const SHEET_PROJECTS: [&str; 3] = [
-    "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro",
-    "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
-    "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
-];
+fn sheet_projects_path() -> [&'static str; 3] {
+    [
+        crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"),
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"),
+        crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro"),
+    ]
+}
 
 type SheetDrawn = (Vec<u64>, Vec<(kelvin_engine::kiid::Kiid, Vec<kelvin_render::Handle>)>);
 
@@ -337,7 +339,7 @@ fn sheet_drawn(s: &State) -> SheetDrawn {
 
 #[test]
 fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild() {
-    for project in SHEET_PROJECTS {
+    for project in sheet_projects_path() {
         if !std::path::Path::new(project).is_file() {
             continue;
         }

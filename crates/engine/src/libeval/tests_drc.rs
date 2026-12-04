@@ -138,9 +138,8 @@ fn requires_a_version_statement() {
     assert!(errors[0].contains("Missing version statement."), "{errors:?}");
 }
 
-fn ref_root() -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    root.is_dir().then_some(root)
+fn ref_root() -> PathBuf {
+    crate::test_ref::reference("kicad")
 }
 
 fn collect(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
@@ -157,7 +156,7 @@ fn collect(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn corpus_dru_files_parse() {
-    let Some(root) = ref_root() else { return };
+    let root = ref_root();
     let mut files = Vec::new();
     collect(&root.join("demos"), "kicad_dru", &mut files);
     collect(&root.join("qa/data"), "kicad_dru", &mut files);
@@ -194,7 +193,7 @@ fn corpus_dru_files_parse() {
 
 #[test]
 fn help_page_examples_parse() {
-    let Some(root) = ref_root() else { return };
+    let root = ref_root();
     let mut pages = Vec::new();
     for entry in std::fs::read_dir(root.join("pcbnew/dialogs")).unwrap().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

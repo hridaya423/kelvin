@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::ProjectFile;
 
 fn corpus_files() -> Vec<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let root = crate::test_ref::reference("kicad");
     let mut found = Vec::new();
     let mut pending = vec![root.join("demos"), root.join("qa/data")];
     while let Some(dir) = pending.pop() {
@@ -120,9 +120,7 @@ const UNREGISTERED_FAMILIES: [&str; 3] = ["pcbnew.last_paths.", "net_settings.ne
 #[test]
 fn a_file_without_params_gets_every_key_and_value_that_the_kicad_saved_files_of_the_corpus_hold() {
     let files: Vec<ProjectFile> = corpus_files().iter().filter_map(|path| read(path)).collect();
-    if files.is_empty() {
-        return;
-    }
+    assert!(!files.is_empty(), "the corpus holds project files");
     let defaults = defaults_of(true, true);
     let mut present: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut unknown: BTreeMap<String, usize> = BTreeMap::new();

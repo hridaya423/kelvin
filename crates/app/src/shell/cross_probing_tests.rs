@@ -3,23 +3,22 @@ use std::path::Path;
 
 use super::{BOARD, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    if !Path::new(PIC).is_file() {
-        return None;
-    }
+fn board() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     s.canvases[BOARD].set_viewport([1200.0, 800.0]);
     s.fit(View::Board, false);
-    Some(s)
+    s
 }
 
 #[test]
 fn a_cross_probe_moves_and_zooms_the_view_only_as_the_cross_probing_settings_allow() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     s.set_selection(HashSet::from([id]));
     let view = |s: &State| (s.canvases[BOARD].center, s.canvases[BOARD].points_per_nm);
@@ -40,7 +39,7 @@ fn a_cross_probe_moves_and_zooms_the_view_only_as_the_cross_probing_settings_all
 
 #[test]
 fn the_other_editor_takes_the_selection_only_with_select_objects_corresponding_to_the_selection() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     for (setting, selected) in [(false, false), (true, true)] {
         s.set_view(View::Board);
@@ -54,7 +53,7 @@ fn the_other_editor_takes_the_selection_only_with_select_objects_corresponding_t
 
 #[test]
 fn a_net_of_the_board_highlights_in_the_schematic_only_with_highlight_cross_probed_nets() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let code = s.doc.nets.iter().find(|n| n.name == "GND").map(|n| n.code).unwrap();
     for (setting, highlighted) in [(false, false), (true, true)] {
         s.set_net(None);

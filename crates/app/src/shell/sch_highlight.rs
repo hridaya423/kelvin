@@ -46,7 +46,7 @@ pub fn set_connection(s: &mut State, name: String) {
     } else {
         sheets.bus_members = !sheets.bus_members;
     }
-    sheets.highlight(schematic, engine.project.as_ref(), name);
+    sheets.highlight(schematic, name);
     s.rebuild_sheet();
     let unescaped = unescape_string(name_of(s));
     let code = s.doc.nets.iter().find(|net| net.code > 0 && (net.name == name_of(s) || net.name == unescaped)).map(|net| net.code);

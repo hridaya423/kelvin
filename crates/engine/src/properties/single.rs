@@ -49,7 +49,7 @@ impl Surroundings {
             .unwrap_or_default();
         Surroundings {
             nets: board.nets.clone(),
-            legacy: Some(board.legacy.clone()),
+            legacy: Some((*board.legacy).clone()),
             net_classes,
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,

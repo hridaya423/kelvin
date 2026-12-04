@@ -379,7 +379,7 @@ fn a_brd_file_that_is_not_a_kicad_board_is_refused_with_the_way_to_convert_it() 
 #[ignore = "reads every board and schematic of the KiCad corpus"]
 fn every_corpus_file_equals_itself() {
     use rayon::prelude::*;
-    let root = std::path::PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let root = crate::test_ref::reference("kicad");
     let mut files = Vec::new();
     let mut folders = vec![root.join("demos"), root.join("qa/data")];
     while let Some(folder) = folders.pop() {

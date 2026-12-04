@@ -2414,6 +2414,7 @@ dependencies = [
  "pollster",
  "rayon",
  "serde_json",
+ "skrifa",
  "wgpu",
  "wgpu-hal",
 ]

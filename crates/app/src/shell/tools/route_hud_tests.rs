@@ -23,7 +23,7 @@ fn distance(a: V2, b: V2) -> f64 {
 
 #[test]
 fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
-    let Some(mut s) = pic("route-hud") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud");
     route::scene(&mut s, "head");
     let (start, head) = match &s.tools.active {
         Some(Active::Route(r)) => (r.start_point().unwrap(), r.cursor_point().unwrap()),
@@ -68,7 +68,7 @@ fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
 
 #[test]
 fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
-    let Some(mut s) = pic("route-hud-pair") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud-pair");
     route::scene(&mut s, "pair");
     let meter = hud(&s).meter().expect("routing a pair has a meter").clone();
     assert!(meter.skew.is_some() && meter.pair_gap.is_some());
@@ -84,7 +84,7 @@ fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
 
 #[test]
 fn a_pair_continued_from_its_own_stubs_counts_them_in_both_net_lengths() {
-    let Some(mut s) = pic("route-hud-stubs") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud-stubs");
     route::scene(&mut s, "pair");
     let first = hud(&s).meter().expect("routing a pair has a meter").clone();
     let end = first.head_end;

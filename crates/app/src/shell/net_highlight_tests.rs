@@ -4,7 +4,9 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn wait_for_connectivity(s: &mut State) {
     let started = std::time::Instant::now();
@@ -15,26 +17,25 @@ fn wait_for_connectivity(s: &mut State) {
     }
 }
 
-pub(super) fn opened() -> Option<State> {
-    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+pub(super) fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     wait_for_connectivity(&mut s);
-    Some(s)
+    s
 }
 
-pub(super) fn unrouted() -> Option<State> {
-    let mut s = opened()?;
-    let ids: Vec<String> = s.engine.as_ref()?.design().board.as_ref()?.1.tracks.iter().map(|track| track.uuid().to_string()).collect();
+pub(super) fn unrouted() -> State {
+    let mut s = opened();
+    let ids: Vec<String> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.tracks.iter().map(|track| track.uuid().to_string()).collect();
     s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });
     wait_for_connectivity(&mut s);
-    Some(s)
+    s
 }
 
 #[test]
 fn the_net_highlight_toggles_between_the_last_two_nets_and_off_and_on_as_kicads_inspection_tool_does() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let codes: Vec<i32> = s.doc.nets.iter().map(|net| net.code).filter(|&code| code > 0).take(2).collect();
     let [a, b] = codes[..] else { panic!("the board has two nets") };
     s.set_net(Some(a));
@@ -58,7 +59,7 @@ fn the_net_highlight_toggles_between_the_last_two_nets_and_off_and_on_as_kicads_
 
 #[test]
 fn highlight_net_takes_the_net_of_the_selected_item() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let (pad, net) = {
         let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
         board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.net > 0).map(|pad| (pad.uuid, pad.net)).expect("a pad has a net")
@@ -71,7 +72,7 @@ fn highlight_net_takes_the_net_of_the_selected_item() {
 
 #[test]
 fn highlight_net_lights_every_net_of_a_selection_of_several_nets() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let pads: Vec<(kelvin_engine::kiid::Kiid, i32)> = {
         let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
         let mut seen = HashSet::new();
@@ -94,7 +95,7 @@ fn highlight_net_lights_every_net_of_a_selection_of_several_nets() {
 #[test]
 fn show_ratsnest_flips_the_setting_and_the_flags_of_the_items_and_keeps_the_ratsnest_layer_for_the_local_ratsnest() {
     use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
-    let Some(mut s) = unrouted() else { return crate::test_skip::skipped() };
+    let mut s = unrouted();
     assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
     let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
     let drawn = lines(&s);
@@ -112,7 +113,7 @@ fn show_ratsnest_flips_the_setting_and_the_flags_of_the_items_and_keeps_the_rats
 #[test]
 fn the_ratsnest_mode_cycles_all_layers_visible_layers_none_and_the_local_tool_shows_one_footprint_with_the_global_ratsnest_off() {
     use super::ratsnest::Mode;
-    let Some(mut s) = unrouted() else { return crate::test_skip::skipped() };
+    let mut s = unrouted();
     s.ui.view = super::View::Board;
     let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
     let all = lines(&s);
@@ -146,7 +147,7 @@ fn the_ratsnest_mode_cycles_all_layers_visible_layers_none_and_the_local_tool_sh
 
 #[test]
 fn the_curved_ratsnest_draws_more_segments_and_hide_and_show_net_take_the_nets_of_the_selection() {
-    let Some(mut s) = unrouted() else { return crate::test_skip::skipped() };
+    let mut s = unrouted();
     s.ui.view = super::View::Board;
     let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
     let straight = lines(&s);
@@ -156,7 +157,7 @@ fn the_curved_ratsnest_draws_more_segments_and_hide_and_show_net_take_the_nets_o
     s.run(Action::RatsnestCurved);
     assert_eq!(lines(&s), straight);
     let pad = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.net > 0 && s.pcb.as_ref().unwrap().has_unconnected(pad.net)).map(|pad| (pad.uuid, pad.net));
-    let Some((pad, net)) = pad else { return crate::test_skip::skipped() };
+    let (pad, net) = pad.expect("a pad of the board has a net");
     s.set_selection([pad].into_iter().collect());
     s.run(Action::HideNetInRatsnest);
     let name = s.doc.nets.iter().find(|candidate| candidate.code == net).unwrap().name.clone();

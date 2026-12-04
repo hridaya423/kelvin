@@ -42,7 +42,7 @@ impl Engine {
             self.modified.remove(&doc);
             return Ok(Vec::new());
         }
-        crate::atomic_file::write(&path, self.design.render(doc).as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
+        crate::atomic_file::write_text(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
         if let DocId::SymbolLib(index) = doc {
             let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
             symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
@@ -73,6 +73,11 @@ impl Engine {
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }
+        if self.settings_moved && !self.modified.is_empty() {
+            self.project_modified = true;
+        }
+        let board_saved = self.modified.contains(&DocId::Board);
+        let sheet_saved = self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_)));
         if !self.modified.is_empty() || self.project_modified || self.drc_rules_modified {
             self.backup_before_first_save()?;
         }
@@ -98,6 +103,12 @@ impl Engine {
                 }
             }
             written.extend(self.write_document(doc)?);
+        }
+        if board_saved {
+            written.extend(self.save_board_project()?);
+        }
+        if sheet_saved {
+            written.extend(self.save_legacy_schematic_project()?);
         }
         if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
             let written_rules = match &self.design.drc_rules {
@@ -152,7 +163,7 @@ impl Engine {
         {
             let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
             if !sheet.exists() {
-                crate::atomic_file::write(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET.as_bytes()).map_err(|error| SaveError { path: sheet.clone(), error })?;
+                crate::atomic_file::write_text(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
             }
             project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
             project.schematic_drawing_sheet_file = Some(sheet);
@@ -167,6 +178,7 @@ impl Engine {
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             crate::atomic_file::write(&project.path, project.file.write().as_bytes()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
+            self.settings_moved = false;
         }
         self.project_modified = false;
         Ok(written)
@@ -194,7 +206,7 @@ impl LaterWrites {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
-            crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
+            crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
         }
         Ok(())
     }

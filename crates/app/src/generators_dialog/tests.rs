@@ -3,23 +3,24 @@ use std::path::Path;
 use crate::shell::keymap::Action;
 use crate::shell::{State, View, open, tools};
 
-const BOARD: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb";
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pcb";
+fn board_path() -> &'static str {
+    crate::test_ref::corpus("kicad/qa/data/pcbnew/issue22536.kicad_pcb")
+}
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pcb")
+}
 
-fn opened(path: &str) -> Option<State> {
+fn opened(path: &str) -> State {
     let path = Path::new(path);
-    if !path.is_file() {
-        return None;
-    }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 #[test]
 fn a_board_without_generators_opens_no_dialog() {
-    let Some(mut s) = opened(PIC) else { return crate::test_skip::skipped() };
+    let mut s = opened(pic_path());
     s.run(Action::GeneratorsManager);
     assert!(s.generators_dialog.is_none());
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
@@ -27,7 +28,7 @@ fn a_board_without_generators_opens_no_dialog() {
 
 #[test]
 fn the_dialog_has_one_page_with_the_count_in_its_title_and_selecting_rows_selects_the_generators_on_the_canvas() {
-    let Some(mut s) = opened(BOARD) else { return crate::test_skip::skipped() };
+    let mut s = opened(board_path());
     tools::place_tuning_patterns(&mut s, 2);
     s.run(Action::GeneratorsManager);
     assert!(s.generators_dialog.is_some(), "the dialog is open and the canvas stays usable");
@@ -52,7 +53,7 @@ fn the_dialog_has_one_page_with_the_count_in_its_title_and_selecting_rows_select
 
 #[test]
 fn rebuild_this_type_regenerates_every_row_of_the_page_and_rebuild_all_regenerates_the_board() {
-    let Some(mut s) = opened(BOARD) else { return crate::test_skip::skipped() };
+    let mut s = opened(board_path());
     tools::place_tuning_patterns(&mut s, 2);
     s.open_generators_dialog();
     let before = s.generators_tables()[0].rows.len();

@@ -134,6 +134,9 @@ mod chooser_online;
 mod chooser_online_tests;
 mod append_board;
 mod board_save;
+mod project_less_save;
+#[cfg(test)]
+mod project_less_save_tests;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
@@ -520,7 +523,7 @@ pub struct State {
     cross_flash: Option<cross_flash::CrossFlash>,
     pub cursor: LiveText,
     pub zoom: LiveText,
-    pub agents: attach::Agents,
+    pub agents: Box<attach::Agents>,
     pub checks: checks::Checks,
     pub api: Option<Box<api_host::ApiHost>>,
     pub api_staged_shown: bool,
@@ -538,7 +541,7 @@ pub struct State {
     next_step: Option<engine_away::Then>,
     returned: Option<Box<engine_away::Prepared>>,
     pub(crate) defer_refresh: bool,
-    net_colors: Option<board_display::NetColors>,
+    net_colors: Option<Box<board_display::NetColors>>,
     saving: Option<saving::Saving>,
     after_backup: Option<saving::Deferred>,
     library_load: Option<library_load::LibraryLoad>,
@@ -566,7 +569,7 @@ pub struct State {
     native: plugins::Native,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
-    pub manager: crate::project_manager::Manager,
+    pub manager: Box<crate::project_manager::Manager>,
     pub gerbview: Box<gerbview::Gerbview>,
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
@@ -803,7 +806,7 @@ impl State {
             cross_flash: None,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
-            agents: attach::Agents::default(),
+            agents: Box::default(),
             checks: checks::Checks::default(),
             api: None,
             api_staged_shown: false,
@@ -848,7 +851,7 @@ impl State {
             native: plugins::Native::default(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
-            manager: crate::project_manager::Manager::default(),
+            manager: Box::default(),
             gerbview,
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
@@ -1829,25 +1832,34 @@ impl State {
             return self.can_close_symbol_from_schematic(State::quit_editor);
         }
         let Some(engine) = self.engine.as_ref() else { return };
-        let go = |s: &mut State| s.manager.shown = true;
         if !plot::unsaved(engine) {
-            go(self);
+            self.manager.shown = true;
             return;
         }
         let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let close = |s: &mut State| {
+            if s.engine.as_ref().is_some_and(plot::unsaved) {
+                s.reopen();
+            }
+            s.manager.shown = true;
+        };
         confirm::handle_unsaved_changes(
             self,
             &format!("Save changes to \"{name}\" before closing?"),
-            |s| {
+            move |s| {
+                if project_less_save::drops_bus_aliases(s) {
+                    project_less_save::save_then(s, move |s| {
+                        s.save_now();
+                        if s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine)) {
+                            close(s);
+                        }
+                    });
+                    return false;
+                }
                 s.save_now();
                 s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
             },
-            move |s| {
-                if s.engine.as_ref().is_some_and(plot::unsaved) {
-                    s.reopen();
-                }
-                go(s);
-            },
+            close,
         );
     }
 
@@ -2217,9 +2229,7 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => {
-                self.save();
-            }
+            Action::Save => project_less_save::save(self),
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -2802,8 +2812,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
-    fresh.highlight(schematic, project, std::mem::take(&mut old.highlighted));
-    fresh.set_operating_points(schematic, project, std::mem::take(&mut old.op_values));
+    fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
+    fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
 }
 
@@ -3219,7 +3229,7 @@ fn generate_rule_areas_scene(s: &mut State) {
 }
 
 fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
-    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    let source = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/issue21184"));
     let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     if std::fs::create_dir_all(&dir).is_err() {
@@ -3238,7 +3248,7 @@ fn multichannel_scene(s: &mut State, action: &'static str, select_reference: boo
 }
 
 fn paste_special_scene(s: &mut State) {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let Ok(opened) = open::open(path, s.look(), None) else { return };
     s.install(opened);
     s.set_view(View::Board);
@@ -4163,7 +4173,7 @@ Produce PCB")),
         s.ui.view = View::Board;
         tools::draw_action(s, Action::DrawReferenceImage);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("file", "D:/kelvin/snaps/board/microwave-polygon-file.png");
+            form.fill("file", crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png"));
         }
         palette::form::check(s);
         palette::form::apply(s);
@@ -4171,7 +4181,7 @@ Produce PCB")),
     }),
     ("reference-image-point-editor", |s| {
         s.set_view(View::Board);
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png") }) });
         let image = s.last_added.first().copied();
         if let Some(id) = image {
             s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
@@ -4180,7 +4190,7 @@ Produce PCB")),
     }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
-        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        let png = std::fs::read(crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png")).expect("the reference image is read");
         s.ui.pointer = Some([720.0, 420.0]);
         s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
@@ -4578,7 +4588,7 @@ Produce PCB")),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-        s.choose_symbols_to_import("Amplifier_Operational".into(), std::path::PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_owned())).join("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym"));
+        s.choose_symbols_to_import("Amplifier_Operational".into(), crate::test_ref::corpus("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").into());
         confirm::mark_rows(s, None, false);
     }),
     ("update-symbol-fields", |s| {

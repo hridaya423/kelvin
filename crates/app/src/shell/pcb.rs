@@ -10,9 +10,11 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::board_bbox::document_extents;
 use kelvin_engine::pcb::connectivity::algo::ReadOnly;
 use kelvin_engine::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::footprint_bbox::BoardVisibility;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
@@ -948,6 +950,14 @@ impl Pcb {
         self.draw_ratsnest(scene);
         self.draw_markers(scene);
         scene.build_hit_index();
+    }
+
+    pub fn zoom_to_fit_extent(&self) -> (V2, V2) {
+        let visibility = BoardVisibility { visible_layers: self.builder.view().visibility.layers, ..BoardVisibility::default() };
+        let area = document_extents(self.board(), &visibility);
+        let side = self.side();
+        let (a, c) = (side(V2::new(area.left(), area.top())), side(V2::new(area.right(), area.bottom())));
+        (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y)))
     }
 
     pub fn footprint_box(&self, f: usize, include_text: bool) -> Option<(V2, V2)> {

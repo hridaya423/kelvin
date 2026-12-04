@@ -112,7 +112,7 @@ fn add_library_rows(commit: &mut Commit, project_dir: &Path, libs: &[LegacyLib],
         added.push((name.clone(), lib.file.clone()));
         table.rows.push(LibraryTableRow { nickname: name, library_type: "Legacy".to_owned(), uri, ..LibraryTableRow::default() });
     }
-    commit.stage_files(vec![FileOp::Write { path: table_file, text: table.write() }]);
+    commit.stage_files(vec![FileOp::WriteText { path: table_file, text: table.write() }]);
     message(messages, "info", "Created project symbol library table.\n".to_owned());
     Ok(added)
 }

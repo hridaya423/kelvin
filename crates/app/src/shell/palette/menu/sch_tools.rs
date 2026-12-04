@@ -949,11 +949,13 @@ mod tests {
         None
     }
 
-    const PROJECTS: [&str; 3] = [
-        "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
-        "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
-        "D:/kelvin/ref/kicad/demos/interf_u/interf_u.kicad_pro",
-    ];
+    fn projects_path() -> [&'static str; 3] {
+        [
+            crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro"),
+            crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"),
+            crate::test_ref::demo("interf_u/interf_u.kicad_pro"),
+        ]
+    }
 
     const TRANSFORM: &str = "Transform Selection[rotateCCW rotateCW mirrorV mirrorH]";
     const ATTRIBUTES: &str = "Attributes[setExcludeFromSimulation setExcludeFromBOM setExcludeFromBoard setExcludeFromPosFiles setDNP]";
@@ -966,7 +968,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_the_wire_tool_lists_the_entries_of_its_init_for_the_idle_tool_and_while_a_segment_is_drawn() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
+        let project = &projects_path()[0];
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -982,7 +984,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_the_other_drawing_tools_holds_leave_sheet_and_the_outline_entries_of_the_rule_area_tool() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
+        let project = &projects_path()[0];
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -998,7 +1000,7 @@ mod tests {
 
     #[test]
     fn the_tools_outside_the_drawing_tools_open_the_basic_menu_of_a_schematic_tool_and_the_symbol_editor_tools_add_finish() {
-        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return crate::test_skip::skipped() };
+        let project = &projects_path()[0];
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -1027,7 +1029,7 @@ mod tests {
     #[test]
     fn swap_unit_labels_shows_for_two_units_of_one_symbol_and_not_for_one_unit_or_two_symbols() {
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = State::blank();
             s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
             s.set_view(View::Schematic);
@@ -1059,7 +1061,7 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+        assert!(ran);
     }
 
     #[test]
@@ -1095,10 +1097,7 @@ mod tests {
 
     #[test]
     fn a_selected_group_offers_enter_group_and_the_entered_group_offers_leave_group() {
-        let path = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/nested_groups.kicad_sch");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = Path::new(crate::test_ref::corpus("kicad/qa/data/eeschema/nested_groups.kicad_sch"));
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -1119,10 +1118,7 @@ mod tests {
 
     #[test]
     fn merge_cells_shows_for_a_full_block_of_cells_and_unmerge_cells_for_a_merged_cell() {
-        let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-        if !Path::new(project).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let project = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -1158,10 +1154,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_a_selected_cell_offers_the_row_column_edit_and_export_entries_in_order_and_edit_table_opens_the_properties() {
-        let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-        if !Path::new(project).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let project = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
         let mut s = State::blank();
         s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -1184,7 +1177,7 @@ mod tests {
     #[test]
     fn the_symbol_unit_submenu_lists_the_units_of_the_selected_symbol_and_a_pick_changes_the_unit() {
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = State::blank();
             s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
             s.set_view(View::Schematic);
@@ -1207,7 +1200,7 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+        assert!(ran);
     }
 
     fn placed_units(s: &State, reference: &str) -> Vec<i32> {
@@ -1249,7 +1242,7 @@ mod tests {
     #[test]
     fn choosing_a_unit_that_is_placed_already_asks_to_swap_or_duplicate_and_the_answer_decides_the_other_unit() {
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = open(project);
             let Some((id, target, sheet)) = unit_held_elsewhere(&mut s) else { continue };
             let reference = |s: &State| {
@@ -1288,7 +1281,7 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()), "no sample project holds a unit twice");
+        assert!(ran, "no sample project holds a unit twice");
     }
 
     #[test]
@@ -1325,7 +1318,7 @@ mod tests {
             ("sheet pin", Box::new(sheet_pin), whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties assignNetclass findNetInInspector"), true)),
         ];
         let mut seen = Vec::new();
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = State::blank();
             s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
             s.set_view(View::Schematic);
@@ -1341,7 +1334,7 @@ mod tests {
                 seen.push(*name);
             }
         }
-        if PROJECTS.iter().all(|project| Path::new(project).is_file()) {
+        if projects_path().iter().all(|project| Path::new(project).is_file()) {
             assert_eq!(seen.len(), cases.len(), "every kind of item was found in the projects");
         }
     }
@@ -1365,7 +1358,7 @@ mod tests {
     #[test]
     fn pins_in_the_selection_show_the_swap_entries_the_pin_helpers_and_nothing_else_of_the_symbol() {
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = open(project);
             let Some((symbol, pins)) = pick(&mut s, &|screen| symbol_with_pins(screen, 2).map(|(symbol, _)| symbol)).and_then(|_| {
                 let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
@@ -1389,13 +1382,13 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+        assert!(ran);
     }
 
     #[test]
     fn the_pin_helpers_put_a_wire_stub_a_no_connect_or_a_label_on_each_selected_pin_and_select_what_they_made() {
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = open(project);
             let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
             let Some(pins) = (0..count).find_map(|index| {
@@ -1443,15 +1436,12 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+        assert!(ran);
     }
 
     #[test]
     fn the_pin_function_submenu_lists_the_alternates_of_the_selected_pin_and_a_pick_sets_the_function() {
-        let project = "D:/kelvin/ref/kicad/demos/cm5_minima/CM5_MINIMA_3.kicad_pro";
-        if !Path::new(project).is_file() {
-            return crate::test_skip::skipped();
-        }
+        let project = crate::test_ref::demo("cm5_minima/CM5_MINIMA_3.kicad_pro");
         let mut s = open(project);
         let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
         let mut found = None;
@@ -1500,7 +1490,7 @@ mod tests {
             pins.iter().map(|id| placed.iter().find(|pin| pin.uuid == *id).unwrap().position).collect()
         };
         let mut ran = false;
-        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+        for project in projects_path().iter().filter(|project| Path::new(project).is_file()) {
             let mut s = open(project);
             let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
             let Some((symbol, pins)) = (0..count).find_map(|index| {
@@ -1525,6 +1515,6 @@ mod tests {
             ran = true;
             break;
         }
-        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+        assert!(ran);
     }
 }

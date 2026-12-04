@@ -121,6 +121,10 @@ impl Document for BoardDocument<'_> {
         2_500_000
     }
 
+    fn depth(&self, entry: usize, diff: &Diff) -> Option<i32> {
+        buried_layer(self.after.board, &[entry], diff).map(|layer| layer.0)
+    }
+
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String> {
         let layer = buried_layer(self.after.board, entries, diff);
         let mut view = self.view.clone();

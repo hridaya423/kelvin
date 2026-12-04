@@ -95,6 +95,10 @@ impl Document for SchematicDocument {
         100_000
     }
 
+    fn depth(&self, _: usize, _: &Diff) -> Option<i32> {
+        None
+    }
+
     fn focus_layer(&mut self, _: &[usize], _: &Diff) -> Option<String> {
         None
     }

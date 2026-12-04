@@ -180,6 +180,7 @@ fn strength(view_layer: i32) -> f32 {
     match view_layer {
         EDGE_CUTS => 0.9,
         F_SILKS => 0.46,
+        F_FAB | B_FAB => 0.16,
         layer if is_zone_fill_layer(layer) => 0.2,
         layer if is_copper_layer(layer) || is_pad_copper_layer(layer) || is_via_copper_layer(layer) => 0.34,
         _ => 0.32,
@@ -200,7 +201,7 @@ pub fn board_overlay(scene: &mut BoardScene, before: (&Board, &Inputs), after: (
     let mut overlay = Overlay::new(&mut scene.scene, colors, flipped);
     let (before, after) = (Index::new(before.0, before.1), Index::new(after.0, after.1));
     for change in &diff.changes {
-        if matches!(change.kind, ItemKind::Net | ItemKind::Setup) {
+        if matches!(change.kind, ItemKind::Net | ItemKind::Setup | ItemKind::Teardrop) {
             continue;
         }
         if let Some((was, is)) = zones(&before, &after, change) {

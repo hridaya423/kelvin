@@ -13,7 +13,7 @@ const GAP: u32 = 12;
 const PANE_WIDTH: u32 = (WIDTH - 2 * MARGIN - 2 * GAP) / 3;
 const PANE_HEIGHT: u32 = 430;
 const LINE: f32 = 34.0;
-const CARD_LINES: usize = 5;
+const CARD_LINES: usize = 8;
 const HEADER_LINES: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,12 +48,14 @@ pub(super) trait Document {
     fn extent(&self, view: usize) -> (V2, V2);
     fn smallest_crop(&self) -> i32;
     fn cluster_gap(&self) -> i32;
+    fn depth(&self, entry: usize, diff: &Diff) -> Option<i32>;
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> Option<String>;
     fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
 }
 
 struct Cluster {
     view: usize,
+    depth: Option<i32>,
     area: Box2I,
     entries: Vec<usize>,
 }
@@ -79,14 +81,15 @@ fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) 
             continue;
         }
         let near = area.inflated_by(document.cluster_gap());
-        let mut joined = Cluster { view, area, entries: vec![at] };
+        let depth = document.depth(at, diff);
+        let mut joined = Cluster { view, depth, area, entries: vec![at] };
         if !large {
             let mut k = 0;
             while k < clusters.len() {
                 let other = &clusters[k];
                 let mut grown = joined.area;
                 grown.merge(&other.area);
-                if other.view == view && other.area.intersects(&near) && size_of(&grown) <= whole / 5.0 {
+                if other.view == view && other.depth == depth && other.area.intersects(&near) && size_of(&grown) <= whole / 5.0 {
                     let other = clusters.remove(k);
                     joined.area = grown;
                     joined.entries.extend(other.entries);
@@ -160,6 +163,13 @@ impl Sheet<'_> {
         self.page.disc(x, y, 17.0, color);
         let wide = width(22.0, Face::SemiBold, &label);
         self.page.text(x - wide / 2.0, y + 8.0, 22.0, Face::SemiBold, self.look.badge, &label);
+    }
+
+    fn outline(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        let color = self.look.muted;
+        for (x, y, w, h) in [(x, y, w, 1.5), (x, y + h - 1.5, w, 1.5), (x, y, 1.5, h), (x + w - 1.5, y, 1.5, h)] {
+            self.page.rounded(x, y, w, h, 0.0, color);
+        }
     }
 
     fn entry_line(&mut self, x: f32, baseline: f32, room: f32, at: usize) {
@@ -259,9 +269,14 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
                     (f64::from(wy) - frame.center[1]) * frame.pixels_per_nm + f64::from(size.1) / 2.0,
                 )
             };
-            let (right, top) = pixel(cluster.area.right(), cluster.area.top());
-            let mut bx = (right as f32 + 26.0).clamp(24.0, size.0 as f32 - 24.0);
-            let by = (top as f32 - 22.0).clamp(24.0, size.1 as f32 - 24.0);
+            let (left, top) = pixel(cluster.area.left(), cluster.area.top());
+            let (right, bottom) = pixel(cluster.area.right(), cluster.area.bottom());
+            let edge = |v: f64, most: u32| (v as f32).clamp(2.0, most as f32 - 2.0);
+            let (x0, x1) = (edge(left - 14.0, size.0), edge(right + 14.0, size.0));
+            let (y0, y1) = (edge(top - 14.0, tall), edge(bottom + 14.0, tall));
+            sheet.outline(MARGIN as f32 + x0, y as f32 + y0, x1 - x0, y1 - y0);
+            let mut bx = x1.clamp(24.0, size.0 as f32 - 24.0);
+            let by = y0.clamp(24.0, size.1 as f32 - 24.0);
             while placed.iter().any(|&(px, py)| (px - bx).abs() < 38.0 && (py - by).abs() < 38.0) && bx > 24.0 {
                 bx -= 40.0;
             }

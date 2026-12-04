@@ -221,27 +221,91 @@ The jetson differences are therefore not the hole fault. Four of the five extras
 
 Cost of the union: the pre-fix and HEAD binaries alternated twice on jetson (`v2-ab.json`: five each of `parts U1`, `near U1 radius 3`, a 10 mm box), on a machine at load average 25 to 35 from other lanes' builds. Medians, HEAD against pre-fix: 10 mm box about 236 against 253 ms, near U1 about 165 against 200 ms, parts U1 about 115 against 125 ms. No measurable cost; the absolute times are three to four times the quiet-machine times above because of the load.
 
+### Gates after the critic round (release build of f28ac5042, `~/kelvin-build/tmp-ax/kelvin-f28`)
+
+`tools/ax/region_gate.py BIN PROJECT 40 7 [FIXED_BOXES]`: one MCP session runs the whole-board check, then 40 random 4 to 20 mm windows (seed 7) plus fixed boxes, each with `per_rule: 100000`. A whole-board violation is wanted in a window when its marker is inside it and its rule is not one of the 18 that a scoped check leaves out; violations are compared by rule and items. Every extra is classified: the rule is capped on the whole board (KiCad stopped counting, the window counts past it); an item crosses the window and the whole-board marker for those items lies outside it (the scope promises those); or unexplained.
+
+| Board | Windows | Missing | Extra | Extra classes | Region `took_ms` median, max |
+| --- | --- | --- | --- | --- | --- |
+| jetson | 44 (40 + the critic's [62,92,68,96], [60,100,70,110], [100,80,130,100] and the dangling box [152.711,65.518,157.081,84.734]) | 0 | 80 | 80 item crosses the window | 178, 388 ms |
+| cm5_minima | 40 | 0 | 181 | 181 item crosses the window | 83, 245 ms |
+| openair-max | 42 (40 + [124,82,127,85], [120,75,128,90]) | 0 | 366 | 346 capped (`drill_out_of_range`), 20 item crosses the window | 33, 82 ms |
+
+Load average 25 to 27 during the gates (14 cores, other lanes building). Outputs: `~/kelvin-build/tmp-ax/gate-{jetson,cm5,openair}.txt`. Before this round's last two fixes the same gate found, on the release build of the window change: jetson 989 unexplained extras (false dangling ends in the outer band), and after the band fix cm5 14 missing and 9 unexplained (J701's dimension). A tiny_tapeout run (22 windows) gave 0 missing, 29 extras, all explained.
+
+### Speed after the critic round (jetson, release builds, load average 23 to 31 on 14 cores)
+
+Wall times are not usable at this load: the old head's `parts U1` ran 74 to 289 ms within one series. `tools/ax/region_cpu.py PROJECT 15 BIN...` reads the server's CPU time around 15 calls of each scope after a warm-up, two alternating passes per binary; the passes agree within 5 %.
+
+| Scope | head before the critic round (`kelvin-head`, unsound) | f28ac5042 | wall median at load 25, f28ac5042 |
+| --- | --- | --- | --- |
+| `near U1 radius 3` | 146 ms CPU | 198 ms CPU | 143 to 192 ms (min 97) |
+| `parts U1` | 66 ms CPU | 214 ms CPU | 172 to 186 ms (min 107) |
+| 10 mm box [140,105,150,115] | 140 ms CPU | 198 ms CPU | 195 to 202 ms (min 87) |
+
+The quiet-machine wall times before the round were 44 to 52 ms for `near U1 radius 3` and 19 ms for `parts U1`; scaled by CPU the new code would take about 60 to 70 ms on a quiet machine, so the 50 ms target is **not met, and not measured on a quiet machine**. The cost is the soundness work: a sub-board now holds every footprint whose whole box (with fields) reaches the area, so `parts U1` grew from the body box plus 1 mm to 44 footprints, 290 tracks and 6 zone fills with 8,135 outline points, the same size as `near U1 radius 3` (37, 232, 5, 8,210). A profile of one `near` run (`sample`, 924 main-thread samples): DRC providers 47 %, `DrcBoard::new` 22 % (it builds connectivity), `rebuild_connectivity` 16 % (it builds connectivity again on the unchanged board), `text_vars::set_project` 6 % (reads the project file on every run), courtyards 3 %, rule compile 3 %. The providers of the 18 skipped rules still run (copper sliver and library parity alone are about 12 % of the provider samples). See Remaining.
+
+### Render after an edit (I5), jetson, release build of f28ac5042, load 25
+
+`tools/ax/render_cycles.py BIN PROJECT 20`: each cycle moves U1 by 0.1 mm, then renders `focus: U1`.
+
+| | before (`kelvin-head`, load 27) | after |
+| --- | --- | --- |
+| render after an edit, median | 3,158 ms | 150 ms |
+| render after an edit, max | 5,677 ms | 198 ms |
+| warm render, median | 29 ms | 11 ms |
+| RSS after cycle 1, after cycle 20 | 1,283, 1,604 MB (+321) | 1,041, 1,225 MB (+184) |
+
+Memory: edits alone add 0.2 MB a cycle (19 edits, no render); edit and render add about 9.5 MB a cycle at first. 80 cycles: 1,050 MB after cycle 1, 1,223 after 20, 1,225 after 30, 1,401 after 50, 1,318 after 60, 1,407 after 80; GPU regions (`IOAccelerator`, `IOSurface` in `vmmap`) stay flat, and the physical footprint fell from 1.6 GB to 1.3 GB after ten edits without a render. The heap is freed late, not lost per cycle; I did not prove an upper bound.
+
+### Five tasks and tools/list after the critic round (release build of f28ac5042)
+
+`tools/list`: 10 tools, 6,957 bytes, ~1,739 tokens (5,933 bytes before the round: the descriptions now say mm, `id:`, the filters of each kind, what each check scope lists, capped counts and own-change undo).
+
+```
+pic_programmer
+open                         open             text       607 B ~    151 tok       31.3 ms
+1 summary                    summary          text       607 B ~    151 tok        0.1 ms
+2 parts near U1              find             text       168 B ~     42 tok        0.1 ms
+3 one net                    summary          text       421 B ~    105 tok        0.2 ms
+4 drc                        check            text       699 B ~    174 tok       33.4 ms
+5 render near U1             render           text        80 B ~     20 tok  1024x1024 png ~1398 tok     72.6 ms
+total                                         text      2582 B ~    645 tok  images ~1398 tok
+
+jetson-agx-thor-baseboard (load 25)
+open                         open             text       993 B ~    248 tok      576.2 ms
+1 summary                    summary          text       993 B ~    248 tok        5.7 ms
+2 parts near U1              find             text      1912 B ~    478 tok        0.3 ms
+3 one net                    summary          text       582 B ~    145 tok        0.8 ms
+4 drc                        check            text      3539 B ~    884 tok     3360.8 ms
+5 render near U1             render           text        81 B ~     20 tok  1024x1024 png ~1398 tok   3168.2 ms
+total                                         text      8100 B ~   2025 tok  images ~1398 tok
+```
+
+The jetson check is larger than before (3,333 to 3,539 bytes): it now carries `capped` and the box hint for the capped rule. Its time and the cold render's are at load 25; at the earlier measurement (lower load) they were 1,979 and 1,946 ms.
+
 ## Done (brief items)
 
 1. Baseline: above, with the commands and files.
-2. Facade (`crates/engine/src/ax`, commits 333855f5f, d1850200b, 3b623c372, 03820cc16): names, summary, inspect, find, near, region DRC, ERC, typed errors with a hint, TOON encoder (test against the forms of the spec), named edits and undo. Tests: `cargo test -p kelvin-engine --lib ax::` 5 passed (debug, 2026-12-04).
-3. MCP v2 (`crates/cli/src/ax`, `session.rs`): 10 tools, ~1,483 tokens; `--full-tools` serves the old 650-tool list; the extension hook for the plugins lane.
+2. Facade (`crates/engine/src/ax`, commits 333855f5f, d1850200b, 3b623c372, 03820cc16): names, summary, inspect, find, near, region DRC, ERC, typed errors with a hint, TOON encoder (test against the forms of the spec), named edits and undo. Tests: `cargo test -p kelvin-engine --lib ax::` 16 passed (debug, f28ac5042 and later).
+3. MCP v2 (`crates/cli/src/ax`, `session.rs`): 10 tools, ~1,739 tokens; `--full-tools` serves the old 650-tool list; the extension hook for the plugins lane.
 4. One channel: text only, TOON by default, JSON on `format: "json"`; images as image blocks (decision 1).
 5. Session cache: board scene and margin per `Engine::revision()`, one GPU device, two renderers; warm cropped render 10.6 to 24.5 ms.
-6. `--attach`: the app serves the v2 list (render included) on its live engine; tests `shell::attach` 4 passed (debug), including `an_attached_agent_reads_renders_and_proposes_with_names` (summary, render with a PNG, a named edit accepted, undo) and the two older proposal tests, which now open a copy of pic_programmer instead of a Windows path.
-7. `kelvin ax`: home view, summary, inspect, find, check, render `--out`, TOON or `--json`, next hints in shell syntax, exit 2 on a bad flag or verb, `setup --print` (SKILL.md and the three registrations), `setup --install claude-code|codex|cursor` run with HOME in a scratch folder and fake `claude` and `codex` on PATH (the real configs were not touched). Tests `cargo test -p kelvin-cli --lib --bins -- ax:: mcp::` 7 passed.
+6. `--attach`: the app serves the v2 list (render included) on its live engine; tests `shell::attach` 8 passed (debug, f28ac5042 and later), including `an_attached_agent_reads_renders_and_proposes_with_names` (summary, render with a PNG, a named edit accepted, undo) and the two older proposal tests, which now open a copy of pic_programmer instead of a Windows path.
+7. `kelvin ax`: home view, summary, inspect, find, check, render `--out`, TOON or `--json`, next hints in shell syntax, exit 2 on a bad flag or verb, `setup --print` (SKILL.md and the three registrations), `setup --install claude-code|codex|cursor` run with HOME in a scratch folder and fake `claude` and `codex` on PATH (the real configs were not touched). Tests `cargo test -p kelvin-cli --lib --bins -- ax:: mcp::` 11 and 1 passed (f28ac5042 and later), `cargo xtask comments` 0 forbidden.
 8. Real stdio sessions on pic_programmer and jetson: the tables above.
 
 ## Remaining, with reasons
 
+- **The region speed target (under 50 ms on a small jetson region) is not met** (see "Speed after the critic round"). Three costs sit in shared DRC code, outside this lane: `DrcInput::run` builds connectivity twice (`DrcBoard::new` and `rebuild_connectivity`; the first build runs `propagate_nets`, which can change item nets, so removing it needs the whole-corpus DRC oracle), every run re-reads the project for text variables, and the providers of rules that a scoped check drops still run. Each of the three is a change to `core/checks.rs` or `pcb/drc/job.rs` that the full DRC gates must cover.
 - **Surprise for the owner of `crates/engine/src/pcb/item_bbox.rs`:** `drawing_bbox` returns `None` for a dimension, so `item_bbox::footprint_bbox` returns `None` for every footprint that holds one (cm5's J701, an M.2 socket). KiCad's `FOOTPRINT::GetBoundingBox` includes dimensions (`footprint_bbox.rs` ports that and gets it right). The ax facade now uses `footprint_bbox::footprint_bbox` and its own `drawing_box` (dimension through `dimension_geom::dimension_bbox`); the other users of `item_bbox` (app selection, autoplace, render library, api queries) still see `None`. I did not change the shared file.
 
 - The disk fell under the floor once (7.7 GB free at 02:50 on 2026-12-04, `lane-cargo` refused to build) and recovered by 03:01; the release measurements after 03820cc16 were taken after that.
-- **`lane-cargo` loses cargo's exit code and never prunes.** Line 43 `status=$?` fails in zsh (`status` is read-only): every run prints "read-only variable: status", exits 0 even when tests fail, and stops before `prune-targets`. A failing test run reported exit 0 here. Probably part of why the disk filled. The script is the orchestrator's; renaming the variable fixes it.
+- `lane-cargo` now keeps cargo's exit code and prunes (fixed by the orchestrator). New: the prune that ends one run of a lane deletes artifacts that a second, concurrent run of the same lane still needs (`extern location for thiserror does not exist: .../libthiserror-1a17bb1678e9c2a8.rmeta` when a CLI test run ended during an engine test build). Run one `lane-cargo` per lane at a time.
 - Each `kelvin ax` process opens the design again (jetson ~0.3 to 1 s release, ~5 s debug). A resident process would remove it; not in this scope.
 - The shell has no `--violation` flag: violation numbers live in one process, so its render hints use `--box` with `--annotate drc`.
 - `--attach` against a running app window was not run end to end: no window on this MacBook. The in-process test drives the app's `State` with a real engine; the TCP framing has its own test.
 - The plugins lane's extension tools are served by `kelvin mcp`; the attached app does not list them (it would have to run the plugin host).
 - A region violation's marker can sit at another of several equal-distance points than the full DRC's marker, and an item that crosses the region edge is reported at its worst point inside the sub-board. The violation is the same (same rule, same items); only the position differs. A region check with exact full-DRC positions would need the whole board, which is the 1.7 s whole-board check.
-- `summary`, `find`, `search`, `query` and edits of an attached agent still run on the app's UI thread; they take milliseconds (jetson summary and find under 15 ms in release).
+- `summary`, `find`, `search`, `query` and edits of an attached agent still run on the app's UI thread; they take milliseconds (jetson summary 5.7 ms and find 0.3 ms in release at load 25).
 

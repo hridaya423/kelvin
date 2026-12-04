@@ -400,3 +400,51 @@ fn a_click_while_the_pick_tables_of_an_edit_are_made_waits_for_them_and_picks_as
     assert_eq!(picks_at(&early, &points), picks_at(&late, &points));
     assert!(early.pcb.as_ref().unwrap().pick_tables_ready());
 }
+
+#[test]
+fn the_net_rows_stay_fresh_across_net_and_class_edits_undo_redo_and_unrefreshed_engine_edits() {
+    use super::model::Document;
+    let mut s = board(false);
+    let paths = s.sheet_paths();
+    let check = |s: &State, what: &str| {
+        let fresh = Document::from_engine(s.engine.as_ref().unwrap(), &paths).nets;
+        assert_eq!(s.doc.nets, fresh, "{what}");
+    };
+    let first_track = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
+    let (pad, own, other) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let pad = board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| pad.net > 0).unwrap();
+        let other = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code > 0 && !name.is_empty()).unwrap().1.clone();
+        (pad.uuid.to_string(), board.nets[pad.net as usize].clone(), other)
+    };
+    let track = first_track(&s);
+    s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }).unwrap();
+    check(&s, "a track deleted");
+    s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": pad, "property": "Net", "value": other }) }).expect("a pad takes another net");
+    check(&s, "a pad moved to another net");
+    s.history(false);
+    check(&s, "undo of the pad net");
+    s.history(true);
+    check(&s, "redo of the pad net");
+    s.history(false);
+    s.history(false);
+    check(&s, "undo of the track delete");
+    s.engine_apply(Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [{ "pattern": "*", "netclass": "Power" }] }) }).unwrap();
+    check(&s, "a net class assigned by pattern");
+    assert!(s.doc.nets.iter().any(|net| net.class.contains("Power")), "the class shows: {:?} {:?}", s.doc.nets.iter().map(|net| net.class.clone()).collect::<std::collections::BTreeSet<_>>(), s.engine.as_ref().unwrap().project.as_ref().map(|project| project.file.net_settings().netclass_patterns.len()));
+    s.history(false);
+    check(&s, "undo of the class assignment");
+    s.history(true);
+    check(&s, "redo of the class assignment");
+    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }], "patterns": [] }) }]).unwrap();
+    let track = first_track(&s);
+    s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }).unwrap();
+    check(&s, "a track edit after a class change that skipped the refresh");
+    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "item.set".into(), args: json!({ "id": pad, "property": "Net", "value": other }) }]).unwrap();
+    let track = first_track(&s);
+    s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }).unwrap();
+    check(&s, "a track edit after a pad net change that skipped the refresh");
+    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "item.set".into(), args: json!({ "id": pad, "property": "Net", "value": own }) }]).unwrap();
+    s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": pad, "property": "Net", "value": other }) }).unwrap();
+    check(&s, "an edit that returns the pad to the net the kept rows were built on");
+}

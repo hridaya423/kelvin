@@ -237,3 +237,150 @@ fn undo_during_a_route_ends_the_route_and_the_next_move_neither_routes_nor_sends
     moved(&mut s, one, Mods::default());
     assert!(s.engine.as_ref().unwrap().route_preview().is_none_or(|p| p.items.is_empty()), "a move after undo does not route again");
 }
+
+fn click_at(s: &mut State, at: V2, clicks: u32) {
+    let [x, y] = super::screen(s, at);
+    primary(s, &Drag::at_point(Phase::Up, x, y, 0.0, 0.0, clicks), Mods::default());
+}
+
+fn seeded_run(name: &str, mode: Mode, offset: i32, on_pad: bool, lent_path: bool) -> (Vec<String>, bool, Vec<Preview>, usize) {
+    let (mut s, from, to) = opened(name);
+    s.tools.router_mode = mode;
+    s.loads_wait = false;
+    let point = super::screen(&s, from);
+    prime(&mut s, point, Mods::default());
+    assert!(route(&mut s).is_some_and(|r| r.routing), "{name}: a route starts on the pad");
+    if lent_path {
+        woken(&mut s);
+    }
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let len = f64::from(dx).hypot(f64::from(dy)).max(1.0);
+    let (nx, ny) = ((-f64::from(dy) / len * f64::from(offset)) as i32, (f64::from(dx) / len * f64::from(offset)) as i32);
+    let third = V2::new(from.x + dx / 3 + nx, from.y + dy / 3 + ny);
+    let two = V2::new(from.x + 2 * dx / 3 + nx, from.y + 2 * dy / 3 + ny);
+    let mut previews = Vec::new();
+    let mut lent_jobs = 0;
+    for at in [third, two] {
+        move_to(&mut s, at);
+        settled(&mut s);
+        click_at(&mut s, at, 1);
+        lent_jobs += usize::from(s.engine.as_ref().unwrap().route_lent());
+        settled(&mut s);
+        previews.push(route(&mut s).map(|r| r.preview.clone()).unwrap_or_default());
+    }
+    move_to(&mut s, to);
+    settled(&mut s);
+    click_at(&mut s, to, if on_pad { 1 } else { 2 });
+    lent_jobs += usize::from(s.engine.as_ref().unwrap().route_lent());
+    settled(&mut s);
+    if route(&mut s).is_some_and(|r| r.routing) {
+        click_at(&mut s, to, 2);
+        settled(&mut s);
+    }
+    let routing = route(&mut s).is_some_and(|r| r.routing);
+    (geometry(&s), routing, previews, lent_jobs)
+}
+
+#[test]
+fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread() {
+    let mut runs = 0;
+    for (m, mode) in [Mode::Walkaround, Mode::Shove, Mode::MarkObstacles].into_iter().enumerate() {
+        for offset in [-2_000_000, -600_000, 0, 600_000, 2_000_000] {
+            for on_pad in [true, false] {
+                let tag = format!("{m}-{offset}-{on_pad}");
+                let lent = seeded_run(&format!("{tag}-l"), mode, offset, on_pad, true);
+                let direct = seeded_run(&format!("{tag}-d"), mode, offset, on_pad, false);
+                assert!(lent.3 > 0, "{tag}: the lent path ran a job on the router thread");
+                assert_eq!(direct.3, 0, "{tag}: the direct path ran no job");
+                assert_eq!(lent.2, direct.2, "{tag}: the previews after each fix");
+                assert_eq!(lent.1, direct.1, "{tag}: still routing");
+                assert_eq!(lent.0, direct.0, "{tag}: the committed tracks and vias");
+                runs += 1;
+            }
+        }
+    }
+    eprintln!("seeds: {runs} of 30 equal");
+}
+
+#[test]
+fn a_lent_finish_keeps_its_route_shown_until_the_patched_scene_installs() {
+    let mut seen = Vec::new();
+    for lent_path in [false, true] {
+        let (mut s, from, to) = routing(if lent_path { "bridge-l" } else { "bridge-d" });
+        woken(&mut s);
+        s.first_frame = true;
+        s.loads_wait = !lent_path;
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        click_at(&mut s, to, 2);
+        let went = s.engine.as_ref().unwrap().route_lent();
+        settled(&mut s);
+        let rebuilding = s.rebuilding_board();
+        let r = route(&mut s).unwrap();
+        seen.push((lent_path, went, rebuilding, r.routing, r.bridge.as_ref().map_or(0, |bridge| bridge.items.len())));
+    }
+    eprintln!("bridge (lent, job away, rebuilding, routing, bridged items): {seen:?}");
+    for &(lent_path, went, rebuilding, routing, bridged) in &seen {
+        assert_eq!(went, lent_path);
+        assert!(!routing && rebuilding, "lent={lent_path}: the finish committed and the patch builds beside");
+        assert!(bridged > 0, "lent={lent_path}: the committed route shows as a bridge until the patched scene installs");
+    }
+}
+
+#[test]
+fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        for undo in [false, true] {
+            let (mut s, from, to) = routing(&format!("esc-{lent_path}-{undo}"));
+            s.loads_wait = false;
+            if lent_path {
+                woken(&mut s);
+            }
+            let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+            move_to(&mut s, middle);
+            settled(&mut s);
+            click_at(&mut s, middle, 1);
+            if undo {
+                click_at(&mut s, to, 2);
+                let _ = s.engine.as_mut().unwrap().undo();
+            } else {
+                cancel(&mut s);
+            }
+            settled(&mut s);
+            let _ = take_moved(&mut s);
+            let state = (geometry(&s), route(&mut s).is_some_and(|r| r.routing || !r.waiting.is_empty() || r.pending.is_some()));
+            ends.push(((lent_path, undo), state));
+        }
+    }
+    let lent: Vec<_> = ends.iter().filter(|(k, _)| k.0).map(|(k, v)| (k.1, v.clone())).collect();
+    let direct: Vec<_> = ends.iter().filter(|(k, _)| !k.0).map(|(k, v)| (k.1, v.clone())).collect();
+    for ((undo, l), (_, d)) in lent.iter().zip(&direct) {
+        assert!(!l.1 && !d.1, "undo={undo}: nothing routes or waits after");
+        assert_eq!(l.0, d.0, "undo={undo}: the same tracks");
+    }
+}
+
+#[test]
+fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        let (mut s, from, to) = routing(&format!("x-after-{lent_path}"));
+        s.loads_wait = false;
+        if lent_path {
+            woken(&mut s);
+        }
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        click_at(&mut s, to, 2);
+        let away = s.engine.as_ref().unwrap().route_lent();
+        press_at(&mut s, from);
+        settled(&mut s);
+        let routing = route(&mut s).is_some_and(|r| r.routing || r.starting.is_some());
+        ends.push((lent_path, away, routing));
+    }
+    eprintln!("x after finish (lent, job away, next route runs): {ends:?}");
+    assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
+}

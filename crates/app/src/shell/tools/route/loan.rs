@@ -249,9 +249,13 @@ pub fn keep_warm(s: &mut State) {
 fn came_back(s: &mut State, result: Result<RouteStep, CommandError>) {
     let Some(engine) = s.engine.as_mut() else { return };
     let preview = engine.route_preview().unwrap_or_default();
+    let generation = engine.route_generation();
     let started = result.as_ref().is_ok_and(|step| step.routing);
     let now = s.ui.now;
     let timed = s.timed;
+    if let Some(r) = route(s).filter(|_| result.is_ok()) {
+        r.generation = Some(generation);
+    }
     if route(s).is_none_or(|r| std::mem::take(&mut r.dropping)) {
         if started {
             step(s, "route.cancel", json!({}));

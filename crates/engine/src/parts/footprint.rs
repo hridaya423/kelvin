@@ -6,9 +6,11 @@ use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2D;
 use crate::import::easyeda::pcb_parser::PcbParser;
+use crate::pcb::board::Board;
 use crate::pcb::drc::footprint_checks::likely_attribute;
 use crate::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE, Footprint, LibId};
 use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::text_bbox;
 use crate::pcb::layer::{
     B_CU, B_MASK, B_PASTE, B_SILKS, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, USER_1,
 };
@@ -29,6 +31,7 @@ pub const COURTYARD_WIDTH_MM: f64 = 0.05;
 pub const FAB_WIDTH_MM: f64 = 0.1;
 const SILK_CLEARANCE_MM: f64 = 0.1;
 const SHORTEST_SILK_MM: f64 = 0.2;
+const SPECK_RADIUS_MM: f64 = 0.06;
 const MARK_REACH_MM: f64 = 1.0;
 const MARKED_FROM_PADS: usize = 5;
 
@@ -42,7 +45,7 @@ pub fn build(component: &Component, description: &str, keywords: &str, notes: &m
     footprint.fpid = LibId { library: LIBRARY_NICKNAME.to_string(), item: name.clone() };
     footprint.models.clear();
     footprint.fields.retain(|field| field.id != FieldId::User);
-    footprint.drawings.retain(|drawing| drawing.layer() != F_CRTYD && drawing.layer() != LAND_LAYER);
+    footprint.drawings.retain(|drawing| drawing.layer() != F_CRTYD && drawing.layer() != LAND_LAYER && !is_origin_speck(drawing));
     zones_to_drawings(&mut footprint, notes);
     for drawing in &mut footprint.drawings {
         if let Drawing::Shape(shape) = drawing
@@ -96,6 +99,12 @@ pub fn rectangle(low: V2, high: V2, layer: PcbLayerId, width: i32) -> Shape {
     rect.base.start = low;
     rect.base.end = high;
     rect
+}
+
+fn is_origin_speck(drawing: &Drawing) -> bool {
+    let Drawing::Shape(shape) = drawing else { return false };
+    let delta = shape.base.end - shape.base.start;
+    shape.layer == POLARITY_LAYER && shape.base.shape == ShapeType::Circle && delta.x.abs().max(delta.y.abs()) <= mm_to_iu(SPECK_RADIUS_MM)
 }
 
 fn zones_to_drawings(footprint: &mut Footprint, notes: &mut Vec<String>) {
@@ -197,14 +206,15 @@ fn add_courtyard(footprint: &mut Footprint, margin_mm: f64) {
     let margin = mm_to_iu(margin_mm);
     low = V2::new(low.x - margin, low.y - margin);
     high = V2::new(high.x + margin, high.y + margin);
+    let board = Board::default();
     for drawing in &footprint.drawings {
-        if let Drawing::Shape(shape) = drawing
-            && shape.layer == F_SILKS
-        {
-            let ink = shape.base.bounding_box(MAX_ERROR);
-            low = V2::new(low.x.min(ink.left()), low.y.min(ink.top()));
-            high = V2::new(high.x.max(ink.right()), high.y.max(ink.bottom()));
-        }
+        let ink = match drawing {
+            Drawing::Shape(shape) if shape.layer == F_SILKS => shape.base.bounding_box(MAX_ERROR),
+            Drawing::Text(text) if text.layer == F_SILKS => text_bbox(&board, Some(footprint), text),
+            _ => continue,
+        };
+        low = V2::new(low.x.min(ink.left()), low.y.min(ink.top()));
+        high = V2::new(high.x.max(ink.right()), high.y.max(ink.bottom()));
     }
     let grid = mm_to_iu(0.01);
     let low = V2::new(low.x.div_euclid(grid) * grid, low.y.div_euclid(grid) * grid);
@@ -439,6 +449,14 @@ pub fn numbered_pads(footprint: &Footprint) -> impl Iterator<Item = &Pad> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_courtyard_holds_a_silk_label_beside_the_pads() {
+        let text = r#"(footprint "T" (layer "F.Cu") (fp_text user "GND" (at -5 0) (layer "F.SilkS") (effects (font (size 0.4 0.4) (thickness 0.1)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))"#;
+        let mut footprint = crate::pcb::parse_footprint(text).unwrap();
+        finish(&mut footprint, "T", "", "", COURTYARD_MARGIN_MM, &mut Vec::new());
+        assert!(courtyard_box(&footprint).0.x < mm_to_iu(-5.4));
+    }
 
     #[test]
     fn silk_stops_before_a_pad_and_goes_on_after_it() {

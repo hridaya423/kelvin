@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{State, chooser, chooser_online, open};
+use super::{State, View, chooser, chooser_online, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -22,6 +22,7 @@ fn a_pasted_number_is_one_enter_from_an_import_and_library_rows_keep_the_cursor(
     kelvin_engine::offline::forbid_network();
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
     chooser::open(&mut s, false);
 
     typed(&mut s, "LM358");

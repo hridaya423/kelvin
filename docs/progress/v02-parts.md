@@ -1,15 +1,17 @@
 # v0.2 lane `parts`
 
-State: in work. Branch `lane/parts`, worktree `kelvin-wt/parts`, builds on the PC through `~/kelvin-build/pc-sh parts`.
+State: done, ready for the critic. Branch `lane/parts`, worktree `kelvin-wt/parts`, builds on the PC through `~/kelvin-build/pc-sh parts`.
 
 ## For the orchestrator
 
-1. 2026-12-04: `pc-sh parts` refuses every build with "disk floor (C 1274 MB of 2000, D 44753 MB of 25000)". Drive C shows 953G of 953G used. This lane builds on D and holds 33 MB on C (`C:/kelvin-build/kicad-cache`). The last edits of this lane (see "Remaining") wait for a build.
-2. `sh C:/kelvin-build/user-files-check` reports "USER KICAD SETTINGS FILES CHANGED: now 2026-11-20 01:23:13 2026-11-24 22:24:35, baseline 2026-11-20 01:23:13 2026-11-21 14:45:02". The write time is 2026-11-24, ten days before this lane's first `kicad-cli` call, and it was the same after every later call of this lane. Nothing of the user's was repaired or touched. All calls went through the wrapper `C:/kelvin-build/kcli` (`T=D:/kelvin/build/tmp-v02-parts`):
+1. `sh C:/kelvin-build/user-files-check` reports "USER KICAD SETTINGS FILES CHANGED: now 2026-11-20 01:23:13 2026-11-24 22:24:35, baseline 2026-11-20 01:23:13 2026-11-21 14:45:02". The write time is 2026-11-24, ten days before this lane's first `kicad-cli` call, and it was the same after every later call of this lane. Nothing of the user's was repaired or touched. All calls went through the wrapper `C:/kelvin-build/kcli` (`T=D:/kelvin/build/tmp-v02-parts`):
    - `sym upgrade --force -o <out> <lib>` and `fp upgrade --force -o <outdir> <lib.pretty>` on copies under `$T/k/up` and `$T/up`
-   - `sym export svg -o <dir> <lib>` and `fp export svg -o <dir> <lib.pretty>` into `$T/k`, `$T/k2`, `$T/csvg`, `$T/hsvg`
+   - `sym export svg -o <dir> <lib>` and `fp export svg -o <dir> [--layers ...] <lib.pretty>` into `$T/k`, `$T/k2`, `$T/csvg`, `$T/hsvg`
    - on a copy of the test project `$T/copy`: `pcb render --side top`, `pcb render --side top --perspective --rotate -35,0,20`, `sch export svg --exclude-drawing-sheet`, `pcb drc --severity-error`, `sch erc --severity-error`
-3. Licence point for the release: every EasyEDA API reply carries a `license` field (copyright JLCEDA/EasyEDA; it asks that the source is named as "JLCEDA/EasyEDA Official Library" with links to https://lceda.cn/ and https://easyeda.com, and that the notice stays). Kelvin writes the source into a hidden `Source` field of every imported symbol, and the recorded test replies keep the notice. Whether recorded replies may stay in a GPL repository is a decision for the owner.
+2. Licence point for the release: every EasyEDA API reply carries a `license` field (copyright JLCEDA/EasyEDA; it asks that the source is named as "JLCEDA/EasyEDA Official Library" with links to https://lceda.cn/ and https://easyeda.com, and that the notice stays). Kelvin writes the source into a hidden `Source` field of every imported symbol, and the recorded test replies keep the notice. Whether recorded replies may stay in a GPL repository is a decision for the owner.
+
+3. `cargo xtask kicad-cli-check` on this branch: "1 places name the kicad-cli program outside xtask/src/kicad_cli.rs": `xtask/fixtures/savecopy/savecopy-oracle.cmd:31`, from commit e1ab24016 on `v02`. Not a file of this lane.
+4. Seen, not changed (outside this lane): the chooser's footprint preview fits the footprint with its texts (`crates/render/src/library.rs` `preview_of`, `footprint_bbox(.., true)`). KiCad's `FOOTPRINT_PREVIEW_PANEL::fitToCurrentFootprint` fits without texts unless the footprint holds only text. With long footprint names (most LCSC ones) the part is drawn very small in the symbol chooser's footprint well.
 
 ## The user's task (design-bar section 5)
 
@@ -29,11 +31,29 @@ Courtyard added around pads, body and silk. Silk clipped off pads. A pin 1 dot a
 
 ## Evidence
 
-Tests: `cargo test -p kelvin-engine --lib -- parts::` → "11 passed; 0 failed" (recorded replies for C25804, C529356, C165948, C20917, C2286; no network). `cargo xtask comments` → "0 forbidden in 0 files" (before the merge of v02 of 2026-12-04).
+Tests, on the PC:
 
-Real network, empty cache, `KELVIN_OFFLINE` unset, `kelvin lib import <n> --project <dir>`: C25804 1751 ms, C529356 1062 ms, C165948 1011 ms, C20917 1045 ms, C2286 844 ms; all "symbol checker: 0 messages; footprint checker: 0 messages", all with a 3D model. `lib search AMS1117-3.3` 654 ms. C999999999 and an uncached number offline: exit 2 with a message. Two cached parts again, offline: 351 ms.
+| Command | Result |
+| --- | --- |
+| `cargo test -p kelvin-engine --lib -- parts::` | 13 passed, 0 failed (recorded replies for C25804, C529356, C165948, C20917, C2286; network forbidden) |
+| `cargo test -p kelvin-app chooser` | 21 passed, 0 failed, 2 ignored |
+| `cargo test -p kelvin-cli` | 24 passed, 0 failed |
+| `cargo xtask comments` | 0 forbidden in 0 files |
+| `cargo check --workspace --all-targets` | exit 0 |
 
-Hard parts, real network (all 0 messages from both checkers, all with a 3D model):
+Real network, empty cache, `KELVIN_OFFLINE` unset, `kelvin lib import <n> --project <dir>`, PC, debug build:
+
+| Number | First run | Second run |
+| --- | --- | --- |
+| C25804 | 1751 ms | 1082 ms |
+| C529356 | 1062 ms | 1353 ms |
+| C165948 | 1011 ms | 1267 ms |
+| C20917 | 1045 ms | 906 ms |
+| C2286 | 844 ms | 948 ms |
+
+All "symbol checker: 0 messages; footprint checker: 0 messages", all with a 3D model. `lib search AMS1117-3.3` 654 ms (5 of 70 parts shown). Two cached parts again, offline: 380 ms. An uncached number offline: exit 2, "network access is off and the drawing of C999999999 is not in the part cache; connect, then try again". The same online, and the drawingless C9900171795: exit 2, "LCSC has no drawing for ...; check the number, or search by name for another listing".
+
+Hard parts, real network (all 0 messages from both checkers; all with a 3D model except C469454):
 
 | Number | Part | Pins, units | Time |
 | --- | --- | --- | --- |
@@ -46,14 +66,17 @@ Hard parts, real network (all 0 messages from both checkers, all with a 3D model
 | C8678 | SS34 diode | 2, 1 | 798 ms |
 | C32346 | 32 kHz crystal | 2, 1 | 2582 ms |
 | C14663 | 100 nF capacitor | 2, 1 | 1019 ms |
+| C96493 | through-hole buzzer | 2, 1 | 2834 ms |
+| C5149201 | SK6812MINI-E, reverse-mount LED with a board cutout | 4, 1 | 3704 ms |
+| C469454 | 4-terminal shunt, no 3D model in the source | 4, 1 | not timed |
 
-Their symbol and footprint SVGs from `kicad-cli` were opened and judged.
+Their symbol and footprint SVGs from `kicad-cli` were opened and judged. C469454 imports without a model and says "the part has no 3D model in the EasyEDA library".
 
 On a board (item 5 of the lane): a new project, `kelvin lib import` of the five parts, then `kelvin mcp` calls `board_add_rectangle`, `board_place_footprint` ×5, `symbol_place` ×5, `save` (no error reply). `kicad-cli pcb drc --severity-error`: "Found 0 violations", "Found 0 unconnected items". `sch erc --severity-error`: 80 violations, all from unwired pins (72 pin_not_connected, which is every pin, 7 power_pin_not_driven, 1 pin_not_driven). `pcb render` top and perspective: all five 3D models sit on their pads, pin 1 marks of model and silk agree.
 
 In the editors: each of the five parts opened with a temporary scene in the symbol editor and the footprint editor (`--scale 2`, 1440x900); the ten pictures were judged.
 
-create-part: ten specs (NE555DR SOIC, QFN-32 with pad, LQFP-48, AMS1117 SOT-23, chip R, C, L, LED, BGA-256 in two units, a DFN with non-ASCII names). All: 0 checker messages. `kicad-cli sym upgrade --force` and `fp upgrade --force`: no difference except line ends (`diff --strip-trailing-cr` → 0 lines). SVGs judged.
+create-part: ten specs (NE555DR SOIC, QFN-32 with pad, LQFP-48, AMS1117 SOT-23, chip R, C, L, LED, BGA-256 in two units, a DFN with non-ASCII names). All: 0 checker messages. `kicad-cli sym upgrade --force` and `fp upgrade --force`: no difference except line ends (`diff --strip-trailing-cr` → 0 lines for both, repeated after the last change). SVGs judged.
 
 Datasheet checks:
 
@@ -66,13 +89,16 @@ Datasheet checks:
 | 0603WAF1002T5E | UNI-ROYAL thick film V.3, 2019-02-12, pp2-4 | 10k 1% 1/10 W 0603, 1.6×0.8, terminal 0.30±0.20 |
 | LM358D | IDCHIP LM358D Ver1.1, pin diagram and table p2 | 1 OUT1, 2 -IN1, 3 +IN1 in unit A; 5 +IN2, 6 -IN2, 7 OUT2 in unit B; 4 -VS and 8 +VS drawn on unit A |
 | SS34 | source pin data against its own footprint | pin 1 K on pad 1, the silk bar beside it |
+| SK6812MINI-E | OPSCO SK6812MINI-E-012 Rev B/2, 2025-11-22, pp4-5 | 1 GND, 2 DIN, 3 VDD, 4 DOUT; pad positions equal the bottom view (the part is mounted upside down through the cutout). Land 1.7×0.8 against 1.8×0.82 recommended; pad inner edges at ±1.85 against the body edge ±1.6, so that copper keeps 0.1 mm from the source's 3.5×3.1 cutout |
 | ESP32-S3-WROOM-1-N16R8 | Espressif ESP32-S3-WROOM-1 datasheet v1.8, Figure 3-1 and Table 3-1, pp10-12 | all 41 pin numbers and names match. EN (type I), RXD0 and TXD0 (I/O/T) carry no type in the source and stay unspecified |
 
 ## Snapshots judged and faults corrected
 
-Chooser, light and dark: offer, search offer, search results, importing result (symbol chooser and footprint chooser), offline error, footprint chooser 3D tab for C165948 and C529356. Corrected: wrapped text that ran out of the row; a column header and divider with no hits; a footprint hit that still offered the import (number added to footprint keywords); a success toast half under the dialog (now a status row in the dialog); a primary button that said "Import" when it would search or retry.
+Chooser, last pass of 2026-12-04, scenes `parts-offer`, `parts-waiting`, `parts-imported`, `parts-imported-dark`, `parts-imported-footprint`, `parts-imported-3d`, `parts-search`, `parts-search-dark`, `parts-offline`, `parts-offline-dark`: all opened and judged. (`parts-search` needs the reply for "AMS1117-3.3" in the part cache; without it the snapshot shows the offline state.) Corrected: wrapped text that ran out of the row; a column header and divider with no hits; a footprint hit that still offered the import (number added to footprint keywords); a success toast half under the dialog (now a status row in the dialog); a primary button that said "Import" when it would search or retry.
 
 Editors and KiCad renders. Corrected: silk outside the courtyard; SOIC pin 1 marked only under the body; hidden pin numbers on transistor symbols; unfilled op-amp and connector bodies; value text on top of bottom pins; an unconnected pin that unbalanced pin groups; exposed pad on a side; hidden fields printed on top of each other; a stray dot in chip symbols; fabrication reference over the pads of SOT-23; `℃` drawn as a box; `VCC+`/`VCC-` and FPGA `IO_` pins without a type; `vss` in lowercase; search results that could not be imported.
+
+Renders of 2026-12-04, second pass, corrected: the source's hidden pin 1 speck (a 0.06 mm circle, in all five recorded parts) stood on the fabrication layer and pushed the body's reference text off centre; a source silk label ("GND" of C5149201) stuck out of the courtyard; pin numbers were hidden on a 4-terminal shunt.
 
 design-slop audit of the chooser snapshots: corrected a preview note that described an import while an error showed (now "Nothing was written to the project."), a result list that hid how many parts match, and a footprint description that repeated the footprint name. Kept: the symbol preview is light in the dark theme (the chooser draws it in the schematic colour theme, as before this lane).
 
@@ -85,4 +111,4 @@ design-slop audit of the chooser snapshots: corrected a preview note that descri
 
 ## Remaining
 
-- Build and check the last edits (JLCPCB listing filter, ground capitals, symbol dot rule, chooser heading and error note, footprint description): `cargo test -p kelvin-engine --lib -- parts::`, `cargo xtask comments`, `cargo test -p kelvin-app chooser`, chooser snapshots.
+- Nothing of the lane's five items is open. The limits above and the three points for the orchestrator that need a decision or another lane (licence of recorded replies, the flagged fixture of `kicad-cli-check`, the preview fit) are what is left.

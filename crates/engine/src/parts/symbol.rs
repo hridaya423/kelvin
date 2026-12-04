@@ -61,7 +61,8 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
     let prefix = reference_prefix(component, fields);
     let class = part_class(&prefix, component, fields, &symbol);
     assign_pin_types(&mut symbol, class, &source_codes, notes);
-    tidy_pins(&mut symbol, class == PartClass::Transistor);
+    let keep_numbers = class == PartClass::Transistor || pins(&symbol).count() > 2;
+    tidy_pins(&mut symbol, keep_numbers);
     if matches!(class, PartClass::Integrated | PartClass::Regulator) || prefix == "J" {
         drop_corner_mark(&mut symbol);
         fill_body(&mut symbol);

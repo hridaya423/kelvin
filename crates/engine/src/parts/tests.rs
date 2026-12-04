@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use super::create::{create_part, parse_spec};
 use super::import::ImportOptions;
 use super::{Fetcher, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, import_part, search};
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::F_FAB;
+use crate::pcb::shape::ShapeType as BoardShapeKind;
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::lib_symbol::{LibItem, PinType};
 use crate::sch::shape::ShapeKind;
@@ -114,6 +117,9 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
         assert!(again.already_present, "{number}");
         assert_eq!(again.symbol_id, report.symbol_id);
         assert_eq!(again.footprint_id, report.footprint_id);
+        let footprint = bench.library.footprint(report.footprint_id.split_once(':').unwrap().1).unwrap();
+        let speck = |drawing: &Drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == F_FAB && shape.base.shape == BoardShapeKind::Circle && (shape.base.end.x - shape.base.start.x).abs() < 100_000);
+        assert!(!footprint.drawings.iter().any(speck), "{number}: the source's hidden pin 1 speck is not a drawing");
         assert!(again.written.iter().all(|path| !path.ends_with("kelvin-parts.kicad_sym")), "{number}: {:?}", again.written);
     }
 
@@ -121,6 +127,9 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
     let drawing = bench.library.symbols().unwrap();
     let marks = drawing.symbol(mcu_name).unwrap().items.iter().filter(|item| matches!(item, LibItem::Shape(shape) if shape.kind == ShapeKind::Circle)).count();
     assert_eq!(marks, 0, "the source's pin 1 dot is not part of a KiCad symbol");
+    for (name, numbered) in [("0603WAF1002T5E", false), ("AO3400A", true), ("TYPE-C-31-M-12", true), (mcu_name, true)] {
+        assert_eq!(drawing.symbol(name).unwrap().show_pin_numbers, numbered, "{name}");
+    }
     let written = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
     assert!(!written.contains('\u{2103}'), "KiCad's stroke font has no degree Celsius sign");
     let supplies = bench.pins(&format!("{LIBRARY_NICKNAME}:{mcu_name}"));

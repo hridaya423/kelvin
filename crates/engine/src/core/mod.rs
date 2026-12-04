@@ -31,6 +31,7 @@ mod pcb_group;
 mod pcb_pad_primitives;
 mod pcb_pad_properties;
 mod pcb_property;
+pub use pcb_property::layer_by_name;
 mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
@@ -70,6 +71,7 @@ pub use pcb_courtyard_conflicts::Conflict;
 #[cfg(test)]
 mod edit_speed_tests;
 mod revision_cache;
+pub use revision_cache::RevisionCache;
 #[cfg(test)]
 mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
@@ -599,6 +601,7 @@ pub struct Engine {
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
     first_save: crate::project::first_save::FirstSave,
+    pub(crate) ax_cache: crate::ax::Cache,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -637,6 +640,7 @@ impl Engine {
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
+            ax_cache: Default::default(),
         }
     }
 
@@ -761,6 +765,7 @@ impl Engine {
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
+            ax_cache: Default::default(),
         };
         Ok((engine, early))
     }
@@ -821,7 +826,7 @@ impl Engine {
         self.board_items().get(uuid).copied()
     }
 
-    fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+    pub(crate) fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
         let board = self.design.pcb();
         self.board_items.get(self.revision, || board_item_map(board))
     }
@@ -879,6 +884,11 @@ impl Engine {
 
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
+        let entry = if redo { self.redo.last() } else { self.undo.last() }?;
+        Some((&entry.label, &entry.author))
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
@@ -1361,6 +1371,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
+            ax_cache: Default::default(),
     }
 }
 

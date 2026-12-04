@@ -146,6 +146,10 @@ Measured on `jetson-agx-thor-baseboard` (97 MB folder) with the `perf` build of 
 - `a_move_that_ends_over_a_sheet_drops_the_items_into_it_...` failed: since craft `4e564eb4a` Move on a schematic keeps wires attached by default, and such a move has no sheet drop. The test now selects KiCad's plain move. For the orchestrator: with the default, Move over a sheet no longer drops the items into it.
 - After the merge: `cargo check --workspace --all-targets` passes; `xtask comments` 0 forbidden; app tests of recovery, backup, quit, keymap, update check, wizard, preferences, edit, route and craft's routing card and guides, 3D settings and the symbol editor by name: 250 passed, 0 failed, none skipped; engine `first_save atomic_file vcs:: jobs::upgrade start_wizard fab:: symbol_edit`: 182 passed, 1 failed (the `ssh` clone test, offline); `stitch` and `stackup` of the command line: 2 passed. The full app run was not repeated.
 
+A second merge followed, because `ax` landed in `v02` during the first. Conflicts in `engine/src/core/mod.rs` (the fields `first_save` and `ax_cache`, both kept) and `engine/src/lib.rs`. `cli/src/ax/install.rs` wrote the client's `mcp.json` and the skill with its own temporary file and rename; it goes through the atomic writer now, which keeps a symbolic link and refuses a read-only file.
+
+`cli/tests/mcp.rs` failed after it: since `ax` the command `kelvin mcp` serves the ten tools unless `--full-tools` is given, and a reply carries its JSON as text, without `structuredContent`. The test asks for the full list and reads the text. After the second merge: `cargo check --workspace --all-targets` passes; `xtask comments` 0 forbidden; app tests of the modules above with `shell::attach` and the drawing sheet editor: 261 passed, 0 failed, none skipped; engine `ax::` with the engine filters above: 198 passed, 1 failed (the `ssh` clone test); command line: 33 passed in the library, 1 in the binary, `tests/mcp.rs` 1. The ray tracer test of the library fails without the reference layout below `crates/cli` and passes with it.
+
 ## Decisions
 
 - Deviations are in `docs/deviations.md`, section "Lane ship (v0.2)".

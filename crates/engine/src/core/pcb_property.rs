@@ -223,7 +223,7 @@ fn within_limit(board: &Board, limit: Option<LayerLimit>, layer: PcbLayerId) -> 
     }
 }
 
-pub(super) fn layer_by_name(board: &Board, name: &str) -> Option<PcbLayerId> {
+pub fn layer_by_name(board: &Board, name: &str) -> Option<PcbLayerId> {
     (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).find(|&layer| board.layer_name(layer) == name).or_else(|| PcbLayerId::name_to_layer(name))
 }
 

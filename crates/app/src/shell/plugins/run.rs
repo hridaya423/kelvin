@@ -51,8 +51,9 @@ impl State {
         let selection = self.selected_references();
         let callable = self.native.callable();
         self.settle_tools();
+        let external = self.opens_programs();
         let Some(engine) = self.engine.as_mut() else { return };
-        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None, external: self.opens_programs() };
+        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None, external };
         match self.native.runner.start(engine, &plugin, invocation) {
             Ok(session) => {
                 let name = plugin.manifest.name.clone();

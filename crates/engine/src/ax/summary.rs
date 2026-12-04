@@ -72,10 +72,10 @@ pub enum Status {
     Unknown(String),
 }
 
-fn status(totals: Option<std::sync::Arc<Totals>>, revision: u64, tool: &str) -> Status {
+fn status(totals: Option<std::sync::Arc<Totals>>, revision: u64) -> Status {
     match totals {
         Some(totals) => Status::Known(*totals),
-        None => Status::Unknown(format!("not run at revision {revision}; {tool} runs it")),
+        None => Status::Unknown(format!("not run at revision {revision}")),
     }
 }
 
@@ -107,7 +107,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
             vias,
             zones: board.zones.len(),
             unrouted: design.connectivity().map_or(0, |connectivity| connectivity.unconnected_count(false)),
-            drc: status(cache.drc.peek(revision), revision, "check"),
+            drc: status(cache.drc.peek(revision), revision),
         }
     });
     let schematic = design.schematic.as_ref().map(|schematic| {
@@ -121,7 +121,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
                 symbols: schematic.screens[path.screen].screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(symbol) if !is_power(symbol))).count(),
             })
             .collect();
-        SchematicFacts { symbols: sheets.iter().map(|sheet| sheet.symbols).sum(), sheets, erc: status(cache.erc.peek(revision), revision, "check {erc: true}") }
+        SchematicFacts { symbols: sheets.iter().map(|sheet| sheet.symbols).sum(), sheets, erc: status(cache.erc.peek(revision), revision) }
     });
     let mut next = Vec::new();
     if let Some(board) = &board {
@@ -130,6 +130,9 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
         }
         if board.unrouted > 0 {
             next.push(Hint::new("find", "list the nets with unrouted connections").arg("kind", "net").arg("fields", serde_json::json!(["net", "unrouted"])));
+        }
+        if schematic.as_ref().is_some_and(|schematic| matches!(schematic.erc, Status::Unknown(_))) {
+            next.push(Hint::new("check", "run ERC").arg("erc", true));
         }
         next.push(Hint::new("summary", "look at one part, pad or net").arg("of", "<REF|REF.PAD|NET>"));
         next.push(Hint::new("render", "see the board"));

@@ -1,5 +1,6 @@
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
 
 use crate::core::Engine;
 use crate::geom::V2;
@@ -8,13 +9,13 @@ use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::describe::track_length;
 use crate::pcb::item_bbox::{pad_bbox, track_bbox};
-use crate::pcb::layer::PcbLayerId;
+use crate::pcb::layer::{B_CU, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, layer, natural};
+use super::names::{Names, layer, natural, pad_name};
 use super::{Hint, mm, nm, sch_mm};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -56,7 +57,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Place {
     Name(String),
@@ -184,6 +185,9 @@ pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxEr
             }
         }
     };
+    if let Some(Place::Name(target)) = &query.near {
+        candidates.retain(|candidate| !candidate.row.iter().any(|(field, cell)| matches!((*field, cell), ("ref" | "pad", Cell::Text(text)) if text == target)));
+    }
     if query.near.is_some() {
         candidates.sort_by_key(|candidate| candidate.distance.unwrap_or(i64::MAX));
     }
@@ -209,9 +213,29 @@ pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxEr
     if matches == 0 {
         next.push(Hint::new("find", "list every item of this kind").arg("kind", kind.plural().trim_end_matches('s')));
     } else if matches > limit {
-        next.push(Hint::new("find", "narrow the filters or raise the limit").arg("limit", limit * 4));
+        let mut hint = Hint::new("find", "the same query with a higher limit");
+        hint.args = query_args(query, kind);
+        hint.args.push(("limit", Value::from(limit * 4)));
+        next.push(hint);
     }
     Ok(Found { kind, matches, rows, next })
+}
+
+fn query_args(query: &Query, kind: Kind) -> Vec<(&'static str, Value)> {
+    let mut args: Vec<(&'static str, Value)> = vec![("kind", Value::from(kind.plural().trim_end_matches('s')))];
+    let texts = [("ref", &query.reference), ("value", &query.value), ("net", &query.net), ("layer", &query.layer)];
+    args.extend(texts.into_iter().filter_map(|(name, text)| text.as_ref().map(|text| (name, Value::from(text.as_str())))));
+    match &query.near {
+        Some(Place::Name(name)) => args.push(("near", Value::from(name.as_str()))),
+        Some(Place::Point(point)) => args.push(("near", serde_json::json!(point))),
+        None => {}
+    }
+    args.extend(query.radius.map(|radius| ("radius", Value::from(radius))));
+    args.extend(query.area.map(|area| ("box", serde_json::json!(area))));
+    if !query.fields.is_empty() {
+        args.push(("fields", serde_json::json!(query.fields)));
+    }
+    args
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -360,7 +384,7 @@ fn parts(board: &Board, names: &Names, filter: &Filter) -> Vec<Candidate> {
                 ("value", Cell::Text(footprint.value().to_owned())),
                 ("x", Cell::Number(mm(footprint.pos.x.into()))),
                 ("y", Cell::Number(mm(footprint.pos.y.into()))),
-                ("side", Cell::Text(board.layer_name(footprint.layer))),
+                ("side", Cell::Text(if footprint.layer == B_CU { "back" } else { "front" }.to_owned())),
                 ("footprint", Cell::Text(footprint.fpid.format())),
                 ("rot", Cell::Number(footprint.orient.degrees())),
                 ("pads", Cell::Count(footprint.pads.len())),
@@ -380,7 +404,7 @@ fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
             continue;
         }
         for pad in &footprint.pads {
-            let name = format!("{reference}.{}", pad.number);
+            let name = pad_name(reference, &pad.number);
             let referenced = filter.reference.as_ref().is_none_or(|glob| if glob.0.contains('.') { glob.matches(&name) } else { glob.matches(reference) });
             let net = board.net_name(pad.net);
             if !referenced || filter.net.as_ref().is_some_and(|glob| !glob.matches(net)) || filter.layer.is_some_and(|layer| !pad.is_on_layer(layer)) {
@@ -513,7 +537,7 @@ fn tracks(board: &Board, filter: &Filter, kind: Kind) -> Vec<Candidate> {
                         return None;
                     }
                     let size = via.width(crate::pcb::layer::F_CU);
-                    let distance = filter.keep(&bbox, |target| (target.distance(via.pos) - i64::from(size / 2)).max(0))?;
+                    let distance = filter.keep(&bbox, |target| (point_box_distance(via.pos, target) - i64::from(size / 2)).max(0))?;
                     let row = vec![
                         ("id", Cell::Text(via.uuid.to_string())),
                         ("net", Cell::Text(board.net_name(via.net).to_owned())),
@@ -592,6 +616,12 @@ fn symbols(engine: &Engine, names: &Names, query: &Query) -> Result<Vec<Candidat
     Ok(found)
 }
 
+pub fn point_box_distance(p: V2, target: &Box2I) -> i64 {
+    let gap = |low: i32, high: i32, at: i32| (i64::from(low) - i64::from(at)).max(i64::from(at) - i64::from(high)).max(0);
+    let (dx, dy) = (gap(target.left(), target.right(), p.x), gap(target.top(), target.bottom(), p.y));
+    (dx as f64).hypot(dy as f64).round() as i64
+}
+
 pub fn segment_box_distance(a: V2, b: V2, target: &Box2I) -> i64 {
     if target.intersects_segment(a, b) || target.contains(a) {
         return 0;
@@ -604,7 +634,7 @@ pub fn segment_box_distance(a: V2, b: V2, target: &Box2I) -> i64 {
         let t = if span == 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / span).clamp(0.0, 1.0) };
         ((ax + t * dx - px).hypot(ay + t * dy - py)).round() as i64
     };
-    let ends = target.distance(a).min(target.distance(b));
+    let ends = point_box_distance(a, target).min(point_box_distance(b, target));
     corners.into_iter().map(to_segment).fold(ends, i64::min)
 }
 
@@ -633,5 +663,18 @@ impl Glob<'_> {
             }
         }
         pattern[p..].iter().all(|&c| c == '*')
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distances_to_a_box_hold_on_every_side() {
+        let target = Box2I::by_corners(V2::new(0, 0), V2::new(10, 10));
+        assert_eq!([V2::new(5, 5), V2::new(-3, 5), V2::new(13, 5), V2::new(5, 14), V2::new(13, 14)].map(|p| point_box_distance(p, &target)), [0, 3, 3, 4, 5]);
+        assert_eq!(segment_box_distance(V2::new(20, 0), V2::new(20, 10), &target), 10);
+        assert_eq!(segment_box_distance(V2::new(-5, 5), V2::new(15, 5), &target), 0);
     }
 }

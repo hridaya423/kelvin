@@ -78,15 +78,18 @@ pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d
         .iter()
         .filter_map(|doc| {
             let name = doc.name.to_lowercase();
+            let parts: Vec<&str> = name.split(['.', '_']).collect();
             let about = doc.about.to_lowercase();
+            let about: Vec<&str> = about.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
             let (mut matched, mut score) = (0, 0);
             for word in &words {
-                let hit = if name == *word || name.split(['.', '_']).any(|part| part == word) {
+                let stem = word.strip_suffix('s').filter(|stem| stem.len() > 2).unwrap_or(word);
+                let hit = if name == *word || parts.contains(&word.as_str()) || parts.contains(&stem) {
                     10
-                } else if name.contains(word.as_str()) {
+                } else if parts.iter().any(|part| part.starts_with(stem)) {
                     6
-                } else if about.contains(word.as_str()) {
-                    1
+                } else if about.iter().any(|about| about.starts_with(stem)) {
+                    2
                 } else {
                     0
                 };
@@ -104,4 +107,20 @@ pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.name.len().cmp(&b.2.name.len())).then(a.2.name.cmp(&b.2.name)));
     let total = scored.len();
     (total, scored.into_iter().take(limit).map(|(_, _, doc)| doc).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_matches_whole_name_parts_before_the_text() {
+        let docs = engine_docs();
+        let (_, found) = search(&docs, "move footprint", 50);
+        let names: Vec<&str> = found.iter().map(|doc| doc.name.as_str()).collect();
+        assert_eq!(names[0], "footprint_item.move");
+        assert!(names.contains(&"item.move"));
+        assert!(!names.iter().any(|name| name.contains("remove")), "{names:?}");
+        assert_eq!(search(&docs, "item.move", 1).1[0].name, "item.move");
+    }
 }

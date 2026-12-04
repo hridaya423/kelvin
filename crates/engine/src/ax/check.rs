@@ -19,7 +19,9 @@ use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::item_bbox::drawing_bbox;
 use crate::pcb::layer::EDGE_CUTS;
+use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shared::Shared;
+use crate::pcb::zone::Zone;
 use crate::sch::erc::describe::Units;
 use crate::sch::erc::marker_list::ErcMarkers;
 
@@ -166,6 +168,72 @@ fn refused(error: crate::core::CommandError) -> AxError {
     AxError::new(Fault::Refused, None, error.to_string(), "summary shows what the open design holds")
 }
 
+fn clipped(zone: &Zone, hull: &Box2I) -> Zone {
+    let mut zone = zone.clone();
+    for fill in zone.fills.values_mut() {
+        let mut kept = Vec::new();
+        for outline in &fill.outlines {
+            let mut bbox = Box2I::default();
+            bbox.compute(&outline.points);
+            if !bbox.intersects(hull) {
+                continue;
+            }
+            if hull.contains_box(&bbox) {
+                kept.push(outline.clone());
+                continue;
+            }
+            let points = clip_ring(&outline.points, hull);
+            if points.len() >= 3 {
+                kept.push(LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true });
+            }
+        }
+        fill.outlines = kept;
+        fill.islands.clear();
+    }
+    zone
+}
+
+fn clip_ring(points: &[V2], window: &Box2I) -> Vec<V2> {
+    let mut ring = points.to_vec();
+    for side in 0..4 {
+        let input = std::mem::take(&mut ring);
+        let Some(&last) = input.last() else { break };
+        let inside = |p: V2| match side {
+            0 => p.x >= window.left(),
+            1 => p.x <= window.right(),
+            2 => p.y >= window.top(),
+            _ => p.y <= window.bottom(),
+        };
+        let crossing = |a: V2, b: V2| {
+            let (ax, ay, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(b.x), f64::from(b.y));
+            match side {
+                0 | 1 => {
+                    let x = if side == 0 { window.left() } else { window.right() };
+                    V2::new(x, (ay + (f64::from(x) - ax) * (by - ay) / (bx - ax)).round() as i32)
+                }
+                _ => {
+                    let y = if side == 2 { window.top() } else { window.bottom() };
+                    V2::new((ax + (f64::from(y) - ay) * (bx - ax) / (by - ay)).round() as i32, y)
+                }
+            }
+        };
+        let mut previous = last;
+        for &point in &input {
+            match (inside(previous), inside(point)) {
+                (true, true) => ring.push(point),
+                (true, false) => ring.push(crossing(previous, point)),
+                (false, true) => {
+                    ring.push(crossing(previous, point));
+                    ring.push(point);
+                }
+                (false, false) => {}
+            }
+            previous = point;
+        }
+    }
+    ring
+}
+
 fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
@@ -230,7 +298,8 @@ fn report(engine: &Engine, names: &Names, check: Checked, scope: String, mut fou
             Checked::Erc => (sch_mm(f.position.x.into()), sch_mm(f.position.y.into())),
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: named.join(", "), detail: f.detail.clone() });
+        let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: named.join(", "), detail });
     }
     let mut next = Vec::new();
     if let Some(first) = rules.first().and_then(|group| group.violations.first()) {
@@ -244,12 +313,12 @@ fn report(engine: &Engine, names: &Names, check: Checked, scope: String, mut fou
 
 fn rule_hint(check: Checked, code: &str) -> &'static str {
     match (check, code) {
-        (Checked::Drc, "clearance" | "hole_clearance" | "shorting_items" | "tracks_crossing") => "move one item away or reroute the track; find {near} lists what is close",
-        (Checked::Drc, "courtyards_overlap" | "pth_inside_courtyard" | "npth_inside_courtyard") => "move one of the parts apart (edit item.move); find {near: REF} shows the neighbours",
+        (Checked::Drc, "clearance" | "hole_clearance" | "shorting_items" | "tracks_crossing") => "move one item away or reroute the track; a find near the spot lists what is close",
+        (Checked::Drc, "courtyards_overlap" | "pth_inside_courtyard" | "npth_inside_courtyard") => "move one of the parts apart with the item.move command; a find near the part lists its neighbours",
         (Checked::Drc, "unconnected_items") => "route the connection between the two items named",
         (Checked::Drc, "copper_edge_clearance" | "silk_edge_clearance") => "move the item away from the board edge",
         (Checked::Drc, "silk_overlap" | "silk_over_copper" | "text_height" | "text_thickness") => "move or resize the silkscreen text, or lower the rule to a warning",
-        (Checked::Drc, "track_width" | "annular_width" | "via_diameter" | "drill_out_of_range" | "connection_width") => "change the size with edit item.set, or the net class",
+        (Checked::Drc, "track_width" | "annular_width" | "via_diameter" | "drill_out_of_range" | "connection_width") => "change the size with the item.set command, or in the net class",
         (Checked::Drc, "starved_thermal") => "add copper to the thermal spokes or connect the pad solidly",
         (Checked::Drc, "dangling_track" | "dangling_via") => "delete the stub or finish the connection",
         (Checked::Drc, "lib_footprint_mismatch" | "lib_footprint_issues") => "update the footprint from its library, or exclude the marker",
@@ -261,19 +330,27 @@ fn rule_hint(check: Checked, code: &str) -> &'static str {
 }
 
 fn region(engine: &Engine, board: &Board, names: &Names, scope: &Scope) -> Result<Vec<Found>, AxError> {
-    let mut margin = START_MARGIN;
+    let revision = engine.revision();
+    let mut margin = engine.ax_cache().margin.peek(revision).map_or(START_MARGIN, |margin| *margin);
     loop {
         let (sub, seeds, area) = sub_board(board, names, scope, margin)?;
         let input = DrcInput::with_board(engine, sub).map_err(refused)?;
         let (found, needed) = input.run(drc_options(), None, |context, checker, violations, parity| {
             (drc_found(&DrcMarkers::new(context, checker, violations, parity)), max_clearance_value(checker, context.board))
         });
+        engine.ax_cache().margin.put(revision, needed.max(margin));
         if needed > margin {
             margin = needed;
             continue;
         }
         let skipped: HashSet<&str> = REGION_SKIPS.iter().map(|code| code.settings_key()).collect();
-        let kept = |f: &Found| !skipped.contains(f.code) && (area.is_some_and(|area| area.contains(f.position)) || f.items.iter().any(|uuid| seeds.contains(uuid)));
+        let kept = |f: &Found| {
+            !skipped.contains(f.code)
+                && match area {
+                    Some(area) => area.contains(f.position),
+                    None => f.items.iter().any(|uuid| seeds.contains(uuid)),
+                }
+        };
         return Ok(found.into_iter().filter(kept).collect());
     }
 }
@@ -286,23 +363,6 @@ fn sub_board(board: &Board, names: &Names, scope: &Scope, margin: i32) -> Result
     let mut reach: Vec<Box2I> = Vec::new();
     let area = match scope {
         Scope::Area(area) => {
-            for (index, footprint) in board.footprints.iter().enumerate() {
-                if boxes[index].intersects(area) {
-                    seeds.extend(ids(BoardRef::Footprint(footprint)));
-                    reach.push(boxes[index]);
-                }
-            }
-            for (index, track) in board.tracks.iter().enumerate() {
-                if track_boxes[index].intersects(area) {
-                    seeds.insert(track.uuid());
-                    reach.push(track_boxes[index]);
-                }
-            }
-            for (index, drawing) in board.drawings.iter().enumerate() {
-                if drawing_boxes[index].is_some_and(|bbox| bbox.intersects(area)) && drawing.layer() != EDGE_CUTS {
-                    seeds.insert(drawing.uuid());
-                }
-            }
             reach.push(*area);
             Some(*area)
         }
@@ -334,10 +394,27 @@ fn sub_board(board: &Board, names: &Names, scope: &Scope, margin: i32) -> Result
             .map(|(_, drawing)| drawing.clone())
             .collect(),
     );
-    sub.zones = Shared::new(board.zones.iter().filter(|zone| zone_bbox(zone).intersects(&hull)).cloned().collect());
+    sub.zones = Shared::new(board.zones.iter().filter(|zone| zone_bbox(zone).intersects(&hull)).map(|zone| clipped(zone, &hull)).collect());
     sub.groups.clear();
     sub.generators.clear();
     sub.markers.clear();
     sub.zone_triangulations = Default::default();
     Ok((sub, seeds, area))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ring_is_cut_to_the_window() {
+        let window = Box2I::by_corners(V2::new(0, 0), V2::new(10, 10));
+        let mut square = clip_ring(&[V2::new(-10, -10), V2::new(20, -10), V2::new(20, 20), V2::new(-10, 20)], &window);
+        square.sort_by_key(|p| (p.x, p.y));
+        square.dedup();
+        assert_eq!(square, [V2::new(0, 0), V2::new(0, 10), V2::new(10, 0), V2::new(10, 10)]);
+        let triangle = clip_ring(&[V2::new(5, 5), V2::new(15, 5), V2::new(5, 15)], &window);
+        assert_eq!(triangle, [V2::new(5, 10), V2::new(5, 5), V2::new(10, 5), V2::new(10, 10), V2::new(10, 10)]);
+        assert!(clip_ring(&[V2::new(20, 20), V2::new(30, 20), V2::new(30, 30)], &window).is_empty());
+    }
 }

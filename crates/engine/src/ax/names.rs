@@ -182,11 +182,15 @@ pub fn layer(board: &Board, name: &str) -> Result<PcbLayerId, AxError> {
     })
 }
 
+pub fn pad_name(reference: &str, number: &str) -> String {
+    if number.is_empty() { format!("{reference} hole") } else { format!("{reference}.{number}") }
+}
+
 pub fn item_name(board: &Board, item: ItemId) -> String {
     let footprint = |index: u32| board.footprints[index as usize].reference().to_owned();
     match item {
         ItemId::Footprint(index) => footprint(index),
-        ItemId::Pad { footprint: f, pad } => format!("{}.{}", footprint(f), board.footprints[f as usize].pads[pad as usize].number),
+        ItemId::Pad { footprint: f, pad } => pad_name(&footprint(f), &board.footprints[f as usize].pads[pad as usize].number),
         ItemId::Field { footprint: f, field } => format!("{} {}", footprint(f), board.footprints[f as usize].fields[field as usize].name().to_lowercase()),
         ItemId::FpDrawing { footprint: f, drawing } => format!("{} {}", footprint(f), drawing_name(board, &board.footprints[f as usize].drawings[drawing as usize])),
         ItemId::FpZone { footprint: f, .. } => format!("{} keepout", footprint(f)),

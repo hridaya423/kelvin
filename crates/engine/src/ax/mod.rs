@@ -29,6 +29,7 @@ pub struct Cache {
     names: RevisionCache<Names>,
     drc: RevisionCache<Totals>,
     erc: RevisionCache<Totals>,
+    margin: RevisionCache<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

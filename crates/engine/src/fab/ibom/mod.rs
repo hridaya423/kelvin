@@ -11,6 +11,8 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde_json::{json, Value};
 
+use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::sch::items::base64_encode;
 
@@ -34,7 +36,29 @@ pub struct Summary {
     pub bytes: usize,
 }
 
-fn groups(parts: &[&Part]) -> (Vec<Value>, HashMap<usize, usize>) {
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placed {
+    pub reference: String,
+    pub footprint: Kiid,
+    pub back: bool,
+    pub pin_one: Vec<V2>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub value: String,
+    pub footprint: String,
+    pub mpn: String,
+    pub lcsc: String,
+    pub dnp: bool,
+    pub placed: Vec<Placed>,
+}
+
+fn shown<'a>(all: &'a [Part]) -> Vec<&'a Part> {
+    all.iter().filter(|part| part.has_pads || !part.excluded_from_bom).collect()
+}
+
+fn grouped<'a>(parts: &[&'a Part]) -> (Vec<(&'a Part, Vec<usize>)>, HashMap<usize, usize>) {
     let mut found: HashMap<(String, [&str; 5]), usize> = HashMap::new();
     let mut members: Vec<(&Part, Vec<usize>)> = Vec::new();
     let mut group_of = HashMap::new();
@@ -50,17 +74,41 @@ fn groups(parts: &[&Part]) -> (Vec<Value>, HashMap<usize, usize>) {
         members[group].1.push(at);
         group_of.insert(at, group);
     }
-    let listed = members
+    (members, group_of)
+}
+
+pub fn lines(board: &Board, board_path: &Path) -> Vec<Line> {
+    let all = parts(board, board_path);
+    let shown = shown(&all);
+    grouped(&shown)
+        .0
         .into_iter()
-        .map(|(part, refs)| json!({ "refs": refs, "value": part.value, "footprint": part.footprint, "mpn": part.mpn, "maker": part.manufacturer, "lcsc": part.lcsc, "description": part.description, "dnp": part.dnp }))
-        .collect();
-    (listed, group_of)
+        .map(|(first, members)| Line {
+            value: first.value.clone(),
+            footprint: first.footprint.clone(),
+            mpn: first.mpn.clone(),
+            lcsc: first.lcsc.clone(),
+            dnp: first.dnp,
+            placed: members
+                .into_iter()
+                .map(|at| {
+                    let part = shown[at];
+                    let footprint = &board.footprints[part.index];
+                    Placed { reference: part.reference.clone(), footprint: footprint.uuid, back: part.bottom, pin_one: geometry::pin_one(footprint) }
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 fn data(board: &Board, path: &Path, tracks: bool) -> Result<(Value, usize, usize), FabError> {
     let all = parts(board, path);
-    let shown: Vec<&Part> = all.iter().filter(|part| part.has_pads || !part.excluded_from_bom).collect();
-    let (groups, group_of) = groups(&shown);
+    let shown = shown(&all);
+    let (members, group_of) = grouped(&shown);
+    let groups: Vec<Value> = members
+        .into_iter()
+        .map(|(part, refs)| json!({ "refs": refs, "value": part.value, "footprint": part.footprint, "mpn": part.mpn, "maker": part.manufacturer, "lcsc": part.lcsc, "description": part.description, "dnp": part.dnp }))
+        .collect();
     let placed: Vec<Value> = shown
         .iter()
         .enumerate()

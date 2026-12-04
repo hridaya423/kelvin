@@ -34,6 +34,11 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
 - Datasheet fixtures are hand-made positioned-text transcriptions of the table facts
   (`crates/engine/src/parts/datasheet/fixtures`); no PDF is committed.
 - New dependency `pdf-extract` 0.12 (MIT, with `lopdf` MIT) for PDF text positions.
+- Panels are written as `<board>-panel.kicad_pcb` with its project beside the board. The first board
+  keeps its place; nets get the prefix `B<n>-`, references the suffix `_<n>`; net classes follow as
+  per-net assignments. Zone outlines are cut to their own board; tab panels refill the zones around the
+  mouse-bite holes. V-score needs rectangular outlines and a full grid; lines go on User.Comments.
+- Full builds and tests run on the PC through `pc-sh` since 2026-12-04 (orchestrator, Mac disk floor).
 
 ## Status
 
@@ -45,8 +50,8 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
 | Assembly BOM plugin (HTML export and sheet) | CLI done; native app assembly view pending |
 | Open in Blender plugin | done (CLI); app run pending |
 | Part Import plugin and Datasheet-to-Part | done (CLI); app run pending |
-| Panelizer | not started |
-| App UI (overlay, results, file picking, assembly view, panel preview) | not started |
+| Panelizer (engine `fab/panel`, host `kelvin.panel`, built-in plugin) | written; PC tests pending |
+| App UI (preview overlay, result block, file choosing, assembly view) | written; PC build and snapshots pending |
 
 ## Evidence
 

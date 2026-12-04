@@ -149,6 +149,17 @@ class Parts:
         return self._call("part_create", options)
 
 
+class Panel:
+    def __init__(self, call):
+        self._call = call
+
+    def plan(self, **options):
+        return self._call("panel_plan", options)
+
+    def write(self, **options):
+        return self._call("panel_write", options)
+
+
 class Kelvin:
     KelvinError = KelvinError
     mm = staticmethod(mm)
@@ -161,6 +172,7 @@ class Kelvin:
         self.export = Export(self._call)
         self.blender = Blender(self._call)
         self.parts = Parts(self._call)
+        self.panel = Panel(self._call)
         self.drc = Drc(self._call)
 
     def _call(self, op, args=None):

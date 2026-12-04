@@ -134,6 +134,10 @@
       stitchPlan: (options) => call("stitch_plan", options ?? {}),
       pours: (net) => call("pours", { net }),
     }),
+    panel: Object.freeze({
+      plan: (options) => call("panel_plan", options ?? {}),
+      write: (options) => call("panel_write", options ?? {}),
+    }),
     parts: Object.freeze({
       search: (query, limit) => call("query", { name: "part.search", args: limit === undefined ? { query } : { query, limit } }),
       import: (options) => call("part_import", options ?? {}),

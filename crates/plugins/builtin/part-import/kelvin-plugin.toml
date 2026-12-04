@@ -17,6 +17,7 @@ default = ""
 [[params]]
 name = "datasheet"
 kind = "file"
+extensions = ["pdf"]
 label = "Datasheet PDF"
 description = "Reads the pin table and the land pattern instead of fetching the part"
 default = ""

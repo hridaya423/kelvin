@@ -109,6 +109,14 @@ interface KelvinParts {
   create(options: { spec: any; replace?: boolean }): { symbol_id: string; footprint_id: string; verification: any; notes: string[] };
 }
 
+/** A panel of boards in grid order. Sizes and places are in internal units (nm). */
+interface KelvinPanelOptions {
+  rows: number; columns: number; separation: "tabs" | "v-score"; rails: "none" | "top-bottom" | "left-right" | "frame";
+  rail?: number; gap?: number; tabs?: number; tabWidth?: number; biteDrill?: number; bitePitch?: number;
+  fiducials?: boolean; tooling?: number; quarters?: number; alternate?: boolean; house?: string;
+  also?: string; alsoCopies?: number; output?: string; replace?: boolean; drc?: boolean;
+}
+
 declare namespace kelvin {
 
   /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
@@ -216,6 +224,12 @@ declare namespace kelvin {
   };
 
   const parts: KelvinParts;
+
+  /** Panels: plan returns the geometry and the mechanical problems; write saves <board>-panel.kicad_pcb with its project, runs DRC and compares it with the boards it holds. */
+  const panel: {
+    plan(options: KelvinPanelOptions): { panel: [number, number, number, number]; size: [number, number]; boards: { source: number; rings: [number, number][][]; box: [number, number, number, number] }[]; rails: [number, number, number, number][]; tabs: { box: [number, number, number, number]; bites: [number, number][] }[]; material: [number, number][][]; scores: [number, number][][]; fiducials: [number, number][]; tooling: [number, number][]; biteDrill: number; toolingDrill: number; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
+    write(options: KelvinPanelOptions): { board: string; files: string[]; size: [number, number]; notes: string[]; dropped: string[]; drc?: { panel: number; inherited: number; new: number; added: { title: string; count: number; example: string }[] }; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
+  };
 
   function log(...values: any[]): void;
 }

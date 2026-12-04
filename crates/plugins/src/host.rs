@@ -10,6 +10,7 @@ use crate::export;
 use crate::facade;
 use crate::logs::LogSink;
 use crate::outputs::{Outputs, Reach};
+use crate::panel;
 use crate::policy::{self, Permission, Permissions};
 use crate::parts;
 use crate::reads::{self, Check, PartKind};
@@ -192,6 +193,22 @@ impl Host<'_> {
                 permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
                 let args = parse(op, args)?;
                 export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "panel_plan" => {
+                permissions.require(Permission::BoardRead, "kelvin.panel.plan")?;
+                if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
+                    permissions.require(Permission::FilesRead, "kelvin.panel.plan")?;
+                }
+                panel::planned(self.engine, &self.state.reach, parse(op, args)?)
+            }
+            "panel_write" => {
+                permissions.require(Permission::BoardRead, "kelvin.panel.write")?;
+                permissions.require(Permission::FilesWrite, "kelvin.panel.write")?;
+                if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
+                    permissions.require(Permission::FilesRead, "kelvin.panel.write")?;
+                }
+                let args = parse(op, args)?;
+                panel::write(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
             "datasheet" => {
                 permissions.require(Permission::FilesRead, "kelvin.parts.datasheet")?;

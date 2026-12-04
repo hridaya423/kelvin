@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use kelvin_engine::sch::common::unescape_string;
-use kelvin_plugins::{Failure, Outcome, Param, ParamKind, SELECTION};
-use rune::TextEdit;
+use kelvin_plugins::{Failure, Image, Outcome, Param, ParamKind, SELECTION};
+use rune::{Pixels, TextEdit};
 use serde_json::{Map, Value};
 
 use super::super::State;
@@ -13,22 +15,30 @@ pub struct Said {
     pub failure: Option<Failure>,
     pub lines: Vec<String>,
     pub cancelled: bool,
+    pub files: Vec<PathBuf>,
+    pub picture: Option<Pixels>,
 }
 
 impl Said {
     pub fn failed(failure: Failure) -> Said {
-        Said { failure: Some(failure), lines: Vec::new(), cancelled: false }
+        Said { failure: Some(failure), lines: Vec::new(), cancelled: false, files: Vec::new(), picture: None }
     }
 
     pub fn cancelled() -> Said {
-        Said { failure: None, lines: Vec::new(), cancelled: true }
+        Said { failure: None, lines: Vec::new(), cancelled: true, files: Vec::new(), picture: None }
     }
 
     pub fn of(ran: &Outcome) -> Said {
         if let Err(failure) = &ran.result {
             return Said::failed(failure.clone());
         }
-        Said { failure: None, lines: result_lines(&kelvin_plugins::outcome(ran)), cancelled: false }
+        let files = ran.outputs.files.iter().map(|written| written.path.clone()).collect();
+        let picture = ran.outputs.picture.as_deref().and_then(|png| Image::decode(png).ok()).map(|image| {
+            let pixels = Pixels::new();
+            pixels.set(image.size.0, image.size.1, image.rgba);
+            pixels
+        });
+        Said { failure: None, lines: result_lines(&kelvin_plugins::outcome(ran)), cancelled: false, files, picture }
     }
 }
 
@@ -61,6 +71,7 @@ pub struct Panel {
     pub said: Option<Said>,
     pub listing: Option<usize>,
     pub pick: usize,
+    pub(super) looking: super::preview::Looking,
 }
 
 impl Panel {
@@ -78,7 +89,7 @@ impl Panel {
                 field
             })
             .collect();
-        Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0 }
+        Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0, looking: Default::default() }
     }
 
     pub fn values(&self) -> Map<String, Value> {

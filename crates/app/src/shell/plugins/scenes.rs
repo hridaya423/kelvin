@@ -86,3 +86,72 @@ pub fn running(s: &mut State) {
     let Ok(session) = Session::start(engine, Script::agent("for (;;) {}"), Mode::Park) else { return };
     s.run_session(session, Origin::User { id: "via-stitch".into() }, "Via stitching".into(), "Via stitching".into());
 }
+
+fn built_in(s: &mut State, id: &str, values: &[(&str, &str)]) {
+    s.set_view(View::Board);
+    s.ui.panels = true;
+    let mut panel = Panel::of(&s.native, id, None);
+    for (name, value) in values {
+        if let Some(field) = panel.fields.iter_mut().find(|field| field.param.name == *name) {
+            field.text = rune::TextEdit::new(*value);
+        }
+    }
+    s.native.panel = Some(panel);
+}
+
+fn looked(s: &mut State) {
+    s.look();
+    s.show_whole_preview();
+}
+
+pub fn stitch_preview(s: &mut State) {
+    built_in(s, "via-stitch", &[("net", "GND")]);
+    looked(s);
+}
+
+pub fn panel_preview(s: &mut State) {
+    built_in(s, "panelizer", &[]);
+    looked(s);
+}
+
+pub fn panel_scored(s: &mut State) {
+    built_in(s, "panelizer", &[("separation", "V-score"), ("rows", "3")]);
+    looked(s);
+}
+
+pub fn panel_written(s: &mut State) {
+    built_in(s, "panelizer", &[]);
+    ran(s);
+}
+
+pub fn fab_written(s: &mut State) {
+    built_in(s, "fab-bundle", &[]);
+    ran(s);
+}
+
+pub fn part_form(s: &mut State) {
+    built_in(s, "part-import", &[]);
+}
+
+pub fn assembly(s: &mut State) {
+    s.show_assembly();
+    let Some(first) = s.native.assembly.as_ref().and_then(|assembly| assembly.visible().first().copied()) else { return };
+    s.mark_line(first);
+    let Some(second) = s.native.assembly.as_ref().and_then(|assembly| assembly.visible().get(1).copied()) else { return };
+    s.choose_line(second, None);
+}
+
+pub fn assembly_search(s: &mut State) {
+    s.show_assembly();
+    if let Some(assembly) = s.native.assembly.as_mut() {
+        assembly.query = rune::TextEdit::new("U1");
+    }
+    s.typed();
+}
+
+pub fn assembly_nothing(s: &mut State) {
+    s.show_assembly();
+    if let Some(assembly) = s.native.assembly.as_mut() {
+        assembly.query = rune::TextEdit::new("zzz");
+    }
+}

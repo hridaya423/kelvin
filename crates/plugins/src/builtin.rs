@@ -17,6 +17,7 @@ const PLUGINS: &[(&str, Files)] = &[
     ("ibom", files!("ibom": "kelvin-plugin.toml", "index.js")),
     ("blender", files!("blender": "kelvin-plugin.toml", "index.js")),
     ("part-import", files!("part-import": "kelvin-plugin.toml", "index.js")),
+    ("panelizer", files!("panelizer": "kelvin-plugin.toml", "index.js", "preview.js")),
 ];
 
 fn load(id: &str, files: Files) -> Plugin {

@@ -609,5 +609,5 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board) => s.board_drawn(),
         _ => false,
     };
-    area.children(tools::grid(s)).children(tools::cursor(s).filter(|_| canvas_shown)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s).filter(|_| canvas_shown)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s)).children(super::plugins::overlay(s))
 }

@@ -166,7 +166,14 @@ impl State {
                 }
                 match parked {
                     Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, report),
-                    None if ran.result.is_ok() => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
+                    None if ran.result.is_ok() => match ran.outputs.files.first().and_then(|written| written.path.parent()) {
+                        Some(folder) => {
+                            let count = ran.outputs.files.len();
+                            let files = if count == 1 { "1 file".to_string() } else { format!("{count} files") };
+                            self.toast(format!("{} wrote {files}", run.title), format!("In {}", folder.display()), false)
+                        }
+                        None => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
+                    },
                     None => {}
                 }
             }

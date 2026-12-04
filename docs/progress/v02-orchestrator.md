@@ -23,6 +23,29 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 | craft | Sonnet 5.5 high | Mac | smart guides, inertia/pinch, routing HUD, rubber-band move |
 | ship | Sonnet 5.5 high | Mac | 24 failing app tests, data safety, macOS accessibility, porcelain surfaces, update check |
 | fab | Sonnet 5.5 high | PC | fab bundle presets, iBOM, via stitching, stackup presets |
+| diff | Sonnet 5.5 high | PC | visual diff overlay, review mode and pins, `kelvin pcb diff` strips (started 2026-12-04) |
+| parts | Sonnet 5.5 high | PC | LCSC/MPN import, `create-part` from a spec (started 2026-12-04) |
+
+## Events
+
+- 2026-12-04: `plugins` reported done except the ax binding (`583db4ee9..48db9031e`). Critic started (Opus, findings to `~/kelvin-build/critic/plugins.md`). The follow-up merges `lane/ax` into `lane/plugins` directly; neither goes into `v02` before its critic.
+- Disk: `lane-cargo` prunes its own target after each run (`~/kelvin-build/prune-targets <lane>`, keeps the two newest artifacts per crate); `pc-sh` does the same on the PC (`D:/kelvin/build/prune-target-dir.py`) and builds non-incremental.
+
+- 2026-12-04: `fab` reported done; critic (`~/kelvin-build/critic/fab.md`): outputs match all three houses, preflight weak (DRC errors only warn, missing edge/hole rules, wrong PCBWay ring, layer-count limits, `pcbway-6`). Follow-up fixing all 12 on Sonnet.
+- 2026-12-04: `studio3d` reported done; critic started (runs the 3D oracle gate on the PC, since the Mac has KiCad 10.0.7 only).
+- 2026-12-04: `plugins` critic (`~/kelvin-build/critic/plugins.md`): blocker, `plugin test` skipped the trust check; UI-thread engine reads; runaway writer bound by 120 s only; duplicated `plugin` tool. Follow-up on Opus fixes all and binds to `lane/ax`.
+
+- 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
+
+- 2026-12-04: `studio3d` critic (`~/kelvin-build/critic/studio3d.md`): classic invariant holds (3D gates 60/60 and 66/66 on the PC, default `pcb render` byte-identical on 9 PNGs); 8 important look defects (premultiplied alpha, dark board edge, MSAA before tonemap, no key specular, relief sawtooth, mask energy, jetson measured without models, Studio on an unmasked board). Follow-up on Opus. Decision: Studio shows the board as manufactured (mask and silkscreen on) whatever KiCad's plot preset; Classic keeps KiCad's behaviour.
+
+- 2026-12-04: fab follow-up fixed all 12 findings (36 engine and 22 CLI tests on the PC; 144/152 bundle files byte-equal to kicad-cli, the 8 others differ by the critic's finding 6). Orchestrator decision: the CSV formula guard stays only in the iBOM's spreadsheet export; house upload files carry values as the board holds them (a `'+5V` would reach the house's parser) (`001a3e191`). **`lane/fab` merged into `v02` (`9fc6c8484`)**; `cargo check --workspace --all-targets` on the PC: 0 errors. The orchestrator runs merge checks on the PC through `pc-sh v02` (`kelvin-wt/v02` is a symlink to the main checkout).
+- 2026-12-04: `craft` critic (`~/kelvin-build/critic/craft.md`): no blocker; routing card lags and hides under panels, rubber-band M costs 8x at p95 (default only if within 2x, else KiCad's plain move stays default), pair length counts only this route, flipped-board box selection, guide visibility. Follow-up on Sonnet.
+- 2026-12-04: `ax` reported done (`333855f5f..e2fa5a102`): tools/list 159k to 1.5k tokens, jetson five tasks 1.23 MB to 7.9 KB, warm render median 16 ms, region DRC 19 to 64 ms. Critic started.
+- Note: until 03:00 on 2026-12-04, `lane-cargo` exited 0 even when cargo failed (the `status` bug). Test results reported before then rest on the printed output, not the exit code.
+
+- 2026-12-04: `ship` reported done (0 failing of 1667 app tests; data-safety faults reproduced and fixed; macOS empty tree = the mini driver's missing grant; 1073 scenes audited; update check). It opened a Kelvin window on the MacBook screen for about ten minutes by launching the app binary instead of the test binary (its runner now takes the name from cargo's output). Critic started.
+- 2026-12-04: `ax` critic (`~/kelvin-build/critic/ax.md`): numbers and TOON (strict decode equals JSON on 35 replies) hold; blocker B1: region DRC reports clean where the full DRC has errors (keeps a violation only by marker position; sub-board misses text); 11 important (nm in `edit`, silent filters, names not accepted back, render rebuild 5-9.6 s after an edit, attach on the UI thread, agent undo reverting the user's edit). Follow-up on Opus xhigh; the plugins follow-up was told to keep its binding thin and re-merge `lane/ax`.
 
 ## Process
 

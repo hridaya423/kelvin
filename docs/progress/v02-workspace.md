@@ -97,9 +97,11 @@ Judged by eye. At 960x640 the three tab chips narrow ("pic_...", "ecc8...", "CM5
 
 `~/kelvin-build/lane-cargo` ends with `grep -lx "$lane" $root/slots/*/lane(N)`. When no slot is busy, the glob is empty and grep reads stdin; in a background shell with an open stdin it waits forever after cargo has finished. Workaround: run `lane-cargo ... < /dev/null`. Fix: `grep -lx "$lane" /dev/null $root/slots/*/lane(N)`.
 
-## In work
+## Round 4 (PC, release test build of `6efa868d7`, `critic/round4.sh`)
 
-PC round 4 (`critic/round4.sh`, release test build of `6efa868d7`): `critic_circuit_paste` and KiCad parity again.
+- `critic_circuit_paste`: 1 passed (124 s). The video copy now says "Wires and labels only: the selection holds no parts on this sheet."; the paste "Wires and labels from video, no parts."
+- KiCad parity on all 6 boards (3 before, 3 after a paste): parity 0 on each. The video `net_conflict` pair is gone.
+- Open point for the critic: the video paste puts wires at the same coordinates as pic_programmer's wires; KiCad's cleanup merges them, which cuts Q3-B and R19-2 apart and puts R20-2 on `/HD_PAL-`. The board update follows that schematic, as KiCad's Update PCB does: KiCad's DRC reports 4 `shorting_items` (tracks of the vanished net `Net-(Q3-B)` are now without a net). A paste whose wires overlap existing wires changes existing connections, in KiCad too; the paste does not warn about it. Not changed: a guard there would be new behaviour.
 
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 

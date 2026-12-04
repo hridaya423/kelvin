@@ -174,3 +174,27 @@ fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order()
     assert!(lines.len() >= 40, "the replay has {} clicks", lines.len());
     assert_eq!(lines, recorded);
 }
+
+fn picked_at(s: &mut State, real: V2) -> Vec<String> {
+    let seen = board::mirror(s, real);
+    s.canvases[BOARD].jump_to(([f64::from(seen.x), f64::from(seen.y)], 18e-6));
+    let at = super::world(s, super::screen(s, seen));
+    let mut kept: Vec<String> = board::point(s, at, f64::from(ACCURACY_PIXELS) * per_point(s), Modifiers::default()).kept.iter().map(|c| c.id.to_string()).collect();
+    kept.sort();
+    kept
+}
+
+#[test]
+fn a_click_on_a_flipped_board_finds_what_the_same_click_finds_unflipped() {
+    let Some(mut s) = super::smart_guides::tests::pic("flipped-pick") else { return };
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let mut points = clicks(&s);
+    points.extend(board.footprints.iter().map(|footprint| V2::new(footprint.pos.x + 4_800_000, footprint.pos.y + 750_000)));
+    let unflipped: Vec<Vec<String>> = points.iter().map(|&at| picked_at(&mut s, at)).collect();
+    s.run(crate::shell::keymap::Action::FlipBoard);
+    assert!(s.appearance.flipped);
+    let flipped: Vec<Vec<String>> = points.iter().map(|&at| picked_at(&mut s, at)).collect();
+    let differ: Vec<_> = points.iter().zip(unflipped.iter().zip(&flipped)).filter(|(_, (a, b))| a != b).collect();
+    assert!(unflipped.iter().filter(|kept| !kept.is_empty()).count() > points.len() / 2, "most of the clicks find something");
+    assert!(differ.is_empty(), "{} of {} clicks differ, first: {:?}", differ.len(), points.len(), differ.first());
+}

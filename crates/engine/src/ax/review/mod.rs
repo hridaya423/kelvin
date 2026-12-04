@@ -55,7 +55,6 @@ pub struct ReviewArgs {
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Warning,
-    Info,
     Advisory,
 }
 
@@ -94,7 +93,6 @@ pub struct RailRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct Review {
     pub warnings: usize,
-    pub infos: usize,
     pub advisories: usize,
     pub checks: Vec<CheckRow>,
     pub findings: Vec<Finding>,
@@ -151,7 +149,7 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
     let design = engine.design();
     let rails = rails::Rails::of(design, board);
     let parts = parts::Parts::of(design, names, board);
-    let mut review = Review { warnings: 0, infos: 0, advisories: 0, checks: Vec::new(), findings: Vec::new(), advisory: Vec::new(), rails: Vec::new(), pinned: None, all: Vec::new(), next: Vec::new() };
+    let mut review = Review { warnings: 0, advisories: 0, checks: Vec::new(), findings: Vec::new(), advisory: Vec::new(), rails: Vec::new(), pinned: None, all: Vec::new(), next: Vec::new() };
     for (check, rule) in CHECKS.iter().filter(|(name, _)| wanted.contains(name)) {
         let pass = match *check {
             "power" => {
@@ -172,7 +170,6 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
             let finding = Finding { n, check, severity: raw.severity, x: mm(raw.at.x.into()), y: mm(raw.at.y.into()), items: raw.items.join(", "), detail: raw.detail, at: raw.at, parts: raw.parts };
             let (count, shown, list) = match finding.severity {
                 Severity::Warning => (&mut review.warnings, &mut shown_findings, &mut review.findings),
-                Severity::Info => (&mut review.infos, &mut shown_findings, &mut review.findings),
                 Severity::Advisory => (&mut review.advisories, &mut shown_advisory, &mut review.advisory),
             };
             *count += 1;

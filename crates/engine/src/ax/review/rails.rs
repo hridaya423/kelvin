@@ -7,7 +7,7 @@ use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::PowerKind;
 use crate::sch::screen::SchItem;
 
-use super::parts::is_power_pin;
+use super::parts::{is_power_pin, pin_type};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rail {
@@ -18,6 +18,7 @@ pub enum Rail {
 
 const GROUND_SYMBOL_WORDS: [&str; 4] = ["GND", "VSS", "EARTH", "CHASSIS"];
 const POWER_FLAG: &str = "PWR_FLAG";
+const RAIL_MIN_USERS: usize = 2;
 
 pub fn ground_named(net: &str) -> bool {
     let shown = unescape_string(net);
@@ -91,12 +92,19 @@ pub struct Rails {
 impl Rails {
     pub fn of(design: &Design, board: &Board) -> Rails {
         let symbols = power_symbols(design);
-        let mut powered = vec![false; board.nets.len()];
-        for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| is_power_pin(pad)) {
-            if let Some(slot) = usize::try_from(pad.net).ok().and_then(|code| powered.get_mut(code)) {
-                *slot = true;
+        let mut feeders = vec![false; board.nets.len()];
+        let mut users: Vec<Vec<usize>> = vec![Vec::new(); board.nets.len()];
+        for (f, footprint) in board.footprints.iter().enumerate() {
+            for pad in footprint.pads.iter().filter(|pad| is_power_pin(pad)) {
+                let Some(code) = usize::try_from(pad.net).ok().filter(|&code| code < feeders.len()) else { continue };
+                if pin_type(pad) == "power_out" {
+                    feeders[code] = true;
+                } else if !users[code].contains(&f) {
+                    users[code].push(f);
+                }
             }
         }
+        let powered: Vec<bool> = feeders.iter().zip(&users).map(|(&fed, users)| fed || users.len() >= RAIL_MIN_USERS).collect();
         let of = board
             .nets
             .iter()

@@ -17,6 +17,7 @@ const COUPLED_SHARE: f64 = 0.5;
 const COUPLED_GAP_WIDTHS: f64 = 4.0;
 const COUPLED_GAP_MM: f64 = 0.6;
 const COUPLED_STEP_MM: f64 = 0.25;
+const DRIVER_MIN_PADS: usize = 4;
 
 fn is_crystal(footprint: &Footprint, rails: &Rails) -> bool {
     let library = footprint.fpid.format().to_ascii_lowercase();
@@ -48,7 +49,7 @@ pub(super) fn crystals(board: &Board, rails: &Rails, parts: &Parts) -> Pass {
                 continue;
             }
             match parts.class[f] {
-                Class::Active => {
+                Class::Active | Class::Other if other.pads.len() >= DRIVER_MIN_PADS => {
                     for pad in on {
                         drivers.push((other.reference().to_owned(), pad.pos, pad.net));
                         loop_points.push(pad.pos);

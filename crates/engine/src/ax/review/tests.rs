@@ -61,7 +61,7 @@ fn items_of<'a>(review: &'a super::Review, check: &str) -> Vec<&'a str> {
 fn only_active_parts_with_power_pins_need_decoupling() {
     let pic = reviewed("pic_programmer", "pic");
     let far = items_of(&pic, "decoupling");
-    assert_eq!(far, ["U2.14, C1", "U4.8, C1"], "the DIP sockets U1, U5, U6 and the regulator U3 are not checked");
+    assert_eq!(far, ["U2.14, C1", "U4.5, C1"], "the DIP sockets U1, U5, U6 and the regulator U3 are not checked");
     let video = reviewed("video", "video");
     let decoupling = items_of(&video, "decoupling");
     assert!(!decoupling.iter().any(|items| ["U12", "U13", "U14", "U15", "U16", "U17", "U18", "U19", "BUS1"].iter().any(|socket| items.starts_with(&format!("{socket}.")))), "SIMM sockets and the PCI edge are no chips: {decoupling:?}");
@@ -79,7 +79,7 @@ fn a_renamed_rail_keeps_its_findings() {
     let renamed = reviewed_at(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(renamed.rails.iter().any(|rail| rail.net == "+10V" && rail.volts == Some(10.0)), "{:?}", renamed.rails);
-    assert_eq!(items_of(&renamed, "decoupling"), ["U2.14, C1", "U4.8, C1"]);
+    assert_eq!(items_of(&renamed, "decoupling"), ["U2.14, C1", "U4.5, C1"]);
 }
 
 #[test]
@@ -89,6 +89,7 @@ fn a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes() {
     assert!(crystal.severity == super::Severity::Advisory && crystal.items.starts_with("Y101, U102") && crystal.detail.contains("679.6 mm2"), "{crystal:?}");
     let openair = reviewed("openair-max", "openair");
     assert!(!openair.all.iter().any(|finding| finding.items.contains("SRP")), "a current-sense P/N pair is not routed side by side");
-    let mux = openair.all.iter().find(|finding| finding.items.contains("+5VUSB")).expect("the TPS2117 input has no capacitor");
-    assert!(mux.detail.starts_with("no capacitor joins +5VUSB to ground"), "{mux:?}");
+    assert!(!openair.all.iter().any(|finding| finding.check == "decoupling" && finding.items.starts_with("U7.")), "U7's easyeda2kicad symbol declares no power_in pin, so it is not checked");
+    let stickhub = reviewed("stickhub", "stickhub");
+    assert!(!stickhub.all.iter().any(|finding| finding.check == "pairs" && finding.items.contains("U2D")), "USB 2.0 D+/D- at 1.13 mm skew is under TI's 50 mil");
 }

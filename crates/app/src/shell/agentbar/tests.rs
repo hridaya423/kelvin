@@ -297,7 +297,7 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     assert_eq!(s.ui.view, crate::shell::View::Schematic);
     let pending = s.agents.pending.as_ref().unwrap();
     let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
-    assert!(now.0.x > was.0.x && now.0.y == was.0.y, "the box moves right: {was:?} to {now:?}");
+    assert_eq!(now.0.x - was.0.x, 25_400, "the box moves 2.54 mm right: {was:?} to {now:?}");
     assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
     std::fs::remove_dir_all(dir).unwrap();
 }

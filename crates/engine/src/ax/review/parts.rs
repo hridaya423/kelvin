@@ -16,6 +16,7 @@ pub enum Class {
     Active,
     Capacitor,
     Connector,
+    Passive,
     Other,
 }
 
@@ -65,7 +66,7 @@ pub fn class_of(design: &Design, names: &Names, footprint: &Footprint) -> Class 
         return Class::Connector;
     }
     if PASSIVE_LIBRARIES.contains(&symbol_library.as_str()) {
-        return Class::Other;
+        return Class::Passive;
     }
     if footprint.pads.iter().any(is_power_in) { Class::Active } else { Class::Other }
 }

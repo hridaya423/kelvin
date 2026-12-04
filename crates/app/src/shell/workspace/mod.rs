@@ -121,6 +121,7 @@ pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> O
     match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.serves(&event)) {
         Some(parked) => {
             parked.agents.queue(event);
+            parked.agent_events();
             None
         }
         None => Some(event),

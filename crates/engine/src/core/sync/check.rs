@@ -198,4 +198,17 @@ mod tests {
         assert!(engine.apply_batch(&[paste]).is_ok(), "after the update the paste runs");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
+
+    #[test]
+    fn copying_one_unit_of_a_part_takes_its_footprint() {
+        let file = copy("ecc83", "unit");
+        let engine = Engine::open(&file).unwrap();
+        let netlist = super::schematic_netlist(engine.design(), engine.project.as_ref()).unwrap();
+        let tube = netlist.components.iter().find(|component| component.kiids.len() > 1).expect("ecc83 has a part of several units");
+        let placed = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == tube.reference).and_then(|footprint| super::last_uuid(&footprint.path)).unwrap();
+        let other = tube.kiids.iter().find(|kiid| **kiid != placed).unwrap();
+        let answer = engine.query("circuit.copy", &json!({ "ids": [other.to_string()] })).unwrap();
+        assert_eq!(answer["references"], json!([tube.reference]), "{answer}");
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
 }

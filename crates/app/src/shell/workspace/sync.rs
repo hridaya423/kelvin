@@ -229,12 +229,16 @@ pub fn checking(s: &State) -> bool {
 }
 
 pub fn apply(s: &mut State) {
+    let options = options(s);
+    if options != s.sync.options {
+        s.sync.checked = None;
+    }
     if checking(s) {
         return;
     }
     let count = pending(s);
     let before = s.engine.as_ref().map(Engine::revision);
-    s.engine_call(Call { command: COMMAND.into(), args: Value::Object(s.sync.options.clone()) });
+    s.engine_call(Call { command: COMMAND.into(), args: Value::Object(options) });
     if s.engine.as_ref().map(Engine::revision) != before {
         s.sync.open = false;
         s.toast("Board updated from the schematic", format!("{count} {} applied as one step. Undo reverts all of them.", if count == 1 { "change" } else { "changes" }), false);

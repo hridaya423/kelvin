@@ -320,6 +320,27 @@ fn the_badge_uses_the_update_options_the_user_saved() {
 }
 
 #[test]
+fn a_press_before_any_check_waits_for_a_check_with_the_saved_options() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "early"));
+    s.set_view(View::Board);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
+    s.palette.form.as_mut().unwrap().toggle("replace_footprints", false);
+    crate::shell::palette::form::close(&mut s);
+    let fpid = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "R1").map(|f| f.fpid.format());
+    let before = fpid(&s);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Footprint", "value": "Resistor_SMD:R_1206_3216Metric" }] }) });
+    sync::poll(&mut s, 0.0);
+    sync::apply(&mut s);
+    assert_eq!(fpid(&s), before, "no update runs with options the badge did not check");
+    assert!(sync::checking(&s));
+    sync::poll(&mut s, 1.0);
+    assert!(!sync::checking(&s), "the check runs with the saved options");
+    sync::apply(&mut s);
+    assert_eq!(fpid(&s), before, "the saved option keeps the footprint");
+}
+
+#[test]
 fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     let root = std::env::temp_dir().join(format!("kelvin-workspace-shared-{}", std::process::id()));
     let (a, b) = (root.join("A"), root.join("B"));

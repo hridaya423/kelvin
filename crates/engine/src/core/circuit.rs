@@ -64,9 +64,10 @@ fn footprint_box(board: &Board, index: usize) -> Option<Box2I> {
     footprint_bbox(board, &board.footprints[index], false)
 }
 
-fn symbol_ids(design: &Design, ids: &[Kiid]) -> HashSet<Kiid> {
-    let schematic = design.schematic();
-    schematic
+fn symbol_ids(engine: &Engine, ids: &[Kiid]) -> HashSet<Kiid> {
+    let design = engine.design();
+    let picked: HashSet<Kiid> = design
+        .schematic()
         .screens
         .iter()
         .flat_map(|screen| &screen.screen.items)
@@ -74,7 +75,10 @@ fn symbol_ids(design: &Design, ids: &[Kiid]) -> HashSet<Kiid> {
             SchItem::Symbol(symbol) if ids.contains(&symbol.uuid) => Some(symbol.uuid),
             _ => None,
         })
-        .collect()
+        .collect();
+    let components = sync::schematic_netlist(design, engine.project.as_ref()).map(|netlist| netlist.components).unwrap_or_default();
+    let units: Vec<Kiid> = components.iter().filter(|component| component.kiids.iter().any(|kiid| picked.contains(kiid))).flat_map(|component| component.kiids.iter().copied()).collect();
+    picked.into_iter().chain(units).collect()
 }
 
 fn circuit_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -84,7 +88,7 @@ fn circuit_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     }
     let ids = args.ids("ids");
     let (_, _, schematic) = copy_text(design, ids, args.opt_text("page"))?;
-    let symbols = symbol_ids(design, ids);
+    let symbols = symbol_ids(engine, ids);
     let Some((_, board)) = design.board.as_ref() else {
         return Ok(json!({ "schematic": schematic, "board": "", "references": [], "footprints": 0, "tracks": 0, "left_out": 0 }));
     };

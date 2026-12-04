@@ -347,13 +347,13 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
     report.bom = format!("{UTF8_MARK}{}", super::csv_row(&["Comment", "Designator", "Footprint", "LCSC Part #"]));
     for group in &groups {
         let part = group.part;
-        report.bom.push_str(&text_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), part.jlc_number()]));
+        report.bom.push_str(&super::csv_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), part.jlc_number()]));
     }
     report.bom_lines = groups.len();
     report.cpl = super::csv_row(&["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]);
     for (designator, part) in &parts {
         let placement = jlc_placement(part)?;
-        report.cpl.push_str(&super::csv_row(&[&super::csv_text(designator), &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
+        report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
         let found = part.jlc_number();
         if found.is_empty() {
             report.missing_part_numbers.push(designator.clone());
@@ -376,7 +376,7 @@ fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
             text if part.value.trim().is_empty() => text.to_string(),
             text => format!("{} {text}", part.value),
         };
-        report.bom.push_str(&text_row(&[
+        report.bom.push_str(&super::csv_row(&[
             &(index + 1).to_string(),
             &group.designators.join(","),
             &group.designators.len().to_string(),
@@ -422,11 +422,6 @@ fn fitted_only(board: &Board, parts: &[(String, &Part)]) -> Board {
         })
         .collect();
     fitted
-}
-
-fn text_row(cells: &[&str]) -> String {
-    let safe: Vec<_> = cells.iter().map(|cell| super::csv_text(cell)).collect();
-    super::csv_row(&safe.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>())
 }
 
 pub fn assembly(house: House, board: &Board, parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
@@ -510,11 +505,11 @@ mod tests {
     }
 
     #[test]
-    fn a_formula_in_a_value_reaches_the_bom_as_text() {
-        let mut hostile = part("R1", 0.0, false, "R_0402_1005Metric");
-        hostile.value = "=HYPERLINK(\"x\")".to_string();
-        let assembly = jlc(&[hostile], false).unwrap();
-        assert!(assembly.bom.contains("\r\n\"'=HYPERLINK(\"\"x\"\")\",R1,"), "{}", assembly.bom);
+    fn a_house_file_carries_a_value_as_the_board_holds_it() {
+        let mut supply = part("R1", 0.0, false, "R_0402_1005Metric");
+        supply.value = "+5V".to_string();
+        let assembly = jlc(&[supply], false).unwrap();
+        assert!(assembly.bom.contains("\r\n+5V,R1,"), "{}", assembly.bom);
     }
 
     #[test]

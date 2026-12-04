@@ -10,7 +10,6 @@ pub mod rotations;
 pub mod stackup;
 pub mod stitch;
 
-use std::borrow::Cow;
 use std::fmt;
 use std::io::Write;
 use std::path::PathBuf;
@@ -58,11 +57,6 @@ impl Drop for Staging {
     }
 }
 
-pub(crate) fn csv_text(cell: &str) -> Cow<'_, str> {
-    let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r']) && cell.parse::<f64>().is_err();
-    if formula { Cow::Owned(format!("'{cell}")) } else { Cow::Borrowed(cell) }
-}
-
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut name = std::ffi::OsString::from(".");
@@ -108,14 +102,7 @@ pub(crate) fn csv_row(cells: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{csv_row, csv_text};
-
-    #[test]
-    fn a_cell_a_spreadsheet_would_run_is_quoted_as_text() {
-        for (cell, written) in [("=HYPERLINK(1)", "'=HYPERLINK(1)"), ("@SUM(A1)", "'@SUM(A1)"), ("+5V", "'+5V"), ("-12V", "'-12V"), ("-12.5", "-12.5"), ("+3", "+3"), ("10k", "10k"), ("", "")] {
-            assert_eq!(csv_text(cell), written);
-        }
-    }
+    use super::csv_row;
 
     #[test]
     fn cells_with_separators_are_quoted() {

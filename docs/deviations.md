@@ -375,25 +375,61 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 
 - Lane: ship
 - Reason class: loses or corrupts work.
-- KiCad source: the writers that call `wxFFile`, `std::ofstream` or `FILE_OUTPUTFORMATTER` on the target (the upgrade jobs, the rule editor, the hotkeys file, the project archive, the legacy library writers, auto-save files, the regulator and simulator files).
+- KiCad source: the writers that call `wxFFile`, `std::ofstream` or `FILE_OUTPUTFORMATTER` on the target (the rule editor, the hotkeys file, the project archive, the legacy library writers, auto-save files, the regulator and simulator files).
 - KiCad does: truncates the file and writes it in place in several of these places.
-- Kelvin does: routes them through the port of `KIPLATFORM::IO::AtomicWriteFile` (`crates/engine/src/atomic_file.rs`), which also keeps symbolic links and permissions.
+- Kelvin does: routes them through the port of `KIPLATFORM::IO::AtomicWriteFile` (`crates/engine/src/atomic_file.rs`), which also keeps symbolic links and permissions. `pcb stitch` writes through it too.
 - Why: `kill -9` during `kelvin pcb upgrade --force` of `jetson-agx-thor-baseboard` left an empty board in 4 of 8 trials before the change.
 - Test: `atomic_file::tests`, `kill_mid_save`.
 - Outputs: the same bytes as before.
 - Decided: 2026-12-04, the v0.2 ship brief.
 
+### No writer replaces a read-only file
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `libs/kiplatform/os/common/io.cpp` (`CommitTempFile`, lines 180 to 260); the editors test first (`pcbnew/files.cpp` line 982 `IsWritable`, `eeschema/files-io.cpp` line 844 `IsFileWritable`).
+- KiCad does: the editors refuse to save a read-only file. The writer under them does not: it renames the new file over the old one (POSIX needs only a writable folder; on Windows it clears the read-only bit first), so `kicad-cli` replaces a read-only file. Measured with `kicad-cli` 10.0.8 on Windows, 2026-12-04: `pcb upgrade --force` and `sch upgrade --force` on files with the read-only attribute both ended with exit code 0 and changed the files; the attribute stayed.
+- Kelvin does: `kelvin_engine::atomic_file::write` refuses a target that this user may not write (`access(W_OK)`, the read-only attribute on Windows), after it resolved a symbolic link. Every writer of Kelvin goes through it, the command line too: the upgrade jobs end with their save error.
+- Why: a read-only file is the user's statement that it must not change; Kelvin refused it on the command line before it made its writes atomic.
+- Test: `atomic_file::tests::a_read_only_file_is_refused_with_the_error_of_the_system_also_behind_a_link`, `jobs::upgrade::tests::a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file`.
+- Outputs: a writable file gets the same bytes. A read-only file is left as it was.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
+
 ### The first save of a project backs it up
 
 - Lane: ship
 - Reason class: loses or corrupts work.
-- KiCad source: `common/project/project_archiver.cpp`, `common/settings/common_settings.cpp` (`auto_backup`).
-- KiCad does: makes no copy of the files as they were before this program first changed them; with the default incremental format the history starts at the first save.
-- Kelvin does: before the first save of an existing project, zips the project folder to `<name>-before-kelvin-<time>.zip` in the backup folder of KiCad's setting, once per project, off when `auto_backup.enabled` is off (`crates/engine/src/project/first_save.rs`).
+- KiCad source: `common/settings/settings_manager.cpp` (`GetBackupRootForProject`, `BackupProject`, `TriggerBackupIfNeeded`), `common/settings/common_settings.cpp` (`auto_backup.*`).
+- KiCad does: makes no copy of the files as they were before this program first changed them. It backs up after a save: with the incremental format (the default) into the local history, with the zip format into the backup folder.
+- Kelvin does: when a project opens, a background thread keeps the files as they are, once per project, and a save that comes first waits for it and says so. It follows KiCad's settings: off with `auto_backup.enabled`; with the incremental format a commit of the local history, tagged `Save_before-kelvin_1`, which KiCad's size limit keeps, in the folder that `auto_backup.location` names; with the zip format `<name>-before-kelvin-<time>.zip` in KiCad's backup folder for that location, a name that KiCad's retention does not count. Where the history cannot hold the files (a linked project file, no `git`, a history that stays locked for 10 s) the zip is written instead (`crates/engine/src/project/first_save.rs`).
 - Why: an engineer who opens an only copy in a new program can return to it.
-- Test: `first_save::tests::the_files_as_they_were_are_zipped_once_and_the_setting_of_kicad_turns_it_off`.
-- Outputs: no file that KiCad writes changes; one new zip that KiCad's retention does not count.
-- Decided: 2026-12-04, the v0.2 spec, Pillar 5.
+- Test: `project::first_save::tests`, `shell::saving::tests::a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready`.
+- Outputs: no file that KiCad writes changes. The local history holds one more commit, or the backup folder one more zip.
+- Decided: 2026-12-04, the v0.2 spec, Pillar 5, and its critic.
+
+### A recovery is offered only for work that the files do not have
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/local_history.cpp` (`HeadNewerThanLastSave`, line 1374), `kicad/kicad_manager_frame.cpp` (lines 987 to 1013).
+- KiCad does: offers the head of the local history whenever it is newer than every `Last_Save_*` tag, also when there is no tag at all, and makes Restore the default. It never looks at the files on disk. A history whose saves were never tagged (Kelvin 0.1 wrote such histories) or files that changed since (another program, `git pull`) are replaced by older ones on Enter.
+- Kelvin does: `LocalHistory::recovery_offer` (`crates/engine/src/vcs/recovery_offer.rs`) offers only when a commit before the head carries a save mark, the head holds something that the files do not have, and not every file of that unsaved work was changed after the auto-save. When restoring would also replace a file that changed after the auto-save, or one that changed outside it, the dialog names the files and both times, and Keep Current Files is the default. Before the first auto-save of a session the files on disk are committed and marked, so that the history of a session starts from what the session opened.
+- Why: the default answer of KiCad's dialog replaced newer saved files with older auto-saved ones.
+- Test: `autosave::tests::a_history_of_version_01_that_never_marked_a_save_is_not_offered_over_the_work_saved_since` and the five tests beside it.
+- Outputs: no design file differs. The local history holds a commit "Saved files" where the files differed from its head.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
+
+### The update check of Kelvin has its own switch
+
+- Lane: ship
+- Reason class: loses or corrupts work (the user's setting for KiCad).
+- KiCad source: `common/startwizard/startwizard_provider_privacy.cpp` (`NeedsUserInput`, `Finish`), `common/settings/kicad_settings.cpp` (`system.check_for_kicad_updates`).
+- KiCad does: its setup wizard writes `system.check_for_kicad_updates` and `pcm.check_for_updates` to `kicad.json` and the two `do_not_show_again` prompts to `kicad_common.json`; the preference page writes the same keys.
+- Kelvin does: Kelvin shares KiCad's settings folder, so its own switch is `update.enabled` in `kelvin.json`. The wizard asks while that key is absent, and no request goes out before it is `true`. Neither the wizard nor Preferences writes `check_for_kicad_updates` or the two prompts, so KiCad still asks its own questions. `pcm.check_for_updates` stays KiCad's key, written by the wizard and by Preferences as KiCad does: it is the setting of the shared Plugin and Content Manager.
+- Why: unticking Kelvin's box switched off KiCad's update check, and the request to GitHub went out before the question was asked.
+- Test: `update_notice::tests::no_request_goes_out_before_the_question_of_the_first_run_is_answered_with_yes`, `preferences::program_tests::the_kelvin_update_check_is_kelvins_own_switch_and_never_the_setting_of_kicad`.
+- Outputs: `kicad.json` and `kicad_common.json` keep their values for these keys.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
 
 ### A history restore refuses a lock file of another user
 

@@ -48,7 +48,7 @@ After:
 - `tests/kill_mid_save.rs` kills a writing process 24 times: no truncated or mixed file.
 - Quit, window close, project switch and import into another project ask "Save changes to ...?". Mac mini, real window: Cancel returns; Discard leaves the files unchanged; Save writes the edit.
 - After a kill, "Recover Unsaved Changes" offers Restore and Discard (KiCad's `kicad_manager_frame.cpp`); Restore brought the edit back on disk.
-- First save of an existing project zips it to `<name>-backups/<name>-before-kelvin-<time>.zip`. KiCad's retention does not count the file (its date part does not parse). Cost on `jetson` (92 MB folder): 7.2 s once in the debug build, 19 MB zip, 0.2 ms on later saves. Not measured in a release build. It runs on the UI thread.
+- First save of an existing project backs it up: see "Critic fixes", item 4.
 - `tests/undo_redo_save.rs`, `pic_programmer`: 116 edits, 46 undos, 9 redos, 69 saves; the disk equals the editor after each save, every eighth save reopens equal, undo all and save gives the opened files back.
 
 Found by the lane's own second reading and fixed, each with a test that failed first:
@@ -60,8 +60,7 @@ Found by the lane's own second reading and fixed, each with a test that failed f
 
 Limits:
 
-- A project that Kelvin v0.1 auto-saved and never tagged may offer the recovery once on the first v0.2 open. Restore keeps a copy of the state before it.
-- The comparison of auto-save and save is in whole seconds, as KiCad's: an auto-save in the same second as a save is not offered.
+- The two limits that stood here (an offer of an untagged v0.1 history, and a same-second auto-save) are gone: see "Critic fixes".
 - A logoff or a kill cannot save symbol library edits; KiCad has no auto-save for them either.
 
 ## 3. macOS accessibility
@@ -91,9 +90,45 @@ Left as they are, on purpose: strings that KiCad's translation catalogues key on
 
 ## 5. Update check
 
-`engine/src/update_check.rs`, `app/src/update_notice.rs`: one request a day on a background thread to the latest release of `hridaya423/kelvin`; a chip "Kelvin x is available" in the status bar opens the release page; the preference "Check for updates" (KiCad's `system.check_for_kicad_updates`) turns it off; no request in scenes or under `KELVIN_OFFLINE=1`. Snapshot scene `update-notice`. No real request was made: no network in tests.
+`engine/src/update_check.rs`, `app/src/update_notice.rs`: one request a day on a background thread to the latest release of `hridaya423/kelvin`; a chip "Kelvin x is available" in the status bar opens the release page; no request before the network question of the first run is answered with yes, none in scenes or under `KELVIN_OFFLINE=1`. Snapshot scene `update-notice`. No real request was made: no network in tests.
+
+## Critic fixes
+
+Findings of `~/kelvin-build/critic/ship.md`.
+
+| Item | Outcome | Tests |
+| --- | --- | --- |
+| 1. Recovery over newer files | fixed | `autosave::tests`: the v0.1 history, an unmarked newer history, upgrade then kill, a file changed outside, a superseded auto-save, a kill in the second of the save |
+| 2. Request before the network question | fixed | `update_notice::tests`, `start_wizard::tests`, `preferences::program_tests` |
+| 3. Command line replaced read-only files | fixed in the shared writer | `atomic_file::tests`, `jobs::upgrade::tests` |
+| 4. First save froze the window | fixed | `project::first_save::tests`, `shell::saving::tests` |
+| 5. Two atomic writers; `pcb stitch` without backup | fixed; `pcb stackup` uses the same save | `stitch::tests` |
+| 6. Dark snapshots, import error text, silent skips, quit with a dialog, key order, large files | fixed | below |
+| 7. File parity drifts | moved to lane/parity | |
+
+### Recovery
+
+The local history is offered only if all of these hold: a commit below HEAD carries a `Last_Save_*` tag; HEAD holds a change since that mark that the disk does not have; and at least one such file on disk is not newer than the auto-save. Before the first auto-save of a session Kelvin commits the files as it found them and marks them saved, so the work of that session is offered after a kill, also over a history that version 0.1 left. If a restore would replace a file that changed outside Kelvin after the auto-save, the dialog names the auto-save time and the files with their times, and Keep Current Files is the default. Otherwise it names the auto-save time and the last save, and Restore is the default, as in KiCad. Times are local time.
+
+### First-save backup
+
+It starts on a background thread when a project opens. A save or a close that comes first waits for it, and the window shows "Saving". It follows the backup setting of KiCad: with the incremental format (the default) it is a commit in the local history tagged `Save_before-kelvin_1`, with the zip format a `<name>-before-kelvin-<time>.zip` in KiCad's backup folder (project or user folder, as the setting says). A project with a linked project file is zipped in both formats, because the history would hold only the link. The command line takes the same backup before its first save.
+
+### The rest of item 6
+
+- `--theme dark` now turns the dark theme on in a scene or snapshot.
+- The import dialog says "Cannot read symbol library '...'." with the reason in words. The `import-symbols` scene reads from `KELVIN_REF`.
+- A test of `kelvin-app` that cannot run prints `skipped: <test> did not run ...` on the real stderr, which the test harness does not capture (1060 places in 165 files). Run from a folder without the reference layout, `autosave::` and `shell::saving` printed 14 such lines.
+- A quit or a window close while a dialog is open is refused with the system bell, as `EDA_BASE_FRAME::windowClosing` does for a quasi-modal dialog. The simulator, the viewers, the footprint assignment and the image converter are windows of their own in KiCad and do not hold the quit. Different from KiCad: a second quit while "Save changes" is open also rings.
+- Delete now takes the place of its name among the global actions of one key (`ACTION_MANAGER::m_actionNameIndex` is a `std::map`), on the board and on a schematic. Falling through to the next action when Delete is disabled was already so.
+- Limit: for the other keys that two global actions share, Kelvin keeps the action of the editor first. Applying the name order to all of them would change 16 more keys, where KiCad's result depends on whether the frame has a handler for the common action, which Kelvin does not model.
+- Changed test expectations of the first pass come from two earlier commits: `635837692` hid the status chip that `find_things_tests` read (the keymap name shows only when it is not the default), and `11304b426` (Porcelain) darkens light net colours, which `net_color_tests` now expects (`theme/pcb.rs`).
 
 ## Decisions
 
 - Deviations are in `docs/deviations.md`, section "Lane ship (v0.2)".
-- Backspace on a Mac runs Delete before Unroute Segment, as KiCad dispatches two global actions on one key.
+- Kelvin refuses a read-only file on the command line, although `kicad-cli` 10.0.8 replaces it (measured). The task asked for the refusal.
+
+## For the orchestrator
+
+- `~/kelvin-build/pc-sh ship '...'` on 2026-12-04, about 06:55 PC time: `sh /c/kelvin-build/user-files-check` printed `USER KICAD SETTINGS FILES CHANGED: now 2026-11-20 01:23:13 2026-11-24 22:24:35 , baseline 2026-11-20 01:23:13 2026-11-21 14:45:02` (exit 1). The new write time is 2026-11-24 22:24:35, ten days before this lane's call, and both calls of this lane went through the wrapper. The exact commands of the lane, in the directory `/d/kelvin/build/tmp-v02-ship/ro`: `timeout 120 /c/kelvin-build/kcli pcb upgrade --force <dir>/b.kicad_pcb` and `timeout 120 /c/kelvin-build/kcli sch upgrade --force <dir>/s.kicad_sch`. Nothing was repaired.

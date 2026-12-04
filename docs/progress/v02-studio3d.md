@@ -130,7 +130,9 @@ the model resolver; the environment variable does.
   `-60,0,120` zoom 1.5 warm 8.82 ms (113 fps). Bake 61 to 82 ms, studio scene 47 to 127 ms.
 - App CPU, `--scene 3d-turned --size 1440x900 --scale 2 --script fix/orbit.json --fps 60 --trace`, 373 frames:
   release build: Studio p50 1.57 ms, p95 2.10 ms; Classic p50 4.67 ms, p95 7.23 ms. 3D build 3.9 s.
-  Debug build before the navigator fix: Studio p50 9.16 ms, p95 25.56 ms; Classic p50 32.4 ms, p95 72.6 ms.
+  Debug build, Studio: before the navigator fix p50 9.16 ms, p95 25.56 ms; after p50 5.60 ms, p95 22.44 ms (the
+  debug p95 is unoptimised wgpu and rune code, and the orbit runs while pick geometry builds on another thread for
+  29 s). Debug Classic: p50 32.4 ms, p95 72.6 ms.
   The cause (`sample`, `fix/sample-studio.txt`): 159 of 182 samples of the 3D view's render were the classic
   `redraw` under the Studio navigator walking every model; `redraw_navigator` builds only the navigator.
 

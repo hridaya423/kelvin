@@ -18,7 +18,8 @@ pub fn record_refusal(attempt: &str) {
     let thread = std::thread::current();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join(LOG_NAME)) {
-        let _ = writeln!(log, "{attempt} | thread {} | arguments {}", thread.name().unwrap_or("unnamed"), arguments.join(" "));
+        let line = format!("{attempt} | thread {} | arguments {}\n", thread.name().unwrap_or("unnamed"), arguments.join(" "));
+        let _ = log.write_all(line.as_bytes());
     }
 }
 

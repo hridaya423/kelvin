@@ -213,11 +213,13 @@ pub fn run(args: &[String]) -> Outcome {
         }
         Err(error) => return failure(1, error.error.to_string()),
     }
-    let output = options.output.as_ref().unwrap_or(board);
-    if let Err(message) = crate::stitch::save(&mut engine, output) {
-        return failure(1, message);
+    if options.preset.is_some() {
+        let output = options.output.as_ref().unwrap_or(board);
+        if let Err(message) = crate::stitch::save(&mut engine, output) {
+            return failure(1, message);
+        }
+        stdout.push_str(&format!("\nSaved {}\n", output.display()));
     }
-    stdout.push_str(&format!("\nSaved {}\n", output.display()));
     if !options.targets.is_empty() {
         match engine.save_project() {
             Ok(Some(project)) => stdout.push_str(&format!("Saved {}\n", project.display())),
@@ -247,6 +249,12 @@ mod tests {
         assert!(classes.iter().any(|class| class["name"] == "Default" && class["tuning_profile"] == "50 ohm"), "{classes:?}");
         let with_output: Vec<String> = ["--preset", "jlcpcb-4-7628", "--target", "Default=50", "-o", "x.kicad_pcb", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
         assert_ne!(super::run(&with_output).code, 0, "the profiles belong to the board's own project");
+        let before = std::fs::read(&board).unwrap();
+        let targets_only: Vec<String> = ["--target", "Default=60", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
+        let outcome = super::run(&targets_only);
+        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
+        assert_eq!(std::fs::read(&board).unwrap(), before, "targets alone leave the board file as it was");
+        assert!(std::fs::read_to_string(dir.join("t.kicad_pro")).unwrap().contains("60 ohm"), "{}", outcome.stdout);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

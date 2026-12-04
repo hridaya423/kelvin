@@ -3,8 +3,28 @@ use std::path::PathBuf;
 use super::*;
 
 fn copied(project: &str, stem: &str) -> PathBuf {
-    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-{project}"));
+    copied_from(&format!("demos/{project}"), stem, project)
+}
+
+fn qa(stem: &str) -> PathBuf {
+    copied_from("qa/data/pcbnew", stem, &format!("qa-{stem}"))
+}
+
+fn changed(board: &std::path::Path, name: &str, added: &str, rules: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin-ax-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stem = board.file_stem().unwrap().to_str().unwrap();
+    let text = std::fs::read_to_string(board).unwrap();
+    let end = text.trim_end().rfind(')').unwrap();
+    std::fs::write(dir.join(format!("{stem}.kicad_pcb")), format!("{}{added}\n)\n", &text[..end])).unwrap();
+    std::fs::copy(board.with_extension("kicad_pro"), dir.join(format!("{stem}.kicad_pro"))).unwrap();
+    std::fs::write(dir.join(format!("{stem}.kicad_dru")), rules).unwrap();
+    dir.join(format!("{stem}.kicad_pcb"))
+}
+
+fn copied_from(folder: &str, stem: &str, name: &str) -> PathBuf {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad").join(folder);
+    let dir = std::env::temp_dir().join(format!("kelvin-ax-{name}"));
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         let path = entry.path();
@@ -43,19 +63,99 @@ fn a_track_beside_the_box_keeps_the_violation_its_marker_puts_inside() {
     assert!(clearance.iter().filter(|items| *items == pair).count() >= 2, "{clearance:#?}");
 }
 
+fn spots(report: &Report, rules: &[&str]) -> Vec<(String, String, i64, i64)> {
+    let mut spots: Vec<_> = report
+        .rules
+        .iter()
+        .filter(|group| rules.contains(&group.rule))
+        .flat_map(|group| group.violations.iter().map(move |spot| (group.rule.to_owned(), spot.items.clone(), (spot.x * 1e4).round() as i64, (spot.y * 1e4).round() as i64)))
+        .collect();
+    spots.sort();
+    spots
+}
+
+fn inside(spots: &[(String, String, i64, i64)], [x1, y1, x2, y2]: [f64; 4]) -> Vec<(String, String, i64, i64)> {
+    let within = |value: i64, low: f64, high: f64| (low * 1e4).round() as i64 <= value && value <= (high * 1e4).round() as i64;
+    spots.iter().filter(|(_, _, x, y)| within(*x, x1, x2) && within(*y, y1, y2)).cloned().collect()
+}
+
 #[test]
 fn a_box_reports_no_dangling_end_that_its_cut_makes() {
     let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
-    let [x1, y1, x2, y2] = [152.711, 65.518, 157.081, 84.734];
-    let report = checked(&engine, CheckArgs { area: Some([x1, y1, x2, y2]), ..CheckArgs::default() });
-    let outside: Vec<(&str, f64, f64)> = report
-        .rules
-        .iter()
-        .filter(|group| matches!(group.rule, "track_dangling" | "via_dangling"))
-        .flat_map(|group| group.violations.iter().map(move |spot| (group.rule, spot.x, spot.y)))
-        .filter(|&(_, x, y)| !(x1..=x2).contains(&x) || !(y1..=y2).contains(&y))
-        .collect();
-    assert!(outside.is_empty(), "{outside:?}");
+    let dangling = ["track_dangling", "via_dangling", "track_not_centered_on_via"];
+    let whole = spots(&checked(&engine, CheckArgs::default()), &dangling);
+    let region = spots(&checked(&engine, CheckArgs { area: Some([152.711, 65.518, 157.081, 84.734]), ..CheckArgs::default() }), &dangling);
+    let invented: Vec<_> = region.iter().filter(|spot| !whole.contains(spot)).collect();
+    assert!(invented.is_empty(), "{invented:?}");
+}
+
+#[test]
+fn a_box_keeps_a_dangling_end_whose_other_end_lies_outside() {
+    let engine = Engine::open(&qa("issue16182")).unwrap();
+    for area in [[175.9, 113.25, 176.5, 113.85], [174.0, 111.0, 178.0, 116.0]] {
+        let report = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
+        assert!(spots(&report, &["track_dangling"]).iter().any(|(_, _, x, y)| (*x, *y) == (1_762_000, 1_135_500)), "{area:?}: {:#?}", report.rules);
+    }
+}
+
+#[test]
+fn a_box_keeps_the_rules_that_name_a_group() {
+    let board = qa("severities");
+    let engine = Engine::open(&board).unwrap();
+    let area = [111.975, 133.025, 162.025, 141.025];
+    let whole = inside(&spots(&checked(&engine, CheckArgs::default()), &["copper_edge_clearance", "clearance"]), area);
+    let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["copper_edge_clearance", "clearance"]);
+    assert_eq!(inside(&region, area), whole);
+    let tight = changed(&board, "groups-tight", "", "(version 1)\n(rule board_edge\n\t(constraint clearance (min 3mm))\n\t(condition \"A.memberOf('board_edge')\"))\n");
+    let engine = Engine::open(&tight).unwrap();
+    let area = [115.975, 96.975, 158.025, 137.025];
+    let whole = inside(&spots(&checked(&engine, CheckArgs::default()), &["clearance"]), area);
+    let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["clearance"]);
+    assert!(whole.len() > 100, "{}", whole.len());
+    assert_eq!(inside(&region, area), whole);
+}
+
+#[test]
+fn a_box_keeps_a_disallow_whose_rule_area_lies_far_away() {
+    let area = "\t(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"7ecf5a8d-7053-4645-8dde-8ebe3d86d300\") (name \"KEEP\") (hatch full 0.508)\n\t\t(connect_pads (clearance 0))\n\t\t(min_thickness 0.254) (filled_areas_thickness no)\n\t\t(keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))\n\t\t(fill (thermal_gap 0.508) (thermal_bridge_width 0.508))\n\t\t(polygon (pts (xy 168 125) (xy 171 125) (xy 171 129) (xy 168 129)))\n\t)";
+    let board = changed(&copied("pic_programmer", "pic_programmer"), "keep-pic", area, "(version 1)\n(rule notrack\n\t(constraint disallow track)\n\t(condition \"A.intersectsArea('KEEP')\"))\n");
+    let engine = Engine::open(&board).unwrap();
+    let report = checked(&engine, CheckArgs { area: Some([144.5, 126.7, 145.1, 127.3]), ..CheckArgs::default() });
+    assert_eq!(spots(&report, &["items_not_allowed"]).len(), 1, "{:#?}", report.rules);
+}
+
+#[test]
+fn a_box_counts_past_the_limit_of_its_neighbourhood() {
+    let engine = Engine::open(&copied("vme-wren", "vme-wren")).unwrap();
+    let report = checked(&engine, CheckArgs { area: Some([113.1611, 132.1222, 113.7611, 132.7222]), ..CheckArgs::default() });
+    assert!(spots(&report, &["silk_overlap"]).len() >= 4, "{:#?}", report.rules);
+    assert!(report.rules.iter().all(|group| !group.capped), "{:#?}", report.rules);
+}
+
+#[test]
+fn a_box_reports_only_items_that_cross_it() {
+    let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
+    let area = [79.909, 29.692, 89.551, 46.575];
+    let report = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
+    assert!(!items_of(&report, "copper_edge_clearance").iter().any(|items| items.contains("J1.16")), "{:#?}", report.rules);
+}
+
+#[test]
+fn a_clipped_zone_fill_adds_no_clearance_error() {
+    let engine = Engine::open(&qa("issue11814")).unwrap();
+    let whole = spots(&checked(&engine, CheckArgs::default()), &["clearance", "shorting_items"]);
+    for area in [[121.5, 134.0, 122.2, 134.7], [122.05, 113.95, 130.05, 148.05]] {
+        let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["clearance", "shorting_items"]);
+        let invented: Vec<_> = region.iter().filter(|spot| !whole.contains(spot)).collect();
+        assert!(invented.is_empty(), "{area:?}: {invented:?}");
+    }
+}
+
+#[test]
+fn a_box_reports_no_via_centring_its_cut_makes() {
+    let engine = Engine::open(&copied("video", "video")).unwrap();
+    let report = checked(&engine, CheckArgs { area: Some([105.465, 94.167, 115.487, 97.255]), ..CheckArgs::default() });
+    assert!(spots(&report, &["track_not_centered_on_via"]).is_empty(), "{:#?}", report.rules);
 }
 
 #[test]
@@ -84,7 +184,9 @@ fn a_sub_board_keeps_the_whole_board_outline() {
     let ax = engine.ax();
     let board = ax.board().unwrap();
     let area = crate::geom::box2::Box2I::by_corners(crate::geom::V2::new(140_000_000, 110_000_000), crate::geom::V2::new(150_000_000, 120_000_000));
-    let sub = super::region::Region::around(board, ax.names(), area).sub_board(board, ax.names(), super::region::START_MARGIN);
+    let frame = super::region::frame(board);
+    let named = super::region::RuleReach::of(None).named(board);
+    let sub = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
     let rings = |board| {
         let outline = update_board_outline(board);
         outline.cpolygons().iter().map(|polygon| polygon.iter().map(|ring| ring.cpoints().to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>()
@@ -118,4 +220,13 @@ fn a_window_through_a_zone_fill_adds_no_violation() {
         let region = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
         assert_eq!((region.errors, whole.errors), (0, 0), "{}", region.scope);
     }
+}
+
+#[test]
+fn the_rules_decide_where_a_scoped_check_runs() {
+    use super::region::RuleReach;
+    assert!(RuleReach::of(Some("# a rule area(s) comment\n(rule a (condition \"A.memberOf('g') && A.insideArea('KEEP')\"))")).local);
+    assert!(!RuleReach::of(Some("(rule a (condition \"A.fromTo('U1-1', 'U2-1')\"))")).local);
+    assert!(!RuleReach::of(Some("(rule a (constraint solder_mask_expansion (opt 0.1mm)))")).local);
+    assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }

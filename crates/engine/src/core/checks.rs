@@ -20,7 +20,7 @@ use crate::pcb::drc::engine::{DrcEngine, RulesError};
 use crate::pcb::drc::inspection::Inspector;
 use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::layer::F_CU;
-use crate::pcb::drc::job::{DrcBoard, board_drawing_sheet, schematic_netlist};
+use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::drc_lists;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
@@ -28,6 +28,7 @@ use crate::pcb::drc::run::run_tests;
 use crate::pcb::drc::show_matches::get_items_matching_rule;
 use crate::pcb::export::{BoardFile, DateTime, Reporter};
 use crate::pcb::text_vars;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::progress_reporter::ProgressReporter;
 use crate::project::project_file::ProjectFile;
 use crate::rc_tree::{MarkerNode, Page};
@@ -301,10 +302,6 @@ impl DrcInput {
         Some(self.board.clone())
     }
 
-    pub fn with_other_board(&self, board: Board) -> DrcInput {
-        DrcInput { path: self.path.clone(), board, project: self.project.clone(), rules: self.rules.clone(), rules_file: self.rules_file.clone() }
-    }
-
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);
@@ -326,6 +323,55 @@ impl DrcInput {
         resolve_exclusions(&mut violations, &exclusions);
         let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
         use_run(&context, &checker, &violations, options.test_footprints)
+    }
+}
+
+pub struct ScopedDrc {
+    path: PathBuf,
+    project: Option<ProjectFile>,
+    settings: BoardSettings,
+    drawing_sheet: DrawingSheet,
+    rules: Option<String>,
+    rules_file: String,
+}
+
+impl DrcInput {
+    pub fn rules_text(&self) -> Option<&str> {
+        self.rules.as_deref()
+    }
+
+    pub fn scoped(self) -> (ScopedDrc, Board) {
+        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
+        let settings = BoardSettings::for_board(&path, &board, project.as_ref());
+        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file }, board)
+    }
+}
+
+impl ScopedDrc {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board) {
+        let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole);
+        drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
+        if whole {
+            drc.find_isolated_islands();
+        }
+        for &code in ignored {
+            drc.design.set_severity(code, Severity::Ignore);
+        }
+        let result = {
+            let expr = drc.expr_board();
+            let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
+            checker.report_every_error();
+            let exclusions = effective_exclusions(&expr);
+            let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+            let mut violations = run_tests(&checker, &expr, &drc.state, options, None);
+            resolve_exclusions(&mut violations, &exclusions);
+            let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
+            use_run(&context, &checker, &violations)
+        };
+        (result, drc.board)
     }
 }
 

@@ -18,6 +18,8 @@ const MIN_POINTS_PER_NM: f64 = 1e-7;
 const MAX_POINTS_PER_NM: f64 = 20.0;
 const COAST_SECONDS: f64 = 0.3;
 const COAST_STOP_POINTS_PER_SECOND: f64 = 4.0;
+const COAST_START_POINTS_PER_SECOND: f64 = 80.0;
+const COAST_LIMIT_POINTS_PER_SECOND: f64 = 4000.0;
 const VELOCITY_WINDOW_SECONDS: f64 = 0.1;
 const FLIGHT_SETTLED: f32 = 0.001;
 pub const FIT_MARGIN: f64 = 48.0;
@@ -74,6 +76,7 @@ pub struct Canvas {
     pub center: [f64; 2],
     pub points_per_nm: f64,
     pub timing: Timing,
+    pub calm: bool,
     viewport: [f64; 2],
     grab: Option<[f64; 2]>,
     trail: Vec<(f64, [f64; 2])>,
@@ -106,6 +109,7 @@ impl Canvas {
             center,
             points_per_nm,
             timing: Timing::default(),
+            calm: false,
             viewport: [0.0; 2],
             grab: None,
             trail: Vec::new(),
@@ -195,7 +199,12 @@ impl Canvas {
         self.flight = Some(Flight { spring, from: (self.center, self.points_per_nm), to: (center, points_per_nm), started: None });
     }
 
+    pub fn halt(&mut self) {
+        self.velocity = [0.0; 2];
+    }
+
     pub fn zoom_about(&mut self, point: [f64; 2], factor: f64) {
+        self.halt();
         self.flight = None;
         let fixed = self.world_at(point);
         let offset = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
@@ -221,6 +230,7 @@ impl Canvas {
     }
 
     pub fn pan_by(&mut self, dx: f64, dy: f64) {
+        self.halt();
         self.flight = None;
         self.center = [self.center[0] - self.mirror_x() * dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
     }
@@ -260,9 +270,9 @@ impl Canvas {
                 self.grab = None;
                 self.trail.retain(|(t, _)| clock - t <= VELOCITY_WINDOW_SECONDS);
                 if let (Some(first), Some(last)) = (self.trail.first(), self.trail.last()) {
-                    let dt = last.0 - first.0;
-                    if dt > 0.0 && !drag.cancelled() {
-                        self.velocity = [(last.1[0] - first.1[0]) / dt, (last.1[1] - first.1[1]) / dt];
+                    let dt = clock - first.0;
+                    if dt > 0.0 && !drag.cancelled() && !self.calm {
+                        self.velocity = released([(last.1[0] - first.1[0]) / dt, (last.1[1] - first.1[1]) / dt], self.points_per_nm);
                         self.coasted_at = clock;
                     }
                 }
@@ -278,6 +288,9 @@ impl Canvas {
     }
 
     fn fly(&mut self, clock: f64) -> bool {
+        if self.calm {
+            self.land();
+        }
         let Some(flight) = self.flight.as_mut() else { return false };
         let started = *flight.started.get_or_insert(clock);
         let t = (clock - started) as f32;
@@ -309,6 +322,15 @@ impl Canvas {
         self.velocity = [self.velocity[0] * kept, self.velocity[1] * kept];
         true
     }
+}
+
+fn released(velocity: [f64; 2], points_per_nm: f64) -> [f64; 2] {
+    let speed = velocity[0].hypot(velocity[1]) * points_per_nm;
+    if speed < COAST_START_POINTS_PER_SECOND {
+        return [0.0; 2];
+    }
+    let kept = (COAST_LIMIT_POINTS_PER_SECOND / speed).min(1.0);
+    [velocity[0] * kept, velocity[1] * kept]
 }
 
 pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
@@ -367,7 +389,13 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
                     tx.live_only();
                 }
             } else {
+                if d.phase == Phase::Down {
+                    access(s)[index].halt();
+                }
                 primary(s, d, tx);
             }
         })
 }
+
+#[cfg(test)]
+mod physics_tests;

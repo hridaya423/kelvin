@@ -18,6 +18,23 @@ Scope: the spec items no lane covered: (1) on-demand 3D model cache (spec 3.3), 
 - Item 2, the KiCad rule after the first segment: the ported `LINE_PLACER::UpdateSizes` changes the head's width only when the width is explicit (`!m_UseConnectedTrackWidth || m_TempOverrideTrackWidth`) or nothing is placed yet. KiCad's default "Automatically select track width" (`auto_track_width` in the `.kicad_prl`, default on) keeps the connected width after a via placed mid-route. Kelvin keeps that exactly (no deviation): a layer switch before the first segment takes the new layer's width in both settings, and a via mid-route takes it when the user turns automatic width off (toolbar toggle, `pcbnew.EditorControl.autoTrackWidth`). Both are pinned by tests, and so is the default case keeping the connected width.
 - Item 2: KiCad 10 already binds net classes to tuning profiles with a width per layer, turns them into implicit DRC width rules, and the ported `update_sizes_after_router_event` takes the new layer's width on a layer switch. Kelvin adds the missing step beside the port: one command writes the profiles from impedance targets (widths solved by KiCad's tuning profile calculator on the board's stackup) and binds the classes. A class with its own track width (diff pair width for a differential target), other than Default, keeps it and is reported as kept: the user's own width wins.
 
+## State (2026-12-04, end of the first session)
+
+Done:
+
+1. On-demand 3D model cache: engine (`pcb/model3d/stock.rs`), CLI `kelvin pcb models BOARD [--fetch]`, `--cache [--clear]`, the 3D view's "Get N models" button with progress, stop, offline and retry states, the palette command, Preferences > Maintenance size and delete. Real fetches: jetson 12 models / 0.7 MB / 2.3 s, pic_programmer 17 / 2.8 MB / 2.4 s; downloads byte-identical to KiCad 10.0.8's copies. Models the library lacks (404 at the tag) are remembered and no longer offered.
+2. Impedance targets: `board_stackup.impedance_targets` and `kelvin pcb stackup --target CLASS=OHMS[d]` write KiCad 10 tuning profiles from KiCad's calculator and bind the classes without their own width; the ported router takes each layer's width on a layer switch (KiCad's rules on automatic track width kept). Checked against craft's calculator on 4- and 6-layer presets and in the app's routing HUD.
+3. Phase 3: checked which items were done (incremental propagation, zero-JSON courtyard query, edit spikes off the UI thread); measured chunked tracks (not the cost, not built) and traced `virtual-fill` (not reproduced in jetson gestures, two older frames found, not fixed).
+4. Turntable from the app's button: runs end to end headless, 120 frames and an MP4; framing fixed so the board stays in every frame.
+
+Remaining (with reasons):
+
+- `virtual-fill`: a fix needs a profile of the 52.8 ms inspector fill frame (pic_programmer selection) and a change in Rune's fill or the inspector's row build; not started.
+- The CLI's `--turntable` keeps the camera that its flags give; the framing fix is in the app only.
+- No snapshot of the app's toast after an offline click (the 8 s snapshot came after it expired); the button's state is shown.
+- Release-build numbers for item 3 were not taken (the PC's debug build only; the Mac was under its disk floor).
+- Delete `C:/kelvin-build/target-v02-gaps`, `C:/kelvin-build/v02-gaps-src` and `C:/kelvin-build/tmp-v02-gaps` on the PC when the lane closes (see Blockers met).
+
 ## Item 1: evidence (on-demand 3D model cache)
 
 - Engine tests (PC, `cargo test -p kelvin-engine --lib -- stock::`): 3 of 3 pass. A local server (no network) serves the fixture cube with GitLab's headers: the good file and a `.wrl` reference that falls back to `.step` are kept; a tampered body (checksum), a body that is not a 3D model, and a 404 are refused with their reason; no `.kelvin-part.` file is left; progress ends at 5 of 5; the board then resolves the model through the cache while KiCad's own resolution without the cache is unchanged; a second run counts 2 present; size and clear work. Offline (`forbid_network`) the fetch writes nothing and reports offline. Name matching: a private `${ANT3DMDL}/R_0402_1005Metric.step` finds `Resistor_SMD.3dshapes/R_0402_1005Metric.step` through the stock footprint of that name; URL encoding checked.

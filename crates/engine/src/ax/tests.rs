@@ -10,9 +10,30 @@ fn qa(stem: &str) -> PathBuf {
     copied_from("qa/data/pcbnew", stem, &format!("qa-{stem}"))
 }
 
-fn changed(board: &std::path::Path, name: &str, added: &str, rules: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-{name}"));
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Vec<Scratch>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("main").rsplit("::").next().unwrap_or("main");
+    let dir = std::env::temp_dir().join(format!("kelvin-ax-{test}-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    SCRATCH.with(|held| held.borrow_mut().push(Scratch(dir.clone())));
+    dir
+}
+
+fn changed(board: &std::path::Path, name: &str, added: &str, rules: &str) -> PathBuf {
+    let dir = scratch(name);
     let stem = board.file_stem().unwrap().to_str().unwrap();
     let text = std::fs::read_to_string(board).unwrap();
     let end = text.trim_end().rfind(')').unwrap();
@@ -24,12 +45,11 @@ fn changed(board: &std::path::Path, name: &str, added: &str, rules: &str) -> Pat
 
 fn copied_from(folder: &str, stem: &str, name: &str) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad").join(folder);
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-{name}"));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch(name);
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         let path = entry.path();
         let wanted = path.file_stem().is_some_and(|name| name == stem) && path.extension().is_some_and(|ext| ext == "kicad_pcb" || ext == "kicad_pro" || ext == "kicad_dru");
-        if wanted && !dir.join(entry.file_name()).exists() {
+        if wanted {
             std::fs::copy(&path, dir.join(entry.file_name())).unwrap();
         }
     }

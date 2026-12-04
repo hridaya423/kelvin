@@ -16,6 +16,8 @@ pub const TR_UNIT: i32 = 6;
 pub const TR_ARG_LIST: i32 = 7;
 pub const TR_NULL: i32 = 8;
 
+const YYSTACKDEPTH: usize = 100;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompilationStage {
     Parse,
@@ -123,6 +125,7 @@ pub struct Compiler<F: EnvFamily> {
     error_callback: Option<ErrorCallback>,
     pub(super) nodes: Vec<TreeNode<F>>,
     pub(super) tree: Option<usize>,
+    depth: usize,
 }
 
 fn c_isalnum(c: char) -> bool {
@@ -142,6 +145,7 @@ impl<F: EnvFamily> Compiler<F> {
             error_callback: None,
             nodes: Vec::new(),
             tree: None,
+            depth: 0,
         }
     }
 
@@ -369,6 +373,16 @@ impl<F: EnvFamily> Compiler<F> {
     }
 
     fn parse_expr(&mut self, ctx: Context) -> Result<usize, ()> {
+        if self.depth == YYSTACKDEPTH {
+            return self.syntax_error();
+        }
+        self.depth += 1;
+        let parsed = self.parse_operations(ctx);
+        self.depth -= 1;
+        parsed
+    }
+
+    fn parse_operations(&mut self, ctx: Context) -> Result<usize, ()> {
         let mut left = self.parse_prefix()?;
 
         while let Some((prec, assoc, op)) = infix(self.cur.tok) {
@@ -473,6 +487,7 @@ impl<F: EnvFamily> Compiler<F> {
     fn new_string(&mut self, source: &str) {
         self.nodes.clear();
         self.tree = None;
+        self.depth = 0;
         self.lexer_state = LexerState::Default;
         self.chars = source.chars().collect();
         self.pos = 0;

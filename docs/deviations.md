@@ -356,3 +356,17 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `checks::run_tests::a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides`.
 - Outputs: none.
 - Decided: 2026-12-01, the orchestrator's polish brief.
+
+## Lane drccrash
+
+### Rule expressions nested deeper than KiCad's parser stack
+
+- Lane: drccrash
+- Reason class: crashes (Kelvin's parser recursed until the thread's stack overflowed); KiCad's own behaviour at that depth corrupts the rule.
+- KiCad source: `common/libeval_compiler/grammar.lemon` (a Lemon parser, `YYSTACKDEPTH 100` from `thirdparty/lemon/lemon.c`), `thirdparty/lemon/lempar.c` (`yyStackOverflow`), `common/libeval_compiler/libeval_compiler.cpp` (`COMPILER::Compile`).
+- KiCad does: when an expression needs more than 100 parser stack entries, `yyStackOverflow` empties the stack without an error and parsing goes on from the empty state with the tokens that are left, so the rule keeps a truncated condition or fails later on an unmatched token.
+- Kelvin does: `Compiler::parse_expr` (`crates/engine/src/libeval/compiler.rs`) stops at 100 levels of nesting and reports KiCad's grammar error "Syntax error". Every level is at least one token still on KiCad's parser stack, so Kelvin refuses only expressions on which KiCad's stack overflowed.
+- Why: the exact behaviour cannot be ported without KiCad's parser tables, and the parser that Kelvin has recursed once per level: a condition or value nested a few thousand levels deep aborted the app on the board-lookup thread at open and on the DRC thread (exit 134, "has overflowed its stack").
+- Test: `libeval::tests::nesting_deeper_than_the_kicad_parser_stack_is_a_syntax_error_not_a_stack_overflow`.
+- Outputs: every expression that KiCad parses without a stack overflow compiles as before; no file that Kelvin writes changes.
+- Decided: 2026-12-04, the orchestrator's drccrash brief ("as a recorded deviation only if KiCad behaves differently"); listed for the orchestrator in `docs/progress/v02-drccrash.md`.

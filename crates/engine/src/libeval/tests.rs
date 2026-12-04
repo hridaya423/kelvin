@@ -176,3 +176,12 @@ fn string_comparison_is_case_insensitive_and_wildcards_match() {
     assert_eq!(eval("'a' != 'b'").unwrap().as_double(), 1.0);
     assert_eq!(eval(r"'it\'s' == 'IT\'s'").unwrap().as_double(), 1.0);
 }
+
+#[test]
+fn nesting_deeper_than_the_kicad_parser_stack_is_a_syntax_error_not_a_stack_overflow() {
+    let nested = |depth: usize| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+    assert_eq!(eval(&nested(40)).map(|value| value.as_double()), Ok(1.0));
+    for deep in [nested(5000), format!("{}1", "!".repeat(5000)), format!("{}1mm", "-".repeat(5000)), format!("{}1", "1 + (".repeat(5000))] {
+        assert_eq!(eval(&deep).err().as_deref(), Some("Syntax error"));
+    }
+}

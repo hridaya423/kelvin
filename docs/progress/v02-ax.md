@@ -1,7 +1,7 @@
 # v0.2 lane `ax`: AX facade, MCP v2, `kelvin ax`
 
 Scope: `docs/briefs/v02-lanes.md` section "ax" (spec `docs/plans/2026-12-03-kelvin-v02-design.md` 1.1 to 1.4).
-Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`. Builds since 2026-12-04 run on the PC through `~/kelvin-build/pc-sh ax '<cmd>'` (build dir `D:/kelvin/build/target-v02-ax`, scratch `D:/kelvin/build/tmp-v02-ax/ax` with the gate boards, `pc-gate.sh`, `region_cpu.py`, `trace2.py` and the r7 and r9 binaries); the Mac build dir was deleted by the orchestrator for disk space. Never run `du` on the PC's drive D.
+Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`. Builds since 2026-12-04 run on the PC through `~/kelvin-build/pc-sh ax '<cmd>'`, and since 21:20 on the Mac mini through `~/kelvin-build/mini-sh ax '<cmd>'` (build dir `~/kelvin-build/target-v02-ax` there; the PC only for what must be measured on Windows) (build dir `D:/kelvin/build/target-v02-ax`, scratch `D:/kelvin/build/tmp-v02-ax/ax` with the gate boards, `pc-gate.sh`, `region_cpu.py`, `trace2.py` and the r7 and r9 binaries); the Mac build dir was deleted by the orchestrator for disk space. Never run `du` on the PC's drive D.
 
 ## Round 4, 2026-12-04: speed without giving the gate back
 
@@ -80,7 +80,8 @@ Where the update goes (`KELVIN_DRC_TRACE`, `trace2.py`, r9 on the PC beside a bu
 
 ### Other items
 
-- Ray tracer test (`crates/cli/src/cli/pcb_render.rs`): reads `KELVIN_REF` instead of `D:/kelvin/ref`. Not run yet this round (next on the PC).
+- Ray tracer test (`crates/cli/src/cli/pcb_render.rs`): reads `KELVIN_REF` instead of `D:/kelvin/ref`. Both `cli::pcb_render` tests passed on the Mac mini at `2a9a316df` (debug, `~/kelvin-build/mini-sh ax`), with the 14 CLI `ax::` tests: 16 passed.
+- Merged `v02` (`d54360fa0`, 43 commits, no conflicts; `cli/ax/mod.rs`, `session.rs` and `core/checks.rs` merged automatically, the parity lane's save warning). On the mini, debug: `cargo check --workspace --all-targets` 0 errors; `cargo test -p kelvin-engine --lib ax::` 24 passed, 1 ignored (the large-board test, passed on the PC above); `cargo test -p kelvin-cli --lib --bins -- ax:: mcp:: session:: cli::pcb_render` 17 and 1 passed; `cargo xtask comments` 0 forbidden. The v2 tool list did not change in the merge.
 - `Cargo.lock` on `v02` after the diff lane's merge lacked `skrifa` in `kelvin-render`'s dependencies; every build rewrote it. Committed the one-line sync (`d71136073`).
 - `tools/ax/region_cpu.py` reads process times with `GetProcessTimes` on Windows (`ps` elsewhere).
 

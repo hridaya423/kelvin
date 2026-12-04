@@ -13,6 +13,7 @@ mod mesh;
 mod names;
 mod palette;
 mod radial;
+mod sockets;
 mod stand_in;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,17 @@ pub fn is_missing(footprint: &Footprint, base_path: &str, cache: &mut ModelCache
         return false;
     }
     !footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.get_model(&model.filename, base_path).is_some())
+}
+
+pub fn unresolved(board: &Board, footprint: &Footprint, cache: &ModelCache) -> Option<Package> {
+    if !footprint.models.is_empty() && footprint.models.iter().all(|model| !model.show) {
+        return None;
+    }
+    let base_path = cache.footprint_library_path(footprint);
+    if footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.not_found(&model.filename, &base_path).is_none()) {
+        return None;
+    }
+    synthesize(board, footprint).map(|part| part.package)
 }
 
 fn name_hints(footprint: &Footprint) -> Vec<String> {

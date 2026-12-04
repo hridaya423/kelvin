@@ -172,6 +172,16 @@ impl Builder {
     }
 
     pub fn revolve(&mut self, finish: Finish, frame: &Frame, profile: &[V2f], segments: u32) {
+        let low = profile.first().is_some_and(|point| point[0] > 0.0);
+        let high = profile.last().is_some_and(|point| point[0] > 0.0);
+        self.turned(finish, frame, profile, segments, [low, high]);
+    }
+
+    pub fn revolve_open(&mut self, finish: Finish, frame: &Frame, profile: &[V2f], segments: u32) {
+        self.turned(finish, frame, profile, segments, [false, false]);
+    }
+
+    fn turned(&mut self, finish: Finish, frame: &Frame, profile: &[V2f], segments: u32, caps: [bool; 2]) {
         let ring = |radius: f32| -> Vec<V2f> {
             (0..segments)
                 .map(|i| {
@@ -181,9 +191,7 @@ impl Builder {
                 .collect()
         };
         let rings: Vec<(Vec<V2f>, f32)> = profile.iter().map(|point| (ring(point[0]), point[1])).collect();
-        let low = profile.first().is_some_and(|point| point[0] > 0.0);
-        let high = profile.last().is_some_and(|point| point[0] > 0.0);
-        self.loft(finish, frame, &rings, low, high);
+        self.loft(finish, frame, &rings, caps[0], caps[1]);
     }
 
     pub fn arc_shell(&mut self, finish: Finish, frame: &Frame, radius: f32, z0: f32, z1: f32, from: f32, to: f32, segments: u32) {

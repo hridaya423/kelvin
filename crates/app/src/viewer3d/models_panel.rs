@@ -32,8 +32,8 @@ pub struct ModelRow {
 
 pub struct ModelsPanel {
     pub(crate) kit: Kit,
-    footprint: Kiid,
-    document: Option<String>,
+    pub(super) footprint: Kiid,
+    pub(super) document: Option<String>,
     reference: String,
     pub(crate) rows: Vec<ModelRow>,
     selected: usize,
@@ -128,7 +128,7 @@ impl ModelsPanel {
         &self.directory
     }
 
-    fn models(&self) -> Option<Vec<Model3d>> {
+    pub(super) fn models(&self) -> Option<Vec<Model3d>> {
         self.rows.iter().map(ModelRow::model).collect()
     }
 }
@@ -398,7 +398,16 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             }))
         }))
     };
-    let models = col().gap(4.0).child(group_label(c, "3D models")).child(list);
+    let synthesized = s.panel_stand_in(p).map(|package| {
+        row()
+            .key("models-stand-in")
+            .gap(8.0)
+            .items_center()
+            .px(space::ROW_PAD)
+            .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+            .child(text(format!("No model loads, so the 3D view shows a synthesized {package}.")).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
+    });
+    let models = col().gap(4.0).child(group_label(c, "3D models")).child(list).children(synthesized);
     let detail = p.rows.get(p.selected).map(|model| {
         let selected = p.selected;
         col()

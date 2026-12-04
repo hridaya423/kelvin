@@ -16,6 +16,7 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
+mod stand_ins;
 pub mod strip;
 mod viewports;
 pub mod switcher;
@@ -45,6 +46,7 @@ use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_
 use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
 use kelvin_render::model3d::render_3d_opengl::SceneLists;
 use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
+use kelvin_render::model3d::synth::StandIn;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
 
 use super::keymap::Action;
@@ -72,6 +74,7 @@ pub struct Built {
     pub warning: Option<String>,
     pub seconds: f64,
     pub missing: Vec<(String, String)>,
+    pub stand_ins: Vec<StandIn>,
 }
 
 struct Running {
@@ -114,6 +117,7 @@ pub struct Viewer3d {
     pub preview: preview::Preview3d,
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
+    pub mark_synthesized: bool,
     moving: Option<Moving>,
 }
 
@@ -159,6 +163,7 @@ impl Default for Viewer3d {
             preview: preview::Preview3d::default(),
             scene_aim: None,
             scene_viewports: false,
+            mark_synthesized: false,
             moving: None,
         }
     }
@@ -183,11 +188,15 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
     }
-    let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
+    let mut warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     stage.store(2, Ordering::Relaxed);
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let stand_ins = stand_ins::apply(&mut adapter, &mut cache).unwrap_or_else(|error| {
+        warning.get_or_insert(format!("The synthesized 3D parts could not be written: {error}"));
+        Vec::new()
+    });
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
@@ -195,7 +204,7 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
+    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing, stand_ins })
 }
 
 fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
@@ -347,8 +356,9 @@ impl Viewer3d {
             Some(BoardItemRef::Footprint(index)) if self.cfg.render_opengl_highlight_on_rollover => Some(index as usize),
             _ => None,
         };
+        let marked = |index: usize| self.mark_synthesized && built.stand_ins.binary_search_by_key(&index, |part| part.footprint).is_ok();
         let footprints = built.adapter.board.footprints.iter().enumerate();
-        footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index)).map(|(index, _)| index).collect()
+        footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index) || marked(*index)).map(|(index, _)| index).collect()
     }
 
     fn aim_at_model(&mut self, reference: &str) -> bool {
@@ -432,7 +442,7 @@ impl State {
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
+            let cache = ModelCache::new(engine.project.as_ref(), &board_dir).with_installed_libraries();
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");

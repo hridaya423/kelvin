@@ -145,6 +145,13 @@ pub struct Selection {
     pub value: String,
     pub groups: Vec<PropertyGroup>,
     pub actions: Vec<ItemAction>,
+    pub stand_in: Option<StandInNote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub struct StandInNote {
+    pub package: &'static str,
+    pub tried: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

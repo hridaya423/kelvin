@@ -218,7 +218,7 @@ pub fn dpak(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
     Some(())
 }
 
-pub fn dual_inline(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
+pub fn dual_inline(builder: &mut Builder, local: &Local) -> Option<()> {
     let pads: Vec<&LocalPad> = local.electrical().filter(|pad| pad.through_hole).collect();
     if pads.len() < 4 {
         return None;
@@ -227,22 +227,11 @@ pub fn dual_inline(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opt
     let vertical = span.height() >= span.width() || pads.len() >= 12 && span.height() > span.width() * 0.8;
     let (across, along) = if vertical { (span.width(), span.height()) } else { (span.height(), span.width()) };
     let centre = span.center();
-    let socket = name.has("socket");
     let width = (across - 1.27).max(2.5);
     let length = along + 2.2;
-    let base = if socket { 3.9 } else { 0.55 };
+    let base = 0.55;
     let top = base + 3.3;
     let frame = Frame::rotated([centre[0], centre[1], 0.0], if vertical { 0.0 } else { std::f32::consts::FRAC_PI_2 });
-    if socket {
-        let outer = across + 2.54;
-        let rail = 2.35;
-        for side in [-1.0f32, 1.0] {
-            builder.body(palette::PLASTIC_BLACK, &frame, [side * (outer / 2.0 - rail / 2.0), 0.0], [rail, length + 0.2], [0.0, 3.9], 0.25, 0.25);
-        }
-        for end in [-1.0f32, 0.0, 1.0] {
-            builder.boxed(palette::PLASTIC_BLACK, &frame, [-outer / 2.0 + rail, end * (length / 2.0 - 0.7) - 0.6, 1.2], [outer / 2.0 - rail, end * (length / 2.0 - 0.7) + 0.6, 3.2]);
-        }
-    }
     builder.body(palette::EPOXY, &frame, [0.0, 0.0], [width, length], [base, top], 0.15, 0.3);
     let first = local.pin_one()?.at;
     let to_local = |p: V2f| -> V2f { if vertical { [p[0] - centre[0], p[1] - centre[1]] } else { [p[1] - centre[1], -(p[0] - centre[0])] } };

@@ -144,7 +144,7 @@ impl State {
         board.footprints.push(footprint.into());
         let board_dir = engine.design().board.as_ref().and_then(|(path, _)| path.parent().map(Path::to_path_buf)).unwrap_or_default();
         if viewer.preview.cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
+            let cache = ModelCache::new(engine.project.as_ref(), &board_dir).with_installed_libraries();
             viewer.preview.cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");

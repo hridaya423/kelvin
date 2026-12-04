@@ -9,6 +9,7 @@ use super::local::Local;
 use super::mesh::Builder;
 use super::names::Name;
 use super::radial;
+use super::sockets;
 use super::transistors;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub enum Package {
     LeadlessPackage,
     BallGrid,
     DualInline,
+    DipSocket,
+    ZifSocket,
     PinHeader,
     PinSocket,
     Axial(Axial),
@@ -66,6 +69,8 @@ impl Package {
             Package::LeadlessPackage => "leadless package",
             Package::BallGrid => "ball grid array",
             Package::DualInline => "DIP",
+            Package::DipSocket => "DIP socket",
+            Package::ZifSocket => "ZIF socket",
             Package::PinHeader => "pin header",
             Package::PinSocket => "pin socket",
             Package::Axial(Axial::Resistor) => "axial resistor",
@@ -144,6 +149,10 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::Cage
     } else if has(&["bnc", "subclic", "coaxial", "mcx", "mmcx"]) || starts(&["sma_", "smb_", "u.fl", "conn_coax"]) {
         Package::Coax
+    } else if has(&["textool", "zif_", "_zif", "zif-"]) && through {
+        Package::ZifSocket
+    } else if starts(&["dip-", "dip_"]) && has(&["_socket"]) && through {
+        Package::DipSocket
     } else if starts(&["dip-", "dip_", "pdip", "cerdip"]) && through {
         Package::DualInline
     } else if starts(&["r_axial"]) {
@@ -266,7 +275,9 @@ pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Pac
         Package::Dpak => leaded::dpak(builder, local, name),
         Package::LeadlessPackage => leadless::quad_flat_no_lead(builder, local, name),
         Package::BallGrid => leadless::ball_grid(builder, local, name),
-        Package::DualInline => leaded::dual_inline(builder, local, name),
+        Package::DualInline => leaded::dual_inline(builder, local),
+        Package::DipSocket => sockets::dip_socket(builder, local),
+        Package::ZifSocket => sockets::zif_socket(builder, local),
         Package::PinHeader => headers::pin_header(builder, local, name),
         Package::PinSocket => headers::pin_socket(builder, local, name),
         Package::Axial(kind) => axial::axial(builder, local, name, kind),

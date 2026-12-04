@@ -20,7 +20,7 @@ pub use scenes::{long_sheet_path, scene};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, ItemAction, Units};
+use super::model::{PropValue, Property, Selection, StandInNote, ItemAction, Units};
 use super::props::Edit;
 use super::{LayerId, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -320,14 +320,50 @@ impl State {
     }
 }
 
+const STAND_IN_H: f32 = space::ROW_H + 4.0;
+
+fn stand_in_height(sel: &Selection) -> f32 {
+    if sel.stand_in.is_some() { STAND_IN_H } else { 0.0 }
+}
+
+fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
+    let missing = match &note.tried {
+        Some(path) => format!("The 3D model was not found: {path}."),
+        None => "The footprint names no 3D model.".to_owned(),
+    };
+    let help = format!("{missing} Kelvin built this {} from the pads, the outlines, the footprint name and the value. Check its height before a mechanical fit. Press to highlight every synthesized part in the 3D view.", note.package);
+    let marked = s.viewer3d.mark_synthesized;
+    row()
+        .key("inspector-stand-in")
+        .mx(4.0)
+        .mb(4.0)
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .focusable(true)
+        .role("button")
+        .label("Synthesized 3D part")
+        .help(help)
+        .on_press(|s: &mut State| s.toggle_synthesized_marks())
+        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.warning))
+        .child(text(format!("Synthesized 3D: {}", note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0))
+        .child(spacer())
+        .child(switch(Some(marked), c))
+}
+
 pub fn rows_within(sel: &Selection, height: f32) -> usize {
-    let chrome = TITLE_H + 4.0 + actions_height(sel);
+    let chrome = TITLE_H + 4.0 + stand_in_height(sel) + actions_height(sel);
     let fits = ((height - chrome) / space::ROW_H).floor().max(1.0) as usize;
     fits.min(VISIBLE_ROWS as usize)
 }
 
 pub fn natural_height(sel: &Selection) -> f32 {
-    TITLE_H + 4.0 + space::ROW_H * entries(sel).count().min(VISIBLE_ROWS as usize) as f32 + actions_height(sel)
+    TITLE_H + 4.0 + stand_in_height(sel) + space::ROW_H * entries(sel).count().min(VISIBLE_ROWS as usize) as f32 + actions_height(sel)
 }
 
 pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
@@ -355,7 +391,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         .instant_changes()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).children(actions))
+        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(sel.stand_in.as_ref().map(|note| stand_in_row(s, note, c))).children(list).children(actions))
 }
 
 pub fn overlay(s: &State) -> Option<El> {

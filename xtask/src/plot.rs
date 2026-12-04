@@ -24,8 +24,7 @@ pub(crate) enum Class {
 }
 
 fn normalise(text: &str, format: &str) -> String {
-    let text = text.replace('\r', "");
-    text.lines()
+    text.split('\n')
         .filter(|line| match format {
             "svg" => !line.starts_with("<title>SVG Image created as "),
             "ps" => !line.starts_with("%%CreationDate: "),

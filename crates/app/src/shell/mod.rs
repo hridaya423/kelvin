@@ -134,6 +134,9 @@ mod chooser_online;
 mod chooser_online_tests;
 mod append_board;
 mod board_save;
+mod project_less_save;
+#[cfg(test)]
+mod project_less_save_tests;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
@@ -560,6 +563,7 @@ pub struct State {
     keep_view: Option<View>,
     first_frame: bool,
     loads_wait: bool,
+    timed: bool,
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
@@ -665,6 +669,7 @@ pub fn init() -> State {
         s.take_the_theme_of_a_snapshot(args.theme.as_deref());
     }
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
+    s.timed = args.trace.is_some();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
@@ -842,6 +847,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             loads_wait: rune::is_headless(),
+            timed: false,
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
@@ -1212,6 +1218,10 @@ impl State {
         ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved }
     }
 
+    pub(crate) fn rebuilding_board(&self) -> bool {
+        self.rebuilding.is_some()
+    }
+
     fn take_rebuilt(&mut self) -> bool {
         let Some((done, since)) = &self.rebuilding else { return false };
         let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
@@ -1284,6 +1294,9 @@ impl State {
         }
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
+        }
+        if self.rebuilding.is_none() {
+            tools::route::board_installed(self);
         }
     }
 
@@ -1390,7 +1403,7 @@ impl State {
     }
 
     fn prepare_board_rebuild_beside(&mut self, change: BoardChange, beside: &mut Option<impl FnOnce(&mut State) -> bool>) -> Option<Rebuild> {
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        let in_background = self.waker.is_some() && self.first_frame && (!tools::any_active(self) || tools::route::rebuilds_beside(self));
         if in_background && self.rebuilding.is_some() {
             self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
             return None;
@@ -1440,7 +1453,7 @@ impl State {
             (BoardChange::Items(ids), Some(mut old)) => {
                 let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                Some(carry.carried(board))
+                Some(carry)
             }
             (_, old) => {
                 drop_later(old);
@@ -1829,25 +1842,34 @@ impl State {
             return self.can_close_symbol_from_schematic(State::quit_editor);
         }
         let Some(engine) = self.engine.as_ref() else { return };
-        let go = |s: &mut State| s.manager.shown = true;
         if !plot::unsaved(engine) {
-            go(self);
+            self.manager.shown = true;
             return;
         }
         let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let close = |s: &mut State| {
+            if s.engine.as_ref().is_some_and(plot::unsaved) {
+                s.reopen();
+            }
+            s.manager.shown = true;
+        };
         confirm::handle_unsaved_changes(
             self,
             &format!("Save changes to \"{name}\" before closing?"),
-            |s| {
+            move |s| {
+                if project_less_save::drops_bus_aliases(s) {
+                    project_less_save::save_then(s, move |s| {
+                        s.save_now();
+                        if s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine)) {
+                            close(s);
+                        }
+                    });
+                    return false;
+                }
                 s.save_now();
                 s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
             },
-            move |s| {
-                if s.engine.as_ref().is_some_and(plot::unsaved) {
-                    s.reopen();
-                }
-                go(s);
-            },
+            close,
         );
     }
 
@@ -2217,9 +2239,7 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => {
-                self.save();
-            }
+            Action::Save => project_less_save::save(self),
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -2802,8 +2822,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
-    fresh.highlight(schematic, project, std::mem::take(&mut old.highlighted));
-    fresh.set_operating_points(schematic, project, std::mem::take(&mut old.op_values));
+    fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
+    fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
 }
 

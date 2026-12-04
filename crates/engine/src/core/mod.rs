@@ -17,9 +17,11 @@ mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
+mod board_project;
 mod board_save_as;
 mod embedded_sheets;
 mod sch_embedded;
+mod sch_project;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
@@ -47,6 +49,10 @@ mod pcb_corner;
 mod pcb_embedded;
 mod pcb_marker;
 mod sch_symbol_editor;
+#[cfg(test)]
+mod board_project_tests;
+#[cfg(test)]
+mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
 mod pcb_origin;
@@ -415,12 +421,13 @@ pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
 pub use draft::{Draft, DraftMark, Parked, Stale};
+pub use sch_project::CREATE_PROJECT_CALL;
 pub use pcb_property::completed as board_property_completed;
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
-pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
+pub use route_steps::{ROUTE_STEPS, RouteLoan, RouteStep, StepDef, find_route_step};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command};
 
 use commit::{Finished, Picker, diff, put_data_in_previous_state};
@@ -596,6 +603,9 @@ pub struct Engine {
     newest_revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
+    settings_moved: bool,
+    local_settings_moved: bool,
+    board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
@@ -607,6 +617,7 @@ pub struct Engine {
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
+    board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
     first_save: crate::project::first_save::FirstSave,
@@ -637,6 +648,9 @@ impl Engine {
             newest_revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            settings_moved: false,
+            local_settings_moved: false,
+            board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
             drc_rules_modified: false,
@@ -648,6 +662,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
@@ -713,13 +728,22 @@ impl Engine {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         let (mut project, mut board) = (project, board);
+        let legacy_view = board.as_ref().is_some_and(|(_, board)| board.legacy.visible_layers.is_some() || board.legacy.visible_items.is_some());
+        let board_modified = legacy_view || board.as_ref().is_some_and(|(_, board)| board.legacy.design_settings_loaded);
+        let mut settings_moved = false;
         if let (Some(project), Some((_, board))) = (project.as_mut(), board.as_mut()) {
+            if board_project::legacy_settings_loaded(board) {
+                board_project::set_project(&mut project.file, board);
+                settings_moved = true;
+            }
             let (layers, items) = (board.legacy.visible_layers.take(), board.legacy.visible_items.take());
             if layers.is_some() || items.is_some() {
                 let name = format!("{}.kicad_prl", project.name);
                 project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&name)).set_legacy_view(layers, items.as_ref());
             }
         }
+        let local_settings_moved = legacy_view && project.is_some();
+        let board_project_pending = project.is_none() && board.is_some();
         if let Some(project) = project.as_mut() {
             embedded_sheets::sync_embedded_sheets_of(board.as_ref().map(|(_, board)| board), schematic.as_ref(), project);
             project.resolve_drawing_sheets();
@@ -750,6 +774,7 @@ impl Engine {
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
+            settings_moved |= sch_project::update_project_bus_aliases(&design, &mut project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
@@ -762,8 +787,11 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             newest_revision: 0,
-            modified: BTreeSet::new(),
+            modified: if board_modified { BTreeSet::from([DocId::Board]) } else { BTreeSet::new() },
             project_modified: false,
+            settings_moved,
+            local_settings_moved,
+            board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
             drc_rules_modified: false,
@@ -775,6 +803,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
@@ -855,11 +884,15 @@ impl Engine {
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
         let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
         let file = self.project.as_ref().map(|project| project.file.clone());
         let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
             .spawn(move || {
+                if let Some(children) = children {
+                    children.prepare(revision, || design::board_child_counts(&board));
+                }
                 items.prepare(revision, || board_item_map(&board));
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
                 pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
@@ -982,8 +1015,11 @@ impl Engine {
             self.put_back(pickers);
             return Err(refuse(error.0));
         }
+        if let Some(project_file) = self.created_project(&files) {
+            self.adopt_created_project(&project_file).map_err(|error| refuse(error.to_string()))?;
+        }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();
@@ -1063,6 +1099,54 @@ impl Engine {
         self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
+        self.route_stepped(name, note)
+    }
+
+    pub fn lend_route_tool(&mut self) -> Option<route_steps::RouteLoan> {
+        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
+        self.route.lend(board)
+    }
+
+    pub fn lend_route_start(&mut self) -> Option<route_steps::RouteLoan> {
+        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
+        let inputs = self.router_inputs();
+        self.route.lend_new(board, inputs)
+    }
+
+    pub fn warm_route_tool(&mut self) {
+        let Some(board) = self.design.board.as_ref().map(|(_, board)| board.clone()) else { return };
+        let inputs = self.router_inputs();
+        self.route.warm(&board, inputs);
+    }
+
+    pub fn cool_route_tool(&mut self) {
+        self.route.cool();
+    }
+
+    fn router_inputs(&self) -> pcb_route::RouterInputs {
+        pcb_route::RouterInputs::of(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())
+    }
+
+    pub fn wait_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
+        let ran = self.route.waited()?;
+        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
+    }
+
+    pub fn route_generation(&self) -> u64 {
+        self.route.generation
+    }
+
+    pub fn route_lent(&self) -> bool {
+        self.route.lent.is_some()
+    }
+
+    pub fn take_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
+        let ran = self.route.returned()?;
+        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
+    }
+
+    fn route_stepped(&mut self, name: &str, note: Option<String>) -> Result<RouteStep, CommandError> {
+        let tool = self.route.tool.as_mut().expect("a step ran on the tool");
         let status = tool.status();
         let nets = tool.highlight();
         let changes = tool.take_changes();
@@ -1087,8 +1171,14 @@ impl Engine {
     }
 
     fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
+        self.route.reclaim();
         if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
+            let inputs = self.router_inputs();
+            let tool = match self.design.board.as_ref().map(|(_, board)| board.clone()) {
+                Some(board) => self.route.make(&board, inputs).tool(&board)?,
+                None => inputs.build(self.design.pcb())?,
+            };
+            self.route.tool = Some(tool);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         if let Some(settings) = self.route.settings.take() {
@@ -1098,7 +1188,7 @@ impl Engine {
     }
 
     pub fn route_allows_drc_violations(&mut self) -> bool {
-        if let Some(pending) = &self.route.settings {
+        if let Some(pending) = self.route.settings.as_ref().or(self.route.lent_settings.as_ref()) {
             return pending.allow_drc_violations();
         }
         self.route.tool.as_mut().is_some_and(|tool| tool.settings().allow_drc_violations())
@@ -1249,6 +1339,7 @@ impl Engine {
     }
 
     fn end_route(&mut self) {
+        self.route.reclaim();
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
             tool.cancel();
@@ -1262,6 +1353,11 @@ impl Engine {
 
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
         self.drop_route_tool();
+        if !self.design.knows_board_children()
+            && let Some(children) = self.board_children.take(self.revision)
+        {
+            self.design.adopt_board_children(std::sync::Arc::unwrap_or_clone(children));
+        }
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
@@ -1300,6 +1396,7 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            sch_project::reload_bus_aliases(&mut self.design, &project.file);
             embedded_sheets::sync_embedded_sheets(&self.design, project);
             reload_drawing_sheet(&mut self.design, project);
         } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
@@ -1314,6 +1411,7 @@ impl Engine {
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
                 read_project_settings(&mut self.design, &project.file);
+                sch_project::reload_bus_aliases(&mut self.design, &project.file);
             }
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
                 embedded_sheets::sync_embedded_sheets(&self.design, project);
@@ -1385,7 +1483,6 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
     design.drawing.template_field_names = crate::sch::field::resolve_templates(crate::sch::field::template_field_names(file.get("schematic.drawing.field_names")), &globals);
     design.drawing.global_template_fields = globals;
     design.text_vars = file.text_variables();
-    design.bus_aliases = file.bus_aliases();
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
@@ -1408,6 +1505,9 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         newest_revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
+        settings_moved: false,
+        local_settings_moved: false,
+        board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
         drc_rules_modified: false,
@@ -1419,6 +1519,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),

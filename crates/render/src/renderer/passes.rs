@@ -12,10 +12,9 @@ impl Renderer {
         slices: Range<u32>,
         hidden: &[bool],
         culled: &[bool],
-        offset: u32,
-        scissor: Option<[u32; 4]>,
+        regions: &[(u32, Option<[u32; 4]>)],
     ) {
-        self.draw_coverage_of(encoder, visible, slices, hidden, culled, offset, scissor, None);
+        self.draw_coverage_of(encoder, visible, slices, hidden, culled, regions, None);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -26,8 +25,7 @@ impl Renderer {
         slices: Range<u32>,
         hidden: &[bool],
         culled: &[bool],
-        offset: u32,
-        scissor: Option<[u32; 4]>,
+        regions: &[(u32, Option<[u32; 4]>)],
         only: Option<&[bool]>,
     ) {
         let coverage = self.coverage.as_ref().expect("coverage target made in render_layers");
@@ -55,45 +53,47 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
-            if let Some([x0, y0, x1, y1]) = scissor {
-                pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-            }
-            pass.set_pipeline(clear);
-            pass.draw(0..3, 0..1);
-            pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
-            for (index, pipeline) in items {
-                if hidden[index] {
-                    continue;
+            for &(offset, scissor) in regions {
+                if let Some([x0, y0, x1, y1]) = scissor {
+                    pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
                 }
-                let layer = &self.layers[index];
-                pass.set_bind_group(1, &layer.bind, &[]);
-                if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
-                    if layer.prim_count > 0 {
+                pass.set_pipeline(clear);
+                pass.draw(0..3, 0..1);
+                pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
+                for &(index, pipeline) in &items {
+                    if hidden[index] {
+                        continue;
+                    }
+                    let layer = &self.layers[index];
+                    pass.set_bind_group(1, &layer.bind, &[]);
+                    if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
+                        if layer.prim_count > 0 {
+                            pass.set_pipeline(&self.listed_pipelines[pipeline]);
+                            pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
+                            pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                        }
+                        if layer.tri_count > 0 {
+                            pass.set_pipeline(&self.listed_tri_pipelines[pipeline]);
+                            pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
+                            pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                        }
+                        continue;
+                    }
+                    let [lean, rest] = layer.lean.counts;
+                    if lean > 0 {
+                        pass.set_pipeline(&self.lean_pipelines[pipeline]);
+                        pass.set_bind_group(2, &layer.lean.bind, &[]);
+                        pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
+                    }
+                    if rest > 0 {
                         pass.set_pipeline(&self.listed_pipelines[pipeline]);
-                        pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
-                        pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                        pass.set_bind_group(2, &layer.lean.bind, &[]);
+                        pass.draw(0..PRIM_VERTICES, 0..rest);
                     }
                     if layer.tri_count > 0 {
-                        pass.set_pipeline(&self.listed_tri_pipelines[pipeline]);
-                        pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
-                        pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                        pass.set_pipeline(&self.tri_pipelines[pipeline]);
+                        pass.draw(0..layer.tri_count * 3, 0..1);
                     }
-                    continue;
-                }
-                let [lean, rest] = layer.lean.counts;
-                if lean > 0 {
-                    pass.set_pipeline(&self.lean_pipelines[pipeline]);
-                    pass.set_bind_group(2, &layer.lean.bind, &[]);
-                    pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
-                }
-                if rest > 0 {
-                    pass.set_pipeline(&self.listed_pipelines[pipeline]);
-                    pass.set_bind_group(2, &layer.lean.bind, &[]);
-                    pass.draw(0..PRIM_VERTICES, 0..rest);
-                }
-                if layer.tri_count > 0 {
-                    pass.set_pipeline(&self.tri_pipelines[pipeline]);
-                    pass.draw(0..layer.tri_count * 3, 0..1);
                 }
             }
         }
@@ -124,9 +124,9 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_lit(&self, encoder: &mut wgpu::CommandEncoder, lit: &[Lit], hidden: &[bool], culled: &[bool], offset: u32, scissor: Option<[u32; 4]>, only: Option<&[bool]>) {
+    pub(super) fn draw_lit(&self, encoder: &mut wgpu::CommandEncoder, lit: &[Lit], hidden: &[bool], culled: &[bool], regions: &[(u32, Option<[u32; 4]>)], only: Option<&[bool]>) {
         let Some(target) = self.lit.as_ref() else { return };
-        let whole = scissor.is_none() && only.is_none();
+        let whole = regions.iter().all(|r| r.1.is_none()) && only.is_none();
         for (slice, view) in target.slices.iter().enumerate() {
             let items: Vec<&Lit> = lit.iter().filter(|l| l.slot as usize / 4 == slice && only.is_none_or(|only| only[l.layer])).collect();
             if items.is_empty() {
@@ -147,57 +147,59 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
-            if let Some([x0, y0, x1, y1]) = scissor {
-                pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-            }
-            if !whole {
-                let clear = match only {
-                    Some(_) => self.clear_masked[items.iter().fold(0, |m, l| m | 1 << (l.slot % 4)) as usize].as_ref().expect("masked clear made before the draw"),
-                    None => &self.clear_pipeline,
-                };
-                pass.set_pipeline(clear);
-                pass.draw(0..3, 0..1);
-            }
-            pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
-            for lit in items {
-                let (index, lane) = (lit.layer, lit.slot as usize % 4);
-                let layer = &self.layers[index];
-                if hidden[index] {
-                    continue;
+            for &(offset, scissor) in regions {
+                if let Some([x0, y0, x1, y1]) = scissor {
+                    pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
                 }
-                pass.set_bind_group(1, &layer.bind, &[]);
-                if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
-                    if layer.prim_count > 0 {
-                        pass.set_pipeline(&self.lit_pipelines[1][lane]);
-                        pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
-                        pass.draw_indirect(&culls.draws, draw_slot(index, 0));
-                    }
-                    if layer.tri_count > 0 {
-                        pass.set_pipeline(&self.lit_pipelines[3][lane]);
-                        pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
-                        pass.draw_indirect(&culls.draws, draw_slot(index, 1));
-                    }
-                    continue;
+                if !whole {
+                    let clear = match only {
+                        Some(_) => self.clear_masked[items.iter().fold(0, |m, l| m | 1 << (l.slot % 4)) as usize].as_ref().expect("masked clear made before the draw"),
+                        None => &self.clear_pipeline,
+                    };
+                    pass.set_pipeline(clear);
+                    pass.draw(0..3, 0..1);
                 }
-                pass.set_pipeline(&self.lit_pipelines[0][lane]);
-                for range in &lit.ranges[0] {
-                    let end = range.end.min(layer.prim_count);
-                    if range.start < end {
-                        pass.draw(0..PRIM_VERTICES, range.start..end);
+                pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
+                for &lit in &items {
+                    let (index, lane) = (lit.layer, lit.slot as usize % 4);
+                    let layer = &self.layers[index];
+                    if hidden[index] {
+                        continue;
                     }
-                }
-                pass.set_pipeline(&self.lit_pipelines[2][lane]);
-                for range in &lit.ranges[1] {
-                    let end = range.end.min(layer.tri_count);
-                    if range.start < end {
-                        pass.draw(range.start * 3..end * 3, 0..1);
+                    pass.set_bind_group(1, &layer.bind, &[]);
+                    if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
+                        if layer.prim_count > 0 {
+                            pass.set_pipeline(&self.lit_pipelines[1][lane]);
+                            pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
+                            pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                        }
+                        if layer.tri_count > 0 {
+                            pass.set_pipeline(&self.lit_pipelines[3][lane]);
+                            pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
+                            pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                        }
+                        continue;
+                    }
+                    pass.set_pipeline(&self.lit_pipelines[0][lane]);
+                    for range in &lit.ranges[0] {
+                        let end = range.end.min(layer.prim_count);
+                        if range.start < end {
+                            pass.draw(0..PRIM_VERTICES, range.start..end);
+                        }
+                    }
+                    pass.set_pipeline(&self.lit_pipelines[2][lane]);
+                    for range in &lit.ranges[1] {
+                        let end = range.end.min(layer.tri_count);
+                        if range.start < end {
+                            pass.draw(range.start * 3..end * 3, 0..1);
+                        }
                     }
                 }
             }
         }
     }
 
-    pub(super) fn cull(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, layers: &[usize], offset: u32) {
+    pub(super) fn cull(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, layers: &[usize], offset: u32, views: &[View]) {
         let counts: Vec<[u32; 2]> = self.layers.iter().map(|l| [l.prim_count, l.tri_count]).collect();
         if self.culls.as_ref().is_none_or(|c| c.counts != counts) {
             let rooms: Vec<[u64; 2]> = counts.iter().map(|c| c.map(|n| u64::from(n.max(1).div_ceil(CULL_GROUP) * CULL_GROUP) * 4)).collect();
@@ -225,6 +227,24 @@ impl Renderer {
             let start = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin cull start"), size: draws_size, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true });
             start.slice(..).get_mapped_range_mut().expect("the cull start buffer is mapped at creation").copy_from_slice(bytemuck::cast_slice(&start_words));
             start.unmap();
+            let align = u64::from(device.limits().min_storage_buffer_offset_alignment);
+            let mut slot_bytes = 0;
+            let windows: Vec<[u64; 2]> = counts
+                .iter()
+                .map(|c| {
+                    c.map(|n| {
+                        let at = slot_bytes;
+                        slot_bytes += (u64::from(n.div_ceil(CULL_GROUP)) * 4).max(4).next_multiple_of(align);
+                        at
+                    })
+                })
+                .collect();
+            let near = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("kelvin cull near"),
+                size: slot_bytes.max(align) * VIEW_SLOTS,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             let mut at = 0;
             let binds = rooms
                 .iter()
@@ -233,34 +253,53 @@ impl Renderer {
                     [0, 1].map(|kind| {
                         let region = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &list, offset: at, size: wgpu::BufferSize::new(room[kind]) });
                         let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &draws, offset: draw_slot(i, kind), size: wgpu::BufferSize::new(32) });
+                        let window = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &near, offset: 0, size: wgpu::BufferSize::new((u64::from(counts[i][kind].div_ceil(CULL_GROUP)) * 4).max(4)) });
                         at += room[kind];
                         let cull = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("kelvin cull"),
                             layout: &self.cull_layout,
-                            entries: &[wgpu::BindGroupEntry { binding: 1, resource: region.clone() }, wgpu::BindGroupEntry { binding: 2, resource: draw }],
+                            entries: &[wgpu::BindGroupEntry { binding: 1, resource: region.clone() }, wgpu::BindGroupEntry { binding: 2, resource: draw }, wgpu::BindGroupEntry { binding: 3, resource: window }],
                         });
                         let listed = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout: &self.list_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: region }] });
                         (cull, listed)
                     })
                 })
                 .collect();
-            self.culls = Some(Culls { counts, start, draws, binds });
+            self.culls = Some(Culls { counts, start, draws, near, windows, slot_bytes: slot_bytes.max(align), binds });
         }
         let culls = self.culls.as_ref().expect("cull buffers made above");
+        let moving = self.moved_by != [0, 0];
+        let mut words: Vec<u32> = Vec::new();
+        let mut dispatches = Vec::new();
+        let mut ascending = layers.to_vec();
+        ascending.sort_unstable();
+        for i in ascending {
+            for kind in 0..2 {
+                let room = culls.counts[i][kind].div_ceil(CULL_GROUP) as usize;
+                let at = (culls.windows[i][kind] / 4) as usize;
+                words.resize(at, 0);
+                let chunks = &self.layers[i].chunks;
+                match moving || chunks.count(kind) != room {
+                    true => words.extend(0..room as u32),
+                    false => chunks.near(kind, views, &mut words),
+                }
+                if words.len() > at {
+                    dispatches.push((i, kind, (words.len() - at) as u32));
+                }
+            }
+        }
+        let slot_at = u64::from(offset) / VIEW_STRIDE * culls.slot_bytes;
+        if !words.is_empty() {
+            queue.write_buffer(&culls.near, slot_at, bytemuck::cast_slice(&words));
+        }
         encoder.copy_buffer_to_buffer(&culls.start, 0, &culls.draws, 0, culls.draws.size());
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: None });
         pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
-        for &i in layers {
-            for (kind, pipeline) in [&self.cull_pipeline, &self.cull_tri_pipeline].into_iter().enumerate() {
-                let count = culls.counts[i][kind];
-                if count == 0 {
-                    continue;
-                }
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, &self.layers[i].bind, &[]);
-                pass.set_bind_group(2, &culls.binds[i][kind].0, &[]);
-                pass.dispatch_workgroups(count.div_ceil(CULL_GROUP), 1, 1);
-            }
+        for (i, kind, groups) in dispatches {
+            pass.set_pipeline([&self.cull_pipeline, &self.cull_tri_pipeline][kind]);
+            pass.set_bind_group(1, &self.layers[i].bind, &[]);
+            pass.set_bind_group(2, &culls.binds[i][kind].0, &[(slot_at + culls.windows[i][kind]) as u32]);
+            pass.dispatch_workgroups(groups, 1, 1);
         }
     }
 

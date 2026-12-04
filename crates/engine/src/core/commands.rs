@@ -30,6 +30,17 @@ pub struct CommandDef {
 
 pub static COMMANDS: &[CommandDef] = &[
     CommandDef {
+        name: super::CREATE_PROJECT_CALL,
+        title: "Create project file",
+        description: "Writes <name>.kicad_pro and <name>.kicad_prl beside a schematic that was opened without a project file, as KiCad's \
+                      Save As with \"Create a new project for this schematic\" writes them, holding the schematic's bus aliases and \
+                      sheet names, and opens the project, so the next save keeps the bus aliases. Refuses when a project is open \
+                      or the project file exists. Not undoable.",
+        args: &[],
+        kicad_actions: &[],
+        run: super::sch_project::create,
+    },
+    CommandDef {
         name: "item.add",
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \

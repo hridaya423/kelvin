@@ -1,10 +1,16 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (a single-track route of ROUTER_TOOL::MainLoop and
 // performRouting, as one call) on the board adapter of pcbnew/router/pns_kicad_iface.cpp.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::SystemTime;
+
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::LayerPairSettings;
+use crate::project::project_file::ProjectFile;
 use crate::project::Project;
 use crate::router::pns_item::NetHandle;
 use crate::router::pns_kicad_iface::{net_handle, BoardChange, SizeChoice};
@@ -109,12 +115,60 @@ pub(super) fn default_sizes(project: Option<&Project>) -> SizeChoice {
 }
 
 pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choice: Option<SizeChoice>, layer_pairs: Option<LayerPairSettings>) -> Result<RouterTool, CommandError> {
-    let project_file = project.map(|p| &p.file);
-    let layer_pairs = layer_pairs.unwrap_or_else(|| LayerPairSettings::from_project(project_file));
-    let auto_track_width = auto_track_width(project);
-    let rules_path = design.file(DocId::Board).with_extension("kicad_dru");
-    RouterTool::new(design.pcb(), project_file, rules_path.is_file().then_some(rules_path.as_path()), auto_track_width, size_choice, layer_pairs)
-        .map_err(|e| CommandError::Refused(e.to_string()))
+    RouterInputs::of(design, project, size_choice, layer_pairs).build(design.pcb())
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct RouterInputs {
+    project_file: Option<ProjectFile>,
+    auto_track_width: bool,
+    rules: Option<(PathBuf, Option<SystemTime>, u64)>,
+    size_choice: Option<SizeChoice>,
+    layer_pairs: Option<LayerPairSettings>,
+}
+
+impl RouterInputs {
+    pub(super) fn of(design: &Design, project: Option<&Project>, size_choice: Option<SizeChoice>, layer_pairs: Option<LayerPairSettings>) -> RouterInputs {
+        let path = design.file(DocId::Board).with_extension("kicad_dru");
+        let rules = std::fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| (m.modified().ok(), m.len()));
+        RouterInputs {
+            project_file: project.map(|p| p.file.clone()),
+            auto_track_width: auto_track_width(project),
+            rules: rules.map(|(modified, len)| (path, modified, len)),
+            size_choice,
+            layer_pairs,
+        }
+    }
+
+    pub(super) fn build(&self, board: &Board) -> Result<RouterTool, CommandError> {
+        let project_file = self.project_file.as_ref();
+        let layer_pairs = self.layer_pairs.clone().unwrap_or_else(|| LayerPairSettings::from_project(project_file));
+        let rules_path = self.rules.as_ref().map(|(path, ..)| path.as_path());
+        RouterTool::new(board, project_file, rules_path, self.auto_track_width, self.size_choice.clone(), layer_pairs)
+            .map_err(|e| CommandError::Refused(e.to_string()))
+    }
+}
+
+pub(super) struct Warm {
+    board: Arc<Board>,
+    inputs: RouterInputs,
+    thread: JoinHandle<Result<RouterTool, CommandError>>,
+}
+
+impl Warm {
+    pub(super) fn spawn(board: Arc<Board>, inputs: RouterInputs) -> Option<Warm> {
+        let (on, with) = (board.clone(), inputs.clone());
+        let thread = std::thread::Builder::new().name("kelvin-router-warm".into()).spawn(move || with.build(&on)).ok()?;
+        Some(Warm { board, inputs, thread })
+    }
+
+    pub(super) fn fits(&self, board: &Arc<Board>, inputs: &RouterInputs) -> bool {
+        Arc::ptr_eq(&self.board, board) && self.inputs == *inputs
+    }
+
+    pub(super) fn tool(self) -> Result<RouterTool, CommandError> {
+        self.thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    }
 }
 
 fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

@@ -408,6 +408,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
         embedded_fonts: false,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     normalize_repeated_sheet_instances(&mut schematic);

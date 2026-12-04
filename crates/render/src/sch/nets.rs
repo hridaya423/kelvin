@@ -100,11 +100,8 @@ fn intersheet_refs(schematic: &Schematic, settings: &SchematicSettings, format: 
     }
 }
 
-pub(super) fn with_graph<R>(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, f: impl FnOnce(&ConnectionGraph) -> R) -> R {
-    let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
-    for screen in &schematic.screens {
-        aliases.extend(screen.screen.bus_aliases.iter().map(|alias| (alias.name.clone(), alias.members.clone())));
-    }
+pub(super) fn with_graph<R>(schematic: &Schematic, settings: &SchematicSettings, f: impl FnOnce(&ConnectionGraph) -> R) -> R {
+    let aliases = kelvin_engine::sch::bus_aliases::bus_alias_cache(&schematic.bus_aliases);
     let top_names = schematic
         .top_levels
         .iter()
@@ -121,7 +118,7 @@ pub(super) fn with_graph<R>(schematic: &Schematic, project: Option<&ProjectFile>
 }
 
 pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
-    let mut out = with_graph(schematic, project, settings, |graph| graph_nets(schematic, project, settings, graph));
+    let mut out = with_graph(schematic, settings, |graph| graph_nets(schematic, project, settings, graph));
     intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
     out
 }

@@ -27,6 +27,7 @@ png = "0.17"
 libz-sys = { version = "1", default-features = false, features = ["static"] }
 rayon = "1"
 pdf-extract = "0.12.1"
+rustc-hash = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

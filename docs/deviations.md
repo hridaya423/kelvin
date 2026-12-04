@@ -443,6 +443,21 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Outputs: none.
 - Decided: 2026-12-04, the v0.2 ship brief.
 
+## Lane smooth (v0.2)
+
+### Pointer moves that the router has not taken yet are coalesced to the latest
+
+- Lane: smooth (`crates/app/src/shell/tools/route/loan.rs`, `send_move`)
+- Reason class: event delivery, not router behaviour (the orchestrator's ruling I4 of round 4, 2026-12-04: "pointer coalescing under the real clock is event delivery"). The router, its steps and its outputs stay an exact port.
+- KiCad source: `pcbnew/router/pns_line_placer.cpp` line 1555 (`LINE_PLACER::Move` feeds `MOUSE_TRAIL_TRACER::AddTrailPoint`); `pcbnew/router/router_tool.cpp` `performRouting` (one `Move` per motion event that wx delivers).
+- KiCad does: it runs the router once for each motion event that reaches it. The OS already merges motion events while the program is busy: macOS keeps only the latest mouse-moved event, and Windows synthesizes `WM_MOUSEMOVE`. So the moves that KiCad's router sees already depend on how long each `Move` takes.
+- Kelvin does: in a window with the real clock, a route move runs on the router thread. While it runs, the newer pointer positions wait as one, the latest, and that one runs next. Scripted runs (`--script`, `--scene`, headless) and the command and MCP API run every move in order (`s.loads_wait`).
+- Why: a move that waits for every earlier move queues the head ever further behind the pointer on a large board (jetson: a move takes tens to hundreds of ms under load), which is the frozen route that the lane removes. KiCad's own input is merged in the same way, by the OS.
+- Evidence (the second critic's review of 2026-12-04, `critic/smooth-2.md` I4): the committed track depends on the trail. On jetson, from the same start pad to the same final pointer (double click at 796,466), scripted runs give different first segments for three paths: `dense` (120 moves) `126,101 → 129,104 → 133.417,104 → 135.892,101.525`; `single` (one move) `126,101 → 127.175,102.175 → 134.355,102.175 → 135.005,101.525`; `detour` `126,101 → 129.4,104.4 → 133.017,104.4 → 135.892,101.525`. The last four segments are equal. Real-clock runs, 3 of 3: the router took 97 to 98 of the 120 moves and committed the same track as `dense`. On a slow board the posture of the first segment can still differ from what KiCad would show for the same hand motion, because Kelvin's move takes longer than KiCad's.
+- Test: `pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows` (`crates/app/src/shell/tools/route/worker_tests.rs`): the coalesced head equals the head of a direct route over the first and the latest move.
+- Outputs: for a given sequence of moves no file, number or order differs. Scripts and the API take every move.
+- Decided: 2026-12-04, the orchestrator (round 4 of lane smooth, item 5).
+
 ## Lane drccrash
 
 ### Expression chains longer than KiCad's stack
@@ -504,3 +519,20 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Why: one wrong line in a library would end the process.
 - Test: `libeval::tests_nesting::a_spice_library_that_includes_itself_reports_it_and_keeps_its_models`
 - Outputs: a library without a cycle gives the same models in the same order.
+
+## Lane parity
+
+### A schematic opened without a project file: the save names the bus aliases it drops
+
+- Lane: parity
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SaveProject` returns false for a read-only project), `eeschema/schematic.cpp` (`AddBusAlias` keeps the aliases in memory, `updateProjectBusAliases` writes them only into the project), `eeschema/files-io.cpp` 1451-1455 (only Save As with "Create a new project for this schematic" creates the project: `Prj().SetReadOnly( !createNewProject ); SaveProjectAs(...)`).
+- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format, which keeps bus aliases only in the project file, and writes no project file. The aliases are gone from disk without a message. A schematic beside a legacy `<name>.pro` is not affected: its project is writable, and the save writes the migrated `.kicad_pro` with the aliases (Kelvin does the same, see `core/sch_project.rs`).
+- Kelvin does: the files stay as KiCad writes them, and the loss is no longer silent.
+  - App: Save, Save All and the save of "Save changes before closing?" of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) runs the engine command `project.create`, which writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with "Create a new project for this schematic" writes them and opens the project, then saves; "Save without them" saves as KiCad does; "Cancel" writes nothing and keeps the editor open.
+  - Agents (MCP `save` on the default surface and on `--full-tools`, attached agents through the same `save`): the save writes as KiCad does; each save that writes a sheet while the aliases have no project file to go to (KiCad rewrites every sheet of a KiCad 9 schematic on each save) carries a warning with their names and, on the default surface, a `next` hint that runs `edit` with `project.create`. The command is listed by `search` and run by `edit`; it adds no tool.
+- Why: the exact port silently deletes bus aliases, which changes the netlist of the design (on the jetson demo, 7505 netlist lines).
+- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `mcp::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_project_create_keeps_them`, `ax::tests::a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them`, `shell::project_less_save_tests` (Save, "Save without them", and the close prompt).
+- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file. The project file of `project.create` is a port of KiCad's Save As; its bytes are `unverified: ` against KiCad (Save As runs only in KiCad's GUI, and no agent machine runs it).
+- Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").
+

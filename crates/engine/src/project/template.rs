@@ -327,10 +327,6 @@ pub fn extract_description(html: &Path) -> String {
     String::new()
 }
 
-fn text_mode(text: &str) -> String {
-    if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
-}
-
 pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     let template = base_dir.join("default");
     let meta = template.join(METADIR);
@@ -341,7 +337,7 @@ pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     }
     let pro = template.join("default.kicad_pro");
     if !pro.is_file() {
-        std::fs::write(&pro, text_mode("{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n")).ok()?;
+        crate::richio::write_text(&pro, b"{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n").ok()?;
     }
     Some(template)
 }

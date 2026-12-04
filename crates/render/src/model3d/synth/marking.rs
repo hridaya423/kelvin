@@ -17,7 +17,7 @@ pub fn shown(value: &str) -> String {
     if first == "~" || first.starts_with('$') {
         return String::new();
     }
-    first.chars().filter(char::is_ascii_graphic).take(14).collect()
+    first.chars().filter(|c| c.is_ascii_graphic() || matches!(c, '\u{b5}' | '\u{3bc}' | '\u{3a9}' | '\u{2126}' | '\u{b0}' | '\u{b1}')).take(14).collect()
 }
 
 fn outline(text: &str, height: f32) -> ShapePolySet {

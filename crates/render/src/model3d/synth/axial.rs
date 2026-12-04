@@ -6,6 +6,8 @@ use super::mesh::{add, scale, Builder, Frame, V2f, V3};
 use super::names::Name;
 use super::palette::{self, Finish};
 
+const BARREL_SEGMENTS: u32 = 28;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Axial {
     Resistor,
@@ -45,7 +47,7 @@ fn along_frame(centre: V3, axis: V3) -> Frame {
 
 fn barrel(builder: &mut Builder, finish: Finish, frame: &Frame, radius: f32, from: f32, to: f32) {
     let round = (radius * 0.18).min((to - from) * 0.2);
-    builder.revolve(finish, frame, &[[radius - round, from], [radius, from + round], [radius, to - round], [radius - round, to]], 28);
+    builder.revolve(finish, frame, &[[radius - round, from], [radius, from + round], [radius, to - round], [radius - round, to]], BARREL_SEGMENTS);
 }
 
 fn resistor_radius(radius: f32, length: f32, at: f32) -> f32 {
@@ -62,7 +64,7 @@ fn part(builder: &mut Builder, local: &Local, kind: Axial, frame: &Frame, length
             let body = if code.as_ref().is_some_and(|code| code.precision) { palette::CARBON_BODY_BLUE } else { palette::CARBON_BODY };
             let mut profile = vec![[radius * 0.55, -half], [radius * 0.92, -half + 0.09], [radius, -half + 0.28], [radius, -half + length * 0.22]];
             profile.extend([[radius * 0.86, -half + length * 0.28], [radius * 0.86, half - length * 0.28], [radius, half - length * 0.22], [radius, half - 0.28], [radius * 0.92, half - 0.09], [radius * 0.55, half]]);
-            builder.revolve(body, frame, &profile, 28);
+            builder.revolve(body, frame, &profile, BARREL_SEGMENTS);
             if let Some(code) = code {
                 let count = code.bands.len();
                 let positions: Vec<f32> = match count {
@@ -77,7 +79,7 @@ fn part(builder: &mut Builder, local: &Local, kind: Axial, frame: &Frame, length
                     let mut ring: Vec<[f32; 2]> = (0..=steps).map(|i| centre - width / 2.0 + width * i as f32 / steps as f32).map(|at| [resistor_radius(radius, length, at) + 0.016, at]).collect();
                     ring.insert(0, [resistor_radius(radius, length, centre - width / 2.0) - 0.05, centre - width / 2.0]);
                     ring.push([resistor_radius(radius, length, centre + width / 2.0) - 0.05, centre + width / 2.0]);
-                    builder.revolve(band, frame, &ring, 28);
+                    builder.revolve(band, frame, &ring, BARREL_SEGMENTS);
                 }
             }
         }
@@ -113,7 +115,7 @@ fn part(builder: &mut Builder, local: &Local, kind: Axial, frame: &Frame, length
                 [radius, half - 0.3],
                 [radius - 0.25, half],
             ];
-            builder.revolve(palette::SLEEVE_BLUE, frame, &profile, 32);
+            builder.revolve(palette::SLEEVE_BLUE, frame, &profile, BARREL_SEGMENTS);
             barrel(builder, palette::ALUMINIUM, frame, radius - 0.45, -half - 0.02, -half + 0.05);
             barrel(builder, palette::RUBBER, frame, radius - 0.45, half - 0.05, half + 0.02);
             barrel(builder, palette::SLEEVE_STRIPE, frame, radius + 0.014, half - length * 0.22, half - length * 0.1);

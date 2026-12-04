@@ -116,6 +116,12 @@ fn every_package_builds_closed_normals() {
 }
 
 #[test]
+fn a_printed_value_keeps_its_unit_signs() {
+    assert_eq!(super::marking::shown("100\u{b5}F/25V"), "100\u{b5}F");
+    assert_eq!(super::marking::shown("C_4u7_0402"), "4u7");
+}
+
+#[test]
 fn holes_test_points_and_hidden_models_stay_empty() {
     let board = board(&[
         footprint("MountingHole_3.2mm_M3_Pad", "H1", "MountingHole", false, 0.0, &[("1", 0.0, 0.0, 6.0, 6.0, 3.2)], (6.0, 6.0), ""),

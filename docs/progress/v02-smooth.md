@@ -442,6 +442,8 @@ The user's ruling of 22:45: timing taken while the machines are loaded is indica
 - M7: `prime` while the tool is lent queues the press (`Waiting::Prime`) instead of dropping it; on replay it starts a route if none runs. An X pressed right after Escape during a start now starts the route once the dropped start comes back. Test: `a_second_x_right_after_escape_during_a_route_start_starts_a_route`.
 - M6: `forget_ended` drops the bridge with the preview (the reset comes from an undo or an edit, so the bridged route is no longer the engine's state; the scene of the next rebuild is correct either way). `install_board` now calls `route::board_installed` on every install: an intermediate scene of a chained rebuild hides the bridge's and the preview's originals and keeps the bridge; only the last install drops it. Accepted transient: an edit that is not an undo, during the patch window, now hides the bridged route until its rebuild installs (at most one background rebuild, 100 to 600 ms on jetson).
 
+- Checks at `b6c374e90` on the mini: `board_rebuild_tests`, `tools::route`, `route_hud`, `shell::open` 57 of 57; `cargo check --workspace --all-targets` passes; `cargo xtask comments` 0 forbidden. Settled frames: the 34 snapshots of `ab5/ab.sh` are byte-identical between m1 (`8e7904a0e`) and m7 (`b6c374e90`, perf build), 34 of 34.
+
 ### Benchmark commands for the later benchmark phase
 
 Run on restarted, cleaned machines, several runs each, alternating base and head:

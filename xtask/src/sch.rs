@@ -278,9 +278,10 @@ fn compare_upgraded(written: &str, expected: &str, source: &str, tally: &mut Tal
     if written == expected {
         return Outcome::Identical;
     }
-    let line_ends = |text: &str| text.matches("\r\n").count();
-    if line_ends(written) != line_ends(expected) {
-        return Outcome::Different(format!("line ends: wrote {} CR LF, expected {}", line_ends(written), line_ends(expected)));
+    let crlf = |text: &str| text.matches("\r\n").count() == text.matches('\n').count();
+    if crlf(written) != crlf(expected) {
+        let style = |text: &str| if crlf(text) { "CR LF" } else { "not all CR LF" };
+        return Outcome::Different(format!("line ends: wrote {}, expected {}", style(written), style(expected)));
     }
     let (written_masked, written_count) = mask_generated_uuids(written, source);
     let (expected_masked, expected_count) = mask_generated_uuids(expected, source);

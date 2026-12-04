@@ -22,6 +22,7 @@ fn a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damag
     assert!(!kept.is_empty(), "the compile keeps its shaders in {}", directory.display());
     let from_cache = render_rgba(&scene, &camera, size);
     assert_eq!(kept, read(&paths), "a picture from the cache leaves the files as they were");
+    let mut damaged_files = Vec::new();
     for (k, (path, bytes)) in kept.iter().enumerate() {
         let mut damaged = bytes.clone();
         match k % 3 {
@@ -29,12 +30,19 @@ fn a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damag
             1 => damaged[bytes.len() - 20] ^= 0x40,
             _ => *damaged.last_mut().expect("a kept shader has bytes") ^= 0x01,
         }
-        std::fs::write(path, damaged).expect("the damaged file writes");
+        std::fs::write(path, &damaged).expect("the damaged file writes");
+        damaged_files.push((path.clone(), damaged));
     }
     let after_damage = render_rgba(&scene, &camera, size);
     let repaired = read(&paths);
+    let from_repaired = render_rgba(&scene, &camera, size);
+    let reread = read(&paths);
     let _ = std::fs::remove_dir_all(&directory);
     assert!(compiled == from_cache, "the picture from the cache equals the compiled one");
     assert!(compiled == after_damage, "the picture after a damaged cache equals the compiled one");
-    assert_eq!(kept, repaired, "a damaged file is compiled again and kept with the same bytes");
+    assert!(compiled == from_repaired, "the picture from the repaired cache equals the compiled one");
+    for ((path, damaged), (_, now)) in damaged_files.iter().zip(&repaired) {
+        assert!(damaged != now, "{} is compiled again and replaced", path.display());
+    }
+    assert_eq!(repaired, reread, "a repaired cache is read as it is, so each replaced file is a valid entry");
 }

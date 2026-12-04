@@ -68,6 +68,8 @@ fn a_run_arrives_as_a_ghost_that_accept_applies_as_one_undo_step() {
     run(&mut s);
     s.settle_proposal(true);
     assert_eq!((x(&s), s.engine.as_ref().unwrap().undo_depth()), (111_130_000, 1));
+    let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
+    assert_eq!(history["entries"][0]["author"], json!({ "kind": "human" }));
 }
 
 #[test]

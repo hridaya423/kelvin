@@ -1,8 +1,9 @@
 use kelvin_plugins::{ParamKind, Runtime, Scope};
-use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, el, icon, row, spacer, text, text_input};
+use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
 use super::super::chrome::{self, Weight, surface};
+use super::super::keymap::Action;
 use super::super::{State, inspector};
 use super::params::Field;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -72,6 +73,12 @@ impl State {
 }
 
 fn input_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.agents.pending.is_some()
+        && let Some(answer) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal))
+    {
+        s.run(answer);
+        return true;
+    }
     let suggested = s.plugin_suggestions(at);
     let running = s.native.running();
     let Some(panel) = s.native.panel.as_mut() else { return false };
@@ -116,7 +123,7 @@ fn control_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Text(t) if t == " " => s.choose_field(at, Some(1), None),
         Key::Left if !toggle => s.choose_field(at, Some(-1), None),
         Key::Right if !toggle => s.choose_field(at, Some(1), None),
-        Key::Enter => s.run_panel_plugin(),
+        Key::Enter if !ev.mods.cmd => s.run_panel_plugin(),
         Key::Escape => {
             s.close_plugin();
             tx.focus("canvas0", false);
@@ -263,7 +270,8 @@ fn report(s: &State, c: &Colors) -> Option<El> {
     if s.agents.pending.as_ref().is_some_and(|pending| pending.session == 0) {
         return None;
     }
-    let said = s.native.panel.as_ref()?.said.as_ref()?;
+    let panel = s.native.panel.as_ref()?;
+    let said = panel.said.as_ref()?;
     let block = col().px(12.0).py(8.0).gap(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
     let line = |words: String, ink: Color, font: rune::TextStyle| row().child(text(words).font(font).color(ink).wrap().grow(1.0).min_w(0.0));
     if said.cancelled {
@@ -278,14 +286,21 @@ fn report(s: &State, c: &Colors) -> Option<El> {
     let untrusted = failure.error == "plugin not trusted";
     let mut letters = failure.error.chars();
     let error: String = letters.next().map(char::to_uppercase).into_iter().flatten().chain(letters).collect();
-    let title = if failure.target.is_empty() { error } else { format!("{error} \u{b7} {}", failure.target) };
-    let hint = if untrusted { "Read the script first. A trusted Python plugin can do anything you can.".to_string() } else { failure.hint.clone() };
+    let field = panel.fields.iter().find(|field| field.param.name == failure.target);
+    let target = field.map_or_else(|| failure.target.clone(), |field| field.param.title());
+    let title = if target.is_empty() { error } else { format!("{error} \u{b7} {target}") };
+    let hinted_by_field = field.is_some_and(|field| field.param.kind == ParamKind::Ref && field.text.text.trim().is_empty() && s.selected_references().is_empty());
+    let hint = match (untrusted, hinted_by_field) {
+        (true, _) => "Read the script first. A trusted Python plugin can do anything you can.".to_string(),
+        (false, true) => String::new(),
+        (false, false) => failure.hint.clone(),
+    };
     let trust = untrusted.then(|| row().pt(4.0).child(chrome::button(&s.theme.kit, "plugin-trust", "Trust and run", Weight::Secondary).on_press(|s: &mut State| s.trust_and_run())));
     Some(
         block
             .role("alert")
             .child(line(title, c.error, ty::LABEL_STRONG))
-            .child(line(failure.cause.clone(), c.ink, ty::MONO))
+            .child(line(failure.cause.split("\n  at line:").next().unwrap_or_default().to_string(), c.ink, ty::MONO))
             .children((!hint.is_empty()).then(|| line(hint, c.ink_muted, ty::LABEL)))
             .children(trust),
     )

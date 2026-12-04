@@ -258,6 +258,17 @@ fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
 }
 
 #[test]
+fn a_heavy_step_returns_while_the_script_keeps_calling() {
+    let mut engine = engine("batch");
+    let mut session = Session::start(&mut engine, Script::agent("for (;;) kelvin.drc()"), Mode::Park);
+    while session.step(&mut engine, Duration::from_millis(4), false) == Progress::Waiting {}
+    let started = std::time::Instant::now();
+    let progress = session.step(&mut engine, Duration::from_millis(5), true);
+    assert!(progress == Progress::Waiting && started.elapsed() < Duration::from_secs(2), "{progress:?} after {:?}", started.elapsed());
+    assert!(error(session.cancel(&mut engine)).contains("cancelled"));
+}
+
+#[test]
 fn parked_changes_are_seen_committed_once_and_refused_when_stale() {
     let mut engine = engine("parked");
     let outcome = go(&mut engine, MOVE, Mode::Park);

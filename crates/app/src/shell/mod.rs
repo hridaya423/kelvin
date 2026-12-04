@@ -3537,6 +3537,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-proposal", plugins::scenes::proposal),
     ("plugin-aligned", plugins::scenes::aligned),
     ("plugin-failed", plugins::scenes::failed),
+    ("plugin-proposal-sheet", plugins::scenes::sheet),
     ("plugin-running", plugins::scenes::running),
     ("plugin-proposal-dark", |s| {
         plugins::scenes::proposal(s);

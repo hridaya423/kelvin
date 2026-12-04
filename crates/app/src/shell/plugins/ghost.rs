@@ -78,8 +78,9 @@ fn counts(diff: &Diff, unmoved: &HashSet<Kiid>) -> String {
 fn short(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
-        Value::Array(list) => match list.iter().map(|item| item["reference"].as_str()).collect::<Option<Vec<_>>>() {
-            Some(references) if !references.is_empty() => references.join(", "),
+        Value::Array(list) if list.is_empty() => "none".to_string(),
+        Value::Array(list) => match list.iter().map(|item| item.as_str().or_else(|| item["reference"].as_str())).collect::<Option<Vec<_>>>() {
+            Some(names) if !names.is_empty() => names.join(", "),
             _ => format!("{} items", list.len()),
         },
         Value::Object(map) => map.iter().map(|(key, value)| format!("{} {}", key.replace('_', " "), short(value))).collect::<Vec<_>>().join(", "),
@@ -146,7 +147,7 @@ impl State {
         let Ok((board, on_board, lit, sheet, summary)) = seen else { return };
         let name = match &author {
             Author::Agent { name } => name.clone(),
-            Author::Human => "You".to_string(),
+            Author::Human => "a plugin".to_string(),
         };
         self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report) });
         let shows_board = board.is_some();

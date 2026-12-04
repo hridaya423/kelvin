@@ -21,6 +21,7 @@ use crate::trust;
 const GRACE: Duration = Duration::from_millis(500);
 const NESTING: u32 = 3;
 const BLOCKING: Duration = Duration::from_secs(3600);
+const BATCH: Duration = Duration::from_millis(50);
 
 pub struct Script {
     pub source: String,
@@ -133,7 +134,8 @@ impl Session {
     }
 
     pub fn step(&mut self, engine: &mut Engine, patience: Duration, heavy: bool) -> Progress {
-        let mut deadline = Instant::now() + patience;
+        let started = Instant::now();
+        let mut deadline = started + patience;
         while self.result.is_none() {
             let frame = self.frames.last_mut().expect("a running session has a script");
             let event = match self.held.take() {
@@ -148,7 +150,7 @@ impl Session {
                     }
                     self.answer(engine, op, args, sent);
                     if heavy {
-                        deadline = Instant::now() + patience;
+                        deadline = (Instant::now() + patience).min(started + BATCH);
                     }
                 }
                 Event::Quiet => {

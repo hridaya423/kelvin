@@ -44,7 +44,7 @@ impl State {
             return;
         }
         let Some(plugin) = self.native.plugin(&panel.id).cloned() else { return };
-        let params = panel.values();
+        let params = self.plugin_values(panel);
         let selection = self.selected_references();
         let callable = self.native.callable();
         self.settle_tools();
@@ -137,7 +137,10 @@ impl State {
     fn plugin_finished(&mut self, run: super::Run, mut ran: Outcome) {
         let report = kelvin_plugins::outcome(&ran);
         let parked = ran.parked.take();
-        let author = Author::Agent { name: run.author.clone() };
+        let author = match run.origin {
+            Origin::User { .. } => Author::Human,
+            Origin::Agent { .. } => Author::Agent { name: run.author.clone() },
+        };
         match run.origin {
             Origin::User { id } => {
                 if let Some(panel) = self.native.panel.as_mut().filter(|panel| panel.id == id) {

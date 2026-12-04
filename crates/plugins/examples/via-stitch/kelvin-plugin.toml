@@ -40,6 +40,7 @@ max = 6.0
 name = "drill_mm"
 kind = "length_mm"
 label = "Via drill"
+description = "0 takes the via drill of the default net class"
 default = 0.0
 min = 0.0
 max = 5.0

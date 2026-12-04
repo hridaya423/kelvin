@@ -62,7 +62,7 @@ const covered = chosen
   .map((at, i) => ({ at, nets: new Set(coverage[i].map((zone) => zone.net)), layers: layersOfNet(coverage[i]) }))
   .filter((spot) => spot.layers >= params.min_layers);
 if (covered.length === 0) {
-  throw new Error(`no position along the edge has filled copper of ${params.net} on ${params.min_layers} layers: fill the zones, or lower min_layers`);
+  throw new Error(`no position along the edge has filled copper of ${params.net} on ${params.min_layers} layers: fill the zones, or set min_layers to 1`);
 }
 
 const calls = covered.map(({ at, nets }) => ({

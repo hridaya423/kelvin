@@ -1,3 +1,4 @@
+use kelvin_engine::sch::common::unescape_string;
 use kelvin_plugins::{Failure, Outcome, Param, ParamKind, SELECTION};
 use rune::TextEdit;
 use serde_json::{Map, Value};
@@ -96,19 +97,34 @@ impl Panel {
 }
 
 impl State {
+    pub(super) fn plugin_values(&self, panel: &Panel) -> Map<String, Value> {
+        let mut values = panel.values();
+        for field in panel.fields.iter().filter(|field| field.param.kind == ParamKind::Net) {
+            let Some(typed) = values.get(&field.param.name).and_then(Value::as_str) else { continue };
+            if self.doc.nets.iter().any(|net| net.name == typed) {
+                continue;
+            }
+            if let Some(net) = self.doc.nets.iter().find(|net| unescape_string(&net.name) == typed) {
+                values.insert(field.param.name.clone(), Value::String(net.name.clone()));
+            }
+        }
+        values
+    }
+
     pub(super) fn plugin_suggestions(&self, at: usize) -> Vec<String> {
         let Some(field) = self.native.panel.as_ref().and_then(|panel| panel.fields.get(at)) else { return Vec::new() };
-        let names: Box<dyn Iterator<Item = &str>> = match field.param.kind {
-            ParamKind::Net => Box::new(self.doc.nets.iter().map(|net| net.name.as_str())),
-            ParamKind::Layer => Box::new(self.doc.layers.iter().map(|layer| layer.name.as_str())),
+        let names: Box<dyn Iterator<Item = String> + '_> = match field.param.kind {
+            ParamKind::Net => Box::new(self.doc.nets.iter().map(|net| unescape_string(&net.name))),
+            ParamKind::Layer => Box::new(self.doc.layers.iter().map(|layer| layer.name.to_string())),
             _ => return Vec::new(),
         };
         let typed = field.text.text.to_lowercase();
-        let mut found: Vec<&str> = names.filter(|name| !name.is_empty() && name.to_lowercase().contains(&typed)).collect();
+        let mut found: Vec<String> = names.filter(|name| !name.is_empty() && name.to_lowercase().contains(&typed)).collect();
         if found.iter().any(|name| name.to_lowercase() == typed) {
             found = Vec::new();
         }
         found.sort_by_key(|name| (!name.to_lowercase().starts_with(&typed), name.len()));
-        found.into_iter().take(SUGGESTIONS).map(str::to_string).collect()
+        found.truncate(SUGGESTIONS);
+        found
     }
 }

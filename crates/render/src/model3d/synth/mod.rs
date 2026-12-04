@@ -2,6 +2,7 @@ mod axial;
 mod bands;
 mod chips;
 mod classify;
+mod edge;
 mod hardware;
 mod headers;
 mod leaded;

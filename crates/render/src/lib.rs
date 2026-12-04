@@ -1,5 +1,6 @@
 mod camera;
 mod encode;
+pub mod export;
 pub mod gerber;
 mod headless;
 mod hit;

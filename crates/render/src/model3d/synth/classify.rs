@@ -1,5 +1,6 @@
 use super::axial::{self, Axial};
 use super::chips::{self, Chip};
+use super::edge;
 use super::hardware;
 use super::headers;
 use super::leaded;
@@ -42,6 +43,10 @@ pub enum Package {
     Spacer,
     TerminalBlock,
     Module,
+    Trimmer,
+    DSub,
+    Coax,
+    ResistorNetwork,
     Block,
 }
 
@@ -87,23 +92,29 @@ impl Package {
             Package::Spacer => "spacer",
             Package::TerminalBlock => "terminal block",
             Package::Module => "module",
+            Package::Trimmer => "trimmer potentiometer",
+            Package::DSub => "D-sub connector",
+            Package::Coax => "coaxial connector",
+            Package::ResistorNetwork => "resistor network",
             Package::Block => "generic body",
         }
     }
 }
 
-const NOT_PARTS: [&str; 27] = [
-    "mountinghole", "mounting_hole", "mounting-hole", "fiducial", "testpoint", "test_point", "logo", "nettie", "net_tie", "net-tie", "solderjumper", "solder_jumper", "solderwire",
-    "solder_wire", "tag-connect", "tag_connect", "tc2050", "tc2030", "stencil", "tooling", "card_edge", "cardedge", "edge_conn", "mousebite", "mouse-bite", "qr_code", "barcode",
+const NOT_PARTS: [&str; 22] = [
+    "fiducial", "_logo", "nettie", "net_tie", "net-tie", "solderjumper", "solder_jumper", "solderwire", "solder_wire", "tag-connect", "tag_connect", "tc2050", "tc2030", "stencil", "card_edge",
+    "cardedge", "edge_conn", "mousebite", "mouse-bite", "buspci", "bus_pci", "pcie_x",
 ];
+const NOT_PART_STARTS: [&str; 16] = ["mountinghole", "mounting_hole", "mounting-hole", "testpoint", "test_point", "logo", "tooling", "qr_code", "barcode", "tp_", "tp-", "jp_", "pad_", "pad-", "hole_", "symbol"];
 
 pub fn is_not_a_part(local: &Local) -> bool {
     let name = local.item.to_ascii_lowercase();
     let value = local.value.to_ascii_lowercase();
     let reference = local.reference.to_ascii_uppercase();
     let prefix: String = reference.chars().take_while(char::is_ascii_alphabetic).collect();
-    NOT_PARTS.iter().any(|word| name.contains(word) || value.contains(word))
-        || ["tp_", "tp-", "jp_", "pad_", "pad-", "hole_", "jumper", "symbol"].iter().any(|start| name.starts_with(start))
+    NOT_PARTS.iter().any(|word| name.contains(word))
+        || NOT_PART_STARTS.iter().any(|start| name.starts_with(start) || value.starts_with(start))
+        || name.starts_with("jumper") && local.electrical().all(|pad| !pad.through_hole)
         || matches!(prefix.as_str(), "TP" | "FID" | "MH" | "LOGO" | "REF" | "G" | "NT")
         || prefix == "H" && (name.contains("hole") || name.contains("mount"))
         || local.pads.iter().all(|pad| !pad.plated) && !name.starts_with("spacer")
@@ -121,6 +132,12 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::PinHeader
     } else if has(&["pinsocket", "pin_socket"]) {
         Package::PinSocket
+    } else if starts(&["r_array_sip", "r_network_sip", "rn_sip"]) && through {
+        Package::ResistorNetwork
+    } else if has(&["dsub", "d-sub"]) && has(&["horizontal"]) && through {
+        Package::DSub
+    } else if has(&["bnc", "subclic", "coaxial", "mcx", "mmcx"]) || starts(&["sma_", "smb_", "u.fl", "conn_coax"]) {
+        Package::Coax
     } else if starts(&["dip-", "dip_", "pdip", "cerdip"]) && through {
         Package::DualInline
     } else if starts(&["r_axial"]) {
@@ -191,6 +208,8 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::Usb
     } else if starts(&["sw_", "switch", "button"]) {
         Package::Switch
+    } else if starts(&["potentiometer", "trimmer", "trimpot"]) || has(&["_pot_", "bourns_3296"]) {
+        Package::Trimmer
     } else if starts(&["module"]) {
         Package::Module
     } else if starts(&["conn", "jst", "molex", "bus_", "dsub", "samtec", "amphenol", "hirose", "te_", "wurth", "ffc", "fpc"]) || has(&["_conn", "connector", "dsub", "jack", "rj45", "hdmi", "sfp", "_ffc", "_fpc", "socket", "receptacle", "header"]) {
@@ -205,6 +224,9 @@ fn by_reference(local: &Local) -> Option<Package> {
     let prefix: String = local.reference.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_ascii_uppercase();
     let electrical: Vec<_> = local.electrical().collect();
     let through = electrical.iter().all(|pad| pad.through_hole);
+    if matches!(prefix.as_str(), "RV" | "VR" | "POT") && through && electrical.len() >= 3 {
+        return Some(Package::Trimmer);
+    }
     if electrical.len() != 2 {
         return None;
     }
@@ -261,6 +283,10 @@ pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Pac
         Package::Spacer => hardware::spacer(builder, local, name),
         Package::TerminalBlock => hardware::terminal_block(builder, local, name),
         Package::Module => hardware::module(builder, local),
+        Package::Trimmer => hardware::trimmer(builder, local, name),
+        Package::DSub => edge::d_sub(builder, local, name),
+        Package::Coax => edge::coax(builder, local, name),
+        Package::ResistorNetwork => edge::resistor_network(builder, local, name),
         Package::Block => hardware::block(builder, local, name),
     }
 }

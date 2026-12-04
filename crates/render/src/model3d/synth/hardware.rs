@@ -176,6 +176,39 @@ pub fn spacer(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
     Some(())
 }
 
+pub fn trimmer(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
+    let pads: Vec<&LocalPad> = local.electrical().filter(|pad| pad.through_hole).collect();
+    let body = local.body()?;
+    let [w, h] = body.size();
+    let Some(row) = Rect::around(pads.iter().map(|pad| pad.at)) else {
+        let tall = name.labelled("H").unwrap_or((w.min(h) * 0.5).clamp(1.0, 3.0));
+        builder.body(palette::PLASTIC_CREAM, &Frame::IDENTITY, body.center(), body.size(), [0.05, tall], 0.3, 0.12);
+        screw(builder, body.center(), (w.min(h) * 0.3).clamp(0.4, 1.4), tall);
+        metal_pads(builder, local, body, tall * 0.4);
+        return Some(());
+    };
+    let along_x = w >= h;
+    let (long, short) = if along_x { (w.min(row.width() + 7.0), h.min(7.0)) } else { (w.min(7.0), h.min(row.height() + 7.0)) };
+    let tall = name.labelled("H").unwrap_or((long.max(short) * 0.95).clamp(4.0, 10.0));
+    let centre = body.center();
+    builder.body(palette::PLASTIC_BLUE, &Frame::IDENTITY, centre, [long, short], [0.4, tall], 0.45, 0.25);
+    let radius = (long.min(short) * 0.24).clamp(0.5, 1.2);
+    let reach = (long.max(short) / 2.0 - radius * 1.5).max(0.0);
+    let at = if along_x { [centre[0] - reach, centre[1]] } else { [centre[0], centre[1] - reach] };
+    screw(builder, at, radius, tall);
+    let label = if along_x { Rect { min: [centre[0] - long / 2.0 + radius * 3.0, centre[1] - short / 2.0], max: [centre[0] + long / 2.0, centre[1] + short / 2.0] } } else { Rect { min: [centre[0] - short.min(long) / 2.0, centre[1] - short / 2.0 + radius * 3.0], max: [centre[0] + long / 2.0, centre[1] + short / 2.0] } };
+    body_label(builder, local, palette::MARKING, label, tall + 0.009, 0.3);
+    for pad in pads {
+        leg(builder, local, [pad.at[0], pad.at[1], 0.6], pad.at, lead_radius(pad).min(0.35));
+    }
+    Some(())
+}
+
+fn screw(builder: &mut Builder, at: V2f, radius: f32, z: f32) {
+    builder.revolve(palette::BRASS, &Frame::at([at[0], at[1], 0.0]), &[[radius, z], [radius, z + 0.5], [radius * 0.85, z + 0.65]], 28);
+    builder.boxed(palette::CAVITY, &Frame::rotated([at[0], at[1], 0.0], 0.8), [-radius * 0.82, -radius * 0.17, z + 0.65], [radius * 0.82, radius * 0.17, z + 0.665]);
+}
+
 pub fn terminal_block(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let body = local.body()?;
     let tall = name.labelled("H").unwrap_or((body.width().min(body.height()) * 1.2).clamp(7.0, 14.0));
@@ -234,6 +267,19 @@ pub fn block(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()
     });
     builder.body(palette::PLASTIC_DARK, &Frame::IDENTITY, body.center(), body.size(), [if through { 0.05 } else { 0.06 }, tall], (w.min(h) * 0.08).min(0.8), (tall * 0.12).min(0.35));
     metal_pads(builder, local, body, tall);
+    let contacts: Vec<&LocalPad> = local.electrical().filter(|pad| pad.through_hole && body.inflated(-0.3).holds(pad.at)).collect();
+    if through && contacts.len() >= 8 {
+        for pad in &contacts {
+            builder.boxed(palette::CAVITY, &Frame::IDENTITY, [pad.at[0] - 0.55, pad.at[1] - 0.4, tall], [pad.at[0] + 0.55, pad.at[1] + 0.4, tall + 0.012]);
+            builder.boxed(palette::TIN, &Frame::IDENTITY, [pad.at[0] - 0.4, pad.at[1] - 0.1, tall + 0.012], [pad.at[0] + 0.4, pad.at[1] + 0.1, tall + 0.022]);
+        }
+        let rows = Rect::around(contacts.iter().map(|pad| pad.at))?;
+        let gap = if rows.width() < rows.height() { Rect { min: [rows.min[0] + 1.2, rows.min[1]], max: [rows.max[0] - 1.2, rows.max[1]] } } else { Rect { min: [rows.min[0], rows.min[1] + 1.2], max: [rows.max[0], rows.max[1] - 1.2] } };
+        if gap.width() > 2.0 && gap.height() > 2.0 {
+            body_label(builder, local, palette::MARKING, gap, tall + 0.009, 0.18);
+        }
+        return Some(());
+    }
     super::leaded::dimple(builder, local, body, tall);
     body_label(builder, local, palette::MARKING, body.inflated(-0.2), tall + 0.009, 0.18);
     Some(())

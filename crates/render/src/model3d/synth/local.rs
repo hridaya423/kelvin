@@ -30,6 +30,10 @@ impl Rect {
         rect
     }
 
+    pub fn holds(&self, p: V2f) -> bool {
+        p[0] >= self.min[0] && p[0] <= self.max[0] && p[1] >= self.min[1] && p[1] <= self.max[1]
+    }
+
     pub fn union(self, other: Rect) -> Rect {
         Rect { min: [self.min[0].min(other.min[0]), self.min[1].min(other.min[1])], max: [self.max[0].max(other.max[0]), self.max[1].max(other.max[1])] }
     }

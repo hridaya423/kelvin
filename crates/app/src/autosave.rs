@@ -142,7 +142,7 @@ fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, tags: &
     committed && more.iter().all(|(_, tag)| history.tag_save(tag))
 }
 
-const NAMED_FILES: usize = 6;
+const NAMED_FILES: usize = 4;
 
 fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then: impl FnOnce(&mut State) + 'static) {
     let (head, replaces_newer) = (offer.head.clone(), !offer.changed_since.is_empty());
@@ -163,12 +163,12 @@ fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then:
     };
     let autosaved = stamp(Some(offer.autosaved));
     let dialog = if replaces_newer {
-        let mut files: Vec<String> = offer.changed_since.iter().take(NAMED_FILES).map(|(file, changed)| format!("{file}   changed {}", stamp(Some(*changed)))).collect();
+        let mut files: Vec<String> = offer.changed_since.iter().take(NAMED_FILES).map(|(file, changed)| format!("{file}\n      changed {}", stamp(Some(*changed)))).collect();
         if offer.changed_since.len() > NAMED_FILES {
             files.push(format!("and {} more", offer.changed_since.len() - NAMED_FILES));
         }
         Dialog::new("Recover Unsaved Changes", "An auto-save holds changes that were never saved, but restoring it would also replace project files that changed outside it.", answer)
-            .extra(&format!("Auto-saved   {autosaved}\n{}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over them and keeps a copy of the current files in the local history.", files.join("\n")))
+            .extra(&format!("Auto-saved   {autosaved}\n\n{}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over them and keeps a copy of the current files in the local history.", files.join("\n")))
             .icon(Icon::Warning)
             .buttons(&[(Reply::No, "Keep Current Files"), (Reply::Yes, "Restore Auto-save")], Some(Reply::No))
     } else {
@@ -733,7 +733,7 @@ mod tests {
         let shown = crate::shell::confirm::shown_texts(&s).expect("the schematic work is still offered");
         assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"]);
         let extra = shown.extra.unwrap();
-        assert!(extra.contains("Auto-saved   ") && extra.contains("pic_programmer.kicad_pcb   changed "), "{extra}");
+        assert!(extra.contains("Auto-saved   ") && extra.contains("pic_programmer.kicad_pcb\n      changed "), "{extra}");
         press_enter(&mut s);
         assert_eq!((schematic(&directory), std::fs::read_to_string(directory.join("pic_programmer.kicad_pcb")).unwrap()), (saved, pulled));
         let (again, _) = asked_on_open(&directory);

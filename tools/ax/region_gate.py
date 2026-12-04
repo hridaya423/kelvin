@@ -1,5 +1,6 @@
 import collections
 import json
+import math
 import os
 import random
 import subprocess
@@ -69,9 +70,12 @@ def edit_gate(steps, seed):
     whole = [x1 - 5, y1 - 5, x2 + 5, y2 + 5]
     ids = lambda kind: [row["id"] for row in call("find", {"kind": kind, "fields": ["id"], "limit": 100000}).get(kind + "s", [])]
     tracks, vias = ids("track"), ids("via")
-    holes = [(row["pad"], row["x"], row["y"]) for row in call("find", {"kind": "pad", "fields": ["pad", "x", "y", "type"], "limit": 100000}).get("pads", []) if row["type"] == "npth"]
+    pads = call("find", {"kind": "pad", "fields": ["pad", "x", "y", "type"], "limit": 100000}).get("pads", [])
+    pads_of = collections.Counter(row["pad"].split(".")[0] for row in pads)
+    candidates = [row for row in pads if row["type"] == "npth" or (row["type"] == "pth" and pads_of[row["pad"].split(".")[0]] == 1)]
+    holes = [(row["pad"], row["x"], row["y"], drill / 2) for row in candidates for drill in [call("summary", {"of": row["pad"]}).get("drill_mm") or 0] if drill >= 1.5]
     kinds = ["part", "part", "track", "via", "delete", "undo", "redo"] + (["via by a hole", "part onto a hole"] if holes else [])
-    print(f"tracks {len(tracks)}, vias {len(vias)}, npth holes {len(holes)}")
+    print(f"tracks {len(tracks)}, vias {len(vias)}, holes of 1.5 mm or more {len(holes)}")
     call("check", {"box": whole, "per_rule": 1})
     seen, tally, differing = len(audited_since(0)), collections.Counter(), 0
     for step in range(steps):
@@ -87,13 +91,14 @@ def edit_gate(steps, seed):
         elif kind == "delete":
             calls = [{"command": "item.delete", "args": {"ids": ["id:" + tracks.pop(chance.randrange(len(tracks)))]}}]
         elif kind == "via by a hole":
-            pad, x, y = chance.choice(holes)
-            calls = [{"command": "board.add_via", "args": {"at": [round(x + chance.uniform(1.0, 3.5), 3), y], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
+            pad, x, y, radius = chance.choice(holes)
+            reach, angle = radius + 0.15 + chance.uniform(0, 0.3), chance.uniform(0, 2 * math.pi)
+            calls = [{"command": "board.add_via", "args": {"at": [round(x + reach * math.cos(angle), 3), round(y + reach * math.sin(angle), 3)], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
         elif kind == "part onto a hole":
-            pad, x, y = chance.choice(holes)
+            pad, x, y, radius = chance.choice(holes)
             part = chance.choice([part for part in parts if part["ref"] != pad.split(".")[0]])
-            offset = (chance.uniform(-3, 3), chance.uniform(-3, 3))
-            calls = [move(part["ref"], 0, (x + offset[0] - part["x"], y + offset[1] - part["y"]))]
+            reach, angle = radius + chance.uniform(0.5, 4), chance.uniform(0, 2 * math.pi)
+            calls = [move(part["ref"], 0, (x + reach * math.cos(angle) - part["x"], y + reach * math.sin(angle) - part["y"]))]
         else:
             calls = None
         if kind in ("undo", "redo"):

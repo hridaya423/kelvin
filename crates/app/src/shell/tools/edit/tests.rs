@@ -4,7 +4,9 @@ use kelvin_engine::sch::screen::SchItem;
 use super::*;
 use crate::shell::keymap::Action;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn items(s: &State) -> Vec<SchItem> {
     let design = s.engine.as_ref().unwrap().design();
@@ -14,10 +16,7 @@ fn items(s: &State) -> Vec<SchItem> {
 
 #[test]
 fn a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_back() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
@@ -62,10 +61,7 @@ fn a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_ba
 
 #[test]
 fn the_move_of_the_board_snaps_to_the_lines_of_the_angle_snap_mode_from_the_origin_of_the_drag() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -105,10 +101,7 @@ fn the_move_of_the_board_snaps_to_the_lines_of_the_angle_snap_mode_from_the_orig
 
 #[test]
 fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -138,10 +131,7 @@ fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
 
 #[test]
 fn allow_free_pads_lets_position_x_of_a_pad_in_the_properties_move_the_pad_alone() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -169,10 +159,7 @@ fn allow_free_pads_lets_position_x_of_a_pad_in_the_properties_move_the_pad_alone
 
 #[test]
 fn allow_free_pads_lets_the_orientation_of_a_pad_in_the_properties_turn_the_pad_alone() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);

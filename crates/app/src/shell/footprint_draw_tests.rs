@@ -3,7 +3,9 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, tools};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn drawings(s: &State) -> usize {
     s.footprint_editor.board.as_ref().map_or(0, |board| board.footprints[0].drawings.len())
@@ -11,10 +13,7 @@ fn drawings(s: &State) -> usize {
 
 #[test]
 fn the_footprint_editor_draws_shapes_into_the_open_footprint_and_refuses_zones_and_undo_takes_them_out() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
@@ -39,10 +38,7 @@ fn the_footprint_editor_draws_shapes_into_the_open_footprint_and_refuses_zones_a
 
 #[test]
 fn the_footprint_editor_imports_vector_graphics_into_the_open_footprint_in_one_group() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();

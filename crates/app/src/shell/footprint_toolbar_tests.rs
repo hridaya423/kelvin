@@ -13,7 +13,9 @@ use super::tools;
 use super::palette::Target;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const DOCUMENT: &str = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
 
 const KICAD_TOOLBAR: [&str; 51] = [
@@ -78,16 +80,13 @@ const NOT_IN_KELVIN: [&str; 1] = [
     "common.Control.toggleBoundingBoxes",
 ];
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
     s.open_library_footprint(DOCUMENT.into(), true);
-    Some(s)
+    s
 }
 
 fn items(rows: &[Row]) -> Vec<(&str, &Pick, Option<&'static str>)> {
@@ -102,7 +101,7 @@ fn items(rows: &[Row]) -> Vec<(&str, &Pick, Option<&'static str>)> {
 
 #[test]
 fn every_toolbar_action_of_the_footprint_editor_has_a_button_in_the_strip_or_an_entry_in_its_flyout() {
-    let Some(s) = loaded() else { return };
+    let s = loaded();
     assert_eq!(s.ui.view, View::Footprint);
     let strip: BTreeSet<&str> = FOOTPRINT_GROUPS.iter().flat_map(|group| group.iter().map(|action| s.keymap.binding(*action).id)).chain([s.keymap.binding(Action::ClearSelection).id]).collect();
     let rows = flyout_rows(&s, &FLYOUT);
@@ -135,7 +134,7 @@ fn orientations(s: &State) -> Vec<f64> {
 
 #[test]
 fn the_entries_of_the_flyout_run_their_action_in_the_footprint_editor() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let pads: Vec<Kiid> = s.footprint_editor.board.as_ref().unwrap().footprints[0].pads.iter().map(|pad| pad.uuid).collect();
     s.set_selection(pads[..1].iter().copied().collect());
     let before = orientations(&s);
@@ -161,7 +160,7 @@ fn the_entries_of_the_flyout_run_their_action_in_the_footprint_editor() {
 
 #[test]
 fn a_tool_of_the_footprint_editor_starts_or_its_entry_says_why_not() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     for group in FOOTPRINT_GROUPS {
         for action in group {
             s.run(*action);
@@ -182,10 +181,7 @@ fn a_tool_of_the_footprint_editor_starts_or_its_entry_says_why_not() {
 
 #[test]
 fn the_more_button_opens_the_flyout_under_the_strip_and_a_second_press_closes_it() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());

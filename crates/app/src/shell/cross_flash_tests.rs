@@ -3,15 +3,14 @@ use std::path::Path;
 
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn a_cross_probe_flashes_the_selection_every_half_second_and_ends_with_it_restored_only_with_the_setting_on() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     let wanted = HashSet::from([id]);
@@ -39,11 +38,8 @@ fn a_cross_probe_flashes_the_selection_every_half_second_and_ends_with_it_restor
 
 #[test]
 fn a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_gets_it_even_when_the_view_does_not_move() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     let reference = s.doc.components.iter().find(|component| !component.symbols.is_empty() && component.footprint_id.is_some()).expect("a placed component").reference.clone();
     let spec = super::sync_selection::footprint_spec(&reference);
 

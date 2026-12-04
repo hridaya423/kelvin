@@ -10,28 +10,27 @@ use super::keymap::Action;
 use super::sheet_sync::{self, Change};
 use super::{State, View};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn with_sheet() -> Option<(State, Kiid)> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn with_sheet() -> (State, Kiid) {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
     let document = s.sheets.as_ref().map(|_| ()).and_then(|()| {
-        let engine = s.engine.as_ref()?;
+        let engine = s.engine.as_ref().unwrap();
         let design = engine.design();
-        let current = design.schematic().hierarchy.first()?.screen;
-        Some(design.schematic().screens[current].file.file_name()?.to_string_lossy().into_owned())
-    })?;
+        let current = design.schematic().hierarchy.first().unwrap().screen;
+        Some(design.schematic().screens[current].file.file_name().unwrap().to_string_lossy().into_owned())
+    }).unwrap();
     s.engine_call(Call {
         command: "sheet.add".into(),
         args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }),
     });
-    let sheet = sheet_id(&s)?;
-    Some((s, sheet))
+    let sheet = sheet_id(&s).unwrap();
+    (s, sheet)
 }
 
 fn sheet_id(s: &State) -> Option<Kiid> {
@@ -91,7 +90,7 @@ fn page(s: &State) -> &sheet_sync::Page {
 
 #[test]
 fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_buttons_change_the_design_at_once() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let (mut s, sheet) = with_sheet();
     add_label(&mut s, "CLK", "input", 2_540_000);
     add_label(&mut s, "DATA", "output", 5_080_000);
     add_pin(&mut s, sheet, "STALE", "input");
@@ -153,7 +152,7 @@ fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_butto
 
 #[test]
 fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_pairs_them_again() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let (mut s, sheet) = with_sheet();
     add_label(&mut s, "CLK", "input", 2_540_000);
     add_label(&mut s, "DATA", "output", 5_080_000);
     add_pin(&mut s, sheet, "CLK", "input");
@@ -179,7 +178,7 @@ fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_p
 
 #[test]
 fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_names_its_file() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let (mut s, sheet) = with_sheet();
     add_label(&mut s, "CLK", "input", 2_540_000);
     s.run(Action::SyncAllSheetsPins);
     let dialog = s.sheet_sync.as_ref().expect("the dialog opens");
@@ -190,7 +189,7 @@ fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_n
 
 #[test]
 fn a_sheet_has_undefined_pins_until_each_pin_has_a_hierarchical_label_of_the_same_text() {
-    let Some((mut s, sheet)) = with_sheet() else { return };
+    let (mut s, sheet) = with_sheet();
     let undefined = |s: &State| {
         let design = s.engine.as_ref().unwrap().design();
         super::sheets::sheet_has_undefined_pins(design.schematic(), s.sheets.as_ref().unwrap(), sheet)

@@ -10,10 +10,8 @@ use serde_json::{Value, json};
 
 use super::{Body, Kind, Page, buses, constraints, field_names, layout, pin_map};
 
-fn project(name: &str) -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    let path = root.join("demos").join(name).join(format!("{name}.kicad_pro"));
-    path.is_file().then_some(path)
+fn project(name: &str) -> PathBuf {
+    PathBuf::from(crate::test_ref::demo(&format!("{name}/{name}.kicad_pro")))
 }
 
 fn pages(engine: &Engine, kind: Kind, units: EdaUnits) -> Vec<Page> {
@@ -32,7 +30,7 @@ fn index(pages: &[Page], title: &str) -> usize {
 
 #[test]
 fn a_typed_paste_clearance_splits_into_offset_and_ratio() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
     let at = index(&pages, "Solder Mask/Paste");
@@ -47,7 +45,7 @@ fn a_typed_paste_clearance_splits_into_offset_and_ratio() {
 
 #[test]
 fn the_defaults_page_sends_only_the_default_zone_properties_that_changed() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
     let at = index(&pages, "Defaults");
@@ -63,7 +61,7 @@ fn the_defaults_page_sends_only_the_default_zone_properties_that_changed() {
 #[test]
 fn ok_on_pages_that_nobody_touched_sends_no_command() {
     for name in ["pic_programmer", "video", "complex_hierarchy"] {
-        let Some(path) = project(name) else { return };
+        let path = project(name);
         let engine = Engine::open(&path).unwrap();
         for kind in [Kind::Board, Kind::Schematic] {
             for units in [EdaUnits::Mm, EdaUnits::Mils] {
@@ -78,7 +76,7 @@ fn ok_on_pages_that_nobody_touched_sends_no_command() {
 
 #[test]
 fn a_typed_constraint_sends_only_that_field_through_the_evaluator() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
     let at = index(&pages, "Constraints");
@@ -91,7 +89,7 @@ fn a_typed_constraint_sends_only_that_field_through_the_evaluator() {
 
 #[test]
 fn a_page_error_names_the_field_with_kicads_message() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
     let at = index(&pages, "Constraints");
@@ -109,7 +107,7 @@ fn a_page_error_names_the_field_with_kicads_message() {
 
 #[test]
 fn a_formatting_import_takes_kicads_fields_and_swaps_the_format() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
     let at = index(&pages, "Formatting");
@@ -136,7 +134,7 @@ fn ok_asks_about_a_template_name_with_white_space_at_an_end() {
 
 #[test]
 fn a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map() {
-    let Some(path) = project("pic_programmer") else { return };
+    let path = project("pic_programmer");
     let engine = Engine::open(&path).unwrap();
     let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
     let at = index(&pages, "Pin Conflicts Map");
@@ -174,7 +172,7 @@ fn the_custom_rules_page_opens_the_syntax_help_window_of_the_drc_rules() {
 
 #[test]
 fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when_it_changed() {
-    let Some(path) = project("complex_hierarchy") else { return };
+    let path = project("complex_hierarchy");
     let mut engine = Engine::open(&path).unwrap();
     for (kind, command) in [(Kind::Schematic, "sch.set_embedded_fonts"), (Kind::Board, "board.set_embedded_fonts")] {
         let mut pages = pages(&engine, kind, EdaUnits::Mm);
@@ -192,7 +190,7 @@ fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when
 #[test]
 fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_cancel_applies_nothing() {
     use crate::embedded_files::{Target, files_of};
-    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("setup-embedded") else { return };
+    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-embedded");
     let file = directory.join("setup-note.txt");
     std::fs::write(&file, "embedded by the setup page").unwrap();
     let held = |s: &crate::shell::State| files_of(s.engine.as_ref().unwrap(), &Target::Board).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
@@ -231,7 +229,7 @@ fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_ca
 fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_them_and_cancel_keeps_them() {
     use crate::shell::confirm::{self, Reply};
     use kelvin_engine::pcb::layer::PcbLayerId;
-    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("setup-removed-layer") else { return };
+    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-removed-layer");
     let items_on = |s: &crate::shell::State, layer: PcbLayerId| {
         let board = s.engine.as_ref().unwrap().design().pcb();
         board.drawings.iter().filter(|drawing| drawing.layer_set().contains(layer)).count() + board.zones.iter().filter(|zone| zone.layers.contains(layer)).count()

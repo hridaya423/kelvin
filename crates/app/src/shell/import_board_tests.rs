@@ -24,9 +24,9 @@ fn import_file(s: &mut State, file: &Path) -> String {
 
 #[test]
 fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats() {
-    let eagle = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd");
-    let cadstar = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa");
-    let Some((directory, mut s)) = project_copy("board-form").filter(|_| eagle.is_file() && cadstar.is_file()) else { return };
+    let eagle = Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd"));
+    let cadstar = Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa"));
+    let (directory, mut s) = project_copy("board-form");
     s.set_view(View::Board);
     assert_eq!(s.keymap.binding(Action::OpenNonKicadBoard).id, "pcbnew.EditorControl.openNonKicadBoard");
     s.run(Action::OpenNonKicadBoard);
@@ -42,7 +42,7 @@ fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_t
     let board_file = directory.join("pic_programmer.kicad_pcb");
     let mut seen = vec![std::fs::read_to_string(&board_file).unwrap()];
     for source in [eagle, cadstar] {
-        let (each, mut s) = project_copy("board-each").unwrap();
+        let (each, mut s) = project_copy("board-each");
         let wrote = import_file(&mut s, source);
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
@@ -55,7 +55,9 @@ fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_t
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-const ALTIUM: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/altium/eDP_adapter_dvt1_source/eDP_adapter_dvt1.PcbDoc";
+fn altium_path() -> &'static str {
+    crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/altium/eDP_adapter_dvt1_source/eDP_adapter_dvt1.PcbDoc")
+}
 
 fn rows(s: &State) -> Vec<(String, String)> {
     let form = s.palette.form.as_ref().expect("the layer dialog is open");
@@ -64,8 +66,8 @@ fn rows(s: &State) -> Vec<(String, String)> {
 
 #[test]
 fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_imports_the_board_with_the_chosen_mapping() {
-    let altium = Path::new(ALTIUM);
-    let Some((directory, mut s)) = project_copy("board-layers").filter(|_| altium.is_file()) else { return };
+    let altium = Path::new(altium_path());
+    let (directory, mut s) = project_copy("board-layers");
     s.set_view(View::Board);
     s.run(Action::OpenNonKicadBoard);
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
@@ -101,8 +103,8 @@ fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_import
 
 #[test]
 fn the_layer_dialog_starts_with_the_saved_keep_names_choice_and_the_advanced_setting_skips_it() {
-    let altium = Path::new(ALTIUM);
-    let Some((directory, mut s)) = project_copy("board-layers-keep").filter(|_| altium.is_file()) else { return };
+    let altium = Path::new(altium_path());
+    let (directory, mut s) = project_copy("board-layers-keep");
     s.set_view(View::Board);
     s.ui.pcbnew.import_keep_kicad_layer_names = true;
     s.run(Action::OpenNonKicadBoard);

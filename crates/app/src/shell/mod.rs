@@ -3284,7 +3284,7 @@ fn generate_rule_areas_scene(s: &mut State) {
 }
 
 fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
-    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    let source = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/issue21184"));
     let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     if std::fs::create_dir_all(&dir).is_err() {
@@ -3303,7 +3303,7 @@ fn multichannel_scene(s: &mut State, action: &'static str, select_reference: boo
 }
 
 fn paste_special_scene(s: &mut State) {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let Ok(opened) = open::open(path, s.look(), None) else { return };
     s.install(opened);
     s.set_view(View::Board);
@@ -4189,7 +4189,7 @@ Produce PCB")),
         s.ui.view = View::Board;
         tools::draw_action(s, Action::DrawReferenceImage);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("file", "D:/kelvin/snaps/board/microwave-polygon-file.png");
+            form.fill("file", crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png"));
         }
         palette::form::check(s);
         palette::form::apply(s);
@@ -4197,7 +4197,7 @@ Produce PCB")),
     }),
     ("reference-image-point-editor", |s| {
         s.set_view(View::Board);
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png") }) });
         let image = s.last_added.first().copied();
         if let Some(id) = image {
             s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
@@ -4206,7 +4206,7 @@ Produce PCB")),
     }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
-        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        let png = std::fs::read(crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png")).expect("the reference image is read");
         s.ui.pointer = Some([720.0, 420.0]);
         s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
@@ -4604,7 +4604,7 @@ Produce PCB")),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-        s.choose_symbols_to_import("Amplifier_Operational".into(), "D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym".into());
+        s.choose_symbols_to_import("Amplifier_Operational".into(), crate::test_ref::corpus("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").into());
         confirm::mark_rows(s, None, false);
     }),
     ("update-symbol-fields", |s| {

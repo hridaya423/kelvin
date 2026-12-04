@@ -4,19 +4,18 @@ use rune::Tx;
 
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn editor() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn editor() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     s.open_fp_fields();
-    Some(s)
+    s
 }
 
 fn choose_layer(s: &mut State, row: usize, name: &str, tx: &mut Tx) {
@@ -31,7 +30,7 @@ fn fields(s: &State) -> Vec<(String, String)> {
 
 #[test]
 fn the_fields_table_adds_edits_and_deletes_fields_and_ok_writes_them_as_one_undo_step() {
-    let Some(mut s) = editor() else { return };
+    let mut s = editor();
     let before = fields(&s);
     assert_eq!(s.fp_fields.as_ref().map(|t| t.rows.len()), Some(before.len()));
     let mut tx = Tx::default();
@@ -55,7 +54,7 @@ fn the_fields_table_adds_edits_and_deletes_fields_and_ok_writes_them_as_one_undo
 
 #[test]
 fn a_mandatory_field_is_not_deleted_and_its_name_does_not_open_and_cancel_changes_nothing() {
-    let Some(mut s) = editor() else { return };
+    let mut s = editor();
     let before = fields(&s);
     let mut tx = Tx::default();
     s.fp_fields_begin(0, 0, None, &mut tx);
@@ -73,7 +72,7 @@ fn a_mandatory_field_is_not_deleted_and_its_name_does_not_open_and_cancel_change
 
 #[test]
 fn a_reference_with_a_space_is_refused_with_the_message_of_the_field_validator_and_the_table_stays_open() {
-    let Some(mut s) = editor() else { return };
+    let mut s = editor();
     let before = fields(&s);
     let mut tx = Tx::default();
     s.fp_fields_begin(0, 1, Some("R 1"), &mut tx);
@@ -86,7 +85,7 @@ fn a_reference_with_a_space_is_refused_with_the_message_of_the_field_validator_a
 
 #[test]
 fn the_layer_cell_is_a_read_only_list_of_all_layers_and_the_orientation_cell_a_combobox_of_four_angles() {
-    let Some(mut s) = editor() else { return };
+    let mut s = editor();
     let mut tx = Tx::default();
     s.fp_fields_begin(1, 7, Some("x"), &mut tx);
     let table = s.fp_fields.as_ref().unwrap();

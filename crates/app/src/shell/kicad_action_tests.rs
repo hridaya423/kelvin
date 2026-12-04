@@ -6,7 +6,9 @@ use rune::{Key, KeyEvent, Mods, Tx};
 use super::keymap::{Area, Keymap, Preset, kicad_chord};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 const SHARED_WITH_THE_BOARD_EDITOR: [&str; 21] = [
     "pcbnew.EditorControl.EditFpInFpEditor",
@@ -67,13 +69,12 @@ fn press(s: &mut State, chord: &str) -> bool {
     super::on_key(s, &event(chord), &mut Tx::default())
 }
 
-fn loaded() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn loaded() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.keymap = Keymap::new(Preset::KiCad);
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 fn footprint(s: &State, reference: &str) -> kelvin_engine::pcb::footprint::Footprint {
@@ -130,7 +131,7 @@ fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
         let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();
         assert!(reached.contains(&id), "{area:?} on {chord} reaches {reached:?}");
     }
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     select(&mut s, &["R1"]);
     let selected = s.selected.clone();
     assert!(!selected.is_empty());
@@ -143,7 +144,7 @@ fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
 
 #[test]
 fn rotate_flip_lock_and_swap_keys_change_the_selected_footprints_and_say_why_when_nothing_is_selected() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.set_selection(Default::default());
     let toasts = s.ui.toasts.len();
     assert!(press(&mut s, "r"), "the key is taken");
@@ -168,7 +169,7 @@ fn rotate_flip_lock_and_swap_keys_change_the_selected_footprints_and_say_why_whe
 
 #[test]
 fn the_key_of_an_action_that_needs_a_selection_toasts_the_reason_and_the_key_of_a_second_action_on_one_chord_takes_the_enabled_one() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.set_selection(Default::default());
     let toasts = s.ui.toasts.len();
     press(&mut s, "shift+delete");
@@ -223,7 +224,7 @@ fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_act
 
 #[test]
 fn edit_vertices_opens_the_corner_pane_that_follows_the_selection_and_each_edited_cell_applies_in_one_undo_step() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.set_selection(Default::default());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
     assert!(s.vertex_pane.is_none(), "nothing is selected");
@@ -258,7 +259,7 @@ fn edit_vertices_opens_the_corner_pane_that_follows_the_selection_and_each_edite
 
 #[test]
 fn edit_vertices_in_the_footprint_editor_moves_a_corner_of_a_polygon_of_the_open_footprint() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     let document = s.footprint_editor.open.clone().expect("a footprint is open");
@@ -285,7 +286,7 @@ fn edit_vertices_in_the_footprint_editor_moves_a_corner_of_a_polygon_of_the_open
 #[test]
 fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns_and_the_table() {
     use kelvin_engine::pcb::item::Drawing;
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     super::tools::table_cells_scene(&mut s);
     let (table, columns, count) = match s.engine.as_ref().unwrap().design().pcb().drawings.iter().rev().find_map(|d| match d { Drawing::Table(t) => Some(t), _ => None }) {
         Some(t) => (t.uuid, t.col_count as usize, t.cells.iter().map(|c| c.textbox.uuid).collect::<Vec<_>>()),
@@ -305,7 +306,7 @@ fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns
 
 #[test]
 fn enter_and_end_click_and_double_click_at_the_cursor_when_no_other_action_of_the_key_is_enabled() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     let at = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
         kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(kelvin_engine::geom::V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2)),
@@ -324,11 +325,8 @@ fn enter_and_end_click_and_double_click_at_the_cursor_when_no_other_action_of_th
 #[test]
 fn select_rows_columns_and_table_work_on_the_cells_of_a_schematic_table() {
     use kelvin_engine::sch::screen::SchItem;
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.keymap = Keymap::new(Preset::KiCad);
     s.set_view(View::Schematic);
     let document = {

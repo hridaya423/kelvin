@@ -336,7 +336,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     fn opened(directory: &Path) -> State {
         let mut s = State::blank();
@@ -347,7 +349,7 @@ mod tests {
 
     #[test]
     fn an_edit_is_written_as_an_autosave_file_and_the_next_open_offers_it_and_restore_brings_it_back() {
-        let Some(source) = Path::new(PIC).parent().filter(|source| source.is_dir()) else { return };
+        let source = Path::new(pic_path()).parent().unwrap();
         let directory = scratch("recovery");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
@@ -376,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy() {
-        let Some(source) = Path::new(PIC).parent().filter(|source| source.is_dir()) else { return };
+        let source = Path::new(pic_path()).parent().unwrap();
         let directory = scratch("unchecked");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();

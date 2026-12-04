@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::footprint::Footprint;
 use rune::Mods;
@@ -9,11 +7,8 @@ use crate::shell::keymap::Action;
 use crate::shell::open;
 use crate::shell::tools::commit_move;
 
-pub(in crate::shell::tools) fn pic(name: &str) -> Option<State> {
-    let source = PathBuf::from(std::env::var("KELVIN_REF").ok()?).join("kicad/demos/pic_programmer");
-    if !source.is_dir() {
-        return None;
-    }
+pub(in crate::shell::tools) fn pic(name: &str) -> State {
+    let source = crate::test_ref::reference("kicad/demos/pic_programmer");
     let copy = std::env::temp_dir().join(format!("kelvin-craft-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&copy).unwrap();
     for entry in std::fs::read_dir(&source).unwrap() {
@@ -26,7 +21,7 @@ pub(in crate::shell::tools) fn pic(name: &str) -> Option<State> {
     s.install(open::open(&copy.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     scene(&mut s, [95.0, 115.0], 18.0);
-    Some(s)
+    s
 }
 
 fn part(s: &State, reference: &str) -> Footprint {
@@ -50,7 +45,7 @@ fn drag_to(s: &mut State, at: V2, mods: Mods) {
 
 #[test]
 fn a_move_near_the_pad_column_lands_on_it_and_shift_leaves_kicads_snap() {
-    let Some(mut s) = pic("column") else { return };
+    let mut s = pic("column");
     let column = part(&s, "R1").pos.x;
     let from = carry(&mut s, "R6");
     assert_ne!(from.x, column, "R6 starts beside the column");
@@ -67,7 +62,7 @@ fn a_move_near_the_pad_column_lands_on_it_and_shift_leaves_kicads_snap() {
 
 #[test]
 fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
-    let Some(mut s) = pic("nudge") else { return };
+    let mut s = pic("nudge");
     let column = part(&s, "R1").pos.x;
     let from = carry(&mut s, "R6");
     drag_to(&mut s, V2::new(column + 60_000, from.y - 500_000), Mods::default());
@@ -79,7 +74,7 @@ fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
 
 #[test]
 fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_board_outline() {
-    let Some(s) = pic("outline") else { return };
+    let s = pic("outline");
     let b = s.engine.as_ref().unwrap().design().pcb();
     let found: Vec<(Extent, [bool; 2])> = outline(b).into_iter().map(|t| (t.extent, t.axes)).collect();
     let mut all: Option<Extent> = None;
@@ -103,7 +98,7 @@ fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_boa
 
 #[test]
 fn a_swept_part_never_gains_a_courtyard_clash_from_the_magnet() {
-    let Some(mut s) = pic("courtyard") else { return };
+    let mut s = pic("courtyard");
     let moving = part(&s, "R6").uuid;
     let from = carry(&mut s, "R6");
     let smart = prepare(&s, &[moving], None).expect("targets for R6");
@@ -128,7 +123,7 @@ fn a_swept_part_never_gains_a_courtyard_clash_from_the_magnet() {
 
 #[test]
 fn flipping_the_view_or_hiding_a_layer_in_a_move_makes_new_targets() {
-    let Some(mut s) = pic("stale") else { return };
+    let mut s = pic("stale");
     let moving = part(&s, "R6").uuid;
     carry(&mut s, "R6");
     let first = prepare(&s, &[moving], None).expect("targets");

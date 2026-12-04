@@ -11,7 +11,9 @@ use super::palette::{Target, disabled};
 use super::tools::{Area, Modifiers, click_at_cursor, editor, per_point, screen};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 struct Fixture {
     s: State,
@@ -26,15 +28,14 @@ fn track(s: &mut State, y: i64) -> Kiid {
     std::mem::take(&mut s.last_added).into_iter().next().expect("the track is added")
 }
 
-fn fixture() -> Option<Fixture> {
-    Path::new(PIC).is_file().then_some(())?;
+fn fixture() -> Fixture {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     let (first, second, outside) = (track(&mut s, 90_000_000), track(&mut s, 93_000_000), track(&mut s, 110_000_000));
     s.engine_call(Call { command: "board_item.group".into(), args: json!({ "ids": [first.to_string(), second.to_string()] }) });
     let group = s.engine.as_ref().unwrap().design().pcb().groups.last().expect("the group exists").uuid;
-    Some(Fixture { s, first, second, outside, group })
+    Fixture { s, first, second, outside, group }
 }
 
 fn picked(s: &State, x: i32, y: i32) -> Vec<Kiid> {
@@ -47,7 +48,7 @@ fn on(first: bool) -> (i32, i32) {
 
 #[test]
 fn a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in_place_of_its_members() {
-    let Some(f) = fixture() else { return };
+    let f = fixture();
     let (x, y) = on(true);
     assert_eq!(picked(&f.s, x, y), [f.group], "the click on a member takes the group");
     assert_eq!(picked(&f.s, 155_000_000, 110_000_000), [f.outside], "a track of no group stays itself");
@@ -57,7 +58,7 @@ fn a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in
 
 #[test]
 fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
-    let Some(mut f) = fixture() else { return };
+    let mut f = fixture();
     f.s.set_selection(HashSet::from([f.group]));
     assert!(disabled(&f.s, &Target::Command(Action::GroupEnter)).is_none(), "one selected group can be entered");
     assert!(disabled(&f.s, &Target::Command(Action::GroupLeave)).is_some(), "no group is entered yet");
@@ -74,7 +75,7 @@ fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
 
 #[test]
 fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_selection_is_cleared() {
-    let Some(mut f) = fixture() else { return };
+    let mut f = fixture();
     f.s.set_selection(HashSet::from([f.group]));
     f.s.run(Action::GroupEnter);
     f.s.ui.pointer = Some(screen(&f.s, V2::new(155_000_000, 110_000_000)));
@@ -91,7 +92,7 @@ fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_se
 
 #[test]
 fn a_double_click_on_a_member_of_a_group_enters_the_group() {
-    let Some(mut f) = fixture() else { return };
+    let mut f = fixture();
     let (x, y) = on(true);
     f.s.ui.pointer = Some(screen(&f.s, V2::new(x, y)));
     click_at_cursor(&mut f.s, false);
@@ -103,7 +104,7 @@ fn a_double_click_on_a_member_of_a_group_enters_the_group() {
 
 #[test]
 fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_painter_and_a_group_that_is_neither_gets_none() {
-    let Some(mut f) = fixture() else { return };
+    let mut f = fixture();
     let frames = |s: &State| super::tools::overlay(s).len();
     assert_eq!(frames(&f.s), 0, "no group is selected or entered");
     f.s.set_selection(HashSet::from([f.group]));
@@ -123,7 +124,7 @@ fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_paint
 
 #[test]
 fn a_group_selected_on_its_own_and_an_entered_group_get_the_frame_and_the_members_of_an_entered_group_do_not() {
-    let Some(mut f) = fixture() else { return };
+    let mut f = fixture();
     assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "no frame while no group is selected or entered");
     f.s.set_selection(HashSet::from([f.group]));
     assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "a group selected on its own gets the frame");

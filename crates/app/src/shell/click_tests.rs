@@ -7,15 +7,14 @@ use super::keymap::Action;
 use super::tools::{self, Active};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_click_and_double_click_actions_select_at_the_cursor_and_open_the_inspector_and_a_running_tool_keeps_them() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     s.set_view(View::Board);
     let at = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
@@ -60,12 +59,9 @@ fn click_tracks_with_the_delete_tool(s: &mut State) -> (usize, usize) {
 
 #[test]
 fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_also_before_the_canvas_took_a_press() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
-        s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+        s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
         s.manager.shown = false;
         s.set_view(View::Board);
     });
@@ -93,11 +89,8 @@ fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_als
 fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_on_that_field() {
     use kelvin_engine::sch::bounding_box::symbol_field_bbox;
     use kelvin_engine::sch::screen::SchItem;
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     s.set_view(View::Schematic);
     let (id, center, name) = {
@@ -128,7 +121,7 @@ fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_o
 
 #[test]
 fn the_enter_key_clicks_in_the_symbol_editor_and_the_delete_tool_removes_the_shape_under_the_cursor() {
-    let Some(mut s) = super::symbol_editor::tests::editor() else { return };
+    let mut s = super::symbol_editor::tests::editor();
     s.open_library_symbol("74xx:74LS280".into(), true);
     s.canvases[super::SYMBOL].set_viewport([1200.0, 800.0]);
     let (id, at) = s.symbol_editor.parts.iter().filter(|part| part.shape).find_map(|part| part.anchors.first().map(|anchor| (part.id, anchor.pos))).expect("the symbol has a shape with an anchor");
@@ -146,11 +139,8 @@ fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_sel
     use kelvin_engine::sch::bounding_box::{field_shown_text, sheet_field_bbox, symbol_field_bbox};
     use kelvin_engine::sch::field::FieldParent;
     use kelvin_engine::sch::screen::SchItem;
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     s.set_view(View::Schematic);
     let (symbol, sheet) = {
@@ -193,12 +183,11 @@ fn a_double_click_on_the_field_of_a_directive_label_opens_that_field() {
     use kelvin_engine::sch::field::FieldParent;
     use kelvin_engine::sch::label::LabelKind;
     use kelvin_engine::sch::screen::SchItem;
-    const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
-    if !Path::new(JETSON).is_file() {
-        return;
+    fn jetson_path() -> &'static str {
+        crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro")
     }
     let mut s = State::blank();
-    s.install(open::open(Path::new(JETSON), s.look(), None).unwrap());
+    s.install(open::open(Path::new(jetson_path()), s.look(), None).unwrap());
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     s.set_view(View::Schematic);
     super::sheets::show_sheet_with(&mut s, super::sheets::directive_label);

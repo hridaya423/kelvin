@@ -3,15 +3,16 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.run(Action::ToggleNetNavigator);
-    Some(s)
+    s
 }
 
 fn flipped_open(s: &mut State) {
@@ -25,7 +26,7 @@ fn flipped_open(s: &mut State) {
 
 #[test]
 fn the_panel_lists_the_nets_of_the_schematic_and_the_action_shows_and_hides_it() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     let navigator = s.net_navigator.as_ref().expect("the action shows the panel");
     assert_eq!(navigator.root, "Nets");
     assert!(navigator.nets.len() > 10, "{} nets", navigator.nets.len());
@@ -36,7 +37,7 @@ fn the_panel_lists_the_nets_of_the_schematic_and_the_action_shows_and_hides_it()
 
 #[test]
 fn a_click_on_an_item_shows_its_sheet_selects_it_and_the_next_and_previous_actions_walk_the_items() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     flipped_open(&mut s);
     let leaves: Vec<_> = s.net_navigator.as_ref().unwrap().nets.iter().flat_map(|net| net.sheets.iter().flat_map(|sheet| sheet.leaves.iter())).map(|leaf| (leaf.id, leaf.parent.unwrap_or(leaf.id), leaf.sheet)).collect();
     assert!(leaves.len() > 3);
@@ -56,7 +57,7 @@ fn a_click_on_an_item_shows_its_sheet_selects_it_and_the_next_and_previous_actio
 
 #[test]
 fn find_net_puts_the_net_of_the_selection_in_the_filter_and_lists_that_net_alone() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     s.run(Action::FindNetInNavigator);
     assert!(s.ui.toasts.iter().any(|toast| toast.detail == "No connected net selected."), "nothing is selected");
     let (name, id, sheet) = {
@@ -75,7 +76,7 @@ fn find_net_puts_the_net_of_the_selection_in_the_filter_and_lists_that_net_alone
 
 #[test]
 fn a_single_item_selected_on_the_canvas_selects_its_row_in_the_tree_and_opens_its_net_and_sheet() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     let (id, parent) = {
         let navigator = s.net_navigator.as_ref().unwrap();
         let leaf = navigator.nets.iter().flat_map(|net| net.sheets.iter().flat_map(|sheet| sheet.leaves.iter())).find(|leaf| leaf.parent.is_some()).expect("a pin of a symbol is in the tree");
@@ -96,7 +97,7 @@ fn a_single_item_selected_on_the_canvas_selects_its_row_in_the_tree_and_opens_it
 
 #[test]
 fn listing_the_nets_for_a_typed_filter_narrows_the_list() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     s.net_navigator.as_mut().unwrap().filter = rune::TextEdit::new("VCC");
     super::net_navigator::refresh(&mut s);
     assert!(s.net_navigator.as_ref().unwrap().nets.iter().all(|net| net.name.contains("VCC")), "the filter narrows the list");
@@ -105,7 +106,7 @@ fn listing_the_nets_for_a_typed_filter_narrows_the_list() {
 #[test]
 #[ignore = "time measure for the polish phase"]
 fn listing_the_nets_for_a_typed_filter_takes_well_under_a_key_interval() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     s.net_navigator.as_mut().unwrap().filter = rune::TextEdit::new("VCC");
     let started = std::time::Instant::now();
     for _ in 0..5 {

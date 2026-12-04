@@ -4,15 +4,16 @@ use super::keymap::Action;
 use super::palette::form::{self, Form, Input};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const ACTION: &str = "pcbnew.ModuleEditor.createFootprint";
 
-fn editor() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn editor() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.show_footprint_editor();
-    Some(s)
+    s
 }
 
 fn slot(form: &Form, label: &str) -> &'static str {
@@ -31,7 +32,7 @@ fn page(s: &mut State, press: &str) {
 
 #[test]
 fn create_footprint_opens_the_wizard_with_pages_and_exports_the_built_footprint_to_the_editor() {
-    let Some(mut s) = editor() else { return };
+    let mut s = editor();
     assert!(super::kicad_action::disabled(&s, ACTION).is_none());
     s.run(Action::Command(ACTION));
     let form = s.palette.form.as_mut().expect("the wizard opens");

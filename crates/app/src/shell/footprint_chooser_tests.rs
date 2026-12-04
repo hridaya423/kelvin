@@ -2,14 +2,13 @@ use std::path::Path;
 
 use super::{State, View, chooser, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_footprint_chooser_lists_the_libraries_and_a_click_opens_one_to_show_its_footprints() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -40,10 +39,7 @@ fn wait_for_3d(s: &mut State) {
 
 #[test]
 fn the_3d_tab_builds_the_footprint_with_its_model_on_a_board_of_its_own_and_follows_the_cursor() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -76,10 +72,7 @@ fn the_3d_tab_builds_the_footprint_with_its_model_on_a_board_of_its_own_and_foll
 
 #[test]
 fn expand_all_and_collapse_all_open_and_close_every_library_of_the_footprint_chooser() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -104,10 +97,7 @@ fn expand_all_and_collapse_all_open_and_close_every_library_of_the_footprint_cho
 
 #[test]
 fn a_right_click_on_a_row_of_the_footprint_chooser_offers_expand_all_and_collapse_all() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -119,10 +109,7 @@ fn a_right_click_on_a_row_of_the_footprint_chooser_offers_expand_all_and_collaps
 
 #[test]
 fn the_footprint_chooser_lists_recently_used_footprints_first_preselects_the_latest_and_says_no_footprint_selected_otherwise() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;

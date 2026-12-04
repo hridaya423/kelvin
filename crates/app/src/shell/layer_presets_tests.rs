@@ -6,15 +6,16 @@ use serde_json::json;
 use super::layers_panel::presets;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     s.appearance.hidden = std::collections::HashSet::from([kelvin_engine::settings::layer_ids::LAYER_DRC_EXCLUSION, kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA]);
-    Some(s)
+    s
 }
 
 fn key(s: &mut State, key: Key, shift: bool, cmd: bool) -> bool {
@@ -27,7 +28,7 @@ fn visible(s: &State, name: &str) -> bool {
 
 #[test]
 fn the_built_in_presets_are_listed_in_the_order_of_the_names_and_a_preset_sets_the_layers_and_the_flip() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     let names: Vec<String> = presets::all(&s).into_iter().map(|preset| preset.name).collect();
     assert_eq!(names, ["All Copper Layers", "All Layers", "Back Assembly View", "Back Layers", "Front Assembly View", "Front Layers", "Inner Copper Layers", "No Layers"]);
     presets::apply(&mut s, "Back Layers");
@@ -46,7 +47,7 @@ fn the_built_in_presets_are_listed_in_the_order_of_the_names_and_a_preset_sets_t
 
 #[test]
 fn the_presets_of_the_project_file_join_the_list_and_apply_their_layers_and_active_layer() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     let copper: Vec<i64> = s.doc.layers.iter().filter(|layer| layer.name == "top_layer").map(|layer| i64::from(layer.id.0)).collect();
     let engine = s.engine.as_mut().unwrap();
     engine.project.as_mut().unwrap().file.set("board.layer_presets", json!([{ "name": "Top only", "activeLayer": copper[0], "flipBoard": false, "layers": copper, "renderLayers": [] }]));
@@ -59,7 +60,7 @@ fn the_presets_of_the_project_file_join_the_list_and_apply_their_layers_and_acti
 
 #[test]
 fn ctrl_tab_opens_the_switcher_on_the_last_used_preset_tab_walks_the_list_and_enter_applies_it() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     presets::apply(&mut s, "Front Layers");
     presets::apply(&mut s, "Back Layers");
     assert_eq!(presets::mru(&s)[..2], ["Back Layers", "Front Layers"], "the last applied preset comes first");
@@ -77,7 +78,7 @@ fn ctrl_tab_opens_the_switcher_on_the_last_used_preset_tab_walks_the_list_and_en
 
 #[test]
 fn escape_closes_the_switcher_without_a_change() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     presets::apply(&mut s, "Back Layers");
     let before = presets::current(&s);
     key(&mut s, Key::Tab, false, true);
@@ -91,7 +92,7 @@ fn escape_closes_the_switcher_without_a_change() {
 fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_the_order_of_use() {
     use super::BOARD;
     use super::layers_panel::viewports;
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     s.canvases[BOARD].set_viewport([1000.0, 600.0]);
     s.canvases[BOARD].jump_to(([50_000_000.0, 40_000_000.0], 1e-5));
     s.appearance.viewports.name = rune::TextEdit::new("Left half");
@@ -125,7 +126,7 @@ fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_
 
 #[test]
 fn the_check_mark_goes_to_the_first_preset_in_the_order_of_the_names_whatever_its_kind() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     presets::apply(&mut s, "Front Layers");
     for name in ["Zzz copy", "Aaa copy"] {
         s.appearance.preset_name = rune::TextEdit::new(name);
@@ -139,7 +140,7 @@ fn the_check_mark_goes_to_the_first_preset_in_the_order_of_the_names_whatever_it
 #[test]
 fn a_built_in_preset_matches_only_with_the_default_objects_and_applies_the_objects_of_the_last_built_in_choice() {
     use kelvin_engine::settings::layer_ids::{LAYER_PADS, LAYER_ZONES};
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     presets::apply(&mut s, "Front Layers");
     assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"));
     s.appearance.set_visible(LAYER_PADS, false);
@@ -159,7 +160,7 @@ fn a_built_in_preset_matches_only_with_the_default_objects_and_applies_the_objec
 
 #[test]
 fn a_saved_preset_holds_every_layer_bit_of_the_visible_set_including_layers_that_the_board_does_not_enable() {
-    let Some(mut s) = opened() else { return };
+    let mut s = opened();
     let enabled: Vec<i64> = s.doc.layers.iter().map(|row| i64::from(row.id.0)).collect();
     assert!(enabled.len() < 60, "the board does not enable every layer");
     s.appearance.preset_name = rune::TextEdit::new("Everything");

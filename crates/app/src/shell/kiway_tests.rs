@@ -4,17 +4,20 @@ use super::kiway::{Frame, Mail};
 use super::sync_selection::footprint_spec;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-const HIERARCHY: &str = "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
+fn hierarchy_path() -> &'static str {
+    crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
+}
 
-fn opened(project: &str, view: View) -> Option<State> {
-    Path::new(project).is_file().then_some(())?;
+fn opened(project: &str, view: View) -> State {
     let mut s = State::blank();
     s.install(open::open(Path::new(project), s.look(), None).unwrap());
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     s.set_view(view);
-    Some(s)
+    s
 }
 
 fn first_footprint(s: &State) -> (String, kelvin_engine::kiid::Kiid) {
@@ -24,7 +27,7 @@ fn first_footprint(s: &State) -> (String, kelvin_engine::kiid::Kiid) {
 
 #[test]
 fn a_selection_mail_reaches_the_frame_and_obeys_the_cross_probing_setting() {
-    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let mut s = opened(pic_path(), View::Board);
     let (reference, id) = first_footprint(&s);
     let mut payload = format!("$SELECT: 0,{}", footprint_spec(&reference));
     s.ui.pcbnew.base.params.cross_probing_on_selection = false;
@@ -40,7 +43,7 @@ fn a_selection_mail_reaches_the_frame_and_obeys_the_cross_probing_setting() {
 
 #[test]
 fn the_net_mails_highlight_the_nets_on_the_board_and_the_clear_mail_removes_them() {
-    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let mut s = opened(pic_path(), View::Board);
     let named: Vec<(i32, String)> = s.doc.nets.iter().filter(|net| net.code > 0 && net.pads > 1).take(2).map(|net| (net.code, net.name.clone())).collect();
     assert_eq!(named.len(), 2);
     let mut one = format!("$NET: \"{}\"", named[0].1);
@@ -64,7 +67,7 @@ fn the_net_mails_highlight_the_nets_on_the_board_and_the_clear_mail_removes_them
 
 #[test]
 fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_file() {
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let component = s.doc.components.iter().find(|component| !component.symbols.is_empty() && component.symbols.iter().all(|symbol| symbol.sheet != s.sheets.as_ref().unwrap().current)).expect("a symbol on another sheet").clone();
     let mut part = format!("$PART: \"{}\"", component.reference);
     s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut part);
@@ -97,7 +100,7 @@ fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_fil
 
 #[test]
 fn the_command_mails_open_the_library_tables_the_rules_page_and_start_the_checks() {
-    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let mut s = opened(pic_path(), View::Board);
     let mut config = "$CONFIG".to_owned();
     s.express_mail(Frame::Board, Mail::CrossProbe, &mut config);
     assert_eq!(s.library_tables.as_ref().map(|tables| tables.kind), Some(crate::library_tables::TableKind::Footprint));
@@ -122,7 +125,7 @@ fn the_command_mails_open_the_library_tables_the_rules_page_and_start_the_checks
 
 #[test]
 fn the_save_mails_write_the_changed_documents_and_answer_success() {
-    let Some((directory, mut s)) = super::dialog_tests::project_copy("save-mail") else { return };
+    let (directory, mut s) = super::dialog_tests::project_copy("save-mail");
     let (board_file, sheet_file) = (directory.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_sch"));
     let (board_before, sheet_before) = (std::fs::read(&board_file).unwrap(), std::fs::read(&sheet_file).unwrap());
     let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
@@ -152,7 +155,7 @@ fn the_save_mails_write_the_changed_documents_and_answer_success() {
 
 #[test]
 fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
-    let Some(mut s) = opened(PIC, View::Schematic) else { return };
+    let mut s = opened(pic_path(), View::Schematic);
     let mut payload = String::new();
     s.express_mail(Frame::Schematic, Mail::SchGetNetlist, &mut payload);
     assert!(payload.starts_with("(export
@@ -167,7 +170,7 @@ fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
 
 #[test]
 fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_changes_nothing_else() {
-    let Some((directory, mut s)) = super::dialog_tests::project_copy("update-links") else { return };
+    let (directory, mut s) = super::dialog_tests::project_copy("update-links");
     let board_file = directory.join("pic_programmer.kicad_pcb");
     let text = std::fs::read_to_string(&board_file).unwrap();
     let start = text.find("(path \"").expect("a footprint with a path") + "(path \"".len();
@@ -190,7 +193,7 @@ fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_cha
 
 #[test]
 fn the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_unknown_references() {
-    let Some((directory, mut s)) = super::dialog_tests::project_copy("assign-mail") else { return };
+    let (directory, mut s) = super::dialog_tests::project_copy("assign-mail");
     let footprints = |s: &State| {
         let answer = s.engine.as_ref().unwrap().query("footprint.assignments", &serde_json::json!({})).unwrap();
         answer["components"].as_array().unwrap().iter().map(|component| (component["reference"].as_str().unwrap().to_owned(), component["footprint"].as_str().unwrap().to_owned())).collect::<Vec<_>>()
@@ -218,7 +221,7 @@ fn the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_
 fn the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_other_items() {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let schematic = s.engine.as_ref().unwrap().design().schematic.clone().unwrap();
     let path = &schematic.hierarchy[0];
     let screen = &schematic.screens[path.screen].screen;
@@ -259,7 +262,7 @@ fn the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_
 #[test]
 fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_library() {
     use kelvin_engine::library::LibraryKind;
-    let Some(mut s) = opened(PIC, View::Schematic) else { return };
+    let mut s = opened(pic_path(), View::Schematic);
     let libraries = s.engine.as_ref().unwrap().libraries();
     let symbol_row = libraries.chooser_rows(LibraryKind::Symbol).next().expect("a symbol library").clone();
     let footprint_row = libraries.chooser_rows(LibraryKind::Footprint).next().expect("a footprint library").clone();
@@ -295,7 +298,7 @@ fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_l
 
 #[test]
 fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_found() {
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let (component, number) = s.doc.components.iter().find_map(|component| s.pin_of(&component.reference, "1").map(|_| (component.clone(), "1"))).expect("a symbol with a pin 1");
     let (pin, sheet) = s.pin_of(&component.reference, number).unwrap();
     let status = |s: &State| s.sheets.as_ref().unwrap().status_text.clone().unwrap();
@@ -328,7 +331,7 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
 
 #[test]
 fn a_selected_symbol_pin_brightens_its_own_drawing_and_not_the_pins_of_the_symbol_around_it() {
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
     let (pin, sheet) = s.pin_of(&component.reference, "1").unwrap();
     s.go_to_sheet(sheet);
@@ -343,7 +346,7 @@ fn a_selected_symbol_pin_brightens_its_own_drawing_and_not_the_pins_of_the_symbo
 fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail() {
     use kelvin_engine::sch::lib_symbol::LibItem;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let found: Option<(String, String, String, i32, kelvin_engine::kiid::Kiid)> = {
         let schematic = s.engine.as_ref().unwrap().design().schematic();
         schematic.screens.iter().find_map(|loaded| {
@@ -383,7 +386,7 @@ fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_cen
         let [width, height] = canvas.viewport();
         (at[0] - canvas.center[0]).abs() < f64::from(width) / canvas.points_per_nm / 2.0 && (at[1] - canvas.center[1]).abs() < f64::from(height) / canvas.points_per_nm / 2.0
     };
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
     let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
     s.ui.eeschema.base.params.cross_probing_center_on_items = true;
@@ -410,7 +413,7 @@ fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_cen
 
 #[test]
 fn a_cross_probe_in_mode_one_brightens_the_focus_item_until_the_next_focus_and_does_not_dim_the_sheet() {
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let mut s = opened(hierarchy_path(), View::Schematic);
     let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
     let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
     s.ui.eeschema.base.params.cross_probing_center_on_items = true;

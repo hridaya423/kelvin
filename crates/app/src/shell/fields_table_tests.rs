@@ -3,11 +3,13 @@ use std::path::Path;
 use super::{State, View, open};
 use crate::fields_table::{Column, table};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
-    let Some(source) = Path::new(PIC).parent().filter(|directory| directory.is_dir()) else { return };
+    let source = Path::new(pic_path()).parent().unwrap();
     let directory = std::env::temp_dir().join(format!("kelvin-fields-table-inherited-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
@@ -42,13 +44,12 @@ fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
     assert!(!s.engine.as_ref().unwrap().can_undo(), "no edit was made");
 }
 
-fn opened_pic() -> Option<State> {
-    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+fn opened_pic() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.open_fields_table();
-    Some(s)
+    s
 }
 
 fn row_on_another_sheet(s: &mut State) -> usize {
@@ -59,7 +60,7 @@ fn row_on_another_sheet(s: &mut State) -> usize {
 
 #[test]
 fn moving_the_active_row_selects_its_symbols_on_the_sheet_that_holds_them() {
-    let Some(mut s) = opened_pic() else { return };
+    let mut s = opened_pic();
     let row = row_on_another_sheet(&mut s);
     table(&mut s).probe = 1;
     let mut tx = rune::Tx::default();
@@ -73,7 +74,7 @@ fn moving_the_active_row_selects_its_symbols_on_the_sheet_that_holds_them() {
 
 #[test]
 fn highlight_mode_marks_the_first_symbol_and_no_mode_leaves_the_selection() {
-    let Some(mut s) = opened_pic() else { return };
+    let mut s = opened_pic();
     let row = row_on_another_sheet(&mut s);
     let mut tx = rune::Tx::default();
     table(&mut s).probe = 2;
@@ -88,7 +89,7 @@ fn highlight_mode_marks_the_first_symbol_and_no_mode_leaves_the_selection() {
 
 #[test]
 fn opening_the_table_starts_on_the_row_of_the_selected_symbol() {
-    let Some(mut s) = opened_pic() else { return };
+    let mut s = opened_pic();
     let last = table(&mut s).rows.len() - 1;
     let id = kelvin_engine::kiid::Kiid::parse(&table(&mut s).rows[last].members[0].id).unwrap();
     s.fields_table = None;
@@ -106,7 +107,7 @@ fn name_variant(s: &mut State, action: crate::fields_table::VariantAction, text:
 #[test]
 fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_the_schematic() {
     use crate::fields_table::VariantAction;
-    let Some(mut s) = opened_pic() else { return };
+    let mut s = opened_pic();
     assert!(table(&mut s).variants.names.is_empty(), "the project has no variant");
     assert!(table(&mut s).variants.is_default());
     name_variant(&mut s, VariantAction::Add, "Assembly B");
@@ -135,7 +136,7 @@ fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_t
 #[test]
 fn a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_leaves_the_default() {
     use crate::fields_table::VariantAction;
-    let Some(mut s) = opened_pic() else { return };
+    let mut s = opened_pic();
     let value = table(&mut s).columns.iter().position(|column| column.name == "Value").expect("the table lists Value");
     let before = table(&mut s).rows[0].cells[value].clone();
     name_variant(&mut s, VariantAction::Add, "Assembly B");
@@ -154,7 +155,7 @@ fn a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_le
 
 #[test]
 fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project_folder() {
-    let Some(source) = Path::new(PIC).parent().filter(|directory| directory.is_dir()) else { return };
+    let source = Path::new(pic_path()).parent().unwrap();
     let directory = std::env::temp_dir().join(format!("kelvin-fields-table-export-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();

@@ -6,7 +6,9 @@ use super::open::Opening;
 use super::{State, inspector, open, space};
 use crate::theme;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const WIDTH: f32 = 1440.0;
 
 fn right_width(rt: &rune::Runtime<State>) -> Option<f32> {
@@ -35,10 +37,7 @@ pub(super) fn rect_of(rt: &rune::Runtime<State>, key: &str) -> [f32; 4] {
 }
 
 fn the_right_column_never_cuts_a_card(width: f32, height: f32, kind: &str, compact: bool) {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(width, height);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
@@ -86,10 +85,7 @@ fn the_right_column_never_cuts_a_card_at_960_by_640() {
 
 #[test]
 fn the_panels_stay_inside_the_window_while_a_project_opens() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(WIDTH, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
@@ -121,10 +117,7 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
 
 #[test]
 fn the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(WIDTH, 900.0);
     let scene = super::SCENES.iter().find(|(name, _)| *name == "zone-properties-hatched").expect("the scene exists").1;
     rt.update(|s: &mut State, _| {
@@ -144,10 +137,7 @@ fn the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole() 
 
 #[test]
 fn the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(WIDTH, 900.0);
     let scene = super::SCENES.iter().find(|(name, _)| *name == "rule-area-properties-placement").expect("the scene exists").1;
     rt.update(|s: &mut State, _| {
@@ -185,10 +175,7 @@ fn a_toast_title_that_is_too_long_ends_in_an_ellipsis_and_keeps_undo_and_its_key
 
 #[test]
 fn a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above_the_footer() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(WIDTH, 900.0);
     let scene = super::SCENES.iter().find(|(name, _)| *name == "cleanup-tracks").expect("the scene exists").1;
     rt.update(|s: &mut State, _| {
@@ -211,10 +198,7 @@ fn a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above
 
 #[test]
 fn a_command_form_with_many_parameters_scrolls_its_fields_and_keeps_the_footer_in_the_window() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(WIDTH, 900.0);
     let scene = super::SCENES.iter().find(|(name, _)| *name == "long-command-form").expect("the scene exists").1;
     rt.update(|s: &mut State, _| {

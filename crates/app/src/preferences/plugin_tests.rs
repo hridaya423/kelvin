@@ -112,10 +112,7 @@ fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
 #[cfg(windows)]
 #[test]
 fn ok_with_a_new_interpreter_makes_the_stale_environment_of_a_python_plugin_again() {
-    let schema = std::path::PathBuf::from("D:/kelvin/ref/kicad/api/schemas/api.v1.schema.json");
-    if !schema.is_file() {
-        return;
-    }
+    let schema = std::path::PathBuf::from(crate::test_ref::corpus("kicad/api/schemas/api.v1.schema.json"));
     let folder = std::env::temp_dir().join(format!("kelvin-python-stale-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let plugin = folder.join("plugins").join("good");

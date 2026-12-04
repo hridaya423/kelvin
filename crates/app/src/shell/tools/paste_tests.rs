@@ -3,17 +3,16 @@ use rune::Mods;
 use super::super::{State, View, open, select_footprints};
 use super::{Active, edit, world};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board() -> State {
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
-    Some(s)
+    s
 }
 
 fn count(s: &State) -> usize {
@@ -34,7 +33,7 @@ fn pasted_position(s: &State) -> (i32, i32) {
 
 #[test]
 fn pasted_items_follow_the_pointer_a_click_places_them_and_escape_takes_the_paste_back() {
-    let Some(mut s) = board() else { return };
+    let mut s = board();
     let before = count(&s);
     select_footprints(&mut s, &["U1"]);
     let reference = pasted_origin(&s, "U1");
@@ -66,7 +65,7 @@ fn pasted_items_follow_the_pointer_a_click_places_them_and_escape_takes_the_past
 
 #[test]
 fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_that_follows_the_pointer() {
-    let Some(mut s) = board() else { return };
+    let mut s = board();
     let images = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.iter().filter(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::ReferenceImage(_))).count();
     let before = images(&s);
     let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
@@ -88,7 +87,7 @@ fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_that_follows_the_pointe
 
 #[test]
 fn paste_special_asks_what_happens_to_the_references_and_pastes_the_clipboard_that_way() {
-    let Some(mut s) = board() else { return };
+    let mut s = board();
     let before = count(&s);
     select_footprints(&mut s, &["U1"]);
     let reference = pasted_origin(&s, "U1");
@@ -107,7 +106,7 @@ fn paste_special_asks_what_happens_to_the_references_and_pastes_the_clipboard_th
 
 #[test]
 fn duplicate_copies_the_selection_in_place_the_copy_follows_the_pointer_and_a_click_places_it_and_escape_takes_it_back() {
-    let Some(mut s) = board() else { return };
+    let mut s = board();
     let before = count(&s);
     select_footprints(&mut s, &["U1"]);
     let original = s.shown_selection();
@@ -143,7 +142,7 @@ fn duplicate_copies_the_selection_in_place_the_copy_follows_the_pointer_and_a_cl
 #[test]
 fn duplicate_in_the_schematic_editor_copies_the_symbol_and_the_copy_follows_the_pointer() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board() else { return };
+    let mut s = board();
     s.set_view(View::Schematic);
     let symbols = |s: &State| {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();

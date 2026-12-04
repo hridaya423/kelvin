@@ -188,10 +188,7 @@ mod tests {
     #[test]
     fn the_ray_traced_view_exports_a_picture_at_the_chosen_size_and_not_at_the_size_of_the_view() {
         use crate::shell::{View, open};
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board3d);
@@ -220,10 +217,7 @@ mod tests {
     #[test]
     fn an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground() {
         use crate::shell::{View, open};
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board3d);
@@ -271,10 +265,7 @@ mod tests {
     #[ignore = "writes an image to the clipboard of the desktop of the user and reads it back (no person needed): run C:/kelvin-build/run-interactive-tests.cmd"]
     fn interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows() {
         use crate::shell::{View, open};
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board3d);

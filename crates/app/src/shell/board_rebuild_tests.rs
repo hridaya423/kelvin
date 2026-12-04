@@ -6,21 +6,20 @@ use serde_json::json;
 
 use super::{BOARD, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board(in_background: bool) -> Option<State> {
-    if !Path::new(PIC).is_file() {
-        return None;
-    }
+fn board(in_background: bool) -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     connect(&mut s);
     if in_background {
         s.waker = Some(Arc::new(|| {}));
         s.first_frame = true;
     }
-    Some(s)
+    s
 }
 
 fn connect(s: &mut State) {
@@ -43,7 +42,7 @@ fn settled(s: &mut State) -> Vec<u64> {
 
 #[test]
 fn a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the_frame() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (mut shown, mut background) = (board(false), board(true));
     let footprint = shown.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
     let track = shown.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
     let edits = [
@@ -69,7 +68,7 @@ fn a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the
 #[test]
 fn a_footprint_value_edited_on_the_board_updates_its_row_of_the_kept_component_list() {
     use super::model::{Document, kept_components};
-    let Some(mut s) = board(false) else { return };
+    let mut s = board(false);
     let paths = s.sheet_paths();
     let engine = s.engine.as_mut().unwrap();
     let old = engine.design().board_snapshot().unwrap();
@@ -86,7 +85,7 @@ fn a_footprint_value_edited_on_the_board_updates_its_row_of_the_kept_component_l
 
 #[test]
 fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebuild() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (mut shown, mut background) = (board(false), board(true));
     let footprints: Vec<String> = {
         let board = shown.engine.as_ref().unwrap().design().pcb();
         let mut by_pads: Vec<_> = board.footprints.iter().map(|f| (f.pads.len(), f.uuid.to_string())).collect();
@@ -129,7 +128,7 @@ fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebu
 
 #[test]
 fn a_selected_footprint_deleted_while_a_rebuild_runs_is_described_from_the_shown_board_without_a_panic() {
-    let Some(mut s) = board(true) else { return };
+    let mut s = board(true);
     let (largest, id) = {
         let board = s.engine.as_ref().unwrap().design().pcb();
         let f = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
@@ -152,7 +151,7 @@ fn a_selected_footprint_deleted_while_a_rebuild_runs_is_described_from_the_shown
 
 #[test]
 fn a_connectivity_result_for_an_older_board_is_dropped_and_not_applied_by_index() {
-    let Some(mut s) = board(false) else { return };
+    let mut s = board(false);
     let old = s.engine.as_ref().unwrap().design().board_snapshot().unwrap();
     let largest = old.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
     s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [largest] }) }).unwrap();
@@ -201,7 +200,7 @@ fn picks_as_complete_pick_data(s: &mut State, points: &[kelvin_engine::geom::V2]
 
 #[test]
 fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_after_an_edit_stops_it_and_after_the_rebuild_installs() {
-    let Some(mut reference) = board(false) else { return };
+    let mut reference = board(false);
     let (largest, id) = {
         let board = reference.engine.as_ref().unwrap().design().pcb();
         let f = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
@@ -215,13 +214,13 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
     let rotated = probe_points(&reference, largest, old_box);
     assert!(picks_at(&reference, &rotated).iter().any(|picked| picked.contains(&id.to_string())), "the probe points reach the rotated footprint");
 
-    picks_as_complete_pick_data(&mut board(true).unwrap(), &opened, "a click before the pick fill starts");
-    let mut running = board(true).unwrap();
+    picks_as_complete_pick_data(&mut board(true), &opened, "a click before the pick fill starts");
+    let mut running = board(true);
     super::frame_drawn(&mut running);
     picks_as_complete_pick_data(&mut running, &opened, "a click while the pick fill runs");
 
     for fill in ["not started", "running", "complete"] {
-        let mut s = board(true).unwrap();
+        let mut s = board(true);
         match fill {
             "running" => super::frame_drawn(&mut s),
             "complete" => filled(&s),
@@ -230,7 +229,7 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
         s.engine_apply(rotate.clone()).unwrap();
         assert!(s.rebuilding.is_some() && s.pcb.is_some(), "the rotate keeps the shown board while it rebuilds");
         picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rotate stops a fill that was {fill}"));
-        let mut s = board(true).unwrap();
+        let mut s = board(true);
         match fill {
             "running" => super::frame_drawn(&mut s),
             "complete" => filled(&s),
@@ -247,7 +246,7 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
 fn a_stepped_layer_opacity_stays_through_display_changes_edits_and_undo_in_the_drawing_and_the_layer_list() {
     use super::keymap::Action;
     for in_background in [false, true] {
-        let Some(mut s) = board(in_background) else { return };
+        let mut s = board(in_background);
         let layer = s.doc.active_layer;
         let alpha = |s: &State| s.pcb.as_ref().unwrap().layer_color(i32::from(layer.0)).a;
         let listed = |s: &State| s.doc.layers.iter().find(|row| row.id == layer).unwrap().opacity;
@@ -301,7 +300,7 @@ fn pick_points(s: &State) -> Vec<kelvin_engine::geom::V2> {
 
 #[test]
 fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edit_once_the_frame_has_set_the_zoom() {
-    let (Some(mut opened), Some(mut rebuilt)) = (board(false), board(false)) else { return };
+    let (mut opened, mut rebuilt) = (board(false), board(false));
     rebuilt.rebuild_board(super::BoardChange::Whole);
     rebuilt.finish_board_rebuild();
     connect(&mut rebuilt);
@@ -317,7 +316,7 @@ fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edi
 
     let footprint = opened.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
     let rotate = Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprint] }) };
-    let (Some(mut shown), Some(mut foreground)) = (board(true), board(false)) else { return };
+    let (mut shown, mut foreground) = (board(true), board(false));
     shown.engine_apply(rotate.clone()).unwrap();
     foreground.engine_apply(rotate).unwrap();
     foreground.finish_board_rebuild();

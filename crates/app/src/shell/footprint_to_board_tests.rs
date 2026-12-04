@@ -5,13 +5,12 @@ use serde_json::json;
 
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn loaded() -> Option<(State, String)> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> (State, String) {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     let (id, name) = {
@@ -22,7 +21,7 @@ fn loaded() -> Option<(State, String)> {
     s.engine_call(Call { command: "footprint.load_from_board".into(), args: json!({ "footprint": id }) });
     s.show_footprint_editor();
     s.open_library_footprint(name, true);
-    Some((s, id))
+    (s, id)
 }
 
 fn first_pad_width(s: &State, id: &str) -> i32 {
@@ -32,7 +31,7 @@ fn first_pad_width(s: &State, id: &str) -> i32 {
 
 #[test]
 fn saving_a_footprint_loaded_from_the_board_updates_the_board_and_insert_adds_a_selected_copy() {
-    let Some((mut s, id)) = loaded() else { return };
+    let (mut s, id) = loaded();
     let before = first_pad_width(&s, &id);
     let document = s.footprint_editor.open.clone().unwrap();
     let pad = s.footprint_editor.board.as_ref().unwrap().footprints[0].pads[0].uuid.to_string();
@@ -51,7 +50,7 @@ fn saving_a_footprint_loaded_from_the_board_updates_the_board_and_insert_adds_a_
 #[test]
 fn the_export_action_asks_for_a_file_in_the_footprint_editor_only() {
     use super::keymap::Action;
-    let Some((mut s, _)) = loaded() else { return };
+    let (mut s, _) = loaded();
     s.run(Action::ExportFootprint);
     assert!(s.footprint_editor.export_requested);
     assert!(s.take_footprint_export(&mut rune::Tx::default()), "the dialog is requested");
@@ -63,7 +62,7 @@ fn the_export_action_asks_for_a_file_in_the_footprint_editor_only() {
 
 #[test]
 fn the_export_dialog_opens_in_the_folder_of_the_last_export_and_in_the_project_folder_before_any() {
-    let Some((mut s, _)) = loaded() else { return };
+    let (mut s, _) = loaded();
     let project = s.engine.as_ref().unwrap().project.as_ref().unwrap().path.parent().map(std::path::Path::to_path_buf);
     s.ui.footprint_editor.system_last_import_export_path.clear();
     assert_eq!(s.footprint_export_directory(), project, "no export yet: the project folder");
@@ -74,7 +73,7 @@ fn the_export_dialog_opens_in_the_folder_of_the_last_export_and_in_the_project_f
 
 #[test]
 fn the_export_dialog_opens_in_the_folder_of_the_last_import_before_the_first_export() {
-    let Some((mut s, _)) = loaded() else { return };
+    let (mut s, _) = loaded();
     s.ui.footprint_editor.system_last_import_export_path.clear();
     s.ui.footprint_editor.base.window.inner.mru_path.clear();
     s.remember_footprint_import_directory(Path::new("C:/kelvin-build/tmp-board/import-here/R.kicad_mod"));
@@ -87,7 +86,7 @@ fn the_export_dialog_opens_in_the_folder_of_the_last_import_before_the_first_exp
 fn the_cleanup_graphics_dialog_of_the_footprint_editor_offers_the_pad_merge_and_cleans_the_open_footprint() {
     use super::keymap::Action;
     use super::palette::form::{self, Input};
-    let Some((mut s, _)) = loaded() else { return };
+    let (mut s, _) = loaded();
     let document = s.footprint_editor.open.clone().expect("the footprint is open");
     let line = |n: u32| format!("(fp_line (start 40 40) (end 45 40) (layer \"F.SilkS\") (stroke (width 0.2) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000002{n:02}\"))");
     s.engine_apply(Call { command: "footprint_item.add".into(), args: json!({ "document": document, "text": format!("{} {}", line(1), line(2)) }) }).unwrap();
@@ -114,7 +113,7 @@ fn the_cleanup_graphics_dialog_of_the_footprint_editor_offers_the_pad_merge_and_
 fn the_text_and_graphics_dialog_of_the_footprint_editor_edits_the_open_footprint_and_hides_the_board_scope() {
     use super::keymap::Action;
     use super::palette::form;
-    let Some((mut s, _)) = loaded() else { return };
+    let (mut s, _) = loaded();
     let document = s.footprint_editor.open.clone().expect("the footprint is open");
     s.run(Action::EditTextAndGraphics);
     let form = s.palette.form.as_ref().expect("the dialog opens in the footprint editor");

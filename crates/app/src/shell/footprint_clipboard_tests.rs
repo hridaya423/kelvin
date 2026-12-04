@@ -3,7 +3,9 @@ use std::path::Path;
 use super::clipboard::Clip;
 use super::State;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn pads(s: &State) -> usize {
     s.footprint_editor.board.as_ref().map_or(0, |board| board.footprints[0].pads.len())
@@ -11,10 +13,7 @@ fn pads(s: &State) -> usize {
 
 #[test]
 fn copy_cut_and_paste_work_on_the_items_of_the_open_footprint() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
@@ -35,10 +34,7 @@ fn copy_cut_and_paste_work_on_the_items_of_the_open_footprint() {
 
 #[test]
 fn copy_as_text_in_the_footprint_editor_takes_the_shown_text_of_the_selected_fields() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();

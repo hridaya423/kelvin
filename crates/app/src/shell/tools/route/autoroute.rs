@@ -102,14 +102,13 @@ mod tests {
     use super::*;
     use crate::shell::open;
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     #[test]
     fn the_next_selected_item_is_autorouted_after_the_hand_over_of_a_failed_connection_ends() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
@@ -154,10 +153,7 @@ mod tests {
 
     #[test]
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
@@ -195,10 +191,7 @@ mod tests {
 
     #[test]
     fn escape_in_the_hand_over_ends_the_whole_run() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;

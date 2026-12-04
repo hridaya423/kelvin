@@ -36,7 +36,6 @@ mod calculator;
 mod setup;
 mod project_manager;
 mod shell;
-#[cfg(test)]
 mod test_ref;
 #[cfg(all(test, windows))]
 mod package_window_tests;

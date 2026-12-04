@@ -7,18 +7,17 @@ use super::keymap::Action;
 use super::tools::Active;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const STEP: i32 = 10_000_000;
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 fn position(s: &State, reference: &str) -> V2 {
@@ -59,7 +58,7 @@ fn current(s: &State) -> &'static str {
 
 #[test]
 fn move_individually_places_one_item_per_click_and_the_next_item_follows_the_cursor() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     start_individually(&mut s);
     let first = current(&s);
     let second = if first == "U1" { "U2" } else { "U1" };
@@ -79,7 +78,7 @@ fn move_individually_places_one_item_per_click_and_the_next_item_follows_the_cur
 
 #[test]
 fn the_skip_key_puts_the_current_item_back_where_it_started_and_takes_the_next() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     start_individually(&mut s);
     let first = current(&s);
     let second = if first == "U1" { "U2" } else { "U1" };
@@ -99,7 +98,7 @@ fn the_skip_key_puts_the_current_item_back_where_it_started_and_takes_the_next()
 
 #[test]
 fn escape_puts_back_the_items_that_were_already_placed() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     start_individually(&mut s);
     let first = current(&s);
     let from_first = position(&s, first);
@@ -113,7 +112,7 @@ fn escape_puts_back_the_items_that_were_already_placed() {
 
 #[test]
 fn move_individually_needs_more_than_one_selected_item() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     select(&mut s, &["U1"]);
     let at = position(&s, "U1");
     s.ui.pointer = Some(point(&s, at));
@@ -123,7 +122,7 @@ fn move_individually_needs_more_than_one_selected_item() {
 
 #[test]
 fn move_with_reference_starts_the_move_at_the_picked_point() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     select(&mut s, &["U1"]);
     let from = position(&s, "U1");
     s.ui.pointer = Some(point(&s, from));
@@ -143,7 +142,7 @@ fn move_with_reference_starts_the_move_at_the_picked_point() {
 
 #[test]
 fn copy_with_reference_puts_the_picked_point_at_the_origin_of_the_copied_text() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     select(&mut s, &["U1"]);
     let from = position(&s, "U1");
     s.ui.pointer = Some(point(&s, from));
@@ -161,7 +160,7 @@ fn copy_with_reference_puts_the_picked_point_at_the_origin_of_the_copied_text() 
 
 #[test]
 fn move_on_a_selected_footprint_text_moves_the_text_alone_and_one_undo_takes_it_back() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let field = |s: &State| {
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
         (footprint.pos, footprint.fields[0].text.uuid, footprint.fields[0].text.base.pos)
@@ -185,7 +184,7 @@ fn move_on_a_selected_footprint_text_moves_the_text_alone_and_one_undo_takes_it_
 fn a_selected_footprint_drags_its_own_texts_and_a_selected_text_drags_only_itself() {
     use super::tools::{Editor, editor};
     use std::collections::HashSet;
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let (footprint, text) = {
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
         (footprint.uuid, footprint.fields[0].text.uuid)

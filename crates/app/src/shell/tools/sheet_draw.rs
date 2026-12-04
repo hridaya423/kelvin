@@ -1152,7 +1152,7 @@ pub fn scene_drag(s: &mut State) {
             _ => None,
         })
     };
-    let Some(symbol) = symbol else { return };
+    let symbol = symbol.expect("the sheet has a symbol");
     s.set_selection([symbol].into_iter().collect());
     s.ui.pointer = Some([700.0, 450.0]);
     s.run(Action::DragKeep);
@@ -1572,17 +1572,16 @@ mod tests {
         V2::new(x, y)
     }
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
-    fn schematic() -> Option<State> {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return None;
-        }
+    fn schematic() -> State {
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
-        Some(s)
+        s
     }
 
     fn items(s: &State) -> Vec<kelvin_engine::sch::screen::SchItem> {
@@ -1595,7 +1594,7 @@ mod tests {
 
     #[test]
     fn the_hotkey_of_the_wire_tool_starts_the_wire_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
         s.ui.pointer = Some([700.0, 400.0]);
         let key = rune::KeyEvent { key: rune::Key::Text("W".to_owned()), mods: rune::Mods::default() };
@@ -1609,7 +1608,7 @@ mod tests {
 
     #[test]
     fn the_hotkey_of_a_tool_that_asks_first_clicks_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.ui.pointer = Some([700.0, 400.0]);
         for kind in [Kind::Text, Kind::Label, Kind::GlobalLabel, Kind::HierLabel, Kind::ClassLabel, Kind::Sheet, Kind::TextBox, Kind::Table, Kind::RuleArea] {
             let asks = |s: &State| s.chooser.is_some() || s.palette.form.is_some() || matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.staged.is_some() || !d.corners.is_empty());
@@ -1628,7 +1627,7 @@ mod tests {
 
     #[test]
     fn the_symbol_and_power_tools_open_the_chooser_at_once_unless_the_first_hotkey_only_selects_the_tool() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         for (action, kind) in [(Action::PlaceSymbol, Kind::Symbol), (Action::PlacePower, Kind::Power)] {
             s.chooser = None;
             s.tools.active = None;
@@ -1646,7 +1645,7 @@ mod tests {
 
     #[test]
     fn a_chain_becomes_one_wire_command_and_one_undo_step_and_its_end_is_a_terminal_point() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let before = items(&s).len();
         s.run(Action::DrawWires);
         let Some(Active::SheetDraw(d)) = s.tools.active.as_mut() else { panic!("the wire tool runs") };
@@ -1664,7 +1663,7 @@ mod tests {
     #[test]
     fn the_chooser_finds_a_symbol_and_the_placement_tool_places_it_turned() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let symbols = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol),
             _ => None,
@@ -1696,7 +1695,7 @@ mod tests {
 
     #[test]
     fn a_rectangle_and_a_bus_entry_are_one_command_each() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let before = items(&s).len();
         s.run(Action::SymbolRectangle);
         assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::Rectangle));
@@ -1713,7 +1712,7 @@ mod tests {
     #[test]
     fn place_next_unit_places_the_lowest_missing_unit_once_and_the_tool_ends() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         let symbols = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol),
@@ -1740,7 +1739,7 @@ mod tests {
     fn the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise() {
         use crate::shell::chooser;
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let lm358 = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.lib_id.format() == "Amplifier_Operational:LM358" => Some(symbol),
             _ => None,
@@ -1885,7 +1884,7 @@ mod tests {
     #[test]
     fn a_click_on_a_sheet_finds_its_edge_and_the_prompt_adds_a_pin_there() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
         s.engine_call(Call {
@@ -1916,7 +1915,7 @@ mod tests {
     fn add_sheet_pins_of_the_sync_dialog_hides_it_and_places_one_pin_for_each_chosen_label_by_click() {
         use crate::shell::sheet_sync;
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
         s.engine_call(Call {
@@ -1962,7 +1961,7 @@ mod tests {
     fn add_hierarchical_labels_of_the_sync_dialog_enters_the_sheet_and_places_one_label_for_each_chosen_pin_by_two_clicks() {
         use crate::shell::sheet_sync;
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
         s.engine_call(Call {
@@ -2003,7 +2002,7 @@ mod tests {
     #[test]
     fn unfold_lists_the_bus_members_and_the_chain_becomes_one_bus_unfold_command() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
         s.engine_call(Call { command: "bus.add".into(), args: json!({ "document": document, "points": [nm(v(600_000, 600_000)), nm(v(900_000, 600_000))] }) });
@@ -2040,7 +2039,7 @@ mod tests {
     #[test]
     fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_text_box_and_flag_tools_open_their_forms() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         let kinds = |s: &State| {
             let mut found = (0, 0, 0);
@@ -2081,7 +2080,7 @@ mod tests {
 
     #[test]
     fn a_chosen_schematic_file_follows_the_pointer_and_one_click_imports_its_items() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let dir = std::env::temp_dir().join(format!("kelvin-sheet-import-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("part.kicad_sch");
@@ -2148,7 +2147,7 @@ mod tests {
 
     #[test]
     fn a_dropped_image_or_schematic_stages_its_import_and_a_file_of_another_kind_is_ignored() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let dir = std::env::temp_dir().join(format!("kelvin-sheet-drop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2176,7 +2175,7 @@ mod tests {
 
     #[test]
     fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let dir = std::env::temp_dir().join(format!("kelvin-sheet-image-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let png = dir.join("dot.png");
@@ -2259,7 +2258,7 @@ mod tests {
     #[test]
     fn drag_moves_the_selected_symbol_with_its_wires_and_undo_puts_them_back() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Line(line) => Some((line.start, line.end)),
             _ => None,
@@ -2268,7 +2267,7 @@ mod tests {
             SchItem::Symbol(symbol) => Some(symbol),
             _ => None,
         });
-        let Some(symbol) = symbol else { return };
+        let symbol = symbol.expect("the sheet has a symbol");
         let (before, wires_before) = (symbol.position, wires(&s));
         s.set_selection([symbol.uuid].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
@@ -2298,11 +2297,11 @@ mod tests {
     #[test]
     fn the_other_of_move_and_drag_restarts_a_running_move_in_its_mode_and_drops_the_preview() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
-        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+        let mut s = schematic();
+        let id = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol.uuid),
             _ => None,
-        }) else { return };
+        }).expect("the sheet has a symbol");
         let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Line(line) => Some((line.start, line.end)),
             _ => None,
@@ -2325,11 +2324,11 @@ mod tests {
     #[test]
     fn an_arrow_key_in_a_move_locks_the_axis_until_the_opposite_arrow_key_frees_it() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
-        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+        let mut s = schematic();
+        let id = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol.uuid),
             _ => None,
-        }) else { return };
+        }).expect("the sheet has a symbol");
         let place = |s: &State| items(s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
             _ => None,
@@ -2357,7 +2356,7 @@ mod tests {
     #[test]
     fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Line(line) => Some((line.start, line.end)),
             _ => None,
@@ -2366,10 +2365,10 @@ mod tests {
             SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
             _ => None,
         });
-        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+        let id = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol.uuid),
             _ => None,
-        }) else { return };
+        }).expect("the sheet has a symbol");
         let (before, wires_before) = (place(&s, id), wires(&s));
         s.set_selection([id].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
@@ -2390,12 +2389,12 @@ mod tests {
     #[test]
     fn rotate_turns_the_selected_symbol_and_undo_turns_it_back() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let symbol = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol.uuid),
             _ => None,
         });
-        let Some(id) = symbol else { return };
+        let id = symbol.expect("the sheet has a symbol");
         let shown = |s: &State| items(s).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.uuid == id => Some(format!("{:?}", symbol.transform)),
             _ => None,
@@ -2438,7 +2437,7 @@ mod tests {
 
     #[test]
     fn a_rule_area_drops_its_last_corner_and_closes_on_the_action() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.run(Action::DrawRuleArea);
         for corner in [v(0, 0), v(100_000, 0), v(100_000, 100_000)] {
             draw(&mut s).unwrap().corners.push(corner);
@@ -2454,7 +2453,7 @@ mod tests {
 
     #[test]
     fn annotate_automatically_toggles_the_number_that_a_placed_symbol_gets() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
         s.run(Action::AnnotateAuto);
         assert_eq!(s.checked(Action::AnnotateAuto), Some(false));
@@ -2496,7 +2495,7 @@ mod tests {
 
     #[test]
     fn the_line_mode_actions_set_the_setting_and_next_goes_round() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.run(Action::LineModeFree);
         assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
         s.run(Action::LineModeNext);
@@ -2537,7 +2536,7 @@ mod tests {
     #[test]
     fn imported_graphics_follow_the_cursor_a_click_places_them_in_one_step_and_escape_drops_them() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let dir = std::env::temp_dir().join(format!("kelvin-import-follow-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let svg = dir.join("box.svg");
@@ -2571,7 +2570,7 @@ mod tests {
     #[test]
     fn a_label_follows_the_cursor_after_its_form_and_the_second_click_places_it() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let labels = |s: &State| items(s).iter().filter_map(|item| if let SchItem::Label(label) = item { Some((label.text.text.clone(), label.text.pos)) } else { None }).collect::<Vec<_>>();
         let before = labels(&s).len();
         s.run(Kind::Label.action());
@@ -2596,7 +2595,7 @@ mod tests {
 
     #[test]
     fn the_next_label_keeps_the_bold_italic_orientation_and_shape_of_the_last_one() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.run(Kind::GlobalLabel.action());
         place(&mut s, Kind::GlobalLabel, v(100_000, 100_000), &mut rune::Tx::default());
         let form = s.palette.form.as_mut().expect("the first click opens the form");
@@ -2622,7 +2621,7 @@ mod tests {
     #[test]
     fn a_label_placed_on_a_wire_takes_the_net_name_of_the_label_that_drives_it_without_a_form() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let (document, _) = sheet_of(&s);
         let document = document.unwrap();
         s.engine_call(Call { command: "wire.add".into(), args: json!({ "document": document, "points": [[90_000_000, 90_000_000], [110_000_000, 90_000_000]] }) });
@@ -2638,7 +2637,7 @@ mod tests {
 
     #[test]
     fn the_next_text_box_keeps_the_justification_border_and_fill_of_the_last_one() {
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         s.run(Kind::TextBox.action());
         draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
         finish_corners(&mut s, &mut rune::Tx::default());
@@ -2659,7 +2658,7 @@ mod tests {
     #[test]
     fn the_unfold_menu_of_a_group_bus_names_the_submenu_path_of_each_member() {
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = schematic() else { return };
+        let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();
         s.engine_call(Call { command: "bus.add".into(), args: json!({ "document": document, "points": [nm(v(600_000, 600_000)), nm(v(900_000, 600_000))] }) });
         s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "G{A[0..1] CLK}", "at": nm(v(600_000, 600_000)) }) });

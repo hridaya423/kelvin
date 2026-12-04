@@ -845,14 +845,13 @@ mod tests {
     use super::*;
     use crate::shell::keymap::Action;
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     #[test]
     fn the_selection_events_select_add_unselect_toggle_and_clear_and_an_overlap_opens_the_clarify_menu() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -888,10 +887,7 @@ mod tests {
 
     #[test]
     fn with_a_selection_a_click_in_the_empty_box_of_a_footprint_needs_a_direct_hit_unless_the_selection_is_of_that_footprint() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -939,10 +935,7 @@ mod tests {
 
     #[test]
     fn a_click_in_the_box_of_a_footprint_but_outside_its_hull_does_not_hit_the_footprint() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -971,10 +964,7 @@ mod tests {
 
     #[test]
     fn the_distance_of_a_footprint_is_the_distance_to_its_hull_and_nothing_beyond_the_slop() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
@@ -1010,10 +1000,7 @@ mod tests {
         use kelvin_engine::geom::box2::Box2I;
         use kelvin_engine::pcb::footprint_layers::hit_test_on_layer_rect;
         use kelvin_engine::pcb::layer::F_CU;
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
@@ -1030,10 +1017,7 @@ mod tests {
     #[test]
     fn a_footprint_whose_layer_is_hidden_is_hit_only_where_an_item_on_a_visible_layer_is() {
         use kelvin_engine::pcb::layer::{B_ADHES, B_CU, Lset};
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1057,10 +1041,7 @@ mod tests {
 
     #[test]
     fn a_visibility_ratio_below_one_drops_the_candidates_that_an_opaque_item_above_hides() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1080,10 +1061,7 @@ mod tests {
 
     #[test]
     fn the_selection_tool_replaces_a_drawing_tool_and_a_point_selects_the_item_under_the_cursor() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1103,10 +1081,7 @@ mod tests {
 
     #[test]
     fn a_drag_in_a_table_selects_the_block_of_cells_shift_click_extends_it_and_merge_cells_runs_on_it() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1151,10 +1126,7 @@ mod tests {
 
     #[test]
     fn copy_and_paste_on_selected_cells_fill_the_block_that_the_paste_selection_starts() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -1179,17 +1151,14 @@ mod tests {
         assert!(s.tools.active.is_none(), "a paste into cells does not follow the pointer");
     }
 
-    fn ready(view: View) -> Option<State> {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return None;
-        }
+    fn ready(view: View) -> State {
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
         s.canvases[crate::shell::SHEET].set_viewport([1200.0, 800.0]);
         s.set_view(view);
-        Some(s)
+        s
     }
 
     fn item_point(s: &State) -> [f32; 2] {
@@ -1207,7 +1176,7 @@ mod tests {
     #[test]
     fn the_pointer_over_an_item_hovers_it_in_both_editors_and_leaving_it_clears_the_hover() {
         for view in [View::Board, View::Schematic] {
-            let Some(mut s) = ready(view) else { return };
+            let mut s = ready(view);
             let over = item_point(&s);
             let found = [[0.0, 0.0], [0.0, 3.0], [3.0, 0.0], [-3.0, 0.0], [0.0, -3.0]].into_iter().any(|[dx, dy]| {
                 super::super::hover::update(&mut s, [over[0] + dx, over[1] + dy]);
@@ -1221,7 +1190,7 @@ mod tests {
 
     #[test]
     fn a_tool_that_starts_hides_the_hover_of_the_select_tool() {
-        let Some(mut s) = ready(View::Board) else { return };
+        let mut s = ready(View::Board);
         let over = item_point(&s);
         super::super::hover::update(&mut s, over);
         assert!(s.tools.select.hover.is_some());
@@ -1233,7 +1202,7 @@ mod tests {
     #[test]
     fn a_press_that_moves_under_the_slop_is_a_click_and_one_that_moves_over_it_starts_a_drag_in_both_editors() {
         for view in [View::Board, View::Schematic] {
-            let Some(mut s) = ready(view) else { return };
+            let mut s = ready(view);
             s.ui.common.input_mouse_left = DRAG_ANY;
             let at = item_point(&s);
             let drag = |phase, dx: f32| {

@@ -8,22 +8,21 @@ use serde_json::json;
 use super::palette::menu::{Row, rows};
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 const DOCUMENT: &str = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
 const ZONE: &str = "(zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (filled_areas_thickness no) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy -1 -1) (xy 1 -1) (xy 1 1) (xy -1 1))))";
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
     s.open_library_footprint(DOCUMENT.into(), true);
     s.engine_apply(kelvin_engine::core::Call { command: "footprint_item.add".into(), args: json!({ "document": DOCUMENT, "text": ZONE }) }).unwrap();
     s.rebuild_footprint(false);
-    Some(s)
+    s
 }
 
 fn footprint(s: &State) -> &kelvin_engine::pcb::footprint::Footprint {
@@ -56,7 +55,7 @@ const ROTATE: [&str; 5] = ["Rotate Counterclockwise", "Rotate Clockwise", "Chang
 
 #[test]
 fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in_kicads_order_for_each_kind_of_item() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let pads: Vec<Kiid> = footprint(&s).pads.iter().map(|pad| pad.uuid).collect();
     let text = footprint(&s).fields[0].text.uuid;
     let zone = footprint(&s).zones[0].uuid;
@@ -127,7 +126,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
 #[test]
 fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regroups_them() {
     use rune::{Key, KeyEvent, Mods, Tx};
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.keymap = super::keymap::Keymap::new(super::keymap::Preset::KiCad);
     let pad = footprint(&s).pads[0].uuid;
     let at = footprint(&s).pads[0].pos;

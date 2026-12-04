@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn run_action_steps_a_board_text_and_each_step_is_one_undo_entry() {
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-increment") else { return };
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("api-increment");
         let id = text_named(&s, "PIC PROGRAMMER V03");
         let depth = |s: &State| s.engine.as_ref().unwrap().undo_depth();
         s.set_selection(HashSet::from([id]));
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn run_action_runs_the_selection_grid_and_menu_functions_that_kelvin_keeps_under_other_names() {
-        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-names") else { return };
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("api-names");
         let id = text_named(&s, "PIC PROGRAMMER V03");
         s.set_selection(HashSet::from([id]));
         s.run_pcb_action("common.InteractiveSelection.clear");

@@ -370,14 +370,13 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
 mod tests {
     use super::*;
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     #[test]
     fn the_symbol_tools_snap_to_the_grid_of_their_item_kind_while_the_overrides_are_on() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return;
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(super::super::super::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Symbol);

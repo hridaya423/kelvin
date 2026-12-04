@@ -5,7 +5,9 @@ use super::super::palette::form;
 use super::super::{State, View};
 use super::{Active, edit};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn footprints(s: &State) -> Vec<Footprint> {
     s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).collect()
@@ -21,10 +23,7 @@ fn gap_form(s: &mut State, size: &str) {
 
 #[test]
 fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_browse_panel_that_lists_the_files_that_fit() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -41,10 +40,7 @@ fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_bro
 
 #[test]
 fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cursor_and_a_click_places_it() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -75,10 +71,7 @@ fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cur
 
 #[test]
 fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_again_until_escape() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
@@ -105,10 +98,7 @@ fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_
 
 #[test]
 fn draw_microwave_lines_takes_two_clicks_and_asks_for_the_inductor_between_them_then_starts_again() {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;

@@ -1,14 +1,7 @@
 use std::collections::HashMap;
-use std::path::Path;
-
-const KICAD: &str = "D:/kelvin/ref/kicad";
-
-pub(super) fn available() -> bool {
-    Path::new(KICAD).join("pcbnew/tools/pcb_selection_tool.cpp").is_file()
-}
 
 fn read(path: &str) -> String {
-    std::fs::read_to_string(Path::new(KICAD).join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+    std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{path}"))).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
 pub(super) fn action_ids() -> HashMap<String, String> {

@@ -90,11 +90,11 @@ mod tests {
     use crate::shell::keymap::Action;
     use crate::shell::symbol_editor::tests::editor;
 
-    fn open_resistor() -> Option<State> {
-        let mut s = editor()?;
+    fn open_resistor() -> State {
+        let mut s = editor();
         s.canvases[SYMBOL].set_viewport([1200.0, 800.0]);
         s.open_library_symbol("Device:R".into(), true);
-        Some(s)
+        s
     }
 
     fn labels(s: &State) -> Vec<String> {
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_click_picks_the_item_under_it_and_nothing_clears_the_selection() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         let on_pin = screen(&s, V2::new(0, -32_000));
         select::select_point(&mut s, on_pin, Modifiers::default());
         assert_eq!(labels(&s), ["Pin 1"]);
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn select_node_takes_the_pin_under_the_cursor_and_nothing_else_as_kicad_does_with_its_connected_types() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         s.ui.pointer = Some(screen(&s, V2::new(0, -32_000)));
         s.run(Action::SelectNode);
         assert_eq!(labels(&s), ["Pin 1"]);
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn select_connection_keeps_the_pins_and_shapes_of_the_selection_and_takes_the_item_under_the_cursor_when_nothing_is_selected() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
         s.run(Action::SelectConnection);
         assert_eq!(labels(&s), ["Rectangle"]);
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn select_all_takes_every_part_of_the_symbol_and_unselect_all_clears_them() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         s.run(Action::SelectAll);
         assert_eq!(labels(&s).len(), s.symbol_editor.parts.len());
         assert!(labels(&s).iter().any(|l| l == "Pin 1") && labels(&s).iter().any(|l| l == "Rectangle"));
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_move_commits_lib_item_move_and_undo_puts_the_pin_back() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         let on_pin = screen(&s, V2::new(0, -32_000));
         select::select_point(&mut s, on_pin, Modifiers::default());
         edit::start(&mut s, on_pin, false);
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn rotate_and_delete_act_on_the_selection() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         let on_pin = screen(&s, V2::new(0, -32_000));
         select::select_point(&mut s, on_pin, Modifiers::default());
         let before = pin(&s, "1").map(|p| p.orientation);
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn drawing_adds_the_item_with_the_next_pin_number_facing_the_body_and_selects_it() {
-        let Some(mut s) = open_resistor() else { return };
+        let mut s = open_resistor();
         draw::commit(&mut s, Kind::Pin, vec![V2::new(-30_480, 0)]);
         assert_eq!(labels(&s), ["Pin 3"]);
         let placed = pin(&s, "3").expect("the pin is in the library");
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_derived_symbol_refuses_the_drawing_tools() {
-        let Some(mut s) = editor() else { return };
+        let mut s = editor();
         s.open_library_symbol("74xx:7400".into(), true);
         assert!(s.symbol_drawing_locked().is_some_and(|reason| reason.contains("74LS00")));
         s.run(Action::PlacePin);
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_symbol_of_hundreds_of_pins_lists_them_and_a_click_picks_one() {
-        let Some(mut s) = editor() else { return };
+        let mut s = editor();
         s.canvases[SYMBOL].set_viewport([1200.0, 800.0]);
         s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true);
         assert!(s.symbol_editor.pin_rows.len() > 100);

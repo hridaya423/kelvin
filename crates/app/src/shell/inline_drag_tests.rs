@@ -11,7 +11,9 @@ use super::keymap::Action;
 use super::tools::Active;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn wait_for_connectivity(s: &mut State) {
     let started = std::time::Instant::now();
@@ -22,16 +24,13 @@ fn wait_for_connectivity(s: &mut State) {
     }
 }
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
     wait_for_connectivity(&mut s);
-    Some(s)
+    s
 }
 
 fn dragging(s: &State) -> bool {
@@ -45,7 +44,7 @@ fn moved(s: &mut State, at: V2) {
 
 #[test]
 fn the_setting_warp_mouse_to_anchor_makes_a_single_footprint_drag_start_at_its_anchor() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();
     let far = V2::new(600_000_000, 0);
     let conflicts = |s: &mut State, warp: bool| {
@@ -65,7 +64,7 @@ fn the_setting_warp_mouse_to_anchor_makes_a_single_footprint_drag_start_at_its_a
 
 #[test]
 fn a_footprint_drag_hides_the_ratsnest_of_its_pads_and_draws_the_lines_from_the_moved_pads_when_show_module_ratsnest_is_on() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
     wait_for_connectivity(&mut s);
     let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();
@@ -92,7 +91,7 @@ fn a_footprint_drag_hides_the_ratsnest_of_its_pads_and_draws_the_lines_from_the_
 
 #[test]
 fn the_move_tool_hides_the_ratsnest_of_the_pads_of_a_moving_footprint_and_draws_the_lines_from_the_moved_pads() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
     wait_for_connectivity(&mut s);
     let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();
@@ -123,7 +122,7 @@ fn the_move_tool_hides_the_ratsnest_of_the_pads_of_a_moving_footprint_and_draws_
 
 #[test]
 fn the_move_tool_draws_the_local_ratsnest_of_a_moving_track_and_hides_the_lines_at_its_ends() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let (track, from) = {
         let board = s.engine.as_ref().unwrap().design().pcb();
         board.tracks.iter().find_map(|track| if let BoardTrack::Track(t) = track { (t.net > 0 && t.mid.is_none() && (t.end - t.start).x.abs() > 2_000_000).then_some((t.uuid, t.start)) } else { None }).expect("the board has a track with a net")
@@ -185,7 +184,7 @@ fn corner_of_two_tracks(s: &State) -> Option<(V2, Kiid)> {
 
 #[test]
 fn with_nothing_selected_a_drag_on_the_corner_of_two_tracks_of_one_net_picks_one_of_them() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     let (corner, _) = corner_of_two_tracks(&s).expect("the board has a corner of two tracks");
     s.ui.pointer = Some(super::tools::screen(&s, corner));
     s.run(Action::DragTrack45);
@@ -194,7 +193,7 @@ fn with_nothing_selected_a_drag_on_the_corner_of_two_tracks_of_one_net_picks_one
 
 #[test]
 fn while_a_footprint_moves_its_ratsnest_is_brighter_and_the_static_lines_take_half_their_opacity() {
-    let Some(mut s) = loaded() else { return };
+    let mut s = loaded();
     s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
     wait_for_connectivity(&mut s);
     let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();

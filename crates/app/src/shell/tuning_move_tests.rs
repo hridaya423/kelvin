@@ -6,14 +6,13 @@ use super::keymap::Action;
 use super::tools::Active;
 use super::{State, View, open};
 
-const BOARD: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb";
+fn board_path() -> &'static str {
+    crate::test_ref::corpus("kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb")
+}
 
 #[test]
 fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in_one_undo_step() {
-    let source = Path::new(BOARD);
-    if !source.is_file() {
-        return;
-    }
+    let source = Path::new(board_path());
     let dir = std::env::temp_dir().join(format!("kelvin-tuning-move-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -43,10 +42,7 @@ fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in
 
 #[test]
 fn a_click_on_a_track_of_a_tuning_pattern_selects_the_whole_pattern_as_kicads_selection_tool_does() {
-    let source = Path::new(BOARD);
-    if !source.is_file() {
-        return;
-    }
+    let source = Path::new(board_path());
     let dir = std::env::temp_dir().join(format!("kelvin-tuning-click-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

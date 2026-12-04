@@ -12,33 +12,32 @@ use crate::shell::keymap::Action;
 use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open, props};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn with_sheet_and_table() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn with_sheet_and_table() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
     let document = {
-        let schematic = s.engine.as_ref()?.design().schematic();
-        let current = schematic.hierarchy.first()?.screen;
-        schematic.screens[current].file.file_name()?.to_string_lossy().into_owned()
+        let schematic = s.engine.as_ref().unwrap().design().schematic();
+        let current = schematic.hierarchy.first().unwrap().screen;
+        schematic.screens[current].file.file_name().unwrap().to_string_lossy().into_owned()
     };
     s.canvases[SHEET].points_per_nm = 0.01;
     s.engine_call(Call {
         command: "sheet.add".into(),
         args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }),
     });
-    let sheet = sheet_id(&s)?;
+    let sheet = sheet_id(&s).unwrap();
     s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": "CLK", "side": "left", "shape": "input" }) });
     s.engine_call(Call {
         command: "table.add".into(),
         args: json!({ "document": document, "start": [50_800_000, 76_200_000], "end": [101_600_000, 101_600_000], "cells": ["A", "B", "C", "D"] }),
     });
-    Some(s)
+    s
 }
 
 fn sheet_id(s: &State) -> Option<Kiid> {
@@ -57,7 +56,7 @@ fn centre(s: &State, id: Kiid) -> V2 {
 
 #[test]
 fn a_click_on_a_sheet_pin_or_a_table_cell_selects_it_and_the_inspector_reads_its_rows() {
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let (pin, cells): (Kiid, Vec<Kiid>) = {
         let design = s.engine.as_ref().unwrap().design();
         let items = || design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter());
@@ -95,7 +94,7 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
 
     use kelvin_engine::sch::label::LabelShape;
 
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let pin_id = {
         let design = s.engine.as_ref().unwrap().design();
         design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.first().map(|pin| pin.uuid) } else { None }).expect("the sheet has its pin")
@@ -151,7 +150,7 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
 fn the_inspector_of_a_table_cell_shows_the_width_of_its_column_and_the_height_of_its_row() {
     use crate::shell::model::PropValue;
 
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let cell = {
         let design = s.engine.as_ref().unwrap().design();
         design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { table.cells.get(3).map(|cell| cell.uuid) } else { None }).expect("the table has cells")
@@ -166,7 +165,7 @@ fn the_inspector_of_a_table_cell_shows_the_width_of_its_column_and_the_height_of
 
 #[test]
 fn the_palette_runs_the_table_cell_commands_on_the_selected_cells() {
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let table = |s: &State| {
         s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
     };
@@ -182,7 +181,7 @@ fn the_palette_runs_the_table_cell_commands_on_the_selected_cells() {
 fn table_properties_of_a_schematic_table_edit_the_cell_texts_and_the_border() {
     use crate::shell::model::ItemAction;
 
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let table = |s: &State| {
         s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
     };
@@ -218,7 +217,7 @@ fn table_properties_of_a_schematic_table_edit_the_cell_texts_and_the_border() {
 
 #[test]
 fn delete_clears_the_text_of_a_selected_cell_and_rotate_turns_its_whole_table() {
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let table = |s: &State| {
         s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
     };
@@ -237,7 +236,7 @@ fn delete_clears_the_text_of_a_selected_cell_and_rotate_turns_its_whole_table() 
 
 #[test]
 fn a_move_of_a_selected_cell_carries_its_whole_table_and_undo_puts_it_back() {
-    let Some(mut s) = with_sheet_and_table() else { return };
+    let mut s = with_sheet_and_table();
     let first_start = |s: &State| {
         s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some((table.cells[0].start, table.cells[3].start)) } else { None }).expect("the table is drawn")
     };

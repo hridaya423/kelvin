@@ -169,14 +169,13 @@ fn a_changed_value_marks_the_common_file_and_ok_closes_the_dialog() {
     assert!(s.preferences.is_none(), "OK closes the dialog");
 }
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     let factor = |s: &State| s.pcb.as_ref().unwrap().hi_contrast_factor();

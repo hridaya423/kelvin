@@ -15,18 +15,17 @@ use super::super::{BOARD, State, View};
 use super::select::{ACCURACY_PIXELS, Modifiers};
 use super::{board, per_point};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board_state() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board_state() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
     s.doc.active_layer = LayerId::F_CU;
-    Some(s)
+    s
 }
 
 fn show_layers(s: &mut State) {
@@ -104,7 +103,7 @@ fn assert_same(s: &State, extra: serde_json::Value, what: &str) {
 
 #[test]
 fn the_engine_query_and_the_app_scene_pick_the_same_items_on_the_same_click() {
-    let Some(mut s) = board_state() else { return };
+    let mut s = board_state();
     assert_same(&s, json!({}), "with F.Cu active");
     s.doc.active_layer = LayerId::B_CU;
     assert_same(&s, json!({}), "with B.Cu active");
@@ -112,7 +111,7 @@ fn the_engine_query_and_the_app_scene_pick_the_same_items_on_the_same_click() {
 
 #[test]
 fn a_hidden_layer_is_left_out_of_the_pick_of_the_app_and_of_the_engine() {
-    let Some(mut s) = board_state() else { return };
+    let mut s = board_state();
     s.doc.layers.iter_mut().find(|row| row.id == LayerId::B_CU).unwrap().visible = false;
     show_layers(&mut s);
     let on_back = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
@@ -127,7 +126,7 @@ fn a_hidden_layer_is_left_out_of_the_pick_of_the_app_and_of_the_engine() {
 
 #[test]
 fn high_contrast_leaves_only_the_active_layer_to_the_pick_of_the_app_and_of_the_engine() {
-    let Some(mut s) = board_state() else { return };
+    let mut s = board_state();
     for mode in [HighContrastMode::Dimmed, HighContrastMode::Hidden] {
         s.appearance.high_contrast = mode;
         show_layers(&mut s);
@@ -163,7 +162,7 @@ fn replay(s: &State) -> Vec<String> {
 
 #[test]
 fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order() {
-    let Some(mut s) = board_state() else { return };
+    let mut s = board_state();
     let mut lines = replay(&s);
     s.canvases[BOARD].points_per_nm *= 6.0;
     lines.extend(replay(&s));
@@ -187,7 +186,7 @@ fn picked_at(s: &mut State, real: V2) -> Vec<String> {
 
 #[test]
 fn a_click_on_a_flipped_board_finds_what_the_same_click_finds_unflipped() {
-    let Some(mut s) = super::smart_guides::tests::pic("flipped-pick") else { return };
+    let mut s = super::smart_guides::tests::pic("flipped-pick");
     let board = s.engine.as_ref().unwrap().design().pcb();
     let mut points = clicks(&s);
     points.extend(board.footprints.iter().map(|footprint| V2::new(footprint.pos.x + 4_800_000, footprint.pos.y + 750_000)));
@@ -225,7 +224,7 @@ fn zone_corner(s: &State) -> (Kiid, V2) {
 
 #[test]
 fn a_crossing_box_or_lasso_off_centre_takes_a_zone_on_a_flipped_board_as_it_does_unflipped() {
-    let Some(mut s) = super::smart_guides::tests::pic("flipped-area") else { return };
+    let mut s = super::smart_guides::tests::pic("flipped-area");
     let (zone, corner) = zone_corner(&s);
     let taken = |s: &mut State| {
         looking_beside(s, corner);
@@ -241,7 +240,7 @@ fn a_crossing_box_or_lasso_off_centre_takes_a_zone_on_a_flipped_board_as_it_does
 
 #[test]
 fn on_a_flipped_board_the_point_handles_and_the_grid_origin_stand_where_the_board_is_drawn() {
-    let Some(mut s) = super::smart_guides::tests::pic("flipped-tools") else { return };
+    let mut s = super::smart_guides::tests::pic("flipped-tools");
     s.run(crate::shell::keymap::Action::FlipBoard);
     let (zone, corner) = zone_corner(&s);
     looking_beside(&mut s, corner);

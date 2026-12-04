@@ -7,14 +7,13 @@ use serde_json::json;
 use super::tools::{self, Active};
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn a_connection_that_autoroute_could_not_finish_is_handed_to_the_router_and_escape_ends_the_hand_over() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = super::View::Board;
@@ -40,7 +39,7 @@ fn a_connection_that_autoroute_could_not_finish_is_handed_to_the_router_and_esca
 
 fn board_with_one_open_connection() -> (State, kelvin_engine::geom::V2) {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.ui.view = super::View::Board;
     let track = {
         let board = s.engine.as_ref().unwrap().design().pcb();
@@ -60,9 +59,6 @@ fn board_with_one_open_connection() -> (State, kelvin_engine::geom::V2) {
 
 #[test]
 fn the_result_of_an_autoroute_run_with_failures_is_a_card_that_names_each_failed_connection_and_reaches_it() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let (mut s, at) = board_with_one_open_connection();
     let failed = [json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no way" }), json!({ "net": "GND", "at": [0, 0], "reason": "" })];
     tools::autoroute_card_report(&mut s, 3, &failed);
@@ -81,9 +77,6 @@ fn the_result_of_an_autoroute_run_with_failures_is_a_card_that_names_each_failed
 
 #[test]
 fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_without_failure_clears_it() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let (mut s, _) = board_with_one_open_connection();
     let pad = {
         let design = s.engine.as_ref().unwrap().design();
@@ -113,9 +106,6 @@ fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_witho
 
 #[test]
 fn the_finish_action_ends_the_route_session_and_keeps_the_tracks_that_it_laid() {
-    if !Path::new(PIC).is_file() {
-        return;
-    }
     let (mut s, at) = board_with_one_open_connection();
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     let (target, tracks_before) = {

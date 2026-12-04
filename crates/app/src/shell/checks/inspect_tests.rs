@@ -189,10 +189,7 @@ fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_li
     s.set_view(View::Board);
     let engine = s.engine.as_ref().unwrap();
     let footprint = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some());
-    let Some(footprint) = footprint else {
-        let _ = fs::remove_dir_all(dir);
-        return;
-    };
+    let footprint = footprint.expect("a footprint of the board has a differential pair");
     s.selected = [footprint].into_iter().collect();
     s.diff_selected_footprint();
     let report = s.checks.inspection.as_ref().expect("the report opens");

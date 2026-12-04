@@ -11,7 +11,9 @@ use super::session::{CommandItem, Profile};
 use super::spnav::{Event, Spnav};
 use crate::shell::{BOARD, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 type Drive = unsafe extern "C" fn(*const std::ffi::c_char);
 type LogOf = unsafe extern "C" fn(*mut u8, usize) -> usize;
@@ -75,14 +77,13 @@ impl StandIn {
     }
 }
 
-fn opened_3d() -> Option<State> {
-    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+fn opened_3d() -> State {
     let mut s = State::blank();
     s.navlib = Navlib::without_library();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.run(crate::shell::keymap::Action::View3d);
     assert_eq!(s.ui.view, View::Board3d);
-    Some(s)
+    s
 }
 
 fn find<'a>(log: &'a [String], start: &str) -> &'a str {
@@ -96,7 +97,7 @@ fn matrix_of(line: &str) -> Vec<f64> {
 #[test]
 fn the_3d_viewer_connects_with_its_profile_enables_navigation_sends_the_command_tree_and_takes_the_focus() {
     let driver = stand_in();
-    let Some(mut s) = opened_3d() else { return };
+    let mut s = opened_3d();
     s.navlib = Navlib::with_library(driver.library.clone());
     poll(&mut s);
     assert!(s.navlib.is_connected(Profile::Viewer3d));
@@ -120,7 +121,7 @@ fn the_3d_viewer_connects_with_its_profile_enables_navigation_sends_the_command_
 #[test]
 fn the_cap_of_the_device_pans_the_3d_camera_through_the_accessors_from_the_thread_of_the_driver() {
     let driver = stand_in();
-    let Some(mut s) = opened_3d() else { return };
+    let mut s = opened_3d();
     s.navlib = Navlib::with_library(driver.library.clone());
     poll(&mut s);
     let before = s.viewer3d.camera.view_matrix;
@@ -140,7 +141,7 @@ fn the_cap_of_the_device_pans_the_3d_camera_through_the_accessors_from_the_threa
 #[test]
 fn a_command_of_the_device_runs_the_action_of_that_name_and_is_refused_while_a_dialog_is_open() {
     let driver = stand_in();
-    let Some(mut s) = opened_3d() else { return };
+    let mut s = opened_3d();
     s.navlib = Navlib::with_library(driver.library.clone());
     poll(&mut s);
     let before = s.viewer3d.camera.projection_type;
@@ -157,7 +158,7 @@ fn a_command_of_the_device_runs_the_action_of_that_name_and_is_refused_while_a_d
 #[test]
 fn the_board_editor_connects_as_the_pcb_profile_and_the_cap_pans_and_zooms_its_canvas() {
     let driver = stand_in();
-    let Some(mut s) = opened_3d() else { return };
+    let mut s = opened_3d();
     s.set_view(View::Board);
     s.canvases[BOARD].set_viewport([800.0, 600.0]);
     s.navlib = Navlib::with_library(driver.library.clone());
@@ -247,7 +248,7 @@ fn libspnav_gives_a_pan_and_a_rotation_for_each_motion_and_a_press_for_each_butt
 fn a_libspnav_that_cannot_be_found_is_an_error_and_the_events_move_the_focused_3d_camera_and_the_2d_canvas() {
     assert!(Spnav::connect("C:/kelvin-build/no-such-folder/libspnav.so.0", Arc::new(|| {})).is_err());
     let driver = stand_in();
-    let Some(mut s) = opened_3d() else { return };
+    let mut s = opened_3d();
     s.navlib = Navlib::with_spnav(Spnav::connect(stand_in_path().to_str().unwrap(), Arc::new(|| {})).unwrap());
     let before = s.viewer3d.camera.camera_pos;
     queue_motion(&driver, [100, 0, 0, 0, 0, 40]);

@@ -2,21 +2,22 @@ use std::path::Path;
 
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened(view: View) -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn opened(view: View) -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     s.set_view(view);
-    Some(s)
+    s
 }
 
 #[test]
 fn the_grid_preset_event_picks_the_grid_by_index_and_clamps_the_index_to_the_list() {
-    let Some(mut s) = opened(View::Board) else { return };
+    let mut s = opened(View::Board);
     let last = s.ui.grids[super::BOARD].len() - 1;
     assert!(last >= 3);
     s.grid_preset(2);
@@ -31,7 +32,7 @@ fn the_grid_preset_event_picks_the_grid_by_index_and_clamps_the_index_to_the_lis
 #[test]
 fn the_zoom_preset_event_zooms_to_the_listed_factor_and_the_first_entry_fits_the_screen() {
     for view in [View::Board, View::Schematic] {
-        let Some(mut s) = opened(view) else { return };
+        let mut s = opened(view);
         let factors = s.zoom_factors();
         assert!(factors.len() > 5, "{view:?} has the zoom list of its settings");
         let canvas = view.canvas();
@@ -49,7 +50,7 @@ fn the_zoom_preset_event_zooms_to_the_listed_factor_and_the_first_entry_fits_the
 #[test]
 fn zoom_in_and_zoom_out_step_to_the_next_entry_of_the_zoom_list_that_is_at_least_a_step_of_1_3() {
     for view in [View::Board, View::Schematic] {
-        let Some(mut s) = opened(view) else { return };
+        let mut s = opened(view);
         let factors = s.zoom_factors();
         let canvas = view.canvas();
         s.zoom_to_preset(4);
@@ -70,7 +71,7 @@ fn zoom_in_and_zoom_out_step_to_the_next_entry_of_the_zoom_list_that_is_at_least
 
 #[test]
 fn the_center_contents_event_moves_the_middle_of_the_contents_to_the_middle_of_the_view_without_a_zoom_change() {
-    let Some(mut s) = opened(View::Board) else { return };
+    let mut s = opened(View::Board);
     let (lo, hi) = s.view_extent(View::Board).expect("the board has an extent");
     s.canvases[super::BOARD].jump_to(([0.0, 0.0], 2e-5));
     s.center_contents();

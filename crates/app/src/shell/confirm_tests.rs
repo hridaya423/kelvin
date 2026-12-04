@@ -188,11 +188,10 @@ fn kidialog_kinds_get_their_default_captions() {
 fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
     use crate::shell::View;
     use crate::shell::keymap::Action;
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return;
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
     }
+    let path = std::path::Path::new(pic_path());
     let open = || {
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());

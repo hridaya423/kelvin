@@ -127,7 +127,7 @@ fn write_the_reach_of_kelvin_to_a_file() {
         json.push_str(&format!("  \"{editor}|{way}\": [{list}]{}\n", if index + 1 == reach.len() { "" } else { "," }));
     }
     json.push('}');
-    std::fs::write("D:/kelvin/output-hold/kelvin-reach.json", json).expect("write the reach file");
+    std::fs::write(std::env::temp_dir().join("kelvin-reach.json"), json).expect("write the reach file");
 }
 
 const RATCHET_WAYS: [&str; 2] = ["menu bar", "hotkey"];
@@ -188,7 +188,9 @@ fn write_the_reach_baseline() {
     std::fs::write(baseline_path(), text).expect("write the baseline");
 }
 
-const PIC_PROJECT: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_project_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines: &mut Vec<String>) {
     use super::palette::menu::{Pick, Row};
@@ -211,12 +213,9 @@ fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines
     }
 }
 
-fn context_menus_of_kelvin() -> Option<BTreeMap<(&'static str, String), Vec<String>>> {
+fn context_menus_of_kelvin() -> BTreeMap<(&'static str, String), Vec<String>> {
     use std::collections::HashSet;
-    let path = std::path::Path::new(PIC_PROJECT);
-    if !path.is_file() {
-        return None;
-    }
+    let path = std::path::Path::new(pic_project_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).expect("the project opens"));
     let mut found = BTreeMap::new();
@@ -243,18 +242,18 @@ fn context_menus_of_kelvin() -> Option<BTreeMap<(&'static str, String), Vec<Stri
             found.insert((editor, kind.to_owned()), lines);
         }
     }
-    Some(found)
+    found
 }
 
 #[test]
 #[ignore]
 fn write_the_context_menus_of_kelvin_by_item_kind() {
-    let Some(found) = context_menus_of_kelvin() else { panic!("the pic_programmer project is not at {PIC_PROJECT}") };
+    let found = context_menus_of_kelvin();
     let mut out = serde_json::Map::new();
     for ((editor, kind), lines) in found {
         out.entry(editor.to_owned()).or_insert_with(|| serde_json::Value::Object(serde_json::Map::new())).as_object_mut().expect("an object").insert(kind, serde_json::json!(lines));
     }
-    std::fs::write("D:/kelvin/output-hold/kelvin-context.json", serde_json::to_string_pretty(&serde_json::Value::Object(out)).expect("json")).expect("write the file");
+    std::fs::write(std::env::temp_dir().join("kelvin-context.json"), serde_json::to_string_pretty(&serde_json::Value::Object(out)).expect("json")).expect("write the file");
 }
 
 const CONTEXT_KINDS: [(&str, &str, &[&str]); 14] = [
@@ -278,8 +277,8 @@ fn context_baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity/reach-context-open.txt")
 }
 
-fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
-    let found = context_menus_of_kelvin()?;
+fn lacking_in_context_menus() -> BTreeMap<String, String> {
+    let found = context_menus_of_kelvin();
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
     let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("kicad-context.json")).expect("the KiCad context file exists")).expect("the KiCad context file is JSON");
     let status = ledger_status();
@@ -300,12 +299,12 @@ fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
             lacking.insert(format!("{editor}|{kind}|{id}"), format!("{}:{}", entry["file"].as_str().unwrap_or(""), entry["line"]));
         }
     }
-    Some(lacking)
+    lacking
 }
 
 #[test]
 fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_the_baseline() {
-    let Some(lacking) = lacking_in_context_menus() else { return };
+    let lacking = lacking_in_context_menus();
     let baseline: BTreeSet<String> = std::fs::read_to_string(context_baseline_path()).expect("the baseline exists").lines().filter_map(|line| line.split('\t').next()).map(str::to_owned).filter(|line| !line.is_empty()).collect();
     let found: BTreeSet<String> = lacking.keys().cloned().collect();
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
@@ -319,7 +318,7 @@ fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_an
 #[test]
 #[ignore]
 fn write_the_context_baseline() {
-    let lacking = lacking_in_context_menus().expect("the pic_programmer project is at its place");
+    let lacking = lacking_in_context_menus();
     let text: String = lacking.iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
     std::fs::write(context_baseline_path(), text).expect("write the baseline");
 }

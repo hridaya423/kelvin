@@ -7,21 +7,20 @@ use serde_json::json;
 use super::keymap::Action;
 use super::{BOARD, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board(in_background: bool) -> Option<State> {
-    if !Path::new(PIC).is_file() {
-        return None;
-    }
+fn board(in_background: bool) -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
     connect(&mut s);
     if in_background {
         s.waker = Some(Arc::new(|| {}));
         s.first_frame = true;
     }
-    Some(s)
+    s
 }
 
 fn connect(s: &mut State) {
@@ -44,7 +43,7 @@ fn settled(s: &mut State) -> Drawn {
 
 #[test]
 fn a_selection_and_a_net_highlight_made_while_the_rebuild_runs_draw_the_content_of_a_rebuild_on_the_frame() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (mut shown, mut background) = (board(false), board(true));
     let pcb = shown.engine.as_ref().unwrap().design().pcb();
     let mut by_pads: Vec<_> = pcb.footprints.iter().collect();
     by_pads.sort_by_key(|f| std::cmp::Reverse(f.pads.len()));
@@ -76,7 +75,7 @@ fn a_selection_and_a_net_highlight_made_while_the_rebuild_runs_draw_the_content_
 #[test]
 fn hidden_nets_stay_hidden_when_an_edit_rebuilds_the_board() {
     for in_background in [false, true] {
-        let Some(mut s) = board(in_background) else { return };
+        let mut s = board(in_background);
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
         let shown = Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 5_270_000, "dy": -3_635_000 }) };
         s.engine_apply(shown).unwrap();
@@ -95,7 +94,7 @@ fn hidden_nets_stay_hidden_when_an_edit_rebuilds_the_board() {
 
 #[test]
 fn a_view_change_made_in_the_background_draws_the_content_of_one_made_on_the_frame() {
-    let (Some(mut shown), Some(mut background)) = (board(false), board(true)) else { return };
+    let (mut shown, mut background) = (board(false), board(true));
     let steps: [(&str, fn(&mut State)); 11] = [
         ("high contrast", |s| s.run(Action::HighContrastToggle)),
         ("next layer", |s| s.run(Action::LayerNext)),

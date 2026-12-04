@@ -136,7 +136,7 @@ fn edit_schema() -> Value {
 }
 
 fn query_schema() -> Value {
-    object(json!({ "name": { "type": "string" }, "args": { "type": "object" }, "format": format() }), &["name"])
+    object(json!({ "name": { "type": "string" }, "args": { "type": "object" }, "limit": { "type": "integer", "minimum": 1, "description": "Items kept per list. Default 50." }, "format": format() }), &["name"])
 }
 
 fn search_schema() -> Value {

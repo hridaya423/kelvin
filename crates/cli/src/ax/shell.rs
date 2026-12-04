@@ -328,7 +328,7 @@ fn setup(argv: &[String]) -> i32 {
 
 fn registration(exe: &str) -> String {
     format!(
-        "Claude Code:\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex:\n  codex mcp add kelvin -- {exe} mcp\n\nCursor (~/.cursor/mcp.json):\n  {}\n",
+        "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {exe} mcp\n\nCursor (~/.cursor/mcp.json):\n  {}\n",
         json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } })
     )
 }
@@ -337,7 +337,7 @@ fn install(client: &str, exe: &str) -> Result<Vec<String>, AxError> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
     match client {
         "claude-code" => Ok(vec![write_skill(&home.join(".claude/skills/kelvin/SKILL.md"))?, register(&["claude", "mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"])?]),
-        "codex" => Ok(vec![write_skill(&home.join(".codex/skills/kelvin/SKILL.md"))?, register(&["codex", "mcp", "add", "kelvin", "--", exe, "mcp"])?]),
+        "codex" => Ok(vec![write_skill(&home.join(".agents/skills/kelvin/SKILL.md"))?, register(&["codex", "mcp", "add", "kelvin", "--", exe, "mcp"])?]),
         "cursor" => Ok(vec![cursor(&home.join(".cursor/mcp.json"), exe)?]),
         other => Err(AxError::argument("--install", format!("no client is named {other}"), "pass claude-code, codex or cursor")),
     }

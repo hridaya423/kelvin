@@ -18,7 +18,8 @@ const DEFAULT_SIZE: u32 = 1024;
 const MARGIN: f64 = 0.15;
 const MIN_SPAN_MM: f64 = 4.0;
 const SPOT_SPAN_MM: f64 = 6.0;
-const LABEL_PX: f64 = 11.0;
+const LABEL_PX: f64 = 16.0;
+const MARK_NUMBERS: usize = 3;
 const MAX_LABELS: usize = 400;
 const SCH_IU_PER_MM: f64 = 10_000.0;
 
@@ -147,11 +148,11 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     let board: &Board = board;
     let ax = engine.ax();
     let names = ax.names();
-    let mut lit: Vec<ItemId> = Vec::new();
+    let mut lit: Vec<(ItemId, Emphasis)> = Vec::new();
     let mut frame = match (&args.focus, spot, args.area) {
         (Some(name), None, None) if names.is_part(name) => {
             let index = names.part(name)? as usize;
-            lit.push(ItemId::Footprint(index));
+            lit.push((ItemId::Footprint(index), Emphasis::Highlight));
             names.part_boxes(board)[index]
         }
         (Some(name), None, None) if names.is_net(name) => {
@@ -162,7 +163,7 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
         (Some(name), None, None) if name.contains('.') => {
             let (footprint, pads) = names.pads(board, name)?;
             let footprint = footprint as usize;
-            lit.extend(pads.iter().map(|&pad| ItemId::FpPad(footprint, pad as usize)));
+            lit.extend(pads.iter().map(|&pad| (ItemId::FpPad(footprint, pad as usize), Emphasis::Highlight)));
             pads.iter().map(|&pad| pad_bbox(&board.footprints[footprint].pads[pad as usize], board.design.max_error)).reduce(|mut a, b| *a.merge(&b)).expect("a pad name names a pad")
         }
         (Some(name), None, None) => return Err(unknown(name, names.is_symbol(name))),
@@ -178,7 +179,7 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     }
     let mut drawn = Vec::new();
     let checked = if args.annotate.contains(&Annotation::Drc) { Some(drc_spots(engine, views, frame)?) } else { None };
-    let gpu = views.gpu.get_or_insert_with(Headless::new);
+    let gpu = gpu(&mut views.gpu)?;
     let view = views.board.as_mut().expect("the board view was just built");
     let (px, camera, pixels) = camera(frame, size);
     view.scene.set_zoom(camera.pixels_per_nm);
@@ -186,8 +187,8 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     let scene = &mut view.scene;
     let mut added: Vec<Handle> = Vec::new();
     if !lit.is_empty() {
-        for &item in &lit {
-            scene.set_emphasis(item, Emphasis::Highlight);
+        for &(item, emphasis) in &lit {
+            scene.set_emphasis(item, emphasis);
         }
         scene.scene.dim_normal = true;
     }
@@ -221,17 +222,19 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
             }
             Annotation::Drc => {
                 let (spots, revision) = checked.as_ref().expect("drc spots were gathered");
-                let mut shown = 0;
-                for &(n, at) in spots.iter().filter(|(_, at)| frame.contains(*at)) {
-                    mark(&mut scene.scene, overlay, &mut added, n, at, px);
-                    shown += 1;
+                let shown: Vec<(usize, V2)> = spots.iter().copied().filter(|&(_, at)| frame.contains(at)).collect();
+                for (numbers, at) in clustered(&shown, px(20.0)) {
+                    mark(&mut scene.scene, overlay, &mut added, &numbers, at, px);
                 }
-                drawn.push(format!("drc: {shown} violations of the check at revision {revision}"));
+                drawn.push(format!("drc: {} violations of the check at revision {revision}", shown.len()));
             }
         }
     }
     if let Some((_, _, at)) = spot {
-        mark(&mut scene.scene, overlay, &mut added, args.violation.unwrap_or_default(), at, px);
+        mark(&mut scene.scene, overlay, &mut added, &args.violation.unwrap_or_default().to_string(), at, px);
+    }
+    for &handle in &added {
+        scene.scene.set_emphasis(handle, Emphasis::Keep);
     }
     let png = gpu.png(&mut scene.scene, &camera, pixels);
     for handle in added {
@@ -242,6 +245,14 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     }
     let picture = Picture { view: View::Board, sheet: None, box_mm: box_mm(frame, 1e6), size: [pixels.0, pixels.1], revision, drawn };
     Ok((picture, png))
+}
+
+fn gpu(held: &mut Option<Headless>) -> Result<&mut Headless, AxError> {
+    if held.is_none() {
+        let made = Headless::new().map_err(|failure| AxError::new(Fault::Refused, None, format!("no GPU device for rendering: {failure}"), "run kelvin where Metal, Vulkan or DirectX 12 is available"))?;
+        *held = Some(made);
+    }
+    Ok(held.as_mut().expect("the device was just made"))
 }
 
 fn unknown(name: &str, symbol: bool) -> AxError {
@@ -270,10 +281,10 @@ fn board_view(engine: &Engine, board: &Board, revision: u64) -> BoardView {
     BoardView { revision, scene, overlay }
 }
 
-fn net_items(board: &Board, code: i32) -> Vec<ItemId> {
-    let mut items: Vec<ItemId> = Vec::new();
+fn net_items(board: &Board, code: i32) -> Vec<(ItemId, Emphasis)> {
+    let mut items: Vec<(ItemId, Emphasis)> = Vec::new();
     for (f, footprint) in board.footprints.iter().enumerate() {
-        items.extend(footprint.pads.iter().enumerate().filter(|(_, pad)| pad.net == code).map(|(p, _)| ItemId::FpPad(f, p)));
+        items.extend(footprint.pads.iter().enumerate().filter(|(_, pad)| pad.net == code).map(|(p, _)| (ItemId::FpPad(f, p), Emphasis::Highlight)));
     }
     for (t, track) in board.tracks.iter().enumerate() {
         let net = match track {
@@ -281,17 +292,18 @@ fn net_items(board: &Board, code: i32) -> Vec<ItemId> {
             BoardTrack::Via(via) => via.net,
         };
         if net == code {
-            items.push(ItemId::Track(t));
+            items.push((ItemId::Track(t), Emphasis::Highlight));
         }
     }
-    items.extend(board.zones.iter().enumerate().filter(|(_, zone)| zone.net == code).map(|(z, _)| ItemId::Zone(z)));
+    items.extend(board.zones.iter().enumerate().filter(|(_, zone)| zone.net == code).map(|(z, _)| (ItemId::Zone(z), Emphasis::Keep)));
     items
 }
 
 fn net_anchors(board: &Board, frame: Box2I) -> Vec<(i32, V2)> {
     let mut best: Vec<Option<(i64, V2)>> = vec![None; board.nets.len()];
     let mut offer = |code: i32, weight: i64, at: V2| {
-        if let Some(slot) = usize::try_from(code).ok().filter(|&code| code > 0).and_then(|code| best.get_mut(code)) {
+        let named = usize::try_from(code).ok().filter(|&code| code > 0 && !board.net_name(code as i32).starts_with("unconnected-"));
+        if let Some(slot) = named.and_then(|code| best.get_mut(code)) {
             if slot.is_none_or(|(held, _)| weight > held) {
                 *slot = Some((weight, at));
             }
@@ -363,7 +375,7 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
         let overlay = Overlay::add(&mut built.scene);
         views.sheet = Some(SheetView { revision, index, built, overlay });
     }
-    let gpu = views.gpu.get_or_insert_with(Headless::new);
+    let gpu = gpu(&mut views.gpu)?;
     let view = views.sheet.as_mut().expect("the sheet view was just built");
     let mut lit: Vec<Handle> = Vec::new();
     let mut frame = match (symbol, spot, args.area) {
@@ -389,7 +401,10 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     }
     view.built.scene.dim_normal = !lit.is_empty();
     if let Some((_, _, at)) = spot {
-        mark(&mut view.built.scene, view.overlay, &mut added, args.violation.unwrap_or_default(), at, px);
+        mark(&mut view.built.scene, view.overlay, &mut added, &args.violation.unwrap_or_default().to_string(), at, px);
+    }
+    for &handle in &added {
+        view.built.scene.set_emphasis(handle, Emphasis::Keep);
     }
     let png = gpu.png(&mut view.built.scene, &camera, pixels);
     for handle in added {
@@ -446,10 +461,30 @@ fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32,
     (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
 }
 
-fn mark(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, n: usize, at: V2, px: impl Fn(f64) -> i32 + Copy) {
-    added.push(scene.insert(overlay.halo, &Shape::Ring { center: at, radius: px(12.0), width: px(5.0) }));
-    added.push(scene.insert(overlay.marks, &Shape::Ring { center: at, radius: px(12.0), width: px(2.5) }));
-    label(scene, overlay, added, &n.to_string(), V2::new(at.x + px(22.0), at.y - px(14.0)), px);
+fn clustered(spots: &[(usize, V2)], reach: i32) -> Vec<(String, V2)> {
+    let mut clusters: Vec<(Vec<usize>, V2)> = Vec::new();
+    for &(n, at) in spots {
+        match clusters.iter_mut().find(|(_, centre)| (centre.x - at.x).abs() <= reach && (centre.y - at.y).abs() <= reach) {
+            Some((numbers, _)) => numbers.push(n),
+            None => clusters.push((vec![n], at)),
+        }
+    }
+    clusters
+        .into_iter()
+        .map(|(numbers, at)| {
+            let mut text = numbers.iter().take(MARK_NUMBERS).map(usize::to_string).collect::<Vec<_>>().join(",");
+            if numbers.len() > MARK_NUMBERS {
+                text.push_str(&format!(" +{}", numbers.len() - MARK_NUMBERS));
+            }
+            (text, at)
+        })
+        .collect()
+}
+
+fn mark(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
+    added.push(scene.insert(overlay.halo, &Shape::Ring { center: at, radius: px(16.0), width: px(6.0) }));
+    added.push(scene.insert(overlay.marks, &Shape::Ring { center: at, radius: px(16.0), width: px(3.0) }));
+    label(scene, overlay, added, text, V2::new(at.x + px(28.0), at.y - px(18.0)), px);
 }
 
 fn label(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
@@ -483,5 +518,11 @@ mod tests {
         assert_eq!((wide.left(), wide.width(), wide.height()), (-15_000_000, 130_000_000, 13_000_000));
         let (_, _, pixels) = camera(wide, 1000);
         assert_eq!(pixels, (1000, 100));
+    }
+
+    #[test]
+    fn close_markers_share_one_ring() {
+        let spots = [(1, V2::new(0, 0)), (2, V2::new(500, 0)), (3, V2::new(10_000, 0)), (4, V2::new(0, 900)), (5, V2::new(100, 100)), (6, V2::new(200, 200))];
+        assert_eq!(clustered(&spots, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
     }
 }

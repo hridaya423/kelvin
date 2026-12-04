@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--calls", required=True, help="JSON file: a list of {label, name, arguments}")
     parser.add_argument("--flag", action="append", default=[], help="an extra argument after `kelvin mcp`")
     parser.add_argument("--show", action="store_true", help="print each reply's model-facing text")
+    parser.add_argument("--save", help="a folder to write each reply's PNG pictures into")
     options = parser.parse_args()
     calls = json.load(open(options.calls))
     process = subprocess.Popen([options.kelvin, "mcp", *options.flag], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
@@ -56,6 +57,11 @@ def main():
         flag = " ERROR" if result.get("isError") or "error" in reply else ""
         shown = ", ".join(f"{w}x{h} png ~{w * h // 750} tok" for w, h in images)
         print(f"{call['label']:<28} {call['name']:<16} wire {wire:>9} B  text {text:>9} B ~{text // 4:>7} tok  structured {structured:>9} B  {shown}  {elapsed:7.1f} ms{flag}")
+        if options.save:
+            for k, block in enumerate(block for block in result.get("content", []) if block["type"] == "image"):
+                name = "".join(c if c.isalnum() else "-" for c in call["label"]).strip("-")
+                with open(f"{options.save}/{name}-{k}.png", "wb") as picture:
+                    picture.write(base64.b64decode(block["data"]))
         if options.show:
             for block in result.get("content", []):
                 if block["type"] == "text":

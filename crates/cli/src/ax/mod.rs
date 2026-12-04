@@ -5,7 +5,7 @@ mod surface;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Place, Query, Report, Scope, mm, nm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Place, Query, Report, Scope, mm, nm, sch_mm};
 use kelvin_engine::core::{Author, Call, CommandError, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
@@ -18,6 +18,8 @@ pub use surface::{TOOLS, ToolDef};
 
 const DEFAULT_PER_RULE: usize = 3;
 const DEFAULT_SEARCH_LIMIT: usize = 8;
+const AROUND_LIMIT: usize = 10;
+const DEFAULT_QUERY_LIMIT: usize = 50;
 
 #[derive(Debug, Default)]
 pub struct Reply {
@@ -118,7 +120,7 @@ fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let ax = engine.ax();
     let only_near = Query { near: None, radius: None, limit: None, ..query.clone() } == Query::default();
     if let (Some(place), true) = (&query.near, only_near) {
-        let around = ax.near(place, query.radius.unwrap_or(DEFAULT_RADIUS_MM), query.limit.unwrap_or(DEFAULT_LIMIT))?;
+        let around = ax.near(place, query.radius.unwrap_or(DEFAULT_RADIUS_MM), query.limit.unwrap_or(AROUND_LIMIT))?;
         return Ok(Reply::text(out.text(&around, &around.next)));
     }
     let found = ax.find(&query)?;
@@ -146,6 +148,7 @@ fn check(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Re
     let args: CheckArgs = parse("check", args)?;
     let ax = engine.ax();
     let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_RULE);
+    let scope = scope_args(&args);
     if args.radius.is_some() && args.near.is_none() {
         return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it"));
     }
@@ -164,18 +167,37 @@ fn check(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Re
                 area.inflate(radius, radius);
                 Scope::Area(area)
             }
-            (None, None, false) => Scope::Parts(args.parts),
+            (None, None, false) => Scope::Parts(args.parts.clone()),
             _ => return Err(AxError::argument("box", "box, near and parts each pick the area", "pass one of them")),
         };
         ax.drc(&scope, per_rule)?
     };
     let mut report = report;
+    for hint in report.next.iter_mut().filter(|hint| hint.tool == "check") {
+        let mut args = scope.clone();
+        args.append(&mut hint.args);
+        hint.args = args;
+    }
     if out.syntax == Syntax::Shell {
         shell_render_hints(engine, &mut report);
     }
     let text = out.text(&report, &report.next);
     views.checked = Some(report);
     Ok(Reply::text(text))
+}
+
+fn scope_args(args: &CheckArgs) -> Vec<(&'static str, Value)> {
+    let mut scope: Vec<(&'static str, Value)> = Vec::new();
+    if args.erc {
+        scope.push(("erc", json!(true)));
+    }
+    scope.extend(args.area.map(|area| ("box", json!(area))));
+    scope.extend(args.near.as_ref().map(|near| ("near", json!(near))));
+    scope.extend(args.radius.map(|radius| ("radius", json!(radius))));
+    if !args.parts.is_empty() {
+        scope.push(("parts", json!(args.parts)));
+    }
+    scope
 }
 
 fn shell_render_hints(engine: &Engine, report: &mut Report) {
@@ -225,6 +247,8 @@ struct QueryArgs {
     name: String,
     #[serde(default)]
     args: Value,
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
@@ -235,7 +259,36 @@ fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
         CommandError::Argument { name, reason } => AxError::argument(&name, reason, format!("search {{query: {:?}}} lists the arguments", args.name)),
         other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
     })?;
-    Ok(Reply::text(out.text(&value, &[])))
+    let limit = args.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
+    let (value, cut) = trimmed(value, limit);
+    let next = if cut { vec![Hint::new("query", "the same query with a higher limit").arg("name", args.name.as_str()).arg("args", given).arg("limit", limit * 4)] } else { Vec::new() };
+    Ok(Reply::text(out.text(&value, &next)))
+}
+
+fn trimmed(value: Value, limit: usize) -> (Value, bool) {
+    let cut_list = |items: Vec<Value>| {
+        let total = items.len();
+        let shown: Vec<Value> = items.into_iter().take(limit).collect();
+        json!({ "showing": format!("{} of {total}", shown.len()), "items": shown })
+    };
+    match value {
+        Value::Array(items) if items.len() > limit => (cut_list(items), true),
+        Value::Object(fields) => {
+            let mut cut = false;
+            let fields = fields
+                .into_iter()
+                .map(|(key, field)| match field {
+                    Value::Array(items) if items.len() > limit => {
+                        cut = true;
+                        (key, cut_list(items))
+                    }
+                    field => (key, field),
+                })
+                .collect();
+            (Value::Object(fields), cut)
+        }
+        value => (value, false),
+    }
 }
 
 #[derive(Deserialize)]
@@ -247,11 +300,15 @@ struct SearchArgs {
 }
 
 #[derive(Serialize)]
-struct Searched<'d> {
+struct Searched {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
-    results: Vec<&'d Doc>,
+    results: Vec<Doc>,
+}
+
+fn first_sentence(text: &str) -> &str {
+    text.find(". ").map_or(text, |end| &text[..=end])
 }
 
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
@@ -262,6 +319,7 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
         return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
     }
     let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
+    let results = results.into_iter().map(|doc| Doc { about: first_sentence(&doc.about).to_owned(), ..doc.clone() }).collect();
     Ok(Reply::text(out.text(&Searched { matches, showing, results }, &[])))
 }
 

@@ -181,3 +181,30 @@ fn with_automatic_track_width_off_a_via_mid_route_takes_the_width_of_the_new_lay
     let (widths, report) = routed("impedance-via-auto", true, &steps);
     assert_eq!(widths, [("F.Cu".to_owned(), width_i32(&report, "F.Cu")), ("In2.Cu".to_owned(), width_i32(&report, "F.Cu"))], "KiCad's automatic track width keeps the connected width after the first segment");
 }
+
+#[test]
+fn on_pic_programmer_a_track_from_a_pad_takes_the_profile_width_and_holds_the_target_over_the_poured_planes() {
+    let mut pic = demo("pic_programmer", "pic_programmer.kicad_pro");
+    let applied = pic.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "jlcpcb-6-7628" })), call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] }))]).unwrap();
+    let report = applied.output.last().cloned().unwrap();
+    assert_eq!(report["planes"], json!(["In1.Cu", "In4.Cu"]));
+    pic.save().unwrap();
+    let project = pic.design().board.as_ref().unwrap().0.with_extension("kicad_pro");
+    std::fs::write(project.with_extension("kicad_prl"), r#"{"board": {"auto_track_width": false}, "meta": {"filename": "pic_programmer.kicad_prl", "version": 5}}"#).unwrap();
+    let mut pic = Engine::open(&project).unwrap();
+    assert_eq!(pic.project.as_ref().and_then(|p| p.local_settings.as_ref()).map(|l| l.board().auto_track_width), Some(false));
+    let before = pic.design().pcb().tracks.len();
+    for (step, args) in [("route.start", at(118.11, 75.184)), ("route.move", at(118.11, 85.0)), ("route.fix", at(118.11, 85.0)), ("route.finish", json!(null))] {
+        let args = match (step, args.is_null()) {
+            (_, true) => json!({}),
+            ("route.start", _) => json!({ "at": args, "layer": "top_layer", "via": false, "mode": "walkaround", "diff_pair": false }),
+            _ => json!({ "at": args }),
+        };
+        pic.route_step(step, &args).unwrap_or_else(|error| panic!("{step}: {error}"));
+    }
+    let board = pic.design().pcb();
+    let routed: Vec<(String, i32)> = board.tracks[before..].iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some((t.layer.name(), t.width)) } else { None }).collect();
+    assert!(!routed.is_empty() && routed.iter().all(|track| *track == ("F.Cu".to_owned(), width_i32(&report, "F.Cu"))), "{routed:?}");
+    let rows = checked(&pic, &report, &["In1.Cu", "In4.Cu"]);
+    assert_eq!(rows.iter().map(|row| row.1.as_str()).collect::<Vec<_>>(), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
+}

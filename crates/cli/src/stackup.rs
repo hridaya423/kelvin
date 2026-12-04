@@ -223,6 +223,7 @@ pub fn run(args: &[String]) -> Outcome {
     if !options.targets.is_empty() {
         match engine.save_project() {
             Ok(Some(project)) => stdout.push_str(&format!("Saved {}\n", project.display())),
+            Ok(None) if engine.project.is_some() => stdout.push_str("The project already holds these profiles\n"),
             Ok(None) => return failure(1, "the board has no project file to hold the tuning profiles".to_string()),
             Err(error) => return failure(1, error.to_string()),
         }
@@ -255,6 +256,9 @@ mod tests {
         assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
         assert_eq!(std::fs::read(&board).unwrap(), before, "targets alone leave the board file as it was");
         assert!(std::fs::read_to_string(dir.join("t.kicad_pro")).unwrap().contains("60 ohm"), "{}", outcome.stdout);
+        let again = super::run(&targets_only);
+        assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
+        assert!(again.stdout.contains("already holds"), "{}", again.stdout);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

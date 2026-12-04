@@ -54,16 +54,17 @@ fn user_data_parent_path() -> Option<PathBuf> {
 }
 
 pub fn find_data_dir(schematic: &Path) -> (PathBuf, Option<String>) {
-    find_data_dir_in(schematic, local_data_path(), user_data_parent_path(), documents_path())
+    let mac_app = cfg!(target_os = "macos").then(|| PathBuf::from("/Applications/LTspice.app/Contents/SharedSupport/ltspice/support/ltspice/drive_c/users/crossover/AppData/Local/LTspice/lib"));
+    find_data_dir_in(schematic, local_data_path(), user_data_parent_path(), mac_app, documents_path())
 }
 
-fn find_data_dir_in(schematic: &Path, local_data: Option<PathBuf>, user_data_parent: Option<PathBuf>, documents: Option<PathBuf>) -> (PathBuf, Option<String>) {
+fn find_data_dir_in(schematic: &Path, local_data: Option<PathBuf>, user_data_parent: Option<PathBuf>, mac_app: Option<PathBuf>, documents: Option<PathBuf>) -> (PathBuf, Option<String>) {
     let mut data_dir = local_data.unwrap_or_default().join("LTspice").join("lib");
     if !data_dir.is_dir() {
         data_dir = user_data_parent.unwrap_or_default().join("LTspice").join("lib");
     }
-    if cfg!(target_os = "macos") && !data_dir.is_dir() {
-        data_dir = PathBuf::from("/Applications/LTspice.app/Contents/SharedSupport/ltspice/support/ltspice/drive_c/users/crossover/AppData/Local/LTspice/lib");
+    if let Some(mac_app) = mac_app.filter(|_| !data_dir.is_dir()) {
+        data_dir = mac_app;
     }
     if !data_dir.is_dir() {
         if let Some(documents) = documents {

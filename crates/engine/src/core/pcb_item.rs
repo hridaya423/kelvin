@@ -308,29 +308,28 @@ pub fn label(item: BoardRef, board: &Board) -> String {
 
 pub fn ids(item: BoardRef) -> Vec<Kiid> {
     let mut ids = vec![item.uuid()];
-    match item {
-        BoardRef::Footprint(footprint) => {
-            ids.extend(footprint.fields.iter().map(|field| field.text.uuid));
-            ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
-            for drawing in &footprint.drawings {
-                ids.extend(drawing_ids(drawing));
-            }
-            ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
-            ids.extend(footprint.points.iter().map(|point| point.uuid));
-            ids.extend(footprint.groups.iter().map(|group| group.uuid));
-        }
-        BoardRef::Drawing(Drawing::Table(table)) => ids.extend(table.cells.iter().map(|cell| cell.textbox.uuid)),
-        _ => {}
-    }
+    each_child_id(item, |id| ids.push(id));
     ids
 }
 
-fn drawing_ids(drawing: &Drawing) -> Vec<Kiid> {
-    let mut ids = vec![drawing.uuid()];
-    if let Drawing::Table(table) = drawing {
-        ids.extend(table.cells.iter().map(|cell| cell.textbox.uuid));
+pub fn each_child_id(item: BoardRef, mut child: impl FnMut(Kiid)) {
+    match item {
+        BoardRef::Footprint(footprint) => {
+            footprint.fields.iter().for_each(|field| child(field.text.uuid));
+            footprint.pads.iter().for_each(|pad| child(pad.uuid));
+            for drawing in &footprint.drawings {
+                child(drawing.uuid());
+                if let Drawing::Table(table) = drawing {
+                    table.cells.iter().for_each(|cell| child(cell.textbox.uuid));
+                }
+            }
+            footprint.zones.iter().for_each(|zone| child(zone.uuid));
+            footprint.points.iter().for_each(|point| child(point.uuid));
+            footprint.groups.iter().for_each(|group| child(group.uuid));
+        }
+        BoardRef::Drawing(Drawing::Table(table)) => table.cells.iter().for_each(|cell| child(cell.textbox.uuid)),
+        _ => {}
     }
-    ids
 }
 
 pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<String>), String> {

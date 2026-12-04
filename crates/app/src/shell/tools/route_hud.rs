@@ -180,7 +180,7 @@ pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
     let length = |nm: i64| measure::dimension_label("", nm as f64, units, true);
     let size = match meter.pair_gap {
         None => format!("{} wide", length(i64::from(meter.width))),
-        Some(gap) => format!("{} / {} gap", measure::dimension_label("", f64::from(meter.width), units, false), length(i64::from(gap))),
+        Some(gap) => format!("{} wide, {} gap", measure::dimension_label("", f64::from(meter.width), units, false), length(i64::from(gap))),
     };
     let (impedance, model) = match &hud.impedance {
         Some(Ok(z)) => {

@@ -51,6 +51,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04: `export3d` reported done (`5f08867eb..a5de08db7`): glb validates with 0 errors on 9 boards, pcb3d loads in pcb2blender's reader, 709 footprint kinds get a synthesized stand-in. Critic started. At merge with `studio3d`: expect a conflict in `viewer3d/mod.rs build()` (keep `StudioScene::new` after `load_3d_models`), then wire `ModelCache::with_installed_libraries()` and `synth::with_stand_ins` into `pcb render --studio`.
 
+- 2026-12-04: `smooth` reported done (`026de03d2..3aa24c6ba`): every jetson gesture but route at main-thread p95 < 8.33 ms; pan GPU p95 10.04 to 6.81 ms; route commit 463 to 205 ms. Unmet: router moves (KiCad's walkaround, ~15 ms per move on the UI thread), split-redraw GPU frames 15-19 ms, memory at rest 2.2 GB (claimed floor ~1,040 MB). Critic started and asked for recommendations on the router and memory decisions, which the orchestrator takes after the review.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

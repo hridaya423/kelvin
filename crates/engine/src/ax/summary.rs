@@ -258,7 +258,7 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
             x: mm(footprint.pos.x.into()),
             y: mm(footprint.pos.y.into()),
             rot: footprint.orient.degrees(),
-            side: board.layer_name(footprint.layer),
+            side: if footprint.layer == B_CU { "back" } else { "front" }.to_owned(),
             dnp: footprint.is_dnp(),
             sheet,
             pads,

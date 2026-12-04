@@ -146,7 +146,7 @@ fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_f
     let Some(mut s) = project(View::Board) else { return };
     let outside = std::env::temp_dir().join(format!("kelvin-browse-sheet-{}.kicad_wks", std::process::id()));
     std::fs::write(&outside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let inside = Path::new(PIC).parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
+    let inside = std::path::absolute(PIC).unwrap().parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
     std::fs::write(&inside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let broken = std::env::temp_dir().join(format!("kelvin-browse-broken-{}.kicad_wks", std::process::id()));
     std::fs::write(&broken, "(kicad_wks (version").unwrap();

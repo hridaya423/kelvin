@@ -15,7 +15,7 @@ fn text(letter: &str) -> KeyEvent {
 }
 
 fn command(letter: char, shift: bool) -> KeyEvent {
-    KeyEvent { key: Key::Command(letter), mods: Mods { cmd: true, ctrl: true, shift, ..Mods::default() } }
+    KeyEvent { key: Key::Command(letter), mods: Mods { shift, ..super::test_keys::primary() } }
 }
 
 fn schematic() -> Option<(rune::Runtime<State>, (f32, f32))> {

@@ -33,19 +33,8 @@ enum Step {
 
 pub(super) fn key_of(s: &State, id: &str) -> KeyEvent {
     let bind = s.keymap.binds.iter().find(|bind| bind.id == id && matches!(bind.scope, Scope::Board | Scope::Everywhere)).unwrap_or_else(|| panic!("{id} has a row"));
-    let chord = bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
-    let mut mods = Mods::default();
-    let mut key = None;
-    for part in chord.split('+') {
-        match part {
-            "shift" => mods.shift = true,
-            "ctrl" | "mod" => (mods.cmd, mods.ctrl) = (true, true),
-            "delete" => key = Some(Key::Delete),
-            letter if mods.cmd => key = Some(Key::Command(letter.chars().next().unwrap())),
-            letter => key = Some(Key::Text(letter.to_owned())),
-        }
-    }
-    KeyEvent { key: key.unwrap(), mods }
+    let chord = bind.keys.chords_on(KeyPlatform::current()).first().unwrap_or_else(|| panic!("{id} has a key")).to_string();
+    super::test_keys::event_of(&chord)
 }
 
 fn back(s: &mut State) {

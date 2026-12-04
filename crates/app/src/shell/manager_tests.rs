@@ -60,7 +60,7 @@ fn labels(rows: &[Row]) -> Vec<String> {
 
 #[test]
 fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
-    let path = Path::new(PIC);
+    let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
         return;
     }
@@ -136,7 +136,7 @@ fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
 
 #[test]
 fn the_version_control_menu_follows_the_git_settings() {
-    let path = Path::new(PIC);
+    let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
         return;
     }
@@ -217,7 +217,7 @@ fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_
     s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
     let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
     let none = rune::Mods::default();
-    let ctrl = rune::Mods { cmd: true, ctrl: true, ..none };
+    let ctrl = super::test_keys::primary();
     let shift = rune::Mods { shift: true, ..none };
     let path = |name: &str| directory.join(name);
     let selected = |s: &State| -> Vec<String> { s.manager.files.as_ref().unwrap().selected.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };

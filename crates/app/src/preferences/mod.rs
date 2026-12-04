@@ -493,7 +493,7 @@ impl State {
             layer_name_selected: 0,
             layer_name_form: None,
             touched: [false; 9],
-            fast_grid_keys: [crate::shell::keymap::Action::GridFast1, crate::shell::keymap::Action::GridFast2].map(|action| self.keymap.caps(action).join("+")),
+            fast_grid_keys: [crate::shell::keymap::Action::GridFast1, crate::shell::keymap::Action::GridFast2].map(|action| self.keymap.binding(action).keys.label()),
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,

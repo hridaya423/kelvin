@@ -17,8 +17,9 @@ fn opened() -> Option<State> {
     Some(s)
 }
 
-fn key(s: &mut State, key: Key, shift: bool, cmd: bool) -> bool {
-    super::on_key(s, &KeyEvent { key, mods: Mods { shift, cmd, ..Mods::default() } }, &mut Tx::default())
+fn key(s: &mut State, key: Key, shift: bool, ctrl: bool) -> bool {
+    let held = if ctrl { super::test_keys::control() } else { Mods::default() };
+    super::on_key(s, &KeyEvent { key, mods: Mods { shift, ..held } }, &mut Tx::default())
 }
 
 fn visible(s: &State, name: &str) -> bool {

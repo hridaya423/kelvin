@@ -1276,7 +1276,7 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolImportSymbol, "eeschema.SymbolLibraryControl.importSymbol", "", "File", Scope::Symbol, ""),
     Row(Action::SymbolSyncedPins, "eeschema.SymbolLibraryControl.toggleSyncedPinsMode", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolUpdateFields, "eeschema.SymbolLibraryControl.updateSymbolFields", "", "Edit", Scope::Symbol, ""),
-    Row(Action::EditWithSymbolEditor, "eeschema.EditorControl.editWithSymbolEditor", "", "Edit", Scope::Sheet, "ctrl+e"),
+    Row(Action::EditWithSymbolEditor, "eeschema.EditorControl.editWithSymbolEditor", "", "Edit", Scope::Sheet, "mod+e"),
     Row(Action::LibraryTreeToggle, "common.Control.showLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeHide, "common.Control.hideLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeSearch, "common.Control.libraryTreeSearch", "", "View", Scope::Symbol, "mod+l"),

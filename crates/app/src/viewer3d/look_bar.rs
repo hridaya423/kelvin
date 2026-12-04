@@ -1,5 +1,5 @@
 use kelvin_render::model3d::pbr::Preset;
-use rune::{Color, Cursor, El, el, row, text};
+use rune::{Color, Cursor, El, el, row};
 
 use super::studio::lighting_action;
 use crate::shell::chrome::{pill, tool_button, toolbar_button};

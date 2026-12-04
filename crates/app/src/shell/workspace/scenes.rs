@@ -111,6 +111,10 @@ pub fn circuit_pasted(s: &mut State) {
     s.set_selection(ids.into_iter().collect());
     circuit::copy(s);
     if add_tab(s, "ecc83") {
+        s.set_view(View::Board);
+        sync::poll(s, 0.0);
+        sync::apply(s);
+        s.set_view(View::Schematic);
         circuit::paste(s);
         s.set_view(View::Board);
         s.zoom_to_selection(false);

@@ -133,7 +133,7 @@ fn change_row(c: &Colors, change: &Change) -> El {
     row().gap(8.0)
         .items_start()
         .min_h(20.0)
-        .child(el().mt(6.0).size(6.0, 6.0).radius(radius::FULL).fill(if warning { c.warning } else { c.accent }).a11y_hidden())
+        .child(el().mt(6.0).size(6.0, 6.0).radius(radius::FULL).fill(if warning { c.warning } else { c.ink_muted }).a11y_hidden())
         .child(text(change.shown()).font(ty::LABEL).color(c.ink).wrap().min_w(0.0).grow(1.0))
 }
 

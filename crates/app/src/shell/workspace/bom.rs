@@ -194,30 +194,35 @@ const FOOTPRINT_W: f32 = 168.0;
 const STOCK_W: f32 = 96.0;
 const PRICE_W: f32 = 72.0;
 
-fn cells(qty: El, value: El, footprint: El, references: El, stock: El, unit: El, total: El) -> El {
-    row().gap(12.0)
+fn cells(prices: bool, qty: El, value: El, footprint: El, references: El, stock: El, unit: El, total: El) -> El {
+    let priced = |row: El| if prices { row.child(el().w(PRICE_W).child(unit)).child(el().w(PRICE_W).child(total)) } else { row };
+    let row = row().gap(12.0)
         .items_center()
         .w_full()
         .child(el().w(QTY_W).child(qty))
         .child(el().w(VALUE_W).min_w(0.0).child(value))
         .child(el().w(FOOTPRINT_W).min_w(0.0).child(footprint))
         .child(el().grow(1.0).min_w(0.0).child(references))
-        .child(el().w(STOCK_W).child(stock))
-        .child(el().w(PRICE_W).child(unit))
-        .child(el().w(PRICE_W).child(total))
+        .child(el().w(STOCK_W).child(stock));
+    priced(row)
 }
 
-fn header(c: &Colors) -> El {
+fn prices(table: &Table) -> bool {
+    table.lines.iter().any(|line| matches!(line.offer, Offer::Cached { .. }))
+}
+
+fn header(c: &Colors, prices: bool) -> El {
     let label = |words: &str| text(words.to_owned()).font(ty::MICRO).color(c.ink_muted);
-    cells(label("Qty"), label("Value"), label("Footprint"), label("References"), label("Stock"), label("Unit"), label("Line")).h(space::ROW_H).px(space::ROW_PAD)
+    cells(prices, label("Qty"), label("Value"), label("Footprint"), label("References"), label("Stock"), label("Unit"), label("Line")).h(space::ROW_H).px(space::ROW_PAD + 4.0)
 }
 
-fn line_row(s: &State, index: usize, line: &Line) -> El {
+fn line_row(s: &State, prices: bool, index: usize, line: &Line) -> El {
     let c = &s.theme.c;
     let picked = !line.symbols.is_empty() && line.symbols.iter().all(|id| s.selected.contains(id));
     let (stock, unit, total) = offer_cells(c, line);
     let symbols = line.symbols.clone();
     cells(
+        prices,
         text(format!("{}", line.quantity)).font(ty::FIGURE).color(c.ink),
         text(line.value.clone()).font(ty::LABEL).color(c.ink).truncate(),
         text(line.footprint.clone()).font(ty::LABEL).color(c.ink_muted).truncate(),
@@ -281,9 +286,9 @@ pub fn view(s: &State) -> Option<El> {
         Some(table) if table.problem.is_some() => col().padding(16.0).gap(4.0).child(text("No bill of materials").font(ty::BODY_STRONG).color(c.ink)).child(text(table.problem.clone().unwrap_or_default()).font(ty::LABEL).color(c.ink_muted).wrap()),
         Some(table) if table.lines.is_empty() => col().padding(16.0).child(text("The schematic has no symbols that go on the board.").font(ty::LABEL).color(c.ink_muted)),
         Some(table) => col().w_full().min_h(0.0).grow(1.0)
-            .child(header(c))
+            .child(header(c, prices(table)))
             .child(el().h(0.5).w_full().fill(c.rule))
-            .child(col().key("bom-lines").w_full().px(4.0).py(4.0).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(table.lines.iter().enumerate().map(|(index, line)| line_row(s, index, line))))
+            .child(col().key("bom-lines").w_full().px(4.0).py(4.0).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(table.lines.iter().enumerate().map(|(index, line)| line_row(s, prices(table), index, line))))
             .child(el().h(0.5).w_full().fill(c.rule))
             .child(summary(c, table)),
     };

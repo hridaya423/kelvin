@@ -7,8 +7,6 @@ pub struct Clip {
     pub project: String,
     pub schematic: String,
     pub board: String,
-    pub references: Vec<String>,
-    pub tracks: u64,
 }
 
 fn sheet_document(s: &State) -> Option<(String, String)> {
@@ -55,14 +53,14 @@ pub fn copy(s: &mut State) {
     let references: Vec<String> = answer["references"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let tracks = answer["tracks"].as_u64().unwrap_or(0);
     let detail = format!("{} with {tracks} tracks and vias. Paste it into another project tab with Paste circuit.", named(&references));
-    s.workspace.circuit = Some(Clip { project: s.doc.project.clone(), schematic: text("schematic"), board: text("board"), references, tracks });
+    s.workspace.circuit = Some(Clip { project: s.doc.project.clone(), schematic: text("schematic"), board: text("board") });
     s.toast("Circuit copied", detail, false);
 }
 
 fn pending_updates(s: &mut State) -> usize {
     let Some(engine) = s.engine.as_mut() else { return 0 };
     let call = Call { command: super::sync::COMMAND.into(), args: json!({ "dry_run": true }) };
-    engine.preview_batch_output(&[call]).map_or(0, |(_, output)| super::sync::changes_of(output.first().unwrap_or(&Value::Null)).0.len())
+    engine.preview_batch_output(&[call]).map_or(0, |(_, output)| super::sync::changes_of(output.first().unwrap_or(&Value::Null)).0.iter().map(super::sync::Change::count).sum())
 }
 
 pub fn paste(s: &mut State) {

@@ -817,7 +817,7 @@ impl Design {
         }
     }
 
-    fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
+    pub(super) fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         if let DocId::Screen(index) = doc {
             self.uuid_index_mut().screens.remove(&index);
         }

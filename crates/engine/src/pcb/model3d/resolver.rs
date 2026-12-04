@@ -111,6 +111,10 @@ impl FilenameResolver {
         found
     }
 
+    pub fn environment(&self) -> &Environment {
+        &self.environment
+    }
+
     pub fn project_path(&self) -> &str {
         &self.paths[0].path_exp
     }

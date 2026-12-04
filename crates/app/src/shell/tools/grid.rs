@@ -261,7 +261,7 @@ fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> 
         "layers": [active],
         "pixel": per_point(s),
         "grid": [grid, grid],
-        "grid_origin": [super::editor(s).grid_origin(s).x, super::editor(s).grid_origin(s).y],
+        "grid_origin": [board::mirror(s, super::editor(s).grid_origin(s)).x, board::mirror(s, super::editor(s).grid_origin(s)).y],
         "use_grid": use_grid,
         "grid_snapping": use_grid,
         "magnetic_pads": magnetic.pads,

@@ -9,11 +9,13 @@ pub mod gpu;
 pub mod grid;
 pub mod layer_triangles;
 pub mod model_3d;
+pub mod pbr;
 mod post_machining;
 pub mod raytrace_buffer;
 pub mod raytracing;
 pub mod render_3d_opengl;
 pub mod spheres_gizmo;
+pub mod synth;
 
 use kelvin_engine::pcb::dimension::Dimension;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DimensionShape};

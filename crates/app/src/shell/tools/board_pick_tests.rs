@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::expr::item::ItemId;
@@ -173,4 +174,84 @@ fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order()
     }
     assert!(lines.len() >= 40, "the replay has {} clicks", lines.len());
     assert_eq!(lines, recorded);
+}
+
+fn picked_at(s: &mut State, real: V2) -> Vec<String> {
+    let seen = board::mirror(s, real);
+    s.canvases[BOARD].jump_to(([f64::from(seen.x) - 11_000_000.0, f64::from(seen.y) + 7_000_000.0], 18e-6));
+    let at = super::world(s, super::screen(s, seen));
+    let mut kept: Vec<String> = board::point(s, at, f64::from(ACCURACY_PIXELS) * per_point(s), Modifiers::default()).kept.iter().map(|c| c.id.to_string()).collect();
+    kept.sort();
+    kept
+}
+
+#[test]
+fn a_click_on_a_flipped_board_finds_what_the_same_click_finds_unflipped() {
+    let Some(mut s) = super::smart_guides::tests::pic("flipped-pick") else { return crate::test_skip::skipped() };
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let mut points = clicks(&s);
+    points.extend(board.footprints.iter().map(|footprint| V2::new(footprint.pos.x + 4_800_000, footprint.pos.y + 750_000)));
+    let unflipped: Vec<Vec<String>> = points.iter().map(|&at| picked_at(&mut s, at)).collect();
+    s.run(crate::shell::keymap::Action::FlipBoard);
+    assert!(s.appearance.flipped);
+    let flipped: Vec<Vec<String>> = points.iter().map(|&at| picked_at(&mut s, at)).collect();
+    let differ: Vec<_> = points.iter().zip(unflipped.iter().zip(&flipped)).filter(|(_, (a, b))| a != b).collect();
+    assert!(unflipped.iter().filter(|kept| !kept.is_empty()).count() > points.len() / 2, "most of the clicks find something");
+    assert!(differ.is_empty(), "{} of {} clicks differ, first: {:?}", differ.len(), points.len(), differ.first());
+}
+
+fn looking_beside(s: &mut State, real: V2) {
+    let seen = board::mirror(s, real);
+    s.canvases[BOARD].jump_to(([f64::from(seen.x) - 11_000_000.0, f64::from(seen.y) + 7_000_000.0], 18e-6));
+}
+
+fn area_around(s: &State, real: V2, half: i32) -> super::select::Area {
+    let corner = |dx: i32, dy: i32| super::world(s, super::screen(s, board::mirror(s, V2::new(real.x + dx, real.y + dy))));
+    let (a, b) = (corner(-half, -half), corner(half, half));
+    super::select::Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching: true }
+}
+
+fn lasso_around(s: &State, real: V2, half: i32) -> super::select::Area {
+    let corner = |dx: i32, dy: i32| super::world(s, super::screen(s, board::mirror(s, V2::new(real.x + dx, real.y + dy))));
+    let points = vec![corner(-half, -half), corner(half, -half), corner(half, half), corner(-half, half)];
+    super::select::Area::Lasso { points, touching: true }
+}
+
+fn zone_corner(s: &State) -> (Kiid, V2) {
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let zone = board.zones.iter().find(|zone| !zone.is_rule_area).expect("pic_programmer has a zone");
+    (zone.uuid, zone.outline[0].points[0])
+}
+
+#[test]
+fn a_crossing_box_or_lasso_off_centre_takes_a_zone_on_a_flipped_board_as_it_does_unflipped() {
+    let Some(mut s) = super::smart_guides::tests::pic("flipped-area") else { return crate::test_skip::skipped() };
+    let (zone, corner) = zone_corner(&s);
+    let taken = |s: &mut State| {
+        looking_beside(s, corner);
+        let boxed = super::editor(s).area(s, &area_around(s, corner, 1_500_000)).contains(&zone);
+        let looped = super::editor(s).area(s, &lasso_around(s, corner, 1_500_000)).contains(&zone);
+        let away = super::editor(s).area(s, &area_around(s, V2::new(corner.x - 12_000_000, corner.y - 12_000_000), 1_500_000)).contains(&zone);
+        (boxed, looped, away)
+    };
+    assert_eq!(taken(&mut s), (true, true, false), "unflipped");
+    s.run(crate::shell::keymap::Action::FlipBoard);
+    assert_eq!(taken(&mut s), (true, true, false), "flipped");
+}
+
+#[test]
+fn on_a_flipped_board_the_point_handles_and_the_grid_origin_stand_where_the_board_is_drawn() {
+    let Some(mut s) = super::smart_guides::tests::pic("flipped-tools") else { return crate::test_skip::skipped() };
+    s.run(crate::shell::keymap::Action::FlipBoard);
+    let (zone, corner) = zone_corner(&s);
+    looking_beside(&mut s, corner);
+    s.set_selection(std::iter::once(zone).collect());
+    let seen = board::mirror(&s, corner);
+    assert!(super::point_edit::handles(&s).iter().any(|&(_, at)| at == seen), "a handle stands on the corner as drawn");
+    let origin = V2::new(corner.x + 2_540_000, corner.y + 2_540_000);
+    s.tools.active = None;
+    let shown = board::mirror(&s, origin);
+    crate::shell::tools::grid_origin_click(&mut s, shown);
+    let set = s.engine.as_ref().unwrap().design().pcb().design.grid_origin;
+    assert!((set.x - origin.x).abs() <= 1_270_000 && (set.y - origin.y).abs() <= 1_270_000, "the origin lands under the click: {set:?} for {origin:?}");
 }

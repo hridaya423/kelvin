@@ -276,7 +276,7 @@ fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     if let Some(m) = state_of(s) {
         m.snapper = snapper;
     }
-    pos
+    editor(s).mirror(s, pos)
 }
 
 fn place_call(mode: Mode, track: Kiid, at: V2, to: V2, options: &Value) -> Call {

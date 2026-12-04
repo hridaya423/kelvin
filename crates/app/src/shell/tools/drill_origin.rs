@@ -24,7 +24,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods, kind: &str) {
 
 pub fn click(s: &mut State, point: [f32; 2], mods: Mods, kind: &str) {
     let at = super::pick::snapped(s, world(s, point), mods);
-    set(s, at, kind);
+    set(s, super::editor(s).mirror(s, at), kind);
     s.tools.active = None;
 }
 

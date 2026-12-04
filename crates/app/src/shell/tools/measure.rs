@@ -267,7 +267,8 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     for (k, (label, at)) in labels.into_iter().enumerate() {
         out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0] - 2.0), Some(at[1] - 7.0), None, None));
     }
-    out.push(readout(s, dimension_strings(origin, end, units).to_vec(), origin, end, e));
+    let real = |at: V2| super::editor(s).mirror(s, at);
+    out.push(readout(s, dimension_strings(real(origin), real(end), units).to_vec(), origin, end, e));
     out
 }
 

@@ -339,3 +339,21 @@ fn every_tab_switches_its_page_at_once() {
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
+
+#[test]
+fn guides_and_their_labels_read_against_their_ground_in_both_themes() {
+    let luminance = |c: rune::Color| {
+        let linear = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    };
+    let contrast = |a: rune::Color, b: rune::Color| {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    };
+    for appearance in super::Appearance::ALL {
+        let c = appearance.colors();
+        assert!(contrast(c.guide, c.ground) >= 4.5, "{}: the guide on its casing", appearance.name());
+        assert!(contrast(c.guide_ink, c.guide) >= 4.5, "{}: the spacing label", appearance.name());
+        assert_ne!(c.guide, c.accent, "{}: KiCad's snap lines use the accent", appearance.name());
+    }
+}

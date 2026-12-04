@@ -43,6 +43,10 @@ use super::grid::{self, Anchor};
 use super::select::{self, Area, Candidate, Modifiers, Picked};
 use super::{Editor, Moving};
 
+mod areas;
+
+pub use areas::{area, items_on_nets, leave_group_outside, net_items};
+
 const MAX_SLOP: f64 = 5.0;
 const SIZE_RATIO: f64 = 1.5;
 const MAX_COVER_RATIO: f64 = 0.70;
@@ -144,11 +148,19 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
         .chain((0..fp.points.len()).map(move |p| Painted::FpPoint(f, p)))
 }
 
+fn mirrored_box(s: &State, b: Box2I) -> Box2I {
+    Box2I::by_corners(mirror(s, b.origin()), mirror(s, b.end()))
+}
+
+fn corners(b: Box2I) -> (V2, V2) {
+    (b.origin(), b.end())
+}
+
 pub fn mirror(s: &State, p: V2) -> V2 {
     if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
 }
 
-fn footprint_shown(host: &Host, f: usize) -> bool {
+pub(super) fn footprint_shown(host: &Host, f: usize) -> bool {
     let (pcb, board) = (host.pcb, host.board);
     let side = board.footprints[f].side();
     if host.footprint_editor {
@@ -194,7 +206,7 @@ pub fn cell_of(board: &Board, id: Kiid) -> Option<(usize, usize)> {
 
 pub fn cell_at(s: &State, at: V2, slop: i32) -> Option<(usize, usize)> {
     let host = host(s).filter(|host| !host.footprint_editor)?;
-    let board = host.board;
+    let (board, at) = (host.board, mirror(s, at));
     board.drawings.iter().enumerate().find_map(|(t, drawing)| {
         let Drawing::Table(table) = drawing else { return None };
         if s.tools.select.filter.board_rejects(host.canvas, board, ItemId::Drawing(t as u32), false).is_some() {
@@ -307,7 +319,7 @@ pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64)]) -> 
     let (pcb, board) = (host.pcb, host.board);
     let reach = accuracy.round() as i32;
     let mut items: Vec<ItemId> = under.iter().copied().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
-    items.extend(text_box_hits(board, pcb.geometry(), at, reach));
+    items.extend(text_box_hits(board, pcb.geometry(), mirror(s, at), reach));
     for (f, footprint) in board.footprints.iter().enumerate() {
         let Some((lo, hi)) = pcb.footprint_box(f, true) else { continue };
         if at.x < lo.x - reach || at.x > hi.x + reach || at.y < lo.y - reach || at.y > hi.y + reach {
@@ -344,6 +356,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;
     let reach = accuracy.round() as i32;
+    let real = mirror(s, at);
     let mut hits: Vec<Hit> = Vec::new();
     let mut found: HashMap<ItemId, usize> = HashMap::new();
     let mut add = |hits: &mut Vec<Hit>, item: ItemId, distance: f64, handles: &[Handle]| match found.get(&item) {
@@ -357,7 +370,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         }
     };
     let mut inside_hull: HashMap<usize, bool> = HashMap::new();
-    let mut accurate = |f: usize| *inside_hull.entry(f).or_insert_with(|| pcb.geometry().hit_test_accurate(board, f, at, reach).unwrap_or(true));
+    let mut accurate = |f: usize| *inside_hull.entry(f).or_insert_with(|| pcb.geometry().hit_test_accurate(board, f, real, reach).unwrap_or(true));
     for &(h, distance) in under {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
@@ -377,7 +390,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     }
     if !host.footprint_editor {
         let shown = visible_layers(&s.doc.layers);
-        for (item, distance) in text_hits(board, pcb.geometry(), at, reach, reach) {
+        for (item, distance) in text_hits(board, pcb.geometry(), real, reach, reach) {
             if !selects_alone(&host, item) || item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) || !shown.contains(item.layer(board)) {
                 continue;
             }
@@ -423,7 +436,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
         let single = if selected.is_empty() { None } else { single_footprint_of(pcb, board, &selected) };
         hits.retain(|h| match h.item {
-            ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], at, reach, layers, viewport, !selected.is_empty() && single != Some(f as usize)),
+            ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], real, reach, layers, mirrored_box(s, viewport), !selected.is_empty() && single != Some(f as usize)),
             _ => true,
         });
     }
@@ -477,7 +490,13 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         }
         let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
         let flashes = if host.footprint_editor { None } else { s.engine.as_ref().and_then(|engine| pad_flashes(engine.design(), &items)) };
-        return Gathered::Guess(Guess { hits, at, pixel: per_point, screen, active, flashes, units });
+        for hit in &mut hits {
+            hit.bounds = corners(mirrored_box(s, Box2I::by_corners(hit.bounds.0, hit.bounds.1)));
+            for cover in &mut hit.cover {
+                *cover = corners(mirrored_box(s, Box2I::by_corners(cover.0, cover.1)));
+            }
+        }
+        return Gathered::Guess(Guess { hits, at: real, pixel: per_point, screen, active, flashes, units });
     }
     let labels = (labels(board, &hits, units), Vec::new());
     Gathered::Picked(finish(pcb, board, Decided { kept: hits, more: Vec::new(), labels }))
@@ -721,28 +740,6 @@ fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &
     }
 }
 
-pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
-    let Some(host) = host(s) else { return Vec::new() };
-    let taken = area_items(s, area);
-    let groups = Groups::of_board(host.board);
-    let entered = s.tools.select.entered;
-    let mut kept: Vec<Kiid> = Vec::new();
-    for id in taken {
-        let start = if host.footprint_editor { id } else { host.board.footprints.iter().find(|fp| fp.pads.iter().any(|pad| pad.uuid == id)).map_or(id, |fp| fp.uuid) };
-        if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
-            continue;
-        }
-        let promoted = match groups.top_level(start, entered) {
-            Some(top) if top != id => top,
-            _ => id,
-        };
-        if !kept.contains(&promoted) {
-            kept.push(promoted);
-        }
-    }
-    kept
-}
-
 fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits: Vec<Hit>) -> Vec<Hit> {
     let board = host.board;
     let groups = Groups::of_board(board);
@@ -777,119 +774,6 @@ fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits:
         }
     }
     kept
-}
-
-pub fn leave_group_outside(s: &mut State, at: V2) {
-    let Some(entered) = s.entered_group() else { return };
-    let Some(host) = host(s) else { return };
-    let scene = &s.canvases[host.canvas].scene;
-    let held = host.pcb.bounds(scene, &HashSet::from([entered]));
-    if held.is_some_and(|(lo, hi)| at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y) {
-        s.leave_group(false);
-    }
-}
-
-fn area_items(s: &State, area: &Area) -> Vec<Kiid> {
-    let Some(host) = host(s) else { return Vec::new() };
-    let (pcb, board) = (host.pcb, host.board);
-    let scene = &s.canvases[host.canvas].scene;
-    let filter = &s.tools.select.filter;
-    let shown = |item: Painted| box_of(scene, pcb.handles(item));
-    let held = |painted: Painted| match painted {
-        Painted::Zone(z) => shown(painted).is_some_and(|b| zone_taken(area, &board.zones[z].outline, b)),
-        Painted::FpZone(f, z) => shown(painted).is_some_and(|b| zone_taken(area, &board.footprints[f].zones[z].outline, b)),
-        _ => shown(painted).is_some_and(|b| area.takes(b)),
-    };
-    let mut taken = Vec::new();
-    if host.footprint_editor {
-        for (f, fp) in board.footprints.iter().enumerate() {
-            let fields = (0..fp.fields.len()).map(move |k| Painted::FpField(f, k));
-            for painted in footprint_parts(board, f).skip(1).chain(fields) {
-                if let Some(item) = engine_item(painted)
-                    && held(painted)
-                    && filter.board_passes(host.canvas, board, item, true)
-                {
-                    taken.push(item.uuid(board));
-                }
-            }
-        }
-        return taken;
-    }
-    let mut pads = Vec::new();
-    for (f, fp) in board.footprints.iter().enumerate().filter(|&(f, _)| footprint_shown(&host, f)) {
-        if let Some(b) = pcb.footprint_box(f, true)
-            && area.takes(b)
-            && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
-        {
-            taken.push(fp.uuid);
-            continue;
-        }
-        for p in 0..fp.pads.len() {
-            let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
-            if shown(Painted::FpPad(f, p)).is_some_and(|b| area.takes(b)) && filter.board_passes(BOARD, board, item, true) {
-                pads.push(item.uuid(board));
-            }
-        }
-    }
-    let loose = (0..board.tracks.len()).map(Painted::Track).chain((0..board.drawings.len()).map(Painted::Drawing)).chain((0..board.zones.len()).map(Painted::Zone)).chain((0..board.points.len()).map(Painted::Point));
-    for painted in loose {
-        let Some(item) = engine_item(painted) else { continue };
-        if held(painted) && filter.board_passes(BOARD, board, item, true) {
-            taken.push(item.uuid(board));
-        }
-    }
-    if taken.is_empty() { pads } else { taken }
-}
-
-fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
-    let chains = || outline.iter().map(|chain| chain.points.as_slice()).filter(|points| !points.is_empty());
-    match area {
-        Area::Rect { touching: false, .. } => area.takes(bounds),
-        Area::Rect { lo, hi, touching: true } => {
-            let all: Vec<V2> = chains().flatten().copied().collect();
-            let held = |p: V2| p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y;
-            let sides = [*lo, V2::new(hi.x, lo.y), *hi, V2::new(lo.x, hi.y)];
-            let meets = |a: V2, b: V2| held(a) || held(b) || (0..4).any(|k| select::crosses(a, b, sides[k], sides[(k + 1) % 4]));
-            area.takes(bounds) && (0..all.len()).any(|i| held(all[i]) || meets(all[i], all[(i + 1) % all.len()]))
-        }
-        Area::Lasso { points, touching } => {
-            let mut segments = chains().flat_map(|c| (0..c.len()).map(move |i| (c[i], c[(i + 1) % c.len()])));
-            let crosses = |(a, b): (V2, V2)| select::edges(points).any(|(p, q)| select::crosses(a, b, p, q));
-            if *touching {
-                segments.any(|s| select::inside(points, s.0) || crosses(s))
-            } else {
-                chains().next().is_some_and(|c| select::inside(points, c[0])) && !segments.any(crosses)
-            }
-        }
-    }
-}
-
-pub fn net_items(s: &State) -> Vec<Kiid> {
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
-    let mut nets: HashSet<i32> = HashSet::new();
-    let mut each = |item: ItemId| {
-        if s.selected.contains(&item.uuid(board))
-            && let Some(net) = item.net(board).filter(|&n| n > 0)
-        {
-            nets.insert(net);
-        }
-    };
-    (0..board.tracks.len() as u32).for_each(|i| each(ItemId::Track(i)));
-    (0..board.zones.len() as u32).for_each(|i| each(ItemId::Zone(i)));
-    (0..board.drawings.len() as u32).for_each(|i| each(ItemId::Drawing(i)));
-    for (f, fp) in board.footprints.iter().enumerate() {
-        (0..fp.pads.len() as u32).for_each(|p| each(ItemId::Pad { footprint: f as u32, pad: p }));
-    }
-    items_on_nets(s, &nets)
-}
-
-pub fn items_on_nets(s: &State, nets: &HashSet<i32>) -> Vec<Kiid> {
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
-    let filter = &s.tools.select.filter;
-    let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(BOARD, board, item, true);
-    let tracks = (0..board.tracks.len() as u32).map(ItemId::Track);
-    let shapes = (0..board.drawings.len() as u32).map(ItemId::Drawing).filter(|&i| i.kicad_type(board) == PCB_SHAPE_T);
-    tracks.chain(shapes).filter(|&i| on_net(i)).map(|i| i.uuid(board)).collect()
 }
 
 pub struct BoardEditor(pub usize);

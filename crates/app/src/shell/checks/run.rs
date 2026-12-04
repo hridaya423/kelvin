@@ -679,7 +679,8 @@ impl State {
             Some((lo, hi)) => self.go_to(lo, hi, !self.ui.by_key),
             None => {
                 let reach = V2::new(reach_nm, reach_nm);
-                self.go_to(v.at - reach, v.at + reach, !self.ui.by_key);
+                let at = if matches!(v.place, Place::Board { .. }) { crate::shell::tools::board::mirror(self, v.at) } else { v.at };
+                self.go_to(at - reach, at + reach, !self.ui.by_key);
             }
         }
     }

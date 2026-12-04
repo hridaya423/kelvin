@@ -74,6 +74,7 @@ pub enum Row {
     Adapter,
     Appearance,
     KelvinUpdates,
+    MoveKeepsWires,
     Hotkeys,
 }
 
@@ -282,11 +283,12 @@ static SCH_DISPLAY: [Row; 37] = [
     GAL_CURSOR_ALWAYS,
 ];
 
-static SCH_EDITING: [Row; 23] = [
+static SCH_EDITING: [Row; 24] = [
     Row::Group("Editing"),
     Row::Pick("Line drawing mode", "drawing.line_mode", &[(0, "Free Angle"), (1, "90 deg Angle"), (2, "45 deg Angle")]),
     Row::Pick("Arc editing mode", "editing.arc_edit_mode", ARC_EDIT),
     Row::Inverted("Mouse drag performs Drag (G) operation", "input.drag_is_move"),
+    Row::MoveKeepsWires,
     Row::Check("Automatically start wires on unconnected pins", "drawing.auto_start_wires"),
     Row::Check("<ESC> clears net highlighting", "input.esc_clears_net_highlight"),
     Row::Check("Automatically annotate symbols", "annotation.automatic"),
@@ -853,6 +855,7 @@ impl Row {
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
             Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
+            Row::MoveKeepsWires => Some(super::wires::LABEL),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

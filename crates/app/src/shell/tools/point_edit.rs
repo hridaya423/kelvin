@@ -119,13 +119,13 @@ fn handles_of(s: &State, id: Kiid, source: &Source) -> Vec<(Target, V2)> {
     let nm = nm_per_iu(s);
     let points = found["points"].as_array().into_iter().flatten().filter_map(|point| position(point, nm)).enumerate().map(|(index, at)| (Target::Point(index), at));
     let lines = found["lines"].as_array().into_iter().flatten().enumerate().filter_map(|(index, line)| Some((Target::Line(index), position(&line["center"], nm)?)));
-    points.chain(lines).collect()
+    points.chain(lines).map(|(target, at)| (target, super::editor(s).mirror(s, at))).collect()
 }
 
 fn get_45_degree_constrainer(s: &State, id: Kiid, source: &Source, target: Target) -> Option<V2> {
     let Target::Point(index) = target else { return None };
     let found = s.engine.as_ref()?.query(source.edit_points(), &source.args(id)).ok()?;
-    position(found["constrainers"].as_array()?.get(index)?, nm_per_iu(s))
+    position(found["constrainers"].as_array()?.get(index)?, nm_per_iu(s)).map(|at| super::editor(s).mirror(s, at))
 }
 
 fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
@@ -153,6 +153,7 @@ pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(Kiid, usize, V
         return None;
     }
     let at = handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target).then_some(at))?;
+    let at = super::editor(s).mirror(s, at);
     let nm = nm_per_iu(s);
     let at = V2::new((f64::from(at.x) * nm).round() as i32, (f64::from(at.y) * nm).round() as i32);
     match (target, midpoint) {
@@ -202,8 +203,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         snapper.lines.set_snap_line_end(Some(to));
     }
     let nm = nm_per_iu(s);
+    let real = super::editor(s).mirror(s, to);
     let mut args = source.args(id);
-    args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
+    args["to"] = json!([(f64::from(real.x) * nm).round() as i64, (f64::from(real.y) * nm).round() as i64]);
     args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
     if matches!(source, Source::Symbol { .. }) {
         args["drag_pins"] = json!(s.ui.symbol_editor.drag_pins_along_with_edges);
@@ -328,7 +330,7 @@ fn outline(s: &State, id: Kiid) -> Option<(Vec<V2>, Vec<(usize, usize)>)> {
         return None;
     }
     let nm = nm_per_iu(s);
-    let points: Vec<V2> = found["points"].as_array()?.iter().filter_map(|point| position(point, nm)).collect();
+    let points: Vec<V2> = found["points"].as_array()?.iter().filter_map(|point| position(point, nm)).map(|at| super::editor(s).mirror(s, at)).collect();
     let links = found["lines"].as_array()?.iter().filter_map(|line| Some((usize::try_from(line["origin"].as_u64()?).ok()?, usize::try_from(line["end"].as_u64()?).ok()?))).collect();
     Some((points, links))
 }

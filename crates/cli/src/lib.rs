@@ -6,4 +6,5 @@ pub mod plot;
 pub mod preview;
 pub mod stackup;
 pub mod stitch;
+pub mod studio;
 pub mod update;

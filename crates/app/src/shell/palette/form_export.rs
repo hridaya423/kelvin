@@ -305,7 +305,7 @@ pub fn run(s: &mut State) {
             if job.opens {
                 opens = files.first().map(PathBuf::from);
             }
-            let wrote = if job.opens { format!("Imported into {} and reloaded it.", count(&files)) } else { format!("Wrote {} into {}.", count(&files), first.display()) };
+            let wrote = if job.opens { format!("Imported into {} and reloaded it.", count(&files)) } else { wrote_into(&files, &first) };
             (wrote, notes)
         }),
         None => {
@@ -343,7 +343,7 @@ pub fn poll(s: &mut State) -> bool {
     };
     let first = PathBuf::from(export.path.text.trim());
     export.running = None;
-    let written = result.map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes));
+    let written = result.map(|(files, notes)| (wrote_into(&files, &first), notes));
     conclude(s, written, None);
     true
 }
@@ -393,6 +393,13 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 crate::shell::import::choose_project(s, choices);
             }
         }
+    }
+}
+
+fn wrote_into(files: &[String], target: &Path) -> String {
+    match files {
+        [one] if Path::new(one) == target => format!("Wrote {}.", target.display()),
+        _ => format!("Wrote {} into {}.", count(files), target.display()),
     }
 }
 

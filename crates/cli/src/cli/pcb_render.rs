@@ -27,7 +27,7 @@ use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::create_scene::{self, OpenglScene};
 use kelvin_render::model3d::raytracing::render::{render_picture, TraceSettings, TracedPicture};
 use kelvin_render::model3d::raytracing::scene as raytrace_scene;
-use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, Headless3d};
+use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, synth, Headless3d};
 
 use super::common::ERR_ARGS;
 
@@ -214,7 +214,7 @@ fn new_camera(job: &PcbRender) -> TrackBall {
     camera
 }
 
-fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
+pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;
@@ -251,14 +251,42 @@ pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, rep
     picture
 }
 
-fn with_scene<R>(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MissingModels {
+    AsKiCad,
+    Installed,
+    Synthesized,
+}
+
+fn fill(adapter: &mut BoardAdapter, cache: ModelCache, missing: MissingModels, reporter: &mut Reporter) -> ModelCache {
+    if missing == MissingModels::AsKiCad {
+        return cache;
+    }
+    let mut cache = cache.with_installed_libraries();
+    if missing == MissingModels::Synthesized {
+        match synth::with_stand_ins(&adapter.board, &mut cache) {
+            Ok((display, made)) => {
+                adapter.board = Arc::new(display);
+                if !made.is_empty() {
+                    reporter.report(format!("Synthesized 3D parts: {}", made.len()), Severity::Info);
+                }
+            }
+            Err(error) => reporter.report(format!("The synthesized 3D parts could not be written: {error}"), Severity::Warning),
+        }
+    }
+    cache
+}
+
+pub(crate) fn with_scene<R>(
     job: &PcbRender,
     board: &Board,
     board_file: &BoardFile,
+    missing: MissingModels,
     reporter: &mut Reporter,
     draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
 ) -> Option<R> {
-    let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, true)?;
+    let (mut adapter, cache) = prepared_with_models(job, board, board_file, reporter, true)?;
+    let mut cache = fill(&mut adapter, cache, missing, reporter);
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     let mut scene = create_scene::reload(&adapter, &mut camera);
@@ -283,7 +311,7 @@ pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTim
     let mut reporter = Reporter::default();
     let started = Instant::now();
     let times = get_board(&job.filename, &mut reporter).and_then(|(board, board_file)| {
-        with_scene(job, &board, &board_file, &mut reporter, |adapter, scene, camera| {
+        with_scene(job, &board, &board_file, MissingModels::AsKiCad, &mut reporter, |adapter, scene, camera| {
             let mut headless = Headless3d::new(scene, (job.width as u32, job.height as u32));
             let load = started.elapsed();
             let frames = (0..frames)

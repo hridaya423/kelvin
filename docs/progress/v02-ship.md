@@ -139,6 +139,13 @@ Measured on `jetson-agx-thor-baseboard` (97 MB folder) with the `perf` build of 
 - `xtask comments`: 0 forbidden in 0 files. `cargo check --workspace --all-targets` passes.
 - Snapshots judged (`~/kelvin-build/tmp-ship/snaps`, from the `perf` build), dark: `recover-unsaved`, `recover-unsaved-newer-files` (also light), `start-wizard-privacy`, `preferences-packages`, `confirm-unsaved`, `update-notice`, `import-symbols`, `search-pane`, `annotate-messages`, `symbol-editor-colors`. One fault found and fixed: the list of changed files broke inside the time. The white canvas of `symbol-editor-colors` is KiCad's colour theme that the scene picks.
 
+## Merge of `v02` after craft, studio3d and export3d
+
+- Six conflicts, both sides kept: `kelvin.json` is read as an object only and `read` is visible to the preference modules; the rows `KelvinUpdates` and `MoveKeepsWires`; the poll keeps `poll_backup`, the update notice and the studio capture; the tests of `tools/edit.rs` and `tools/route.rs` stay in the files that craft moved them to, with the skip reports added (28 places in the merged files).
+- The three new writers of `kelvin.json` (`preferences/wires.rs`, `viewer3d/studio.rs`, `viewer3d/parts.rs`) go through the atomic writer.
+- `a_move_that_ends_over_a_sheet_drops_the_items_into_it_...` failed: since craft `4e564eb4a` Move on a schematic keeps wires attached by default, and such a move has no sheet drop. The test now selects KiCad's plain move. For the orchestrator: with the default, Move over a sheet no longer drops the items into it.
+- After the merge: `cargo check --workspace --all-targets` passes; `xtask comments` 0 forbidden; app tests of recovery, backup, quit, keymap, update check, wizard, preferences, edit, route and craft's routing card and guides, 3D settings and the symbol editor by name: 250 passed, 0 failed, none skipped; engine `first_save atomic_file vcs:: jobs::upgrade start_wizard fab:: symbol_edit`: 182 passed, 1 failed (the `ssh` clone test, offline); `stitch` and `stackup` of the command line: 2 passed. The full app run was not repeated.
+
 ## Decisions
 
 - Deviations are in `docs/deviations.md`, section "Lane ship (v0.2)".

@@ -4,6 +4,7 @@
 use kelvin_app::canvas::slot_rect;
 use kelvin_render::CompositeTarget;
 use kelvin_render::model3d::canvas::Canvas3d;
+use kelvin_render::model3d::pbr::{Backdrop, ModelArrays, StudioCanvas, View};
 use rune::compose::{DeviceKey, Frame};
 use rune::render::EffectSite;
 
@@ -14,6 +15,7 @@ use crate::shell::State;
 struct Gpu {
     key: DeviceKey,
     canvas: Canvas3d,
+    studio: Option<StudioCanvas>,
     generation: u64,
 }
 
@@ -38,7 +40,7 @@ impl Viewer3dGpu {
         let preview = &mut f.rt.state.viewer3d.preview;
         let Some(built) = &preview.built else { return };
         if self.preview.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), generation: 0 });
+            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0 });
         }
         let gpu = self.preview.as_mut().expect("made above");
         if gpu.generation != preview.generation {
@@ -62,11 +64,15 @@ impl Viewer3dGpu {
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), generation: 0 });
+            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0 });
         }
         let gpu = self.gpu.as_mut().expect("made above");
         if gpu.generation != viewer.generation {
             gpu.canvas.reset_scene();
+            if let Some(studio) = &mut gpu.studio {
+                studio.reset_scene();
+            }
+            viewer.studio_gpu = None;
             gpu.generation = viewer.generation;
         }
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
@@ -82,6 +88,25 @@ impl Viewer3dGpu {
             }
         }
         let highlighted = viewer.highlighted_footprints(built, &f.rt.state.selected);
+        let models = ModelArrays { vertices: &built.lists.model_vertices, indices: &built.lists.model_indices };
+        if viewer.studio_shown() || viewer.capture_waits_for_gpu() {
+            let studio = gpu.studio.get_or_insert_with(|| StudioCanvas::new(device, queue));
+            studio.load(device, queue, &built.studio, models);
+            if viewer.studio_gpu.is_none() {
+                viewer.studio_gpu = studio.shared(device).map(|studio| super::studio::StudioGpu { device: device.clone(), queue: queue.clone(), studio });
+            }
+        }
+        if viewer.studio_shown() {
+            let studio = gpu.studio.as_mut().expect("made above");
+            let view = View { camera: &viewer.camera, preset: viewer.look.preset, key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Window, selection: viewer.selection_color() };
+            let output = gpu.canvas.studio_target(device, size).clone();
+            let make = || viewer.studio_instances(built, &highlighted).1;
+            studio.render(device, queue, f.encoder, &built.adapter, &built.studio, &view, &make, &viewer.gizmo, size, &output);
+            return;
+        }
+        if let Some(studio) = &mut gpu.studio {
+            studio.release_targets();
+        }
         gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, &highlighted, size, viewer.mouse_is_moving);
     }
 

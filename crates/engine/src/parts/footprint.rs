@@ -442,7 +442,7 @@ pub fn clip_silk(footprint: &mut Footprint, notes: &mut Vec<String>) {
         }
     }
     if removed > 0 {
-        notes.push(format!("{removed} silkscreen shapes over pads are removed"));
+        notes.push(if removed == 1 { "1 silkscreen shape over pads is removed".to_string() } else { format!("{removed} silkscreen shapes over pads are removed") });
     }
 }
 

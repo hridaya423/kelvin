@@ -169,6 +169,10 @@ fn same_pinout<'a>(symbol: &LibSymbol, stock: Option<&'a StockSymbol>, notes: &m
     Some(stock)
 }
 
+fn pin_types_are(count: usize) -> String {
+    if count == 1 { "1 pin type is".to_string() } else { format!("{count} pin types are") }
+}
+
 fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(i32, String), String>, stock: Option<&StockSymbol>, notes: &mut Vec<String>) {
     let stock = same_pinout(symbol, stock, notes);
     let mut inferred = Vec::new();
@@ -191,12 +195,12 @@ fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(
         }
     }
     if let Some(stock) = stock {
-        notes.push(format!("{taken} pin types are taken from KiCad's stock symbol {}", stock.id));
+        notes.push(format!("{} taken from KiCad's stock symbol {}", pin_types_are(taken), stock.id));
     }
     if !inferred.is_empty() {
         inferred.sort_by(|a, b| str_num_cmp(&a.0, &b.0));
         let listed: Vec<String> = inferred.into_iter().map(|(_, line)| line).collect();
-        notes.push(format!("{} pin types are inferred, not stated by the source ({}); check them against the datasheet", listed.len(), listed.join("; ")));
+        notes.push(format!("{} inferred, not stated by the source ({}); check against the datasheet", pin_types_are(listed.len()), listed.join("; ")));
     }
 }
 

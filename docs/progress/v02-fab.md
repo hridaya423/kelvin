@@ -36,6 +36,7 @@ Oracle run on the PC, 2026-12-04: `pic_programmer` and `video` demos, three hous
 equal (Gerbers, drill files, job files, and the PCBWay and OSH Park position CSV against
 `pcb export pos --format csv --units mm --side both --exclude-dnp`). Masked: CRLF to LF, the version
 string `10.0.8-kelvin` to `10.0.8`, and dates, the same masks as `xtask/src/fab_export.rs`.
+Repeated after items 3 and 4 and the ring limit change: 152 of 152 equal.
 
 ### Runs (debug build on the PC)
 
@@ -44,17 +45,20 @@ string `10.0.8-kelvin` to `10.0.8`, and dates, the same masks as `xtask/src/fab_
 - `jetson-agx-thor-baseboard`, JLCPCB: 10 layers, 20 files, 106 BOM lines, 870 placements. Fails on
   0.1 mm via drills (JLCPCB minimum 0.15 mm), which is a real property of the board. Preflight judged by eye.
 - jetson times: plot and preflight without refill and DRC 16.9 s; with refill 43.0 s (kicad-cli gerbers with
-  `--check-zones` plus drill: 40.7 s); everything 74.2 s before the DRC ran beside the plot.
+  `--check-zones` plus drill: 40.7 s); everything with the DRC beside the plot 58.1 s (74.2 s before).
+- Full `pcb fab --no-drc`: pic_programmer 2.2 to 2.8 s, video 4.7 s without refill, 9.3 to 12.1 s with.
+- Preflight rings: vias and heat sink pads are held to the via limit, other plated pads to the pad limit; a
+  value between the house's least and advised ring warns. jetson fails on its 0.1 mm drills only.
 
 ### iBOM
 
 | Board | HTML bytes | Ready after navigation (headless Chrome, this Mac) |
 | --- | --- | --- |
-| pic_programmer | 73 157 | 38 ms |
-| video | 119 567 | 57 to 124 ms |
-| jetson | 693 683 (912 287 with `--tracks`) | 128 to 176 ms |
+| pic_programmer | 73 753 | 38 to 302 ms (302 ms on a cold browser) |
+| video | 120 163 | 57 to 124 ms |
+| jetson | 694 279 (912 883 with `--tracks`) | 128 to 176 ms |
 
-Generation on the PC (debug): 0.6 s, 1.1 s, 8.3 s. Switching on jetson's fabrication layer: 26 ms.
+Generation on the PC (debug): 0.3 s, 1.3 s, 8.7 s. Switching on jetson's fabrication layer: 26 ms.
 
 Search takes references, values, footprints, part numbers and net names; a net name lights the net and
 lists the parts on it.
@@ -79,6 +83,10 @@ Runs on copies of KiCad demos, 2026-12-04, checked a second time by `kicad-cli p
 | RoyalBlue54L-Feather | 76 | 60 | 3 | 13 (0.8/0.4) | 305 / 305 | 305 / 305 |
 | jetson-agx-thor-baseboard | 276 | 124 | 0 | 152 (0.45/0.1) | 1148 / 1148 | 222 / 222 (also with `--all-track-errors`) |
 
+jetson takes 64 s in the debug build (two zone refills and two full DRC runs); StickHub 1.1 s, RoyalBlue
+12.5 s. The stitched StickHub was plotted with `pcb fab` and its preflight sheet judged by eye: vias inside
+both long edges, none on pads or slots.
+
 On jetson `kicad-cli` stops `lib_footprint_issues` at its limit of 199 (the private settings folder has no
 library table); no other type is near a limit. The 0.1 mm drill is the board's own GND class.
 
@@ -93,10 +101,13 @@ calculators at 1 GHz: microstrip and coupled microstrip synthesis for outer laye
 inner ones. Pair widths on inner layers solve for the target with the coupled stripline model on each side
 and combine the two as KiCad does for an asymmetric single stripline; the table marks off-centre layers.
 The microstrip models leave the solder mask out, so house calculators give slightly narrower outer tracks.
+Each of `jlcpcb-4-7628`, `oshpark-4` and `pcbway-6` applied to a copy of `pic_programmer` and exported by
+`kicad-cli` gives a job file with the preset's layer count, thicknesses and materials.
+
 OSH Park's page gives one Dk (3.61 at 1 GHz) for FR408HR, used for core and prepreg; its changelog of
 2026-01-28 mentions a temporary alternate stackup on some 4 layer orders.
 
-## Requirement pages (read 2026-12-03)
+## Requirement pages (read 2026-12-03; JLCPCB and PCBWay capabilities again 2026-12-04)
 
 JLCPCB
 - https://jlcpcb.com/help/article/how-to-generate-gerber-and-drill-files-in-kicad-9 (RS-274X with Protel
@@ -151,6 +162,16 @@ Origin, offset, bottom-side rotation and the footprint field overrides follow it
   diameter; no via goes in a pad, of any net. Along the edge it follows the outer outline, not cutouts.
 - The DRC engine has an opt-in switch that lifts KiCad's per-code error limits; only stitching uses it.
 
-## Remaining
+## Not covered
 
-Measurements to repeat after the last stitching change, then the fresh-eyes pass.
+- No order was placed with a house; their order pages have not seen the files.
+- The preflight does not check the houses' hole to hole and hole to copper distances, slot widths or
+  silkscreen line widths. The project's own DRC runs beside it.
+- Stitching uses the full DRC; the `ax` lane's region DRC was not in `v02` when this lane ended.
+- The stackup widths were not compared with the houses' impedance calculators.
+
+## For the orchestrator
+
+- `C:/kelvin-build/user-files-check` fails on the write time of the user's `kicad_common.json`
+  (2026-11-24 22:24:35 against a baseline of 2026-11-21 14:45:02). It predates this lane's first
+  `kicad-cli` call and did not move during its runs.

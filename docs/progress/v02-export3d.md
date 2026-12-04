@@ -46,7 +46,8 @@ Final exports, debug build, Mac under a load average of 15 to 45 from other lane
 - Corpus sweep (`every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint`, ignored by default): 709 distinct footprints get a part, 248 get none by rule, no panic, no non-finite vertex. One part sits outside its footprint: StickHub C38, a can that lies off the board edge and is synthesized upright (it has a real model in the project).
 - App snapshots judged (in `~/kelvin-build/tmp-export3d/out/app/`): `pic_programmer-3d.png`, `pic_programmer_nomodels-3d.png`, `inspect-footprint.png`, `footprint-3d-models.png`, `dialog.png`, `dialog-glb.png`, `dialog-pcb3d.png`; and `out/final/jetson-app.png`.
 - Both dialog formats wrote their files from a headless dialog run: GLB 5.21 MB (validator 0 errors), pcb3d 1.76 MB.
-- Checks on the final tree: `test -p kelvin-render --lib` 107 passed, 1 ignored; `test -p kelvin-engine --lib -- model3d` 64 passed; `test -p kelvin-app -- export inspector stand_ins viewer3d` 113 passed, 1 ignored; `xtask comments` 0 forbidden.
+- Checks after the last `git merge v02` (7bc7f2839): `check --workspace --all-targets` finished; `test -p kelvin-render --lib` 107 passed, 1 ignored; `test -p kelvin-app -- export inspector stand_ins viewer3d` 113 passed, 1 ignored; `xtask comments` 0 forbidden. Before that merge, `test -p kelvin-engine --lib -- model3d` 64 passed.
+- The command line build of that head, load average 32 to 38: pic 12.0 s, openair-max 15.3 s, jetson 73.3 s (1.71 GB); the three GLB files validate with 0 errors, 0 warnings. openair-max rendered from above and below in Blender and judged.
 
 ## Design audit (`design-slop`, audit mode, on the snapshots above)
 
@@ -91,4 +92,4 @@ Open, minor:
 ~/kelvin-build/lane-cargo export3d build -p kelvin-cli
 ```
 
-Corpus copies are in `~/kelvin-build/tmp-export3d/proj/`; `make_odd.py` there writes the synthetic board. Validator: `node ~/kelvin-build/tmp-export3d/validator/validate.js <files>`. Blender render: `~/kelvin-build/tmp-export3d/render_many.sh <glb> <png> <view>` with `render.py` beside it (CPU Cycles; the Metal compiler stalls in an agent session).
+Large outputs and the Blender add-on dependencies were deleted from the scratch folder; the commands below recreate the outputs. Corpus copies are in `~/kelvin-build/tmp-export3d/proj/`; `make_odd.py` there writes the synthetic board. Validator: `node ~/kelvin-build/tmp-export3d/validator/validate.js <files>`. Blender render: `~/kelvin-build/tmp-export3d/render_many.sh <glb> <png> <view>` with `render.py` beside it (CPU Cycles; the Metal compiler stalls in an agent session).

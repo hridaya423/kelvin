@@ -90,6 +90,25 @@ interface KelvinExport {
   model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
 }
 
+/**
+ * kelvin.parts: parts into the project library libs/kelvin-parts. The files are written at once, undo does
+ * not remove them, and a preview writes nothing.
+ */
+interface KelvinParts {
+  /** LCSC search, exact part numbers first. Needs network. */
+  search(query: string, limit?: number): { total: number; exact: boolean; parts: { number: string; mpn: string; manufacturer: string; package: string; stock: number }[]; stale: boolean };
+  /** Symbol, footprint and 3D model of one LCSC part. Needs network and files.write. */
+  import(options: { number: string; replace?: boolean }): any;
+  /**
+   * The pin table and land pattern of a datasheet PDF as a part spec: SOIC and SOT-23 packages, from TI
+   * board layouts, Microchip land pattern tables and suggested pad layout tables. Needs files.read. Check
+   * spec.pins before create.
+   */
+  datasheet(options: { file: string; package?: string; mpn?: string }): { spec: any; package: string; pin_table_page: number; land_pattern_page: number; body_page: number | null; notes: string[] };
+  /** Draws a part spec (`kelvin lib create-part --help` lists the fields). Needs files.write. */
+  create(options: { spec: any; replace?: boolean }): { symbol_id: string; footprint_id: string; verification: any; notes: string[] };
+}
+
 declare namespace kelvin {
 
   /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
@@ -195,6 +214,8 @@ declare namespace kelvin {
      */
     open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string };
   };
+
+  const parts: KelvinParts;
 
   function log(...values: any[]): void;
 }

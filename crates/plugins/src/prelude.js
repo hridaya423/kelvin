@@ -134,6 +134,12 @@
       stitchPlan: (options) => call("stitch_plan", options ?? {}),
       pours: (net) => call("pours", { net }),
     }),
+    parts: Object.freeze({
+      search: (query, limit) => call("query", { name: "part.search", args: limit === undefined ? { query } : { query, limit } }),
+      import: (options) => call("part_import", options ?? {}),
+      datasheet: (options) => call("datasheet", options ?? {}),
+      create: (options) => call("part_create", options ?? {}),
+    }),
     export: Object.freeze({
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),

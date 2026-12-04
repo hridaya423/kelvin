@@ -52,3 +52,13 @@ pub fn stack(first: &Image, bands: &[Band]) -> Result<Vec<u8>, String> {
     }
     canvas.png()
 }
+
+pub fn beside(title: &str, left: &Image, right: &Image) -> Result<Vec<u8>, String> {
+    let width = left.size.0 + right.size.0 + 3 * MARGIN;
+    let height = HEADING + left.size.1.max(right.size.1) + MARGIN;
+    let mut canvas = Canvas::new(width, height, PAPER);
+    canvas.fitted_text(f64::from(MARGIN), f64::from(HEADING / 2), 20.0, f64::from(width - 2 * MARGIN), INK, title);
+    canvas.rgba(i64::from(MARGIN), i64::from(HEADING), left.size.0, &left.rgba);
+    canvas.rgba(i64::from(2 * MARGIN + left.size.0), i64::from(HEADING), right.size.0, &right.rgba);
+    canvas.png()
+}

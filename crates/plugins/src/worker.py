@@ -131,6 +131,24 @@ class Blender:
         return self._call("blender_open", options)
 
 
+class Parts:
+    def __init__(self, call):
+        self._call = call
+
+    def search(self, query, limit=None):
+        args = {"query": query} if limit is None else {"query": query, "limit": limit}
+        return self._call("query", {"name": "part.search", "args": args})
+
+    def import_(self, **options):
+        return self._call("part_import", options)
+
+    def datasheet(self, **options):
+        return self._call("datasheet", options)
+
+    def create(self, **options):
+        return self._call("part_create", options)
+
+
 class Kelvin:
     KelvinError = KelvinError
     mm = staticmethod(mm)
@@ -142,6 +160,7 @@ class Kelvin:
         self.board = Board(self._call)
         self.export = Export(self._call)
         self.blender = Blender(self._call)
+        self.parts = Parts(self._call)
         self.drc = Drc(self._call)
 
     def _call(self, op, args=None):

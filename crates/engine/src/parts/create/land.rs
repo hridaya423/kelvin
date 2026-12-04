@@ -38,12 +38,13 @@ pub enum Package {
         family: Option<String>,
         pins: usize,
         pitch: f64,
-        span: Range,
+        span: Option<Range>,
         body: [f64; 2],
-        lead_length: Range,
-        lead_width: Range,
+        lead_length: Option<Range>,
+        lead_width: Option<Range>,
         exposed_pad: Option<[f64; 2]>,
         thermal_vias: Option<(usize, usize, f64)>,
+        land: Option<Land>,
         #[serde(default)]
         density: Density,
     },
@@ -51,10 +52,11 @@ pub enum Package {
         family: Option<String>,
         pins: usize,
         pitch: f64,
-        span: Range,
+        span: Option<Range>,
         body: [f64; 2],
-        lead_length: Range,
-        lead_width: Range,
+        lead_length: Option<Range>,
+        lead_width: Option<Range>,
+        land: Option<Land>,
         #[serde(default)]
         density: Density,
     },
@@ -99,6 +101,13 @@ pub enum Package {
         #[serde(default)]
         density: Density,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Land {
+    pub pad: [f64; 2],
+    pub spacing: f64,
 }
 
 fn bad(message: impl Into<String>) -> PartError {
@@ -264,6 +273,15 @@ fn sizes_ok(found: Row, pitch: f64) -> Result<Row, PartError> {
     Ok(found)
 }
 
+fn gull_row(land: Option<Land>, span: Option<Range>, lead_length: Option<Range>, lead_width: Option<Range>, limits: Fillets) -> Result<Row, PartError> {
+    if let Some(Land { pad: [length, width], spacing }) = land {
+        let (length, width, spacing) = (positive("land.pad", length)?, positive("land.pad", width)?, positive("land.spacing", spacing)?);
+        return Ok(Row { outer: spacing + length, inner: spacing - length, width });
+    }
+    let need = |name: &str, range: Option<Range>| checked(name, range.ok_or_else(|| bad(format!("package.{name} is required without package.land")))?);
+    Ok(row(need("span", span)?, need("lead_length", lead_length)?, need("lead_width", lead_width)?, limits))
+}
+
 fn dual(footprint: &mut Footprint, pins: usize, pitch: f64, found: Row) {
     let side = pins / 2;
     let size = (found.length(), found.width);
@@ -373,13 +391,13 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             }
             Ok(Drawn { name: chip_name(reference, length, width, code.as_deref()), courtyard: limits.courtyard })
         }
-        Package::Soic { family, pins, pitch, span, body, lead_length, lead_width, exposed_pad, thermal_vias, density } => {
+        Package::Soic { family, pins, pitch, span, body, lead_length, lead_width, exposed_pad, thermal_vias, land, density } => {
             if *pins < 4 || pins % 2 != 0 || *pins > MOST_PADS {
                 return Err(bad("package.pins of a two-sided package must be an even number of 4 or more"));
             }
             let pitch = positive("pitch", *pitch)?;
             let limits = gull(*density, pitch);
-            let found = row(checked("span", *span)?, checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?, limits);
+            let found = gull_row(*land, *span, *lead_length, *lead_width, limits)?;
             let found = sizes_ok(clear_of_exposed(found, exposed_pad.map(|size| size[0]), notes)?, pitch)?;
             dual(footprint, *pins, pitch, found);
             let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
@@ -405,10 +423,10 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             }
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
-        Package::Sot { family, pins, pitch, span, body, lead_length, lead_width, density } => {
+        Package::Sot { family, pins, pitch, span, body, lead_length, lead_width, land, density } => {
             let pitch = positive("pitch", *pitch)?;
             let limits = gull(*density, pitch);
-            let found = sizes_ok(row(checked("span", *span)?, checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?, limits), pitch)?;
+            let found = sizes_ok(gull_row(*land, *span, *lead_length, *lead_width, limits)?, pitch)?;
             let x = found.centre();
             let places: &[(f64, f64)] = match pins {
                 3 => &[(-1.0, -1.0), (-1.0, 1.0), (1.0, 0.0)],

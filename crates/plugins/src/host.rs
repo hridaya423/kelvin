@@ -11,6 +11,7 @@ use crate::facade;
 use crate::logs::LogSink;
 use crate::outputs::{Outputs, Reach};
 use crate::policy::{self, Permission, Permissions};
+use crate::parts;
 use crate::reads::{self, Check, PartKind};
 use crate::reference;
 use crate::registry::Plugin;
@@ -191,6 +192,21 @@ impl Host<'_> {
                 permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
                 let args = parse(op, args)?;
                 export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "datasheet" => {
+                permissions.require(Permission::FilesRead, "kelvin.parts.datasheet")?;
+                parts::datasheet(self.engine, &self.state.reach, parse(op, args)?)
+            }
+            "part_import" => {
+                permissions.require(Permission::Network, "kelvin.parts.import")?;
+                permissions.require(Permission::FilesWrite, "kelvin.parts.import")?;
+                let args = parse(op, args)?;
+                parts::import(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "part_create" => {
+                permissions.require(Permission::FilesWrite, "kelvin.parts.create")?;
+                let args = parse(op, args)?;
+                parts::create(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
             "blender_open" => {
                 permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;

@@ -109,6 +109,9 @@ const SCHEMATIC_GROUPS: &[&str] = &[
 ];
 
 pub fn reads(query: &str) -> Option<Permission> {
+    if query == "part.search" {
+        return Some(Permission::Network);
+    }
     let group = query.split('.').next().unwrap_or_default();
     if BOARD_GROUPS.contains(&group) {
         Some(Permission::BoardRead)

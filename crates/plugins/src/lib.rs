@@ -10,6 +10,7 @@ mod invoke;
 mod logs;
 mod manifest;
 mod outputs;
+mod parts;
 mod picture;
 mod policy;
 pub mod preview;

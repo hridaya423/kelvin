@@ -15,7 +15,7 @@ use self::schematic::Draft;
 use super::check::{Verification, verify};
 use super::footprint::numbered_pads;
 use super::symbol::{Dress, SymbolFields, set_fields};
-use super::{LIBRARY_NICKNAME, PartError, PartLibrary, file_safe_name, write_all};
+use super::{FileWrite, LIBRARY_NICKNAME, PartError, PartLibrary, file_safe_name, write_all};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::text::FieldId;
 use crate::project::backup::sha256_hex;
@@ -33,13 +33,15 @@ const SPEC_FIELDS: &str = "A part spec is one JSON object. Sizes are millimetres
   reference          designator prefix, U when absent; R, C, L, D and LED parts get KiCad's standard symbol
   package            type, then the sizes of that type (square brackets: optional)
     chip             length width terminal [code density]
-    soic             pins pitch span body lead_length lead_width [family exposed_pad thermal_vias density]
-    sot              pins pitch span body lead_length lead_width [family density]
+    soic             pins pitch span body lead_length lead_width [family exposed_pad thermal_vias land density]
+    sot              pins pitch span body lead_length lead_width [family land density]
     qfp              pins pitch span body lead_length lead_width [pins_x span_y family exposed_pad thermal_vias density]
     qfn              pins pitch span lead_length lead_width [pins_x span_y family exposed_pad thermal_vias density]
     bga              rows columns pitch body ball [pad depopulated density]
                      body and exposed_pad are [width, height]; density is most, nominal or least
                      thermal_vias is [columns, rows, drill] in the exposed pad, with a pad on B.Cu
+                     land is {\"pad\": [length, width], \"spacing\": centre to centre of the two pad rows}, the
+                     datasheet's recommended pads; span and the lead sizes are then not needed
   pins               every pad: number, name, type [side group unit]
                      side is left, right, top or bottom; pins of one group stay together; units start at 1";
 const KINDS: [PinType; 12] = [
@@ -188,7 +190,21 @@ fn match_pads(pins: &BTreeSet<String>, footprint: &Footprint) -> Result<(), Part
     Ok(())
 }
 
+pub struct PlannedPart {
+    pub report: CreateReport,
+    pub writes: Vec<FileWrite>,
+}
+
 pub fn create_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Result<CreateReport, PartError> {
+    let PlannedPart { mut report, writes } = plan_part(library, spec, replace)?;
+    report.written = write_all(&writes)?;
+    let name = report.footprint_id.split_once(':').map_or("", |(_, name)| name);
+    let symbol = library.symbols()?.symbols.into_iter().find(|symbol| symbol.name == report.name);
+    report.verification = verify(symbol.as_ref(), library.footprint(name).as_ref());
+    Ok(report)
+}
+
+pub fn plan_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Result<PlannedPart, PartError> {
     library.check_tables()?;
     let wanted = [&spec.name, &spec.mpn].into_iter().map(|text| text.trim()).find(|text| !text.is_empty()).ok_or_else(|| bad("give the part a name or an mpn"))?;
     let name = file_safe_name(wanted, &sha256_hex(wanted.as_bytes())[..8]);
@@ -240,15 +256,14 @@ pub fn create_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Res
 
     let mut writes = vec![library.footprint_write(&land, &footprint_name), library.symbol_write(symbol.clone())?];
     writes.extend(library.table_writes()?);
-    let written = write_all(&writes)?;
-    let saved = library.footprint(&footprint_name);
-    Ok(CreateReport {
+    let report = CreateReport {
         name: symbol_name.clone(),
         symbol_id: format!("{LIBRARY_NICKNAME}:{symbol_name}"),
         footprint_id,
         units: symbol.unit_count,
-        verification: verify(Some(&symbol), saved.as_ref()),
+        verification: verify(Some(&symbol), Some(&land)),
         notes,
-        written,
-    })
+        written: Vec::new(),
+    };
+    Ok(PlannedPart { report, writes })
 }

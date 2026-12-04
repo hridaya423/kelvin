@@ -316,3 +316,7 @@ fn line_strokes(s: &State, line: &Line, out: &mut Vec<([f32; 2], [f32; 2])>) {
         out.push(([p[0] - MARK, p[1] + MARK], [p[0] + MARK, p[1] - MARK]));
     }
 }
+
+#[cfg(test)]
+#[path = "smart_guides_tests.rs"]
+mod tests;

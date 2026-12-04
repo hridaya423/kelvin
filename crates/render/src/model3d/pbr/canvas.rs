@@ -3,7 +3,7 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use super::super::camera::TrackBall;
 use super::super::create_scene::OpenglScene;
 use super::super::gpu::{Renderer3d, DEPTH_STENCIL_FORMAT};
-use super::super::render_3d_opengl::{redraw, Command, GlState, SceneLists};
+use super::super::render_3d_opengl::{redraw_navigator, GlState, SceneLists};
 use super::super::spheres_gizmo::SpheresGizmo;
 use super::instances::Instances;
 use super::renderer::{ModelArrays, Studio, View, OUTPUT_FORMAT};
@@ -65,11 +65,10 @@ impl StudioCanvas {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_navigator(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, adapter: &BoardAdapter, camera: &TrackBall, navigator: &SpheresGizmo, size: (u32, u32), output: &wgpu::TextureView) {
-        let mut frame = redraw(adapter, &self.empty, &mut self.state, camera, Some(navigator), &[], false);
+        let frame = redraw_navigator(adapter, &self.empty, &mut self.state, camera, navigator);
         if frame.navigator.is_none() {
             return;
         }
-        frame.commands.retain(|command| matches!(command, Command::Navigator { .. } | Command::NavigatorSphere { .. } | Command::NavigatorRing { .. } | Command::NavigatorLines { .. }));
         self.navigator.prepare(device, queue, &frame);
         if self.depth.as_ref().is_none_or(|(at, _)| *at != size) {
             let spec = TextureSpec { label: "studio navigator depth", size, layers: 1, mips: 1, samples: 1, format: DEPTH_STENCIL_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT };

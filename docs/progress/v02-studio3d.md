@@ -45,9 +45,16 @@ board with a toast that names the file. All of these are palette commands too (k
 
 ## Decisions
 
-- Studio honours the 3D view's layer visibility each frame (copper, mask, silk per side), as the classic redraw does.
-  With the mask hidden (the app's default preset "Follow plot settings" hides it on pic_programmer) Studio shows an
-  unmasked board in the board body colour. The default preset is the appearance lane's choice, not this lane's.
+- Studio honours the 3D view's layer visibility each frame (copper, mask, silk per side), as the classic redraw does,
+  with one product rule (decided 2026-12-04, critic finding 8): under the preset "Follow plot settings" Studio shows
+  the board as made, with mask and silk on both sides, whatever the plot settings say. The app builds a second
+  `BoardAdapter` with those four layers on, in parallel with the main one, and Studio takes mask and silk from it
+  (`viewer3d/mod.rs` `as_made_settings`, `pbr/renderer.rs` `place_key`). Classic keeps KiCad's behaviour. Every other
+  preset and every layer the user hides by hand is honoured by Studio too.
+- The look bar's three swatches and the stage fill take their colours from the render presets, not from theme
+  tokens: they are content (the picture's own backdrop), like the layer swatches of the Appearance panel. Spacing,
+  strokes, press scale and disabled opacity come from `theme` tokens.
+- Leaving Studio frees its render targets; the bake stays, so switching back is instant.
 - In the app Studio renders with a transparent backdrop over a stage filled with the preset's backdrop colour, so the
   picture has no seam at the edge of the Appearance panel; captures and `kelvin pcb render --studio` keep the full
   backdrop gradient and vignette (or a transparent background with `--background transparent` / the capture command).
@@ -57,10 +64,42 @@ board with a toast that names the file. All of these are palette commands too (k
 - Captures keep the view's shape, scaled to fit 3840x2160 (stills) or 1920x1080 (turntable, 120 frames, 30 fps MP4
   through ffmpeg when it is on the PATH). A capture asked for during a 3D build waits for the build.
 - Grid and bounding boxes stay Classic-only (they are CAD aids, not part of a product shot); the navigator is drawn
-  over Studio by the classic renderer.
+  over Studio by the classic renderer's navigator code alone (`render_3d_opengl::redraw_navigator`), not by a full
+  classic redraw.
+- No analytic key-light specular. The key light already reflects as a softbox of the environment; the GGX and
+  clearcoat key lobes counted it twice and washed out the mask in close-ups (renders `fix/after` with the lobe at 1.0
+  versus without). The dead code is deleted.
 - Board faces are drawn as one quad per side, cut in the fragment shader by a fourth baked channel (board outline,
   holes and tented via caps) with a coverage sample mask; the walls stay geometry. The triangulated faces made
   sliver triangles that cost a tile GPU 15 ms per frame on jetson. Shadow maps still use the exact triangulation.
+
+## Critic round 1 (2026-12-04, report `~/kelvin-build/critic/studio3d.md`)
+
+Scratch: `~/kelvin-build/tmp-studio3d/fix/` (`before/` = the lane head before the round, binary `kelvin-before`;
+`after/` = this round; `cmp/` = side-by-side pairs, before left; `set.sh before|after [views]` re-renders the set;
+`r.sh` sets the environment, `ANT3DMDL` points at `ant3d/`, 45 stand-in model files from KiCad's stock library for
+971 of jetson's 1007 model instances).
+
+| Finding | Outcome | Evidence |
+| --- | --- | --- |
+| Transparent PNG premultiplied | Fixed: the composite writes straight alpha with `Backdrop::Clear`. | top edge pixel of `video-transparent` at x=700: before (11,11,11,a84), after (36,35,36,a84), opaque neighbour (41,40,40) |
+| Tonemap after resolve | Fixed: samples are compressed `c/(1+max)` before the MSAA resolve and expanded after it, then ACES. | `cmp-glare.png` |
+| Cut edge = body x 1.5 | Fixed: a light FR-4 core (`cut_core`, luminance 0.4) with the mask band. | `cmp-white.png`, `cmp/flip.png` (bottom row), `cmp/video-bottom.png` |
+| Mask albedo > 1 | Fixed: albedo over laminate and over copper capped at 0.9. | `cmp-whiteclose.png`, `cmp/white-crop.png` (copper shows as cream shapes under white mask) |
+| Key specular dead | Deleted (decided by renders, see Decisions). | `cmp/video-close.png`, `cmp/xwarm.png` |
+| Relief sawtooth, via halo | Fixed: blurred height (sigma max(1.2 texel, 0.04 mm)) to a baked half-res slope map with mips, B-spline sampling when magnified. | `cmp/xclose-crop.png`, `cmp-teeth.png` |
+| Lighting flips under the board | Fixed: the rig (key, shadow map, environment) is chosen by fragment height, not by camera side. | crystal wall at -89.5/-90.5 deg: before (162,129,84)/(128,98,59), after (162,129,84)/(150,119,76) |
+| Glare washes silk (dark lab) | Fixed: dark-lab rim strips lowered, mask clearcoat roughness 0.14 (porcelain and warm 0.16). | `cmp/dark.png` |
+| One device, no rebake per capture | Fixed: captures and export run on the view's device and reuse its bake (`Studio::share`). | code |
+| `--studio` optional value | Fixed (`take_preset`, test `studio_takes_an_optional_preset`). | test |
+| Look bar spacing literals | Fixed: `space`, `stroke`, `motion` tokens. | code |
+| Silent capture failures | Fixed: a toast for each failure (no board file, GPU, write, ffmpeg). | code |
+| ffmpeg console window, kelvin.json overwrite, per-frame allocations, NaN normal | Fixed: `CREATE_NO_WINDOW`; a parse error leaves the file alone (test `a_broken_settings_file_is_not_overwritten`); persistent uniform buffers and cached bind groups; `safe_normal`. | code, test |
+| Default view unmasked | Fixed by the as-made rule (Decisions). | `fix/app/pic-studio-after2.png` |
+| Jetson without models, app p95 | Re-measured with models; see Numbers. | |
+
+Observed, not changed: in the app's default near top-down view the overhead softbox reflects in the mask and the
+green reads sage (`fix/app/pic-studio-after2.png`). The CLI hero angle does not show it.
 
 ## Done
 

@@ -96,7 +96,7 @@ Scratch: `~/kelvin-build/tmp-studio3d/fix/` (`before/` = the lane head before th
 | Silent capture failures | Fixed: a toast for each failure (no board file, GPU, write, ffmpeg). | code |
 | ffmpeg console window, kelvin.json overwrite, per-frame allocations, NaN normal | Fixed: `CREATE_NO_WINDOW`; a parse error leaves the file alone (test `a_broken_settings_file_is_not_overwritten`); persistent uniform buffers and cached bind groups; `safe_normal`. | code, test |
 | Default view unmasked | Fixed by the as-made rule (Decisions). | `fix/app/pic-studio-after2.png` |
-| Jetson without models, app p95 | Re-measured with models; see Numbers. | |
+| Jetson without models, app p95 | Re-measured with 971 of 1007 model instances; cause of the CPU time found and removed: the navigator ran a full classic redraw (every model) each frame. See Numbers. | `fix/sample-studio.txt` |
 
 Observed, not changed: in the app's default near top-down view the overhead softbox reflects in the mask and the
 green reads sage (`fix/app/pic-studio-after2.png`). The CLI hero angle does not show it.
@@ -116,7 +116,25 @@ Commits 3ca2ecb35..HEAD on `lane/studio3d`.
   epoxy (model file name starts with LED). Model normals come from the VRML/STEP loader; close-ups show no faceting
   on resistors, TO-92, capacitors (`snaps/pic-parts.png`).
 
-## Numbers (MacBook M4 Pro, debug build)
+## Numbers, critic round 1 (MacBook M4 Pro, 2026-12-04)
+
+Jetson with `ANT3DMDL` set to `~/kelvin-build/tmp-studio3d/fix/ant3d`: 45 links to files of KiCad's stock 3D library
+(`/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels`) under the names the board asks for, the stock
+model where the name matches and a stand-in of the same package otherwise. 971 of the 1007 `${ANT3DMDL}` model instances resolve;
+the 36 left are parts with no stock file or a wrong-sized stand-in, so left out on purpose: the Jetson module, M.2
+sockets and modules, SFP28 cage and connector, standoffs 9774*, PowerPAK 1212, DHVQFN-14, oscillators, a coin cell. `-D ANT3DMDL=...` does not reach
+the model resolver; the environment variable does.
+
+- GPU, `kelvin pcb render --studio --bench 240 -w 2880 -h 1800` (debug build, GPU-complete): hero porcelain
+  5.68 ms (176 fps), close-up zoom 3 dark 10.97 ms (91 fps; the critic measured 15.79 ms with 12 model types),
+  `-60,0,120` zoom 1.5 warm 8.82 ms (113 fps). Bake 61 to 82 ms, studio scene 47 to 127 ms.
+- App CPU, `--scene 3d-turned --size 1440x900 --scale 2 --script fix/orbit.json --fps 60 --trace`, 373 frames:
+  release build: Studio p50 1.57 ms, p95 2.10 ms; Classic p50 4.67 ms, p95 7.23 ms. 3D build 3.9 s.
+  Debug build before the navigator fix: Studio p50 9.16 ms, p95 25.56 ms; Classic p50 32.4 ms, p95 72.6 ms.
+  The cause (`sample`, `fix/sample-studio.txt`): 159 of 182 samples of the 3D view's render were the classic
+  `redraw` under the Studio navigator walking every model; `redraw_navigator` builds only the navigator.
+
+## Numbers before critic round 1 (MacBook M4 Pro, debug build)
 
 - Bake: pic_programmer 6144x3809 px, 25871 shapes, 64 to 157 ms; jetson 6144x3419 px, 235034 shapes, 59 to 102 ms.
   Studio scene build 8 to 15 ms (pic), 34 to 66 ms (jetson).
@@ -165,8 +183,7 @@ Commits 3ca2ecb35..HEAD on `lane/studio3d`.
 
 ## Remaining
 
-- The 3D oracle gates (`xtask render3d-compare*`) need a real `kicad-cli`; the one on this Mac is a 0-byte file.
-  Run them on the PC. On macOS the xtask oracles write to a hard-coded `D:/kelvin/oracle/...`, which becomes a
+- On macOS the xtask oracles write to a hard-coded `D:/kelvin/oracle/...`, which becomes a
   folder named `D:` inside the worktree (`xtask/src/plot.rs:7`, `variants.rs:13`, the 3D render gate); I removed the
   one my run made. The classic path is unchanged by construction (see Verification).
 - The app's frame time was measured headless (`--bench` GPU time, rune `--trace` CPU time); a windowed run at

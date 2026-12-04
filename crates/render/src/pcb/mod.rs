@@ -696,6 +696,19 @@ impl BoardScene {
         self.restyle();
     }
 
+    pub fn restyle_for_active_layer(&mut self, layer: i32, mode: HighContrastMode) {
+        self.view.active_layer = layer;
+        self.view.high_contrast = mode;
+        self.settings.set_active_layer(layer, mode);
+        self.restyle();
+    }
+
+    pub fn fork(&self) -> BoardScene {
+        let mut copy = self.clone();
+        copy.scene.renew_id();
+        copy
+    }
+
     pub fn set_net_colors(&mut self, board: &Board, inputs: &Inputs, colors: &HashMap<i32, Color4d>) {
         let mut nets: Vec<i32> = colors.keys().copied().collect();
         nets.sort_unstable();

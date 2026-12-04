@@ -4,10 +4,12 @@ use super::keymap::Action;
 use super::palette::form;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo_for("symbol-editor", "pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn project_with_changed_board(tag: &str) -> Option<(PathBuf, State)> {
-    let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+fn project_with_changed_board(tag: &str) -> (PathBuf, State) {
+    let source = Path::new(pic_path()).parent().filter(|source| source.is_dir()).unwrap();
     let directory = std::env::temp_dir().join(format!("kelvin-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
@@ -23,7 +25,7 @@ fn project_with_changed_board(tag: &str) -> Option<(PathBuf, State)> {
     let mut s = State::blank();
     s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.set_view(View::Schematic);
-    Some((directory, s))
+    (directory, s)
 }
 
 fn value_of_c1(directory: &Path) -> String {
@@ -35,7 +37,7 @@ fn value_of_c1(directory: &Path) -> String {
 
 #[test]
 fn update_schematic_from_pcb_with_values_off_leaves_the_value_and_with_values_on_writes_the_board_value_into_the_schematic_file() {
-    let Some((directory, mut s)) = project_with_changed_board("update-pcb") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = project_with_changed_board("update-pcb");
     assert_eq!(value_of_c1(&directory), "100µF");
     s.run(Action::UpdateSchematicFromPcb);
     s.palette.form.as_mut().expect("the dialog opens").toggle("values", false);

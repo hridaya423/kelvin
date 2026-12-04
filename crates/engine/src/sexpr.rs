@@ -36,6 +36,7 @@ pub enum ParseErrorKind {
     UnterminatedString,
     NoRootList,
     TrailingContent,
+    TooDeep,
 }
 
 impl fmt::Display for ParseError {
@@ -45,6 +46,8 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+const MAX_OPEN_LISTS: usize = 1_000;
 
 pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
     let bytes = src.as_bytes();
@@ -60,6 +63,9 @@ pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
         };
         match byte {
             b'(' => {
+                if open.len() == MAX_OPEN_LISTS {
+                    return Err(ParseError { offset: pos, kind: ParseErrorKind::TooDeep });
+                }
                 open.push((pos, Vec::new()));
                 pos += 1;
             }

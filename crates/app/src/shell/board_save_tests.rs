@@ -19,13 +19,13 @@ fn board_text(s: &State) -> String {
 
 #[test]
 fn save_a_copy_writes_the_board_and_a_project_and_keeps_the_open_board() {
-    let Some((directory, mut s)) = board_copy("save-copy") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("save-copy");
     s.run(Action::SaveCopy);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");
     assert!(!s.take_save_board(&mut rune::Tx::default()), "once");
     let target = folder("copy-target");
     s.save_board_to(&target.join("copy"), true);
-    assert_eq!(std::fs::read_to_string(target.join("copy.kicad_pcb")).unwrap(), board_text(&s));
+    assert_eq!(std::fs::read_to_string(target.join("copy.kicad_pcb")).unwrap(), kelvin_engine::richio::text_mode(&board_text(&s)));
     assert!(target.join("copy.kicad_pro").is_file());
     let open_board = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().0.clone();
     assert_eq!(open_board, directory.join("pic_programmer.kicad_pcb"), "the open board keeps its file");
@@ -35,7 +35,7 @@ fn save_a_copy_writes_the_board_and_a_project_and_keeps_the_open_board() {
 
 #[test]
 fn save_as_writes_the_board_with_its_changes_and_opens_the_new_file() {
-    let Some((directory, mut s)) = board_copy("save-as") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("save-as");
     s.run(Action::SaveAs);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");
     let target = folder("as-target");
@@ -53,7 +53,7 @@ fn save_as_writes_the_board_with_its_changes_and_opens_the_new_file() {
 
 #[test]
 fn save_as_in_the_schematic_editor_writes_every_sheet_and_a_project_and_keeps_the_open_one() {
-    let Some((directory, mut s)) = board_copy("sch-save-as") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("sch-save-as");
     s.set_view(super::View::Schematic);
     s.run(Action::SaveAs);
     assert!(s.take_save_board(&mut rune::Tx::default()), "the file dialog is requested");

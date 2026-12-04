@@ -56,6 +56,10 @@ fn main() {
         kelvin_cli::exporters::run_jobfile(&argv[3..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "drill") {
         kelvin_cli::plot::run_drill(&argv[3..])
+    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "diff") {
+        kelvin_cli::diff::run(kelvin_engine::vcs::diff::DocKind::Board, &argv[3..])
+    } else if argv.get(1).is_some_and(|command| command == "sch") && argv.get(2).is_some_and(|command| command == "diff") {
+        kelvin_cli::diff::run(kelvin_engine::vcs::diff::DocKind::Schematic, &argv[3..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "update") {
         kelvin_cli::update::run(&argv[3..])
     } else {

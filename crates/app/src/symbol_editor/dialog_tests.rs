@@ -4,10 +4,12 @@ use crate::shell::keymap::Action;
 use crate::shell::palette::form;
 use crate::shell::{State, confirm, open};
 
-const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo_for("symbol-editor", "pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn copied_editor(tag: &str) -> Option<(State, PathBuf)> {
-    let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+fn copied_editor(tag: &str) -> (State, PathBuf) {
+    let source = Path::new(pic_path()).parent().filter(|source| source.is_dir()).unwrap();
     let directory = std::env::temp_dir().join(format!("kelvin-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
@@ -16,11 +18,11 @@ fn copied_editor(tag: &str) -> Option<(State, PathBuf)> {
     let mut s = State::blank();
     s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.show_symbol_editor();
-    Some((s, directory))
+    (s, directory)
 }
 
 fn written(directory: &Path) -> String {
-    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap()
+    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap().replace("\r\n", "\n")
 }
 
 fn change(s: &mut State, name: &'static str) {
@@ -39,7 +41,7 @@ fn shown(s: &State, name: &str) -> bool {
 
 #[test]
 fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_derived_symbol() {
-    let Some((mut s, directory)) = copied_editor("new-symbol") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("new-symbol");
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let parents = picks(&s, "parent");
@@ -71,7 +73,7 @@ fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_
 
 #[test]
 fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_user_typed() {
-    let Some((mut s, directory)) = copied_editor("new-symbol-power") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("new-symbol-power");
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let open = s.palette.form.as_mut().unwrap();
@@ -100,7 +102,7 @@ fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_use
 
 #[test]
 fn new_symbol_asks_before_it_replaces_a_symbol_of_the_same_name_and_overwrite_writes_it() {
-    let Some((mut s, directory)) = copied_editor("new-symbol-overwrite") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("new-symbol-overwrite");
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolNewSymbol);
     let open = s.palette.form.as_mut().unwrap();
@@ -132,7 +134,7 @@ fn field_text(file: &str, symbol: &str, field: &str) -> Option<String> {
 
 #[test]
 fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes_only_the_ticked_ones() {
-    let Some((mut s, directory)) = copied_editor("update-fields") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("update-fields");
     s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
     s.open_library_symbol("pic_programmer:DERIVED".into(), true);
     s.open_lib_properties();
@@ -158,7 +160,7 @@ fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes
 
 #[test]
 fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
-    let Some((mut s, directory)) = copied_editor("update-fields-none") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("update-fields-none");
     s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
     s.open_library_symbol("pic_programmer:DERIVED".into(), true);
     s.open_lib_properties();
@@ -175,7 +177,7 @@ fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
 #[test]
 fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the_saved_library_file() {
     use crate::lib_fields::{Step, table};
-    let Some((mut s, directory)) = copied_editor("fields-group") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("fields-group");
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     s.run(Action::SymbolLibraryFieldsTable);
     let t = table(&mut s);
@@ -200,7 +202,7 @@ fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the
 fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes_the_rest_into_the_library_file() {
     use crate::shell::palette::form_alternates::{add, delete};
     use kelvin_engine::sch::lib_symbol::LibItem;
-    let Some((mut s, directory)) = copied_editor("pin-alternates") else { return crate::test_skip::skipped() };
+    let (mut s, directory) = copied_editor("pin-alternates");
     s.open_library_symbol("pic_programmer:24C16".into(), true);
     let pin = s.symbol_view("pic_programmer", "24C16").unwrap().items.iter().find_map(|item| match item { LibItem::Pin(pin) => Some(pin.clone()), _ => None }).unwrap();
     s.set_selection([pin.uuid].into_iter().collect());

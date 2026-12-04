@@ -310,11 +310,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a Python with kipy: KELVIN_KIPY_VENV names its environment"]
     fn a_line_typed_in_the_console_runs_in_python_and_the_answer_and_the_history_show() {
-        let python = PathBuf::from("C:/kelvin-build/kipy-venv/Scripts/python.exe");
-        if !python.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let venv = PathBuf::from(std::env::var_os("KELVIN_KIPY_VENV").expect("KELVIN_KIPY_VENV names a Python environment with kipy"));
+        let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
         let mut s = State::blank();
         s.toggle_python_console_with(python.clone());
         assert!(s.console.is_some(), "the console starts: {:?}", s.ui.toasts.last().map(|toast| toast.detail.clone()));

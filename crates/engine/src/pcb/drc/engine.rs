@@ -104,6 +104,7 @@ pub struct DrcEngine {
     pub(crate) own_clearance_cache: ShardedMap<(Kiid, PcbLayerId), i32>,
     error_limits: Mutex<ErrorLimits>,
     unlimited_errors: bool,
+    ignored_providers_skipped: bool,
     keepout_zones: HashMap<usize, ItemId>,
 }
 
@@ -130,6 +131,7 @@ impl DrcEngine {
             own_clearance_cache: ShardedMap::default(),
             error_limits: Mutex::new([ERROR_LIMIT; DRC_CODE_COUNT]),
             unlimited_errors: false,
+            ignored_providers_skipped: false,
             keepout_zones: HashMap::new(),
         };
         engine.load_implicit_rules(board);
@@ -355,6 +357,14 @@ impl DrcEngine {
 
     pub fn report_every_error(&mut self) {
         self.unlimited_errors = true;
+    }
+
+    pub fn skip_ignored_providers(&mut self) {
+        self.ignored_providers_skipped = true;
+    }
+
+    pub fn runs(&self, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {
+        !self.ignored_providers_skipped || codes.iter().any(|&code| !design.ignore(code))
     }
 
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {

@@ -22,7 +22,7 @@ fn a_non_kicad_schematic_import_writes_no_drawing_sheet_before_a_save_and_the_sa
     assert!(engine.project_modified(), "the session holds a change that a save writes");
     assert!(!sheet.exists(), "the empty layout is in memory only");
     engine.save().expect("the save works");
-    assert_eq!(std::fs::read_to_string(&sheet).unwrap(), crate::project::drawing_sheet::EMPTY_DRAWING_SHEET);
+    assert_eq!(std::fs::read_to_string(&sheet).unwrap(), crate::richio::text_mode(crate::project::drawing_sheet::EMPTY_DRAWING_SHEET));
     assert!(std::fs::read_to_string(&project).unwrap().contains("\"page_layout_descr_file\": \"empty.kicad_wks\""));
     assert!(!engine.project_modified());
     let _ = std::fs::remove_dir_all(&dir);

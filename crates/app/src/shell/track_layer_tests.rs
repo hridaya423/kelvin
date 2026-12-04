@@ -6,7 +6,9 @@ use kelvin_engine::pcb::track::BoardTrack;
 use super::keymap::Action;
 use super::{LayerId, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn track_layer(s: &State, id: Kiid) -> i32 {
     s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|t| match t {
@@ -17,10 +19,7 @@ fn track_layer(s: &State, id: Kiid) -> i32 {
 
 #[test]
 fn switch_track_to_next_and_previous_layer_moves_the_selected_tracks_to_the_new_active_layer() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;

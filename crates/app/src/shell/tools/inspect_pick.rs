@@ -142,17 +142,14 @@ mod tests {
     use super::*;
     use crate::shell::keymap::Action;
 
-    fn board_with_two_tracks() -> Option<(State, [f32; 2], [f32; 2], Kiid, Kiid)> {
-        let path = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return None;
-        }
+    fn board_with_two_tracks() -> (State, [f32; 2], [f32; 2], Kiid, Kiid) {
+        let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
         let tracks: Vec<(Kiid, V2, i32, i32)> = s
             .engine
-            .as_ref()?
+            .as_ref().unwrap()
             .design()
             .pcb()
             .tracks
@@ -163,14 +160,14 @@ mod tests {
             })
             .collect();
         let first = tracks[0];
-        let other = tracks.iter().find(|t| t.2 != first.2 && t.3 == first.3 && (t.1.y - first.1.y).abs() > 1_000_000)?;
+        let other = tracks.iter().find(|t| t.2 != first.2 && t.3 == first.3 && (t.1.y - first.1.y).abs() > 1_000_000).unwrap();
         let (a, b) = (screen(&s, first.1), screen(&s, other.1));
-        Some((s, a, b, first.0, other.0))
+        (s, a, b, first.0, other.0)
     }
 
     #[test]
     fn the_constraints_action_with_nothing_selected_waits_for_a_click_and_a_click_on_a_track_shows_the_report() {
-        let Some((mut s, point, _, _, _)) = board_with_two_tracks() else { return crate::test_skip::skipped() };
+        let (mut s, point, _, _, _) = board_with_two_tracks();
         s.set_selection(Default::default());
         s.run(Action::InspectConstraints);
         assert!(matches!(s.tools.active, Some(Active::InspectPick(_))), "the action waits for a pick");
@@ -185,7 +182,7 @@ mod tests {
 
     #[test]
     fn the_clearance_action_with_one_selected_item_keeps_it_highlighted_and_the_second_click_shows_the_report() {
-        let Some((mut s, _, other, first, _)) = board_with_two_tracks() else { return crate::test_skip::skipped() };
+        let (mut s, _, other, first, _) = board_with_two_tracks();
         s.set_selection([first].into_iter().collect());
         s.run(Action::InspectClearance);
         assert!(matches!(s.tools.active, Some(Active::InspectPick(_))), "one selected item starts the picker");
@@ -199,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_clearance_picker_with_nothing_selected_takes_two_clicks_and_two_equal_clicks_end_with_an_error() {
-        let Some((mut s, point, other, _, _)) = board_with_two_tracks() else { return crate::test_skip::skipped() };
+        let (mut s, point, other, _, _) = board_with_two_tracks();
         s.set_selection(Default::default());
         s.run(Action::InspectClearance);
         click(&mut s, point);
@@ -226,7 +223,7 @@ mod tests {
 
     #[test]
     fn the_item_under_the_pointer_is_brightened_except_the_locked_first_item_and_the_brightening_ends_with_the_picker() {
-        let Some((mut s, point, other, _, _)) = board_with_two_tracks() else { return crate::test_skip::skipped() };
+        let (mut s, point, other, _, _) = board_with_two_tracks();
         let locked = item_at(&s, point, true).expect("an item lies under the first point");
         let under_other = item_at(&s, other, true).expect("an item lies under the second point");
         assert_ne!(locked, under_other);
@@ -245,7 +242,7 @@ mod tests {
 
     #[test]
     fn escape_ends_the_picker_and_clears_the_highlight() {
-        let Some((mut s, _, _, first, _)) = board_with_two_tracks() else { return crate::test_skip::skipped() };
+        let (mut s, _, _, first, _) = board_with_two_tracks();
         s.set_selection([first].into_iter().collect());
         s.run(Action::InspectClearance);
         cancel(&mut s);

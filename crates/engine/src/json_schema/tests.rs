@@ -4,10 +4,8 @@ use serde_json::{json, Value};
 
 use super::*;
 
-fn reference(relative: &str) -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    let path = root.join(relative);
-    path.is_file().then_some(path)
+fn reference(relative: &str) -> PathBuf {
+    crate::test_ref::reference(&format!("kicad/{relative}"))
 }
 
 fn messages(errors: &Errors) -> Vec<&str> {
@@ -31,14 +29,14 @@ fn valid_package() -> Value {
 #[test]
 fn the_pcm_schemas_load() {
     for name in ["pcm.v1.schema.json", "pcm.v2.schema.json"] {
-        let Some(path) = reference(&format!("kicad/pcm/schemas/{name}")) else { return };
+        let path = reference(&format!("kicad/pcm/schemas/{name}"));
         JsonSchemaValidator::from_file(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
     }
 }
 
 #[test]
 fn a_package_reaches_contact_through_a_reference() {
-    let Some(path) = reference("kicad/pcm/schemas/pcm.v1.schema.json") else { return };
+    let path = reference("kicad/pcm/schemas/pcm.v1.schema.json");
     let validator = JsonSchemaValidator::from_file(&path).expect("the schema loads");
     assert_eq!(validator.validate(&valid_package(), "#/definitions/Package").expect("the uri is valid"), Errors::new());
     let mut broken = valid_package();
@@ -69,7 +67,7 @@ fn an_initial_uri_that_names_nothing_is_reported() {
 
 #[test]
 fn the_plugin_schema_reports_what_the_loader_reports() {
-    let Some(path) = reference("api/schemas/api.v1.schema.json") else { return };
+    let path = reference("api/schemas/api.v1.schema.json");
     let validator = JsonSchemaValidator::from_file(&path).expect("the schema loads");
     let manifest = json!({
         "identifier": "org.example.plugin",

@@ -3,16 +3,15 @@ use std::path::Path;
 use super::clipboard::Clip;
 use super::{State, open, select_footprints};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
-    Some(s)
+    s
 }
 
 fn footprints(s: &State) -> usize {
@@ -21,7 +20,7 @@ fn footprints(s: &State) -> usize {
 
 #[test]
 fn a_copied_footprint_pastes_as_a_new_selected_footprint_and_a_cut_removes_the_original() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let before = footprints(&s);
     select_footprints(&mut s, &["U1"]);
     let text = s.selection_text().expect("the selection copies");
@@ -36,7 +35,7 @@ fn a_copied_footprint_pastes_as_a_new_selected_footprint_and_a_cut_removes_the_o
 
 #[test]
 fn an_empty_selection_copies_nothing() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     assert!(s.selection_text().is_none());
 }
 
@@ -46,7 +45,7 @@ fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad
     use kelvin_engine::geom::V2;
     assert_eq!(image_size(V2 { x: 297_000_000, y: 210_000_000 }), (3508, 2480), "A4 at 300 pixels per inch");
     assert_eq!(image_size(V2 { x: 1_189_000_000, y: 841_000_000 }), (5600, 3961), "A0 stops at 5,600 pixels");
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Schematic);
     s.run(super::keymap::Action::DrawSheetOnClipboard);
     assert_eq!(s.clipboard, Some(Clip::SheetImage));
@@ -61,7 +60,7 @@ fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad
 fn copy_as_text_in_the_board_editor_takes_the_shown_text_of_the_selected_texts_and_fields() {
     use super::keymap::Action;
     use serde_json::json;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Board);
     s.engine_apply(kelvin_engine::core::Call { command: "board.add_text".into(), args: json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": " Hello board " }) }).expect("the text is added");
     let text = s.last_added[0];
@@ -132,10 +131,7 @@ fn interactive_cut_copy_and_paste_go_through_the_clipboard_of_windows() {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut rt = rune::Runtime::new(State::blank(), |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
     let memory = rune::clipboard::memory();
     rt.use_clipboard(&memory);

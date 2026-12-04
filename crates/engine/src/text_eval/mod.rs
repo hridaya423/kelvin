@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/text_eval/text_eval_wrapper.cpp (EXPRESSION_EVALUATOR, NUMERIC_EVALUATOR_COMPAT).
 
 pub mod date;
+mod grammar;
 pub mod parser;
 pub mod tokenizer;
 pub mod units;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::libeval::units::EdaUnits;
 
+use crate::lemon::Parser;
 use tokenizer::{Token, Tokenizer};
 pub use value::Value;
 use value::printf_g;
@@ -63,23 +65,21 @@ fn evaluate_with_full_parser(input: &str, callback: &VariableCallback, units: Ed
         return (String::new(), false);
     }
     errors.clear();
-    let mut tokens = Vec::new();
-    {
-        let mut tokenizer = Tokenizer::new(input, errors, units);
+    let document = {
+        let mut grammar = grammar::Document { tokenizer: Tokenizer::new(input, errors, units), document: None };
+        let mut parser = Parser::default();
         loop {
-            let token = tokenizer.next_token();
+            let token = grammar.tokenizer.next_token();
             let ends = token == Token::Ends;
-            tokens.push(token);
-            if ends || !tokenizer.has_more_tokens() {
+            parser.parse(&mut grammar, grammar::major(&token), grammar::Minor::Token(token));
+            if !grammar.tokenizer.errors.is_empty() || ends || !grammar.tokenizer.has_more_tokens() {
                 break;
             }
         }
-    }
-    if !errors.is_empty() {
-        return (input.to_string(), true);
-    }
-    let Some(doc) = parser::parse(&tokens) else {
-        errors.push("Syntax error in calculation expression".to_string());
+        parser.parse(&mut grammar, 0, grammar::Minor::Empty);
+        grammar.document
+    };
+    let Some(doc) = document.filter(|_| errors.is_empty()) else {
         return (input.to_string(), true);
     };
     let visitor = EvalVisitor { callback: Some(callback), vcs_context: vcs };
@@ -445,3 +445,6 @@ impl<'a> NumericEvaluatorCompat<'a> {
         self.evaluator.clear_variables();
     }
 }
+
+#[cfg(test)]
+mod tests;

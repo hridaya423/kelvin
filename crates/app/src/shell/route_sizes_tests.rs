@@ -3,14 +3,13 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_auto_track_width_action_switches_the_width_of_the_starting_track_on_and_off() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;

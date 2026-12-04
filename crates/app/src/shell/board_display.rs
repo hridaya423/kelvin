@@ -27,19 +27,19 @@ fn track_clearance(mode: i32) -> TrackClearanceMode {
 
 pub(crate) type NetColors = (NetColorInputs, HashMap<i32, [f32; 4]>);
 
-type NetColorInputs = (Vec<String>, Option<serde_json::Value>, LegacySettings, bool);
+type NetColorInputs = (Vec<String>, Option<serde_json::Value>, Box<LegacySettings>, bool);
 
-fn net_colors(engine: &Engine, known: &mut Option<NetColors>) -> HashMap<i32, [f32; 4]> {
+fn net_colors(engine: &Engine, known: &mut Option<Box<NetColors>>) -> HashMap<i32, [f32; 4]> {
     let design = engine.design();
     let project = engine.project.as_ref().and_then(|project| project.file.get("net_settings").cloned());
     let inputs = design.board.as_ref().map(|(_, board)| (board.nets.clone(), project, board.legacy.clone(), design.connectivity().is_some()));
-    if let (Some(inputs), Some((cached, colors))) = (&inputs, known.as_ref())
+    if let (Some(inputs), Some((cached, colors))) = (&inputs, known.as_deref())
         && inputs == cached
     {
         return colors.clone();
     }
     let colors = query_net_colors(engine);
-    *known = inputs.map(|inputs| (inputs, colors.clone()));
+    *known = inputs.map(|inputs| Box::new((inputs, colors.clone())));
     colors
 }
 

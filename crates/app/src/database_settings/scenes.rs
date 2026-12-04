@@ -1,7 +1,7 @@
 use crate::shell::{State, View};
 
 fn fixture_directory() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_owned())).join("kicad/qa/data/dblib")
+    crate::test_ref::reference("kicad/qa/data/dblib")
 }
 
 pub fn open(s: &mut State) {

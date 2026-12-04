@@ -913,11 +913,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the stock 3D model Package_TO_SOT_THT/TO-92_Inline.step, which the stock data of the Mac does not hold"]
     fn the_3d_view_lists_each_model_it_did_not_find_with_the_path_it_tried() {
-        let path = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = crate::shell::State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         let engine = s.engine.as_ref().unwrap();
@@ -936,10 +934,7 @@ mod tests {
 
     #[test]
     fn a_board_of_one_library_footprint_builds_a_scene_with_its_model() {
-        let path = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = crate::shell::State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         let engine = s.engine.as_ref().unwrap();
@@ -955,10 +950,7 @@ mod tests {
     #[test]
     fn reload_board_builds_the_3d_view_again_from_the_board_in_memory_even_when_nothing_is_stale() {
         use crate::shell::{State, View, open};
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board3d);

@@ -457,3 +457,82 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows` (`crates/app/src/shell/tools/route/worker_tests.rs`): the coalesced head equals the head of a direct route over the first and the latest move.
 - Outputs: for a given sequence of moves no file, number or order differs. Scripts and the API take every move.
 - Decided: 2026-12-04, the orchestrator (round 4 of lane smooth, item 5).
+
+## Lane drccrash
+
+### Expression chains longer than KiCad's stack
+
+- Lane: drccrash
+- Reason class: crashes (KiCad's own process dies).
+- KiCad source: `common/text_eval/text_eval_parser.cpp` (`EVAL_VISITOR::operator()`, which calls `Accept` on both operands, and the `std::unique_ptr<NODE>` destructors), `common/libeval_compiler/libeval_compiler.cpp` (`COMPILER::prepareTree`).
+- KiCad does: walks the expression tree recursively. The Lemon parsers bound the nesting of parentheses, prefix operators and right operands, but a left-associative chain such as `1+1+…+1` in a board text or `c || c || …` in a rule condition reduces as it goes and builds a tree as deep as the chain is long. `kicad-cli` 10.0.8 dies on such input: `pcb drc` and `pcb export svg` on `pic_programmer` with a board text `@{1+1+…+1}` of 5,000 or 50,000 terms, and `pcb drc` with a rule condition of 100,000 `1 > 2 ||` terms, end with exit 127 and no output (measured on the PC on 2026-12-04).
+- Kelvin does: evaluates the left spine of a text expression in a loop (`EvalVisitor::evaluate`, `crates/engine/src/text_eval/visitor.rs`), drops it in a loop (`Drop for Node`, `crates/engine/src/text_eval/parser.rs`), and clears the rule tree's visit marks in a loop (`prepare_tree`, `crates/engine/src/libeval/codegen.rs`). The order of evaluation and of error returns is KiCad's, so the result is the one KiCad's recursion computes when its stack is large enough.
+- Why: the recursion aborted Kelvin's DRC and plots on such a board too (exit 134, "has overflowed its stack", macOS).
+- Test: `text_eval::tests::a_text_expression_chain_that_overflows_kicads_stack_evaluates`, `libeval::tests::a_condition_chain_that_overflows_kicads_stack_evaluates`.
+- Outputs: none differ on input that KiCad finishes; on the input above KiCad writes nothing.
+- Decided: proposed by lane drccrash on 2026-12-04 for the orchestrator (rule 37); listed in `docs/progress/v02-drccrash.md`.
+
+## Lane bugs (v0.2): unbounded nesting in user files
+
+KiCad has no bound in these four readers; it crashes or does not answer. The orchestrator confirms the entries; they are one commit.
+
+### Nested text markup
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `include/markup_parser.h`, `common/markup_parser.cpp`
+- KiCad does: the PEGTL grammar parses the inside of each markup twice for each level, so about 40 levels of `~{` never finish, and deeper nesting runs out of stack.
+- Kelvin does: `crates/engine/src/font/markup.rs` remembers where each markup ends, and reads a markup below level 100 as text.
+- Why: one text item in a file would stop the program.
+- Test: `libeval::tests_nesting::nested_markup_parses_in_the_time_of_its_length_and_keeps_its_stack`
+- Outputs: every text of 100 levels or fewer gives the same nodes as KiCad.
+
+### Nested lists in an s-expression file
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `common/dsnlexer.cpp` and the parsers that read it, which recurse on the grammar of each format
+- KiCad does: no file format of KiCad nests past a few tens of lists; a parser that skips an unknown section reads any depth.
+- Kelvin does: `crates/engine/src/sexpr.rs` `parse` refuses a file with more than 1,000 open lists (`TooDeep`), because it builds the whole tree and dropping a tree of 200,000 levels overflows the stack.
+- Why: a damaged or hostile file would end the process and the unsaved work in it.
+- Test: `libeval::tests_nesting::a_file_of_nested_lists_is_refused_without_a_stack_overflow`
+- Outputs: no file that KiCad writes nests that deep.
+
+### Nested VRML nodes
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `plugins/3d/vrml/v2/vrml2_base.cpp` and `vrml2_transform.cpp` (each node reads its children by recursion)
+- KiCad does: the 3D model reader runs out of stack.
+- Kelvin does: `crates/engine/src/pcb/model3d/vrml/v2.rs` `read_node` fails the model below 256 levels.
+- Why: opening the 3D view of a board with such a model would end the process.
+- Test: `libeval::tests_nesting::a_vrml_model_of_nested_groups_is_refused_without_a_stack_overflow`
+- Outputs: none.
+
+### A SPICE library that includes itself
+
+- Lane: bugs
+- Reason class: crashes
+- KiCad source: `eeschema/sim/spice_library_parser.cpp` `SPICE_LIBRARY_PARSER::parseFile`
+- KiCad does: follows `.include` with no memory of the files it is inside, until the stack ends.
+- Kelvin does: `crates/engine/src/sim/library.rs` `parse_file` reports an include of a file that is being read and goes on with the next line.
+- Why: one wrong line in a library would end the process.
+- Test: `libeval::tests_nesting::a_spice_library_that_includes_itself_reports_it_and_keeps_its_models`
+- Outputs: a library without a cycle gives the same models in the same order.
+
+## Lane parity
+
+### A schematic opened without a project file: the save names the bus aliases it drops
+
+- Lane: parity
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SaveProject` returns false for a read-only project), `eeschema/schematic.cpp` (`AddBusAlias` keeps the aliases in memory, `updateProjectBusAliases` writes them only into the project), `eeschema/files-io.cpp` 1451-1455 (only Save As with "Create a new project for this schematic" creates the project: `Prj().SetReadOnly( !createNewProject ); SaveProjectAs(...)`).
+- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format, which keeps bus aliases only in the project file, and writes no project file. The aliases are gone from disk without a message. A schematic beside a legacy `<name>.pro` is not affected: its project is writable, and the save writes the migrated `.kicad_pro` with the aliases (Kelvin does the same, see `core/sch_project.rs`).
+- Kelvin does: the files stay as KiCad writes them, and the loss is no longer silent.
+  - App: Save, Save All and the save of "Save changes before closing?" of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) runs the engine command `project.create`, which writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with "Create a new project for this schematic" writes them and opens the project, then saves; "Save without them" saves as KiCad does; "Cancel" writes nothing and keeps the editor open.
+  - Agents (MCP `save` on the default surface and on `--full-tools`, attached agents through the same `save`): the save writes as KiCad does; each save that writes a sheet while the aliases have no project file to go to (KiCad rewrites every sheet of a KiCad 9 schematic on each save) carries a warning with their names and, on the default surface, a `next` hint that runs `edit` with `project.create`. The command is listed by `search` and run by `edit`; it adds no tool.
+- Why: the exact port silently deletes bus aliases, which changes the netlist of the design (on the jetson demo, 7505 netlist lines).
+- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `mcp::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_project_create_keeps_them`, `ax::tests::a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them`, `shell::project_less_save_tests` (Save, "Save without them", and the close prompt).
+- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file. The project file of `project.create` is a port of KiCad's Save As; its bytes are `unverified: ` against KiCad (Save As runs only in KiCad's GUI, and no agent machine runs it).
+- Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").
+

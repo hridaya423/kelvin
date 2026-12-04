@@ -464,10 +464,7 @@ R3 mid 0 1k
 
 #[test]
 fn a_probe_on_a_sheet_below_the_root_names_the_net_of_that_sheet() {
-    let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
-    if !source.is_dir() {
-        return;
-    }
+    let source = crate::test_ref::reference("kicad/demos/simulation/subsheets");
     let dir = std::env::temp_dir().join(format!("kelvin-probe-subsheet-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

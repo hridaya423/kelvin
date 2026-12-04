@@ -259,7 +259,7 @@ fn write_file(file: &Path, text: &str) -> Result<Written, String> {
     if let Some(directory) = file.parent() {
         std::fs::create_dir_all(directory).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
     }
-    std::fs::write(file, text).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
+    kelvin_engine::richio::write_text(file, text.as_bytes()).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
     Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
 }
 

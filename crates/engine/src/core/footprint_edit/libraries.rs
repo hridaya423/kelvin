@@ -95,7 +95,7 @@ fn table_row(commit: &Commit, folder: &Path, global: bool) -> Result<FileOp, Com
         None => folder.to_string_lossy().into_owned(),
     };
     table.rows.push(LibraryTableRow { nickname, library_type: "KiCad".to_string(), uri, options: String::new(), description: String::new(), disabled: false, hidden: false });
-    Ok(FileOp::Write { path: table_path, text: table.write() })
+    Ok(FileOp::WriteText { path: table_path, text: table.write() })
 }
 
 fn library_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

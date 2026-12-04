@@ -201,6 +201,10 @@ pub struct Scene {
 
 static SCENES_MADE: AtomicU64 = AtomicU64::new(1);
 
+fn next_id() -> u64 {
+    SCENES_MADE.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(Clone)]
 pub struct SlotsStamp(Arc<Vec<Slot>>);
 
@@ -302,7 +306,7 @@ impl Scene {
             index: OnceLock::new(),
             damage: None,
             moving: None,
-            id: SCENES_MADE.fetch_add(1, Ordering::Relaxed),
+            id: next_id(),
             staged: None,
         }
     }
@@ -356,6 +360,10 @@ impl Scene {
 
     pub fn layer_count(&self) -> usize {
         self.layers.len()
+    }
+
+    pub(crate) fn renew_id(&mut self) {
+        self.id = next_id();
     }
 
     pub fn layer_style(&self, layer: LayerId) -> LayerStyle {

@@ -4,7 +4,7 @@ use super::tests::editor;
 
 #[test]
 fn a_symbol_library_edit_is_unsaved_work_that_leaving_the_project_asks_about() {
-    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
+    let mut s = editor();
     s.open_library_symbol("Device:R".into(), false);
     assert!(!crate::shell::leaving::holds(&s));
     s.symbol_editor.field_text = TextEdit::new("https://example.com/r.pdf");

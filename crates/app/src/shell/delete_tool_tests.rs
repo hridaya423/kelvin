@@ -7,17 +7,16 @@ use super::keymap::Action;
 use super::tools::Active;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 fn tracks(s: &State) -> usize {
@@ -26,7 +25,7 @@ fn tracks(s: &State) -> usize {
 
 #[test]
 fn the_interactive_delete_tool_deletes_the_track_under_each_click_on_the_board_and_ends_with_escape() {
-    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
+    let mut s = loaded();
     s.run(Action::DeleteTool);
     assert!(matches!(s.tools.active, Some(Active::Delete)));
     assert!(super::tools::status(&s).unwrap_or_default().contains("click an item to delete it"));

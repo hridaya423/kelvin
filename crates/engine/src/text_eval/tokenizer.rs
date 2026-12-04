@@ -103,7 +103,7 @@ pub struct Tokenizer<'e> {
     column: usize,
     context: Context,
     brace_nesting_level: i32,
-    errors: &'e mut Vec<String>,
+    pub(super) errors: &'e mut Vec<String>,
     default_units: EdaUnits,
 }
 

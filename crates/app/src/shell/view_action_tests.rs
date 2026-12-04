@@ -26,10 +26,7 @@ fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chos
 
 #[test]
 fn the_readout_shows_inches_and_polar_coordinates_after_their_actions() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -97,10 +94,7 @@ A&B~c"), Some("https://github.com/o/r/issues/new?title=Bug%20report&body=%60%60%
 
 #[test]
 fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
@@ -147,10 +141,7 @@ fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
         let keys: &[&str] = if cfg!(target_os = "macos") && preset == Preset::KiCad { &["⌘", "R"] } else { &["F5"] };
         assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), keys, "KiCad's refresh key of this platform; the Kelvin preset keeps F5");
     }
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -166,10 +157,7 @@ fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
 
 #[test]
 fn the_zoom_tool_zooms_to_the_dragged_rectangle_and_escape_ends_it() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -210,10 +198,7 @@ fn the_fast_grid_actions_select_the_two_grids_of_the_settings_and_the_cycle_alte
 
 #[test]
 fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_again() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -234,10 +219,7 @@ fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_agai
 
 #[test]
 fn the_pan_actions_move_the_view_ten_grid_steps_and_center_on_cursor_puts_the_pointer_at_the_middle() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -264,10 +246,7 @@ fn the_pan_actions_move_the_view_ten_grid_steps_and_center_on_cursor_puts_the_po
 
 #[test]
 fn the_cursor_keys_move_the_pointer_one_grid_step_ten_with_control_and_pan_at_the_edge() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -295,10 +274,7 @@ fn the_cursor_keys_move_the_pointer_one_grid_step_ten_with_control_and_pan_at_th
 
 #[test]
 fn the_crosshairs_show_while_a_tool_runs_or_when_always_shown_and_the_mode_actions_set_their_shape() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -358,10 +334,7 @@ fn the_footprint_and_symbol_editors_keep_their_grid_and_crosshair_settings_in_th
 
 #[test]
 fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_items() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -381,10 +354,7 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
 
 #[test]
 fn draw_bounding_boxes_boxes_the_pads_and_graphics_of_the_footprint_editor() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
@@ -419,10 +389,7 @@ fn the_bounding_box_entry_of_the_toolbar_flyout_shows_only_with_the_advanced_key
 
 #[test]
 fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets_the_red_of_kicad() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
@@ -446,10 +413,7 @@ fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets
 
 #[test]
 fn show_context_menu_opens_the_menu_of_the_item_under_the_pointer_at_its_window_point() {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);

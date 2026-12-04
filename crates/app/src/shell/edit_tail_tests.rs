@@ -10,17 +10,18 @@ use serde_json::json;
 use super::keymap::{Action, Keymap, Preset, Scope};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board(deferring: bool) -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn board(deferring: bool) -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.keymap = Keymap::new(Preset::KiCad);
     s.set_view(View::Board);
     s.waker = deferring.then(|| Arc::new(|| {}) as super::Waker);
     s.first_frame = true;
-    Some(s)
+    s
 }
 
 #[derive(Clone, Copy)]
@@ -82,7 +83,7 @@ fn drawn_footprints(s: &State) -> Vec<Option<(V2, V2)>> {
 
 #[test]
 fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
+    let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let selected = HashSet::from([footprint]);
@@ -134,7 +135,7 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
 
 #[test]
 fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
+    let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let groups = [
@@ -170,7 +171,7 @@ fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_o
 
 #[test]
 fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
+    let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let groups = [
@@ -205,7 +206,7 @@ fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_th
 
 #[test]
 fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return crate::test_skip::skipped() };
+    let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     for s in [&mut fast, &mut one] {

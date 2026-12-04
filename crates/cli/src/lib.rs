@@ -1,6 +1,7 @@
 pub mod ax;
 pub mod cli;
 pub mod codemode;
+pub mod diff;
 pub mod exporters;
 pub mod fab;
 pub mod ibom;

@@ -1,0 +1,78 @@
+use std::fs;
+use std::path::PathBuf;
+
+use kelvin_engine::core::Engine;
+use rune::{Key, KeyEvent, Mods, Tx};
+
+use super::State;
+use super::confirm::{self, Reply};
+use super::keymap::Action;
+
+fn schematic_without_project(name: &str) -> PathBuf {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
+    let dir = std::env::temp_dir().join(format!("kelvin-app-no-project-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for file in ["alias.kicad_sch", "sub.kicad_sch"] {
+        fs::copy(fixture.join(file), dir.join(file)).unwrap();
+    }
+    dir
+}
+
+fn opened(dir: &std::path::Path) -> State {
+    let mut s = State::blank();
+    s.engine = Some(Engine::open(&dir.join("alias.kicad_sch")).unwrap());
+    s
+}
+
+#[test]
+fn saving_a_schematic_without_a_project_names_the_bus_aliases_it_drops_before_the_write_and_creates_the_project_by_default() {
+    let dir = schematic_without_project("create");
+    let mut s = opened(&dir);
+    s.run(Action::Save);
+    let shown = confirm::shown_texts(&s).expect("the notice is open before the write");
+    assert_eq!(shown.title, "Save without a project file?");
+    assert!(shown.message.contains("drops 2 bus aliases: ADDR, DATA"), "{}", shown.message);
+    assert_eq!(shown.buttons, ["Create project file", "Save without them", "Cancel"]);
+    assert!(fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "nothing is written while the notice waits");
+    assert!(!dir.join("alias.kicad_pro").exists());
+
+    confirm::on_key(&mut s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut Tx::default());
+    assert!(!s.confirm.is_open());
+    let project: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
+    assert_eq!(project["schematic"]["bus_aliases"], serde_json::json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
+    assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "the save wrote the KiCad 10 sheet");
+    s.run(Action::Save);
+    assert!(!s.confirm.is_open(), "with the project the save asks nothing");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_without_them_writes_what_kicad_writes_and_no_project_file() {
+    let dir = schematic_without_project("without");
+    let mut s = opened(&dir);
+    s.run(Action::Save);
+    confirm::answer(&mut s, Reply::No);
+    assert!(!dir.join("alias.kicad_pro").exists());
+    assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_save_of_the_close_prompt_shows_the_same_notice_and_its_answer_finishes_the_close() {
+    let dir = schematic_without_project("close");
+    let mut s = opened(&dir);
+    s.engine.as_mut().unwrap().mark_unsaved(kelvin_engine::core::DocId::Screen(0));
+    s.run(Action::QuitEditor);
+    assert_eq!(confirm::shown_texts(&s).expect("the close prompt").buttons, ["Save", "Discard Changes", "Cancel"]);
+    confirm::answer(&mut s, Reply::Yes);
+    let shown = confirm::shown_texts(&s).expect("the notice follows before any write");
+    assert_eq!(shown.title, "Save without a project file?");
+    assert!(fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "nothing is written while the notice waits");
+    assert!(!s.manager.shown, "the editor stays open while the notice waits");
+    confirm::answer(&mut s, Reply::Ok);
+    assert!(dir.join("alias.kicad_pro").is_file(), "the default creates the project file");
+    assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "then the save writes the KiCad 10 sheet");
+    assert!(s.manager.shown, "and the close finishes");
+    let _ = fs::remove_dir_all(&dir);
+}

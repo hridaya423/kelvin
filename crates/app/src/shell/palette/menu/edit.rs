@@ -383,8 +383,9 @@ mod tests {
     use super::super::declared;
     use super::*;
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-    const CORPUS: &str = "D:/kelvin/checks/menu-corpus";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     fn menu_of(s: &State) -> String {
         declared(s, &super::super::board_menu()).join(" ")
@@ -491,20 +492,21 @@ mod tests {
 
     #[test]
     fn the_context_menu_of_the_board_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
-        if !Path::new(PIC).is_file() {
-            return crate::test_skip::skipped();
-        }
-        let checked = check_kinds_of(Path::new(PIC));
+        let checked = check_kinds_of(Path::new(pic_path()));
         assert_eq!(checked, ["track", "via", "pad", "footprint", "zone", "text", "shape", "two texts", "three texts", "nothing selected"]);
     }
 
     #[test]
     fn the_context_menu_of_the_board_shows_the_entries_of_kicad_on_each_board_of_the_corpus() {
-        let Ok(projects) = std::fs::read_dir(CORPUS) else { return crate::test_skip::skipped() };
+        let projects = std::fs::read_dir(crate::test_ref::reference("kicad/demos")).expect("the demos are read");
         let mut boards = 0;
         let mut kinds = std::collections::BTreeSet::new();
         for project in projects.flatten() {
-            let Ok(files) = std::fs::read_dir(project.path()) else { continue };
+            if !project.path().is_dir() {
+                continue;
+            }
+            let copy = crate::test_ref::demo(&project.file_name().to_string_lossy());
+            let files = std::fs::read_dir(copy).expect("the copy of the demo is read");
             for file in files.flatten().filter(|file| file.path().extension().is_some_and(|extension| extension == "kicad_pro")) {
                 if file.path().with_extension("kicad_pcb").is_file() {
                     kinds.extend(check_kinds_of(&file.path()));

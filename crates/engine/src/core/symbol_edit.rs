@@ -298,7 +298,7 @@ pub(super) fn write_table_row(design: &mut Design, index: usize) -> std::io::Res
         disabled: false,
         hidden: false,
     });
-    std::fs::write(&table_path, table.write())?;
+    crate::atomic_file::write_text(&table_path, &table.write())?;
     design.libraries[index].table_row = None;
     design.library_manager.reload_tables();
     Ok(())

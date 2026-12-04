@@ -9,6 +9,7 @@ use crate::kiid::Kiid;
 use crate::sch::common::KiidPath;
 use crate::project::project_file::ProjectFile;
 
+use super::bus_aliases::schematic_bus_aliases;
 use super::field::FieldId;
 use super::hierarchy::{
     LoadError, Schematic, SheetPath, TopLevelSheetInfo, compare_page_num, load_top_level_sheets, project_top_level_sheets,
@@ -88,6 +89,8 @@ pub fn loaded_from(
     project: Option<ProjectFile>,
     project_dir: PathBuf,
 ) -> LoadedSchematic {
+    let project_aliases = project.as_ref().map(ProjectFile::bus_aliases).unwrap_or_default();
+    schematic.bus_aliases = schematic_bus_aliases(&project_aliases, std::mem::take(&mut schematic.bus_aliases));
     let root = schematic.top_levels[0].screen;
     let version = schematic.screens[root].screen.version;
     if version < 20221002 {

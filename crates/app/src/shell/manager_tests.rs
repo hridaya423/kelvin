@@ -8,7 +8,9 @@ use crate::project_manager::Files;
 use crate::project_manager::files::{TreePick, context_menu, mark, pick, press};
 use crate::vcs::{Change, Info, Mark, MenuAction};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_screen() {
@@ -18,10 +20,7 @@ fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_scre
     s.run(Action::EditPcb);
     assert!(s.manager.shown);
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Create (or open) a project to edit a pcb."));
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     s.install(open::open(path, s.look(), None).unwrap());
     s.manager.files = Some(Files::load(path));
     s.manager.shown = true;
@@ -60,10 +59,7 @@ fn labels(rows: &[Row]) -> Vec<String> {
 
 #[test]
 fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
-    let path = &std::path::absolute(PIC).unwrap();
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
     s.manager.shown = true;
@@ -118,10 +114,7 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
 
 #[test]
 fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
     let sch = path.parent().unwrap().join("pic_programmer.kicad_sch");
@@ -136,10 +129,7 @@ fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
 
 #[test]
 fn the_version_control_menu_follows_the_git_settings() {
-    let path = &std::path::absolute(PIC).unwrap();
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
     s.manager.shown = true;
@@ -323,7 +313,7 @@ fn a_test_run_cannot_resolve_or_write_the_users_kicad_settings() {
     assert!(kelvin_engine::project::user_settings_protected());
     if std::env::var_os("KICAD_CONFIG_HOME").is_none_or(|home| home.is_empty()) {
         assert_eq!(kelvin_engine::project::user_settings_dir(), None);
-        assert!(!kelvin_engine::project::history::ManagerSettings::load().push_project(Path::new(PIC)), "a protected run writes no file history");
+        assert!(!kelvin_engine::project::history::ManagerSettings::load().push_project(Path::new(pic_path())), "a protected run writes no file history");
         let history = kelvin_engine::settings::settings_manager::calculate_user_settings_path(kelvin_engine::settings::settings_manager::Platform::current(), &|name| std::env::var(name).ok(), true, true);
         assert!(history.starts_with(std::env::temp_dir()), "the settings path of a protected run is a scratch folder: {history:?}");
     }

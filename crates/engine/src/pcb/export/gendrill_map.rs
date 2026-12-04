@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/gendrill_writer_base.cpp (CreateMapFilesSet, genDrillMapFile, plotDrillMarks).
 
-use std::fs;
 use std::path::Path;
 
 use crate::font::{Angle, HAlign, Metrics, TextAttributes, VAlign};
@@ -231,7 +230,7 @@ impl GendrillWriterBase<'_> {
             max_line_len = max_line_len.max(text_len + plot_diam);
         }
         p.end_plot();
-        fs::write(full_file_name, plotter.take_output()).is_ok()
+        plotter.write_output(full_file_name).is_ok()
     }
 
     fn plot_drill_marks(&self, plotter: &mut dyn Plotter) {

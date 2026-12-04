@@ -340,3 +340,36 @@ fn every_hint_runs_as_written() {
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
+
+#[test]
+fn a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
+    let dir = std::env::temp_dir().join(format!("kelvin-ax-no-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["alias.kicad_sch", "sub.kicad_sch"] {
+        std::fs::copy(fixture.join(name), dir.join(name)).unwrap();
+    }
+    let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
+    let (mut views, docs) = (Views::default(), engine_docs());
+    let mut ask = |engine: &mut Engine, tool: &str, mut args: Value| -> Value {
+        args["format"] = json!("json");
+        let reply = call(Some(engine), &mut views, &docs, tool, args, Syntax::Mcp).unwrap_or_else(|error| panic!("{tool}: {error}"));
+        serde_json::from_str(&reply.text).unwrap()
+    };
+    let saved = ask(&mut engine, "save", json!({}));
+    assert_eq!(saved["written"], json!(["alias.kicad_sch", "sub.kicad_sch"]));
+    let warning = saved["warning"].as_str().expect("the reply warns");
+    assert!(warning.contains("(ADDR, DATA)") && warning.contains("project.create"), "{warning}");
+    let hint = &saved["next"][0];
+    assert_eq!(hint["tool"], "edit");
+    let edited = ask(&mut engine, "edit", hint["args"].clone());
+    assert!(dir.join("alias.kicad_pro").is_file() && dir.join("alias.kicad_prl").is_file(), "{edited}");
+    let found = ask(&mut engine, "search", json!({ "query": "project.create" }));
+    assert!(found.to_string().contains("project.create"), "search lists the command: {found}");
+    let saved = ask(&mut engine, "save", json!({}));
+    assert!(saved.get("warning").is_none(), "{saved}");
+    let project: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
+    assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
+    let _ = std::fs::remove_dir_all(&dir);
+}

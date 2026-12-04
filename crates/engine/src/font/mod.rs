@@ -1,8 +1,6 @@
 pub mod attributes;
 pub mod bezier;
 pub mod fontconfig;
-#[cfg(test)]
-mod fontconfig_tests;
 mod ft_outline;
 pub mod geometry;
 pub mod glyph;

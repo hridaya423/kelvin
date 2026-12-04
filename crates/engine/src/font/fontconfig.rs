@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/font/fontconfig.cpp (FONTCONFIG::FindFont). The fontconfig match itself is approximated on top of fontdb: the family list that the alias rules of KiCad's fontconfig configuration (etc/fonts/conf.d, in fontconfig_aliases.txt) give, then style string, slant and weight within the first family that exists.
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FindResult {
@@ -48,31 +48,35 @@ fn family_list(name: &str) -> Vec<String> {
     families
 }
 
-pub(super) type Found = HashMap<(String, bool, bool), Option<FoundFont>>;
+struct Fonts {
+    database: fontdb::Database,
+    loaded: Vec<PathBuf>,
+    found: HashMap<(String, bool, bool), Option<FoundFont>>,
+}
 
-pub(super) fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontdb::Database, Vec<PathBuf>, Found)> {
-    static DATABASE: OnceLock<Mutex<(fontdb::Database, Vec<PathBuf>, Found)>> = OnceLock::new();
-    let mut guard = DATABASE
+fn fonts(embedded_files: &[PathBuf]) -> MutexGuard<'static, Fonts> {
+    static FONTS: OnceLock<Mutex<Fonts>> = OnceLock::new();
+    let mut guard = FONTS
         .get_or_init(|| {
             let mut database = fontdb::Database::new();
             database.load_system_fonts();
-            Mutex::new((database, Vec::new(), HashMap::new()))
+            Mutex::new(Fonts { database, loaded: Vec::new(), found: HashMap::new() })
         })
         .lock()
         .expect("font database lock");
     for file in embedded_files {
-        if !guard.1.contains(file) {
-            guard.0.load_font_file(file).ok();
-            guard.1.push(file.clone());
-            guard.2.clear();
+        if !guard.loaded.contains(file) {
+            guard.database.load_font_file(file).ok();
+            guard.loaded.push(file.clone());
+            guard.found.clear();
         }
     }
     guard
 }
 
 pub fn add_font_files(embedded_files: &[PathBuf]) -> bool {
-    let known = database(&[]).1.len();
-    database(embedded_files).1.len() > known
+    let known = fonts(&[]).loaded.len();
+    fonts(embedded_files).loaded.len() > known
 }
 
 fn normalised(name: &str) -> String {
@@ -161,17 +165,17 @@ fn contains_any(text: &str, words: &[&str]) -> bool {
 }
 
 pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Option<FoundFont> {
-    let mut guard = database(embedded_files);
-    let key = (font_name.to_owned(), bold, italic);
-    if let Some(found) = guard.2.get(&key) {
-        return found.clone();
+    let mut fonts = fonts(embedded_files);
+    let wanted = (font_name.to_string(), bold, italic);
+    if let Some(known) = fonts.found.get(&wanted) {
+        return known.clone();
     }
-    let found = match_font(&guard.0, font_name, bold, italic);
-    guard.2.insert(key, found.clone());
+    let found = search(&fonts.database, font_name, bold, italic);
+    fonts.found.insert(wanted, found.clone());
     found
 }
 
-pub(super) fn match_font(database: &fontdb::Database, font_name: &str, bold: bool, italic: bool) -> Option<FoundFont> {
+fn search(database: &fontdb::Database, font_name: &str, bold: bool, italic: bool) -> Option<FoundFont> {
     let lower_name = font_name.to_lowercase();
     let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
     let id = family_list(font_name).iter().enumerate().find_map(|(at, family)| best_in_family(database, family, bold, italic, false).or_else(|| if at == 0 { best_in_family(database, family, bold, italic, true) } else { None }))?;
@@ -219,9 +223,9 @@ pub fn find_font_report(font_name: &str, bold: bool, italic: bool) -> Option<Str
 }
 
 pub fn list_fonts(embedded_files: &[PathBuf]) -> Vec<String> {
-    let database = database(embedded_files);
+    let fonts = fonts(embedded_files);
     let mut families = std::collections::BTreeSet::new();
-    for face in database.0.faces() {
+    for face in fonts.database.faces() {
         let family = face
             .families
             .iter()
@@ -233,4 +237,32 @@ pub fn list_fonts(embedded_files: &[PathBuf]) -> Vec<String> {
         }
     }
     families.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_file_loaded_later_replaces_the_remembered_search() {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../app/assets/fonts/IBMPlexMono-Regular.ttf");
+        find_font("IBM Plex Mono", false, false, &[]);
+        let found = find_font("IBM Plex Mono", false, false, &[file]).expect("the loaded file is a font");
+        assert_eq!(found.result, FindResult::Ok);
+    }
+
+    #[test]
+    fn a_remembered_font_match_equals_a_fresh_match() {
+        let mut names: Vec<String> = list_fonts(&[]).into_iter().take(60).collect();
+        names.extend(["KiCad Font", "Arial", "Arial Bold", "Helvetica Neue", "Noto Sans", "sans-serif", "monospace", "No Such Font 7"].map(String::from));
+        for name in &names {
+            for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+                let first = format!("{:?}", find_font(name, bold, italic, &[]));
+                let again = format!("{:?}", find_font(name, bold, italic, &[]));
+                let fresh = format!("{:?}", search(&fonts(&[]).database, name, bold, italic));
+                assert_eq!(first, fresh, "{name} bold {bold} italic {italic}");
+                assert_eq!(again, fresh, "{name} bold {bold} italic {italic}");
+            }
+        }
+    }
 }

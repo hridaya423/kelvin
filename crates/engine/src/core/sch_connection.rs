@@ -2,7 +2,7 @@
 // expandConnectionGraphically, and Selectable with the default selection filter) and eeschema/sch_screen.cpp
 // (MarkConnections).
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -85,12 +85,7 @@ pub(super) fn sheet_of(design: &Design, screen_index: usize, page: Option<&str>)
 
 pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {
     let schematic = design.schematic();
-    let mut aliases: HashMap<String, Vec<String>> = design.bus_aliases.clone().into_iter().collect();
-    for loaded in &schematic.screens {
-        for alias in &loaded.screen.bus_aliases {
-            aliases.insert(alias.name.clone(), alias.members.clone());
-        }
-    }
+    let aliases = crate::sch::bus_aliases::bus_alias_cache(&schematic.bus_aliases);
     let table = build_items(resolver, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
     let orders = schematic.screens.iter().map(|loaded| (0..loaded.screen.items.len()).collect()).collect();
     ConnectionGraph::recalculate(resolver, table, aliases, orders)

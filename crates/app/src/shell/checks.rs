@@ -593,7 +593,7 @@ pub fn scene(s: &mut State, name: &str) {
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
         name if name.starts_with("inspect-") => inspected(s, name),
         "drc-path" => {
-            if let Ok(opened) = super::open::open(std::path::Path::new(HOLE_CLEARANCE_BOARD), s.look(), None) {
+            if let Ok(opened) = super::open::open(std::path::Path::new(hole_clearance_board_path()), s.look(), None) {
                 s.install(opened);
             }
             s.set_view(super::View::Board);
@@ -631,7 +631,9 @@ pub fn scene(s: &mut State, name: &str) {
     }
 }
 
-const HOLE_CLEARANCE_BOARD: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro";
+fn hole_clearance_board_path() -> &'static str {
+    crate::test_ref::corpus("kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro")
+}
 const PATH_REACH_NM: i32 = 400_000;
 
 fn rival_tracks(s: &State) -> Option<(kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid)> {

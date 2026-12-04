@@ -1137,6 +1137,31 @@ impl Engine {
         self.route.lend(board)
     }
 
+    pub fn lend_route_start(&mut self) -> Option<route_steps::RouteLoan> {
+        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
+        let inputs = self.router_inputs();
+        self.route.lend_new(board, inputs)
+    }
+
+    pub fn warm_route_tool(&mut self) {
+        let Some(board) = self.design.board.as_ref().map(|(_, board)| board.clone()) else { return };
+        let inputs = self.router_inputs();
+        self.route.warm(&board, inputs);
+    }
+
+    pub fn cool_route_tool(&mut self) {
+        self.route.cool();
+    }
+
+    fn router_inputs(&self) -> pcb_route::RouterInputs {
+        pcb_route::RouterInputs::of(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())
+    }
+
+    pub fn wait_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
+        let ran = self.route.waited()?;
+        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
+    }
+
     pub fn route_lent(&self) -> bool {
         self.route.lent.is_some()
     }
@@ -1174,7 +1199,12 @@ impl Engine {
     fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
         self.route.reclaim();
         if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
+            let inputs = self.router_inputs();
+            let tool = match self.design.board.as_ref().map(|(_, board)| board.clone()) {
+                Some(board) => self.route.make(&board, inputs).tool(&board)?,
+                None => inputs.build(self.design.pcb())?,
+            };
+            self.route.tool = Some(tool);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         if let Some(settings) = self.route.settings.take() {

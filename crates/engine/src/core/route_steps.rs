@@ -17,7 +17,7 @@ use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::pcb_route::{copper_layer, mode, net, point, refusal, size};
+use super::pcb_route::{copper_layer, mode, net, point, refusal, size, RouterInputs, Warm};
 use super::{Applied, CommandError};
 
 pub struct StepDef {
@@ -37,6 +37,7 @@ pub(super) struct RouteSession {
     pub(super) layer_pairs: Option<LayerPairSettings>,
     pub(super) settings: Option<RoutingSettings>,
     pub(super) ratsnest_blocked: bool,
+    warm: Option<Warm>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -45,8 +46,24 @@ impl std::fmt::Debug for RouteSession {
     }
 }
 
+pub(super) enum Make {
+    Warm(Warm),
+    Build(RouterInputs),
+}
+
+impl Make {
+    pub(super) fn tool(self, board: &Board) -> Result<RouterTool, CommandError> {
+        match self {
+            Make::Warm(warm) => warm.tool(),
+            Make::Build(inputs) => inputs.build(board),
+        }
+    }
+}
+
 pub struct RouteLoan {
-    tool: RouterTool,
+    tool: Option<RouterTool>,
+    make: Option<Make>,
+    settings: Option<RoutingSettings>,
     board: Arc<Board>,
     ran: Result<Option<String>, CommandError>,
     back: Sender<RouteLoan>,
@@ -54,16 +71,35 @@ pub struct RouteLoan {
 
 impl RouteLoan {
     pub fn run(&mut self, name: &str, args: &serde_json::Value) {
+        if let Some(make) = self.make.take() {
+            match make.tool(&self.board) {
+                Ok(mut tool) => {
+                    if let Some(settings) = self.settings.take() {
+                        tool.change_settings(|current| *current = settings);
+                    }
+                    self.tool = Some(tool);
+                }
+                Err(error) => {
+                    self.ran = Err(error);
+                    return;
+                }
+            }
+        }
+        let Some(tool) = self.tool.as_mut() else { return };
         self.ran = find_route_step(name)
             .ok_or_else(|| CommandError::UnknownCommand(name.to_string()))
             .and_then(|def| Ok((def, Args::parse(def.args, args)?)))
-            .and_then(|(def, args)| (def.run)(&mut self.tool, &self.board, &args));
+            .and_then(|(def, args)| (def.run)(tool, &self.board, &args));
     }
 
     pub fn give_back(self) {
         let back = self.back.clone();
         let _ = back.send(self);
     }
+}
+
+fn discard(warm: Warm) {
+    let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(warm));
 }
 
 impl RouteSession {
@@ -74,17 +110,65 @@ impl RouteSession {
         let tool = self.tool.take()?;
         self.size_choice = Some(tool.size_choice());
         self.layer_pairs = Some(tool.layer_pairs());
+        Some(self.loan(board, Some(tool), None))
+    }
+
+    pub(super) fn lend_new(&mut self, board: Arc<Board>, inputs: RouterInputs) -> Option<RouteLoan> {
+        if self.lent.is_some() || self.tool.is_some() {
+            return None;
+        }
+        let make = self.make(&board, inputs);
+        Some(self.loan(board, None, Some(make)))
+    }
+
+    fn loan(&mut self, board: Arc<Board>, tool: Option<RouterTool>, make: Option<Make>) -> RouteLoan {
         let (back, lent) = channel();
         self.lent = Some(lent);
-        Some(RouteLoan { tool, board, ran: Ok(None), back })
+        let settings = if make.is_some() { self.settings.take() } else { None };
+        RouteLoan { tool, make, settings, board, ran: Ok(None), back }
+    }
+
+    pub(super) fn make(&mut self, board: &Arc<Board>, inputs: RouterInputs) -> Make {
+        match self.warm.take() {
+            Some(warm) if warm.fits(board, &inputs) => Make::Warm(warm),
+            Some(warm) => {
+                discard(warm);
+                Make::Build(inputs)
+            }
+            None => Make::Build(inputs),
+        }
+    }
+
+    pub(super) fn warm(&mut self, board: &Arc<Board>, inputs: RouterInputs) {
+        if self.tool.is_some() || self.lent.is_some() || self.warm.as_ref().is_some_and(|warm| warm.fits(board, &inputs)) {
+            return;
+        }
+        if let Some(stale) = self.warm.take() {
+            discard(stale);
+        }
+        self.warm = Warm::spawn(board.clone(), inputs);
+    }
+
+    pub(super) fn cool(&mut self) {
+        if let Some(warm) = self.warm.take() {
+            discard(warm);
+        }
     }
 
     pub(super) fn reclaim(&mut self) {
         if let Some(lent) = self.lent.take()
             && let Ok(loan) = lent.recv()
         {
-            self.tool = Some(loan.tool);
+            let _ = self.home(loan);
         }
+    }
+
+    fn home(&mut self, loan: RouteLoan) -> Result<Option<String>, CommandError> {
+        self.tool = loan.tool;
+        if loan.settings.is_some() {
+            self.settings = loan.settings;
+        }
+        loan.ran
     }
 
     pub(super) fn returned(&mut self) -> Option<Result<Option<String>, CommandError>> {
@@ -97,8 +181,12 @@ impl RouteSession {
             }
         };
         self.lent = None;
-        self.tool = Some(loan.tool);
-        Some(loan.ran)
+        Some(self.home(loan))
+    }
+
+    pub(super) fn waited(&mut self) -> Option<Result<Option<String>, CommandError>> {
+        let loan = self.lent.take()?.recv().ok()?;
+        Some(self.home(loan))
     }
 
     pub(super) fn drop_tool(&mut self) {

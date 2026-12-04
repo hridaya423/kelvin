@@ -104,6 +104,8 @@ pub struct Route {
     pub(super) shades: Vec<Vec<V2>>,
     pending: Option<Value>,
     sent_at: f64,
+    starting: Option<(V2, std::time::Instant)>,
+    warmed: Option<u64>,
 }
 
 impl Route {
@@ -159,6 +161,7 @@ impl Route {
 }
 
 pub fn start(s: &mut State, diff_pair: bool) {
+    settle_start(s);
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() {
         return;
     }
@@ -423,6 +426,7 @@ pub fn open_pair_dimensions(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    settle_start(s);
     if a == Action::RouteAutoWidth {
         if let Err(error) = session_step(s, "route.set_sizes", json!({ "choice": "auto_toggle" }), "Track and via sizes") {
             let words = s.command_error_words("route.set_sizes", &error);
@@ -598,6 +602,7 @@ fn at(s: &State, point: V2) -> Value {
 }
 
 pub fn run_pending_move(s: &mut State) {
+    settle_start(s);
     if let Some(args) = route(s).and_then(|r| r.pending.take()) {
         step(s, "route.move", args);
     }
@@ -616,7 +621,7 @@ fn send_move(s: &mut State, args: Value) {
         step(s, "route.move", args);
         return;
     };
-    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, args);
+    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, vec![("route.move", args)]);
     if let Some(r) = route(s) {
         r.sent_at = now;
     }
@@ -625,9 +630,69 @@ fn send_move(s: &mut State, args: Value) {
 pub fn take_moved(s: &mut State) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let Some(result) = engine.take_route_back() else { return false };
+    came_back(s, result);
+    true
+}
+
+fn settle_start(s: &mut State) {
+    if route(s).is_none_or(|r| r.starting.is_none()) {
+        return;
+    }
+    match s.engine.as_mut().and_then(|engine| engine.wait_route_back()) {
+        Some(result) => came_back(s, result),
+        None => {
+            if let Some(r) = route(s) {
+                r.starting = None;
+            }
+        }
+    }
+}
+
+fn start_lent(s: &mut State, args: Value, cursor: V2) -> bool {
+    if route(s).is_none_or(|r| r.dragging || r.looping) || s.loads_wait {
+        return false;
+    }
+    let magnetic = magnetic(s);
+    let (Some(engine), Some(waker)) = (s.engine.as_mut(), s.waker.clone()) else { return false };
+    let Some(loan) = engine.lend_route_start() else { return false };
+    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, vec![("route.set_magnetic", magnetic), ("route.start", args)]);
+    if let Some(r) = route(s) {
+        r.starting = Some((cursor, std::time::Instant::now()));
+    }
+    true
+}
+
+fn magnetic(s: &State) -> Value {
+    json!({ "pads": s.ui.pcbnew.editing_magnetic_pads != grid::NO_EFFECT, "tracks": s.ui.pcbnew.editing_magnetic_tracks != grid::NO_EFFECT })
+}
+
+pub fn keep_warm(s: &mut State) {
+    let realtime = s.waker.is_some() && !s.loads_wait;
+    let Some(engine) = s.engine.as_mut() else { return };
+    match &mut s.tools.active {
+        Some(Active::Route(r)) => {
+            let revision = engine.revision();
+            if realtime && !r.routing && r.starting.is_none() && !r.dragging && !r.looping && r.warmed != Some(revision) {
+                engine.warm_route_tool();
+                r.warmed = Some(revision);
+            }
+        }
+        _ => engine.cool_route_tool(),
+    }
+}
+
+fn came_back(s: &mut State, result: Result<kelvin_engine::core::RouteStep, CommandError>) {
+    let Some(engine) = s.engine.as_mut() else { return };
     let preview = engine.route_preview().unwrap_or_default();
     let now = s.ui.now;
-    if let Some(r) = route(s).filter(|r| r.routing) {
+    if let Some((cursor, sent)) = route(s).and_then(|r| r.starting.take()) {
+        eprintln!("kelvin: route start shown {:.1} ms after the input", sent.elapsed().as_secs_f64() * 1000.0);
+        if shown(s, "route.start", result, preview)
+            && let Some(r) = route(s)
+        {
+            r.start = r.routing.then_some(cursor);
+        }
+    } else if let Some(r) = route(s).filter(|r| r.routing) {
         eprintln!("kelvin: route move shown {:.1} ms after the pointer", (now - r.sent_at) * 1000.0);
         shown(s, "route.move", result, preview);
     } else if let Ok(applied) = result.as_ref().map(|step| &step.applied)
@@ -638,10 +703,10 @@ pub fn take_moved(s: &mut State) -> bool {
     if let Some(args) = route(s).and_then(|r| r.pending.take()) {
         send_move(s, args);
     }
-    true
 }
 
 fn step(s: &mut State, name: &str, args: Value) -> bool {
+    settle_start(s);
     if name == "route.cancel" {
         if let Some(r) = route(s) {
             r.pending = None;
@@ -649,10 +714,10 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     } else if name != "route.move" {
         run_pending_move(s);
     }
-    let (pads, tracks) = (s.ui.pcbnew.editing_magnetic_pads != grid::NO_EFFECT, s.ui.pcbnew.editing_magnetic_tracks != grid::NO_EFFECT);
+    let magnetic = magnetic(s);
     let Some(engine) = s.engine.as_mut() else { return false };
     if matches!(name, "route.start" | "route.drag") {
-        let _ = engine.route_step("route.set_magnetic", &json!({ "pads": pads, "tracks": tracks }));
+        let _ = engine.route_step("route.set_magnetic", &magnetic);
     }
     let result = engine.route_step(name, &args);
     let preview = engine.route_preview().unwrap_or_default();
@@ -737,7 +802,11 @@ fn begin(s: &mut State) {
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    if step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }))
+    let args = json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair });
+    if start_lent(s, args.clone(), cursor) {
+        return;
+    }
+    if step(s, "route.start", args)
         && let Some(r) = route(s)
     {
         r.start = r.routing.then_some(cursor);
@@ -745,7 +814,7 @@ fn begin(s: &mut State) {
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
-    if route(s).is_some_and(|r| r.routing) {
+    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) {
         return;
     }
     moved(s, point, mods);
@@ -760,7 +829,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     r.snapper = snapper;
     r.cursor = Some((cursor, anchor));
     r.moved = r.dragging;
-    let (routing, lent) = (r.routing, !r.dragging && !r.looping);
+    let (routing, lent) = (r.routing || r.starting.is_some(), !r.dragging && !r.looping);
     if routing {
         let args = json!({ "at": at(s, cursor) });
         if lent && s.waker.is_some() && !s.loads_wait {
@@ -795,6 +864,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         Phase::Up if d.cancelled() => {}
         Phase::Up => {
             moved(s, [d.x, d.y], mods);
+            settle_start(s);
             let Some(r) = route(s) else { return };
             let Some(&(cursor, _)) = r.cursor.as_ref() else { return };
             if r.dragging {
@@ -813,6 +883,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 }
 
 pub fn cancel(s: &mut State) {
+    settle_start(s);
     if let Some(r) = route(s).filter(|r| r.looping) {
         r.queue.clear();
         r.autoroute = None;

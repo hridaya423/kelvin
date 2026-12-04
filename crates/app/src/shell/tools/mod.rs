@@ -1453,6 +1453,7 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx);
     let routed = route::take_moved(s);
+    route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
     let expired = select::poll(s, now) || accepted;
     if let Some(due) = s.tools.select.press_due() {

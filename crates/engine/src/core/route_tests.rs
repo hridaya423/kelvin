@@ -845,3 +845,69 @@ fn a_move_on_a_lent_tool_answers_as_the_step_does_and_a_later_step_or_edit_waits
     assert_eq!(segments(&lent), segments(&direct));
     assert!(lent.take_route_back().is_none());
 }
+
+type Session = (Vec<Value>, Option<crate::router::pns_kicad_iface::Preview>, Vec<(V2, V2, i32)>);
+
+fn without_new_ids(mut value: Value) -> Value {
+    match &mut value {
+        Value::Object(fields) => {
+            fields.remove("id");
+            fields.values_mut().for_each(|field| *field = without_new_ids(field.take()));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| *item = without_new_ids(item.take())),
+        _ => {}
+    }
+    value
+}
+
+fn session(engine: &mut Engine, end: f64, start: impl FnOnce(&mut Engine, Value) -> RouteStep) -> Session {
+    let mut answers = vec![start(engine, json!({ "at": mm(10.0, 10.0) }))];
+    answers.push(step(engine, "route.move", json!({ "at": mm(end, 20.0) })));
+    let preview = engine.route_preview();
+    answers.push(step(engine, "route.fix", json!({ "at": mm(end, 20.0) })));
+    let answers = answers.iter().map(|answer| without_new_ids(serde_json::to_value(answer).unwrap())).collect();
+    (answers, preview, segments(engine))
+}
+
+fn started(engine: &mut Engine, args: Value) -> RouteStep {
+    step(engine, "route.start", args)
+}
+
+fn started_on_a_loan(engine: &mut Engine, args: Value) -> RouteStep {
+    let mut loan = engine.lend_route_start().expect("an engine without a tool lends a start");
+    assert!(engine.lend_route_start().is_none() && engine.lend_route_tool().is_none(), "one loan at a time");
+    std::thread::spawn(move || {
+        loan.run("route.start", &args);
+        loan.give_back();
+    })
+    .join()
+    .unwrap();
+    engine.wait_route_back().expect("the start came back").unwrap()
+}
+
+#[test]
+fn a_start_on_a_warmed_or_lent_tool_answers_as_the_step_does_and_an_edit_retires_the_warmed_tool() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let want = session(&mut board("route-warm-a", &layout), 30.0, started);
+    assert!(!want.2.is_empty(), "the fix reaches the end pad and commits");
+
+    let mut warmed = board("route-warm-b", &layout);
+    warmed.warm_route_tool();
+    assert_eq!(session(&mut warmed, 30.0, started), want);
+
+    assert_eq!(session(&mut board("route-warm-c", &layout), 30.0, started_on_a_loan), want);
+
+    let mut warmed_and_lent = board("route-warm-d", &layout);
+    warmed_and_lent.warm_route_tool();
+    assert_eq!(session(&mut warmed_and_lent, 30.0, started_on_a_loan), want);
+
+    let edit = [call("item.move", json!({ "ids": ["dddddddd-0000-4000-8000-000000000002"], "dx": 1_000_000, "dy": 0 }))];
+    let mut cold = board("route-warm-e", &layout);
+    cold.apply_batch(&edit).unwrap();
+    let moved = session(&mut cold, 31.0, started);
+    assert!(!moved.2.is_empty() && moved != want, "the route ends on the moved pad");
+    let mut stale = board("route-warm-f", &layout);
+    stale.warm_route_tool();
+    stale.apply_batch(&edit).unwrap();
+    assert_eq!(session(&mut stale, 31.0, started_on_a_loan), moved);
+}

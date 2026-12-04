@@ -48,4 +48,14 @@ def route():
     ]
 
 
-ALL = {"pan": (pan, None), "zoom": (zoom, None), "drag": (drag, "bench-drag"), "delete": (delete, "bench-drag"), "undo": (undo, "bench-drag"), "rotate": (rotate, "bench-drag"), "layer": (layer, None), "route": (route, None)}
+def route2():
+    first = route()[:-1]
+    return first + [
+        {"t": 2.5, "type": "click", "x": 796, "y": 466},
+        *[{"t": 2.6 + k / 120, "type": "move", "x": 796 + k * 0.8, "y": 466 - k * 0.3} for k in range(120)],
+        {"t": 3.7, "type": "double-click", "x": 892, "y": 430},
+        {"t": 4.2, "type": "key", "name": "Escape"},
+    ]
+
+
+ALL = {"pan": (pan, None), "zoom": (zoom, None), "drag": (drag, "bench-drag"), "delete": (delete, "bench-drag"), "undo": (undo, "bench-drag"), "rotate": (rotate, "bench-drag"), "layer": (layer, None), "route": (route, None), "route2": (route2, None)}

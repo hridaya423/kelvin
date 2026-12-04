@@ -226,8 +226,9 @@ Nothing in the lane section is unbuilt. Limits:
 - A flipped part shows each side from the face it was on.
 - Review pins live in `<project>.kelvin-review.json`. The file is removed when the last pin is removed. KiCad
   does not read it and no KiCad file changes.
-- The diff and the pins are engine commands (`vcs.*`), listed by `kelvin mcp --full-tools`. The default MCP
-  surface has no tool for them; an agent with a shell runs `kelvin ax diff`.
+- The diff and the pins are engine commands (`vcs.*`). On the default MCP surface `search` finds them and
+  `query {name: vcs.compare}` returns the change list (probed on the edited RoyalBlue copy); the strip comes
+  from `kelvin ax diff` in a shell.
 - The compare view takes over the window and is read-only: editing keys and actions do nothing while it is
   open. Dialogs (quit, save) still show over it.
 - The compare view reads the saved files for "Working copy" and says so when the document has unsaved edits.

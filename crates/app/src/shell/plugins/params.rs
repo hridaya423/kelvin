@@ -1,0 +1,114 @@
+use kelvin_plugins::{Failure, Outcome, Param, ParamKind, SELECTION};
+use rune::TextEdit;
+use serde_json::{Map, Value};
+
+use super::super::State;
+use super::Native;
+use super::ghost::result_lines;
+
+const SUGGESTIONS: usize = 6;
+
+pub struct Said {
+    pub failure: Option<Failure>,
+    pub lines: Vec<String>,
+    pub cancelled: bool,
+}
+
+impl Said {
+    pub fn failed(failure: Failure) -> Said {
+        Said { failure: Some(failure), lines: Vec::new(), cancelled: false }
+    }
+
+    pub fn cancelled() -> Said {
+        Said { failure: None, lines: Vec::new(), cancelled: true }
+    }
+
+    pub fn of(ran: &Outcome) -> Said {
+        if let Err(failure) = &ran.result {
+            return Said::failed(failure.clone());
+        }
+        Said { failure: None, lines: result_lines(&kelvin_plugins::outcome(ran)), cancelled: false }
+    }
+}
+
+pub struct Field {
+    pub param: Param,
+    pub text: TextEdit,
+    pub on: bool,
+}
+
+impl Field {
+    fn new(param: &Param) -> Field {
+        let default = param.default.as_ref();
+        let text = match default {
+            Some(Value::String(text)) if text == SELECTION => String::new(),
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Number(number)) => match number.as_f64() {
+                Some(figure) if figure.fract() == 0.0 => format!("{figure}"),
+                _ => number.to_string(),
+            },
+            _ if param.kind == ParamKind::Choice => param.choices.first().cloned().unwrap_or_default(),
+            _ => String::new(),
+        };
+        Field { param: param.clone(), text: TextEdit::new(text), on: default.and_then(Value::as_bool).unwrap_or(false) }
+    }
+}
+
+pub struct Panel {
+    pub id: String,
+    pub fields: Vec<Field>,
+    pub said: Option<Said>,
+    pub listing: Option<usize>,
+    pub pick: usize,
+}
+
+impl Panel {
+    pub(super) fn of(native: &Native, id: &str, old: Option<&Panel>) -> Panel {
+        let broken = native.broken.iter().find(|broken| broken.id == id).map(|broken| Said::failed(broken.failure.clone()));
+        let params = native.plugin(id).map(|plugin| plugin.manifest.params.as_slice()).unwrap_or_default();
+        let fields = params
+            .iter()
+            .map(|param| {
+                let mut field = Field::new(param);
+                if let Some(kept) = old.and_then(|panel| panel.fields.iter().find(|kept| kept.param.name == param.name && kept.param.kind == param.kind && kept.param.default == param.default)) {
+                    field.text = TextEdit::new(kept.text.text.clone());
+                    field.on = kept.on;
+                }
+                field
+            })
+            .collect();
+        Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0 }
+    }
+
+    pub fn values(&self) -> Map<String, Value> {
+        self.fields
+            .iter()
+            .filter_map(|field| {
+                let value = match field.param.kind {
+                    ParamKind::Bool => Value::Bool(field.on),
+                    _ if field.text.text.trim().is_empty() => return None,
+                    _ => Value::String(field.text.text.trim().to_string()),
+                };
+                Some((field.param.name.clone(), value))
+            })
+            .collect()
+    }
+}
+
+impl State {
+    pub(super) fn plugin_suggestions(&self, at: usize) -> Vec<String> {
+        let Some(field) = self.native.panel.as_ref().and_then(|panel| panel.fields.get(at)) else { return Vec::new() };
+        let names: Box<dyn Iterator<Item = &str>> = match field.param.kind {
+            ParamKind::Net => Box::new(self.doc.nets.iter().map(|net| net.name.as_str())),
+            ParamKind::Layer => Box::new(self.doc.layers.iter().map(|layer| layer.name.as_str())),
+            _ => return Vec::new(),
+        };
+        let typed = field.text.text.to_lowercase();
+        let mut found: Vec<&str> = names.filter(|name| !name.is_empty() && name.to_lowercase().contains(&typed)).collect();
+        if found.iter().any(|name| name.to_lowercase() == typed) {
+            found = Vec::new();
+        }
+        found.sort_by_key(|name| (!name.to_lowercase().starts_with(&typed), name.len()));
+        found.into_iter().take(SUGGESTIONS).map(str::to_string).collect()
+    }
+}

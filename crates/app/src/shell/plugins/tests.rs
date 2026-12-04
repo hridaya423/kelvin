@@ -1,0 +1,129 @@
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+
+use kelvin_engine::core::Call;
+use serde_json::json;
+
+use super::super::{State, open};
+use super::Panel;
+
+const BOARD: &str = r#"(kicad_pcb
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(general (thickness 1.6))
+	(paper "A4")
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+	(net 0 "")
+	(gr_rect (start 100 100) (end 140 130) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "11111111-1111-1111-1111-111111111111"))
+	(footprint "R" (layer "F.Cu") (uuid "22222222-2222-2222-2222-222222222222") (at 110.13 110.27)
+		(property "Reference" "R1" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-3333-3333-3333-333333333333") (effects (font (size 1 1))))
+		(property "Value" "10k" (at 0 1 0) (layer "F.Fab") (uuid "44444444-4444-4444-4444-444444444444") (effects (font (size 1 1))))
+	)
+)
+"#;
+
+const MOVE: &str = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return r.reference";
+
+fn opened(name: &str, script: &str) -> (State, PathBuf) {
+    let dir = std::env::temp_dir().join("kelvin-app-plugins").join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let board = dir.join("t.kicad_pcb");
+    std::fs::write(&board, BOARD).unwrap();
+    let plugin = kelvin_plugins::scaffold(&kelvin_plugins::project_plugins(&dir), "mover", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
+    std::fs::write(plugin.join("index.js"), script).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&board, s.look(), None).unwrap());
+    (s, plugin)
+}
+
+fn x(s: &State) -> i32 {
+    s.engine.as_ref().unwrap().design().pcb().footprints[0].pos.x
+}
+
+fn run(s: &mut State) {
+    let mut panel = Panel::of(&s.native, "mover", None);
+    panel.fields[0].text = rune::TextEdit::new("R1");
+    s.native.panel = Some(panel);
+    s.run_panel_plugin();
+    finish(s);
+}
+
+fn finish(s: &mut State) {
+    while s.native.running() {
+        s.step_plugin();
+    }
+}
+
+#[test]
+fn a_run_arrives_as_a_ghost_that_accept_applies_as_one_undo_step() {
+    let (mut s, _) = opened("accept", MOVE);
+    run(&mut s);
+    assert_eq!(x(&s), 110_130_000);
+    assert_eq!(s.ghost_board().unwrap().footprints[0].pos.x, 111_130_000);
+    assert_eq!(s.doc.agent.proposal.as_ref().unwrap().summary, "Changes 1 footprint.");
+    s.settle_proposal(false);
+    assert!(s.ghost_board().is_none() && x(&s) == 110_130_000 && !s.engine.as_ref().unwrap().can_undo());
+    run(&mut s);
+    s.settle_proposal(true);
+    assert_eq!((x(&s), s.engine.as_ref().unwrap().undo_depth()), (111_130_000, 1));
+}
+
+#[test]
+fn an_edit_drops_a_proposal_that_no_longer_fits() {
+    let (mut s, _) = opened("stale", MOVE);
+    run(&mut s);
+    let edit = Call { command: "item.move".into(), args: json!({ "ids": ["22222222-2222-2222-2222-222222222222"], "dy": 1_000_000 }) };
+    s.engine.as_mut().unwrap().apply_batch(&[edit]).unwrap();
+    assert!(s.plugins_poll());
+    assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none() && x(&s) == 110_130_000);
+}
+
+#[test]
+fn a_running_script_refuses_edits_and_cancel_leaves_the_design() {
+    let (mut s, _) = opened("cancel", "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); for (;;) {}");
+    s.native.panel = Some(Panel::of(&s.native, "mover", None));
+    s.native.panel.as_mut().unwrap().fields[0].text = rune::TextEdit::new("R1");
+    s.run_panel_plugin();
+    for _ in 0..20 {
+        s.step_plugin();
+    }
+    assert!(s.native.running() && s.engine.as_ref().unwrap().drafting());
+    assert!(s.engine.as_mut().unwrap().undo().is_none());
+    s.cancel_plugin_run();
+    assert!(!s.native.running() && x(&s) == 110_130_000 && !s.engine.as_ref().unwrap().drafting());
+    assert!(s.native.panel.as_ref().unwrap().said.as_ref().unwrap().cancelled);
+}
+
+#[test]
+fn an_attached_agent_script_waits_for_the_user() {
+    let (mut s, _) = opened("agent", MOVE);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let (reply, answer) = channel();
+    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE }), reply);
+    finish(&mut s);
+    assert!(answer.try_recv().is_err() && s.agents.pending.is_some());
+    s.settle_proposal(true);
+    let report = answer.recv().unwrap().unwrap();
+    assert_eq!((report["result"].as_str(), report["applied"].as_bool()), (Some("R1"), Some(true)));
+    let (reply, answer) = channel();
+    s.plugin_agent_call(1, "execute", &json!({ "code": "return kelvin.footprint('R1').x" }), reply);
+    finish(&mut s);
+    assert_eq!(answer.recv().unwrap().unwrap()["result"], 111_130_000);
+    let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
+    assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
+}
+
+#[test]
+fn an_edited_plugin_reaches_the_open_panel() {
+    let (mut s, plugin) = opened("reload", MOVE);
+    s.native.panel = Some(Panel::of(&s.native, "mover", None));
+    s.native.panel.as_mut().unwrap().fields[0].text = rune::TextEdit::new("R1");
+    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
+    std::fs::write(plugin.join("kelvin-plugin.toml"), format!("{manifest}\n[[params]]\nname = \"extra\"\nkind = \"bool\"\n")).unwrap();
+    let registry = kelvin_plugins::Registry::new(Some(plugin.parent().unwrap().parent().unwrap().parent().unwrap()));
+    s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
+    let panel = s.native.panel.as_ref().unwrap();
+    assert_eq!((panel.fields.len(), panel.fields[0].text.text.as_str()), (3, "R1"));
+}

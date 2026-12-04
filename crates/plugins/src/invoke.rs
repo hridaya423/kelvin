@@ -49,7 +49,7 @@ fn references(engine: &Engine, param: &Param, value: &Value, selection: &[String
     let found = if patterns.is_empty() { Vec::new() } else { reads::parts(engine, kind, Some(&patterns))? };
     if found.is_empty() {
         let (cause, hint) = match selected {
-            true => ("no part is selected".to_string(), format!("select parts in the app, or pass {}=\"R1,C*\"", param.name)),
+            true => ("no part is selected".to_string(), format!("select parts, or pass {}=\"R1,C*\"", param.name)),
             false => (format!("{value} names no part"), "references such as R1, a list R1,C3, or globs R*".to_string()),
         };
         return Err(Failure::new("bad parameter", param.name.clone(), cause, hint));

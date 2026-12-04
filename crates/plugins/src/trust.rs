@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn project_python_needs_trust() {
-        let dir = std::env::temp_dir().join(format!("kelvin-plugins-trust-{}", std::process::id()));
+        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join("trust");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("trust.json");
         std::fs::remove_file(&file).ok();

@@ -11,6 +11,7 @@ use rune::Waker;
 use serde_json::{Value, json};
 
 use super::model::{AgentSession, Proposal};
+use super::plugins::Change;
 use super::sheets::box_of;
 use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
@@ -21,10 +22,10 @@ const SUMMARY_COMMANDS: usize = 4;
 pub struct Pending {
     pub session: u64,
     pub author: String,
-    pub calls: Vec<Call>,
+    pub change: Change,
     pub changed: HashSet<Kiid>,
     pub bounds: Option<(V2, V2)>,
-    reply: Sender<Result<Value, String>>,
+    pub reply: Option<Sender<Result<Value, String>>>,
 }
 
 #[derive(Default)]
@@ -115,10 +116,7 @@ impl State {
                 Event::Connected { session, name } => self.agents.sessions.push((session, name, self.ui.now)),
                 Event::Disconnected { session } => {
                     self.agents.sessions.retain(|s| s.0 != session);
-                    if self.agents.pending.as_ref().is_some_and(|p| p.session == session) {
-                        self.agents.pending = None;
-                        self.rebuild_sheet();
-                    }
+                    self.agent_left(session);
                 }
                 Event::Call { session, tool, args, reply } => {
                     let activity = tool.replace('_', " ");
@@ -149,11 +147,26 @@ impl State {
         }
     }
 
+    fn agent_left(&mut self, session: u64) {
+        self.cancel_agent_run(session);
+        if !self.agents.pending.as_ref().is_some_and(|p| p.session == session) {
+            return;
+        }
+        self.doc.agent.proposal = None;
+        match self.agents.pending.take().map(|pending| pending.change) {
+            Some(Change::Parked(change)) => self.refresh(BoardChange::Items(change.on_board)),
+            _ => self.rebuild_sheet(),
+        }
+    }
+
     fn agent_call(&mut self, session: u64, tool: &str, args: &Value, reply: Sender<Result<Value, String>>) {
         let Some(engine) = self.engine.as_mut() else {
             let _ = reply.send(Err("the app has no project open".into()));
             return;
         };
+        if matches!(tool, "execute" | "plugin") {
+            return self.plugin_agent_call(session, tool, args, reply);
+        }
         if let Some(def) = QUERIES.iter().find(|def| tool_name(def.name) == tool) {
             let _ = reply.send(engine.query(def.name, args).map_err(|error| error.to_string()));
             return;
@@ -193,6 +206,10 @@ impl State {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
         }
+        if self.native.running() {
+            let _ = reply.send(Err("a script runs; try again when it ends".into()));
+            return;
+        }
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
         let sheets = self.sheets.as_ref();
         let preview = engine.preview_batch_with(&calls, |design, diff| {
@@ -222,7 +239,7 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        self.agents.pending = Some(Pending { session, author, calls, changed, bounds: None, reply });
+        self.agents.pending = Some(Pending { session, author, change: Change::Calls(calls), changed, bounds: None, reply: Some(reply) });
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -236,10 +253,18 @@ impl State {
     }
 
     pub fn ghost(&mut self) -> bool {
-        let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
+        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
-        let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, &self.ui.eeschema)));
-        let Ok((_, Some(mut built))) = built else { return false };
+        let eeschema = &self.ui.eeschema;
+        let scene = |design: &kelvin_engine::core::Design| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, eeschema));
+        let built = match &mut pending.change {
+            Change::Calls(calls) => engine.preview_batch_with(calls, |design, _| scene(design)).ok().and_then(|(_, built)| built),
+            Change::Parked(change) => engine.inspect_parked(&mut change.parked, |design, diff| {
+                let drawn = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|c| c.document.ends_with(".kicad_sch"));
+                drawn.then(|| scene(design)).flatten()
+            }).ok().flatten(),
+        };
+        let Some(mut built) = built else { return false };
         built.scene.dim_normal = true;
         let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
         for &h in changed.iter().filter(|h| !built.backgrounds.contains(h)) {
@@ -259,24 +284,33 @@ impl State {
     pub fn settle_proposal(&mut self, accept: bool) {
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
-        let title = describe(&pending.calls);
+        let calls = match pending.change {
+            Change::Calls(calls) => calls,
+            Change::Parked(change) => return self.settle_parked(*change, pending.reply, accept),
+        };
+        let answer = |value: Result<Value, String>| {
+            if let Some(reply) = &pending.reply {
+                let _ = reply.send(value);
+            }
+        };
+        let title = describe(&calls);
         if !accept {
-            let _ = pending.reply.send(Err("the user rejected the proposal".into()));
+            answer(Err("the user rejected the proposal".into()));
             self.toast("Proposal rejected", title, false);
             self.rebuild_sheet();
             return;
         }
         let engine = self.engine.as_mut().expect("a proposal needs a project");
-        let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls: pending.calls };
+        let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls };
         let board = match engine.apply(tx) {
             Ok(applied) => {
                 let board = self.board_change(&applied.diff);
-                let _ = pending.reply.send(Ok(to_value(applied)));
+                answer(Ok(to_value(applied)));
                 self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
                 board
             }
             Err(error) => {
-                let _ = pending.reply.send(Err(error.to_string()));
+                answer(Err(error.to_string()));
                 self.toast("Proposal failed", self.refusal_words(&error), false);
                 BoardChange::None
             }

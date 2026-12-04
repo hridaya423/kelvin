@@ -7,6 +7,7 @@ use kelvin_engine::core::{Applied, BatchError, Call, Diff, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_plugins::{Progress, Session};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::{Handle, Scene, Stager};
@@ -51,6 +52,7 @@ pub(super) enum Returned {
     Call(Vec<Call>, Result<Applied, BatchError>),
     History(bool, Option<Applied>),
     PutBack(Option<Applied>, Vec<Call>, Result<Applied, BatchError>),
+    Script(Box<Session>, Progress),
 }
 
 impl Returned {
@@ -416,6 +418,7 @@ impl State {
                 let applied = self.history_applied(applied);
                 self.history_toast(redo, applied);
             }
+            Returned::Script(session, progress) => self.plugin_stepped(session, progress),
             Returned::PutBack(undone, calls, applied) => {
                 let _ = self.history_applied(undone);
                 self.set_selection(HashSet::new());

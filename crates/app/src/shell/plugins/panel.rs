@@ -1,0 +1,360 @@
+use kelvin_plugins::{ParamKind, Runtime, Scope};
+use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::glyphs;
+
+use super::super::chrome::{self, Weight, surface};
+use super::super::{State, inspector};
+use super::params::Field;
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const NAME_W: f32 = 112.0;
+const UNIT_W: f32 = 20.0;
+const RUN: &str = "plugin-run";
+
+fn field_key(at: usize) -> String {
+    format!("plugin-field{at}")
+}
+
+impl State {
+    pub fn open_plugin(&mut self, id: &str, tx: &mut Tx) {
+        let panel = super::Panel::of(&self.native, id, self.native.panel.as_ref().filter(|panel| panel.id == id));
+        let first = panel.fields.iter().position(|field| field.param.kind != ParamKind::Bool).or_else(|| (!panel.fields.is_empty()).then_some(0));
+        let direct = panel.fields.is_empty() && panel.said.is_none();
+        self.native.panel = Some(panel);
+        self.ui.panels = true;
+        match first {
+            Some(at) => tx.focus_when_shown(field_key(at), true),
+            None => tx.focus_when_shown(RUN, true),
+        }
+        if direct {
+            self.run_panel_plugin();
+        }
+    }
+
+    pub(super) fn close_plugin(&mut self) {
+        self.cancel_plugin_run();
+        self.native.panel = None;
+    }
+
+    fn pick_suggestion(&mut self, at: usize, chosen: String) {
+        let Some(panel) = self.native.panel.as_mut() else { return };
+        if let Some(field) = panel.fields.get_mut(at) {
+            field.text = rune::TextEdit::new(chosen);
+        }
+        panel.listing = None;
+    }
+
+    fn flip_field(&mut self, at: usize) {
+        if let Some(field) = self.native.panel.as_mut().and_then(|panel| panel.fields.get_mut(at)) {
+            field.on = !field.on;
+        }
+    }
+
+    fn choose_field(&mut self, at: usize, step: Option<isize>, choice: Option<String>) {
+        let Some(field) = self.native.panel.as_mut().and_then(|panel| panel.fields.get_mut(at)) else { return };
+        let choices = &field.param.choices;
+        let next = choice.or_else(|| {
+            let now = choices.iter().position(|choice| *choice == field.text.text)? as isize;
+            choices.get((now + step?).rem_euclid(choices.len() as isize) as usize).cloned()
+        });
+        if let Some(next) = next {
+            field.text = rune::TextEdit::new(next);
+        }
+    }
+
+    fn trust_and_run(&mut self) {
+        let Some(dir) = self.native.panel.as_ref().and_then(|panel| self.native.plugin(&panel.id)).map(|plugin| plugin.dir.clone()) else { return };
+        match kelvin_plugins::trust(&dir) {
+            Ok(()) => self.run_panel_plugin(),
+            Err(failure) => self.toast("Not trusted", failure.to_string(), false),
+        }
+    }
+}
+
+fn input_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let suggested = s.plugin_suggestions(at);
+    let running = s.native.running();
+    let Some(panel) = s.native.panel.as_mut() else { return false };
+    let listed = panel.listing == Some(at) && !suggested.is_empty();
+    match ev.key {
+        Key::Enter if listed && !ev.mods.cmd => {
+            let chosen = suggested[panel.pick.min(suggested.len() - 1)].clone();
+            s.pick_suggestion(at, chosen);
+        }
+        Key::Enter if !ev.mods.cmd => s.run_panel_plugin(),
+        Key::Escape if listed => panel.listing = None,
+        Key::Escape if running => s.cancel_plugin_run(),
+        Key::Escape => {
+            s.close_plugin();
+            tx.focus("canvas0", false);
+        }
+        Key::Down if listed => panel.pick = (panel.pick + 1).min(suggested.len() - 1),
+        Key::Up if listed => panel.pick = panel.pick.saturating_sub(1),
+        Key::Up | Key::Down => {
+            let field = &mut panel.fields[at];
+            if matches!(field.param.kind, ParamKind::Net | ParamKind::Layer) {
+                panel.listing = Some(at);
+                panel.pick = 0;
+                return true;
+            }
+            let Some(next) = super::super::number_step::step_field(&field.text.text, None, ev.key == Key::Up, ev.mods.shift) else { return false };
+            field.text = rune::TextEdit::new(next);
+        }
+        Key::Tab => {
+            panel.listing = None;
+            return false;
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn control_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let toggle = s.native.panel.as_ref().and_then(|panel| panel.fields.get(at)).is_some_and(|field| field.param.kind == ParamKind::Bool);
+    match &ev.key {
+        Key::Text(t) if t == " " && toggle => s.flip_field(at),
+        Key::Text(t) if t == " " => s.choose_field(at, Some(1), None),
+        Key::Left if !toggle => s.choose_field(at, Some(-1), None),
+        Key::Right if !toggle => s.choose_field(at, Some(1), None),
+        Key::Enter => s.run_panel_plugin(),
+        Key::Escape => {
+            s.close_plugin();
+            tx.focus("canvas0", false);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn input(at: usize, field: &Field, c: &Colors) -> El {
+    let placeholder = match field.param.kind {
+        ParamKind::Ref => "Selection",
+        ParamKind::Net => "Net name",
+        ParamKind::Layer => "Layer name",
+        _ => "",
+    };
+    let figure = matches!(field.param.kind, ParamKind::LengthMm | ParamKind::Int);
+    let input = text_input(&field.text, if figure { ty::FIGURE } else { ty::MONO })
+        .color(c.ink)
+        .placeholder(placeholder, c.ink_muted)
+        .key(field_key(at))
+        .label(field.param.title())
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(space::ROW_PAD)
+        .py(3.0)
+        .radius(radius::TIP)
+        .fill(c.well)
+        .border(0.5, c.edge)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(move |s: &mut State| &mut s.native.panel.as_mut().expect("the field is shown").fields[at].text)
+        .on_input_change(move |s: &mut State, _| {
+            if let Some(panel) = s.native.panel.as_mut() {
+                panel.listing = Some(at);
+                panel.pick = 0;
+                panel.said = None;
+            }
+        })
+        .on_input_key(move |s: &mut State, ev, tx| input_key(s, at, ev, tx));
+    described(input, &field.param.description)
+}
+
+fn described(e: El, description: &str) -> El {
+    if description.is_empty() { e } else { e.help(description.to_string()) }
+}
+
+fn segments(at: usize, field: &Field, c: &Colors) -> El {
+    let parts = field.param.choices.iter().enumerate().map(|(index, choice)| {
+        let on = *choice == field.text.text;
+        let pick = choice.clone();
+        row().key(format!("plugin-choice{at}-{index}"))
+            .h(22.0)
+            .px(8.0)
+            .items_center()
+            .radius(radius::TIP)
+            .fill(if on { c.active } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .press(c.pressed)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut State| s.choose_field(at, None, Some(pick.clone())))
+            .child(text(choice.clone()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+    });
+    row().key(field_key(at))
+        .grow(1.0)
+        .min_w(0.0)
+        .flex_wrap()
+        .justify_end()
+        .gap(2.0)
+        .radius(radius::TIP)
+        .focusable(true)
+        .role("radiogroup")
+        .label(format!("{}: {}", field.param.title(), field.text.text))
+        .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
+        .children(parts)
+}
+
+fn field_row(at: usize, field: &Field, c: &Colors) -> El {
+    let name = field.param.title();
+    let label = |width: f32| text(name.clone()).font(ty::LABEL).color(c.ink_muted).w(width).shrink().max_lines(1).truncate().help_when_truncated(name.clone());
+    let base = row().min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW);
+    match field.param.kind {
+        ParamKind::Bool => described(base, &field.param.description)
+            .key(field_key(at))
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .press(c.pressed)
+            .focusable(true)
+            .role("switch")
+            .label(format!("{name}: {}", if field.on { "on" } else { "off" }))
+            .on_press(move |s: &mut State| s.flip_field(at))
+            .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
+            .child(label(0.0).grow(1.0))
+            .child(inspector::switch(Some(field.on), c)),
+        ParamKind::Choice => base.child(label(NAME_W)).child(segments(at, field, c)),
+        kind => {
+            let unit = matches!(kind, ParamKind::LengthMm | ParamKind::Int).then(|| text(if kind == ParamKind::LengthMm { "mm" } else { "" }).font(ty::LABEL).color(c.ink_muted).w(UNIT_W));
+            base.child(label(NAME_W)).child(input(at, field, c)).children(unit)
+        }
+    }
+}
+
+fn selection_hint(s: &State, field: &Field, c: &Colors) -> Option<El> {
+    if field.param.kind != ParamKind::Ref || !field.text.text.trim().is_empty() {
+        return None;
+    }
+    let refs = s.selected_references();
+    let said = match refs.len() {
+        0 => "Select parts, or type references such as R1,C*".to_string(),
+        count if count <= 4 => format!("Selected: {}", refs.join(", ")),
+        count => format!("Selected: {}, and {} more", refs[..3].join(", "), count - 3),
+    };
+    Some(row().pl(space::ROW_PAD + NAME_W + 8.0).pr(space::ROW_PAD).pb(4.0).child(text(said).font(ty::MICRO).color(c.ink_muted).wrap().grow(1.0).min_w(0.0)))
+}
+
+fn suggestions(s: &State, at: usize, c: &Colors) -> Option<El> {
+    let panel = s.native.panel.as_ref()?;
+    if panel.listing != Some(at) {
+        return None;
+    }
+    let found = s.plugin_suggestions(at);
+    if found.is_empty() {
+        return None;
+    }
+    let pick = panel.pick.min(found.len() - 1);
+    let rows = found.into_iter().enumerate().map(|(index, name)| {
+        let chosen = name.clone();
+        row().key(format!("plugin-suggest{index}"))
+            .h(24.0)
+            .px(space::ROW_PAD)
+            .items_center()
+            .radius(radius::TIP)
+            .fill(if index == pick { c.active } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .press(c.pressed)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut State| s.pick_suggestion(at, chosen.clone()))
+            .child(text(name).font(ty::MONO).color(c.ink).truncate())
+    });
+    Some(col().ml(space::ROW_PAD + NAME_W + 8.0).mr(space::ROW_PAD).mb(4.0).padding(2.0).radius(radius::ROW).fill(c.well).children(rows))
+}
+
+fn report(s: &State, c: &Colors) -> Option<El> {
+    if s.agents.pending.as_ref().is_some_and(|pending| pending.session == 0) {
+        return None;
+    }
+    let said = s.native.panel.as_ref()?.said.as_ref()?;
+    let block = col().px(12.0).py(8.0).gap(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
+    let line = |words: String, ink: Color, font: rune::TextStyle| row().child(text(words).font(font).color(ink).wrap().grow(1.0).min_w(0.0));
+    if said.cancelled {
+        return Some(block.child(line("Stopped. The design is as it was.".into(), c.ink_muted, ty::LABEL)));
+    }
+    let Some(failure) = &said.failure else {
+        if said.lines.is_empty() {
+            return Some(block.child(line("The run finished with no changes.".into(), c.ink_muted, ty::LABEL)));
+        }
+        return Some(block.children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))));
+    };
+    let untrusted = failure.error == "plugin not trusted";
+    let mut letters = failure.error.chars();
+    let error: String = letters.next().map(char::to_uppercase).into_iter().flatten().chain(letters).collect();
+    let title = if failure.target.is_empty() { error } else { format!("{error} \u{b7} {}", failure.target) };
+    let hint = if untrusted { "Read the script first. A trusted Python plugin can do anything you can.".to_string() } else { failure.hint.clone() };
+    let trust = untrusted.then(|| row().pt(4.0).child(chrome::button(&s.theme.kit, "plugin-trust", "Trust and run", Weight::Secondary).on_press(|s: &mut State| s.trust_and_run())));
+    Some(
+        block
+            .role("alert")
+            .child(line(title, c.error, ty::LABEL_STRONG))
+            .child(line(failure.cause.clone(), c.ink, ty::MONO))
+            .children((!hint.is_empty()).then(|| line(hint, c.ink_muted, ty::LABEL)))
+            .children(trust),
+    )
+}
+
+fn footer(s: &State, known: bool, c: &Colors) -> El {
+    let foot = row().px(8.0).py(8.0).gap(8.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
+    let status = |words: String| row().pl(4.0).child(text(words).font(ty::FIGURE).color(c.ink_muted));
+    if let Some(elapsed) = s.plugin_elapsed() {
+        let cancel = chrome::button_caps(&s.theme.kit, c, RUN, "Cancel", vec!["Esc".into()], Weight::Secondary).on_press(|s: &mut State| s.cancel_plugin_run());
+        return foot.child(status(format!("Running {elapsed:.1} s"))).child(spacer()).child(cancel);
+    }
+    let waiting = s.agents.pending.is_some();
+    let run = chrome::button_caps_if(&s.theme.kit, c, RUN, "Run", vec!["Enter".into()], Weight::Primary, known && !waiting).on_press(|s: &mut State| s.run_panel_plugin());
+    foot.children(waiting.then(|| status("Review the proposal first".into()))).child(spacer()).child(run)
+}
+
+pub(in crate::shell) fn view(s: &State) -> Option<El> {
+    let panel = s.native.panel.as_ref()?;
+    let c = &s.theme.c;
+    let plugin = s.native.plugin(&panel.id);
+    let (name, kind, description) = match plugin {
+        Some(plugin) => {
+            let language = if plugin.manifest.runtime == Runtime::Python { "Python" } else { "JavaScript" };
+            let scope = if plugin.scope == Scope::Project { "Project" } else { "User" };
+            (plugin.manifest.name.clone(), format!("{scope} plugin \u{b7} {language}"), plugin.manifest.description.clone())
+        }
+        None => (panel.id.clone(), "Plugin".to_string(), String::new()),
+    };
+    let head = row().h(space::CONTROL + 8.0)
+        .pl(12.0)
+        .pr(4.0)
+        .gap(8.0)
+        .items_center()
+        .child(
+            col().min_w(0.0)
+                .shrink()
+                .child(text(name.clone()).font(ty::BODY_STRONG).color(c.ink).truncate())
+                .child(text(kind).font(ty::LABEL).color(c.ink_muted).truncate()),
+        )
+        .child(spacer())
+        .child(
+            chrome::icon_button(c, "plugin-close".into(), &glyphs::CLOSE, space::ROW_H, false)
+                .focusable(true)
+                .role("button")
+                .label("Close plugin")
+                .help("Close plugin")
+                .on_press(|s: &mut State| s.close_plugin()),
+        );
+    let about = (!description.is_empty()).then(|| row().px(12.0).pb(8.0).child(text(description).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(3).grow(1.0).min_w(0.0)));
+    let fields = (!panel.fields.is_empty()).then(|| {
+        col().px(4.0)
+            .py(4.0)
+            .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+            .children(panel.fields.iter().enumerate().map(|(at, field)| col().key(format!("plugin-row{at}")).child(field_row(at, field, c)).children(selection_hint(s, field, c)).children(suggestions(s, at, c))))
+    });
+    Some(
+        surface(c)
+            .key("plugin")
+            .w(inspector::WIDTH)
+            .shrink()
+            .clip_rounded(radius::PANEL)
+            .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
+            .role("region")
+            .label(format!("Plugin {name}"))
+            .child(head)
+            .children(about)
+            .children(fields)
+            .children(report(s, c))
+            .child(footer(s, plugin.is_some(), c)),
+    )
+}

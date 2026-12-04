@@ -1,6 +1,6 @@
 # v0.2 plugins lane
 
-Branch `lane/plugins`, base `aa7507861`. State on 2026-12-04: section "plugins" is built, every finding of the critic (`~/kelvin-build/critic/plugins.md`, review of `48db9031e`) has an outcome below, and `lane/ax` is merged up to `e2fa5a102`. `execute` and `plugin` reach the agent through the `ax` extension hook, and scripts call the `ax` facade.
+Branch `lane/plugins`, base `aa7507861`. State on 2026-12-04: section "plugins" is built, every finding of the critic (`~/kelvin-build/critic/plugins.md`, review of `48db9031e`) has an outcome below, and `v02` is merged at `226e3595b` (it carries `lane/ax`). `execute` and `plugin` reach the agent through the `ax` extension hook, and scripts call the `ax` facade's one API.
 
 ## The user's task
 
@@ -78,22 +78,25 @@ Commits: `3c7bbbe33` (merge of `lane/ax`), `2b21a7c06` (runtime), `cf17a9121` (o
 
 - `execute` and `plugin` are registered through `EXTENSIONS` in `crates/cli/src/session.rs` and appear in `kelvin mcp --attach` and in `crates/app/src/shell/attach.rs` with the attach note (writes wait for the user).
 - `kelvin.find`, `kelvin.near`, `kelvin.summary` and `kelvin.drc.local` are host operations in `crates/plugins/src/facade.rs` that call `kelvin_engine::ax`; `prelude.js`, `worker.py` and `kelvin.d.ts` expose them. Replies are TOON by default, `format: "json"` gives JSON.
-- **For the ax critic:** this lane added `Ax::scope(area, near, radius, parts)` to `crates/engine/src/ax/mod.rs` (the CLI's `check` calls it too) and `saturating_mul(4)` overflow guards in `check.rs` and `find.rs`. `Ax::scope` is temporary: the orchestrator said that the `ax` follow-up moves check-scope parsing into the facade. On 2026-12-04 `lane/ax` (`e2fa5a102`) did not have it yet. **To switch when it lands:** merge `lane/ax`, make `facade::drc_local` call the facade's scope API, delete `Ax::scope`, and point `crates/cli/src/ax/mod.rs::check` back at the facade.
+- `kelvin.drc.local` deserializes the facade's `CheckArgs` (unknown keys refused by the facade) and runs `ax.check(&args)?.run_aside()`, so a script's DRC, which runs inside a draft, leaves the agent's violation numbering alone. A script gets every violation (`per_rule` defaults to all). The binding is the 4 lines of `facade::drc_local`; the lane's own `Ax::scope` is gone, and `crates/engine/src/ax` and `crates/cli/src/ax` equal `v02`.
+- Rebinding check on jetson, box `[62,92,68,96]` (the ax critic's false clean): before, `kelvin.drc.local` answered 0 errors and had no `rules` key; after, 4 clearance errors, as the MCP `check` answers. `kelvin.drc.local({radius: 2})` answers the facade's "radius needs near".
 
-## Agent cost (MacBook, debug build, at load average about 30)
+## Agent cost (MacBook, debug build)
 
-| What | Number |
-| --- | --- |
-| `tools/list`, whole default surface (12 tools) | 8,945 B, about 2,236 tokens (target under 2,500); `execute` 364, `plugin` 413 |
-| `tools/list` with `--full-tools` (652 tools) | 640,123 B, about 160,030 tokens |
+| What | Before the `v02` merge (`65ce1041c`) | After (`16dce422f`) |
+| --- | --- | --- |
+| `tools/list`, whole default surface (12 tools) | 8,945 B, about 2,236 tokens | 9,969 B, about 2,492 tokens (target under 2,500) |
+| of which `execute` / `plugin` | 1,459 B / 1,655 B | unchanged; the growth is in the `ax` tools (`check` +319 B, `find` +194 B, `search` +143 B, `edit` +139 B, others less) |
+| `tools/list` with `--full-tools` (652 tools) | 640,123 B, about 160,030 tokens | not re-measured |
 
 One jetson task (`jetson-agx-thor-baseboard`): parts within 5 mm of U1, U1's pads and nets with the power nets picked out, DRC around U1.
 
 | Route | Calls | Reply tokens | Wall |
 | --- | --- | --- | --- |
-| old flat tools (`--full-tools`): open, components, items in a box, item_properties, drc_markers | 5, plus one more (item_properties wants a UUID, not `U1`) | about 305,800 | about 53 s (DRC 46 s) |
-| `ax` tools: open, find near, summary, check near | 4 | about 1,306 | about 7.4 s |
-| `execute`: open, one script | 2 | about 324 | open 7.3 s, script 1.2 s |
+| old flat tools (`--full-tools`), before | 5, plus one more (item_properties wants a UUID, not `U1`) | about 305,800 | about 53 s (DRC 46 s) |
+| `ax` tools, before | 4 | about 1,306 | about 7.4 s |
+| `execute`, before | 2 | about 323 (script reply 71) | script engine 532 to 764 ms |
+| `execute`, after | 2 | about 320 (script reply 72) | script engine 1,138 to 1,410 ms; the facade's region DRC now loads more of the board; same answer |
 
 ## Headless jetson DRC from a plugin (finding 2)
 
@@ -129,7 +132,7 @@ At load average 30 the idle frames before the run already reach p95 40 ms and ma
 ## Gates
 
 - `lane-cargo plugins test -p kelvin-plugins`: 29 passed (2026-12-04).
-- `lane-cargo plugins test -p kelvin-app --bin kelvin-app plugin`: 34 passed, 3 ignored. `... attach`: 7 passed.
+- `lane-cargo plugins test -p kelvin-app --bin kelvin-app plugin`: 34 passed, 3 ignored. `... attach`: 11 passed (after the `v02` merge).
 - `lane-cargo plugins test -p kelvin-cli --lib`: 24 passed, 1 failed: `cli::pcb_render::tests::the_ray_tracer_draws_a_demo_board_with_copper_and_models` reads `D:/kelvin/ref/...`, a Windows path; not this lane's code.
 - `lane-cargo plugins xtask comments`: 0 forbidden. `check --workspace --all-targets`: passes.
 - Earlier, before the critic fixes: `te core::` 809 passed, 3 failed (listed in `~/kelvin-build/fail3.txt`, other lanes' code); `xtask roundtrip pic_programmer` 10 byte-identical.
@@ -162,13 +165,12 @@ Faults found there and in the keyboard runs, all corrected:
 
 ## Remaining
 
-1. **Switch to the facade's scope API** when `lane/ax` has it (see "The `ax` binding").
-2. In views other than Board and Schematic (`may_go_away` is false there) the heavy calls and the end of a run still run on the UI thread: one frame per batch or per long call. Not measured.
-3. The schematic ghost of a proposal is built by `State::ghost` in `crates/app/src/shell/attach.rs` (shared with agent proposals) through `inspect_parked` on the UI thread at each sheet rebuild. Not measured on a large schematic.
-4. Starting a run (`Session::start`, panel state) costs one frame; 119.8 ms at load average 30 on jetson, not separated from the load.
-5. Cancel waits for the engine call in progress; a zone refill or a full DRC cannot be interrupted.
-6. Python is not a sandbox; offline covers sockets only.
-7. The app watcher polls at 40 Hz.
-8. Nothing was tried in a real window (the MacBook screen is the user's).
-9. At 960 px width the proposal card (shared with agent proposals) covers the left 50 px of the plugin panel's header.
-10. For other lanes: `zone.fill` reports every footprint of pic_programmer as modified although the saved footprints do not change, which inflates the `changes` count of a run; `board.add_via` with DRC is slow enough that 164 vias take seconds; `cli::pcb_render` test uses a Windows path.
+1. In views other than Board and Schematic (`may_go_away` is false there) the heavy calls and the end of a run still run on the UI thread: one frame per batch or per long call. Not measured.
+2. The schematic ghost of a proposal is built by `State::ghost` in `crates/app/src/shell/attach.rs` (shared with agent proposals) through `inspect_parked` on the UI thread at each sheet rebuild. Not measured on a large schematic.
+3. Starting a run (`Session::start`, panel state) costs one frame; 119.8 ms at load average 30 on jetson, not separated from the load.
+4. Cancel waits for the engine call in progress; a zone refill or a full DRC cannot be interrupted.
+5. Python is not a sandbox; offline covers sockets only.
+6. The app watcher polls at 40 Hz.
+7. Nothing was tried in a real window (the MacBook screen is the user's).
+8. At 960 px width the proposal card (shared with agent proposals) covers the left 50 px of the plugin panel's header.
+9. For other lanes: `zone.fill` reports every footprint of pic_programmer as modified although the saved footprints do not change, which inflates the `changes` count of a run; `board.add_via` with DRC is slow enough that 164 vias take seconds; `cli::pcb_render` test uses a Windows path.

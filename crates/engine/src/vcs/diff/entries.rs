@@ -14,12 +14,14 @@ pub(super) fn group(changes: &[Change], iu_per_mm: f64) -> Vec<Entry> {
     let mut routing: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
     let mut drawings: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
     let mut setup = Vec::new();
+    let mut teardrops = Vec::new();
     for (at, change) in changes.iter().enumerate() {
         match change.kind {
             ItemKind::Segment | ItemKind::Arc | ItemKind::Via => routing.entry((change.sheet, change.net.as_str())).or_default().push(at),
             ItemKind::Wire | ItemKind::Bus | ItemKind::BusEntry | ItemKind::Junction | ItemKind::NoConnect => routing.entry((change.sheet, "")).or_default().push(at),
             ItemKind::Graphic | ItemKind::Point => drawings.entry((change.sheet, change.layer.as_str())).or_default().push(at),
             ItemKind::Setup => setup.push(at),
+            ItemKind::Teardrop => teardrops.push(at),
             _ => entries.push(single(changes, at, iu_per_mm)),
         }
     }
@@ -33,6 +35,19 @@ pub(super) fn group(changes: &[Change], iu_per_mm: f64) -> Vec<Entry> {
         for cluster in clusters(changes, &members, gap) {
             entries.push(drawn(changes, cluster, sheet, layer, iu_per_mm));
         }
+    }
+    if !teardrops.is_empty() {
+        let words: Vec<String> = teardrops.iter().map(|&at| format!("{} {}", changes[at].before.len() + changes[at].after.len(), changes[at].status.word())).collect();
+        entries.push(Entry {
+            status: shared_status(changes, &teardrops),
+            category: Category::Zone,
+            name: "Teardrops".into(),
+            headline: format!("{}, redrawn from the copper around them", words.join(", ")),
+            details: Vec::new(),
+            changes: teardrops,
+            sheet: 0,
+            area: None,
+        });
     }
     if !setup.is_empty() {
         let details: Vec<String> = setup.iter().flat_map(|&at| changes[at].properties.iter().map(|p| p.sentence())).collect();

@@ -434,10 +434,8 @@ fn teardrop_shape(board: &Board, zone: &Zone) -> TeardropShape {
     (board.net_name(zone.net).to_string(), zone.layers.seq(), zone.outline.iter().map(|chain| chain.points.clone()).collect())
 }
 
-fn teardrop_record(status: Status, count: usize) -> Change {
-    let mut change = Change::new(status, ItemKind::Teardrop, "Teardrops");
-    change.description = format!("{count} teardrop{}, redrawn from the copper around them", if count == 1 { "" } else { "s" });
-    change
+fn teardrop_record(status: Status) -> Change {
+    Change::new(status, ItemKind::Teardrop, "Teardrops")
 }
 
 fn teardrop_changes(boards: &Boards) -> Vec<Change> {
@@ -455,12 +453,12 @@ fn teardrop_changes(boards: &Boards) -> Vec<Change> {
     let removed: Vec<Kiid> = boards.before.zones.iter().map(|zone| zone.uuid).filter(|uuid| gone.contains(uuid)).collect();
     let mut changes = Vec::new();
     if !removed.is_empty() {
-        let mut change = teardrop_record(Status::Removed, removed.len());
+        let mut change = teardrop_record(Status::Removed);
         change.before = removed;
         changes.push(change);
     }
     if !added.is_empty() {
-        let mut change = teardrop_record(Status::Added, added.len());
+        let mut change = teardrop_record(Status::Added);
         change.after = added;
         changes.push(change);
     }

@@ -43,6 +43,7 @@ struct Tri {
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 @group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
+@group(1) @binding(3) var<storage, read> chunks: array<vec4<i32>>;
 @group(2) @binding(0) var<storage, read> listed: array<u32>;
 @group(2) @binding(1) var<storage, read_write> kept: array<u32>;
 @group(2) @binding(2) var<storage, read_write> draw: Draw;
@@ -53,6 +54,7 @@ struct Draw {
     first_vertex: u32,
     first_instance: u32,
     total: u32,
+    chunk_base: u32,
 };
 
 var<workgroup> group_kept: atomic<u32>;
@@ -449,10 +451,23 @@ fn tri_off_screen(t: Tri) -> bool {
     return any(hi + pad < screen_lo()) || any(lo - pad > screen_hi());
 }
 
+fn chunk_off_screen(group: u32) -> bool {
+    let c = chunks[draw.chunk_base + group];
+    if moved.z != 0 || c.x > c.z {
+        return false;
+    }
+    let a = rel(c.xy) * view.scale;
+    let b = rel(c.zw) * view.scale;
+    let lo = min(a, b);
+    let hi = max(a, b);
+    let pad = 6.0 + CROSS_ARM * point_px() + max(max_abs(lo), max_abs(hi)) * 4.0e-6;
+    return any(hi + pad < screen_lo()) || any(lo - pad > screen_hi());
+}
+
 @compute @workgroup_size(64)
-fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
     var keep = false;
-    if id.x < draw.total {
+    if id.x < draw.total && !chunk_off_screen(group.x) {
         let p = placed(prims[id.x]);
         let kind = p.kind & 255u;
         keep = kind != 0u && !zoomed_out(p.shape) && !off_screen(p, kind);
@@ -461,9 +476,9 @@ fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invoc
 }
 
 @compute @workgroup_size(64)
-fn cull_tris(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+fn cull_tris(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
     var keep = false;
-    if id.x < draw.total {
+    if id.x < draw.total && !chunk_off_screen(group.x) {
         let t = placed_tri(tris[id.x]);
         keep = !zoomed_out(t.shape) && !tri_off_screen(t);
     }
@@ -480,8 +495,9 @@ fn keep_listed(keep: bool, index: u32, local: u32) {
         at = atomicAdd(&group_kept, 1u);
     }
     workgroupBarrier();
-    if local == 0u {
-        group_base = atomicAdd(&draw.instance_count, atomicLoad(&group_kept));
+    let kept_here = atomicLoad(&group_kept);
+    if local == 0u && kept_here > 0u {
+        group_base = atomicAdd(&draw.instance_count, kept_here);
     }
     workgroupBarrier();
     if keep {

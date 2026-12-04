@@ -197,7 +197,7 @@ impl Renderer {
         }
     }
 
-    pub(super) fn cull(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, layers: &[usize], offset: u32) {
+    pub(super) fn cull(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, layers: &[usize], offset: u32, view: &View) {
         let counts: Vec<[u32; 2]> = self.layers.iter().map(|l| [l.prim_count, l.tri_count]).collect();
         if self.culls.as_ref().is_none_or(|c| c.counts != counts) {
             let rooms: Vec<[u64; 2]> = counts.iter().map(|c| c.map(|n| u64::from(n.max(1).div_ceil(CULL_GROUP) * CULL_GROUP) * 4)).collect();
@@ -220,6 +220,7 @@ impl Renderer {
                     let at = (draw_slot(i, kind) / 4) as usize;
                     start_words[at] = vertices;
                     start_words[at + 4] = n;
+                    start_words[at + 5] = if kind == 0 { 0 } else { count[0].div_ceil(CULL_GROUP) };
                 }
             }
             let start = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin cull start"), size: draws_size, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true });
@@ -250,10 +251,12 @@ impl Renderer {
         encoder.copy_buffer_to_buffer(&culls.start, 0, &culls.draws, 0, culls.draws.size());
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: None });
         pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
+        let moving = self.moved_by != [0, 0];
         for &i in layers {
+            let near = if moving { [true; 2] } else { self.layers[i].chunks.near(view) };
             for (kind, pipeline) in [&self.cull_pipeline, &self.cull_tri_pipeline].into_iter().enumerate() {
                 let count = culls.counts[i][kind];
-                if count == 0 {
+                if count == 0 || !near[kind] {
                     continue;
                 }
                 pass.set_pipeline(pipeline);

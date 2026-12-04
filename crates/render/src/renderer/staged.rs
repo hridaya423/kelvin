@@ -75,11 +75,14 @@ impl Stager {
         let (lod_floor, extent) = scan_layer(prims, tris, &whole, &whole, lods);
         let mut lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
         lean.sort(device, queue, &self.list_layout, prims);
-        let bind = layer_bind(device, &self.layer_layout, &prim_buffer, &tri_buffer, &palette_buffer);
+        let mut chunks = Chunks::empty(&self.empty, self.max_binding);
+        chunks.write(device, queue, prims, tris, None);
+        let bind = layer_bind(device, &self.layer_layout, [&prim_buffer, &tri_buffer, &palette_buffer, &chunks.buffer]);
         LayerBuffers {
             prims: prim_buffer,
             tris: tri_buffer,
             palette: palette_buffer,
+            chunks,
             tinted: !palette.is_empty(),
             bind,
             prim_count: prims.len() as u32,

@@ -48,7 +48,7 @@ impl Renderer {
             queue.write_buffer(&self.view, slot * VIEW_STRIDE, bytemuck::bytes_of(&clipped));
             let offset = (slot * VIEW_STRIDE) as u32;
             if !culling.is_empty() {
-                self.cull(device, encoder, &culling, offset);
+                self.cull(device, encoder, &culling, offset, &clipped);
             }
             self.draw_coverage_of(encoder, visible, 0..slices, hidden, &culled, offset, Some(region), Some(changed));
             self.draw_lit(encoder, lit, hidden, &culled, offset, Some(region), Some(changed));

@@ -265,7 +265,7 @@ impl Renderer {
                 self.slices_key = None;
                 queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
                 if !culling.is_empty() {
-                    self.cull(device, encoder, &culling, 0);
+                    self.cull(device, encoder, &culling, 0, &view);
                 }
                 self.draw_lit(encoder, &lit, &hidden, &culled, 0, None, None);
                 self.lit_whole = false;
@@ -325,7 +325,7 @@ impl Renderer {
             let offset = (slot * VIEW_STRIDE) as u32;
             let scissor = reuse.map(|_| region);
             if !culling.is_empty() {
-                self.cull(device, encoder, &culling, offset);
+                self.cull(device, encoder, &culling, offset, &clipped);
             }
             self.draw_coverage(encoder, &visible, 0..slices, &hidden, &culled, offset, scissor);
             self.draw_lit(encoder, &lit, &hidden, &culled, offset, scissor, None);

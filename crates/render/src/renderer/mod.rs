@@ -206,6 +206,9 @@ struct Culls {
     counts: Vec<[u32; 2]>,
     start: wgpu::Buffer,
     draws: wgpu::Buffer,
+    near: wgpu::Buffer,
+    windows: Vec<[u64; 2]>,
+    slot_bytes: u64,
     binds: Vec<[(wgpu::BindGroup, wgpu::BindGroup); 2]>,
 }
 
@@ -268,7 +271,6 @@ impl Renderer {
                 storage(0),
                 storage(1),
                 wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT, ..storage(2) },
-                wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::COMPUTE, ..storage(3) },
             ],
         });
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -341,7 +343,8 @@ impl Renderer {
         });
         let list_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("kelvin list"), entries: &[storage(0)] });
         let writable = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty: buffer_type(wgpu::BufferBindingType::Storage { read_only: false }, false), count: None };
-        let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("kelvin cull"), entries: &[writable(1), writable(2)] });
+        let near = wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::COMPUTE, ty: buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, true), count: None };
+        let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("kelvin cull"), entries: &[writable(1), writable(2), near] });
         let listed_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("kelvin listed"),
             bind_group_layouts: &[Some(&shared_layout), Some(&layer_layout), Some(&list_layout)],
@@ -682,7 +685,7 @@ impl Renderer {
         let prim_room = (self.max_binding / std::mem::size_of::<GpuPrim>() as u64) as usize;
         let tri_room = (self.max_binding / std::mem::size_of::<GpuTri>() as u64) as usize;
         let roomed = (&prims[..prims.len().min(prim_room)], &tris[..tris.len().min(tri_room)]);
-        let grew_chunks = layer.chunks.write(device, queue, roomed.0, roomed.1, prim_dirty.as_deref().zip(tri_dirty.as_deref()));
+        layer.chunks.write(roomed.0, roomed.1, prim_dirty.as_deref().zip(tri_dirty.as_deref()));
         let grew_prims = layer.prims.write(device, queue, prims, prim_dirty);
         let grew_tris = layer.tris.write(device, queue, tris, tri_dirty);
         if grew_prims || grew_tris {
@@ -693,8 +696,8 @@ impl Renderer {
             grew_palette = layer.palette.write(device, queue, palette, None);
             layer.tinted = !palette.is_empty();
         }
-        if grew_prims || grew_tris || grew_palette || grew_chunks {
-            layer.bind = layer_bind(device, &self.layer_layout, [&layer.prims, &layer.tris, &layer.palette, &layer.chunks.buffer]);
+        if grew_prims || grew_tris || grew_palette {
+            layer.bind = layer_bind(device, &self.layer_layout, [&layer.prims, &layer.tris, &layer.palette]);
         }
         layer.prim_count = prims.len().min(prim_room) as u32;
         layer.tri_count = tris.len().min(tri_room) as u32;
@@ -713,8 +716,8 @@ impl Renderer {
             let prims = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
             let tris = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
             let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
-            let chunks = Chunks::empty(&self.empty, self.max_binding);
-            let bind = layer_bind(device, &self.layer_layout, [&prims, &tris, &palette, &chunks.buffer]);
+            let chunks = Chunks::default();
+            let bind = layer_bind(device, &self.layer_layout, [&prims, &tris, &palette]);
             let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
             self.layers.push(LayerBuffers { prims, tris, palette, chunks, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }

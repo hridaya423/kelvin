@@ -9,6 +9,7 @@ struct View {
     min_line_px: f32,
     dim: f32,
     clip: vec4<f32>,
+    also: vec4<f32>,
 };
 
 struct Prim {
@@ -43,10 +44,10 @@ struct Tri {
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 @group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
-@group(1) @binding(3) var<storage, read> chunks: array<vec4<i32>>;
 @group(2) @binding(0) var<storage, read> listed: array<u32>;
 @group(2) @binding(1) var<storage, read_write> kept: array<u32>;
 @group(2) @binding(2) var<storage, read_write> draw: Draw;
+@group(2) @binding(3) var<storage, read> near: array<u32>;
 
 struct Draw {
     vertex_count: u32,
@@ -54,7 +55,6 @@ struct Draw {
     first_vertex: u32,
     first_instance: u32,
     total: u32,
-    chunk_base: u32,
 };
 
 var<workgroup> group_kept: atomic<u32>;
@@ -437,7 +437,11 @@ fn off_screen(p: Prim, kind: u32) -> bool {
         default: {}
     }
     let pad = extent + 4.0 + (max_abs(center) + max(extent.x, extent.y)) * 4.8e-7;
-    return any(center + pad < screen_lo()) || any(center - pad > screen_hi());
+    return outside(center - pad, center + pad, view.clip) && outside(center - pad, center + pad, view.also);
+}
+
+fn outside(lo: vec2<f32>, hi: vec2<f32>, clip: vec4<f32>) -> bool {
+    return any(hi < clip.xy - view.anchor - vec2<f32>(2.0)) || any(lo > clip.zw - view.anchor + vec2<f32>(2.0));
 }
 
 fn tri_off_screen(t: Tri) -> bool {
@@ -448,41 +452,30 @@ fn tri_off_screen(t: Tri) -> bool {
     let lo = min(q0, min(q1, q2));
     let hi = max(q0, max(q1, q2));
     let pad = 4.0 + max(max_abs(lo), max_abs(hi)) * 4.8e-7;
-    return any(hi + pad < screen_lo()) || any(lo - pad > screen_hi());
-}
-
-fn chunk_off_screen(group: u32) -> bool {
-    let c = chunks[draw.chunk_base + group];
-    if moved.z != 0 || c.x > c.z {
-        return false;
-    }
-    let a = rel(c.xy) * view.scale;
-    let b = rel(c.zw) * view.scale;
-    let lo = min(a, b);
-    let hi = max(a, b);
-    let pad = 6.0 + CROSS_ARM * point_px() + max(max_abs(lo), max_abs(hi)) * 4.0e-6;
-    return any(hi + pad < screen_lo()) || any(lo - pad > screen_hi());
+    return outside(lo - pad, hi + pad, view.clip) && outside(lo - pad, hi + pad, view.also);
 }
 
 @compute @workgroup_size(64)
-fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
+fn cull_prims(@builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
+    let index = near[group.x] * 64u + local;
     var keep = false;
-    if id.x < draw.total && !chunk_off_screen(group.x) {
-        let p = placed(prims[id.x]);
+    if index < draw.total {
+        let p = placed(prims[index]);
         let kind = p.kind & 255u;
         keep = kind != 0u && !zoomed_out(p.shape) && !off_screen(p, kind);
     }
-    keep_listed(keep, id.x, local);
+    keep_listed(keep, index, local);
 }
 
 @compute @workgroup_size(64)
-fn cull_tris(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
+fn cull_tris(@builtin(local_invocation_index) local: u32, @builtin(workgroup_id) group: vec3<u32>) {
+    let index = near[group.x] * 64u + local;
     var keep = false;
-    if id.x < draw.total && !chunk_off_screen(group.x) {
-        let t = placed_tri(tris[id.x]);
+    if index < draw.total {
+        let t = placed_tri(tris[index]);
         keep = !zoomed_out(t.shape) && !tri_off_screen(t);
     }
-    keep_listed(keep, id.x, local);
+    keep_listed(keep, index, local);
 }
 
 fn keep_listed(keep: bool, index: u32, local: u32) {

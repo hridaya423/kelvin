@@ -174,20 +174,22 @@ pub struct Carried {
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<Picks>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
-    shown: Option<Shown>,
 }
 
 impl Carried {
-    fn fresh(board: &Board, geometry: Arc<PickGeometry>, shown: Option<Shown>) -> Carried {
-        Carried {
-            geometry,
-            owners: Arc::new(OnceLock::new()),
-            footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
-            picks: Arc::new(picks(board)),
-            nets: Arc::new(nets(board)),
-            shown,
-        }
+    fn fresh(board: &Board, geometry: Arc<PickGeometry>) -> Carried {
+        let (footprint_boxes, nets, picks) = std::thread::scope(|s| {
+            let boxes = s.spawn(|| board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect());
+            let nets = s.spawn(|| nets(board));
+            let picks = picks(board);
+            (joined(boxes), joined(nets), picks)
+        });
+        Carried { geometry, owners: Arc::new(OnceLock::new()), footprint_boxes, picks: Arc::new(picks), nets: Arc::new(nets) }
     }
+}
+
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 struct Shown {
@@ -225,12 +227,6 @@ pub struct Carry {
     shown: Shown,
 }
 
-impl Carry {
-    pub fn carried(self, board: &Board) -> Carried {
-        let Some(c) = self.picks else { return Carried::fresh(board, Arc::new(PickGeometry::carried(self.geometry, &self.shown.board, board)), Some(self.shown)) };
-        Carried { geometry: self.geometry, owners: c.owners, footprint_boxes: c.footprint_boxes, picks: c.picks, nets: c.nets, shown: Some(self.shown) }
-    }
-}
 
 pub struct BoardEmphasis {
     pub selected: HashSet<Kiid>,
@@ -321,8 +317,7 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
         .name("kelvin-board-rebuild".into())
         .spawn(move || {
             let connecting = spawn_connectivity(job.snapshot.clone(), None);
-            let carried = job.carry.map(|carry| carry.carried(&job.snapshot));
-            let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, carried);
+            let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, job.carry);
             pcb.hide_nets(&mut scene, job.hidden_nets);
             if let Ok(connected) = connecting.recv() {
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
@@ -432,8 +427,8 @@ impl Pcb {
         Pcb::built(snapshot, view, viewport, margin, None, false)
     }
 
-    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carried: Option<Carried>) -> (Pcb, Scene) {
-        let (mut pcb, scene) = Pcb::built(snapshot, view, viewport, margin, carried, true);
+    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carry: Option<Carry>) -> (Pcb, Scene) {
+        let (mut pcb, scene) = Pcb::built(snapshot, view, viewport, margin, carry, true);
         pcb.start_pick_fill();
         (pcb, scene)
     }
@@ -444,19 +439,25 @@ impl Pcb {
         }
     }
 
-    fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>, indexed: bool) -> (Pcb, Scene) {
+    fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carry: Option<Carry>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
-        let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, view.clone(), zoom));
         let ((mut builder, inputs, kept), carried) = std::thread::scope(|s| {
-            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, Arc::new(PickGeometry::new(board)), None)));
-            let built = match patched {
+            let (carried, shown) = match carry {
+                None => (Err(s.spawn(|| Carried::fresh(board, Arc::new(PickGeometry::new(board))))), None),
+                Some(Carry { picks: Some(c), geometry, shown }) => (Ok(Carried { geometry, owners: c.owners, footprint_boxes: c.footprint_boxes, picks: c.picks, nets: c.nets }), Some(shown)),
+                Some(Carry { picks: None, geometry, shown }) => {
+                    let old = shown.board.clone();
+                    (Err(s.spawn(move || Carried::fresh(board, Arc::new(PickGeometry::carried(geometry, &old, board))))), Some(shown))
+                }
+            };
+            let built = match shown.and_then(|shown| shown.patched(board, view.clone(), zoom)) {
                 Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
                 None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
             };
-            (built, carried.unwrap_or_else(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))))
+            (built, carried.unwrap_or_else(joined))
         });
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));

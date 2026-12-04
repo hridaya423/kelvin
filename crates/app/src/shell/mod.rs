@@ -1404,7 +1404,7 @@ impl State {
             (BoardChange::Items(ids), Some(mut old)) => {
                 let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                Some(carry.carried(board))
+                Some(carry)
             }
             (_, old) => {
                 drop_later(old);

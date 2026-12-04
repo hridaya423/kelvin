@@ -30,7 +30,7 @@ impl Renderer {
         if self.lit_whole {
             queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&base));
             let none = vec![false; self.layers.len()];
-            self.draw_lit(encoder, lit, hidden, &none, 0, None, None);
+            self.draw_lit(encoder, lit, hidden, &none, &[(0, None)], None);
             self.lit_whole = false;
         }
         let groups_limit = device.limits().max_compute_workgroups_per_dimension;
@@ -44,14 +44,14 @@ impl Renderer {
         let paint = self.painted.iter().any(|&i| changed[i]);
         for (k, &region) in regions.iter().enumerate() {
             let slot = 1 + k as u64;
-            let clipped = View { clip: region.map(|v| v as f32), ..base };
+            let clipped = View { clip: region.map(|v| v as f32), also: region.map(|v| v as f32), ..base };
             queue.write_buffer(&self.view, slot * VIEW_STRIDE, bytemuck::bytes_of(&clipped));
             let offset = (slot * VIEW_STRIDE) as u32;
             if !culling.is_empty() {
-                self.cull(device, encoder, &culling, offset, &clipped);
+                self.cull(device, queue, encoder, &culling, offset, &[clipped]);
             }
-            self.draw_coverage_of(encoder, visible, 0..slices, hidden, &culled, offset, Some(region), Some(changed));
-            self.draw_lit(encoder, lit, hidden, &culled, offset, Some(region), Some(changed));
+            self.draw_coverage_of(encoder, visible, 0..slices, hidden, &culled, &[(offset, Some(region))], Some(changed));
+            self.draw_lit(encoder, lit, hidden, &culled, &[(offset, Some(region))], Some(changed));
             if paint {
                 self.render_paint(queue, encoder, camera, size, offset, Some(region));
             }

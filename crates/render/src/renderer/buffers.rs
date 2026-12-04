@@ -64,7 +64,7 @@ impl Grown {
 
 const WRITE_GAP: u64 = 64 << 10;
 
-pub(super) fn joined(ranges: Vec<Range<u32>>, gap: u32) -> Vec<Range<u32>> {
+fn joined(ranges: Vec<Range<u32>>, gap: u32) -> Vec<Range<u32>> {
     let mut spans: Vec<Range<u32>> = Vec::with_capacity(ranges.len());
     for r in ranges {
         match spans.last_mut() {
@@ -176,7 +176,7 @@ pub(super) fn storage_buffer(device: &wgpu::Device, label: &'static str, bytes: 
     })
 }
 
-pub(super) fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buffers: [&Grown; 4]) -> wgpu::BindGroup {
+pub(super) fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buffers: [&Grown; 3]) -> wgpu::BindGroup {
     let entries: Vec<wgpu::BindGroupEntry> = buffers.into_iter().zip(0..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.buffer.as_entire_binding() }).collect();
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin layer"), layout, entries: &entries })
 }

@@ -4,16 +4,16 @@ use super::*;
 use crate::encode::{KIND_ARC, KIND_CROSS, KIND_DISC};
 
 const CHUNK: usize = CULL_GROUP as usize;
+const GROUP: usize = 64;
 const NO_BOUND: [i32; 4] = [1, 1, 0, 0];
-const CHUNK_WRITE_GAP: u32 = 64;
+const EMPTY_BOUND: [i32; 4] = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
 const NEAR_PAD_PX: f64 = 16.0;
-const BOUND_BYTES: u64 = std::mem::size_of::<[i32; 4]>() as u64;
 
+#[derive(Default)]
 pub(super) struct Chunks {
-    prims: Vec<[i32; 4]>,
-    tris: Vec<[i32; 4]>,
+    bounds: [Vec<[i32; 4]>; 2],
+    groups: [Vec<[i32; 4]>; 2],
     items: [usize; 2],
-    pub(super) buffer: Grown,
 }
 
 pub(super) trait Bounded {
@@ -48,16 +48,24 @@ impl Bounded for GpuTri {
 }
 
 fn chunk_bound<T: Bounded>(items: &[T]) -> [i32; 4] {
-    let joined = items.iter().filter_map(Bounded::bound).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
-    match joined.map(|b| b.map(i32::try_from)) {
+    let wide = items.iter().filter_map(Bounded::bound).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    match wide.map(|b| b.map(i32::try_from)) {
+        None => EMPTY_BOUND,
         Some([Ok(x0), Ok(y0), Ok(x1), Ok(y1)]) => [x0, y0, x1, y1],
-        _ => NO_BOUND,
+        Some(_) => NO_BOUND,
     }
 }
 
-fn update<T: Bounded>(bounds: &mut Vec<[i32; 4]>, before: usize, items: &[T], dirty: Option<&[Range<u32>]>) -> Vec<Range<usize>> {
+fn group_bound(bounds: &[[i32; 4]]) -> [i32; 4] {
+    if bounds.contains(&NO_BOUND) {
+        return NO_BOUND;
+    }
+    bounds.iter().fold(EMPTY_BOUND, |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+}
+
+fn update<T: Bounded>(bounds: &mut Vec<[i32; 4]>, groups: &mut Vec<[i32; 4]>, before: usize, items: &[T], dirty: Option<&[Range<u32>]>) {
     let count = items.len().div_ceil(CHUNK);
-    let changed = match dirty {
+    let changed: Vec<Range<usize>> = match dirty {
         None => vec![0..count],
         Some(ranges) => {
             let mut changed: Vec<Range<usize>> = ranges
@@ -73,59 +81,59 @@ fn update<T: Bounded>(bounds: &mut Vec<[i32; 4]>, before: usize, items: &[T], di
             changed
         }
     };
-    bounds.resize(count, NO_BOUND);
+    bounds.resize(count, EMPTY_BOUND);
     for k in changed.iter().flat_map(Clone::clone) {
         bounds[k] = chunk_bound(&items[k * CHUNK..((k + 1) * CHUNK).min(items.len())]);
     }
-    changed
+    let group_count = count.div_ceil(GROUP);
+    groups.resize(group_count, EMPTY_BOUND);
+    let mut last = usize::MAX;
+    for g in changed.iter().flat_map(|r| r.start / GROUP..r.end.div_ceil(GROUP)).chain(group_count.saturating_sub(1)..group_count) {
+        if g != last {
+            groups[g] = group_bound(&bounds[g * GROUP..((g + 1) * GROUP).min(count)]);
+            last = g;
+        }
+    }
 }
 
 impl Chunks {
-    pub(super) fn near(&self, view: &View) -> [bool; 2] {
+    pub(super) fn write(&mut self, prims: &[GpuPrim], tris: &[GpuTri], dirty: Option<(&[Range<u32>], &[Range<u32>])>) {
+        update(&mut self.bounds[0], &mut self.groups[0], self.items[0], prims, dirty.map(|d| d.0));
+        update(&mut self.bounds[1], &mut self.groups[1], self.items[1], tris, dirty.map(|d| d.1));
+        self.items = [prims.len(), tris.len()];
+    }
+
+    pub(super) fn count(&self, kind: usize) -> usize {
+        self.bounds[kind].len()
+    }
+
+    pub(super) fn near(&self, kind: usize, views: &[View], into: &mut Vec<u32>) {
+        let view = views[0];
         let scale = f64::from(view.scale);
         let point_px = scale / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
         let pad = NEAR_PAD_PX + CROSS_ARM * point_px;
-        let [x0, y0, x1, y1] = view.clip.map(f64::from);
-        let (lo_screen, hi_screen) = ([x0 - f64::from(view.anchor[0]), y0 - f64::from(view.anchor[1])], [x1 - f64::from(view.anchor[0]), y1 - f64::from(view.anchor[1])]);
+        let anchor = view.anchor.map(f64::from);
+        let screens: Vec<[f64; 4]> = views.iter().map(|v| v.clip.map(f64::from)).map(|[x0, y0, x1, y1]| [x0 - anchor[0], y0 - anchor[1], x1 - anchor[0], y1 - anchor[1]]).collect();
         let center = view.center.map(i64::from);
         let near = |b: &[i32; 4]| {
-            if b[0] > b[2] {
+            if *b == NO_BOUND {
                 return true;
+            }
+            if b[0] > b[2] {
+                return false;
             }
             let a = [(i64::from(b[0]) - center[0]) as f64 * scale, (i64::from(b[1]) - center[1]) as f64 * scale];
             let c = [(i64::from(b[2]) - center[0]) as f64 * scale, (i64::from(b[3]) - center[1]) as f64 * scale];
             let (lo, hi) = ([a[0].min(c[0]), a[1].min(c[1])], [a[0].max(c[0]), a[1].max(c[1])]);
             let pad = pad + lo.iter().chain(&hi).fold(0.0f64, |m, v| m.max(v.abs())) * 1e-5;
-            !(hi[0] + pad < lo_screen[0] || hi[1] + pad < lo_screen[1] || lo[0] - pad > hi_screen[0] || lo[1] - pad > hi_screen[1])
+            screens.iter().any(|s| !(hi[0] + pad < s[0] || hi[1] + pad < s[1] || lo[0] - pad > s[2] || lo[1] - pad > s[3]))
         };
-        [self.prims.iter().any(near), self.tris.iter().any(near)]
-    }
-
-    pub(super) fn empty(empty: &wgpu::Buffer, limit: u64) -> Chunks {
-        Chunks { prims: Vec::new(), tris: Vec::new(), items: [0; 2], buffer: Grown::empty(empty, "kelvin chunks", 16 * BOUND_BYTES, limit) }
-    }
-
-    pub(super) fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, prims: &[GpuPrim], tris: &[GpuTri], dirty: Option<(&[Range<u32>], &[Range<u32>])>) -> bool {
-        let base = self.prims.len();
-        let prim_changed = update(&mut self.prims, self.items[0], prims, dirty.map(|d| d.0));
-        let tri_changed = update(&mut self.tris, self.items[1], tris, dirty.map(|d| d.1));
-        self.items = [prims.len(), tris.len()];
-        let needed = (self.prims.len() + self.tris.len()) as u64 * BOUND_BYTES;
-        if dirty.is_none() || base != self.prims.len() || needed > self.buffer.bytes {
-            let all: Vec<[i32; 4]> = self.prims.iter().chain(&self.tris).copied().collect();
-            return self.buffer.write(device, queue, &all, None);
-        }
-        let all = self.prims.len() + self.tris.len();
-        let shifted = tri_changed.into_iter().map(|r| r.start + base..r.end + base);
-        let ranges: Vec<Range<u32>> = prim_changed.into_iter().chain(shifted).map(|r| r.start as u32..r.end.min(all) as u32).collect();
-        for r in super::buffers::joined(ranges, CHUNK_WRITE_GAP) {
-            let at = r.start as usize;
-            let bounds = if at < base { &self.prims[at..(r.end as usize).min(base)] } else { &self.tris[at - base..r.end as usize - base] };
-            queue.write_buffer(&self.buffer.buffer, at as u64 * BOUND_BYTES, bytemuck::cast_slice(bounds));
-            if (r.end as usize) > base && at < base {
-                queue.write_buffer(&self.buffer.buffer, base as u64 * BOUND_BYTES, bytemuck::cast_slice(&self.tris[..r.end as usize - base]));
+        let bounds = &self.bounds[kind];
+        for (g, group) in self.groups[kind].iter().enumerate() {
+            if near(group) {
+                let chunks = g * GROUP..((g + 1) * GROUP).min(bounds.len());
+                into.extend(chunks.filter(|&k| near(&bounds[k])).map(|k| k as u32));
             }
         }
-        false
     }
 }

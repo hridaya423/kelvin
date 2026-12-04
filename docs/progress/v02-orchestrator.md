@@ -7,7 +7,7 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - Integration branch `v02` (from `ui/porcelain` `f4229c6c1`). Lane branches `lane/<name>`, worktrees `/Users/hridyaagrawal/Honey/kelvin-wt/<name>`.
 - Briefs: `docs/briefs/v02.md` (machine and bar), `docs/briefs/v02-lanes.md` (scope per lane).
 - Mac builds: `~/kelvin-build/lane-cargo <lane> ...` (4 build slots, 6 jobs each, disk floor 12 GB). Targets `~/kelvin-build/target-<lane>` were APFS clones of `~/kelvin-build/target-base` (full debug build of `v02`, 6 min, 10 GB).
-- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `C:/kelvin-build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>`. Floors: C 20 GB, D 25 GB.
+- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `C:/kelvin-build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>` and scratch `D:/kelvin/build/tmp-v02-<lane>`, so a PC lane writes nothing to drive C. Floors: D 25 GB; C 10 GB as a safety stop only (2026-12-04: C fell to 19.8 GB from activity outside the lanes, the lanes held about 250 MB there; the user's 20 GB floor for C was about builds on C). `C:/kelvin-build/user-files-check` already fails on a `kicad_common.json` write of 2026-11-24, before v0.2.
 - The Mac mini has 3.3 GB free: no builds there.
 
 ## Lanes (wave 1, started 2026-12-03)

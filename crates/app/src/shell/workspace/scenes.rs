@@ -72,10 +72,19 @@ pub fn split_full(s: &mut State) {
 }
 
 fn change_schematic(s: &mut State) {
-    let edits = json!([{ "reference": "R1", "field": "Value", "value": "4k7" }, { "reference": "C2", "field": "Footprint", "value": "Capacitor_SMD:C_0805_2012Metric" }]);
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) });
     s.set_view(View::Board);
     sync::poll(s, 0.0);
+    let edits = json!([{ "reference": "R1", "field": "Value", "value": "4k7" }, { "reference": "C2", "field": "Footprint", "value": "Capacitor_SMD:C_0805_2012Metric" }]);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) });
+    sync::poll(s, 1.0);
+    sync::poll(s, 2.0);
+}
+
+pub fn board_edits(s: &mut State) {
+    s.set_view(View::Board);
+    sync::poll(s, 0.0);
+    let id = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.reference().starts_with('R')).map(|footprint| footprint.uuid));
+    s.set_selection(id.into_iter().collect());
 }
 
 pub fn sync_badge(s: &mut State) {

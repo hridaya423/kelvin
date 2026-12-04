@@ -2,7 +2,7 @@ use rune::{Cursor, Drag, El, Phase, PointerEvent, Tx, el, row};
 
 use super::super::open::Opening;
 use super::super::{BOARD, SHEET, State, View, stage, tools};
-use crate::theme::{motion, stroke};
+use crate::theme::{motion, radius, size, space, stroke};
 
 pub const DIVIDER: f32 = 9.0;
 const NARROWEST: f32 = 0.18;
@@ -62,6 +62,10 @@ pub fn full_width(s: &mut State) {
     s.workspace.split.full = if s.workspace.split.full == Some(view) { None } else { Some(view) };
 }
 
+pub fn beside_focused(s: &State) -> f32 {
+    if showing_both(s) && s.ui.view == View::Schematic { s.canvases[BOARD].viewport()[0] as f32 + DIVIDER } else { 0.0 }
+}
+
 pub fn focus(s: &mut State, view: View) {
     if s.ui.view != view && active(s) {
         s.set_view(view);
@@ -106,11 +110,13 @@ fn pane(s: &State, view: View, share: Option<f32>) -> El {
 
 fn divider(s: &State) -> El {
     let c = &s.theme.c;
-    let line = el().key("split-line").w(stroke::HAIRLINE).h_full().fill(c.rule);
-    el().key("split-divider")
+    let line = || el().w(stroke::HAIRLINE).grow(1.0).fill(c.rule);
+    let grip = el().key("split-grip").size(size::GRIP_W, size::GRIP_H).radius(radius::FULL).fill(c.ink_muted);
+    rune::col().key("split-divider")
         .w(DIVIDER)
         .h_full()
-        .center()
+        .items_center()
+        .gap(space::STRIP_GAP)
         .role("separator")
         .label("Split divider")
         .help("Drag to resize, double-click to share evenly")
@@ -135,7 +141,9 @@ fn divider(s: &State) -> El {
             }
             s.workspace.split.sheet_share = ((d.data + d.dx) / total).clamp(NARROWEST, 1.0 - NARROWEST);
         })
-        .child(line)
+        .child(line())
+        .child(grip)
+        .child(line())
 }
 
 pub fn view(s: &State) -> El {

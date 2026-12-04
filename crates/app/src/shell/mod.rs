@@ -366,7 +366,7 @@ use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, Te
 use serde_json::json;
 
 pub use model::LayerId;
-pub use stage::{canvases, kept_scenes};
+pub use stage::canvases;
 pub use viewer3d::Viewer3dGpu;
 pub use viewer3d::preview::slot as footprint_3d_slot;
 
@@ -2037,18 +2037,7 @@ impl State {
                     self.symbol_pin_library(pinned);
                 }
             }
-            Action::NewTab => workspace::new_tab(self),
-            Action::NextTab => {
-                workspace::step(self, true);
-            }
-            Action::PreviousTab => {
-                workspace::step(self, false);
-            }
-            Action::SplitView => workspace::split::toggle(self),
-            Action::FullWidthPane => workspace::split::full_width(self),
-            Action::ToggleBom => workspace::bom::toggle(self),
-            Action::CopyCircuit => workspace::circuit::copy(self),
-            Action::PasteCircuit => workspace::circuit::paste(self),
+            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FullWidthPane | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -3107,7 +3096,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(chrome_stop(hud::identity(s), 1).pin(Some(lead), Some(e), None, None))
             .child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None))
             .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
-            .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e), None))
+            .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e + workspace::split::beside_focused(s)), None))
             .children(history::view(s).map(|h| chrome_stop(row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h), 7)))
             .children(workspace::bom::view(s).map(|b| chrome_stop(row().key("bom-row").pin(Some(e), None, Some(e), Some(bottom + 8.0)).justify_center().child(b), 7)));
     }
@@ -3487,6 +3476,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("workspace-sync-split", workspace::scenes::sync_split),
     ("workspace-bom", workspace::scenes::bom_panel),
     ("workspace-circuit", workspace::scenes::circuit_pasted),
+    ("workspace-edit", workspace::scenes::board_edits),
     ("plugin-palette", plugins::scenes::palette),
     ("plugin-form", plugins::scenes::form),
     ("plugin-suggestions", plugins::scenes::suggestions),

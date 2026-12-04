@@ -10,6 +10,7 @@ pub(crate) mod tab_strip;
 use std::path::{Path, PathBuf};
 
 use super::open::Opening;
+use super::keymap::Action;
 use super::{State, View, tools};
 
 pub use memory::resident_bytes;
@@ -370,6 +371,24 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     changed
 }
 
+pub fn run(s: &mut State, action: Action) {
+    match action {
+        Action::NewTab => new_tab(s),
+        Action::NextTab => {
+            step(s, true);
+        }
+        Action::PreviousTab => {
+            step(s, false);
+        }
+        Action::SplitView => split::toggle(s),
+        Action::FullWidthPane => split::full_width(s),
+        Action::ToggleBom => bom::toggle(s),
+        Action::CopyCircuit => circuit::copy(s),
+        Action::PasteCircuit => circuit::paste(s),
+        _ => {}
+    }
+}
+
 fn measure(s: &mut State) {
     let loading = matches!(s.opening, Opening::Loading { .. });
     let settled = matches!(s.opening, Opening::Ready) && s.connecting.is_none() && s.rebuilding.is_none();
@@ -385,6 +404,21 @@ fn measure(s: &mut State) {
         }),
         other => other,
     };
+    if matches!(memory, Memory::Opening(_)) && matches!(s.workspace.tabs[active].memory, Memory::Measured(_)) {
+        warn_on_memory(s);
+    }
+}
+
+const MEMORY_SHARE: f64 = 0.6;
+
+fn warn_on_memory(s: &mut State) {
+    let held: u64 = s.workspace.tabs.iter().map(|tab| if let Memory::Measured(bytes) = tab.memory { bytes } else { 0 }).sum();
+    let Some(physical) = memory::physical_bytes() else { return };
+    if s.workspace.tabs.len() < 2 || (held as f64) < MEMORY_SHARE * physical as f64 {
+        return;
+    }
+    let gb = |bytes: u64| bytes as f64 / 1e9;
+    s.toast("Open tabs use much memory", format!("The {} open projects hold about {:.1} GB of this computer's {:.0} GB. Close a tab you do not need to keep Kelvin quick.", s.workspace.tabs.len(), gb(held), gb(physical)), false);
 }
 
 #[cfg(test)]

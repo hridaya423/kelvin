@@ -64,6 +64,11 @@ pub mod size {
     pub const DRAWER_W: f32 = 820.0;
     pub const GRIP_W: f32 = 4.0;
     pub const GRIP_H: f32 = 28.0;
+    pub const COLUMN_XS: f32 = 40.0;
+    pub const COLUMN_S: f32 = 72.0;
+    pub const COLUMN_M: f32 = 96.0;
+    pub const COLUMN_L: f32 = 128.0;
+    pub const COLUMN_XL: f32 = 168.0;
 }
 
 pub struct Theme {

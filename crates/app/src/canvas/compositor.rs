@@ -33,12 +33,8 @@ struct Gpu {
 }
 
 impl<S: 'static> CanvasCompositor<S> {
-    pub fn new(access: fn(&mut S) -> &mut [Canvas]) -> CanvasCompositor<S> {
-        CanvasCompositor { access, kept: |_| Vec::new(), gpu: None, moving: false, stats: FrameStats::default() }
-    }
-
-    pub fn keeping(self, kept: fn(&S) -> Vec<u64>) -> CanvasCompositor<S> {
-        CanvasCompositor { kept, ..self }
+    pub fn new(access: fn(&mut S) -> &mut [Canvas], kept: fn(&S) -> Vec<u64>) -> CanvasCompositor<S> {
+        CanvasCompositor { access, kept, gpu: None, moving: false, stats: FrameStats::default() }
     }
 }
 

@@ -11,10 +11,8 @@ use serde_json::{Value, json};
 use super::super::keymap::Action;
 use super::super::open::Opening;
 use super::super::{State, View, chrome};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, size, space, text as ty};
 
-pub const HEIGHT: f32 = 264.0;
-const MAX_W: f32 = 820.0;
 const PART_NUMBER_FIELDS: [&str; 14] = [
     "LCSC Part #", "LCSC Part", "LCSC PN", "LCSC P/N", "LCSC Part No.", "LCSC Part Number",
     "JLCPCB Part #", "JLCPCB Part", "JLCPCB PN", "JLCPCB P/N", "JLCPCB Part No.", "JLCPCB Part Number",
@@ -188,41 +186,41 @@ fn offer_cells(c: &Colors, line: &Line) -> (El, El, El) {
     }
 }
 
-const QTY_W: f32 = 40.0;
-const VALUE_W: f32 = 128.0;
-const FOOTPRINT_W: f32 = 168.0;
-const STOCK_W: f32 = 96.0;
-const PRICE_W: f32 = 72.0;
+#[derive(Clone, Copy)]
+struct Columns {
+    stock: bool,
+    prices: bool,
+}
 
-fn cells(prices: bool, qty: El, value: El, footprint: El, references: El, stock: El, unit: El, total: El) -> El {
-    let priced = |row: El| if prices { row.child(el().w(PRICE_W).child(unit)).child(el().w(PRICE_W).child(total)) } else { row };
-    let row = row().gap(12.0)
+fn cells(columns: Columns, qty: El, value: El, footprint: El, references: El, stock: El, unit: El, total: El) -> El {
+    let priced = |row: El| if columns.prices { row.child(el().w(size::COLUMN_S).child(unit)).child(el().w(size::COLUMN_S).child(total)) } else { row };
+    let row = row().gap(space::EDGE)
         .items_center()
         .w_full()
-        .child(el().w(QTY_W).child(qty))
-        .child(el().w(VALUE_W).min_w(0.0).child(value))
-        .child(el().w(FOOTPRINT_W).min_w(0.0).child(footprint))
+        .child(el().w(size::COLUMN_XS).child(qty))
+        .child(el().w(size::COLUMN_L).min_w(0.0).child(value))
+        .child(el().w(size::COLUMN_XL).min_w(0.0).child(footprint))
         .child(el().grow(1.0).min_w(0.0).child(references))
-        .child(el().w(STOCK_W).child(stock));
+        .children(columns.stock.then(|| el().w(size::COLUMN_M).child(stock)));
     priced(row)
 }
 
-fn prices(table: &Table) -> bool {
-    table.lines.iter().any(|line| matches!(line.offer, Offer::Cached { .. }))
+fn columns(table: &Table) -> Columns {
+    Columns { stock: table.lines.iter().any(|line| line.offer != Offer::NoPartNumber), prices: table.lines.iter().any(|line| matches!(line.offer, Offer::Cached { .. })) }
 }
 
-fn header(c: &Colors, prices: bool) -> El {
+fn header(c: &Colors, columns: Columns) -> El {
     let label = |words: &str| text(words.to_owned()).font(ty::MICRO).color(c.ink_muted);
-    cells(prices, label("Qty"), label("Value"), label("Footprint"), label("References"), label("Stock"), label("Unit"), label("Line")).h(space::ROW_H).px(space::ROW_PAD + 4.0)
+    cells(columns, label("Qty"), label("Value"), label("Footprint"), label("References"), label("Stock"), label("Unit"), label("Line")).h(space::ROW_H).px(space::ROW_PAD + space::STRIP_PAD)
 }
 
-fn line_row(s: &State, prices: bool, index: usize, line: &Line) -> El {
+fn line_row(s: &State, columns: Columns, index: usize, line: &Line) -> El {
     let c = &s.theme.c;
     let picked = !line.symbols.is_empty() && line.symbols.iter().all(|id| s.selected.contains(id));
     let (stock, unit, total) = offer_cells(c, line);
     let symbols = line.symbols.clone();
     cells(
-        prices,
+        columns,
         text(format!("{}", line.quantity)).font(ty::FIGURE).color(c.ink),
         text(line.value.clone()).font(ty::LABEL).color(c.ink).truncate(),
         text(line.footprint.clone()).font(ty::LABEL).color(c.ink_muted).truncate(),
@@ -267,7 +265,7 @@ fn summary(c: &Colors, table: &Table) -> El {
         Some(days) => format!("Stock and prices from the parts cache, up to {days} days old."),
         None => "No stock or price is cached. Import a part by its LCSC number to fetch them.".to_owned(),
     };
-    row().h(space::ROW_H).px(space::ROW_PAD).gap(12.0).items_center().child(text(words).font(ty::FIGURE).color(c.ink)).child(el().grow(1.0)).child(text(source).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0))
+    row().h(space::ROW_H).px(space::ROW_PAD).gap(space::EDGE).items_center().child(text(words).font(ty::FIGURE).color(c.ink)).child(el().grow(1.0)).child(text(source).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0))
 }
 
 pub fn view(s: &State) -> Option<El> {
@@ -276,19 +274,19 @@ pub fn view(s: &State) -> Option<El> {
         return None;
     }
     let c = &s.theme.c;
-    let title = row().h(space::CONTROL).pl(12.0).pr(4.0).gap(8.0).items_center()
+    let title = row().h(space::CONTROL).pl(space::EDGE).pr(space::STRIP_PAD).gap(space::BUTTON_GAP).items_center()
         .child(text("Bill of materials").font(ty::LABEL_STRONG).color(c.ink))
         .child(el().grow(1.0))
         .child(chrome::caps(c, &s.keymap.caps(Action::ToggleBom)))
         .child(chrome::icon_button(c, "bom-close".into(), &rune_kit::glyphs::CLOSE, space::ROW_H, false).role("button").label("Close the bill of materials").on_press(|s: &mut State| s.run(Action::ToggleBom)));
     let body = match bom.table.as_ref() {
-        None => col().padding(16.0).child(text("Reading the schematic").font(ty::LABEL).color(c.ink_muted)),
-        Some(table) if table.problem.is_some() => col().padding(16.0).gap(4.0).child(text("No bill of materials").font(ty::BODY_STRONG).color(c.ink)).child(text(table.problem.clone().unwrap_or_default()).font(ty::LABEL).color(c.ink_muted).wrap()),
-        Some(table) if table.lines.is_empty() => col().padding(16.0).child(text("The schematic has no symbols that go on the board.").font(ty::LABEL).color(c.ink_muted)),
+        None => col().padding(space::DIALOG_PAD).child(text("Reading the schematic").font(ty::LABEL).color(c.ink_muted)),
+        Some(table) if table.problem.is_some() => col().padding(space::DIALOG_PAD).gap(space::STRIP_PAD).child(text("No bill of materials").font(ty::BODY_STRONG).color(c.ink)).child(text(table.problem.clone().unwrap_or_default()).font(ty::LABEL).color(c.ink_muted).wrap()),
+        Some(table) if table.lines.is_empty() => col().padding(space::DIALOG_PAD).child(text("The schematic has no symbols that go on the board.").font(ty::LABEL).color(c.ink_muted)),
         Some(table) => col().w_full().min_h(0.0).grow(1.0)
-            .child(header(c, prices(table)))
+            .child(header(c, columns(table)))
             .child(el().h(0.5).w_full().fill(c.rule))
-            .child(col().key("bom-lines").w_full().px(4.0).py(4.0).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(table.lines.iter().enumerate().map(|(index, line)| line_row(s, prices(table), index, line))))
+            .child(col().key("bom-lines").w_full().px(space::STRIP_PAD).py(space::STRIP_PAD).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).reveal_selected(true).children(table.lines.iter().enumerate().map(|(index, line)| line_row(s, columns(table), index, line))))
             .child(el().h(0.5).w_full().fill(c.rule))
             .child(summary(c, table)),
     };
@@ -298,8 +296,8 @@ pub fn view(s: &State) -> Option<El> {
             .role("region")
             .label("Bill of materials")
             .w_full()
-            .max_w(MAX_W)
-            .h(HEIGHT)
+            .max_w(size::DRAWER_W)
+            .h(size::DRAWER_H)
             .clip_rounded(radius::PANEL)
             .transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
             .child(title)

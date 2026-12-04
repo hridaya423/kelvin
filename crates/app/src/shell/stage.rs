@@ -21,10 +21,6 @@ pub fn canvases(s: &mut State) -> &mut [Canvas] {
     &mut s.canvases
 }
 
-pub fn kept_scenes(s: &State) -> Vec<u64> {
-    super::workspace::parked_scenes(s)
-}
-
 fn index_of(view: View) -> usize {
     match view {
         View::Board | View::Board3d => BOARD,
@@ -390,8 +386,8 @@ impl State {
         let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && !matches!(view, View::Footprint | View::Symbol)) || (self.ui.inspector_open && self.doc.selection.is_some() && view != View::Footprint) || (view == View::Symbol && self.symbol_editor.open.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         let (left_open, right_open) = match view {
-            View::Schematic if super::workspace::split::showing_both(self) => (left_open && self.ui.view == view, false),
-            View::Board if super::workspace::split::showing_both(self) => (false, right_open),
+            View::Schematic if super::workspace::split::showing_both(self) => (left_open && self.ui.view == view, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::showing_both(self) => (false, right_open && self.ui.view == view),
             _ => (left_open, right_open),
         };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]

@@ -361,14 +361,10 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     poll(&mut s, 2.0);
     assert!(s.confirm.is_open(), "A is told in turn");
     super::super::confirm::answer(&mut s, super::super::confirm::Reply::Yes);
-    for _ in 0..2_000 {
-        if s.take_opened(1.0e9) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let reloaded = s.doc.components.iter().find(|component| component.reference == "R203").map(|component| component.value.clone());
-    assert_eq!(reloaded.as_deref(), Some("from-B"), "Reload takes B's version");
+    let reopened = s.pending.take().expect("Reload opens the project again");
+    open_here(&mut s, &reopened);
+    let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
+    assert!(netlist["text"].as_str().unwrap().contains("from-B"), "Reload takes B's version");
     std::fs::remove_dir_all(&root).unwrap();
 }
 

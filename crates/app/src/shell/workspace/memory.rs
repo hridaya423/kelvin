@@ -28,3 +28,31 @@ pub fn resident_bytes() -> Option<u64> {
 pub fn resident_bytes() -> Option<u64> {
     None
 }
+
+#[cfg(target_os = "macos")]
+pub fn physical_bytes() -> Option<u64> {
+    let mut bytes: u64 = 0;
+    let mut size = std::mem::size_of::<u64>();
+    let done = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut bytes).cast(), &raw mut size, std::ptr::null_mut(), 0) };
+    (done == 0).then_some(bytes)
+}
+
+#[cfg(target_os = "linux")]
+pub fn physical_bytes() -> Option<u64> {
+    let (pages, page) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    Some(u64::try_from(pages).ok()? * u64::try_from(page).ok()?)
+}
+
+#[cfg(windows)]
+pub fn physical_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let done = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (done != 0).then_some(status.ullTotalPhys)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+pub fn physical_bytes() -> Option<u64> {
+    None
+}

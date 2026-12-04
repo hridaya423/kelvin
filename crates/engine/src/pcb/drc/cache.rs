@@ -2,9 +2,11 @@
 // BOARD_DESIGN_SETTINGS::GetBiggestClearanceValue.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::geom::box2::Box2I;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::kiid::Kiid;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 
@@ -15,7 +17,7 @@ use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TEXTBOX_T, PCB_TEXT_T,
     PCB_TRACE_T, PCB_VIA_T,
 };
-use super::super::layer::Lset;
+use super::super::layer::{Lset, PcbLayerId};
 use super::engine::DrcEngine;
 use super::eval::maximum_clearance;
 use super::geometry::zone_bbox;
@@ -43,6 +45,26 @@ pub struct DrcCaches {
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
     pub copper_slivers: OnceLock<Vec<Vec<V2>>>,
+    zone_trees: Option<Arc<ZoneTrees>>,
+}
+
+type ZoneFills = Vec<(PcbLayerId, Arc<ShapePolySet>)>;
+
+#[derive(Default)]
+pub struct ZoneTrees(Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>);
+
+impl ZoneTrees {
+    fn get_or_build(&self, zone: (ItemId, Kiid), fills: ZoneFills, build: impl FnOnce() -> DrcRtree) -> Arc<DrcRtree> {
+        if let Some((built_from, tree)) = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&zone)
+            && built_from.len() == fills.len()
+            && built_from.iter().zip(&fills).all(|((a, a_fill), (b, b_fill))| a == b && Arc::ptr_eq(a_fill, b_fill))
+        {
+            return tree.clone();
+        }
+        let tree = Arc::new(build());
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(zone, (fills, tree.clone()));
+        tree
+    }
 }
 
 const COPPER_ITEM_TYPES: [i32; 12] = [
@@ -166,6 +188,7 @@ impl DrcCaches {
             copper_items: OnceLock::new(),
             copper_zone_trees: OnceMap::default(),
             copper_slivers: OnceLock::new(),
+            zone_trees: engine.zone_trees(),
         }
     }
 
@@ -203,13 +226,23 @@ impl DrcCaches {
             if data.is_rule_area || !is_on_copper_layer(pcb, zone) {
                 return None;
             }
-            let mut tree = DrcRtree::new();
-            for layer in data.layers.seq() {
-                if layer.is_copper() {
-                    tree.insert(board, zone, layer, 0, false);
+            let build = || {
+                let mut tree = DrcRtree::new();
+                for layer in data.layers.seq() {
+                    if layer.is_copper() {
+                        tree.insert(board, zone, layer, 0, false);
+                    }
                 }
-            }
-            Some(Arc::new(tree))
+                tree
+            };
+            Some(match &self.zone_trees {
+                Some(shared) => {
+                    let filled = data.layers.seq().into_iter().filter(|layer| layer.is_copper() && data.fills.contains_key(layer));
+                    let fills = filled.map(|layer| (layer, board.zone_fill(zone, layer))).collect();
+                    shared.get_or_build((zone, data.uuid), fills, build)
+                }
+                None => Arc::new(build()),
+            })
         })
     }
 }

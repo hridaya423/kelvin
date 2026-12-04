@@ -152,7 +152,10 @@ impl Scene {
     pub fn of(input: Input, base: Option<&Scene>) -> Scene {
         let Input { template, board, names, items, .. } = input;
         let reach = RuleReach::of(template.rules_text());
-        let (scoped, prepared) = template.scoped();
+        let (mut scoped, prepared) = template.scoped();
+        if let Some(base) = base {
+            scoped.share_zone_trees(base.scoped.zone_trees());
+        }
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
         match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0) },
@@ -185,6 +188,7 @@ impl Scene {
         Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()) }
     }
 
+    #[cfg(test)]
     pub fn dirty(&self) -> Option<usize> {
         self.dirty
     }

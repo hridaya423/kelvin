@@ -197,15 +197,6 @@ impl Clone for ZoneTriangulations {
     }
 }
 
-impl ZoneTriangulations {
-    pub fn kept(&self, zones: &[usize]) -> ZoneTriangulations {
-        let renumbered: HashMap<usize, usize> = zones.iter().enumerate().map(|(new, &old)| (old, new)).collect();
-        let all = self.0.lock().expect("no thread panics while it holds the zone triangulations");
-        let kept = all.iter().filter_map(|(&(zone, layer), entry)| renumbered.get(&zone).map(|&new| ((new, layer), entry.clone()))).collect();
-        ZoneTriangulations(Mutex::new(kept))
-    }
-}
-
 impl std::fmt::Debug for ZoneTriangulations {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ZoneTriangulations")

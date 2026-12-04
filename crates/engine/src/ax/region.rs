@@ -64,7 +64,6 @@ pub struct RuleReach {
 #[derive(Debug, Default, Clone)]
 pub struct Named {
     footprints: Vec<bool>,
-    zones: Vec<bool>,
 }
 
 fn outline_layer(layer: PcbLayerId) -> bool {
@@ -123,7 +122,6 @@ impl RuleReach {
     pub fn named(&self, board: &Board) -> Named {
         Named {
             footprints: board.footprints.iter().map(|footprint| self.names_footprint(footprint)).collect(),
-            zones: board.zones.iter().map(|zone| self.names_zone(zone)).collect(),
         }
     }
 }
@@ -232,7 +230,6 @@ impl Region {
             }
         }
         reach.append(&mut cut);
-        let zones: Vec<usize> = (0..board.zones.len()).filter(|&index| named.zones[index] || meets(&reach, &zone_bbox(&board.zones[index]))).collect();
         let mut sub = frame.clone();
         sub.footprints = (0..board.footprints.len()).filter(|&index| kept(&reach, index)).map(|index| board.footprints[index].clone()).collect();
         sub.tracks = Shared::new(board.tracks.iter().zip(track_boxes).filter(|(_, bbox)| meets(&reach, bbox)).map(|(track, _)| track.clone()).collect());
@@ -244,8 +241,8 @@ impl Region {
                 .cloned()
                 .collect(),
         );
-        sub.zones = Shared::new(zones.iter().map(|&index| board.zones[index].clone()).collect());
-        sub.zone_triangulations = board.zone_triangulations.kept(&zones);
+        sub.zones = board.zones.clone();
+        sub.zone_triangulations = board.zone_triangulations.clone();
         sub
     }
 }

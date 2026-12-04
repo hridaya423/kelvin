@@ -262,7 +262,7 @@ pub fn without_source_mark(bytes: Vec<u8>, notes: &mut Vec<String>) -> Vec<u8> {
         out.push_str(&format!("#{} = {body} ;\n", statement.id));
     }
     out.push_str(model.tail);
-    notes.push(format!("the source's logo ({} thin solids) is left out of the 3D model", marked.len()));
+    notes.push("the source's logo is left out of the 3D model".to_string());
     out.chars().map(|byte| byte as u8).collect()
 }
 
@@ -302,7 +302,7 @@ mod tests {
                 assert!(model.index.contains_key(&id), "#{} points at the removed #{id}", statement.id);
             }
         }
-        assert!(notes[0].contains("9 thin solids"), "{notes:?}");
+        assert!(notes[0].contains("logo is left out"), "{notes:?}");
     }
 
     #[test]

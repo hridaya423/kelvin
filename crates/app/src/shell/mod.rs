@@ -632,8 +632,8 @@ pub struct State {
     pub revert_armed: bool,
     pub imperial_unit: Units,
     pub idle_units: [(Units, Units); 6],
-    pub workspace: workspace::Workspace,
-    pub sync: workspace::sync::Sync,
+    pub workspace: Box<workspace::Workspace>,
+    pub sync: Box<workspace::sync::Sync>,
 }
 
 pub(crate) fn grid_nm(size: &str) -> i64 {
@@ -917,8 +917,8 @@ impl State {
             revert_armed: false,
             imperial_unit: Units::Inch,
             idle_units: [(Units::Mm, Units::Inch); 6],
-            workspace: workspace::Workspace::default(),
-            sync: workspace::sync::Sync::default(),
+            workspace: Box::default(),
+            sync: Box::default(),
         }
     }
 }

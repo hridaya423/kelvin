@@ -116,6 +116,7 @@ fn divider(s: &State) -> El {
         .help("Drag to resize, double-click to share evenly")
         .cursor(Cursor::ResizeColumn)
         .hover(c.hover)
+        .press(c.pressed)
         .motion(motion::FAST)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
             tx.instant();

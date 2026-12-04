@@ -62,13 +62,14 @@ fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool) -> El {
         .label(tab.title.clone())
         .focus_selected(tab.active)
         .help(help_of(tab))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            super::activate(s, index);
+        })
         .child(name)
         .children(dot);
     if !tab.active {
-        body = body.cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).motion(motion::FAST).on_press_tx(move |s: &mut State, tx| {
-            tx.instant();
-            super::activate(s, index);
-        });
+        body = body.cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).motion(motion::FAST);
     }
     if tab.active && closable {
         body = body.help_keys(s.keymap.caps(Action::NextTab));

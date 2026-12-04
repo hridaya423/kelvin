@@ -2753,7 +2753,14 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
         },
         _ => false,
     };
-    match s.keymap.actions(ev, tx, s.area()).as_slice() {
+    let mut candidates = s.keymap.actions(ev, tx, s.area());
+    if s.tools.active.is_none() {
+        candidates.retain(|action| !matches!(action, Action::RouteUndoSegment | Action::DrawDeleteLastPoint));
+    }
+    if candidates.first() == Some(&Action::Delete) {
+        candidates.truncate(1);
+    }
+    match candidates.as_slice() {
         [Action::Undo | Action::Redo] => true,
         [Action::HighContrastToggle | Action::HighContrastCycle | Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom] => s.ui.view == View::Board,
         [action] => edit_tail::defers(*action) && shown_board_current(),

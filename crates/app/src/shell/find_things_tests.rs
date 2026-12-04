@@ -91,6 +91,9 @@ fn the_status_bar_names_the_keys_only_when_they_are_not_the_default_and_a_click_
     assert_eq!(rt.state.keymap.preset, Preset::KiCad);
     press(&mut rt, "status-keymap");
     assert_eq!(rt.state.keymap.preset, Preset::Kelvin);
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(!on_screen(&rt, "status-keymap"));
 }
 

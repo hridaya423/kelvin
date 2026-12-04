@@ -84,7 +84,8 @@ fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as
     let project = std::path::absolute(PIC).unwrap();
     let project_dir = project.parent().unwrap();
     assert_eq!(s.shorten_model_path(&project_dir.join("shapes").join("r.step").to_string_lossy()), "${KIPRJMOD}/shapes/r.step", "a file below the project folder takes the project variable");
-    assert_eq!(s.shorten_model_path(r"Z:\elsewhere\part.wrl"), "Z:/elsewhere/part.wrl", "a file outside every search path stays as it is, with forward slashes");
+    let (outside, shortened) = if cfg!(windows) { (r"Z:\elsewhere\part.wrl", "Z:/elsewhere/part.wrl") } else { ("/Volumes/elsewhere/part.wrl", "/Volumes/elsewhere/part.wrl") };
+    assert_eq!(s.shorten_model_path(outside), shortened, "a file outside every search path stays as it is, with forward slashes");
     assert_eq!(s.shorten_model_path("${KICAD10_3DMODEL_DIR}/a.wrl"), "${KICAD10_3DMODEL_DIR}/a.wrl");
 }
 

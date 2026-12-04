@@ -1563,6 +1563,13 @@ impl Keymap {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
         let mut ordered: Vec<&Binding> = hits().filter(|b| b.scope != Scope::Everywhere).collect();
         ordered.extend(hits().filter(|b| b.scope == Scope::Everywhere));
+        let delete = ordered.iter().position(|b| b.action == Action::Delete);
+        let unroute = ordered.iter().position(|b| b.action == Action::Command("pcbnew.InteractiveSelection.unrouteSegment"));
+        if let (Some(delete), Some(unroute)) = (delete, unroute)
+            && delete > unroute
+        {
+            ordered[unroute..=delete].rotate_right(1);
+        }
         self.promote_user_bound(&mut ordered, ev, tx, area);
         let mut actions: Vec<Action> = ordered.into_iter().map(|b| b.action).collect();
         actions.dedup();
@@ -1588,6 +1595,18 @@ impl Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_that_both_delete_and_unroute_segment_hold_deletes_first_as_the_global_actions_of_kicad_do() {
+        for preset in [Preset::Kelvin, Preset::KiCad] {
+            let keymap = Keymap::new(preset);
+            let event = crate::shell::test_keys::event_of(if cfg!(target_os = "macos") { "backspace" } else { "delete" });
+            let found = keymap.actions(&event, &Tx::default(), Area::Board);
+            let at = |wanted: Action| found.iter().position(|&action| action == wanted);
+            let delete = at(Action::Delete).expect("the key deletes");
+            assert!(at(Action::Command("pcbnew.InteractiveSelection.unrouteSegment")).is_none_or(|unroute| delete < unroute), "{preset:?}: {found:?}");
+        }
+    }
 
     #[test]
     fn kicad_key_codes_become_chords() {

@@ -1034,7 +1034,7 @@ fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_
 fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_ones_into_the_library() {
     use crate::shell::confirm;
     let Some(mut s) = editor() else { return };
-    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    let file = std::path::absolute("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").unwrap();
     if !file.is_file() {
         return;
     }
@@ -1052,7 +1052,7 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
 fn an_import_conflict_is_decided_on_each_symbol_row() {
     use crate::shell::confirm;
     let Some(mut s) = editor() else { return };
-    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    let file = std::path::absolute("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").unwrap();
     if !file.is_file() {
         return;
     }

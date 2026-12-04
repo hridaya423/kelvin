@@ -263,6 +263,7 @@ mod tests {
     const MAC: bool = cfg!(target_os = "macos");
     const CMD: &str = if MAC { "Cmd+" } else { "Ctrl+" };
     const ALT: &str = if MAC { "Option+" } else { "Alt+" };
+    const FIT: &str = if MAC { "Cmd+0" } else { "Home" };
 
     fn defaults() -> Editor {
         let mut editor = Editor {
@@ -287,14 +288,14 @@ mod tests {
         editor.edit_item(zoom, save, false);
         let conflict = editor.conflict.clone().expect("Ctrl+S is Save's key");
         assert!(conflict.message.starts_with(&format!("'{CMD}S' is already assigned to 'Save' in section 'Common'.")), "{}", conflict.message);
-        assert_eq!(editor.columns(zoom)[1], "Home");
+        assert_eq!(editor.columns(zoom)[1], FIT);
         editor.accept_conflict();
         assert_eq!(editor.columns(zoom)[1], format!("{CMD}S"));
         assert!(editor.columns(zoom)[0].ends_with(" *"));
         editor.undo_changes(zoom);
-        assert_eq!(editor.columns(zoom)[1], "Home");
+        assert_eq!(editor.columns(zoom)[1], FIT);
         editor.edit_item(zoom, key_code_from_key_name("Ctrl+Tab"), false);
-        assert_eq!(editor.notice, Some(format!("'{CMD}Tab' is a reserved hotkey in KiCad and cannot be assigned.")));
+        assert_eq!(editor.notice.as_deref(), Some("'Ctrl+Tab' is a reserved hotkey in KiCad and cannot be assigned."));
     }
 
     #[test]

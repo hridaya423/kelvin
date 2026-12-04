@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::kiid::Kiid;
 use crate::pcb::layer::{PcbLayerId, F_CU};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{CopperLayerProps, DrillProps, DrillShape, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode};
@@ -150,7 +151,12 @@ fn copper_layer(found: &mut Found, suffix: &str, a: &CopperLayerProps, b: &Coppe
     let angle = |props: &CopperLayerProps| props.thermal_spoke_angle.map_or_else(|| "inherited".to_string(), |angle| degrees(angle.degrees()));
     differ("thermal spoke angle", angle(a), angle(b));
     found.flag(&format!("chamfered corners{suffix}"), a.shape.chamfered_rect_positions != b.shape.chamfered_rect_positions);
-    found.flag(&format!("custom shape outline{suffix}"), a.custom_shapes != b.custom_shapes);
+    let outline = |props: &CopperLayerProps| {
+        let mut shapes = props.custom_shapes.clone();
+        shapes.iter_mut().for_each(|primitive| primitive.shape.uuid = Kiid::NIL);
+        shapes
+    };
+    found.flag(&format!("custom shape outline{suffix}"), outline(a) != outline(b));
 }
 
 pub(super) fn pad_properties(boards: &Boards, flipped: bool, original: &Pad, placed: &Pad, now: &Pad) -> Vec<Property> {

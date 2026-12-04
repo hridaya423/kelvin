@@ -127,7 +127,10 @@ pub(super) fn anonymous_footprint(footprint: &Footprint) -> Footprint {
     let mut copy = authored(footprint);
     copy.uuid = Kiid::NIL;
     copy.fields.iter_mut().for_each(|field| field.text.uuid = Kiid::NIL);
-    copy.pads.iter_mut().for_each(|pad| pad.uuid = Kiid::NIL);
+    for pad in &mut copy.pads {
+        pad.uuid = Kiid::NIL;
+        pad.padstack.copper_props.values_mut().for_each(|props| props.custom_shapes.iter_mut().for_each(|primitive| primitive.shape.uuid = Kiid::NIL));
+    }
     copy.drawings.iter_mut().for_each(anonymise_drawing);
     copy.zones.iter_mut().for_each(|zone| zone.uuid = Kiid::NIL);
     copy.points.iter_mut().for_each(|point| point.uuid = Kiid::NIL);

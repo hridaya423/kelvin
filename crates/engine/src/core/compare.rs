@@ -1,3 +1,5 @@
+use std::path::{Component, Path, PathBuf};
+
 use serde_json::{json, Value};
 
 use crate::vcs::diff::{json_report, resolve_pair, DocKind};
@@ -50,12 +52,12 @@ pub(super) fn compare(project: &VcsProject, args: &Args) -> Result<Value, Comman
     Ok(report)
 }
 
-fn open(project: &VcsProject) -> Result<Review, CommandError> {
-    Review::load(&Review::sidecar(&project.dir, &project.name)).map_err(refused)
+fn sidecar(project: &VcsProject) -> PathBuf {
+    Review::sidecar(&project.dir, &project.name)
 }
 
 pub(super) fn review(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
-    let review = open(project)?;
+    let review = Review::load(&sidecar(project)).map_err(refused)?;
     let all = args.bool("resolved");
     let pins: Vec<_> = review.pins.iter().filter(|pin| all || !pin.resolved).collect();
     Ok(json!({ "path": review.path, "pins": pins, "open": review.pins.iter().filter(|pin| !pin.resolved).count(), "total": review.pins.len() }))
@@ -63,17 +65,43 @@ pub(super) fn review(project: &VcsProject, args: &Args) -> Result<Value, Command
 
 fn change(project: Option<&VcsProject>, apply: impl FnOnce(&VcsProject, &mut Review) -> Result<Value, ReviewError>) -> Result<Value, CommandError> {
     let project = project_of(project)?;
-    let mut review = open(project)?;
-    let value = apply(project, &mut review).map_err(refused)?;
-    review.save().map_err(refused)?;
-    Ok(value)
+    Review::update(&sidecar(project), |review| apply(project, review)).map_err(refused)
+}
+
+fn is_design(file: &Path) -> bool {
+    file.extension().is_some_and(|extension| extension == "kicad_pcb" || extension == "kicad_sch")
+}
+
+fn designs(dir: &Path) -> Vec<String> {
+    const SHOWN: usize = 20;
+    let mut found = Vec::new();
+    let mut folders = vec![(dir.to_path_buf(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if depth < 2 && !entry.file_name().to_string_lossy().starts_with('.') {
+                    folders.push((path, depth + 1));
+                }
+            } else if is_design(&path)
+                && let Ok(inside) = path.strip_prefix(dir)
+            {
+                found.push(inside.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found.sort();
+    found.truncate(SHOWN);
+    found
 }
 
 pub(super) fn pin_add(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     change(project, |project, review| {
         let file = args.opt_text("file").map_or_else(|| format!("{}.kicad_pcb", project.name), str::to_string);
-        if !project.dir.join(&file).is_file() {
-            return Err(ReviewError::Format { path: project.dir.join(&file), message: "the project has no such file".into() });
+        let path = Path::new(&file);
+        let inside = path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+        if !(inside && is_design(path) && project.dir.join(path).is_file()) {
+            return Err(ReviewError::NoFile { file, known: designs(&project.dir) });
         }
         let author = args
             .opt_text("author")

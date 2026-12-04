@@ -1,6 +1,6 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
-use kelvin_engine::vcs::diff::{Category, Diff, Entry, Status};
+use kelvin_engine::vcs::diff::{joined, Category, Diff, Entry, Status};
 
 use super::page::{fitted, width, Face, Page};
 use super::{shade, DiffColors};
@@ -15,6 +15,9 @@ const PANE_HEIGHT: u32 = 430;
 const LINE: f32 = 34.0;
 const CARD_LINES: usize = 8;
 const HEADER_LINES: usize = 6;
+const FRAME_PAD: f64 = 9.0;
+const FRAME_SMALLEST: f64 = 34.0;
+const FRAME_STROKE: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StripOptions {
@@ -189,6 +192,37 @@ impl Sheet<'_> {
         }
     }
 
+    fn frames(&mut self, pane: (u32, u32), size: (u32, u32), camera: &Camera, entries: &[usize], before: bool) {
+        for &at in entries {
+            let entry = &self.diff.entries[at];
+            if matches!(entry.category, Category::Net | Category::Rename) {
+                continue;
+            }
+            let side = entry.changes.iter().fold(None, |area, &change| {
+                let change = &self.diff.changes[change];
+                joined(area, if before { change.before_area } else { change.after_area })
+            });
+            let Some(area) = side.or(entry.area) else { continue };
+            let color = self.status(entry.status);
+            let across = |from: i32, to: i32, centre: f64, most: u32| {
+                let at = |world: i32| (f64::from(world) - centre) * camera.pixels_per_nm + f64::from(most) / 2.0;
+                let (lo, hi) = (at(from), at(to));
+                let half = ((hi - lo) / 2.0 + FRAME_PAD).max(FRAME_SMALLEST / 2.0);
+                let edge = |v: f64| v.clamp(0.0, f64::from(most)) as f32;
+                (edge((lo + hi) / 2.0 - half), edge((lo + hi) / 2.0 + half))
+            };
+            let (x0, x1) = across(area.left(), area.right(), camera.center[0], size.0);
+            let (y0, y1) = across(area.top(), area.bottom(), camera.center[1], size.1);
+            let (x, y, w, h) = (pane.0 as f32 + x0, pane.1 as f32 + y0, x1 - x0, y1 - y0);
+            if w <= 2.0 * FRAME_STROKE || h <= 2.0 * FRAME_STROKE {
+                continue;
+            }
+            for (x, y, w, h) in [(x, y, w, FRAME_STROKE), (x, y + h - FRAME_STROKE, w, FRAME_STROKE), (x, y, FRAME_STROKE, h), (x + w - FRAME_STROKE, y, FRAME_STROKE, h)] {
+                self.page.rounded(x, y, w, h, 1.0, color);
+            }
+        }
+    }
+
     fn entry_line(&mut self, x: f32, baseline: f32, room: f32, at: usize) {
         let entry = &self.diff.entries[at];
         let color = self.status(entry.status);
@@ -331,7 +365,12 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
             let name = layer.map_or_else(|| pane.to_owned(), |layer| format!("{pane} \u{b7} {layer} in front"));
             sheet.page.text(x as f32 + 2.0, line as f32 + 32.0, 21.0, Face::Medium, sheet.look.muted, &name);
             match document.render(&mut gpu, cluster.view, which, &frame, size) {
-                Some(rgba) => sheet.page.picture(x, line + 44, size.0, &rgba),
+                Some(rgba) => {
+                    sheet.page.picture(x, line + 44, size.0, &rgba);
+                    if which != Which::Changes {
+                        sheet.frames((x, line + 44), size, &frame, &cluster.entries, which == Which::Before);
+                    }
+                }
                 None => {
                     sheet.page.rounded(x as f32, line as f32 + 44.0, size.0 as f32, size.1 as f32, 0.0, sheet.look.ground);
                     let missing = "not in this version";

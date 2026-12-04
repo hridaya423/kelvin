@@ -28,6 +28,8 @@ pub const AFTER: usize = 9;
 const SLOTS: [usize; 3] = [CHANGES, BEFORE, AFTER];
 
 pub const PANEL_W: f32 = 340.0;
+pub const RAIL_W: f32 = 216.0;
+const RAIL_BELOW: f32 = 1100.0;
 pub const NOTE_KEY: &str = "compare-note";
 const REDECORATE: f64 = 0.12;
 const REVIEW_POLL: Duration = Duration::from_millis(1000);
@@ -172,6 +174,10 @@ impl Compare {
             Err(error) => self.review_error = Some(error.to_string()),
         }
     }
+}
+
+pub fn panel_width(window: f32) -> f32 {
+    if window > 0.0 && window < RAIL_BELOW { RAIL_W } else { PANEL_W }
 }
 
 pub fn colors(appearance: Appearance) -> DiffColors {
@@ -349,11 +355,11 @@ impl State {
 
     pub fn compare_insets(&self) -> [f64; 4] {
         let top = f64::from(space::EDGE + space::CONTROL + space::EDGE);
-        [f64::from(PANEL_W + 2.0 * space::EDGE), top, f64::from(space::EDGE), f64::from(space::EDGE)]
+        let panel = panel_width(self.canvases[CHANGES].viewport()[0] as f32);
+        [f64::from(panel + 2.0 * space::EDGE), top, f64::from(space::EDGE), f64::from(space::EDGE)]
     }
 
     pub fn compare_fit(&mut self) {
-        let insets = self.compare_insets();
         let Some(compare) = self.vcs.compare.as_mut() else { return };
         let Some(page) = compare.loaded.as_ref().and_then(|loaded| loaded.pages.get(compare.page)) else { return };
         let (lo, hi) = page.extent;
@@ -364,7 +370,8 @@ impl State {
         if viewport[0] > 0.0 {
             master.set_viewport(viewport);
         }
-        master.fit(lo, hi, insets);
+        let insets = self.compare_insets();
+        self.canvases[CHANGES].fit(lo, hi, insets);
         self.compare_follow();
     }
 

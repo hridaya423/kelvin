@@ -204,17 +204,34 @@ fn versions_resolve_from_git_and_from_files() {
 fn review_pins_live_beside_the_project_and_leave_no_file_behind() {
     let temp = Temp::new();
     let path = Review::sidecar(temp.path(), "t");
-    let mut review = Review::load(&path).unwrap();
     let pin = NewPin { file: "t.kicad_pcb".into(), x_mm: 12.5, y_mm: 7.25, author: "Ada".into(), note: " check the clearance ".into() };
-    let id = review.add(pin.clone()).unwrap();
-    assert!(review.add(NewPin { note: "  ".into(), ..pin }).is_err());
-    review.resolve(id, true).unwrap();
-    review.save().unwrap();
+    let id = Review::update(&path, |review| review.add(pin.clone())).unwrap();
+    assert!(Review::update(&path, |review| review.add(NewPin { note: "  ".into(), ..pin.clone() })).is_err());
+    Review::update(&path, |review| review.resolve(id, true)).unwrap();
     let read = Review::load(&path).unwrap();
     assert_eq!((read.pins.len(), read.pins[0].note.as_str(), read.pins[0].resolved), (1, "check the clearance", true));
-    review.remove(id).unwrap();
-    review.save().unwrap();
-    assert!(!path.exists());
+    Review::update(&path, |review| review.remove(id)).unwrap();
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn pins_placed_at_the_same_moment_are_all_kept() {
+    let temp = Temp::new();
+    let path = Review::sidecar(temp.path(), "t");
+    std::thread::scope(|scope| {
+        for writer in 0..8 {
+            let path = &path;
+            scope.spawn(move || {
+                for _ in 0..5 {
+                    let pin = NewPin { file: "t.kicad_pcb".into(), x_mm: 1.0, y_mm: 1.0, author: writer.to_string(), note: "n".into() };
+                    Review::update(path, |review| review.add(pin)).unwrap();
+                }
+            });
+        }
+    });
+    let mut ids: Vec<u32> = Review::load(&path).unwrap().pins.iter().map(|pin| pin.id).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, (1..=40).collect::<Vec<_>>());
 }
 
 fn without_ids(text: &str) -> String {
@@ -282,6 +299,16 @@ fn a_pad_property_is_named_with_its_old_and_new_value() {
     let diff = diff_boards(&board(&[&before]), &board(&[&after]));
     assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
     assert_eq!(diff.entries[0].headline, "pad 1 corner ratio 10 % \u{2192} 25 %, pad 1 clearance inherited \u{2192} 0.5 mm");
+}
+
+#[test]
+fn a_custom_pad_outline_read_twice_is_not_a_change() {
+    let custom = FOOTPRINT.replace("(pad \"1\" smd rect (at -1 0) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\")", "(pad \"1\" smd custom (at -1 0) (size 0.2 0.2) (layers \"F.Cu\" \"F.Mask\") (options (clearance outline) (anchor rect)) (primitives (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes)))");
+    let diff = diff_boards(&board(&[&custom]), &board(&[&custom]));
+    assert!(diff.is_empty(), "{:?}", diff.changes);
+    let diff = diff_boards(&board(&[&custom]), &board(&[&custom.replace("(xy 1 1)", "(xy 1 2)")]));
+    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
+    assert_eq!(diff.entries[0].headline, "pad 1 custom shape outline");
 }
 
 #[test]

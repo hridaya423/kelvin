@@ -1,11 +1,15 @@
 use std::fmt;
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 const FORMAT: u32 = 1;
 const SUFFIX: &str = "kelvin-review.json";
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+const LOCK_ABANDONED: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
@@ -31,6 +35,7 @@ pub enum ReviewError {
     Io { path: PathBuf, error: std::io::Error },
     Format { path: PathBuf, message: String },
     NoPin(u32),
+    NoFile { file: String, known: Vec<String> },
     Empty,
 }
 
@@ -40,6 +45,7 @@ impl fmt::Display for ReviewError {
             ReviewError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             ReviewError::Format { path, message } => write!(f, "{} is not a review file of this version: {message}", path.display()),
             ReviewError::NoPin(id) => write!(f, "no review pin has id {id}; vcs.review lists the pins"),
+            ReviewError::NoFile { file, known } => write!(f, "{file} is not a board or schematic sheet of this project; give `file` as one of: {}", known.join(", ")),
             ReviewError::Empty => f.write_str("a review pin needs a note"),
         }
     }
@@ -114,7 +120,15 @@ impl Review {
         Ok(())
     }
 
-    pub fn save(&self) -> Result<(), ReviewError> {
+    pub fn update<T>(path: &Path, apply: impl FnOnce(&mut Review) -> Result<T, ReviewError>) -> Result<T, ReviewError> {
+        let _held = Lock::take(path)?;
+        let mut review = Review::load(path)?;
+        let value = apply(&mut review)?;
+        review.save()?;
+        Ok(value)
+    }
+
+    fn save(&self) -> Result<(), ReviewError> {
         let io = |error| ReviewError::Io { path: self.path.clone(), error };
         if self.pins.is_empty() {
             return match std::fs::remove_file(&self.path) {
@@ -125,10 +139,41 @@ impl Review {
         let stored = Stored { version: FORMAT, pins: self.pins.clone() };
         let text = serde_json::to_string_pretty(&stored).expect("pins serialise") + "\n";
         let temporary = self.path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&temporary, text).map_err(io)?;
-        std::fs::rename(&temporary, &self.path).map_err(|error| {
+        let written = std::fs::File::create(&temporary).and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        });
+        written.and_then(|()| std::fs::rename(&temporary, &self.path)).map_err(|error| {
             let _ = std::fs::remove_file(&temporary);
             io(error)
         })
+    }
+}
+
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(sidecar: &Path) -> Result<Lock, ReviewError> {
+        let path = sidecar.with_extension("json.lock");
+        let started = Instant::now();
+        loop {
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => return Ok(Lock(path)),
+                Err(error) if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) && started.elapsed() < LOCK_WAIT => {
+                    let abandoned = std::fs::metadata(&path).and_then(|data| data.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LOCK_ABANDONED));
+                    if abandoned {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(ReviewError::Io { path, error }),
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }

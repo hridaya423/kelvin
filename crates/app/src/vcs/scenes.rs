@@ -1,4 +1,7 @@
+use std::path::Path;
+
 use kelvin_engine::core::{VcsProject, vcs_call};
+use kelvin_engine::vcs::review::Review;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -233,15 +236,34 @@ fn pinned(s: &mut State) {
     let spots: Vec<[f64; 2]> = [moved, routed].into_iter().flatten().map(|marker| [f64::from(marker.hi.x) / iu, f64::from(marker.lo.y) / iu]).collect();
     let notes = ["Check the courtyard against the neighbouring capacitor before this move ships.", "Is the shorter route on the inner layer still length matched?"];
     let file = compare.page_file();
-    for (spot, note) in spots.iter().zip(notes) {
-        prepare(s, "vcs.pin_add", json!({ "note": note, "x_mm": spot[0], "y_mm": spot[1], "file": file, "author": "Ada Lovelace" }));
+    match stand_in_review(&file, spots.iter().zip(notes)) {
+        Ok(review) => {
+            if let Some(compare) = s.vcs.compare.as_mut() {
+                compare.review = Some(review);
+            }
+        }
+        Err(error) => eprintln!("kelvin: scene set-up pins: {error}"),
     }
+}
+
+fn stand_in_review<'a>(file: &str, pins: impl Iterator<Item = (&'a [f64; 2], &'a str)>) -> Result<Review, String> {
+    let dir = std::env::temp_dir().join(format!("kelvin-scene-pins-{}", std::process::id()));
+    let made = (|| {
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        std::fs::write(dir.join(file), "").map_err(|error| error.to_string())?;
+        let name = Path::new(file).file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let project = VcsProject { dir: dir.clone(), name };
+        for (spot, note) in pins {
+            vcs_call(Some(&project), "vcs.pin_add", &json!({ "note": note, "x_mm": spot[0], "y_mm": spot[1], "file": file, "author": "Ada Lovelace" })).map_err(|error| error.to_string())?;
+        }
+        Review::load(&Review::sidecar(&dir, &project.name)).map_err(|error| error.to_string())
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    made
 }
 
 pub fn compare_board_pins(s: &mut State) {
     pinned(s);
-    s.compare_close();
-    compared(s, View::Board);
     if let Some(compare) = s.vcs.compare.as_mut() {
         compare.tab = Tab::Pins;
     }

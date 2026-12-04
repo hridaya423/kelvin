@@ -4,7 +4,7 @@ use kelvin_engine::vcs::review::Pin;
 use rune::{Color, Cursor, Cx, Drag, El, MagnifyEvent, Phase, PointerButton, ScrollSpec, Tx, WheelEvent, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, TextArea};
 
-use super::{AFTER, BEFORE, CHANGES, Compare, End, Mode, NOTE_KEY, PANEL_W, Tab, colors};
+use super::{AFTER, BEFORE, CHANGES, Compare, End, Mode, NOTE_KEY, PANEL_W, Tab, colors, panel_width};
 use crate::shell::chrome::{caps, group_label, icon_button, pill, surface};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, kit, motion, radius, space, text as ty};
@@ -63,7 +63,7 @@ fn name_tag(c: &Colors, compare: &Compare, side: usize, detail: &str) -> El {
 }
 
 fn split_at(compare: &Compare, size: [f32; 2]) -> f32 {
-    compare.split.unwrap_or_else(|| (size[0] + PANEL_W + space::EDGE) / 2.0 / size[0].max(1.0))
+    compare.split.unwrap_or_else(|| (size[0] + panel_width(size[0]) + space::EDGE) / 2.0 / size[0].max(1.0))
 }
 
 fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
@@ -107,7 +107,7 @@ fn stage(s: &State, compare: &Compare, size: [f32; 2]) -> El {
     let c = &s.theme.c;
     let stage = el().key("compare-stage").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(surface_ground(s)).clip_rounded(0.0);
     let below = space::EDGE + space::CONTROL + 10.0;
-    let left = PANEL_W + 2.0 * space::EDGE;
+    let left = panel_width(size[0]) + 2.0 * space::EDGE;
     let (before, after) = side_names(compare);
     if compare.loaded.is_none() {
         return stage;
@@ -199,9 +199,39 @@ fn pin_actions(pin: &Pin, k: &Kit, place: &str) -> El {
         .child(Button::new("Delete").variant(ButtonVariant::Ghost).on_press(move |s: &mut State| s.compare_pin_remove(id)).build(k).key(format!("compare-{place}-delete-{id}")))
 }
 
-fn card_at(point: [f32; 2], size: [f32; 2], tall: f32) -> [f32; 2] {
-    let x = if point[0] + 16.0 + CARD_W > size[0] - space::EDGE { point[0] - 16.0 - CARD_W } else { point[0] + 16.0 };
-    [x.max(space::EDGE), (point[1] - 16.0).clamp(space::EDGE + space::CONTROL + 8.0, (size[1] - tall - space::EDGE).max(space::EDGE))]
+fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
+    (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0)
+}
+
+fn marked(s: &State, compare: &Compare) -> Vec<[f32; 4]> {
+    compare
+        .markers()
+        .iter()
+        .filter(|marker| marker.category == Category::Part || marker.category == Category::Routing)
+        .map(|marker| {
+            let a = s.compare_screen([f64::from(marker.lo.x), f64::from(marker.lo.y)]);
+            let b = s.compare_screen([f64::from(marker.hi.x), f64::from(marker.hi.y)]);
+            [a[0] - 8.0, a[1] - 8.0, b[0] + 8.0, b[1] + 8.0]
+        })
+        .collect()
+}
+
+fn card_at(point: [f32; 2], size: [f32; 2], tall: f32, marked: &[[f32; 4]]) -> [f32; 2] {
+    let (left, top) = (panel_width(size[0]) + 2.0 * space::EDGE, space::EDGE + space::CONTROL + 8.0);
+    let (right, bottom) = ((size[0] - CARD_W - space::EDGE).max(left), (size[1] - tall - space::EDGE).max(top));
+    let beside = [point[0] + 20.0, point[0] - 20.0 - CARD_W, point[0] - CARD_W / 2.0];
+    let level = [point[1] - 16.0, point[1] + 20.0, point[1] - 20.0 - tall, point[1] - tall + 16.0];
+    let covered = |[x, y]: [f32; 2]| {
+        let card = [x, y, x + CARD_W, y + tall];
+        let under = overlap(card, [point[0] - 14.0, point[1] - 14.0, point[0] + 14.0, point[1] + 14.0]);
+        marked.iter().map(|&area| overlap(card, area)).sum::<f32>() + under * 8.0
+    };
+    beside
+        .into_iter()
+        .flat_map(|x| level.into_iter().map(move |y| [x.clamp(left, right), y.clamp(top, bottom)]))
+        .map(|place| (covered(place), (place[0] - point[0]).abs() + (place[1] - point[1]).abs(), place))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map_or([left, top], |(_, _, place)| place)
 }
 
 fn pin_card(s: &State, compare: &Compare, k: &Kit, size: [f32; 2]) -> Option<El> {
@@ -212,7 +242,7 @@ fn pin_card(s: &State, compare: &Compare, k: &Kit, size: [f32; 2]) -> Option<El>
         return None;
     }
     let iu = compare.iu_per_mm();
-    let [x, y] = card_at(s.compare_screen([pin.x_mm * iu, pin.y_mm * iu]), size, 150.0);
+    let [x, y] = card_at(s.compare_screen([pin.x_mm * iu, pin.y_mm * iu]), size, 150.0, &marked(s, compare));
     Some(
         surface(c)
             .key("compare-pin-card")
@@ -231,7 +261,7 @@ fn draft_card(s: &State, compare: &Compare, k: &Kit, size: [f32; 2]) -> Option<E
     let c = &s.theme.c;
     let draft = compare.draft.as_ref()?;
     let point = s.compare_screen(draft.at);
-    let [x, y] = card_at(point, size, 190.0);
+    let [x, y] = card_at(point, size, 190.0, &marked(s, compare));
     let empty = draft.note.text.trim().is_empty();
     let field = TextArea::new(&draft.note)
         .label("Review note")
@@ -422,17 +452,16 @@ fn chip(s: &State, status: Status) -> El {
         .child(text(status.mark()).font(ty::MICRO).color(surface_ground(s)))
 }
 
-fn entry_row(s: &State, compare: &Compare, at: usize, entry: &Entry) -> El {
+fn entry_row(s: &State, compare: &Compare, at: usize, entry: &Entry, rail: bool) -> El {
     let c = &s.theme.c;
     let focused = compare.focus == Some(at);
     let sheet = (compare.pages() > 1 || compare.kind == DocKind::Schematic)
         .then(|| compare.loaded.as_ref().and_then(|loaded| loaded.pages.iter().find(|page| page.sheet == entry.sheet)).map(|page| page.title.clone()))
         .flatten()
         .filter(|_| compare.pages() > 1);
-    let details = focused.then(|| {
-        col().pt(4.0).gap(2.0).children(entry.details.iter().map(|line| text(line.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
-    });
-    let headline = text(entry.headline.clone()).font(ty::LABEL).color(if focused { c.ink } else { c.ink_muted });
+    let unsaid: Vec<&String> = entry.details.iter().filter(|line| focused && !entry.headline.contains(line.as_str())).collect();
+    let details = (!unsaid.is_empty()).then(|| col().pt(4.0).gap(2.0).children(entry.details.iter().map(|line| text(line.clone()).font(ty::LABEL).color(c.ink_muted).wrap())));
+    let headline = (focused || !rail).then(|| text(entry.headline.clone()).font(ty::LABEL).color(if focused { c.ink } else { c.ink_muted }));
     row().key(format!("compare-entry-{at}"))
         .px(PAD - space::ROW_PAD)
         .child(
@@ -458,13 +487,13 @@ fn entry_row(s: &State, compare: &Compare, at: usize, entry: &Entry) -> El {
                                 .child(text(entry.name.clone()).font(ty::LABEL_STRONG).color(c.ink).grow(1.0).min_w(0.0).truncate())
                                 .children(sheet.map(|sheet| text(sheet).font(ty::LABEL).color(c.ink_muted).max_w(100.0).truncate())),
                         )
-                        .child(if focused { headline.wrap() } else { headline.max_lines(2) })
+                        .children(headline.map(|headline| if focused { headline.wrap() } else { headline.max_lines(2) }))
                         .children(details),
                 ),
         )
 }
 
-fn changes_list(s: &State, compare: &Compare) -> El {
+fn changes_list(s: &State, compare: &Compare, rail: bool) -> El {
     let c = &s.theme.c;
     let entries = compare.entries();
     if entries.is_empty() {
@@ -479,7 +508,7 @@ fn changes_list(s: &State, compare: &Compare) -> El {
         }
         list = list.child(col().px(PAD - space::ROW_PAD).pt(6.0).child(group_label(c, &format!("{}  {}", category.title(), group.len()))));
         for at in group.into_iter().take(LISTED - shown) {
-            list = list.child(entry_row(s, compare, at, &entries[at]));
+            list = list.child(entry_row(s, compare, at, &entries[at], rail));
             shown += 1;
         }
     }
@@ -566,6 +595,8 @@ fn summary(s: &State, compare: &Compare) -> El {
 
 fn panel(s: &State, compare: &Compare, k: &Kit, height: f32, width: f32) -> El {
     let c = &s.theme.c;
+    let wide = panel_width(width);
+    let rail = wide < PANEL_W;
     let pins = match compare.open_pins() {
         0 => "Pins".to_owned(),
         n => format!("Pins {n}"),
@@ -574,7 +605,7 @@ fn panel(s: &State, compare: &Compare, k: &Kit, height: f32, width: f32) -> El {
     let tab = row().px(PAD).pb(6.0).child(
         SegmentedControl::new(&tabs, Some(usize::from(compare.tab == Tab::Pins)))
             .label("List")
-            .width(Some(PANEL_W - 2.0 * PAD))
+            .width(Some(wide - 2.0 * PAD))
             .on_pick(|s: &mut State, index, _| {
                 if let Some(compare) = s.vcs.compare.as_mut() {
                     compare.tab = if index == 0 { Tab::Changes } else { Tab::Pins };
@@ -584,17 +615,17 @@ fn panel(s: &State, compare: &Compare, k: &Kit, height: f32, width: f32) -> El {
             .key("compare-tab"),
     );
     let body = match compare.tab {
-        Tab::Changes => changes_list(s, compare),
+        Tab::Changes => changes_list(s, compare, rail),
         Tab::Pins => pins_list(s, compare, k),
     };
     let keys = |cap: &[&str], label: &str| {
         row().gap(6.0).items_center().child(caps(c, &cap.iter().map(|cap| (*cap).to_owned()).collect::<Vec<_>>())).child(text(label.to_owned()).font(ty::MICRO).color(c.ink_muted))
     };
-    let hints = row().px(PAD).h(space::CONTROL).gap(12.0).items_center().child(keys(&["J", "K"], "step")).child(keys(&["1\u{2013}4"], "views")).child(keys(&["Space"], "flip")).child(keys(&["P"], "pin"));
+    let hints = row().px(PAD).h(space::CONTROL).gap(12.0).items_center().child(keys(&["J", "K"], "step")).children((!rail).then(|| keys(&["1\u{2013}4"], "views"))).children((!rail).then(|| keys(&["Space"], "flip"))).child(keys(&["P"], "pin"));
     surface(c)
         .key("compare-panel")
         .absolute(space::EDGE, space::EDGE + space::CONTROL + 8.0)
-        .w(PANEL_W)
+        .w(wide)
         .h(height)
         .clip_rounded(radius::PANEL)
         .children(documents(compare, k).filter(|_| width < WIDE_HEADER).map(|control| row().px(PAD).pt(PAD).child(control)))
@@ -634,7 +665,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
             None => ("Comparing the two versions".to_owned(), "Git reads the older files, then both versions are drawn.".to_owned()),
         };
         root = root.child(
-            row().pin(Some(PANEL_W + 2.0 * space::EDGE), Some(0.0), Some(0.0), Some(0.0))
+            row().pin(Some(panel_width(size[0]) + 2.0 * space::EDGE), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .child(col().max_w(420.0).gap(6.0).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())),
         );

@@ -150,7 +150,7 @@ The five failures:
 
 Nothing in the lane section is unbuilt. Limits:
 
-- `kelvin ax diff` does not exist: `kelvin ax` belongs to the `ax` lane and was not on `v02` at the last merge.
+- `kelvin ax diff` does not exist. `lane/ax` is on `v02` now; the critic round's order was to skip the command.
 - No live window was used. Swipe dragging, placing a pin by click and the keys were checked through headless
   scenes and app tests only.
 - The 30 ms bar covers switching between two built versions. Building a comparison takes seconds on large

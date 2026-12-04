@@ -1,20 +1,23 @@
+mod install;
 mod picture;
 mod reply;
 pub mod shell;
 mod surface;
+#[cfg(test)]
+mod tests;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Place, Query, Report, mm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, mm, sch_mm};
 use kelvin_engine::core::{Author, Call, CommandError, Engine};
+use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use picture::{Picture, RenderArgs, Views};
+pub use picture::{Drawing, Picture, RenderArgs, Views};
 pub use reply::{Format, Out, Syntax, format_of, parse};
 pub use surface::{TOOLS, ToolDef};
 
-const DEFAULT_PER_RULE: usize = 3;
 const DEFAULT_SEARCH_LIMIT: usize = 8;
 const AROUND_LIMIT: usize = 10;
 const DEFAULT_QUERY_LIMIT: usize = 50;
@@ -31,23 +34,75 @@ impl Reply {
     }
 }
 
-pub fn call(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool: &str, mut args: Value, syntax: Syntax) -> Result<Reply, String> {
-    let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
+pub type Job = Box<dyn FnOnce(&mut Views) -> Result<Reply, String> + Send>;
+
+pub enum Started {
+    Done(Result<Reply, String>),
+    Away(Job),
+}
+
+pub fn call(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool: &str, args: Value, syntax: Syntax) -> Result<Reply, String> {
+    match start(engine, views, docs, tool, args, syntax) {
+        Started::Done(reply) => reply,
+        Started::Away(job) => job(views),
+    }
+}
+
+pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool: &str, mut args: Value, syntax: Syntax) -> Started {
+    let format = match format_of(&mut args) {
+        Ok(format) => format,
+        Err(error) => return Started::Done(Err(Out { format: Format::Toon, syntax }.error(&error))),
+    };
     let out = Out { format, syntax };
+    let given = args.clone();
     let answer = match (tool, engine) {
-        ("search", _) => search(docs, args, out),
+        ("search", _) => search(docs, args, out).map(Started::done),
         (_, None) => Err(no_design(syntax)),
-        ("summary", Some(engine)) => summary(engine, args, out),
-        ("find", Some(engine)) => find(engine, args, out),
-        ("check", Some(engine)) => check(engine, views, args, out),
+        ("summary", Some(engine)) => summary(engine, args, out).map(Started::done),
+        ("find", Some(engine)) => find(engine, args, out).map(Started::done),
+        ("check", Some(engine)) => check(engine, args, out),
         ("render", Some(engine)) => render(engine, views, args, out),
-        ("edit", Some(engine)) => edit(engine, args, out),
-        ("query", Some(engine)) => query(engine, args, out),
-        ("save", Some(engine)) => save(engine, args, out),
-        ("undo", Some(engine)) => undo(engine, args, out),
+        ("edit", Some(engine)) => edit(engine, args, out).map(Started::done),
+        ("query", Some(engine)) => query(engine, args, out).map(Started::done),
+        ("save", Some(engine)) => save(engine, args, out).map(Started::done),
+        ("undo", Some(engine)) => undo(engine, args, out).map(Started::done),
         _ => Err(AxError::new(Fault::NotFound, Some(tool), "no tool has this name", "tools/list names the tools")),
     };
-    answer.map_err(|error| out.error(&error))
+    answer.unwrap_or_else(|error| Started::Done(Err(out.error(&with_choices(tool, &given, error)))))
+}
+
+const ARG_NAMES: [&str; 27] = [
+    "of", "kind", "ref", "value", "net", "layer", "near", "radius", "box", "fields", "limit", "erc", "parts", "per_rule", "view", "focus", "violation", "sheet", "annotate", "size", "calls", "preview", "name", "args",
+    "query", "detail", "redo",
+];
+const LISTED_CHOICES: usize = 4;
+
+fn with_choices(tool: &str, given: &Value, mut error: AxError) -> AxError {
+    let (Some(target), Some(def)) = (error.target.clone(), TOOLS.iter().find(|def| def.name == tool)) else { return error };
+    for choice in error.choices.iter().take(LISTED_CHOICES) {
+        let swapped = swapped(given, &target, choice);
+        let Value::Object(args) = &swapped else { continue };
+        let args: Option<Vec<(&'static str, Value)>> = args.iter().map(|(name, value)| ARG_NAMES.iter().find(|known| *known == name).map(|known| (*known, value.clone()))).collect();
+        if let (Some(args), true) = (args, &swapped != given) {
+            error.next.push(Hint { tool: def.name, why: "the same call with one of them", args });
+        }
+    }
+    error
+}
+
+fn swapped(value: &Value, target: &str, choice: &str) -> Value {
+    match value {
+        Value::String(text) if text == target || text.strip_prefix("pcb:") == Some(target) => Value::String(choice.to_owned()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| swapped(item, target, choice)).collect()),
+        Value::Object(map) => Value::Object(map.iter().map(|(key, item)| (key.clone(), swapped(item, target, choice))).collect()),
+        other => other.clone(),
+    }
+}
+
+impl Started {
+    fn done(reply: Reply) -> Started {
+        Started::Done(Ok(reply))
+    }
 }
 
 fn no_design(syntax: Syntax) -> AxError {
@@ -76,19 +131,7 @@ pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> 
 }
 
 pub fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let group = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
-        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            if index <= chunk.len() {
-                text.push(ALPHABET[(group >> shift) as usize & 63] as char);
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
+    base64_encode(bytes)
 }
 
 #[derive(Deserialize)]
@@ -125,88 +168,47 @@ fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     Ok(Reply::text(out.text(&found, &found.next)))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CheckArgs {
-    #[serde(default)]
-    erc: bool,
-    #[serde(default, rename = "box")]
-    area: Option<[f64; 4]>,
-    #[serde(default)]
-    near: Option<Place>,
-    #[serde(default)]
-    radius: Option<f64>,
-    #[serde(default)]
-    parts: Vec<String>,
-    #[serde(default)]
-    per_rule: Option<usize>,
-}
-
-fn check(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Reply, AxError> {
+fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
     let args: CheckArgs = parse("check", args)?;
-    let ax = engine.ax();
-    let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_RULE);
-    let scope = scope_args(&args);
-    if args.radius.is_some() && args.near.is_none() {
-        return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it"));
-    }
-    let report = if args.erc {
-        if args.area.is_some() || args.near.is_some() || !args.parts.is_empty() {
-            return Err(AxError::argument("erc", "ERC runs on the whole schematic", "leave box, near and parts out, or erc out for a DRC"));
-        }
-        ax.erc(per_rule)?
-    } else {
-        ax.drc(&ax.scope(args.area, args.near.as_ref(), args.radius, &args.parts)?, per_rule)?
+    let job = engine.ax().check(&args)?;
+    let pages: Vec<String> = match (out.syntax, &engine.design().schematic) {
+        (Syntax::Shell, Some(schematic)) => schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect(),
+        _ => Vec::new(),
     };
-    let mut report = report;
-    for hint in report.next.iter_mut().filter(|hint| hint.tool == "check") {
-        let mut args = scope.clone();
-        args.append(&mut hint.args);
-        hint.args = args;
-    }
-    if out.syntax == Syntax::Shell {
-        shell_render_hints(engine, &mut report);
-    }
-    let text = out.text(&report, &report.next);
-    views.checked = Some(report);
-    Ok(Reply::text(text))
+    Ok(Started::Away(Box::new(move |_| {
+        let mut report = job.run();
+        if out.syntax == Syntax::Shell {
+            shell_render_hints(&pages, &mut report);
+        }
+        Ok(Reply::text(out.text(&report, &report.next)))
+    })))
 }
 
-fn scope_args(args: &CheckArgs) -> Vec<(&'static str, Value)> {
-    let mut scope: Vec<(&'static str, Value)> = Vec::new();
-    if args.erc {
-        scope.push(("erc", json!(true)));
-    }
-    scope.extend(args.area.map(|area| ("box", json!(area))));
-    scope.extend(args.near.as_ref().map(|near| ("near", json!(near))));
-    scope.extend(args.radius.map(|radius| ("radius", json!(radius))));
-    if !args.parts.is_empty() {
-        scope.push(("parts", json!(args.parts)));
-    }
-    scope
-}
-
-fn shell_render_hints(engine: &Engine, report: &mut Report) {
+fn shell_render_hints(pages: &[String], report: &mut Report) {
     let Report { next, spots, .. } = report;
     for hint in next.iter_mut().filter(|hint| hint.tool == "render") {
         let n = hint.args.iter().find(|(name, _)| *name == "violation").and_then(|(_, n)| n.as_u64()).unwrap_or(0) as usize;
-        let Some(&(sheet, at)) = spots.get(n.wrapping_sub(1)) else { continue };
+        let Some(spot) = spots.get(n.wrapping_sub(1)) else { continue };
+        let (sheet, at) = (spot.sheet, spot.at);
         let (x, y, span) = match sheet {
             Some(_) => (sch_mm(i64::from(at.x)), sch_mm(i64::from(at.y)), 10.0),
             None => (mm(i64::from(at.x)), mm(i64::from(at.y)), 3.0),
         };
         let area = json!([x - span, y - span, x + span, y + span]);
-        *hint = match sheet.and_then(|index| engine.design().schematic.as_ref().map(|schematic| schematic.hierarchy[index].page_number.clone())) {
-            Some(page) => Hint::new("render", hint.why).arg("view", "schematic").arg("sheet", page).arg("box", area),
+        *hint = match sheet.and_then(|index| pages.get(index)) {
+            Some(page) => Hint::new("render", hint.why).arg("view", "schematic").arg("sheet", page.as_str()).arg("box", area),
             None => Hint::new("render", hint.why).arg("box", area).arg("annotate", json!(["drc"])),
         };
     }
 }
 
-fn render(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Reply, AxError> {
+fn render(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Started, AxError> {
     let args: RenderArgs = parse("render", args)?;
-    let (picture, png) = picture::render(engine, views, args)?;
-    Ok(Reply { text: out.text(&picture, &[]), images: vec![png] })
+    let reply = move |(picture, png): (Picture, Vec<u8>)| Reply { text: out.text(&picture, &[]), images: vec![png] };
+    Ok(match picture::start(engine, views, args)? {
+        Drawing::Done(picture, png) => Started::done(reply((picture, png))),
+        board => Started::Away(Box::new(move |views| board.finish(views).map(reply).map_err(|error| out.error(&error)))),
+    })
 }
 
 #[derive(Deserialize)]
@@ -239,10 +241,14 @@ struct QueryArgs {
 
 fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let args: QueryArgs = parse("query", args)?;
+    if args.limit == Some(0) {
+        return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_QUERY_LIMIT}")));
+    }
     let given = if args.args.is_null() { Value::Object(serde_json::Map::new()) } else { args.args };
-    let value = engine.query(&args.name, &given).map_err(|error| match error {
-        CommandError::UnknownCommand(_) => AxError::new(Fault::NotFound, Some(&args.name), "no engine query has this name", format!("search {{query: {:?}}} finds queries by words", args.name.replace(['.', '_'], " "))),
-        CommandError::Argument { name, reason } => AxError::argument(&name, reason, format!("search {{query: {:?}}} lists the arguments", args.name)),
+    let resolved = engine.ax().resolve_query(&args.name, &given)?;
+    let value = engine.query(&args.name, &resolved).map_err(|error| match error {
+        CommandError::UnknownCommand(_) => facade::unknown_name(AxError::new(Fault::NotFound, Some(&args.name), "no engine query has this name", ""), &args.name, "query"),
+        CommandError::Argument { name, reason } => AxError::argument(&name, reason, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("detail", true)),
         other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
     })?;
     let limit = args.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
@@ -283,10 +289,27 @@ struct SearchArgs {
     query: String,
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    detail: bool,
 }
 
 #[derive(Serialize)]
 struct Searched {
+    matches: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    showing: Option<String>,
+    results: Vec<Found>,
+}
+
+#[derive(Serialize)]
+struct Found {
+    name: String,
+    via: &'static str,
+    about: String,
+}
+
+#[derive(Serialize)]
+struct Detailed {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
@@ -299,14 +322,25 @@ fn first_sentence(text: &str) -> &str {
 
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
     let args: SearchArgs = parse("search", args)?;
+    if args.limit == Some(0) {
+        return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_SEARCH_LIMIT}")));
+    }
     let limit = args.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
     let (matches, results) = facade::search(docs, &args.query, limit);
     if matches == 0 {
         return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
     }
     let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
-    let results = results.into_iter().map(|doc| Doc { about: first_sentence(&doc.about).to_owned(), ..doc.clone() }).collect();
-    Ok(Reply::text(out.text(&Searched { matches, showing, results }, &[])))
+    let exact = results.iter().find(|doc| doc.name == args.query.trim()).copied();
+    match (args.detail, exact) {
+        (false, Some(doc)) => return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![doc.clone()] }, &[]))),
+        (true, _) => return Ok(Reply::text(out.text(&Detailed { matches, showing, results: results.into_iter().cloned().collect() }, &[]))),
+        (false, None) => {}
+    }
+    let first = results[0].name.clone();
+    let results = results.into_iter().map(|doc| Found { name: doc.name.clone(), via: doc.via, about: first_sentence(&doc.about).to_owned() }).collect();
+    let next = vec![Hint::new("search", "the arguments of one of them").arg("query", first)];
+    Ok(Reply::text(out.text(&Searched { matches, showing, results }, &next)))
 }
 
 #[derive(Serialize)]
@@ -335,9 +369,6 @@ struct UndoArgs {
 
 fn undo(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let args: UndoArgs = parse("undo", args)?;
-    let verb = if args.redo { "redo" } else { "undo" };
-    let applied = if args.redo { engine.redo() } else { engine.undo() };
-    let applied = applied.ok_or_else(|| AxError::new(Fault::Refused, None, format!("there is nothing to {verb}"), "edit makes a change that undo can take back"))?;
-    let edited = facade::undone(engine, &applied, args.redo);
+    let (edited, _) = facade::undo(engine, args.redo, None)?;
     Ok(Reply::text(out.text(&edited, &edited.next)))
 }

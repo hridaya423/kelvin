@@ -16,6 +16,7 @@ use crate::project::env_vars::Environment;
 use crate::project::pcm::user_cache_base;
 use crate::project::Project;
 
+use super::discovery::{installed_model_dirs, locate};
 use super::PluginManager;
 use super::resolver::FilenameResolver;
 use super::s3d_model::{S3dModel, SMaterial, SMesh};
@@ -35,6 +36,7 @@ pub struct ModelCache {
     footprint_libraries: Vec<(String, PathBuf)>,
     entries: HashMap<PathBuf, CacheEntry>,
     cache_dir: Option<PathBuf>,
+    installed_dirs: Vec<PathBuf>,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -57,12 +59,26 @@ impl ModelCache {
             footprint_libraries,
             entries: HashMap::new(),
             cache_dir: model_cache_dir(),
+            installed_dirs: Vec::new(),
         }
     }
 
     pub fn substituting_missing_wrl(mut self) -> ModelCache {
         self.resolver.substitute_missing_wrl = true;
         self
+    }
+
+    pub fn with_installed_libraries(mut self) -> ModelCache {
+        self.installed_dirs = installed_model_dirs(self.resolver.environment());
+        self
+    }
+
+    pub fn resolves_as_configured(&self, file_name: &str, base_path: &str) -> bool {
+        self.resolver.resolve_for_load(file_name, base_path).is_some()
+    }
+
+    pub fn resolve_loadable(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
+        locate_in(&self.resolver, &self.installed_dirs, file_name, base_path)
     }
 
     pub fn footprint_library_path(&self, footprint: &Footprint) -> String {
@@ -79,11 +95,11 @@ impl ModelCache {
 
     pub fn not_found(&self, file_name: &str, base_path: &str) -> Option<String> {
         let tried = self.resolver.expanded(file_name);
-        (!tried.starts_with("kicad-embed://") && self.resolver.resolve_for_load(file_name, base_path).is_none()).then(|| tried.replace('\\', "/"))
+        (!tried.starts_with("kicad-embed://") && self.resolve_loadable(file_name, base_path).is_none()).then(|| tried.replace('\\', "/"))
     }
 
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
-        let full = self.resolver.resolve_for_load(file_name, base_path)?;
+        let full = self.resolve_loadable(file_name, base_path)?;
         let mod_time = modified(&full);
         self.resolved_model(&full, mod_time)
     }
@@ -119,10 +135,10 @@ impl ModelCache {
     }
 
     pub fn preload_resolved(&mut self, requests: &[(&str, &str)]) -> Vec<Option<(PathBuf, Option<SystemTime>)>> {
-        let resolver = &self.resolver;
+        let (resolver, installed_dirs) = (&self.resolver, &self.installed_dirs);
         let resolved: Vec<Option<(PathBuf, Option<SystemTime>)>> = requests
             .par_iter()
-            .map(|(file_name, base_path)| resolver.resolve_for_load(file_name, base_path).map(|full| {
+            .map(|(file_name, base_path)| locate_in(resolver, installed_dirs, file_name, base_path).map(|full| {
                 let mod_time = modified(&full);
                 (full, mod_time)
             }))
@@ -140,6 +156,10 @@ impl ModelCache {
         }
         resolved
     }
+}
+
+fn locate_in(resolver: &FilenameResolver, installed_dirs: &[PathBuf], file_name: &str, base_path: &str) -> Option<PathBuf> {
+    resolver.resolve_for_load(file_name, base_path).or_else(|| locate(installed_dirs, file_name))
 }
 
 fn load(plugins: &mut PluginManager, full: &Path, cache_dir: Option<&Path>) -> Option<S3dModel> {

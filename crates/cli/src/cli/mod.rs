@@ -9,6 +9,7 @@ pub mod jobset_run;
 mod misc;
 mod pcb;
 pub mod pcb_render;
+pub mod pcb_studio;
 mod sch;
 mod sch_jobs;
 mod sim;

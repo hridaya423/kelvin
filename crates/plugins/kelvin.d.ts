@@ -115,11 +115,11 @@ declare namespace kelvin {
   /** The properties of one item by name, as the properties panel names them, such as "Position X", "Orientation", "Net", "Diameter". */
   function properties(id: string): Record<string, any>;
 
-  /** Runs the whole DRC of the board; slow on a large board. kelvin.drc.local checks a region in milliseconds. */
+  /** Runs the whole DRC of the board; slow on a large board. kelvin.drc.local checks a region, much faster. */
   const drc: {
     (options?: object): Report;
     /** DRC of one area: box [x1, y1, x2, y2] in mm, the area around near, or the items of parts. Groups violations by rule, positions in mm. */
-    local(area: { box?: [number, number, number, number]; near?: Place; radius?: number; parts?: string[]; per_rule?: number }): { errors: number; warnings: number; took_ms: number; rules?: { rule: string; severity: string; count: number; hint: string; violations: { n: number; x: number; y: number; items: string; detail: string }[] }[] };
+    local(area: { box?: [number, number, number, number]; near?: Place; radius?: number; parts?: string[]; per_rule?: number }): { check: string; scope: string; revision: number; errors: number; warnings: number; took_ms: number; rules: { rule: string; severity: string; count: number; capped?: true; hint: string; violations: { n: number; x: number; y: number; items: string; detail: string }[] }[] };
   };
 
   /** Runs the whole ERC of the schematic. */

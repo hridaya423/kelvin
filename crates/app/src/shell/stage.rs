@@ -224,7 +224,7 @@ impl State {
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {
-            return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups, actions });
+            return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups, actions, stand_in: None });
         }
         let (kind, label) = match self.ui.view {
             View::Board | View::Board3d | View::Gerber | View::Footprint => tools::description(self, first)?,
@@ -243,7 +243,8 @@ impl State {
             Some(c) => (c.reference.clone(), c.value.clone()),
             None => (label, String::new()),
         };
-        Some(Selection { kind, reference, value, groups, actions })
+        let stand_in = (self.ui.view == View::Board).then(|| self.stand_in_note(first)).flatten();
+        Some(Selection { kind, reference, value, groups, actions, stand_in })
     }
 
     pub fn selection_bounds(&self) -> Option<(V2, V2)> {

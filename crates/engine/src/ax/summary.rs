@@ -13,8 +13,8 @@ use crate::sch::screen::SchItem;
 
 use super::check::Totals;
 use super::error::{AxError, Fault};
-use super::find::{net_class, net_stats};
-use super::names::Names;
+use super::find::{copper_layers, net_class, net_stats};
+use super::names::{Names, id_of, item_name, pad_label};
 use super::{Hint, mm, sch_mm};
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,7 +74,7 @@ pub enum Status {
 
 fn status(totals: Option<std::sync::Arc<Totals>>, revision: u64) -> Status {
     match totals {
-        Some(totals) => Status::Known(*totals),
+        Some(totals) => Status::Known((*totals).clone()),
         None => Status::Unknown(format!("not run at revision {revision}")),
     }
 }
@@ -134,7 +134,9 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
         if schematic.as_ref().is_some_and(|schematic| matches!(schematic.erc, Status::Unknown(_))) {
             next.push(Hint::new("check", "run ERC").arg("erc", true));
         }
-        next.push(Hint::new("summary", "look at one part, pad or net").arg("of", "<REF|REF.PAD|NET>"));
+        if let Some(largest) = largest_part(engine, names) {
+            next.push(Hint::new("summary", "look at one part, pad or net").arg("of", largest));
+        }
         next.push(Hint::new("render", "see the board"));
     } else if schematic.is_some() {
         next.push(Hint::new("check", "run ERC").arg("erc", true));
@@ -149,6 +151,13 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
         load_errors: engine.load_errors(),
         next,
     }
+}
+
+fn largest_part(engine: &Engine, names: &Names) -> Option<String> {
+    let (_, board) = engine.design().board.as_ref()?;
+    let boxes = names.part_boxes(board);
+    let index = (0..board.footprints.len()).filter(|&k| !names.is_duplicate(board.footprints[k].reference())).max_by_key(|&k| boxes[k].width() * boxes[k].height())?;
+    Some(board.footprints[index].reference().to_owned())
 }
 
 fn is_power(symbol: &crate::sch::symbol::Symbol) -> bool {
@@ -173,17 +182,27 @@ pub fn outline(board: &Board) -> Option<Box2I> {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(untagged)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Inspected {
     Part(PartFacts),
     Pad(PadFacts),
     Net(NetFacts),
     Symbol(SymbolFacts),
+    Item(ItemFacts),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ItemFacts {
+    pub item: String,
+    pub id: String,
+    pub net: String,
+    pub box_mm: [f64; 4],
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PartFacts {
     pub part: String,
+    pub id: String,
     pub value: String,
     pub footprint: String,
     pub x: f64,
@@ -245,14 +264,17 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     };
     if names.is_part(target) {
         let footprint = &board.footprints[names.part(target)? as usize];
-        let pads = footprint
-            .pads
-            .iter()
-            .map(|pad| PadRow { pad: format!("{target}.{}", pad.number), net: board.net_name(pad.net).to_owned(), x: mm(pad.pos.x.into()), y: mm(pad.pos.y.into()) })
+        let reference = footprint.reference();
+        let pads = (0..footprint.pads.len())
+            .map(|index| {
+                let pad = &footprint.pads[index];
+                PadRow { pad: pad_label(footprint, index), net: board.net_name(pad.net).to_owned(), x: mm(pad.pos.x.into()), y: mm(pad.pos.y.into()) }
+            })
             .collect();
-        let sheet = names.symbols(target).ok().and_then(|symbols| symbols.first()).map(|symbol| names.sheet(symbol.sheet).to_owned());
+        let sheet = names.symbols(reference).ok().and_then(|symbols| symbols.first()).map(|symbol| names.sheet(symbol.sheet).to_owned());
         let facts = PartFacts {
-            part: target.to_owned(),
+            part: reference.to_owned(),
+            id: footprint.uuid.to_string(),
             value: footprint.value().to_owned(),
             footprint: footprint.fpid.format(),
             x: mm(footprint.pos.x.into()),
@@ -263,10 +285,11 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
             sheet,
             pads,
         };
+        let name = if names.is_duplicate(reference) { format!("id:{}", footprint.uuid) } else { reference.to_owned() };
         let next = vec![
-            Hint::new("find", "the parts around it").arg("near", target).arg("radius", 3),
-            Hint::new("check", "DRC around it").arg("parts", serde_json::json!([target])),
-            Hint::new("render", "see it").arg("focus", target),
+            Hint::new("find", "the parts around it").arg("near", name.as_str()).arg("radius", 3),
+            Hint::new("check", "DRC around it").arg("parts", serde_json::json!([name])),
+            Hint::new("render", "see it").arg("focus", name.as_str()),
         ];
         return Ok((Inspected::Part(facts), next));
     }
@@ -275,21 +298,22 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
         let stats = net_stats(engine, board);
         let slot = code as usize;
         let mut pads = Vec::new();
+        let net = board.net_name(code).to_owned();
         for footprint in board.footprints.iter() {
-            for pad in footprint.pads.iter().filter(|pad| pad.net == code) {
-                pads.push(PadRow { pad: format!("{}.{}", footprint.reference(), pad.number), net: target.to_owned(), x: mm(pad.pos.x.into()), y: mm(pad.pos.y.into()) });
+            for (index, pad) in footprint.pads.iter().enumerate().filter(|(_, pad)| pad.net == code) {
+                pads.push(PadRow { pad: pad_label(footprint, index), net: net.clone(), x: mm(pad.pos.x.into()), y: mm(pad.pos.y.into()) });
             }
         }
         let facts = NetFacts {
-            net: target.to_owned(),
-            class: net_class(engine, target),
+            net: net.clone(),
+            class: net_class(engine, &net),
             unrouted: stats.unrouted[slot],
             tracks: stats.tracks[slot],
             vias: stats.vias[slot],
             length_mm: mm(stats.length[slot].round() as i64),
             pads,
         };
-        let next = vec![Hint::new("render", "see the net").arg("focus", target), Hint::new("find", "its tracks").arg("kind", "track").arg("net", target)];
+        let next = vec![Hint::new("render", "see the net").arg("focus", net.as_str()), Hint::new("find", "its tracks").arg("kind", "track").arg("net", net.as_str())];
         return Ok((Inspected::Net(facts), next));
     }
     if target.contains('.') && names.is_part(target.rsplit_once('.').map_or("", |(reference, _)| reference)) {
@@ -299,14 +323,14 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
         let size = pad.size(layer);
         let drill = pad.padstack.drill.size.x;
         let facts = PadFacts {
-            pad: target.to_owned(),
+            pad: pad_label(&board.footprints[footprint as usize], pads[0] as usize),
             net: board.net_name(pad.net).to_owned(),
             x: mm(pad.pos.x.into()),
             y: mm(pad.pos.y.into()),
             shape: shape_name(pad.shape(layer)).to_owned(),
             size_mm: [mm(size.x.into()), mm(size.y.into())],
             drill_mm: (drill > 0).then(|| mm(drill.into())),
-            layers: pad.padstack.layer_set.seq().into_iter().filter(|layer| layer.is_copper()).map(|layer| board.layer_name(layer)).collect(),
+            layers: copper_layers(board, pad.padstack.layer_set.seq()),
         };
         let next = vec![Hint::new("find", "what is close to the pad").arg("near", target).arg("radius", 1)];
         return Ok((Inspected::Pad(facts), next));
@@ -314,7 +338,24 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     if names.is_symbol(target) {
         return inspect_symbol(engine, names, target);
     }
-    Err(AxError::new(Fault::NotFound, Some(target), "no part, pad, net or symbol has this name", "find {ref: \"U*\"} lists parts, find {kind: net} lists nets"))
+    if let Some(item) = id_of(target).and_then(|uuid| engine.board_item(&uuid)) {
+        if let crate::pcb::expr::item::ItemId::Pad { footprint, pad } = item {
+            let name = pad_label(&board.footprints[footprint as usize], pad as usize);
+            return inspect(engine, names, &name);
+        }
+        let bbox = engine.ax().item_box(item).unwrap_or_default();
+        let net = match item {
+            crate::pcb::expr::item::ItemId::Track(index) => board.net_name(super::find::net_of(&board.tracks[index as usize])).to_owned(),
+            crate::pcb::expr::item::ItemId::Zone(index) => board.net_name(board.zones[index as usize].net).to_owned(),
+            _ => String::new(),
+        };
+        let facts = ItemFacts { item: item_name(board, item), id: item.uuid(board).to_string(), net, box_mm: [mm(bbox.left().into()), mm(bbox.top().into()), mm(bbox.right().into()), mm(bbox.bottom().into())] };
+        let next = vec![Hint::new("find", "what is close to it").arg("near", target).arg("radius", 1), Hint::new("render", "see it").arg("focus", target)];
+        return Ok((Inspected::Item(facts), next));
+    }
+    Err(AxError::new(Fault::NotFound, Some(target), "no part, pad, net, symbol or item id has this name", "find lists the parts and the nets")
+        .then(Hint::new("find", "the parts").arg("kind", "part"))
+        .then(Hint::new("find", "the nets").arg("kind", "net")))
 }
 
 fn inspect_symbol(engine: &Engine, names: &Names, target: &str) -> Result<(Inspected, Vec<Hint>), AxError> {

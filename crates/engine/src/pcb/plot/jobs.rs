@@ -120,32 +120,36 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
         .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
     match loaded {
-        Ok(mut board) => {
-            crate::pcb::text_vars::set_project(&mut board, file);
-            board.synchronize_properties();
-            let board_file = BoardFile::new(&absolute(file));
-            let project = fs::read_to_string(board_file.path.with_extension("kicad_pro"))
+        Ok(board) => {
+            let project = fs::read_to_string(BoardFile::new(&absolute(file)).path.with_extension("kicad_pro"))
                 .ok()
                 .and_then(|text| ProjectFile::parse(&text).ok());
-            if let Some(project) = &project {
-                board.design.max_error = project_max_error(project);
-            }
-            let connectivity = build_connectivity(&mut board);
-            let fab_line_width = project_fab_line_width(project.as_ref());
-            let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
-            let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &board, &sheet_name) };
-            let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
-            let visibility = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
-                .ok()
-                .and_then(|text| LocalSettings::parse(&text).ok())
-                .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
-            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width, hidden_items: Vec::new() })
+            Some(loaded_from(board, file, project))
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
             None
         }
     }
+}
+
+pub fn loaded_from(mut board: Board, file: &Path, project: Option<ProjectFile>) -> LoadedBoard {
+    crate::pcb::text_vars::set_project(&mut board, file);
+    board.synchronize_properties();
+    let board_file = BoardFile::new(&absolute(file));
+    if let Some(project) = &project {
+        board.design.max_error = project_max_error(project);
+    }
+    let connectivity = build_connectivity(&mut board);
+    let fab_line_width = project_fab_line_width(project.as_ref());
+    let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
+    let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &board, &sheet_name) };
+    let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
+    let visibility = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
+        .ok()
+        .and_then(|text| LocalSettings::parse(&text).ok())
+        .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
+    LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width, hidden_items: Vec::new() }
 }
 
 fn project_max_error(project: &ProjectFile) -> i32 {
@@ -276,7 +280,17 @@ fn output_directory_failed(reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
-    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    plot_svg(job, loaded, reporter)
+}
+
+pub fn export_svg_of(job: &ExportPcbSvg, loaded: LoadedBoard) -> JobOutcome {
+    let mut reporter = Reporter::default();
+    let code = plot_svg(job, loaded, &mut reporter);
+    JobOutcome { code, reporter }
+}
+
+fn plot_svg(job: &ExportPcbSvg, mut loaded: LoadedBoard, reporter: &mut Reporter) -> i32 {
     loaded.select_variant(&job.plot.variant);
     let single = job.gen_mode == SvgGenMode::Single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "svg", reporter);

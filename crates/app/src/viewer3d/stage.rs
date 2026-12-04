@@ -158,8 +158,9 @@ pub fn stage(s: &State) -> El {
             .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), building_detail(&viewer.stage()), true))
             .child(cancel_button(s)),
     };
-    let area = el().key("viewer3d-stage").w_full().h_full().fill(s.theme.c.ground);
-    if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)) } else { area.center().child(content) }
+    let ground = if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.look.preset) } else { s.theme.c.ground };
+    let area = el().key("viewer3d-stage").w_full().h_full().fill(ground);
+    if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)).child(super::look_bar::look_bar(s)) } else { area.center().child(content) }
 }
 
 fn building_detail(stage: &str) -> String {
@@ -173,30 +174,40 @@ fn building_detail(stage: &str) -> String {
 const MISSING_LISTED: usize = 12;
 
 fn missing_models(s: &State) -> Option<El> {
-    let missing = &s.viewer3d.built.as_ref()?.missing;
-    if missing.is_empty() {
-        return None;
+    let built = s.viewer3d.built.as_ref()?;
+    let board = &built.adapter.board;
+    let shown: Vec<_> = built.stand_ins.iter().filter(|part| built.adapter.is_footprint_shown(&board.footprints[part.footprint])).collect();
+    let (title, mut lines) = super::stand_ins::summary(&shown, &built.missing)?;
+    if lines.len() > MISSING_LISTED {
+        let more = lines.len() - MISSING_LISTED;
+        lines.truncate(MISSING_LISTED);
+        lines.push(format!("and {more} more"));
     }
     let c = &s.theme.c;
-    let mut lines: Vec<String> = missing.iter().take(MISSING_LISTED).map(|(reference, tried)| format!("{reference}: {tried}")).collect();
-    if missing.len() > MISSING_LISTED {
-        lines.push(format!("and {} more", missing.len() - MISSING_LISTED));
+    let marked = s.viewer3d.mark_synthesized;
+    let mut pill = crate::shell::chrome::pill(c)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .role("status")
+        .label(title.clone())
+        .child(el().size(8.0, 8.0).radius(crate::theme::radius::FULL).fill(c.warning))
+        .child(text(title).font(ty::LABEL).color(c.ink));
+    if !shown.is_empty() {
+        let action = if marked { "Press to stop highlighting the synthesized parts." } else { "Press to highlight the synthesized parts." };
+        lines.push(action.to_owned());
+        pill = pill
+            .role("button")
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .press(c.pressed)
+            .focusable(true)
+            .on_press(|s: &mut State| s.toggle_synthesized_marks());
+        if marked {
+            pill = pill.fill(c.active);
+        }
     }
-    let title = if missing.len() == 1 { "1 3D model not found".to_owned() } else { format!("{} 3D models not found", missing.len()) };
-    Some(
-        row().key("viewer3d-missing").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(
-            crate::shell::chrome::pill(c)
-                .px(12.0)
-                .gap(8.0)
-                .items_center()
-                .help(lines.join("
-"))
-                .role("status")
-                .label(title.clone())
-                .child(el().size(8.0, 8.0).radius(crate::theme::radius::FULL).fill(c.warning))
-                .child(text(title).font(ty::LABEL).color(c.ink)),
-        ),
-    )
+    Some(row().key("viewer3d-missing").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(pill.help(lines.join("\n"))))
 }
 
 pub fn status(s: &State) -> Option<El> {

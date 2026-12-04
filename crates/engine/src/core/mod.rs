@@ -106,6 +106,8 @@ mod pcb_create;
 mod pcb_dimension;
 mod pcb_table_board;
 mod pcb_via;
+mod stitch_vias;
+mod stackup_preset;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
@@ -828,7 +830,7 @@ impl Engine {
         self.board_items().get(uuid).copied()
     }
 
-    fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+    pub(crate) fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
         let board = self.design.pcb();
         self.board_items.get(self.revision, || board_item_map(board))
     }
@@ -886,6 +888,11 @@ impl Engine {
 
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
+        let entry = if redo { self.redo.last() } else { self.undo.last() }?;
+        Some((&entry.label, &entry.author))
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
@@ -1282,6 +1289,10 @@ impl Engine {
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
+    }
+
+    pub fn route_meter(&mut self) -> Option<crate::router::router_tool::RouteMeter> {
+        self.route.tool.as_mut().and_then(|tool| tool.meter())
     }
 
     pub fn courtyard_conflicts(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {

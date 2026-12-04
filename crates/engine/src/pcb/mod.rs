@@ -32,6 +32,7 @@ pub mod footprint_variant;
 pub mod generator;
 pub mod group;
 pub mod image;
+pub mod impedance;
 pub mod item;
 pub mod item_bbox;
 pub mod item_hit;

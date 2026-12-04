@@ -2,6 +2,11 @@ use serde::Serialize;
 
 use crate::core::{ArgDef, ArgKind, COMMANDS, QUERIES, VCS_QUERIES};
 
+use super::Hint;
+use super::edit::schematic_side;
+use super::error::AxError;
+use super::units::{Measure, doc_kind, measure};
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Doc {
     pub name: String,
@@ -27,31 +32,49 @@ pub fn engine_docs() -> Vec<Doc> {
 }
 
 fn doc(name: &str, via: &'static str, about: &str, args: &[ArgDef]) -> Doc {
-    Doc { name: name.to_owned(), via, about: squash(about), args: args.iter().map(arg).collect() }
+    let mut seen = std::collections::HashSet::new();
+    let args = args.iter().filter(|def| seen.insert(def.name)).map(|def| arg(def, about, schematic_side(name))).collect();
+    Doc { name: name.to_owned(), via, about: in_mm(&squash(about)), args }
 }
 
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn arg(def: &ArgDef) -> DocArg {
+fn in_mm(text: &str) -> String {
+    [(" in schematic units (100 nm)", " in mm"), ("in schematic units", "in mm"), ("in internal units", "in mm"), (", in nanometres", ", in mm"), ("in nanometres", "in mm"), ("Lengths are in nanometres", "Lengths are in mm")]
+        .into_iter()
+        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+}
+
+fn default_in_mm(default: &str, unit: Measure) -> String {
+    match (unit, default.parse::<f64>()) {
+        (Measure::Nm, Ok(value)) => format!("{}", value / 1e6),
+        (Measure::Sch, Ok(value)) => format!("{}", value / 1e4),
+        _ => default.to_owned(),
+    }
+}
+
+fn arg(def: &ArgDef, about: &str, schematic: bool) -> DocArg {
     let kind = match def.kind {
         ArgKind::Id => "id",
         ArgKind::Ids => "id[]",
         ArgKind::Text => "text",
         ArgKind::Texts => "text[]",
         ArgKind::Integer => "int",
-        ArgKind::Box => "[x1,y1,x2,y2] nm",
+        ArgKind::Box => "[x1,y1,x2,y2]",
         ArgKind::Json => "json",
         ArgKind::Bool => "bool",
-        ArgKind::Point => "[x,y] nm",
-        ArgKind::Points => "[x,y][] nm",
-        ArgKind::Anchor => "[x,y] nm or \"REF:PIN\"",
+        ArgKind::Point => "[x,y]",
+        ArgKind::Points => "[x,y][]",
+        ArgKind::Anchor => "[x,y] or \"REF:PIN\"",
         ArgKind::Anchors => "anchor[]",
         ArgKind::Angle => "0|90|180|270",
         ArgKind::FieldEdits => "{reference,field,value}[]",
         ArgKind::Number => "number",
     };
+    let unit = measure(about, def, schematic);
+    let kind = doc_kind(unit, def.kind).unwrap_or(kind);
     let kind = if def.values.is_empty() { kind.to_owned() } else { def.values.join("|") };
     let need = match (def.required, def.default) {
         (true, _) => "required",
@@ -59,13 +82,21 @@ fn arg(def: &ArgDef) -> DocArg {
         (false, None) => "optional",
     };
     let about = match def.default {
-        Some(default) => format!("{} Default {default}.", squash(def.description)),
-        None => squash(def.description),
+        Some(default) => format!("{} Default {}.", in_mm(&squash(def.description)), default_in_mm(default, unit)),
+        None => in_mm(&squash(def.description)),
     };
     DocArg { name: def.name.to_owned(), kind, need, about }
 }
 
 const STOP_WORDS: [&str; 12] = ["a", "an", "the", "to", "of", "on", "and", "or", "for", "with", "by", "from"];
+
+pub fn unknown_name(error: AxError, name: &str, what: &str) -> AxError {
+    let words = name.replace(['.', '_'], " ");
+    match search(&engine_docs(), &words, 1).0 {
+        0 => AxError { hint: format!("search with words of what the {what} does, such as the object (track, zone, symbol) and the action (move, set, add)"), ..error },
+        _ => AxError { hint: format!("search finds {what}s with these words"), ..error }.then(Hint::new("search", "names with these words").arg("query", words)),
+    }
+}
 
 pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d Doc>) {
     let words: Vec<String> = query

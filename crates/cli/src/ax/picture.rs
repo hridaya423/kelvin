@@ -1,15 +1,20 @@
-use kelvin_engine::ax::{AxError, Checked, Fault, Report, Scope, mm, sch_mm};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use kelvin_engine::ax::{AxError, CheckArgs, CheckJob, Checked, Fault, Hint, Report, Violation, drawing_box, mm, sch_mm};
 use kelvin_engine::core::Engine;
 use kelvin_engine::font::{Glyph, Metrics, TextAttributes, get_font};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
-use kelvin_engine::pcb::item_bbox::pad_bbox;
+use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::item_bbox::track_bbox;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
-use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions};
+use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, flash_reads_connectivity};
 use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene, sheet_nets};
 use kelvin_render::{Camera, Emphasis, Handle, Headless, LayerId, LayerStyle, Scene, Shape};
 use serde::{Deserialize, Serialize};
@@ -22,17 +27,19 @@ const LABEL_PX: f64 = 16.0;
 const MARK_NUMBERS: usize = 3;
 const MAX_LABELS: usize = 400;
 const SCH_IU_PER_MM: f64 = 10_000.0;
+const PATCH_ZOOM: f64 = 1e-5;
 
 #[derive(Default)]
 pub struct Views {
     gpu: Option<Headless>,
     board: Option<BoardView>,
     sheet: Option<SheetView>,
-    pub(super) checked: Option<Report>,
 }
 
 struct BoardView {
     revision: u64,
+    board: Arc<Board>,
+    inputs: Inputs,
     scene: BoardScene,
     overlay: Overlay,
 }
@@ -106,56 +113,80 @@ pub struct Picture {
     pub drawn: Vec<String>,
 }
 
-pub fn render(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<(Picture, Vec<u8>), AxError> {
+pub enum Drawing {
+    Done(Picture, Vec<u8>),
+    Board(Box<BoardDraw>),
+}
+
+impl Drawing {
+    pub fn finish(self, views: &mut Views) -> Result<(Picture, Vec<u8>), AxError> {
+        match self {
+            Drawing::Done(picture, png) => Ok((picture, png)),
+            Drawing::Board(draw) => draw.run(views),
+        }
+    }
+}
+
+pub struct BoardDraw {
+    revision: u64,
+    board: Arc<Board>,
+    inputs: Option<Inputs>,
+    frame: Box2I,
+    size: u32,
+    lit: Vec<(ItemId, Emphasis)>,
+    layers: Vec<Annotated>,
+    mark: Option<(String, V2)>,
+}
+
+enum Annotated {
+    Labels(Vec<(String, V2)>, String),
+    Lines(Vec<(V2, V2)>, String),
+    Drc(Spots),
+}
+
+enum Spots {
+    Held(Arc<Report>),
+    Numbered(CheckJob),
+    Aside(CheckJob),
+}
+
+pub fn start(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<Drawing, AxError> {
     let size = args.size.unwrap_or(DEFAULT_SIZE);
     if !(64..=4096).contains(&size) {
         return Err(AxError::argument("size", format!("{size} is outside 64 to 4096"), "leave it out for 1024 pixels"));
     }
     let design = engine.design();
-    let spot = match args.violation {
-        Some(n) => Some(spot(engine, views, n)?),
-        None => None,
-    };
+    let spot = args.violation.map(|n| engine.ax().violation(n)).transpose()?;
     let names = engine.ax();
     let symbol = args.focus.as_deref().filter(|name| names.names().is_symbol(name) && !names.names().is_part(name) && !names.names().is_net(name));
     let view = match (args.view, &spot, symbol) {
         (Some(view), _, _) => view,
-        (None, Some((Checked::Erc, ..)), _) | (None, None, Some(_)) => View::Schematic,
+        (None, Some(Violation { check: Checked::Erc, .. }), _) | (None, None, Some(_)) => View::Schematic,
         (None, ..) if design.board.is_none() => View::Schematic,
         (None, ..) => View::Board,
     };
     if args.sheet.is_some() && view == View::Board {
         return Err(AxError::argument("sheet", "sheet picks a schematic page", "pass view: schematic with it"));
     }
-    if let Some((check, ..)) = &spot
-        && (*check == Checked::Erc) != (view == View::Schematic)
+    if let Some(violation) = &spot
+        && (violation.check == Checked::Erc) != (view == View::Schematic)
     {
         return Err(AxError::argument("view", "the violation belongs to the other view", "leave view out to draw the violation where it is"));
     }
     match view {
-        View::Board => render_board(engine, views, &args, spot, size),
-        View::Schematic => render_sheet(engine, views, &args, spot, size),
+        View::Board => Ok(Drawing::Board(Box::new(board_draw(engine, views, &args, spot, size)?))),
+        View::Schematic => render_sheet(engine, views, &args, spot, size).map(|(picture, png)| Drawing::Done(picture, png)),
     }
 }
 
-fn spot(engine: &Engine, views: &Views, n: usize) -> Result<(Checked, Option<usize>, V2), AxError> {
-    let Some(report) = views.checked.as_ref().filter(|report| report.revision == engine.revision()) else {
-        return Err(AxError::new(Fault::NotFound, Some("violation"), "no check ran on this revision of the design", "run check first; its violations are numbered"));
-    };
-    match report.spots.get(n.wrapping_sub(1)) {
-        Some(&(sheet, at)) => Ok((report.check, sheet, at)),
-        None => Err(AxError::argument("violation", format!("the last check found {} violations", report.spots.len()), "pass a number from its list")),
-    }
-}
-
-fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
-    let (_, board) = engine.design().board.as_ref().ok_or_else(AxError::no_board)?;
-    let board: &Board = board;
+fn board_draw(engine: &Engine, views: &Views, args: &RenderArgs, spot: Option<Violation>, size: u32) -> Result<BoardDraw, AxError> {
+    let (_, shared) = engine.design().board.as_ref().ok_or_else(AxError::no_board)?;
+    let board: &Board = shared;
     let ax = engine.ax();
     let names = ax.names();
     let mut lit: Vec<(ItemId, Emphasis)> = Vec::new();
-    let mut frame = match (&args.focus, spot, args.area) {
-        (Some(name), None, None) if names.is_part(name) => {
+    let mut frame = match (&args.focus, &spot, args.area) {
+        (Some(name), None, None) if names.is_part(name) && !names.is_net(name) => {
             let index = names.part(name)? as usize;
             lit.push((ItemId::Footprint(index), Emphasis::Highlight));
             names.part_boxes(board)[index]
@@ -165,94 +196,149 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
             lit = net_items(board, code);
             ax.net_box(name)?
         }
-        (Some(name), None, None) if name.contains('.') => {
-            let (footprint, pads) = names.pads(board, name)?;
-            let footprint = footprint as usize;
-            lit.extend(pads.iter().map(|&pad| (ItemId::FpPad(footprint, pad as usize), Emphasis::Highlight)));
-            pads.iter().map(|&pad| pad_bbox(&board.footprints[footprint].pads[pad as usize], board.design.max_error)).reduce(|mut a, b| *a.merge(&b)).expect("a pad name names a pad")
+        (Some(name), None, None) if !names.is_symbol(name) || names.is_part(name) || name.contains('.') || name.starts_with("id:") => {
+            let mut frame: Option<Box2I> = None;
+            for item in ax.board_items_named(name)? {
+                if let Some(lit_item) = scene_item(item) {
+                    lit.push((lit_item, Emphasis::Highlight));
+                }
+                if let Some(bbox) = ax.item_box(item) {
+                    frame = Some(frame.map_or(bbox, |mut frame| *frame.merge(&bbox)));
+                }
+            }
+            frame.ok_or_else(|| AxError::new(Fault::Refused, Some(name), "the item has no place on the board", "render the whole board instead"))?
         }
         (Some(name), None, None) => return Err(unknown(name, names.is_symbol(name))),
-        (None, Some((_, _, at)), None) => around(at, SPOT_SPAN_MM * 1e6),
+        (None, Some(violation), None) => {
+            let mut frame = around(violation.at, SPOT_SPAN_MM * 1e6);
+            frame.merge(&violation.frame);
+            frame
+        }
         (None, None, Some(area)) => mm_box(area, 1e6),
-        (None, None, None) => ax.outline().or_else(|| board_bounds(views, engine)).ok_or_else(|| AxError::new(Fault::Refused, None, "the board draws nothing", "open a board with an outline or items"))?,
+        (None, None, None) => ax.outline().or_else(|| content_box(board, names)).ok_or_else(|| AxError::new(Fault::Refused, None, "the board draws nothing", "open a board with an outline or items"))?,
         _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
     };
+    if args.focus.is_some()
+        && args.annotate.contains(&Annotation::Drc)
+        && let Some(report) = ax.last_check().filter(|report| report.check == Checked::Drc)
+    {
+        let focus = frame;
+        for spot in report.spots.iter().filter(|spot| focus.contains(spot.at)) {
+            frame.merge(&spot.frame);
+        }
+    }
     pad_frame(&mut frame, 1e6);
     let revision = engine.revision();
-    if views.board.as_ref().is_none_or(|view| view.revision != revision) {
-        views.board = Some(board_view(engine, board, revision));
-    }
-    let mut drawn = Vec::new();
-    let checked = if args.annotate.contains(&Annotation::Drc) { Some(drc_spots(engine, views, frame)?) } else { None };
-    let gpu = gpu(&mut views.gpu)?;
-    let view = views.board.as_mut().expect("the board view was just built");
-    let (px, camera, pixels) = camera(frame, size);
-    view.scene.set_zoom(camera.pixels_per_nm);
-    let overlay = view.overlay;
-    let scene = &mut view.scene;
-    let mut added: Vec<Handle> = Vec::new();
-    if !lit.is_empty() {
-        for &(item, emphasis) in &lit {
-            scene.set_emphasis(item, emphasis);
-        }
-        scene.scene.dim_normal = true;
-    }
+    let fresh = views.board.as_ref().is_some_and(|view| view.revision == revision);
+    let mut layers = Vec::new();
     for annotation in &args.annotate {
-        match annotation {
+        layers.push(match annotation {
             Annotation::Refs => {
                 let boxes = names.part_boxes(board);
                 let mut parts: Vec<usize> = (0..board.footprints.len()).filter(|&k| boxes[k].intersects(&frame)).collect();
                 parts.sort_by_key(|&k| std::cmp::Reverse(boxes[k].width() * boxes[k].height()));
                 parts.truncate(MAX_LABELS);
-                for &k in &parts {
-                    label(&mut scene.scene, overlay, &mut added, board.footprints[k].reference(), boxes[k].centre(), px);
-                }
-                drawn.push(format!("refs: {}", parts.len()));
+                let labels: Vec<(String, V2)> = parts.iter().map(|&k| (board.footprints[k].reference().to_owned(), boxes[k].centre())).collect();
+                let said = format!("refs: {}", labels.len());
+                Annotated::Labels(labels, said)
             }
             Annotation::Nets => {
-                let anchors = net_anchors(board, frame);
-                for (code, at) in &anchors {
-                    label(&mut scene.scene, overlay, &mut added, board.net_name(*code), *at, px);
-                }
-                drawn.push(format!("nets: {}", anchors.len()));
+                let labels: Vec<(String, V2)> = net_anchors(board, frame).into_iter().map(|(code, at)| (board.net_name(code).to_owned(), at)).collect();
+                let said = format!("nets: {}", labels.len());
+                Annotated::Labels(labels, said)
             }
             Annotation::Ratsnest => {
-                let edges = ratsnest(engine, board);
-                let mut shown = 0;
-                for (a, b) in edges.into_iter().filter(|&(a, b)| frame.intersects_segment(a, b)) {
-                    added.push(scene.scene.insert(overlay.ratsnest, &Shape::Segment { a, b, width: px(1.5) }));
-                    shown += 1;
-                }
-                drawn.push(format!("ratsnest: {shown} lines"));
+                let lines: Vec<(V2, V2)> = ratsnest(engine, board).into_iter().filter(|&(a, b)| frame.intersects_segment(a, b)).collect();
+                let said = format!("ratsnest: {} lines", lines.len());
+                Annotated::Lines(lines, said)
             }
-            Annotation::Drc => {
-                let (spots, source) = checked.as_ref().expect("drc spots were gathered");
-                let shown: Vec<(usize, V2)> = spots.iter().copied().filter(|&(_, at)| frame.contains(at)).collect();
-                for &(_, at) in &shown {
-                    ring(&mut scene.scene, overlay, &mut added, at, px);
+            Annotation::Drc => Annotated::Drc(drc_spots(engine, frame)?),
+        });
+    }
+    Ok(BoardDraw {
+        revision,
+        board: shared.clone(),
+        inputs: (!fresh).then(|| inputs_of(engine, board)),
+        frame,
+        size,
+        lit,
+        layers,
+        mark: spot.map(|violation| (violation.n.to_string(), violation.at)),
+    })
+}
+
+impl BoardDraw {
+    fn run(self, views: &mut Views) -> Result<(Picture, Vec<u8>), AxError> {
+        let BoardDraw { revision, board, inputs, frame, size, lit, layers, mark: spot } = self;
+        if let Some(inputs) = inputs {
+            views.board = Some(board_view(board, inputs, revision, views.board.take()));
+        }
+        let gpu = gpu(&mut views.gpu)?;
+        let view = views.board.as_mut().expect("a board view at this revision is held");
+        let (px, camera, pixels) = camera(frame, size);
+        view.scene.set_zoom(camera.pixels_per_nm);
+        let overlay = view.overlay;
+        let scene = &mut view.scene;
+        let mut added: Vec<Handle> = Vec::new();
+        let mut drawn = Vec::new();
+        if !lit.is_empty() {
+            for &(item, emphasis) in &lit {
+                scene.set_emphasis(item, emphasis);
+            }
+            scene.scene.dim_normal = true;
+        }
+        for layer in layers {
+            match layer {
+                Annotated::Labels(labels, said) => {
+                    for (text, at) in &labels {
+                        label(&mut scene.scene, overlay, &mut added, text, *at, px);
+                    }
+                    drawn.push(said);
                 }
-                for (numbers, at) in clustered(&shown, px(80.0), px(40.0)) {
-                    label(&mut scene.scene, overlay, &mut added, &numbers, beside(at, px), px);
+                Annotated::Lines(lines, said) => {
+                    for (a, b) in lines {
+                        added.push(scene.scene.insert(overlay.ratsnest, &Shape::Segment { a, b, width: px(1.5) }));
+                    }
+                    drawn.push(said);
                 }
-                drawn.push(format!("drc: {} violations from {source}", shown.len()));
+                Annotated::Drc(spots) => {
+                    let (report, numbered, source) = match spots {
+                        Spots::Held(report) => {
+                            let source = format!("the check at revision {}", report.revision);
+                            (report, true, source)
+                        }
+                        Spots::Numbered(job) => (Arc::new(job.run()), true, "a new DRC of this frame; violation numbers now follow it".to_owned()),
+                        Spots::Aside(job) => (Arc::new(job.run_aside()), false, "a DRC of this frame, unnumbered: the numbers of the last check belong to its ERC".to_owned()),
+                    };
+                    let shown: Vec<(usize, V2)> = report.spots.iter().enumerate().map(|(k, spot)| (k + 1, spot.at)).filter(|&(_, at)| frame.contains(at)).collect();
+                    for &(_, at) in &shown {
+                        ring(&mut scene.scene, overlay, &mut added, at, px);
+                    }
+                    if numbered {
+                        for (numbers, at) in clustered(&shown, px(80.0), px(40.0)) {
+                            label(&mut scene.scene, overlay, &mut added, &numbers, beside(at, px), px);
+                        }
+                    }
+                    drawn.push(format!("drc: {} violations from {source}", shown.len()));
+                }
             }
         }
+        if let Some((text, at)) = spot {
+            mark(&mut scene.scene, overlay, &mut added, &text, at, px);
+        }
+        for &handle in &added {
+            scene.scene.set_emphasis(handle, Emphasis::Keep);
+        }
+        let png = gpu.png(&mut scene.scene, &camera, pixels);
+        for handle in added {
+            scene.scene.remove(handle);
+        }
+        if !lit.is_empty() {
+            scene.scene.clear_emphasis();
+        }
+        let picture = Picture { view: View::Board, sheet: None, box_mm: box_mm(frame, 1e6), size: [pixels.0, pixels.1], revision, drawn };
+        Ok((picture, png))
     }
-    if let Some((_, _, at)) = spot {
-        mark(&mut scene.scene, overlay, &mut added, &args.violation.unwrap_or_default().to_string(), at, px);
-    }
-    for &handle in &added {
-        scene.scene.set_emphasis(handle, Emphasis::Keep);
-    }
-    let png = gpu.png(&mut scene.scene, &camera, pixels);
-    for handle in added {
-        scene.scene.remove(handle);
-    }
-    if !lit.is_empty() {
-        scene.scene.clear_emphasis();
-    }
-    let picture = Picture { view: View::Board, sheet: None, box_mm: box_mm(frame, 1e6), size: [pixels.0, pixels.1], revision, drawn };
-    Ok((picture, png))
 }
 
 fn gpu(held: &mut Option<Headless>) -> Result<&mut Headless, AxError> {
@@ -267,26 +353,94 @@ fn unknown(name: &str, symbol: bool) -> AxError {
     if symbol {
         return AxError::argument("focus", format!("{name} is a symbol without a footprint on the board"), "pass view: schematic to see the symbol");
     }
-    AxError::new(Fault::NotFound, Some(name), "no part, pad or net has this name", "find lists parts; find {kind: net} lists nets")
+    AxError::new(Fault::NotFound, Some(name), "no part, pad or net has this name", "find lists the parts and the nets").then(Hint::new("find", "the parts").arg("kind", "part")).then(Hint::new("find", "the nets").arg("kind", "net"))
 }
 
-fn board_bounds(views: &Views, engine: &Engine) -> Option<Box2I> {
-    views.board.as_ref().filter(|view| view.revision == engine.revision()).and_then(|view| view.scene.bounds()).map(|(lo, hi)| Box2I::by_corners(lo, hi))
+fn content_box(board: &Board, names: &kelvin_engine::ax::Names) -> Option<Box2I> {
+    let boxes = names.whole_boxes(board).iter().copied().chain(board.tracks.iter().map(|track| track_bbox(board, track))).chain(board.drawings.iter().filter_map(|drawing| drawing_box(board, None, drawing)));
+    boxes.reduce(|mut hull, bbox| *hull.merge(&bbox))
 }
 
-fn board_view(engine: &Engine, board: &Board, revision: u64) -> BoardView {
-    let inputs = match engine.design().connectivity() {
+fn scene_item(item: kelvin_engine::pcb::expr::item::ItemId) -> Option<ItemId> {
+    use kelvin_engine::pcb::expr::item::ItemId as Engine;
+    Some(match item {
+        Engine::Footprint(f) => ItemId::Footprint(f as usize),
+        Engine::Pad { footprint, pad } => ItemId::FpPad(footprint as usize, pad as usize),
+        Engine::Track(t) => ItemId::Track(t as usize),
+        Engine::Zone(z) => ItemId::Zone(z as usize),
+        Engine::Drawing(d) => ItemId::Drawing(d as usize),
+        Engine::Field { footprint, field } => ItemId::FpField(footprint as usize, field as usize),
+        Engine::FpDrawing { footprint, drawing } => ItemId::FpDrawing(footprint as usize, drawing as usize),
+        _ => return None,
+    })
+}
+
+fn inputs_of(engine: &Engine, board: &Board) -> Inputs {
+    match engine.design().connectivity() {
         Some(connectivity) => Inputs::from_connectivity(board, connectivity),
         None => {
             let mut connected = board.clone();
             let connectivity = ConnectivityData::build(&mut connected);
             Inputs::from_connectivity(&connected, &connectivity)
         }
-    };
-    let view = ViewOptions { palette: Palette::KiCad, ..ViewOptions::default() };
-    let mut scene = BoardScene::build(board, &inputs, view, 1e-5);
+    }
+}
+
+fn view_options() -> ViewOptions {
+    ViewOptions { palette: Palette::KiCad, ..ViewOptions::default() }
+}
+
+fn board_view(board: Arc<Board>, inputs: Inputs, revision: u64, held: Option<BoardView>) -> BoardView {
+    if let Some(held) = held
+        && let Some(changed) = changed_items(&held.board, &board)
+    {
+        let BoardView { board: old, inputs: before, scene, overlay, .. } = held;
+        if let Ok(mut scene) = scene.patched(&old, &board, &inputs, view_options(), PATCH_ZOOM, &changed) {
+            let flipped: HashSet<Kiid> = inputs.unconnected.symmetric_difference(&before.unconnected).map(|&(uuid, _)| uuid).collect();
+            let changed: HashSet<Kiid> = changed.into_iter().collect();
+            let stale: Vec<ItemId> = flashed_items(&board).filter(|&(item, uuid)| flipped.contains(&uuid) && !changed.contains(&uuid) && flash_reads_connectivity(&board, item)).map(|(item, _)| item).collect();
+            scene.update_items(&board, &inputs, &stale);
+            return BoardView { revision, board, inputs, scene, overlay };
+        }
+    }
+    let mut scene = BoardScene::build(&board, &inputs, view_options(), PATCH_ZOOM);
     let overlay = Overlay::add(&mut scene.scene);
-    BoardView { revision, scene, overlay }
+    BoardView { revision, board, inputs, scene, overlay }
+}
+
+fn flashed_items(board: &Board) -> impl Iterator<Item = (ItemId, Kiid)> + '_ {
+    let vias = board.tracks.iter().enumerate().filter_map(|(t, track)| match track {
+        BoardTrack::Via(via) => Some((ItemId::Track(t), via.uuid)),
+        BoardTrack::Track(_) => None,
+    });
+    let pads = board.footprints.iter().enumerate().flat_map(|(f, footprint)| footprint.pads.iter().enumerate().map(move |(p, pad)| (ItemId::FpPad(f, p), pad.uuid)));
+    vias.chain(pads)
+}
+
+fn changed_items(old: &Board, new: &Board) -> Option<Vec<Kiid>> {
+    if (&old.layers, old.enabled_layers, old.copper_layer_count, &old.nets, &old.design) != (&new.layers, new.enabled_layers, new.copper_layer_count, &new.nets, &new.design) {
+        return None;
+    }
+    let held: HashMap<Kiid, &Footprint> = old.footprints.iter().map(|footprint| (footprint.uuid, &**footprint)).collect();
+    let mut changed: Vec<Kiid> = new.footprints.iter().filter(|footprint| held.get(&footprint.uuid).is_none_or(|was| !std::ptr::eq(*was, &***footprint) && **was != ***footprint)).map(|footprint| footprint.uuid).collect();
+    let kept: HashSet<Kiid> = new.footprints.iter().map(|footprint| footprint.uuid).collect();
+    changed.extend(old.footprints.iter().map(|footprint| footprint.uuid).filter(|uuid| !kept.contains(uuid)));
+    changed.extend(changed_in(&old.tracks, &new.tracks, BoardTrack::uuid));
+    changed.extend(changed_in(&old.drawings, &new.drawings, |drawing| drawing.uuid()));
+    changed.extend(changed_in(&old.zones, &new.zones, |zone| zone.uuid));
+    changed.extend(changed_in(&old.points, &new.points, |point| point.uuid));
+    Some(changed)
+}
+
+fn changed_in<T: PartialEq>(old: &[T], new: &[T], uuid: impl Fn(&T) -> Kiid) -> Vec<Kiid> {
+    if std::ptr::eq(old, new) {
+        return Vec::new();
+    }
+    let held: HashMap<Kiid, &T> = old.iter().map(|item| (uuid(item), item)).collect();
+    let kept: HashSet<Kiid> = new.iter().map(&uuid).collect();
+    let mut changed: Vec<Kiid> = new.iter().filter(|item| held.get(&uuid(item)).is_none_or(|was| *was != *item)).map(&uuid).collect();
+    changed.extend(old.iter().map(&uuid).filter(|id| !kept.contains(id)));
+    changed
 }
 
 fn net_items(board: &Board, code: i32) -> Vec<(ItemId, Emphasis)> {
@@ -344,20 +498,17 @@ fn ratsnest(engine: &Engine, board: &Board) -> Vec<(V2, V2)> {
     edges.into_iter().filter(|edge| edge.visible).map(|edge| (edge.source_pos, edge.target_pos)).collect()
 }
 
-fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, String), AxError> {
-    let revision = engine.revision();
-    let fresh = views.checked.as_ref().is_some_and(|report| report.check == Checked::Drc && report.revision == revision);
-    let source = if fresh {
-        format!("the check at revision {revision}")
-    } else {
-        views.checked = Some(engine.ax().drc(&Scope::Area(frame), 0)?);
-        "a new DRC of this box; violation numbers now follow it".to_owned()
-    };
-    let report = views.checked.as_ref().expect("a DRC report is held");
-    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), source))
+fn drc_spots(engine: &Engine, frame: Box2I) -> Result<Spots, AxError> {
+    let ax = engine.ax();
+    let args = CheckArgs { area: Some(box_mm(frame, 1e6)), per_rule: Some(0), ..CheckArgs::default() };
+    Ok(match ax.last_check() {
+        Some(report) if report.check == Checked::Drc => Spots::Held(report),
+        Some(_) => Spots::Aside(ax.check(&args)?),
+        None => Spots::Numbered(ax.check(&args)?),
+    })
 }
 
-fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
+fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<Violation>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
     let schematic = engine.design().schematic.as_ref().ok_or_else(AxError::no_schematic)?;
     if !args.annotate.is_empty() {
         return Err(AxError::argument("annotate", "annotations draw on the board", "leave annotate out for a schematic sheet"));
@@ -374,7 +525,7 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
             AxError::argument("sheet", format!("no sheet has page number {page}"), format!("the pages are {}", pages.join(", ")))
         })?,
         (None, Some(symbol), _) => symbol.sheet,
-        (None, None, Some((_, Some(sheet), _))) => sheet,
+        (None, None, Some(Violation { sheet: Some(sheet), .. })) => sheet,
         _ => 0,
     };
     let revision = engine.revision();
@@ -396,7 +547,7 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
                 AxError::new(Fault::Refused, args.focus.as_deref(), "the symbol draws nothing on its sheet", "render the whole sheet instead")
             })?
         }
-        (None, Some((_, _, at)), None) => around(at, SPOT_SPAN_MM * SCH_IU_PER_MM),
+        (None, Some(violation), None) => around(violation.at, SPOT_SPAN_MM * SCH_IU_PER_MM),
         (None, None, Some(area)) => mm_box(area, SCH_IU_PER_MM),
         (None, None, None) => Box2I::by_corners(V2::ZERO, view.built.page_size),
         _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
@@ -408,8 +559,8 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
         view.built.scene.set_emphasis(handle, Emphasis::Highlight);
     }
     view.built.scene.dim_normal = !lit.is_empty();
-    if let Some((_, _, at)) = spot {
-        mark(&mut view.built.scene, view.overlay, &mut added, &args.violation.unwrap_or_default().to_string(), at, px);
+    if let Some(violation) = spot {
+        mark(&mut view.built.scene, view.overlay, &mut added, &violation.n.to_string(), violation.at, px);
     }
     for &handle in &added {
         view.built.scene.set_emphasis(handle, Emphasis::Keep);

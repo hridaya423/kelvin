@@ -370,8 +370,9 @@ fn the_facade_answers_in_names_and_millimetres() {
     let mut engine = engine("facade");
     let found = value(go(&mut engine, "const f = kelvin.find({ref: 'R*'}); return [f.matches, f.parts[0].ref, f.parts[0].x]", Mode::Apply));
     assert_eq!(found, json!([1, "R1", 110.13]));
-    let around = value(go(&mut engine, "kelvin.near([110, 110], {radius: 2}).near", Mode::Apply));
-    assert!(around.as_str().is_some(), "{around}");
+    let around = value(go(&mut engine, "kelvin.near([110, 110], {radius: 2})", Mode::Apply));
+    assert_eq!(around["near"], json!([110, 110]), "{around}");
+    assert_eq!(around["parts"][0]["ref"], "R1", "{around}");
     let local = value(go(&mut engine, "kelvin.drc.local({near: 'R1', radius: 1})", Mode::Apply));
     assert!(local["errors"].is_number() && local["took_ms"].is_number(), "{local}");
     let index = value(go(&mut engine, "kelvin.commands()", Mode::Apply));

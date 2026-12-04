@@ -1,18 +1,25 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::core::{Applied, ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command};
+use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::expr::item::ItemId;
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, design_uuid_name, uuid_name};
-use super::{Hint, nm_of};
+use super::names::{Names, design_uuid_name, id_of, uuid_name};
+use super::reference::unknown_name;
+use super::units::{Measure, length, measure, raw_integer};
+use super::{Hint, mm};
 
 const BOARD_FAMILIES: [&str; 8] = ["board", "board_item", "footprint", "footprint_item", "zone", "route", "pcb", "drc"];
 const SCHEMATIC_FAMILIES: [&str; 13] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text"];
+const TOUCHED_MARGIN_NM: i32 = 500_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -21,8 +28,44 @@ enum Side {
     Either,
 }
 
+fn side_of(command: &str) -> Side {
+    let family = command.split('.').next().unwrap_or_default();
+    if BOARD_FAMILIES.contains(&family) {
+        Side::Board
+    } else if SCHEMATIC_FAMILIES.contains(&family) {
+        Side::Schematic
+    } else {
+        Side::Either
+    }
+}
+
+pub fn schematic_side(command: &str) -> bool {
+    side_of(command) == Side::Schematic
+}
+
 pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Call>, AxError> {
-    calls.iter().enumerate().map(|(index, call)| resolve_call(engine, names, call).map_err(|error| at_call(error, index, &call.command))).collect()
+    calls
+        .iter()
+        .enumerate()
+        .map(|(index, call)| {
+            let Some(def) = find_command(&call.command) else {
+                return Err(at_call(
+                    unknown_name(AxError::new(Fault::NotFound, Some(&call.command), "no engine command has this name", ""), &call.command, "command"),
+                    index,
+                    &call.command,
+                ));
+            };
+            let args = resolve_args(engine, names, def.description, def.args, side_of(&call.command), &call.args).map_err(|error| at_call(error, index, &call.command))?;
+            Ok(Call { command: call.command.clone(), args })
+        })
+        .collect()
+}
+
+pub fn resolve_query(engine: &Engine, names: &Names, name: &str, args: &Value) -> Result<Value, AxError> {
+    let Some(def) = find_query(name) else {
+        return Err(unknown_name(AxError::new(Fault::NotFound, Some(name), "no engine query has this name", ""), name, "query"));
+    };
+    resolve_args(engine, names, def.description, def.args, side_of(name), args)
 }
 
 fn at_call(mut error: AxError, index: usize, command: &str) -> AxError {
@@ -30,26 +73,13 @@ fn at_call(mut error: AxError, index: usize, command: &str) -> AxError {
     error
 }
 
-fn resolve_call(engine: &Engine, names: &Names, call: &Call) -> Result<Call, AxError> {
-    let Some(def) = find_command(&call.command) else {
-        return Err(AxError::new(Fault::NotFound, Some(&call.command), "no engine command has this name", format!("search {{query: {:?}}} finds commands by words", call.command.replace(['.', '_'], " "))));
-    };
-    let Value::Object(given) = &call.args else {
-        return Ok(call.clone());
-    };
-    let family = call.command.split('.').next().unwrap_or_default();
-    let side = if BOARD_FAMILIES.contains(&family) {
-        Side::Board
-    } else if SCHEMATIC_FAMILIES.contains(&family) {
-        Side::Schematic
-    } else {
-        Side::Either
-    };
+fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Result<Value, AxError> {
+    let Value::Object(given) = given else { return Ok(given.clone()) };
     let mut args = given.clone();
-    for arg in def.args {
+    for arg in defs {
         let Some(value) = args.get_mut(arg.name) else { continue };
         let resolved = match arg.kind {
-            ArgKind::Id => match value.as_str().filter(|text| Kiid::parse(text).is_none()) {
+            ArgKind::Id => match value.as_str() {
                 Some(name) => match ids_of(engine, names, name, side)?.as_slice() {
                     [one] => Some(Value::String(one.to_string())),
                     many => {
@@ -57,62 +87,57 @@ fn resolve_call(engine: &Engine, names: &Names, call: &Call) -> Result<Call, AxE
                             Fault::Ambiguous,
                             Some(name),
                             format!("the name stands for {} items and `{}` takes one", many.len(), arg.name),
-                            "pass one id; find with fields [id] lists them",
+                            format!("pass one id, such as \"id:{}\"", many[0]),
                         ));
                     }
                 },
                 None => None,
             },
             ArgKind::Ids => match value.as_array() {
-                Some(list) if list.iter().any(|item| item.as_str().is_some_and(|text| Kiid::parse(text).is_none())) => {
+                Some(list) => {
                     let mut ids = Vec::new();
                     for item in list {
                         match item.as_str() {
-                            Some(text) if Kiid::parse(text).is_none() => ids.extend(ids_of(engine, names, text, side)?.into_iter().map(|id| Value::String(id.to_string()))),
-                            _ => ids.push(item.clone()),
+                            Some(text) => ids.extend(ids_of(engine, names, text, side)?.into_iter().map(|id| Value::String(id.to_string()))),
+                            None => ids.push(item.clone()),
                         }
                     }
                     Some(Value::Array(ids))
                 }
-                _ => None,
+                None => None,
             },
-            ArgKind::Integer => value.as_str().map(|text| length(arg.name, text)).transpose()?.map(Value::from),
-            ArgKind::Point | ArgKind::Box | ArgKind::Points => lengths_in(arg.name, value)?,
+            ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors => match measure(about, arg, side == Side::Schematic) {
+                Measure::Raw if arg.kind == ArgKind::Integer => raw_integer(arg.name, value)?,
+                Measure::Raw => None,
+                unit => anchored_length(unit, arg.name, value)?,
+            },
             _ => None,
         };
         if let Some(resolved) = resolved {
             *value = resolved;
         }
     }
-    Ok(Call { command: call.command.clone(), args: Value::Object(args) })
+    Ok(Value::Object(args))
 }
 
-fn lengths_in(name: &str, value: &Value) -> Result<Option<Value>, AxError> {
+fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
     match value {
-        Value::String(text) => length(name, text).map(|length| Some(Value::from(length))),
-        Value::Array(items) => {
-            let mut changed = false;
+        Value::String(text) if text.contains(':') => Ok(None),
+        Value::Array(items) if items.iter().any(|item| item.as_str().is_some_and(|text| text.contains(':'))) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
-                match lengths_in(name, item)? {
-                    Some(resolved) => {
-                        changed = true;
-                        out.push(resolved);
-                    }
-                    None => out.push(item.clone()),
-                }
+                out.push(anchored_length(unit, name, item)?.unwrap_or_else(|| item.clone()));
             }
-            Ok(changed.then_some(Value::Array(out)))
+            Ok(Some(Value::Array(out)))
         }
-        _ => Ok(None),
+        value => length(unit, name, value),
     }
 }
 
-fn length(name: &str, text: &str) -> Result<i64, AxError> {
-    nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write a number of nanometres, or a length with its unit such as \"2.54mm\", \"10mil\" or \"0.1in\""))
-}
-
 fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
+    if let Some(uuid) = id_of(name) {
+        return Ok(vec![uuid]);
+    }
     let design = engine.design();
     let (side, name) = match name.split_once(':') {
         Some(("pcb", rest)) => (Side::Board, rest),
@@ -126,14 +151,7 @@ fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<
     let on_board = design.board.is_some() && names.is_part(reference);
     let on_sheet = names.is_symbol(reference);
     let side = match side {
-        Side::Either if on_board && on_sheet => {
-            return Err(AxError::new(
-                Fault::Ambiguous,
-                Some(name),
-                "the name is a footprint on the board and a symbol in the schematic",
-                format!("write pcb:{name} for the footprint or sch:{name} for the symbol"),
-            ));
-        }
+        Side::Either if on_board => Side::Board,
         Side::Either if on_sheet => Side::Schematic,
         Side::Either => Side::Board,
         side => side,
@@ -152,12 +170,15 @@ fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<
             ids.sort();
             ids.dedup();
             if ids.is_empty() {
-                return Err(AxError::new(Fault::NotFound, Some(name), format!("{reference} has no pin {}", pad.unwrap_or_default()), format!("summary {{of: {reference:?}}} lists its pins")));
+                return Err(AxError::new(Fault::NotFound, Some(name), format!("{reference} has no pin {}", pad.unwrap_or_default()), "its summary lists its pins").then(Hint::new("summary", "its pins").arg("of", reference)));
             }
             Ok(ids)
         }
         (_, None) => {
             let board = design.board.as_ref().map(|(_, board)| board).ok_or_else(AxError::no_board)?;
+            if !names.is_part(reference) && names.is_net(reference) {
+                return Err(AxError::argument(reference, "a net is not an item that a command takes", "pass the ids of its tracks, which find lists").then(Hint::new("find", "the tracks of the net").arg("kind", "track").arg("net", reference).arg("fields", json!(["id"]))));
+            }
             Ok(vec![board.footprints[names.part(reference)? as usize].uuid])
         }
         (_, Some(_)) => {
@@ -176,12 +197,19 @@ pub struct Edited {
     pub added: usize,
     pub changed: usize,
     pub removed: usize,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unrouted: Option<Unrouted>,
     pub items: Vec<Changed>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<Value>,
     #[serde(skip)]
     pub next: Vec<Hint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Unrouted {
+    pub before: usize,
+    pub after: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -193,31 +221,130 @@ pub struct Changed {
 
 pub const LISTED_CHANGES: usize = 20;
 
+struct Before {
+    board: Option<Arc<Board>>,
+    items: Option<Arc<HashMap<Kiid, ItemId>>>,
+    names: Arc<Names>,
+    unrouted: Option<usize>,
+}
+
+impl Before {
+    fn of(engine: &Engine) -> Before {
+        let board = engine.design().board.as_ref().map(|(_, board)| board.clone());
+        let items = board.as_ref().map(|_| engine.board_items());
+        let unrouted = engine.design().connectivity().map(|connectivity| connectivity.unconnected_count(false));
+        Before { board, items, names: engine.ax().names, unrouted }
+    }
+}
+
+fn item_box(board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>, id: &str) -> Option<Box2I> {
+    names.item_box(board, *items.get(&Kiid::parse(id)?)?)
+}
+
+fn touched(before: &Before, engine: &Engine, diff: &Diff) -> Option<Box2I> {
+    let mut boxes = Vec::new();
+    if let (Some(board), Some(items)) = (&before.board, &before.items) {
+        boxes.extend(diff.modified.iter().chain(&diff.removed).filter_map(|change| item_box(board, &before.names, items, &change.id)));
+    }
+    if let Some((_, board)) = &engine.design().board {
+        let items = engine.board_items();
+        let names = engine.ax().names;
+        boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
+    }
+    let mut all = boxes.into_iter();
+    let first = all.next()?;
+    Some(all.fold(first, |mut hull, bbox| *hull.merge(&bbox)).inflated_by(TOUCHED_MARGIN_NM))
+}
+
+fn box_json(area: Box2I) -> Value {
+    json!([mm(area.left().into()), mm(area.top().into()), mm(area.right().into()), mm(area.bottom().into())])
+}
+
 pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, author: Author) -> Result<Edited, AxError> {
-    let calls = resolve(engine, names, calls)?;
-    let label = describe(&calls);
+    let resolved = resolve(engine, names, calls)?;
+    let label = describe(&resolved);
+    let before = Before::of(engine);
     if preview {
-        let (diff, seen) = engine
-            .preview_batch_with(&calls, |design, diff| {
+        let (diff, (seen, unrouted)) = engine
+            .preview_batch_with(&resolved, |design, diff| {
                 let listed = diff.added.iter().chain(&diff.modified).take(LISTED_CHANGES);
-                listed.filter_map(|item| Kiid::parse(&item.id).map(|uuid| (item.id.clone(), design_uuid_name(design, uuid)))).collect::<HashMap<String, String>>()
+                let seen = listed.filter_map(|item| Kiid::parse(&item.id).map(|uuid| (item.id.clone(), design_uuid_name(design, uuid)))).collect::<HashMap<String, String>>();
+                (seen, design.connectivity().map(|connectivity| connectivity.unconnected_count(false)))
             })
             .map_err(batch_error)?;
         let name = |id: &str| seen.get(id).cloned().or_else(|| Kiid::parse(id).map(|uuid| uuid_name(engine, uuid))).unwrap_or_else(|| id.to_owned());
-        return Ok(edited(engine.revision(), false, label, &diff, Vec::new(), name));
+        let mut edited = edited(engine.revision(), false, label, &diff, Vec::new(), name);
+        edited.unrouted = before.unrouted.zip(unrouted).map(|(before, after)| Unrouted { before, after });
+        if !diff.is_empty() {
+            edited.next.push(Hint::new("edit", "apply the same calls").arg("calls", serde_json::to_value(calls).expect("calls serialize")));
+        }
+        return Ok(edited);
     }
-    let before: HashMap<Kiid, String> = mentioned(&calls).into_iter().map(|uuid| (uuid, uuid_name(engine, uuid))).collect();
-    let applied = engine.apply(Transaction { label, author, calls }).map_err(batch_error)?;
+    applied(engine, before, resolved, label, author).map(|(edited, _)| edited)
+}
+
+pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) -> Result<(Edited, Applied), AxError> {
+    let label = describe(&resolved);
+    let before = Before::of(engine);
+    applied(engine, before, resolved, label, author)
+}
+
+fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: String, author: Author) -> Result<(Edited, Applied), AxError> {
+    let named_before: HashMap<Kiid, String> = mentioned(&resolved).into_iter().map(|uuid| (uuid, uuid_name(engine, uuid))).collect();
+    let applied = engine.apply(Transaction { label, author, calls: resolved }).map_err(batch_error)?;
     let name = |id: &str| match Kiid::parse(id) {
-        Some(uuid) => before.get(&uuid).cloned().unwrap_or_else(|| uuid_name(engine, uuid)),
+        Some(uuid) => named_before.get(&uuid).cloned().unwrap_or_else(|| uuid_name(engine, uuid)),
         None => id.to_owned(),
     };
-    Ok(edited(applied.revision, true, applied.description, &applied.diff, applied.output, name))
+    let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
+    after_change(&mut edited, &before, engine, &applied.diff);
+    Ok((edited, applied))
+}
+
+fn after_change(edited: &mut Edited, before: &Before, engine: &Engine, diff: &Diff) {
+    let unrouted = engine.design().connectivity().map(|connectivity| connectivity.unconnected_count(false));
+    edited.unrouted = before.unrouted.zip(unrouted).map(|(before, after)| Unrouted { before, after });
+    let board_changed = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|change| Kiid::parse(&change.id).is_some_and(|uuid| engine.board_item(&uuid).is_some() || before.items.as_ref().is_some_and(|items| items.contains_key(&uuid))));
+    let check = match touched(before, engine, diff) {
+        Some(area) => Some(Hint::new("check", "DRC where the change was and is").arg("box", box_json(area))),
+        None if board_changed => Some(Hint::new("check", "DRC on the whole board after the change")),
+        None => None,
+    };
+    edited.next.retain(|hint| hint.tool != "check");
+    if let Some(check) = check {
+        edited.next.insert(0, check);
+    }
+    if edited.unrouted.is_some_and(|unrouted| unrouted.after > unrouted.before) {
+        edited.next.insert(1.min(edited.next.len()), Hint::new("find", "the nets that lost a connection").arg("kind", "net").arg("fields", json!(["net", "unrouted"])));
+    }
 }
 
 pub fn named(engine: &Engine, applied: &Applied) -> Edited {
     let name = |id: &str| Kiid::parse(id).map_or_else(|| id.to_owned(), |uuid| uuid_name(engine, uuid));
     edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name)
+}
+
+pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(Edited, Applied), AxError> {
+    let Some((label, author)) = engine.history_top(redo) else {
+        return Err(match redo {
+            true => AxError::new(Fault::Refused, None, "there is nothing to make again", "undo takes a change back; redo then makes it again"),
+            false => AxError::new(Fault::Refused, None, "there is nothing to take back", "edit makes a change that undo can take back"),
+        });
+    };
+    if let Some(only) = only
+        && author != only
+    {
+        let who = match author {
+            Author::Human => "the user".to_owned(),
+            Author::Agent { name } => name.clone(),
+        };
+        return Err(AxError::new(Fault::Refused, None, format!("the last change, {label:?}, is by {who}, not by this agent"), "an attached agent takes back only its own changes; ask the user to take back theirs"));
+    }
+    let before = Before::of(engine);
+    let applied = if redo { engine.redo() } else { engine.undo() }.expect("the history has an entry on top");
+    let mut edited = undone(engine, &applied, redo);
+    after_change(&mut edited, &before, engine, &applied.diff);
+    Ok((edited, applied))
 }
 
 pub fn undone(engine: &Engine, applied: &Applied, redo: bool) -> Edited {
@@ -253,25 +380,20 @@ fn edited(revision: u64, applied: bool, description: String, diff: &Diff, output
         .take(LISTED_CHANGES)
         .collect();
     let mut next = Vec::new();
-    let parts: Vec<String> = items.iter().filter(|item| item.kind == "footprint" && item.change != "removed").map(|item| item.item.clone()).take(8).collect();
-    if !parts.is_empty() {
-        next.push(Hint::new("check", "DRC around the changed parts").arg("parts", serde_json::json!(parts)));
-    }
     if applied {
         next.push(Hint::new("undo", "take the change back"));
-    } else if !diff.is_empty() {
-        next.push(Hint::new("edit", "apply the same calls").arg("preview", false));
     }
-    Edited { revision, applied, description, added: diff.added.len(), changed: diff.modified.len(), removed: diff.removed.len(), items, output, next }
+    Edited { revision, applied, description, added: diff.added.len(), changed: diff.modified.len(), removed: diff.removed.len(), unrouted: None, items, output, next }
 }
 
 pub fn batch_error(error: BatchError) -> AxError {
-    let hint = match &error.error {
-        CommandError::UnknownCommand(_) => "search finds the command by words".to_owned(),
-        CommandError::Argument { name, .. } => format!("search {{query: {:?}}} shows the arguments; `{name}` is wrong", error.command),
-        CommandError::UnknownItem(_) => "the id is not in the design; find lists items with fields [id]".to_owned(),
-        CommandError::UnknownProperty(_) => format!("query {{name: \"item.properties\"}} lists the properties of the item ({})", error.command),
-        _ => "nothing changed; fix the call and send the batch again".to_owned(),
-    };
-    AxError { error: Fault::Refused, target: Some(format!("calls[{}] {}", error.index, error.command)), cause: error.error.to_string(), hint }
+    let target = format!("calls[{}] {}", error.index, error.command);
+    let refused = |hint: String| AxError::new(Fault::Refused, Some(&target), error.error.to_string(), format!("nothing changed; {hint}"));
+    match &error.error {
+        CommandError::UnknownCommand(_) => unknown_name(refused(String::new()), &error.command, "command"),
+        CommandError::Argument { name, .. } => refused(format!("`{name}` is wrong; search shows the arguments")).then(Hint::new("search", "the arguments of the command").arg("query", error.command.as_str()).arg("detail", true)),
+        CommandError::UnknownItem(_) => refused("the id is not in the design; find lists items with their ids".to_owned()),
+        CommandError::UnknownProperty(_) => refused("the item has no property of this name; the query item.properties lists the properties of an item".to_owned()),
+        _ => refused("fix the call and send the batch again".to_owned()),
+    }
 }

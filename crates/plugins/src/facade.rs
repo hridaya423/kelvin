@@ -1,4 +1,4 @@
-use kelvin_engine::ax::{AxError, DEFAULT_RADIUS_MM, Place, Query};
+use kelvin_engine::ax::{AxError, CheckArgs, DEFAULT_RADIUS_MM, Place, Query};
 use kelvin_engine::core::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -66,23 +66,7 @@ pub(crate) fn near(engine: &Engine, args: NearOf) -> Result<Value, Failure> {
     engine.ax().near(&args.place, args.radius.unwrap_or(DEFAULT_RADIUS_MM), args.limit.unwrap_or(usize::MAX)).map(plain).map_err(|error| failed("kelvin.near", error))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Local {
-    #[serde(default, rename = "box")]
-    area: Option<[f64; 4]>,
-    #[serde(default)]
-    near: Option<Place>,
-    #[serde(default)]
-    radius: Option<f64>,
-    #[serde(default)]
-    parts: Vec<String>,
-    #[serde(default)]
-    per_rule: Option<usize>,
-}
-
-pub(crate) fn drc_local(engine: &Engine, args: Local) -> Result<Value, Failure> {
-    let ax = engine.ax();
-    let scope = ax.scope(args.area, args.near.as_ref(), args.radius, &args.parts).map_err(|error| failed("kelvin.drc.local", error))?;
-    ax.drc(&scope, args.per_rule.unwrap_or(usize::MAX)).map(plain).map_err(|error| failed("kelvin.drc.local", error))
+pub(crate) fn drc_local(engine: &Engine, mut args: CheckArgs) -> Result<Value, Failure> {
+    args.per_rule.get_or_insert(usize::MAX);
+    engine.ax().check(&args).map(|job| plain(job.run_aside())).map_err(|error| failed("kelvin.drc.local", error))
 }

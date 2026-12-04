@@ -94,18 +94,18 @@ fn is_external_copper_layer(layer: PcbLayerId) -> bool {
 }
 
 impl BoardAdapter {
-    fn track_is_on_layer(&self, track: &BoardTrack, layer: PcbLayerId) -> bool {
+    pub(super) fn track_is_on_layer(&self, track: &BoardTrack, layer: PcbLayerId) -> bool {
         match track {
             BoardTrack::Via(via) => via.is_on_layer(layer, &self.board),
             BoardTrack::Track(track) => track.is_on_layer(layer),
         }
     }
 
-    fn via_flash_layer(&self, index: usize, layer: PcbLayerId) -> bool {
+    pub(super) fn via_flash_layer(&self, index: usize, layer: PcbLayerId) -> bool {
         self.connectivity.flash_layer(&self.board, ItemRef::Track(index as u32), layer)
     }
 
-    fn track_to_polygon(&self, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32) {
+    pub(super) fn track_to_polygon(&self, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32) {
         let max_error = self.max_error();
         match track {
             BoardTrack::Via(via) => {
@@ -204,7 +204,7 @@ impl BoardAdapter {
         Ok(())
     }
 
-    fn footprint_contours(&self, fp_index: usize, layer: PcbLayerId, flags: &LayerFlags, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {
+    pub(super) fn footprint_contours(&self, fp_index: usize, layer: PcbLayerId, flags: &LayerFlags, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {
         let footprint = &self.board.footprints[fp_index];
         transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, buffer, layer, self.max_error(), ErrorLoc::Inside);
         self.transform_fp_text_to_poly_set(footprint, layer, flags, buffer)?;
@@ -220,7 +220,7 @@ impl BoardAdapter {
         buffer.append_set(&textbox_text_to_poly_set(&self.board, textbox, &shown, max_error));
     }
 
-    fn drawing_contours(
+    pub(super) fn drawing_contours(
         &self,
         item: &Drawing,
         layer: PcbLayerId,
@@ -279,7 +279,7 @@ impl BoardAdapter {
         Ok(())
     }
 
-    fn drawing_is_on_layer(&self, index: usize, layer: PcbLayerId) -> bool {
+    pub(super) fn drawing_is_on_layer(&self, index: usize, layer: PcbLayerId) -> bool {
         ItemId::Drawing(index as u32).is_on_layer(&self.board, layer)
     }
 
@@ -294,6 +294,72 @@ impl BoardAdapter {
                 transform_oval_to_polygon(buffer, path.cpoint(ii), path.cpoint(ii + 1), width, max_error, ErrorLoc::Inside, 0);
             }
         }
+    }
+
+    pub(super) fn tech_layer_polygon(&self, layer: PcbLayerId, visibility_flags: &LayerFlags) -> Result<ShapePolySet, ViewerError> {
+        let max_error = self.max_error();
+        let silk_line_width = self.silk_line_width;
+        let mut layer_poly = ShapePolySet::new();
+        for (index, item) in self.board.drawings.iter().enumerate() {
+            if !self.drawing_is_on_layer(index, layer) {
+                continue;
+            }
+            let margin = match item {
+                Drawing::Shape(shape) if is_solder_mask_layer(layer) && shape.has_solder_mask => {
+                    let mut margin = shape.local_solder_mask_margin.unwrap_or(self.board.design.solder_mask_expansion);
+                    if margin < 0 && !shape.base.is_solid_fill() {
+                        margin = margin.max(-shape.base.width() / 2);
+                    }
+                    margin
+                }
+                _ => 0,
+            };
+            match item {
+                Drawing::Shape(_) | Drawing::Text(_) | Drawing::Barcode(_) | Drawing::TextBox(_) | Drawing::Table(_) => {
+                    self.drawing_contours(item, layer, margin, 0, &mut layer_poly)?
+                }
+                _ => {}
+            }
+        }
+        if layer == F_MASK || layer == B_MASK {
+            let mask_expansion = self.board.design.solder_mask_expansion;
+            for (index, track) in self.board.tracks.iter().enumerate() {
+                match track {
+                    BoardTrack::Via(via) => {
+                        if self.via_flash_layer(index, layer) && !via.is_tented(layer, &self.board) {
+                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
+                        }
+                    }
+                    BoardTrack::Track(t) => {
+                        if t.has_solder_mask {
+                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
+                        }
+                    }
+                }
+            }
+        }
+        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
+            if layer == F_SILKS || layer == B_SILKS {
+                for pad in &footprint.pads {
+                    if pad.is_on_layer(layer) {
+                        self.build_pad_outline_as_polygon(pad, layer, &mut layer_poly, silk_line_width);
+                    }
+                }
+            } else {
+                transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
+            }
+            self.transform_fp_text_to_poly_set(footprint, layer, visibility_flags, &mut layer_poly)?;
+            self.transform_fp_shapes_to_poly_set(footprint, layer, &mut layer_poly)?;
+        }
+        if self.cfg.render_show_zones || layer == F_MASK || layer == B_MASK {
+            for zone in &self.board.zones {
+                if zone.layers.contains(layer) {
+                    layer_poly.append_set(&zone.fill_poly_set(layer));
+                }
+            }
+        }
+        layer_poly.simplify();
+        Ok(layer_poly)
     }
 
     pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I, status: &mut Reporter) -> Result<(), ViewerError> {
@@ -695,65 +761,7 @@ impl BoardAdapter {
                         }
                     }
                     if opengl_thickness || (differentiate && is_solder_mask_layer(layer)) {
-                        for (index, item) in self.board.drawings.iter().enumerate() {
-                            if !self.drawing_is_on_layer(index, layer) {
-                                continue;
-                            }
-                            let margin = match item {
-                                Drawing::Shape(shape) if is_solder_mask_layer(layer) && shape.has_solder_mask => {
-                                    let mut margin = shape.local_solder_mask_margin.unwrap_or(self.board.design.solder_mask_expansion);
-                                    if margin < 0 && !shape.base.is_solid_fill() {
-                                        margin = margin.max(-shape.base.width() / 2);
-                                    }
-                                    margin
-                                }
-                                _ => 0,
-                            };
-                            match item {
-                                Drawing::Shape(_) | Drawing::Text(_) | Drawing::Barcode(_) | Drawing::TextBox(_) | Drawing::Table(_) => {
-                                    self.drawing_contours(item, layer, margin, 0, &mut layer_poly)?
-                                }
-                                _ => {}
-                            }
-                        }
-                        if layer == F_MASK || layer == B_MASK {
-                            let mask_expansion = self.board.design.solder_mask_expansion;
-                            for (index, track) in self.board.tracks.iter().enumerate() {
-                                match track {
-                                    BoardTrack::Via(via) => {
-                                        if self.via_flash_layer(index, layer) && !via.is_tented(layer, &self.board) {
-                                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
-                                        }
-                                    }
-                                    BoardTrack::Track(t) => {
-                                        if t.has_solder_mask {
-                                            self.track_to_polygon(track, &mut layer_poly, layer, mask_expansion);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
-                            if layer == F_SILKS || layer == B_SILKS {
-                                for pad in &footprint.pads {
-                                    if pad.is_on_layer(layer) {
-                                        self.build_pad_outline_as_polygon(pad, layer, &mut layer_poly, silk_line_width);
-                                    }
-                                }
-                            } else {
-                                transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, &mut layer_poly, layer, max_error, ErrorLoc::Inside);
-                            }
-                            self.transform_fp_text_to_poly_set(footprint, layer, &visibility_flags, &mut layer_poly)?;
-                            self.transform_fp_shapes_to_poly_set(footprint, layer, &mut layer_poly)?;
-                        }
-                        if self.cfg.render_show_zones || layer == F_MASK || layer == B_MASK {
-                            for zone in &self.board.zones {
-                                if zone.layers.contains(layer) {
-                                    layer_poly.append_set(&zone.fill_poly_set(layer));
-                                }
-                            }
-                        }
-                        layer_poly.simplify();
+                        layer_poly = self.tech_layer_polygon(layer, &visibility_flags)?;
                     }
                         Ok((container, runs, layer_poly))
                     })

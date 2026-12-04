@@ -8,6 +8,7 @@
 pub mod appearance;
 mod export;
 pub mod export_dialog;
+mod look_bar;
 pub mod models_panel;
 pub mod select_model;
 pub(crate) mod navlib;
@@ -16,6 +17,10 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
+mod parts;
+pub use parts::Parts;
+mod stand_ins;
+pub mod studio;
 pub mod strip;
 mod viewports;
 pub mod switcher;
@@ -40,11 +45,13 @@ use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_colo
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
+use kelvin_render::model3d::pbr::StudioScene;
 use kelvin_render::model3d::raytracing::ray::Ray;
 use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_item};
 use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
 use kelvin_render::model3d::render_3d_opengl::SceneLists;
 use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
+use kelvin_render::model3d::synth::StandIn;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
 
 use super::keymap::Action;
@@ -66,12 +73,14 @@ const STAGES: [&str; 4] = ["Building the board outline\u{2026}", "Building the b
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
+    pub studio: Arc<StudioScene>,
     pub raytrace: raytrace::TraceInput,
     pub kicad_background: [[f32; 4]; 2],
     pub scene_engine: i32,
     pub warning: Option<String>,
     pub seconds: f64,
     pub missing: Vec<(String, String)>,
+    pub stand_ins: Vec<StandIn>,
 }
 
 struct Running {
@@ -88,7 +97,7 @@ pub struct Viewer3d {
     pub generation: u64,
     mouse_is_moving: bool,
     pub scale: f32,
-    model_cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
+    model_cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
     pub color_settings: ColorSettings,
@@ -114,7 +123,12 @@ pub struct Viewer3d {
     pub preview: preview::Preview3d,
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
+    pub mark_synthesized: bool,
+    pub parts: Parts,
     moving: Option<Moving>,
+    pub look: studio::Look,
+    capture: Option<studio::Capture>,
+    pub studio_gpu: Option<studio::StudioGpu>,
 }
 
 struct Moving {
@@ -159,7 +173,12 @@ impl Default for Viewer3d {
             preview: preview::Preview3d::default(),
             scene_aim: None,
             scene_viewports: false,
+            mark_synthesized: false,
+            parts: parts::at_start(),
             moving: None,
+            look: studio::at_start(),
+            capture: None,
+            studio_gpu: None,
         }
     }
 }
@@ -168,7 +187,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, synthesized: bool, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -178,24 +197,49 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
-    adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    let as_made_input = studio::as_made_settings(&adapter).map(|settings| (settings, adapter.connectivity.clone(), adapter.color_settings.clone()));
+    let (result, as_made) = std::thread::scope(|scope| {
+        let as_made = as_made_input.map(|((cfg, visible), connectivity, colors)| {
+            let board = board.clone();
+            let footprint_box = &footprint_box;
+            scope.spawn(move || {
+                let mut as_made = BoardAdapter::new(board, connectivity, dimension_shapes, cfg);
+                as_made.color_settings = colors;
+                as_made.set_visible_layers(&visible);
+                as_made.init_settings(footprint_box, &mut Reporter::default()).ok().map(|()| as_made)
+            })
+        });
+        let result = adapter.init_settings(&footprint_box, &mut status);
+        (result, as_made.and_then(|thread| thread.join().ok().flatten()))
+    });
+    result.map_err(|error| error.message)?;
     let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
     if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
     }
-    let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
+    let mut warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     stage.store(2, Ordering::Relaxed);
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let stand_ins = match synthesized.then(|| stand_ins::apply(&mut adapter, &mut cache)) {
+        Some(Ok(made)) => made,
+        Some(Err(error)) => {
+            warning.get_or_insert(format!("The synthesized 3D parts could not be written: {error}"));
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
+    let studio = Arc::new(StudioScene::new(&adapter, &scene, as_made.as_ref()));
+    drop(as_made);
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing })
+    Ok(Built { adapter, lists, studio, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing, stand_ins })
 }
 
 fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
@@ -233,6 +277,13 @@ impl Viewer3d {
 
     pub fn board_changed(&mut self) {
         self.stale = true;
+    }
+
+    fn forget_models(&mut self) {
+        self.model_cache = None;
+        self.running = None;
+        self.stale = true;
+        self.preview.forget_models();
     }
 
     fn delta_move(&self) -> f32 {
@@ -347,8 +398,9 @@ impl Viewer3d {
             Some(BoardItemRef::Footprint(index)) if self.cfg.render_opengl_highlight_on_rollover => Some(index as usize),
             _ => None,
         };
+        let marked = |index: usize| self.mark_synthesized && built.stand_ins.binary_search_by_key(&index, |part| part.footprint).is_ok();
         let footprints = built.adapter.board.footprints.iter().enumerate();
-        footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index)).map(|(index, _)| index).collect()
+        footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index) || marked(*index)).map(|(index, _)| index).collect()
     }
 
     fn aim_at_model(&mut self, reference: &str) -> bool {
@@ -431,20 +483,23 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
-            viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
+        let parts = viewer.shown_parts();
+        let key = (board_dir, parts.fill_missing);
+        if viewer.model_cache.as_ref().is_none_or(|(known, _)| *known != key) {
+            let cache = parts.model_cache(engine.project.as_ref(), &key.0);
+            viewer.model_cache = Some((key, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
+        let synthesized = parts.synthesized();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
         let reported = stage.clone();
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, synthesized, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -575,9 +630,12 @@ impl State {
 
     fn toggle_raytracing(&mut self) -> bool {
         let viewer = &mut self.viewer3d;
+        let before = viewer.shown_parts();
         viewer.set_cfg(|cfg| cfg.render_engine = i32::from(cfg.render_engine == 0));
         viewer.tracing.invalidate();
-        if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.scene_engine == 0)) {
+        if viewer.shown_parts() != before {
+            self.refresh_model_parts();
+        } else if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.scene_engine == 0)) {
             self.new_3d_display();
         }
         true
@@ -609,6 +667,9 @@ impl State {
     pub fn run_3d(&mut self, action: Action) -> bool {
         if action == Action::ClearSelection && self.viewer3d.running.is_some() {
             self.cancel_3d_build();
+            return true;
+        }
+        if self.run_studio(action) {
             return true;
         }
         if action == Action::V3dReload {
@@ -678,6 +739,9 @@ impl State {
     }
 
     pub fn viewer3d_checked(&self, action: Action) -> Option<bool> {
+        if let Some(checked) = self.studio_checked(action) {
+            return Some(checked);
+        }
         let cfg = &self.viewer3d.cfg;
         if let Some(grid_type) = grid_type_of(action) {
             return Some(cfg.render_grid_type == grid_type);
@@ -884,7 +948,7 @@ mod tests {
         let mut board = Board::default();
         board.footprints.push(footprint.into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
-        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
+        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, false, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 

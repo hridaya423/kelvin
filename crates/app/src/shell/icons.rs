@@ -50,6 +50,8 @@ glyph!(RULER, "kelvin-ruler", r#"<path d="M2.5 10.5L10.5 2.5L13.5 5.5L5.5 13.5Z"
 glyph!(ROUTE_PAIR, "kelvin-route-pair", r#"<path d="M2.5 8.5H6L8.5 5H13.5M2.5 12H6.5L9 8.5H13.5"/><circle cx="2.5" cy="8.5" r="1" fill="currentColor" stroke="none"/><circle cx="2.5" cy="12" r="1" fill="currentColor" stroke="none"/>"#);
 glyph!(POLYLINE, "kelvin-polyline", r#"<path d="M2.5 12L6 5L9.5 10L13.5 3.5"/>"#);
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
+glyph!(CAMERA, "kelvin-camera", r#"<path d="M2.5 5.5H5L6 4H10L11 5.5H13.5V12.5H2.5Z"/><circle cx="8" cy="8.75" r="2.25"/>"#);
+glyph!(TURNTABLE, "kelvin-turntable", r#"<rect x="2" y="4.5" width="8.5" height="7" rx="1"/><path d="M10.5 7.25L14 5.25V10.75L10.5 8.75"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
 glyph!(PACKAGE, "kelvin-package", r#"<path d="M8 2L13.5 5V11L8 14L2.5 11V5L8 2Z"/><path d="M2.5 5L8 8L13.5 5M8 8V14"/>"#);
 glyph!(ADD, "kelvin-add", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);

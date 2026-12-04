@@ -98,6 +98,9 @@ pub fn place(s: &State, point: [f32; 2], size: [f32; 2], viewport: [f64; 2]) -> 
 }
 
 pub fn view(s: &State) -> Option<El> {
+    if matches!(&s.tools.active, Some(Active::Route(r)) if r.hud_shown()) {
+        return None;
+    }
     let words = shown(s)?;
     let point = s.ui.pointer.or(s.ui.pointer_held)?;
     let size = [words.chars().count() as f32 * CHAR_WIDTH + PAD, HEIGHT];

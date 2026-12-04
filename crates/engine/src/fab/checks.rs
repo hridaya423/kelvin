@@ -211,6 +211,10 @@ impl Examined {
     }
 }
 
+pub(super) fn counted(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
 pub(super) fn places(violations: &[&Violation]) -> String {
     let shown: Vec<String> = violations.iter().take(3).map(|violation| format!("({}, {})", millimetres(violation.position.x), millimetres(violation.position.y))).collect();
     shown.join(" ")
@@ -245,7 +249,7 @@ pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
     };
     let mut checks = house_found;
     checks.push(Check::new(if unconnected == 0 { Level::Pass } else { Level::Fail }, "Unrouted connections", if unconnected == 0 { "none".to_string() } else { format!("{unconnected}") }));
-    checks.push(Check::new(design, "Design rules", format!("{errors} errors, {warnings} warnings under the project's own rules")));
+    checks.push(Check::new(design, "Design rules", format!("{}, {} under the project's own rules", counted(errors, "error"), counted(warnings, "warning"))));
     checks
 }
 

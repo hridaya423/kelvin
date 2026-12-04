@@ -8,7 +8,7 @@ use crate::pcb::drc::report::Violation;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::units::mm_to_iu;
 
-use super::checks::{millimetres, places, Check, Examined, Level, Rules};
+use super::checks::{counted, millimetres, places, Check, Examined, Level, Rules};
 use super::house::{Bound, Copper, Limits};
 
 const SPACING: &str = "fab spacing";
@@ -82,10 +82,10 @@ fn gap_check(title: &str, what: &str, found: &[&Violation], limit: Bound) -> Che
     if under.is_empty() {
         let floor = if limit.least > 0 { format!(" (least {} mm)", millimetres(limit.least)) } else { String::new() };
         let smallest = found.iter().map(|violation| actual(violation)).min().unwrap_or(0);
-        return Check::new(Level::Warn, title, format!("{} places under the advised {} mm{floor}, smallest {} mm, at {}", found.len(), millimetres(limit.advised), millimetres(smallest), places(found)));
+        return Check::new(Level::Warn, title, format!("{} under the advised {} mm{floor}, smallest {} mm, at {}", counted(found.len(), "place"), millimetres(limit.advised), millimetres(smallest), places(found)));
     }
     let smallest = under.iter().map(|violation| actual(violation)).min().unwrap_or(0);
-    Check::new(Level::Fail, title, format!("{} places under {} mm, smallest {} mm, at {}", under.len(), millimetres(limit.least), millimetres(smallest), places(&under)))
+    Check::new(Level::Fail, title, format!("{} under {} mm, smallest {} mm, at {}", counted(under.len(), "place"), millimetres(limit.least), millimetres(smallest), places(&under)))
 }
 
 pub(super) fn checks(limits: &Limits, copper: Copper, path: &Path, board: &Board) -> Vec<Check> {
@@ -105,7 +105,7 @@ pub(super) fn checks(limits: &Limits, copper: Copper, path: &Path, board: &Board
     let mut checks = vec![if close.is_empty() {
         Check::new(Level::Pass, "Copper spacing", format!("no copper of different nets closer than {spaces}"))
     } else {
-        Check::new(Level::Fail, "Copper spacing", format!("{} places closer than {spaces}, at {}", close.len(), places(&close)))
+        Check::new(Level::Fail, "Copper spacing", format!("{} closer than {spaces}, at {}", counted(close.len(), "place"), places(&close)))
     }];
     if let Some(limit) = limits.pad_to_track {
         let found = select(&|violation, rule| violation.code == DrcCode::Clearance && rule == PAD_TRACK);
@@ -208,7 +208,9 @@ pub(super) mod tests {
         let nearer = [track(1, (0.32, 5.0), (0.32, 15.0), 0.2, "F.Cu", "A")];
         assert_eq!(level(&run(House::Pcbway, "edge-pcbway-near", None, &nearer), "Copper to board edge"), Level::Warn);
         let touching = [track(1, (0.25, 5.0), (0.25, 15.0), 0.2, "F.Cu", "A")];
-        assert_eq!(level(&run(House::Jlcpcb, "edge-jlc-near", None, &touching), "Copper to board edge"), Level::Fail);
+        let found = run(House::Jlcpcb, "edge-jlc-near", None, &touching);
+        assert_eq!(level(&found, "Copper to board edge"), Level::Fail);
+        assert!(found.iter().any(|check| check.detail.starts_with("1 place under 0.2 mm")), "{found:#?}");
     }
 
     #[test]

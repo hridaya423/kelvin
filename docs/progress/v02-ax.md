@@ -1,7 +1,88 @@
 # v0.2 lane `ax`: AX facade, MCP v2, `kelvin ax`
 
 Scope: `docs/briefs/v02-lanes.md` section "ax" (spec `docs/plans/2026-12-03-kelvin-v02-design.md` 1.1 to 1.4).
-Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`, build dir `~/kelvin-build/target-ax`.
+Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`. Builds since 2026-12-04 run on the PC through `~/kelvin-build/pc-sh ax '<cmd>'` (build dir `D:/kelvin/build/target-v02-ax`, scratch `D:/kelvin/build/tmp-v02-ax/ax` with the gate boards, `pc-gate.sh`, `region_cpu.py`, `trace2.py` and the r7 and r9 binaries); the Mac build dir was deleted by the orchestrator for disk space. Never run `du` on the PC's drive D.
+
+## Round 4, 2026-12-04: speed without giving the gate back
+
+Commits `d20861c43` (scene), `d71136073` (Cargo.lock), `44da2517e` (zone trees), merge of `v02` `605a73e2c`. Release builds since `e92fce274` run on the PC (`~/kelvin-build/pc-sh ax`): r7 is the round-3 head `4e3bfa495` (`D:/kelvin/build/tmp-v02-ax/ax/kelvin-r7.exe`), r9 is `605a73e2c` (`kelvin-r9.exe`). r8 (`d20861c43`, the scene without the zone trees) was built and gated on the Mac before the rule changed.
+
+### Design
+
+**One scene per revision, all scoped codes.** `crates/engine/src/ax/scene.rs`. A scene holds every code a scoped check reports (all but the 18 board-wide skips) from one DRC run: the 9 board-wide codes (`GLOBAL_CODES`) as `global`, the rest as `local`. A `box`, `near` or `parts` check filters `global` and `local` by `Region::keeps`, so a warm check is a filter (region `took_ms` median 0 on all 13 boards).
+
+**Built in the background, at once after each change.** `Scenes` keeps the built scene, the revision in work and the newest waiting input; one worker thread (`kelvin-drc-scene`) builds. `Ax::prepare_check` requests the scene of the current revision at `open`, at `kelvin mcp PROJECT` start (not with `--full-tools`), after each edit, `apply_resolved` and undo, and at a check. A newer request replaces a waiting one. A check waits for its revision's scene; when a newer revision superseded its input, it builds its own. A panic in a build is caught and the waiting checks build their own.
+
+**Updated, not rebuilt, after an edit.** `Scene::of` diffs the new board against the scene's board: footprints by pointer or value, tracks, zones and drawings by the shared vector's pointer, then by uuid. Each changed item gives its old and new boxes (footprint box with fields, track box, zone box, drawing box). `Scene::updated`:
+
+- reruns the 9 board-wide codes on the whole board (below: why);
+- reruns the local codes on a sub-board of the changed boxes, grown by the margin and `EXACT_REACH` (the same sub-board rules as a scoped check: whole footprints, whole zones, every zone kept in board order, cut pads and vias join the reach);
+- keeps the old local violations outside the changed boxes and takes the fresh ones inside.
+
+A full rebuild instead when: the rules are not local (`fromTo`, mask expansion); the project, rules or rules file differ (`ScopedDrc::same_source`); anything outside footprints, tracks, zones and drawings differs (`same_frame` destructures `Board` field by field, so a new field fails to compile until it is listed); the uuid order of kept items differs or a uuid repeats; a change touches Edge.Cuts or Margin, or a rule area, or a footprint with outline drawings or rule areas; or the rules read areas or courtyards (`insideArea`, `insideCourtyard`, ...) and a part or zone changed. An edit that changes nothing reuses the scene.
+
+**Why the 9 board-wide codes rerun on the whole board.** `silk_overlap`, `silk_over_copper` and `solder_mask_bridge` keep the first shape pair in the order the R-tree returns candidates; any change to the tree can move the marker of a pair far from the edit, so only a whole-board run equals a whole-board run. The whole-board pass stays for them, with the board's connectivity and caches; the other six share it. Net scoping was checked for `connection_width`, the largest of the six: its marker names every copper item and zone of any net at the narrow point (`copper_item_tree().objects_at` and every copper zone tree), so a per-net rerun does not equal the full run without also rerunning markers near the edit, and it would save only that provider's share of a pass that runs anyway. The dangling, via-centring and post-machined codes read whole-net connectivity.
+
+**Zone R-trees reused across runs (task 1).** `ZoneTrees` (`crates/engine/src/pcb/drc/cache.rs`) is a store of each copper zone's DRC R-tree, keyed by zone id and uuid and holding the fill polygons (`Arc`s from the board's zone triangulations) it was built from; a lookup reuses the tree when every layer's fill is the same `Arc`. The scene owns one store per engine and passes it to each `ScopedDrc` run (`DrcEngine::share_zone_trees`, facade-only like `skip_ignored_providers`; KiCad's own runs, the jobs and the fab checks build their trees as before). Fills stay the same `Arc` across revisions because a board clone shares the triangulation cache and an edit that does not refill keeps the fills. Sub-boards now keep every zone in board order (they kept the zones meeting the reach before), so zone ids match the whole-board run and the store serves both; on jetson every plane met every reach already. `ZoneTriangulations::kept` (round 3) has no user left and is gone.
+
+### Incremental equals full
+
+`an_updated_scene_equals_a_full_one` (pic_programmer, debug) and `an_updated_scene_equals_a_full_one_on_large_boards` (`#[ignore]`, release: jetson U1/U2, cm5 U405/R704, openair C13/NTC1). Each runs the steps: move part A by (0.3, 0.2) mm, move part B by (-0.5, 0), move a track near A by (0.1, 0.1), delete another track near A, undo, move a via. After each step it asserts that the update path was taken (`dirty() > 0`) and that the updated scene's markers (code, position, uuids, detail) equal a full build's. Results with the zone-tree store: pic 1 passed on the Mac (10 s); large boards: running on the PC (release test build in progress at 19:25).
+
+### Gate (13 boards x 2 modes)
+
+r8 on the Mac and r9 on the PC give boxes, missing and extras identical to r7 on all 26 runs (`~/kelvin-build/tmp-ax/gate3-summary-r8.txt`, `gate-summary-r9-pc.txt`; PC details `D:/kelvin/build/tmp-v02-ax/ax/gate-r9/`). **Missing is 0 on every board in both modes; no extra is unexplained.** Region `took_ms` (r9, PC): median 0 or 1 on every board; the max is the check that waited for a scene (jetson 373 ms windows, vme 210 ms around, rules_silk 20 ms).
+
+| Board | Whole board | Mode | Boxes | Missing | Extras by class | Region `took_ms` median, max |
+| --- | --- | --- | --- | --- | --- | --- |
+| pic_programmer | 0 E, 41 W | windows | 40 | 0 | 0 | 0, 0 |
+|  |  | around | 0 | 0 | 0 |  |
+| severities (qa) | 8 E, 1 W | windows | 40 | 0 | 8 band found | 0, 0 |
+|  |  | around | 4 | 0 | 8 band drawing | 0, 0 |
+| groups_tight | 231 E, 1 W | windows | 40 | 0 | 119 band found | 0, 0 |
+|  |  | around | 89 | 0 | 116 band drawing, 416 band found | 0, 0 |
+| issue16182 (qa) | 18 E, 49 W | windows | 40 | 0 | 3 band found | 0, 1 |
+|  |  | around | 18 | 0 | 1 band found | 0, 0 |
+| issue11814 (qa) | 2 E, 0 W | windows | 40 | 0 | 1 band found | 0, 0 |
+|  |  | around | 2 | 0 | 0 | 0, 0 |
+| keep_pic | 2 E, 63 W | windows | 40 | 0 | 0 | 0, 0 |
+|  |  | around | 2 | 0 | 0 | 1, 1 |
+| rules_silk | 398 E, 63 W | windows | 40 | 0 | 644 capped | 0, 0 |
+|  |  | around | 300 | 0 | 2028 capped | 0, 20 |
+| rules_court | 72 E, 63 W | windows | 40 | 0 | 3 band found | 0, 0 |
+|  |  | around | 67 | 0 | 25 band found | 0, 8 |
+| video | 0 E, 0 W | windows | 40 | 0 | 0 | 0, 0 |
+|  |  | around | 0 | 0 | 0 |  |
+| openair-max | 228 E, 249 W | windows | 40 | 0 | 195 capped, 5 band drawing, 5 band found | 0, 0 |
+|  |  | around | 266 | 0 | 1 capped, 41 band drawing, 28 band found, 4 inside elsewhere | 0, 0 |
+| cm5_minima | 2 E, 281 W | windows | 40 | 0 | 10 band drawing, 19 band found, 2 inside elsewhere | 0, 0 |
+|  |  | around | 126 | 0 | 11 band drawing, 102 band found, 2 inside elsewhere | 0, 0 |
+| vme-wren (`fromTo`) | 41 E, 569 W | windows | 40 | 0 | 39 capped, 1 band drawing, 21 band found, 4 inside elsewhere | 1, 2 |
+|  |  | around | 300 | 0 | 1211 capped, 2 band drawing, 6 band found | 1, 210 |
+| jetson | 360 E, 218 W | windows | 40 | 0 | 25 band found, 11 inside elsewhere | 0, 373 |
+|  |  | around | 299 | 0 | 1800 band found, 472 inside elsewhere | 0, 7 |
+
+### CPU per call (jetson, PC)
+
+`tools/ax/region_cpu.py jetson 15 r7 r9 r7 r9` on the PC (`D:/kelvin/build/tmp-v02-ax/ax/cpu-r7-r9.txt`, copy `~/kelvin-build/tmp-ax/cpu-r7-r9-pc.txt`): two alternating passes per binary; other lanes built on the PC during both passes, so read the ranges, not single values. "At once after an edit" is the server's CPU from the end of the edit call to the end of the check, so for r9 it includes the background update the check waits for; "cycle" adds the edit and an 8 s pause.
+
+| Scope | Warm CPU per call, r7 | Warm, r9 | At once after an edit, CPU (wall median), r7 | At once after an edit, r9 | Cycle CPU, r7 | Cycle, r9 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `near U1 radius 3` | 608 to 654 ms | 2.1 to 3.1 ms | 5,688 to 5,906 ms (1,361 to 2,833) | 4,953 to 5,000 ms (1,085 to 2,037) | 5,859 to 6,016 ms | 5,016 to 5,219 ms |
+| `parts U1` | 622 to 629 ms | 1.0 ms | 5,297 to 5,484 ms (1,475 to 1,482) | 4,688 to 5,078 ms (1,033 to 1,824) | 5,531 to 5,563 ms | 4,750 to 5,219 ms |
+| 10 mm box | 591 to 662 ms | 1.0 to 2.1 ms | 5,484 to 6,313 ms (1,372 to 1,957) | 4,422 to 5,188 ms (1,043 to 1,323) | 5,547 to 6,406 ms | 4,469 to 5,391 ms |
+
+A `near U1` check 8 s after an edit: r7 1,374 to 1,409 ms wall, r9 2.4 ms.
+
+**The honest numbers.** Warm: 1 to 3 ms CPU per call, under the 50 ms target by a factor of 15 or more. A check made once the background update is done (a few seconds after the edit at this load) costs the same 2 ms. The update itself is still 4.4 to 5.2 s CPU and 1.0 to 2.0 s wall on jetson (r7: 5.3 to 6.3 s CPU), so a check sent at once after an edit waits about 1 to 2 s; the target is not met for that case.
+
+Where the update goes (`KELVIN_DRC_TRACE`, `trace2.py`, r9 on the PC beside a build, three edits of U1; provider wall times overlap, the providers run in parallel): the whole-board pass runs `silk_clearance` 0.64 to 2.01 s, `connection_width` 0.45 to 1.24 s and `solder_mask` 0.28 to 0.37 s, plus the board's connectivity, copper item tree and propagated nets; the sub-board rerun is mostly `copper_clearance` 0.17 to 0.29 s (`test_zones_to_zones` 0.13 to 0.24 s with the zone trees reused) and `edge_clearance` 0.2 to 0.3 s (one outlier of 8 s under the build). The whole-board scene of jetson at open spent 11.75 s in `copper_clearance` beside the build. What is left is the whole-board pass: silk and mask cannot be scoped and stay exact; `connection_width` could be split by net only with a rerun of every marker near the edit (see Design), and would save at most its share of a pass that runs anyway.
+
+### Other items
+
+- Ray tracer test (`crates/cli/src/cli/pcb_render.rs`): reads `KELVIN_REF` instead of `D:/kelvin/ref`. Not run yet this round (next on the PC).
+- `Cargo.lock` on `v02` after the diff lane's merge lacked `skrifa` in `kelvin-render`'s dependencies; every build rewrote it. Committed the one-line sync (`d71136073`).
+- `tools/ax/region_cpu.py` reads process times with `GetProcessTimes` on Windows (`ps` elsewhere).
 
 ## Critic round 2, 2026-12-04 (report `~/kelvin-build/critic/ax-2.md`)
 
@@ -426,7 +507,7 @@ The jetson check is larger than before (3,333 to 3,539 bytes): it now carries `c
 
 ## Remaining, with reasons
 
-- **The region speed target (under 50 ms on a small jetson region)**: see "Speed" under critic round 2 for the numbers after the five removals.
+- **The region speed target (under 50 ms on a small jetson region)**: met warm (1 to 3 ms CPU per call) and for a check after the background update; not met for a check sent at once after an edit (1.0 to 2.0 s wall, 4.4 to 5.2 s CPU on jetson). See "CPU per call" under round 4.
 
 - The disk fell under the floor once (7.7 GB free at 02:50 on 2026-12-04, `lane-cargo` refused to build) and recovered by 03:01; the release measurements after 03820cc16 were taken after that.
 - `lane-cargo` now keeps cargo's exit code and prunes (fixed by the orchestrator). New: the prune that ends one run of a lane deletes artifacts that a second, concurrent run of the same lane still needs (`extern location for thiserror does not exist: .../libthiserror-1a17bb1678e9c2a8.rmeta` when a CLI test run ended during an engine test build). Run one `lane-cargo` per lane at a time.

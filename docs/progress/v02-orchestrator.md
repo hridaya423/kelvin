@@ -44,6 +44,9 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: `ax` reported done (`333855f5f..e2fa5a102`): tools/list 159k to 1.5k tokens, jetson five tasks 1.23 MB to 7.9 KB, warm render median 16 ms, region DRC 19 to 64 ms. Critic started.
 - Note: until 03:00 on 2026-12-04, `lane-cargo` exited 0 even when cargo failed (the `status` bug). Test results reported before then rest on the printed output, not the exit code.
 
+- 2026-12-04: `ship` reported done (0 failing of 1667 app tests; data-safety faults reproduced and fixed; macOS empty tree = the mini driver's missing grant; 1073 scenes audited; update check). It opened a Kelvin window on the MacBook screen for about ten minutes by launching the app binary instead of the test binary (its runner now takes the name from cargo's output). Critic started.
+- 2026-12-04: `ax` critic (`~/kelvin-build/critic/ax.md`): numbers and TOON (strict decode equals JSON on 35 replies) hold; blocker B1: region DRC reports clean where the full DRC has errors (keeps a violation only by marker position; sub-board misses text); 11 important (nm in `edit`, silent filters, names not accepted back, render rebuild 5-9.6 s after an edit, attach on the UI thread, agent undo reverting the user's edit). Follow-up on Opus xhigh; the plugins follow-up was told to keep its binding thin and re-merge `lane/ax`.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::error::Failure;
 use crate::policy::{self, Permissions};
+use crate::reads::{self, Check, PartKind};
 use crate::reference;
 
 pub struct Host<'e> {
@@ -22,6 +23,19 @@ struct Apply {
     calls: Vec<Call>,
     #[serde(default)]
     preview: bool,
+}
+
+#[derive(Deserialize)]
+struct PartsOf {
+    kind: PartKind,
+    refs: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ReportOf {
+    check: Check,
+    #[serde(default)]
+    options: Value,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +68,25 @@ impl<'e> Host<'e> {
         match op {
             "query" => self.query(parse(op, args)?),
             "apply" => self.apply(parse(op, args)?),
+            "items" => {
+                self.permissions.require_read("kelvin.items")?;
+                reads::items(self.engine, parse(op, args)?).map(Value::Array)
+            }
+            "parts" => {
+                self.permissions.require_read("kelvin.footprints")?;
+                let PartsOf { kind, refs } = parse(op, args)?;
+                let refs = refs.as_ref().map(reads::wanted).transpose()?;
+                reads::parts(self.engine, kind, refs.as_deref()).map(Value::Array)
+            }
+            "properties" => {
+                self.permissions.require_read("kelvin.properties")?;
+                reads::properties(self.engine, args["id"].as_str().unwrap_or_default())
+            }
+            "report" => {
+                self.permissions.require_read("kelvin.drc")?;
+                let ReportOf { check, options } = parse(op, args)?;
+                reads::report(self.engine, check, options)
+            }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),
             "outline" => self.outline(),

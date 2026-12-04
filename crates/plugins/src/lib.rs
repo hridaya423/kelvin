@@ -4,6 +4,7 @@ mod guest;
 mod host;
 mod logs;
 mod policy;
+mod reads;
 pub mod reference;
 mod run;
 mod sandbox;

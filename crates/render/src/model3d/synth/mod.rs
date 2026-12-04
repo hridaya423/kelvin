@@ -29,6 +29,7 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::s3d_model::S3dModel;
 
 pub use classify::Package;
+pub use local::SMALLEST_DRILL_NM;
 pub use palette::Finish;
 pub use stand_in::{with_stand_ins, StandIn};
 

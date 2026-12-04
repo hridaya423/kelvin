@@ -5,7 +5,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::pad::{Pad, PadAttrib};
 
-const SMALLEST_DRILL_NM: i32 = 1_000;
+use crate::model3d::synth::SMALLEST_DRILL_NM;
 
 fn has_placeholder_drill(pad: &Pad) -> bool {
     let size = pad.padstack.drill.size;

@@ -13,6 +13,8 @@ use super::mesh::V2f;
 
 const MAX_ERROR: i32 = 5_000;
 const MIN_BODY_SIDE: f32 = 0.19;
+const COURTYARD_MARGIN: f32 = 0.25;
+pub const SMALLEST_DRILL_NM: i32 = 1_000;
 const MIN_BODY_SHARE: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,7 +129,7 @@ impl Local {
             return Some(fab);
         }
         if let Some(courtyard) = self.courtyard {
-            return Some(courtyard.inflated(-0.25));
+            return Some(courtyard.inflated(-(courtyard.width().min(courtyard.height()) / 4.0).min(COURTYARD_MARGIN)));
         }
         self.pad_bounds()
     }
@@ -171,7 +173,7 @@ impl Transform {
 }
 
 fn local_pad(pad: &Pad, transform: &Transform, flipped: bool) -> Option<LocalPad> {
-    let through_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
+    let through_hole = pad.padstack.drill.size.x >= SMALLEST_DRILL_NM && pad.padstack.drill.size.y >= SMALLEST_DRILL_NM;
     let outer = if flipped { B_CU } else { F_CU };
     let layer = if pad.is_on_layer(outer) { outer } else if pad.is_on_layer(F_CU) { F_CU } else { B_CU };
     let polygon = pad_effective_polygon(pad, layer, MAX_ERROR, ErrorLoc::Inside);

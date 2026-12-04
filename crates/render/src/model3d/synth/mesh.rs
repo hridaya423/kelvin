@@ -8,6 +8,7 @@ pub type V2f = [f32; 2];
 pub type V3 = [f32; 3];
 
 const CREASE_COSINE: f32 = 0.766;
+const SHARP_CORNER: f32 = 1e-3;
 const WELD_STEP: f32 = 1e-4;
 
 pub fn add(a: V3, b: V3) -> V3 {
@@ -170,7 +171,8 @@ impl Builder {
             return;
         }
         let bevel = bevel.min((z1 - z0) * 0.45).min(size[0] * 0.2).min(size[1] * 0.2).max(0.0);
-        let corner = corner.min(size[0] * 0.45).min(size[1] * 0.45).max(0.0);
+        let corner = corner.min(size[0] * 0.45).min(size[1] * 0.45);
+        let corner = if corner < SHARP_CORNER { 0.0 } else { corner };
         let ring = |inset: f32| shift(&rounded_rect(size[0] - 2.0 * inset, size[1] - 2.0 * inset, (corner - inset).max(corner * 0.3), 5), center);
         let rings = if bevel > 0.0 {
             vec![(ring(bevel), z0), (ring(0.0), z0 + bevel), (ring(0.0), z1 - bevel), (ring(bevel), z1)]

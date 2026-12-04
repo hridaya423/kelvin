@@ -34,7 +34,7 @@ fn footprint(name: &str, reference: &str, value: &str, flipped: bool, angle: f32
 }
 
 fn board(footprints: &[String]) -> Board {
-    let layers = "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (15 \"B.Paste\" user) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user) (33 \"B.Fab\" user))";
+    let layers = "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (15 \"B.Paste\" user) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user) (33 \"B.Fab\" user) (31 \"F.CrtYd\" user))";
     let text = format!("(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n(general (thickness 1.6))\n{layers}\n{})\n", footprints.concat());
     parse_board(&text).expect("the test board parses")
 }
@@ -214,6 +214,27 @@ const TRANSFORMER: Pads = &[("1", -7.5, -5.0, 2.0, 2.0, 1.0), ("2", -7.5, 5.0, 2
 const CAN: Pads = &[("1", -2.7, 0.0, 3.5, 1.6, 0.0), ("2", 2.7, 0.0, 3.5, 1.6, 0.0)];
 const LED5: Pads = &[("1", -1.27, 0.0, 1.8, 1.8, 0.9), ("2", 1.27, 0.0, 1.8, 1.8, 0.9)];
 const HEADER4: Pads = &[("1", 0.0, -3.81, 1.7, 1.7, 1.0), ("2", 0.0, -1.27, 1.7, 1.7, 1.0), ("3", 0.0, 1.27, 1.7, 1.7, 1.0), ("4", 0.0, 3.81, 1.7, 1.7, 1.0)];
+
+#[test]
+fn a_courtyard_barely_larger_than_its_own_margin_still_builds() {
+    const SMALL: Pads = &[("1", 0.0, -0.25, 0.3, 0.3, 0.0), ("2", 0.0, 0.25, 0.3, 0.3, 0.0)];
+    let courtyard = "(fp_rect (start -0.2505 -0.45) (end 0.2505 0.45) (stroke (width 0) (type solid)) (fill no) (layer \"F.CrtYd\"))\n";
+    let part = only(footprint("IND_SMALL", "L1", "1u", false, 0.0, SMALL, (0.0, 0.0), courtyard));
+    let (low, high) = bounds(&part.model);
+    assert!(high[0] - low[0] > 0.2, "the body collapsed to {}", high[0] - low[0]);
+    assert_normals_follow_winding(&part.model);
+}
+
+#[test]
+fn a_plated_pad_without_a_drill_is_a_surface_pad() {
+    let pads: String = [("1", -0.825), ("2", 0.825)]
+        .iter()
+        .map(|(number, x)| format!("(pad \"{number}\" thru_hole rect (at {x} 0) (size 0.8 0.95) (layers \"F.Cu\" \"F.Mask\"))\n"))
+        .collect();
+    let imported = only(footprint("IMPORTED", "R7", "10k", false, 0.0, &[], (1.6, 0.8), &pads));
+    assert_eq!(imported.package.label(), "chip resistor");
+    assert!(bounds(&imported.model).0[2] >= -0.001);
+}
 
 fn top(part: &Synthesized) -> f32 {
     bounds(&part.model).1[2]

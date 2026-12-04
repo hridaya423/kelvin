@@ -96,7 +96,12 @@ fn app_wide_state_follows_the_window_and_project_state_stays_in_its_tab() {
     let (mut s, _, _) = two_projects("carry");
     s.ui.view = View::Schematic;
     s.ui.panels = false;
+    delete_first_footprint(&mut s);
+    assert!(s.ui.toasts.iter().any(|toast| toast.undo));
+    s.toast("Circuit copied", "", false);
     assert!(activate(&mut s, 0));
+    assert!(!s.ui.toasts.iter().any(|toast| toast.undo), "an undo toast stays with the project whose history it undoes");
+    assert!(s.ui.toasts.iter().any(|toast| toast.title == "Circuit copied"), "other toasts follow the window");
     assert_eq!(s.ui.view, View::Board, "the view is the tab's own");
     assert!(!s.ui.panels, "hidden panels stay hidden in every tab");
     assert!(activate(&mut s, 1));

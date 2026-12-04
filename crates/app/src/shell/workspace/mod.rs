@@ -84,6 +84,10 @@ pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
     std::mem::swap(&mut from.ui.inspect, &mut to.ui.inspect);
     std::mem::swap(&mut from.ui.marquee, &mut to.ui.marquee);
     std::mem::swap(&mut from.ui.hover, &mut to.ui.hover);
+    let (leaving, window): (Vec<_>, Vec<_>) = std::mem::take(&mut to.ui.toasts).into_iter().partition(|toast| toast.undo);
+    let (returning, _): (Vec<_>, Vec<_>) = std::mem::take(&mut from.ui.toasts).into_iter().partition(|toast| toast.undo);
+    to.ui.toasts = window.into_iter().chain(returning).collect();
+    from.ui.toasts = leaving;
     from.leaving.hand_to(&mut to.leaving);
     to.waker = from.waker.take();
     for (canvas, old) in to.canvases.iter_mut().zip(&from.canvases) {

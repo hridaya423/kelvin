@@ -1,11 +1,11 @@
 # v0.2 lane `parts`
 
-State: the findings of the critic review (`~/kelvin-build/critic/parts.md`) are fixed; each outcome is below. Branch `lane/parts`, worktree `kelvin-wt/parts`, builds on the PC through `~/kelvin-build/pc-sh parts`. `v02` is merged twice: aefd9d2d1, and 0c2b439a7 after the `ax` merge.
+State: the findings of the critic review (`~/kelvin-build/critic/parts.md`) are fixed; each outcome is below. Branch `lane/parts`, worktree `kelvin-wt/parts`, builds on the PC through `~/kelvin-build/pc-sh parts`. `v02` is merged three times: aefd9d2d1, 0c2b439a7 after the `ax` merge, and 43ed44d0c after the `ship` merge (conflicts in `crates/cli/src/main.rs`, which now holds both `lib` and `plugin`, and `crates/cli/tests/mcp.rs`; the part writes use `atomic_file::write`, 2afc7e67c).
 
 ## For the orchestrator
 
 1. History. `lane/parts` still holds the ten recorded EasyEDA and JLCPCB replies in its history (added in 06c4833b4, deleted in 5c15a6222). The licence decision says that none is in the repository. `lane/parts-clean` has the same tree with those files taken out of every commit since `v02`. Merge that branch, or squash.
-2. `cargo test -p kelvin-cli --test mcp` did not pass after the `ax` merge: the first test reads `structuredContent`, which the merged server does not send, and calls the old tools without `--full-tools`. The test is fixed here (it asks for `--full-tools` and reads the JSON text).
+2. `cargo test -p kelvin-cli --test mcp` did not pass after the `ax` merge (old tools without `--full-tools`, `structuredContent` gone). Both `v02` and this lane fixed it; the merge keeps this lane's form, which also serves the part test on the default tools.
 3. `cargo test -p kelvin-engine --lib -- ax::` on Windows: `a_box_reports_no_dangling_end_that_its_cut_makes` and `a_track_beside_the_box_keeps_the_violation_its_marker_puts_inside` fail with os error 32 when tests run in parallel (they copy the jetson board to one scratch path). With `--test-threads=1` all 16 `ax::` tests pass. The tests belong to `ax` and are not changed.
 4. `sh C:/kelvin-build/user-files-check` now prints "user KiCad settings files unchanged: 2026-11-20 01:23:13 2026-11-24 22:24:35". Every `kicad-cli` call of this round went through `C:/kelvin-build/kcli` on copies under `D:/kelvin/build/tmp-v02-parts`: `pcb drc --severity-all`, `pcb render`, `pcb export svg`, `sch erc --severity-all`, `sym upgrade --force`, `fp upgrade --force`.
 5. Disk. `pc-sh` refused one build at 12:01 on 2026-12-04 (drive D 24975 MB free of the 25000 MB floor); a minute later 28862 MB were free. This lane holds 5.9 GB in `target-v02-parts` and 0.3 GB of scratch there.
@@ -63,18 +63,20 @@ Evidence commands ran on the PC with the CLI of this branch; "repro" is the crit
 
 ## Evidence
 
-All on the PC, merged tree (`v02` after `ax`).
+All on the PC, on 2afc7e67c (after the third merge).
 
 | Command | Result |
 | --- | --- |
-| `cargo test -p kelvin-engine --lib -- parts::` | 26 passed, 0 failed (final head; network forbidden) |
+| `cargo check --workspace --all-targets` | exit 0 |
+| `cargo test -p kelvin-engine --lib -- parts::` | 26 passed, 0 failed (network forbidden) |
 | `cargo test -p kelvin-engine --lib -- ax:: --test-threads=1` | 16 passed, 0 failed |
-| `cargo test -p kelvin-cli` | library 34, binary 1 passed; `--test mcp` 2 passed (final head) |
+| `cargo test -p kelvin-cli` | library 34, binary 1, `mcp` 2 passed |
 | `cargo test -p kelvin-render --lib -- library` | 2 passed |
 | `cargo test -p kelvin-app chooser` | 21 passed, 0 failed, 2 ignored |
-| `cargo check --workspace --all-targets` | exit 0 (final head) |
-| `cargo xtask comments` | 0 forbidden in 0 files (final head) |
+| `cargo xtask comments` | 0 forbidden in 0 files |
 | `cargo xtask kicad-cli-check` | 0 places name the program |
+
+The network, KiCad and picture runs below were made on the tree before the third merge.
 
 Real network, `KELVIN_OFFLINE` unset, empty cache: C25804, C529356, C165948, C20917, C2286, C51118, C1525, C2040, C2765186, C5605, C7426, C8308 import with 0 symbol-checker and 0 footprint-checker messages, all with a 3D model; an offline re-import exits 0. The 12 placed on a board: `kicad-cli pcb drc --severity-all` 0 violations, 0 unconnected items, 0 footprint errors; Kelvin's DRC 0. `sym upgrade --force` and `fp upgrade --force`: 0 differing lines after line ends. Times were not measured again.
 

@@ -101,7 +101,7 @@ Corrected from snapshots: axial electrolytic values were printed black on a blue
 ## Markings (report of 2026-12-04)
 
 - No marking is mirrored. C1 and RV1 of `studio.png` read correctly when the crop is turned 180 degrees: both footprints stand at 180 degrees, and the "upright u" was an upside-down micro sign. Crops: `~/kelvin-build/tmp-export3d/mirror/c1.png`, `rv1.png`.
-- 22 stand-in classes with markings, each at 0, 90, 180 and 270 degrees on both sides (176 boards, `mirror/gen.py`, `mirror/r/`): after the footprint angle is taken out, the eight pictures of a class are the same and read unmirrored. Sheets `mirror/s1.png` to `s4.png`, side faces `side-full.png` and `side-to92.png`.
+- 27 marked stand-in samples, each at 0, 90, 180 and 270 degrees on both sides (216 boards, `mirror/` and `mirror2/`): the eight pictures of a sample read the same way and unmirrored (top faces with the footprint angle taken out, side faces seen from the front of the part). Sheets `mirror/s1.png` to `s4.png`, `mirror2/s5.png` (SMD crystal, crystal can, ball grid array, radio module, charger module), side faces `mirror/side-full.png` and `side-to92.png`.
 - One real fault: a plain top label took the pin-1 turn of ICs, so a trimmer with pin 1 on the right was upside down on an unturned footprint. In the corpus 15 footprints did this, and one IC (`openair-max` U14), which stays. After the fix only U14 is left. Before and after: `mirror/before-after.png`.
 
 ## pcb2blender reader

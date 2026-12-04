@@ -6,6 +6,8 @@ use serde_json::{Map, Value, json};
 use crate::clock::{Clock, Limits};
 use crate::error::Failure;
 use crate::guest::Guest;
+use crate::heap::Heap;
+use crate::host::HostState;
 use crate::logs::LogSink;
 use crate::manifest::{Manifest, Param, ParamKind, Runtime};
 use crate::policy::Permissions;
@@ -122,14 +124,16 @@ impl Runner {
             limits: invocation.limits.unwrap_or(default_limits),
             callable: invocation.callable,
         };
-        Ok(match manifest.runtime {
+        match manifest.runtime {
             Runtime::Js => Session::start(engine, script, invocation.mode),
             Runtime::Python => {
-                let clock = Arc::new(Clock::start(script.limits));
                 let logs = LogSink::new(script.limits.log_bytes);
-                let guest = self.python.guest(plugin, &script.params, logs.clone()).map(|guest| Box::new(guest) as Box<dyn Guest>);
-                Session::over(engine, script, invocation.mode, clock, logs, guest)
+                let state = HostState::new(engine, &script, logs.clone())?;
+                let clock = Arc::new(Clock::start(script.limits));
+                let heap = Heap::new(script.limits.memory);
+                let guest = self.python.guest(plugin, &script.params, logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
+                Ok(Session::over(state, script, invocation.mode, clock, heap, guest))
             }
-        })
+        }
     }
 }

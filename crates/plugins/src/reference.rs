@@ -1,9 +1,14 @@
+use std::collections::BTreeMap;
+
+use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::policy::{self, Operation};
 
 pub const TYPES: &str = include_str!("../kelvin.d.ts");
+const GROUPS_SHOWN: usize = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Named {
@@ -51,6 +56,38 @@ fn ranked(filter: &str) -> Vec<(u32, Operation)> {
 
 fn kind(op: &Operation) -> &'static str {
     if op.command { "command" } else { "query" }
+}
+
+pub fn groups() -> Value {
+    let mut sizes: BTreeMap<&str, usize> = BTreeMap::new();
+    let (mut commands, mut queries) = (0, 0);
+    for op in policy::operations().filter(|op| op.refusal().is_none()) {
+        *sizes.entry(op.name.split(['.', '_']).next().unwrap_or(op.name)).or_default() += 1;
+        if op.command { commands += 1 } else { queries += 1 }
+    }
+    let mut sizes: Vec<(&str, usize)> = sizes.into_iter().collect();
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let shown: Vec<String> = sizes.iter().take(GROUPS_SHOWN).map(|(group, size)| format!("{group} {size}")).collect();
+    json!({
+        "commands": commands,
+        "queries": queries,
+        "groups": format!("{}, and {} smaller groups", shown.join(", "), sizes.len().saturating_sub(GROUPS_SHOWN)),
+        "hint": "kelvin.commands(\"words\") lists the commands and queries whose name or text holds every word; kelvin.help(name) gives the arguments",
+    })
+}
+
+pub fn docs() -> Vec<Doc> {
+    api_blocks()
+        .map(|(name, block)| {
+            let text: Vec<&str> = block.lines().map(|line| line.trim().trim_start_matches("/**").trim_start_matches('*').trim_end_matches("*/").trim()).filter(|line| !line.is_empty() && *line != "/").collect();
+            let owner = match block.len() - block.trim_start().len() {
+                0 => "",
+                2 => "kelvin.",
+                _ => "kelvin.board.",
+            };
+            Doc { name: format!("{owner}{name}"), via: "execute", about: text.join(" "), args: Vec::new() }
+        })
+        .collect()
 }
 
 pub fn operations(filter: &str) -> Vec<Named> {

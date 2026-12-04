@@ -56,11 +56,12 @@ impl Permissions {
             }
     }
 
-    pub fn require_read(&self, target: &str) -> Result<(), Failure> {
-        if self.has(Permission::BoardRead) || self.has(Permission::SchematicRead) {
-            return Ok(());
-        }
-        Err(denied(target, Permission::BoardRead))
+    pub fn require(&self, wanted: Permission, target: &str) -> Result<(), Failure> {
+        if self.has(wanted) { Ok(()) } else { Err(denied(target, wanted)) }
+    }
+
+    pub fn require_any_read(&self, target: &str) -> Result<(), Failure> {
+        if self.has(Permission::SchematicRead) { Ok(()) } else { self.require(Permission::BoardRead, target) }
     }
 
     pub fn require_writes(&self, engine: &Engine, target: &str, diff: &Diff) -> Result<(), Failure> {
@@ -88,6 +89,22 @@ fn denied(target: &str, needed: Permission) -> Failure {
         format!("the plugin does not have the permission {:?}", needed.name()),
         format!("add {:?} to permissions in kelvin-plugin.toml", needed.name()),
     )
+}
+
+const BOARD_GROUPS: &[&str] = &["board", "board_item", "route", "zone", "footprint", "drc", "drc_rules", "pcb", "predefined_sizes", "rule_area"];
+const SCHEMATIC_GROUPS: &[&str] = &[
+    "symbol", "schematic", "sheet", "sch", "sch_item", "erc", "lib_symbol", "label", "wire", "bus", "pin", "sheet_pin", "no_connect", "annotation", "symbol_library", "terminal",
+];
+
+pub fn reads(query: &str) -> Option<Permission> {
+    let group = query.split('.').next().unwrap_or_default();
+    if BOARD_GROUPS.contains(&group) {
+        Some(Permission::BoardRead)
+    } else if SCHEMATIC_GROUPS.contains(&group) {
+        Some(Permission::SchematicRead)
+    } else {
+        None
+    }
 }
 
 const FILE_ARGS: &[&str] = &["path", "file", "directory", "dir", "output"];

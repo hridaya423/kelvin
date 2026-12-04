@@ -215,7 +215,7 @@ pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxEr
     } else if matches > limit {
         let mut hint = Hint::new("find", "the same query with a higher limit");
         hint.args = query_args(query, kind);
-        hint.args.push(("limit", Value::from(limit * 4)));
+        hint.args.push(("limit", Value::from(limit.saturating_mul(4))));
         next.push(hint);
     }
     Ok(Found { kind, matches, rows, next })

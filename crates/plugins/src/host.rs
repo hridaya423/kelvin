@@ -4,12 +4,15 @@ use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::clock::Limits;
 use crate::error::Failure;
+use crate::facade;
 use crate::logs::LogSink;
-use crate::policy::{self, Permissions};
+use crate::policy::{self, Permission, Permissions};
 use crate::reads::{self, Check, PartKind};
 use crate::reference;
 use crate::registry::Plugin;
+use crate::run::Script;
 
 pub(crate) struct HostState {
     pub(crate) draft: Draft,
@@ -19,12 +22,26 @@ pub(crate) struct HostState {
     pub(crate) callable: Vec<Plugin>,
     pub(crate) logs: LogSink,
     pub(crate) depth: u32,
+    pub(crate) limits: Limits,
+    pub(crate) calls: usize,
+    pub(crate) changes: usize,
 }
 
 impl HostState {
-    pub(crate) fn new(engine: &mut Engine, permissions: Permissions, selection: Vec<String>, callable: Vec<Plugin>, logs: LogSink) -> HostState {
-        let draft = engine.begin_draft();
-        HostState { draft, permissions, selection, marks: Vec::new(), callable, logs, depth: 0 }
+    pub(crate) fn new(engine: &mut Engine, script: &Script, logs: LogSink) -> Result<HostState, Failure> {
+        let draft = engine.begin_draft().map_err(|busy| Failure::new("the design is busy", &script.label, busy.to_string(), "run it again when the other run ends"))?;
+        Ok(HostState {
+            draft,
+            permissions: script.permissions.clone(),
+            selection: script.selection.clone(),
+            marks: Vec::new(),
+            callable: script.callable.clone(),
+            logs,
+            depth: 0,
+            limits: script.limits,
+            calls: 0,
+            changes: 0,
+        })
     }
 }
 
@@ -33,7 +50,11 @@ pub(crate) struct Host<'a> {
     pub(crate) state: &'a mut HostState,
 }
 
-const APPLY_LIMIT: usize = 20_000;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mark {
+    mark: usize,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,32 +104,59 @@ fn unknown(name: &str, kind: &str) -> Failure {
 
 impl Host<'_> {
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
+        let permissions = &self.state.permissions;
         match op {
             "query" => self.query(parse(op, args)?),
             "apply" => self.apply(parse(op, args)?),
             "items" => {
-                self.state.permissions.require_read("kelvin.items")?;
-                reads::items(self.engine, parse(op, args)?).map(Value::Array)
+                let filter = parse(op, args)?;
+                for (_, kind) in reads::item_documents(self.engine, &filter)? {
+                    permissions.require(if kind == "schematic" { Permission::SchematicRead } else { Permission::BoardRead }, "kelvin.items")?;
+                }
+                reads::items(self.engine, filter).map(Value::Array)
             }
             "parts" => {
-                self.state.permissions.require_read("kelvin.footprints")?;
                 let PartsOf { kind, refs } = parse(op, args)?;
+                match kind {
+                    PartKind::Footprint => permissions.require(Permission::BoardRead, "kelvin.footprints")?,
+                    PartKind::Symbol => permissions.require(Permission::SchematicRead, "kelvin.symbols")?,
+                }
                 let refs = refs.as_ref().map(reads::wanted).transpose()?;
                 reads::parts(self.engine, kind, refs.as_deref()).map(Value::Array)
             }
             "pads" => {
-                self.state.permissions.require_read("kelvin.pads")?;
+                permissions.require(Permission::BoardRead, "kelvin.pads")?;
                 let refs = args.get("refs").filter(|refs| !refs.is_null()).map(reads::wanted).transpose()?;
                 reads::pads(self.engine, refs.as_deref()).map(Value::Array)
             }
             "properties" => {
-                self.state.permissions.require_read("kelvin.properties")?;
-                reads::properties(self.engine, args["id"].as_str().unwrap_or_default())
+                let id = args["id"].as_str().unwrap_or_default();
+                permissions.require(reads::document_of(self.engine, id), "kelvin.properties")?;
+                reads::properties(self.engine, id)
             }
             "report" => {
-                self.state.permissions.require_read("kelvin.drc")?;
                 let ReportOf { check, options } = parse(op, args)?;
+                match check {
+                    Check::Drc => permissions.require(Permission::BoardRead, "kelvin.drc")?,
+                    Check::Erc => permissions.require(Permission::SchematicRead, "kelvin.erc")?,
+                }
                 reads::report(self.engine, check, options)
+            }
+            "summary" => {
+                permissions.require_any_read("kelvin.summary")?;
+                facade::summary(self.engine, parse(op, args)?)
+            }
+            "find" => {
+                permissions.require(facade::find_needs(&args), "kelvin.find")?;
+                facade::find(self.engine, args)
+            }
+            "near" => {
+                permissions.require(Permission::BoardRead, "kelvin.near")?;
+                facade::near(self.engine, parse(op, args)?)
+            }
+            "drc_local" => {
+                permissions.require(Permission::BoardRead, "kelvin.drc.local")?;
+                facade::drc_local(self.engine, parse(op, args)?)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),
@@ -116,7 +164,7 @@ impl Host<'_> {
             "selection" => Ok(json!(self.state.selection)),
             "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {
-                self.state.permissions.require_read("kelvin.board.zonesAt")?;
+                permissions.require(Permission::BoardRead, "kelvin.board.zonesAt")?;
                 let ZonesAt { points } = parse(op, args)?;
                 reads::zones_at(self.engine, &points)
             }
@@ -125,12 +173,12 @@ impl Host<'_> {
                 Ok(json!(self.state.marks.len() - 1))
             }
             "release" => {
-                self.mark_index(&args)?;
+                self.mark_index(parse(op, args)?)?;
                 self.state.marks.pop();
                 Ok(Value::Null)
             }
             "rewind" => {
-                let index = self.mark_index(&args)?;
+                let index = self.mark_index(parse(op, args)?)?;
                 let mark = self.state.marks[index];
                 self.engine.rewind_draft(&mut self.state.draft, mark);
                 self.state.marks.truncate(index);
@@ -140,12 +188,11 @@ impl Host<'_> {
         }
     }
 
-    fn mark_index(&self, args: &Value) -> Result<usize, Failure> {
-        let index = args["mark"].as_u64().unwrap_or(u64::MAX) as usize;
-        if index + 1 != self.state.marks.len() {
+    fn mark_index(&self, Mark { mark }: Mark) -> Result<usize, Failure> {
+        if mark.checked_add(1) != Some(self.state.marks.len()) {
             return Err(Failure::new("bad savepoint", "kelvin.attempt", "attempts must end in the reverse order of their start", ""));
         }
-        Ok(index)
+        Ok(mark)
     }
 
     fn query(&mut self, query: Query) -> Result<Value, Failure> {
@@ -153,7 +200,10 @@ impl Host<'_> {
         if op.command {
             return Err(Failure::new("not a query", op.name, "it is a command that changes the design", format!("use kelvin.apply({{command: {:?}, args: {{...}}}})", op.name)));
         }
-        self.state.permissions.require_read(op.name)?;
+        match policy::reads(op.name) {
+            Some(permission) => self.state.permissions.require(permission, op.name)?,
+            None => self.state.permissions.require_any_read(op.name)?,
+        }
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
         }
@@ -164,9 +214,16 @@ impl Host<'_> {
     }
 
     fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {
-        if apply.calls.len() > APPLY_LIMIT {
-            return Err(Failure::new("too many calls", "kelvin.apply", format!("{} calls; one apply takes at most {APPLY_LIMIT}", apply.calls.len()), "apply them in slices; the run is still one undo step"));
+        let limit = self.state.limits.changes;
+        if self.state.changes + apply.calls.len() > limit {
+            return Err(Failure::new(
+                "too many changes",
+                "kelvin.apply",
+                format!("this apply would bring the run to {} commands; a run applies at most {limit}", self.state.changes + apply.calls.len()),
+                "split the work into several runs",
+            ));
         }
+        self.state.changes += apply.calls.len();
         if apply.calls.is_empty() {
             return Err(Failure::new("nothing to apply", "kelvin.apply", "the list of calls is empty", ""));
         }
@@ -202,11 +259,14 @@ impl Host<'_> {
     }
 
     fn commands(&self, filter: &str) -> Value {
-        json!(reference::operations(filter))
+        match filter.trim() {
+            "" => json!(reference::groups()),
+            filter => json!(reference::operations(filter)),
+        }
     }
 
     fn outline(&mut self) -> Result<Value, Failure> {
-        self.state.permissions.require_read("kelvin.board.outline")?;
+        self.state.permissions.require(Permission::BoardRead, "kelvin.board.outline")?;
         let Some((_, board)) = self.engine.design().board.as_ref() else {
             return Err(Failure::new("no board", "kelvin.board.outline", "the open design has no board", ""));
         };

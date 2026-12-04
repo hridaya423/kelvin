@@ -81,6 +81,17 @@ def to_mil(value):
     return value / 25_400
 
 
+class Drc:
+    def __init__(self, call):
+        self._call = call
+
+    def __call__(self, **options):
+        return self._call("report", {"check": "drc", "options": options})
+
+    def local(self, **options):
+        return self._call("drc_local", options)
+
+
 class Board:
     def __init__(self, call):
         self._call = call
@@ -101,6 +112,7 @@ class Kelvin:
 
     def __init__(self):
         self.board = Board(self._call)
+        self.drc = Drc(self._call)
 
     def _call(self, op, args=None):
         send({"call": op, "args": args or {}})
@@ -135,11 +147,17 @@ class Kelvin:
         self._call("release", {"mark": mark})
         return {"ok": True, "value": value}
 
-    def summary(self):
-        return self.query("summary")
+    def summary(self, of=None):
+        return self._call("summary", {} if of is None else {"of": of})
+
+    def find(self, **query):
+        return self._call("find", query)
+
+    def near(self, place, **options):
+        return self._call("near", {**options, "place": place})
 
     def documents(self):
-        return self.summary()["documents"]
+        return self.query("summary")["documents"]
 
     def items(self, **filter):
         return self._call("items", filter)
@@ -168,9 +186,6 @@ class Kelvin:
     def properties(self, id):
         return self._call("properties", {"id": id})
 
-    def drc(self, **options):
-        return self._call("report", {"check": "drc", "options": options})
-
     def erc(self, **options):
         return self._call("report", {"check": "erc", "options": options})
 
@@ -194,12 +209,24 @@ class Kelvin:
 
 
 kelvin = Kelvin()
-loaded = {}
 
 
-def load(directory, entry, stamp):
-    if loaded.get("key") == (entry, stamp):
-        return loaded["module"]
+def offline():
+    import socket
+
+    def refused(*args, **named):
+        target = next((str(arg) for arg in args if isinstance(arg, (tuple, str))), "")
+        send({"refused": target})
+        raise OSError("network access is off (KELVIN_OFFLINE=1)")
+
+    socket.socket.connect = refused
+    socket.socket.connect_ex = refused
+    socket.socket.sendto = refused
+    socket.create_connection = refused
+    socket.getaddrinfo = refused
+
+
+def load(directory, entry):
     inside = os.path.join(os.path.realpath(directory), "")
     for name, module in list(sys.modules.items()):
         if os.path.realpath(getattr(module, "__file__", None) or "/").startswith(inside):
@@ -210,9 +237,8 @@ def load(directory, entry, stamp):
         raise ImportError(f"{entry} is not a Python file")
     module = importlib.util.module_from_spec(spec)
     module.kelvin = kelvin
-    exec(compile(open(path, "rb").read(), path, "exec"), module.__dict__)
-    loaded["key"] = (entry, stamp)
-    loaded["module"] = module
+    with open(path, "rb") as source:
+        exec(compile(source.read(), path, "exec"), module.__dict__)
     return module
 
 
@@ -240,6 +266,8 @@ def failure(directory, error):
 
 def main():
     sys.dont_write_bytecode = True
+    if os.environ.get("KELVIN_OFFLINE") == "1":
+        offline()
     directory = sys.argv[1]
     sys.path.insert(0, directory)
     log = Log()
@@ -247,7 +275,7 @@ def main():
     while True:
         run = receive()["run"]
         try:
-            module = load(directory, run["entry"], run["stamp"])
+            module = load(directory, run["entry"])
             main_function = getattr(module, "run", None)
             if not callable(main_function):
                 raise AttributeError(f"{run['entry']} defines no function run(kelvin, params)")

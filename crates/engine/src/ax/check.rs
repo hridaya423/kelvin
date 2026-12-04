@@ -306,7 +306,7 @@ fn report(engine: &Engine, names: &Names, check: Checked, scope: String, mut fou
         next.push(Hint::new("render", "look at the first violation").arg("violation", first.n));
     }
     if rules.iter().any(|group| group.count > group.violations.len()) {
-        next.push(Hint::new("check", "list more of each rule").arg("per_rule", per_rule.max(5) * 4));
+        next.push(Hint::new("check", "list more of each rule").arg("per_rule", per_rule.max(5).saturating_mul(4)));
     }
     Report { check, scope, revision: engine.revision(), errors, warnings, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
 }

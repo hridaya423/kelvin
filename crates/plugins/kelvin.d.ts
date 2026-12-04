@@ -5,6 +5,10 @@
  * arrow function also works). All calls are synchronous. There are no imports, files, network
  * or timers. All lengths are integers in nanometres: write mm(1.5), read toMm(x).
  * The y axis points down. Every run is one undo step; a script that throws changes nothing.
+ * The facade calls (summary, find, near, drc.local) speak millimetres and names, as the MCP tools do.
+ * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
+ * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
+ * 32 KB of logs. A result over 24 KB comes back cut, with its size.
  */
 
 declare const params: Record<string, any>;
@@ -67,11 +71,28 @@ interface Polygon { outline: [number, number][]; holes: [number, number][][] }
 /** Thrown by every kelvin call that fails. */
 declare class KelvinError extends Error { error: string; target: string; cause: string; hint: string }
 
+/** A part, pad or net name ("U1", "U1.3", "GND"), or [x, y] in mm. */
+type Place = string | [number, number];
+
+/** One row of kelvin.find; the fields depend on the kind, such as ref, value, x, y, side for parts (mm). */
+type Row = Record<string, string | number | boolean>;
+
 declare namespace kelvin {
 
-  /** Project name, revision, documents with item counts per kind, sheets. */
-  function summary(): { project: string | null; revision: number; documents: { document: string; kind: "board" | "schematic" | "footprint" | "drawing_sheet"; items: number; counts: Record<string, number> }[]; sheets: object[] };
+  /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
+  function summary(of?: string): object;
 
+  /**
+   * Parts, symbols, pads, nets, tracks, vias or zones that match every filter, nearest first with near.
+   * Globs in ref, value and net (R*, U1?, /USB*). Returns every match unless limit is given.
+   * kelvin.find({kind: "pad", net: "GND", fields: ["pad", "x", "y", "layers"]}).pads
+   */
+  function find(query?: { kind?: "part" | "symbol" | "pad" | "net" | "track" | "via" | "zone"; ref?: string; value?: string; net?: string; layer?: string; near?: Place; radius?: number; box?: [number, number, number, number]; fields?: string[]; limit?: number }): { matches: number; showing?: string; parts?: Row[]; symbols?: Row[]; pads?: Row[]; nets?: Row[]; tracks?: Row[]; vias?: Row[]; zones?: Row[] };
+
+  /** Everything within radius mm (default 5) of a place, grouped by kind, nearest first. */
+  function near(place: Place, options?: { radius?: number; limit?: number }): { near: string; radius_mm: number; [kind: string]: any };
+
+  /** Documents with item counts per kind. */
   function documents(): { document: string; kind: string; items: number; counts: Record<string, number> }[];
 
   /** Items of the board (the default), of "schematic" (all sheets) or of one named document. box is [x1, y1, x2, y2]. */
@@ -94,8 +115,12 @@ declare namespace kelvin {
   /** The properties of one item by name, as the properties panel names them, such as "Position X", "Orientation", "Net", "Diameter". */
   function properties(id: string): Record<string, any>;
 
-  /** Runs the whole DRC of the board. */
-  function drc(options?: object): Report;
+  /** Runs the whole DRC of the board; slow on a large board. kelvin.drc.local checks a region in milliseconds. */
+  const drc: {
+    (options?: object): Report;
+    /** DRC of one area: box [x1, y1, x2, y2] in mm, the area around near, or the items of parts. Groups violations by rule, positions in mm. */
+    local(area: { box?: [number, number, number, number]; near?: Place; radius?: number; parts?: string[]; per_rule?: number }): { errors: number; warnings: number; took_ms: number; rules?: { rule: string; severity: string; count: number; hint: string; violations: { n: number; x: number; y: number; items: string; detail: string }[] }[] };
+  };
 
   /** Runs the whole ERC of the schematic. */
   function erc(options?: object): Report;
@@ -115,8 +140,10 @@ declare namespace kelvin {
   /** Runs one engine query by name, such as query("item", {id}) for the KiCad text of an item. */
   function query(name: string, args?: object): any;
 
+  /** Without words, the counts and the largest groups of the engine commands and queries. */
+  function commands(): { commands: number; queries: number; groups: string; hint: string };
   /** Names and titles of the engine commands and queries whose name or text holds all words. */
-  function commands(filter?: string): { name: string; kind: "command" | "query"; title: string }[];
+  function commands(filter: string): { name: string; kind: "command" | "query"; title: string }[];
 
   /** The description and the argument schema of one command or query. */
   function help(name: string): { name: string; kind: string; title: string; description: string; args: object };

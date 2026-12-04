@@ -20,7 +20,7 @@ const STDERR_LINES: usize = 12;
 const EXIT_GRACE: Duration = Duration::from_millis(200);
 
 pub fn limits() -> Limits {
-    Limits { cpu: Duration::from_secs(60), wall: Duration::from_secs(300), ..Limits::default() }
+    Limits { cpu: Duration::from_secs(60), ..Limits::default() }
 }
 
 fn program() -> PathBuf {
@@ -40,7 +40,11 @@ impl Worker {
         let failed = |error: std::io::Error| {
             Failure::new("Python does not start", program.display().to_string(), error.to_string(), "install Python 3, or set KELVIN_PYTHON to its program")
         };
-        let mut child = Command::new(&program)
+        let mut command = Command::new(&program);
+        if kelvin_engine::offline::network_is_forbidden() {
+            command.env("KELVIN_OFFLINE", "1");
+        }
+        let mut child = command
             .args(["-u", "-c", WORKER])
             .arg(dir)
             .current_dir(dir)
@@ -153,6 +157,9 @@ impl Guest for PythonGuest {
                 if Instant::now() >= deadline {
                     return Event::Quiet;
                 }
+            } else if let Some(target) = message["refused"].as_str() {
+                kelvin_engine::offline::record_refusal(&format!("python {target}"));
+                self.logs.push(format!("network refused: {target} (KELVIN_OFFLINE=1)"));
             } else if let Some(op) = message["call"].as_str() {
                 let op = op.to_string();
                 return Event::Call { op, args: message["args"].take().to_string(), sent };
@@ -201,16 +208,45 @@ impl Python {
         self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(dir);
     }
 
+    pub fn keep_only<'a>(&mut self, dirs: impl IntoIterator<Item = &'a Path>) {
+        let kept: Vec<&Path> = dirs.into_iter().collect();
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept.contains(&dir.as_path()));
+    }
+
     pub(crate) fn guest(&mut self, plugin: &Plugin, params: &Value, logs: LogSink) -> Result<PythonGuest, Failure> {
         let warm = self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(&plugin.dir).and_then(|mut worker| worker.alive().then_some(worker));
         let mut worker = match warm {
             Some(worker) => worker,
             None => Worker::spawn(&plugin.dir)?,
         };
-        let request = json!({ "run": { "entry": plugin.manifest.entry, "params": params, "stamp": format!("{:?}", plugin.stamp) } }).to_string();
+        let request = json!({ "run": { "entry": plugin.manifest.entry, "params": params } }).to_string();
         if worker.send(&request).is_err() {
             return Err(Failure::new("Python does not answer", plugin.manifest.id.clone(), worker.last_words(), ""));
         }
         Ok(PythonGuest { worker: Some(worker), home: self.workers.clone(), dir: plugin.dir.clone(), logs, idle: false })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workers_of_gone_plugins_stop() {
+        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join("pool");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut python = Python::default();
+        let mut worker = Worker::spawn(&dir).unwrap();
+        assert!(worker.alive());
+        let id = worker.child.id();
+        python.workers.lock().unwrap().insert(dir.clone(), worker);
+        python.keep_only([dir.as_path()]);
+        assert_eq!(python.workers.lock().unwrap().len(), 1);
+        python.keep_only([]);
+        assert!(python.workers.lock().unwrap().is_empty());
+        if cfg!(unix) {
+            let alive = std::process::Command::new("kill").args(["-0", &id.to_string()]).status().unwrap().success();
+            assert!(!alive, "worker {id} still runs");
+        }
     }
 }

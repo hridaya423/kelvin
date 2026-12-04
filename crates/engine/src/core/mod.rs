@@ -585,6 +585,7 @@ pub struct Engine {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     revision: u64,
+    newest_revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
     dirty_zones: BTreeSet<Kiid>,
@@ -594,7 +595,7 @@ pub struct Engine {
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
     pending_fill: Option<Board>,
-    drafting: bool,
+    drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
@@ -624,6 +625,7 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            newest_revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
             dirty_zones: BTreeSet::new(),
@@ -633,7 +635,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
-            drafting: false,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
@@ -749,6 +751,7 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            newest_revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
             dirty_zones: BTreeSet::new(),
@@ -758,7 +761,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
-            drafting: false,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
@@ -886,7 +889,7 @@ impl Engine {
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
-        if self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
+        if self.drafting.is_some() || self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
             return;
         }
         let mut merged = self.undo.drain(depth..);
@@ -932,7 +935,7 @@ impl Engine {
     }
 
     fn apply_with(&mut self, mut tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
-        if self.drafting {
+        if self.drafting.is_some() {
             let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
         }
@@ -1000,7 +1003,7 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
-        if self.drafting {
+        if self.drafting.is_some() {
             return None;
         }
         self.end_route();
@@ -1010,7 +1013,7 @@ impl Engine {
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
-        if self.drafting {
+        if self.drafting.is_some() {
             return None;
         }
         self.end_route();
@@ -1020,7 +1023,7 @@ impl Engine {
     }
 
     fn save_allowed(&self) -> Result<(), SaveError> {
-        match self.drafting {
+        match self.drafting.is_some() {
             true => Err(SaveError { path: self.design.dir.clone(), error: std::io::Error::other(draft::BUSY) }),
             false => Ok(()),
         }
@@ -1065,6 +1068,9 @@ impl Engine {
 
     pub fn mark_unsaved(&mut self, doc: DocId) {
         self.modified.insert(doc);
+        if let Some(marked) = &mut self.drafting {
+            marked.insert(doc);
+        }
     }
 
     fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
@@ -1155,6 +1161,9 @@ impl Engine {
 
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+        if self.drafting.is_some() {
+            return Err(CommandError::Refused(draft::BUSY.to_string()));
+        }
         let args = Args::parse(def.args, args)?;
         self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
@@ -1425,8 +1434,13 @@ impl Engine {
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
+    fn next_revision(&mut self) {
+        self.newest_revision += 1;
+        self.revision = self.newest_revision;
+    }
+
     fn record(&mut self, pickers: &[Picker]) {
-        self.revision += 1;
+        self.next_revision();
         let loaded = |picker: &&Picker| {
             matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
         };
@@ -1492,6 +1506,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         undo: Vec::new(),
         redo: Vec::new(),
         revision: 0,
+        newest_revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
         dirty_zones: BTreeSet::new(),
@@ -1501,7 +1516,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
-            drafting: false,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),

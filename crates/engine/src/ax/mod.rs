@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::Value;
 
 use crate::core::{Author, Call, Engine, RevisionCache};
+use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
 use crate::pcb::item_bbox::footprint_bbox;
@@ -96,6 +97,24 @@ impl<'e> Ax<'e> {
 
     pub fn resolve(&self, calls: &[Call]) -> Result<Vec<Call>, AxError> {
         edit::resolve(self.engine, &self.names, calls)
+    }
+
+    pub fn scope(&self, area: Option<[f64; 4]>, near: Option<&Place>, radius: Option<f64>, parts: &[String]) -> Result<Scope, AxError> {
+        if radius.is_some() && near.is_none() {
+            return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it"));
+        }
+        match (area, near, parts.is_empty()) {
+            (None, None, true) => Ok(Scope::Board),
+            (Some([x1, y1, x2, y2]), None, true) => Ok(Scope::Area(Box2I::by_corners(V2::new(nm(x1), nm(y1)), V2::new(nm(x2), nm(y2))))),
+            (None, Some(place), true) => {
+                let mut area = self.place_box(place)?;
+                let radius = nm(radius.unwrap_or(DEFAULT_RADIUS_MM));
+                area.inflate(radius, radius);
+                Ok(Scope::Area(area))
+            }
+            (None, None, false) => Ok(Scope::Parts(parts.to_vec())),
+            _ => Err(AxError::argument("box", "box, near and parts each pick the area", "pass one of them")),
+        }
     }
 
     pub fn place_box(&self, place: &Place) -> Result<Box2I, AxError> {

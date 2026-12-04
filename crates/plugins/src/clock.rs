@@ -8,11 +8,27 @@ pub struct Limits {
     pub cpu: Duration,
     pub wall: Duration,
     pub log_bytes: usize,
+    pub calls: usize,
+    pub changes: usize,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { memory: 256 << 20, stack: 1 << 20, cpu: Duration::from_secs(5), wall: Duration::from_secs(120), log_bytes: 32 << 10 }
+        Limits {
+            memory: 256 << 20,
+            stack: 1 << 20,
+            cpu: Duration::from_secs(5),
+            wall: Duration::from_secs(120),
+            log_bytes: 32 << 10,
+            calls: 100_000,
+            changes: 20_000,
+        }
+    }
+}
+
+impl Limits {
+    pub fn agent() -> Limits {
+        Limits { wall: Duration::from_secs(30), ..Limits::default() }
     }
 }
 

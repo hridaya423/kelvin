@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::kiid::Kiid;
 
 use super::commit::Picker;
-use super::design::{Design, DocId};
+use super::design::{Design, DocId, Held, Item};
 use super::{Applied, Author, BatchError, Call, CommandError, Diff, Engine, Entry, pcb_zone_damage, typed_items};
 
 #[derive(Debug)]
@@ -13,6 +13,7 @@ pub struct Draft {
     modified: BTreeSet<DocId>,
     project_modified: bool,
     drc_rules_modified: bool,
+    revision: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +36,17 @@ impl std::fmt::Display for Stale {
 
 impl std::error::Error for Stale {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Busy;
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(BUSY)
+    }
+}
+
+impl std::error::Error for Busy {}
+
 pub(super) const BUSY: &str = "a plugin run is in progress; wait for it or cancel it";
 
 impl Draft {
@@ -45,23 +57,27 @@ impl Draft {
 
 impl Engine {
     pub fn drafting(&self) -> bool {
-        self.drafting
+        self.drafting.is_some()
     }
 
     pub fn is_current(&self, parked: &Parked) -> bool {
         parked.revision == self.revision
     }
 
-    pub fn begin_draft(&mut self) -> Draft {
+    pub fn begin_draft(&mut self) -> Result<Draft, Busy> {
+        if self.drafting.is_some() {
+            return Err(Busy);
+        }
         self.end_route();
-        self.drafting = true;
-        Draft {
+        self.drafting = Some(BTreeSet::new());
+        Ok(Draft {
             pickers: Vec::new(),
             dirty_zones: self.dirty_zones.clone(),
             modified: self.modified.clone(),
             project_modified: self.project_modified,
             drc_rules_modified: self.drc_rules_modified,
-        }
+            revision: self.revision,
+        })
     }
 
     pub fn extend_draft(&mut self, draft: &mut Draft, calls: &[Call]) -> Result<Applied, BatchError> {
@@ -99,7 +115,24 @@ impl Engine {
     }
 
     pub fn draft_diff(&self, draft: &Draft) -> Diff {
-        self.diff(&draft.pickers)
+        let mut diff = self.diff(&draft.pickers);
+        let mut first: Vec<(DocId, &Held)> = Vec::new();
+        for picker in &draft.pickers {
+            if let Picker::Changed { doc, item, .. } = picker
+                && !first.iter().any(|(seen, held)| *seen == *doc && held.uuid() == item.uuid())
+            {
+                first.push((*doc, item));
+            }
+        }
+        let unchanged = |change: &super::ItemChange| {
+            first.iter().any(|(doc, held)| {
+                held.uuid().to_string() == change.id
+                    && self.design.name(*doc) == change.document
+                    && self.design.locate(*doc, held.uuid()).is_some_and(|slot| same(held, &self.design.get(*doc, slot)))
+            })
+        };
+        diff.modified.retain(|change| !unchanged(change));
+        diff
     }
 
     pub fn rewind_draft(&mut self, draft: &mut Draft, mark: DraftMark) {
@@ -108,11 +141,11 @@ impl Engine {
         }
         let tail = draft.pickers.split_off(mark.0);
         self.put_back(tail);
-        self.revision += 1;
+        self.next_revision();
     }
 
     pub fn commit_draft(&mut self, draft: Draft, label: &str, author: Author) -> Applied {
-        self.drafting = false;
+        self.drafting = None;
         let Draft { pickers, dirty_zones, .. } = draft;
         if pickers.is_empty() {
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
@@ -134,15 +167,16 @@ impl Engine {
     }
 
     fn take_back(&mut self, mut draft: Draft) -> Draft {
-        self.drafting = false;
+        let marked = self.drafting.take().unwrap_or_default();
         if draft.pickers.is_empty() {
             return draft;
         }
         draft.pickers = self.put_back(std::mem::take(&mut draft.pickers));
-        self.modified = draft.modified.clone();
+        self.modified = draft.modified.iter().chain(&marked).copied().collect();
         self.project_modified = draft.project_modified;
         self.drc_rules_modified = draft.drc_rules_modified;
-        self.revision += 1;
+        self.pending_fill = None;
+        self.revision = draft.revision;
         draft
     }
 
@@ -170,5 +204,13 @@ impl Engine {
             self.record(&draft.pickers);
         }
         Ok(self.commit_draft(draft, label, author))
+    }
+}
+
+fn same(held: &Held, now: &Item) -> bool {
+    match (held, now) {
+        (Held::Item(before), now) => before == now,
+        (Held::Footprint(before), Item::Board(crate::core::pcb_item::BoardItem::Footprint(now))) => **before == *now,
+        (Held::Footprint(_), _) => false,
     }
 }

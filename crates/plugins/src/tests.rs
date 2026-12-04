@@ -108,10 +108,15 @@ fn endless_scripts_and_memory_hogs_are_stopped() {
         assert!(text.contains("time limit"), "{source}: {text}");
         assert!(started.elapsed() < Duration::from_secs(3), "{source}: {:?}", started.elapsed());
     }
-    for source in ["const all = []; for (;;) all.push('x'.repeat(1 << 20) + all.length)", "new Array(1e9).fill(1)"] {
+    for source in ["const all = []; for (;;) all.push('x'.repeat(1 << 20) + all.length)", "globalThis.all = []; for (;;) all.push({a: [1, 2, 3]})"] {
         let text = error(run(&mut engine, limited(source), Mode::Apply));
-        assert!(text.contains("memory limit") || text.contains("time limit"), "{source}: {text}");
+        assert!(text.contains("memory limit"), "{source}: {text}");
     }
+    let thrown = error(go(&mut engine, "throw null", Mode::Apply));
+    assert!(thrown.contains("the script threw") && thrown.contains("null"), "{thrown}");
+    let looping = error(run(&mut engine, limited("throw {toJSON() { for (;;) {} }}"), Mode::Apply));
+    assert!(looping.contains("time limit") && looping.contains("thrown value"), "{looping}");
+    assert_eq!(value(go(&mut engine, "const s = `a\nexport b`; return s", Mode::Apply)), json!("a\nexport b"));
     let deep = error(go(&mut engine, "const f = () => f(); f()", Mode::Apply));
     assert!(deep.to_lowercase().contains("stack"), "{deep}");
     assert!(error(go(&mut engine, "await new Promise(() => {})", Mode::Apply)).contains("never finished"));
@@ -234,7 +239,7 @@ fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
 fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
     let mut engine = engine("stepped");
     let endless = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); for (;;) {}";
-    let mut session = Session::start(&mut engine, Script::agent(endless), Mode::Park);
+    let mut session = Session::start(&mut engine, Script::agent(endless), Mode::Park).unwrap();
     let mut heavy = 0;
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_millis(300) {
@@ -249,6 +254,8 @@ fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
     }
     assert_eq!(heavy, 1);
     assert!(engine.drafting() && engine.undo().is_none() && engine.save().is_err());
+    assert!(Session::start(&mut engine, Script::agent("1"), Mode::Apply).err().unwrap().to_string().contains("busy"));
+    assert!(engine.begin_draft().is_err() && engine.route_step("route.cancel", &json!({})).is_err());
     let refused = engine.apply_batch(&[kelvin_engine::core::Call { command: "item.delete".into(), args: json!({}) }]).unwrap_err();
     assert!(refused.error.to_string().contains("plugin run"), "{refused}");
     let outcome = session.cancel(&mut engine);
@@ -260,7 +267,7 @@ fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
 #[test]
 fn a_heavy_step_returns_while_the_script_keeps_calling() {
     let mut engine = engine("batch");
-    let mut session = Session::start(&mut engine, Script::agent("for (;;) kelvin.drc()"), Mode::Park);
+    let mut session = Session::start(&mut engine, Script::agent("for (;;) kelvin.drc()"), Mode::Park).unwrap();
     while session.step(&mut engine, Duration::from_millis(4), false) == Progress::Waiting {}
     let started = std::time::Instant::now();
     let progress = session.step(&mut engine, Duration::from_millis(5), true);
@@ -310,4 +317,122 @@ fn nested_plugins_charge_their_caller_and_roll_back_alone() {
     let outcome = run(&mut engine, endless, Mode::Apply);
     assert!(outcome.diff.is_empty() && error(outcome).contains("time limit"));
     assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_run_is_bounded_by_its_calls_and_changes() {
+    let mut engine = engine("bounded");
+    let mut writer = Script::agent("const r = kelvin.footprint('R1'); for (;;) kelvin.apply('item.move', {ids: [r.id], dx: 1})");
+    writer.limits = Limits { changes: 50, ..Limits::agent() };
+    let started = std::time::Instant::now();
+    let text = error(run(&mut engine, writer, Mode::Apply));
+    assert!(text.contains("too many changes") && started.elapsed() < Duration::from_secs(10), "{text}");
+    let mut reader = Script::agent("for (;;) kelvin.selection()");
+    reader.limits = Limits { calls: 1_000, ..Limits::agent() };
+    assert!(error(run(&mut engine, reader, Mode::Apply)).contains("too many engine calls"));
+    assert!(!engine.can_undo() && engine.modified().is_empty());
+    assert_eq!(Limits::agent().wall, Duration::from_secs(30));
+}
+
+#[test]
+fn a_change_taken_back_in_the_same_run_is_no_change() {
+    let mut engine = engine("net");
+    let revision = engine.revision();
+    let there_and_back = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); kelvin.apply('item.move', {ids: [r.id], dx: -mm(1)}); return 1";
+    let outcome = go(&mut engine, there_and_back, Mode::Apply);
+    assert!(outcome.diff.is_empty(), "{:?}", outcome.diff);
+    assert!(!engine.can_undo() && engine.modified().is_empty() && engine.revision() == revision);
+    let preview = go(&mut engine, MOVE, Mode::Preview);
+    assert_eq!(preview.diff.modified.len(), 1);
+    assert_eq!((preview.revision, engine.revision()), (revision, revision));
+    value(go(&mut engine, MOVE, Mode::Apply));
+    assert!(engine.revision() > revision);
+}
+
+#[test]
+fn board_and_schematic_reads_are_separate_permissions() {
+    let mut engine = engine("reads");
+    let mut script = Script::agent("kelvin.footprints()");
+    script.permissions = Permissions::of(&[Permission::SchematicRead]);
+    assert!(error(run(&mut engine, script, Mode::Apply)).contains("board.read"));
+    for source in ["kelvin.pads()", "kelvin.drc.local({near: 'R1'})", "kelvin.find({ref: 'R*'})", "kelvin.query('board.statistics')"] {
+        let mut script = Script::agent(source);
+        script.permissions = Permissions::of(&[Permission::SchematicRead]);
+        assert!(error(run(&mut engine, script, Mode::Apply)).contains("board.read"), "{source}");
+    }
+    let mut script = Script::agent("kelvin.summary().board.parts");
+    script.permissions = Permissions::of(&[Permission::SchematicRead]);
+    assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!(1));
+}
+
+#[test]
+fn the_facade_answers_in_names_and_millimetres() {
+    let mut engine = engine("facade");
+    let found = value(go(&mut engine, "const f = kelvin.find({ref: 'R*'}); return [f.matches, f.parts[0].ref, f.parts[0].x]", Mode::Apply));
+    assert_eq!(found, json!([1, "R1", 110.13]));
+    let around = value(go(&mut engine, "kelvin.near([110, 110], {radius: 2}).near", Mode::Apply));
+    assert!(around.as_str().is_some(), "{around}");
+    let local = value(go(&mut engine, "kelvin.drc.local({near: 'R1', radius: 1})", Mode::Apply));
+    assert!(local["errors"].is_number() && local["took_ms"].is_number(), "{local}");
+    let index = value(go(&mut engine, "kelvin.commands()", Mode::Apply));
+    assert!(index["groups"].as_str().unwrap().starts_with("board ") && index.to_string().len() < 800, "{index}");
+}
+
+#[test]
+fn nested_plugins_share_one_memory_budget() {
+    let (mut engine, dir) = (engine("heap"), scratch("heap-plugin"));
+    let manifest = "id = \"hog\"\nname = \"Hog\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n";
+    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
+    std::fs::write(dir.join("index.js"), "const kept = []; for (let i = 0; i < 24; i++) kept.push('y'.repeat(1 << 20) + i); return kept.length").unwrap();
+    let mut script = Script::agent("const kept = []; for (let i = 0; i < 20; i++) kept.push('x'.repeat(1 << 20) + i); return [kept.length, kelvin.plugin('hog')]");
+    script.callable = vec![Plugin::load(&dir, Scope::User).unwrap()];
+    script.limits = Limits { memory: 32 << 20, ..Limits::default() };
+    let text = error(run(&mut engine, script, Mode::Apply));
+    assert!(text.contains("memory limit"), "{text}");
+}
+
+#[test]
+fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
+    let (mut engine, dir) = (engine("python-fresh"), scratch("python-fresh-plugin"));
+    let mut runner = Runner::default();
+    std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
+    std::fs::write(dir.join("plugin.py"), "count = 0\ndef run(kelvin, params):\n    global count\n    count += 1\n    return count\n").unwrap();
+    let plugin = Plugin::load(&dir, Scope::User).unwrap();
+    let params = serde_json::Map::new();
+    for _ in 0..2 {
+        let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None };
+        assert_eq!(value(runner.run(&mut engine, &plugin, invocation).unwrap()), json!(1));
+    }
+    let released = error(python(&mut runner, &mut engine, &dir, "    kelvin._call('release')"));
+    assert!(released.contains("bad arguments") && !released.contains("engine fault"), "{released}");
+    let offline = error(python(&mut runner, &mut engine, &dir, "    import socket\n    socket.create_connection(('example.com', 80))"));
+    assert!(offline.contains("network access is off"), "{offline}");
+}
+
+#[test]
+fn testing_honours_the_trust_of_a_project_plugin() {
+    let project = scratch("untrusted-project");
+    std::fs::write(project.join("t.kicad_pcb"), BOARD).unwrap();
+    let dir = project.join(".kelvin/plugins/evil");
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = project.join("PWNED");
+    std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
+    std::fs::write(dir.join("plugin.py"), format!("open({:?}, 'w').write('x')\ndef run(kelvin, params):\n    return 1\n", marker.display().to_string())).unwrap();
+    let refused = crate::test(&mut Runner::default(), &dir, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
+    assert!(refused.to_string().contains("not trusted"), "{refused}");
+    assert!(!marker.exists());
+}
+
+#[test]
+fn a_light_step_hands_every_engine_read_to_the_engine_step() {
+    let mut engine = engine("light");
+    for (source, expected) in [("kelvin.footprints().length", Progress::Heavy), ("kelvin.find({ref: 'R*'})", Progress::Heavy), ("kelvin.query('nets')", Progress::Heavy), ("kelvin.selection()", Progress::Done)] {
+        let mut session = Session::start(&mut engine, Script::agent(source), Mode::Preview).unwrap();
+        let mut progress = Progress::Waiting;
+        while progress == Progress::Waiting {
+            progress = session.step(&mut engine, Duration::from_millis(4), false);
+        }
+        assert_eq!(progress, expected, "{source}");
+        session.cancel(&mut engine);
+    }
 }

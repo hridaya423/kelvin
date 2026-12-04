@@ -109,6 +109,12 @@ pub fn user_plugins() -> PathBuf {
     config_dir().join("plugins")
 }
 
+pub fn scope_of(dir: &Path) -> Scope {
+    let user = std::fs::canonicalize(user_plugins()).ok();
+    let parent = std::fs::canonicalize(dir).ok().and_then(|dir| dir.parent().map(Path::to_path_buf));
+    if user.is_some() && parent == user { Scope::User } else { Scope::Project }
+}
+
 pub fn project_plugins(project: &Path) -> PathBuf {
     project.join(".kelvin").join("plugins")
 }

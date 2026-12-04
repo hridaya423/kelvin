@@ -108,12 +108,15 @@
   const properties = (id) => call("properties", { id });
   const pads = (refs) => call("pads", { refs: refs ?? null });
   const report = (check) => (options) => call("report", { check, options: options ?? {} });
+  const drc = Object.freeze(Object.assign(report("drc"), { local: (options) => call("drc_local", options ?? {}) }));
 
   const kelvin = Object.freeze({
     query,
     apply,
     attempt,
-    summary: () => query("summary"),
+    summary: (of) => call("summary", of === undefined ? {} : { of }),
+    find: (query) => call("find", query ?? {}),
+    near: (place, options) => call("near", { ...(options ?? {}), place }),
     documents,
     items,
     footprints,
@@ -123,7 +126,7 @@
     layers: () => query("layers"),
     properties,
     pads,
-    drc: report("drc"),
+    drc,
     erc: report("erc"),
     board: Object.freeze({ outline: () => call("outline"), zonesAt: (points) => call("zones_at", { points }) }),
     selection: () => call("selection"),

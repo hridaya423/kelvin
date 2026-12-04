@@ -11,7 +11,7 @@ mod pcb_merge;
 mod preferences;
 mod remote;
 mod secrets;
-mod sha256;
+pub mod sha256;
 mod ssh;
 mod status;
 #[cfg(test)]

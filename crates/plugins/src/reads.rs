@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -9,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::error::Failure;
+use crate::policy::Permission;
 
 fn query(engine: &Engine, name: &str, args: Value) -> Result<Value, Failure> {
     engine.query(name, &args).map_err(|error| Failure::new("query failed", name, error.to_string(), format!("kelvin.help({name:?}) lists the arguments")))
@@ -35,20 +37,30 @@ pub struct ItemFilter {
 
 const SCHEMATIC_ONLY: &[&str] = &["symbol", "sheet", "junction", "no_connect", "bus_entry", "wire", "bus", "label", "global_label", "hierarchical_label", "netclass_flag"];
 
-pub fn items(engine: &Engine, filter: ItemFilter) -> Result<Vec<Value>, Failure> {
-    let all = documents(engine)?;
-    let named = |kind: &str| -> Vec<String> {
-        all.iter().filter(|doc| doc["kind"] == kind).filter_map(|doc| doc["document"].as_str().map(str::to_string)).collect()
-    };
+pub fn item_documents(engine: &Engine, filter: &ItemFilter) -> Result<Vec<(String, String)>, Failure> {
+    let all: Vec<(String, String)> = documents(engine)?
+        .iter()
+        .filter_map(|doc| Some((doc["document"].as_str()?.to_string(), doc["kind"].as_str()?.to_string())))
+        .collect();
+    let of_kind = |kind: &str| -> Vec<(String, String)> { all.iter().filter(|(_, own)| own == kind).cloned().collect() };
     let schematic_kind = filter.kind.as_deref().is_some_and(|kind| SCHEMATIC_ONLY.contains(&kind));
-    let names = match filter.document.as_deref() {
-        Some(kind @ ("board" | "schematic")) => named(kind),
-        Some(name) => vec![name.to_string()],
-        None if schematic_kind => named("schematic"),
-        None => Some(named("board")).filter(|boards| !boards.is_empty()).unwrap_or_else(|| named("schematic")),
-    };
+    Ok(match filter.document.as_deref() {
+        Some(kind @ ("board" | "schematic")) => of_kind(kind),
+        Some(name) => vec![all.iter().find(|(own, _)| own == name).cloned().unwrap_or_else(|| (name.to_string(), String::new()))],
+        None if schematic_kind => of_kind("schematic"),
+        None => Some(of_kind("board")).filter(|boards| !boards.is_empty()).unwrap_or_else(|| of_kind("schematic")),
+    })
+}
+
+pub fn document_of(engine: &Engine, id: &str) -> Permission {
+    let design = engine.design();
+    let on_sheet = Kiid::parse(id).is_some_and(|id| design.documents().into_iter().any(|doc| matches!(doc, DocId::Screen(_)) && design.locate(doc, id).is_some()));
+    if on_sheet { Permission::SchematicRead } else { Permission::BoardRead }
+}
+
+pub fn items(engine: &Engine, filter: ItemFilter) -> Result<Vec<Value>, Failure> {
     let mut found = Vec::new();
-    for name in names {
+    for (name, _) in item_documents(engine, &filter)? {
         let mut args = json!({ "document": name, "limit": i32::MAX });
         if let Some(kind) = &filter.kind {
             args["kind"] = json!(kind);

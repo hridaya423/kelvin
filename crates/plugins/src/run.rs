@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use crate::clock::{Clock, Limits};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
+use crate::heap::Heap;
 use crate::host::{Host, HostState};
 use crate::invoke;
 use crate::logs::{LogSink, Logs};
@@ -75,7 +76,16 @@ pub struct Timing {
 }
 
 pub fn run(engine: &mut Engine, script: Script, mode: Mode) -> Outcome {
-    Session::start(engine, script, mode).drive(engine)
+    match Session::start(engine, script, mode) {
+        Ok(session) => session.drive(engine),
+        Err(failure) => Outcome::refused(engine, failure),
+    }
+}
+
+impl Outcome {
+    pub fn refused(engine: &Engine, failure: Failure) -> Outcome {
+        Outcome { result: Err(failure), logs: Logs::default(), diff: Diff::default(), revision: engine.revision(), parked: None, timing: Timing::default() }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +113,7 @@ pub struct Session {
     state: HostState,
     frames: Vec<Frame>,
     clock: Arc<Clock>,
+    heap: Arc<Heap>,
     held: Option<(String, String, Instant)>,
     result: Option<Result<String, Failure>>,
     mode: Mode,
@@ -112,21 +123,22 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(engine: &mut Engine, script: Script, mode: Mode) -> Session {
-        let clock = Arc::new(Clock::start(script.limits));
+    pub fn start(engine: &mut Engine, script: Script, mode: Mode) -> Result<Session, Failure> {
         let logs = LogSink::new(script.limits.log_bytes);
-        let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone() };
-        let guest = sandbox::spawn(request, clock.clone(), logs.clone()).map(|guest| Box::new(guest) as Box<dyn Guest>);
-        Session::over(engine, script, mode, clock, logs, guest)
+        let state = HostState::new(engine, &script, logs.clone())?;
+        let clock = Arc::new(Clock::start(script.limits));
+        let heap = Heap::new(script.limits.memory);
+        let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone(), heap: heap.clone() };
+        let guest = sandbox::spawn(request, clock.clone(), logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
+        Ok(Session::over(state, script, mode, clock, heap, guest))
     }
 
-    pub(crate) fn over(engine: &mut Engine, script: Script, mode: Mode, clock: Arc<Clock>, logs: LogSink, guest: Result<Box<dyn Guest>, Failure>) -> Session {
-        let state = HostState::new(engine, script.permissions, script.selection, script.callable, logs);
+    pub(crate) fn over(state: HostState, script: Script, mode: Mode, clock: Arc<Clock>, heap: Arc<Heap>, guest: Result<Box<dyn Guest>, Failure>) -> Session {
         let (frames, result) = match guest {
             Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
             Err(failure) => (Vec::new(), Some(Err(failure))),
         };
-        Session { state, frames, clock, held: None, result, mode, label: script.label, author: script.author, file: script.file }
+        Session { state, frames, clock, heap, held: None, result, mode, label: script.label, author: script.author, file: script.file }
     }
 
     pub fn elapsed(&self) -> Duration {
@@ -144,7 +156,7 @@ impl Session {
             };
             match event {
                 Event::Call { op, args, sent } => {
-                    if !heavy && matches!(op.as_str(), "apply" | "report") {
+                    if !heavy && !engine_free(&op) {
                         self.held = Some((op, args, sent));
                         return Progress::Heavy;
                     }
@@ -212,6 +224,17 @@ impl Session {
     }
 
     fn answer(&mut self, engine: &mut Engine, op: String, args: String, sent: Instant) {
+        self.state.calls += 1;
+        if self.state.calls > self.state.limits.calls {
+            let limit = self.state.limits.calls;
+            return self.abandon(Failure::new(
+                "too many engine calls",
+                format!("kelvin.{op}"),
+                format!("the run made more than {limit} kelvin calls"),
+                "read in bulk, such as kelvin.find({kind: \"pad\", net: \"GND\"}), and pass many calls to one kelvin.apply",
+            ));
+        }
+        let heap = self.heap.clone();
         let frame = self.frames.last_mut().expect("a call comes from a script");
         frame.clock.add_host(sent.elapsed());
         if frame.clock.over().is_some() {
@@ -224,7 +247,7 @@ impl Session {
         let reply = catch_unwind(AssertUnwindSafe(|| {
             let args = serde_json::from_str(&args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))?;
             match op.as_str() {
-                "plugin" => nested(engine, state, args, &frame.clock).map(Err),
+                "plugin" => nested(engine, state, args, &frame.clock, heap).map(Err),
                 _ => Host { engine, state }.call(&op, args).map(Ok),
             }
         }));
@@ -278,6 +301,10 @@ impl Session {
     }
 }
 
+fn engine_free(op: &str) -> bool {
+    matches!(op, "selection" | "plugins" | "commands" | "help" | "mark" | "release")
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Nested {
@@ -286,7 +313,7 @@ struct Nested {
     params: Option<Map<String, Value>>,
 }
 
-fn nested(engine: &mut Engine, state: &mut HostState, args: Value, clock: &Clock) -> Result<Frame, Failure> {
+fn nested(engine: &mut Engine, state: &mut HostState, args: Value, clock: &Clock, heap: Arc<Heap>) -> Result<Frame, Failure> {
     let asked = Instant::now();
     let call: Nested = serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", "kelvin.plugin", error.to_string(), "kelvin.plugin(id, {name: value})"))?;
     let Some(plugin) = state.callable.iter().find(|plugin| plugin.manifest.id == call.id).cloned() else {
@@ -303,7 +330,7 @@ fn nested(engine: &mut Engine, state: &mut HostState, args: Value, clock: &Clock
     let params = invoke::params(engine, &plugin.manifest, &call.params.unwrap_or_default(), &state.selection)?;
     let limits = Limits { cpu: clock.limits.cpu.saturating_sub(clock.script()), wall: clock.limits.wall.saturating_sub(clock.total()), ..clock.limits };
     let inner = Arc::new(Clock::start(limits));
-    let request = sandbox::JsRequest { source: plugin.source.clone(), file: format!("{}/{}", plugin.manifest.id, plugin.manifest.entry), params };
+    let request = sandbox::JsRequest { source: plugin.source.clone(), file: format!("{}/{}", plugin.manifest.id, plugin.manifest.entry), params, heap };
     let file = request.file.clone();
     let guest = Box::new(sandbox::spawn(request, inner.clone(), state.logs.clone())?);
     let narrowed = Permissions::of(&plugin.manifest.permissions).within(&state.permissions);

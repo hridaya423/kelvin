@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use crate::error::Failure;
 use crate::manifest::{FILE_NAME, Manifest, Runtime, valid_id};
 use crate::reference;
-use crate::trust;
 
 const JS_ENTRY: &str = r#"const parts = kelvin.footprints(params.refs);
 const grid = mm(params.grid_mm);
@@ -93,12 +92,9 @@ pub fn scaffold(root: &Path, id: &str, name: Option<&str>, description: &str, ru
     write(FILE_NAME, &text)?;
     write(&entry, source)?;
     let mut files = vec![FILE_NAME, entry_name];
-    match runtime {
-        Runtime::Js => {
-            write("kelvin.d.ts", reference::TYPES)?;
-            files.push("kelvin.d.ts");
-        }
-        Runtime::Python => trust::trust(&dir)?,
+    if runtime == Runtime::Js {
+        write("kelvin.d.ts", reference::TYPES)?;
+        files.push("kelvin.d.ts");
     }
     Ok(Scaffolded { dir, files })
 }

@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::clock::{Clock, Over};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
+use crate::heap::{Counted, Heap};
 use crate::logs::LogSink;
 
 const PRELUDE: &str = include_str!("prelude.js");
@@ -18,6 +19,7 @@ pub(crate) struct JsRequest {
     pub source: String,
     pub file: String,
     pub params: Value,
+    pub heap: Arc<Heap>,
 }
 
 enum Message {
@@ -95,8 +97,7 @@ pub(crate) fn timed_out(clock: &Clock, file: &str) -> Failure {
 
 fn evaluate(request: &JsRequest, clock: &Arc<Clock>, logs: &LogSink, send: Sender<Message>, answers: Receiver<String>) -> Result<String, Failure> {
     let broken = |error: rquickjs::Error| Failure::new("cannot start the script", &request.file, error.to_string(), "");
-    let runtime = Runtime::new().map_err(broken)?;
-    runtime.set_memory_limit(clock.limits.memory);
+    let runtime = Runtime::new_with_alloc(Counted(request.heap.clone())).map_err(broken)?;
     runtime.set_max_stack_size(clock.limits.stack);
     let interrupt = clock.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || interrupt.must_stop())));
@@ -178,11 +179,89 @@ fn compile<'js>(ctx: &Ctx<'js>, request: &JsRequest) -> Result<Function<'js>, Ca
     eval_function(ctx, &request.file, format!("(async function (kelvin, params) {{ var __kelvinDefault;\n{source}\nreturn __kelvinDefault; }})"))
 }
 
+fn code_lines(source: &str) -> Vec<bool> {
+    enum At {
+        Code,
+        Line,
+        Block,
+        Text(u8),
+        Template,
+    }
+    let mut starts = vec![true];
+    let (mut at, mut nesting): (At, Vec<Option<u32>>) = (At::Code, Vec::new());
+    let bytes = source.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let (byte, next) = (bytes[index], bytes.get(index + 1).copied());
+        match (&at, byte) {
+            (_, b'\n') => {
+                if matches!(at, At::Line | At::Text(_)) {
+                    at = At::Code;
+                }
+                starts.push(matches!(at, At::Code));
+            }
+            (At::Line, _) => {}
+            (At::Block, b'*') if next == Some(b'/') => {
+                at = At::Code;
+                index += 1;
+            }
+            (At::Block, _) => {}
+            (At::Text(_) | At::Template, b'\\') => {
+                if next == Some(b'\n') {
+                    starts.push(false);
+                }
+                index += 1;
+            }
+            (At::Text(quote), _) if byte == *quote => at = At::Code,
+            (At::Text(_), _) => {}
+            (At::Template, b'`') => {
+                nesting.pop();
+                at = At::Code;
+            }
+            (At::Template, b'$') if next == Some(b'{') => {
+                nesting.push(Some(0));
+                at = At::Code;
+                index += 1;
+            }
+            (At::Template, _) => {}
+            (At::Code, b'/') if next == Some(b'/') => at = At::Line,
+            (At::Code, b'/') if next == Some(b'*') => {
+                at = At::Block;
+                index += 1;
+            }
+            (At::Code, b'\'' | b'"') => at = At::Text(byte),
+            (At::Code, b'`') => {
+                nesting.push(None);
+                at = At::Template;
+            }
+            (At::Code, b'{') => {
+                if let Some(Some(depth)) = nesting.last_mut() {
+                    *depth += 1;
+                }
+            }
+            (At::Code, b'}') => match nesting.last_mut() {
+                Some(Some(0)) => {
+                    nesting.pop();
+                    at = At::Template;
+                }
+                Some(Some(depth)) => *depth -= 1,
+                _ => {}
+            },
+            (At::Code, _) => {}
+        }
+        index += 1;
+    }
+    starts
+}
+
 fn module_syntax(source: &str) -> String {
     let lines: Vec<String> = source
         .split('\n')
-        .map(|line| {
-            if let Some(rest) = line.strip_prefix("export default ") {
+        .zip(code_lines(source))
+        .map(|(line, code)| {
+            if !code {
+                line.to_string()
+            } else if let Some(rest) = line.strip_prefix("export default ") {
                 format!("__kelvinDefault = {rest}")
             } else if let Some(rest) = line.strip_prefix("export ") {
                 rest.to_string()
@@ -211,11 +290,12 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
     if clock.must_stop() {
         return timed_out(clock, &request.file);
     }
+    let heap = &request.heap;
     let out_of_memory = || {
         Failure::new(
             "memory limit",
             &request.file,
-            format!("the script used more than {} MB", clock.limits.memory >> 20),
+            format!("the run used more than {} MB of script memory, nested plugins included", heap.limit() >> 20),
             "filter data before collecting it, and return less",
         )
     };
@@ -227,16 +307,21 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
             (Some(exception.into_object()), name, message, stack)
         }
         CaughtError::Value(value) => {
-            if value.is_null() {
+            if value.is_null() && heap.exhausted() {
                 return out_of_memory();
             }
-            let text = ctx.json_stringify(value).ok().flatten().and_then(|text| text.to_string().ok()).unwrap_or_else(|| "a value".to_string());
-            return Failure::new("the script threw", &request.file, text, "");
+            let text = ctx.json_stringify(value).ok().flatten().and_then(|text| text.to_string().ok());
+            if clock.must_stop() {
+                let mut failure = timed_out(clock, &request.file);
+                failure.cause.push_str(", while the thrown value was turned into text");
+                return failure;
+            }
+            return Failure::new("the script threw", &request.file, text.unwrap_or_else(|| "a value that is not plain data".to_string()), "throw new Error(\"what went wrong\") to say why");
         }
         CaughtError::Error(rquickjs::Error::Allocation) => return out_of_memory(),
         CaughtError::Error(error) => return Failure::new("the script failed", &request.file, error.to_string(), ""),
     };
-    if message.contains("out of memory") {
+    if heap.exhausted() && message.contains("out of memory") {
         return out_of_memory();
     }
     let at = position(&stack, &request.file);
@@ -268,6 +353,15 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_code_lines_lose_export() {
+        let source = "export const a = `x\nexport b ${ {c: `\nexport d`} } e\nexport f`;\n/*\nexport g */\nexport default 1; // `\nexport const h = '`';\nexport i";
+        assert_eq!(
+            module_syntax(source),
+            "const a = `x\nexport b ${ {c: `\nexport d`} } e\nexport f`;\n/*\nexport g */\n__kelvinDefault = 1; // `\nconst h = '`';\ni"
+        );
+    }
 
     #[test]
     fn positions_leave_out_the_wrapper() {

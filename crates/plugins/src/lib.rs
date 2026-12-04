@@ -1,6 +1,8 @@
 mod clock;
 mod error;
+mod facade;
 mod guest;
+mod heap;
 mod host;
 mod invoke;
 mod logs;
@@ -27,7 +29,7 @@ pub use reads::{matches, wanted};
 pub use report::{changes, listing, outcome};
 pub use scaffold::{Scaffolded, scaffold};
 pub use testing::{Delta, RuleCount, Scratch, Test, copy_design, test};
-pub use registry::{Broken, Changes, Plugin, Registry, Scope, Stamp, config_dir, project_plugins, user_plugins};
+pub use registry::{Broken, Changes, Plugin, Registry, Scope, Stamp, config_dir, project_plugins, scope_of, user_plugins};
 pub use run::{Mode, Outcome, Progress, Script, Session, Timing, run};
 pub use trust::trust;
 

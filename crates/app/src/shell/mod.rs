@@ -125,6 +125,9 @@ pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
 mod board_save;
+mod project_less_save;
+#[cfg(test)]
+mod project_less_save_tests;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
@@ -1774,7 +1777,7 @@ impl State {
 
     fn save_all(&mut self) {
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            self.save();
+            project_less_save::save(self);
             return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
@@ -2293,9 +2296,7 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => {
-                self.save();
-            }
+            Action::Save => project_less_save::save(self),
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),

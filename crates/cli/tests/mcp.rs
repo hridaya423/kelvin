@@ -117,7 +117,8 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());
     let written = client.call("save", json!({})).unwrap();
     assert_eq!(written["written"], json!(["complex_hierarchy.kicad_sch"]));
-    assert_eq!(std::fs::read(&root).unwrap(), original);
+    let platform_line_ends = kelvin_engine::richio::text_mode(&String::from_utf8_lossy(&original).replace("\r\n", "\n"));
+    assert_eq!(std::fs::read_to_string(&root).unwrap(), platform_line_ends);
 
     let moved = client.call("item_move", json!({ "ids": [first], "dy": -2_540_000 })).unwrap();
     assert_eq!(moved["diff"]["modified"][0]["kind"], "wire");
@@ -156,6 +157,33 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     client.call("undo", json!({})).unwrap();
     client.call("save", json!({})).unwrap();
     assert_eq!(std::fs::read(&board).unwrap(), board_original);
+}
+
+#[test]
+fn a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_create_project_keeps_them() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
+    let dir = std::env::temp_dir().join(format!("kelvin-mcp-no-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["alias.kicad_sch", "sub.kicad_sch"] {
+        std::fs::copy(fixture.join(name), dir.join(name)).unwrap();
+    }
+    let root = dir.join("alias.kicad_sch");
+    let mut client = Client::start(&root);
+    client.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    client.call("open", json!({ "path": root })).unwrap();
+    let saved = client.call("save", json!({})).unwrap();
+    assert_eq!(saved["written"], json!(["alias.kicad_sch", "sub.kicad_sch"]), "the save succeeds as KiCad's does");
+    let warning = saved["warnings"][0].as_str().expect("the reply carries a warning");
+    assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains("Call create_project"), "{warning}");
+    assert!(!dir.join("alias.kicad_pro").exists());
+
+    let created = client.call("create_project", json!({})).unwrap();
+    assert_eq!(created["written"], json!(["alias.kicad_pro", "alias.kicad_prl"]));
+    let project: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
+    assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
+    assert!(client.call("save", json!({})).unwrap().get("warnings").is_none(), "with the project the save keeps the aliases");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn reference_file(name: &str) -> PathBuf {

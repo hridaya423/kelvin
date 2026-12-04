@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
+use kelvin_engine::core::{COMMANDS, CREATE_PROJECT_CALL, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -145,9 +145,15 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
         tool(
             "save",
-            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written.",
+            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written. A schematic opened without a project file loses its bus aliases on the save, as in KiCad; the reply's `warnings` names them and the call that keeps them.",
             no_args(),
             save,
+        ),
+        tool(
+            CREATE_PROJECT_CALL,
+            "Creates <name>.kicad_pro and <name>.kicad_prl beside a schematic that was opened without a project file, as KiCad's Save As with \"Create a new project for this schematic\" writes them, holding the schematic's bus aliases, so that the next save keeps them. Refuses when a project is open or the project file exists. Returns the files written.",
+            no_args(),
+            create_project,
         ),
         tool("undo", "Undoes the last change and returns its revision and diff.", no_args(), undo),
         tool("redo", "Redoes the last undone change and returns its revision and diff.", no_args(), redo),
@@ -189,13 +195,26 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
     output(summary)
 }
 
+fn written_names(engine: &Engine, written: &[std::path::PathBuf]) -> Vec<String> {
+    let dir = &engine.design().dir;
+    written.iter().map(|path| path.strip_prefix(dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect()
+}
+
 fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {
     let engine = engine(session)?;
+    let warning = engine.save_warning();
     let written = engine.save().map_err(|error| error.to_string())?;
-    let dir = engine.design().dir.clone();
-    let names: Vec<String> =
-        written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    output(json!({ "written": names }))
+    let mut reply = json!({ "written": written_names(engine, &written) });
+    if let Some(warning) = warning {
+        reply["warnings"] = json!([warning]);
+    }
+    output(reply)
+}
+
+fn create_project(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {
+    let engine = engine(session)?;
+    let written = engine.create_schematic_project().map_err(|error| error.to_string())?;
+    output(json!({ "written": written_names(engine, &written) }))
 }
 
 fn render(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {

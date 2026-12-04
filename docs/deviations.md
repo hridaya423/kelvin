@@ -356,3 +356,19 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `checks::run_tests::a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides`.
 - Outputs: none.
 - Decided: 2026-12-01, the orchestrator's polish brief.
+
+## Lane parity
+
+### A schematic opened without a project file: the save names the bus aliases it drops
+
+- Lane: parity
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SETTINGS_MANAGER::SaveProject`: `if( aProject->IsReadOnly() ) return false;`), `eeschema/schematic.cpp` (`SCHEMATIC::AddBusAlias` and `updateProjectBusAliases` move each `(bus_alias` of a KiCad 9 sheet into the project), and the KiCad 10 schematic writer, which never writes `bus_alias`.
+- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format without their bus aliases and writes no project file, so the aliases are gone without a word. A project is created only by Save As with "Create a new project for this schematic" (`SCH_EDIT_FRAME::SaveProject`, files-io.cpp 1451-1455: `Prj().SetReadOnly( !createNewProject ); GetSettingsManager()->SaveProjectAs(...)`).
+- Kelvin does: the files stay as KiCad writes them, and the loss is no longer silent.
+  - App: Save and Save All of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with that box does and then saves; "Save without them" saves as KiCad does (`crates/app/src/shell/project_less_save.rs`).
+  - MCP and attached agents: `save` writes as KiCad does, and its reply carries `warnings` with the names and the recovery call `create_project`, a new tool that runs `Engine::create_schematic_project` (`crates/engine/src/core/sch_project.rs`, `crates/cli/src/session.rs`, `crates/app/src/shell/attach.rs`).
+- Why: the exact port silently deletes bus aliases, which changes the netlist of the design (on the jetson demo, 7505 netlist lines).
+- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::create_project_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `crates/cli/tests/mcp.rs::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_create_project_keeps_them`, `shell::project_less_save_tests::saving_a_schematic_without_a_project_names_the_bus_aliases_it_drops_before_the_write_and_creates_the_project_by_default`, `shell::project_less_save_tests::save_without_them_writes_what_kicad_writes_and_no_project_file`.
+- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file; "Create project file" and `create_project` write the project that KiCad's Save As with "Create a new project for this schematic" writes under the same name. That project file is a port from the source (`hierarchy_sheets`, the default project with the schematic settings, `schematic.bus_aliases`, `meta.version` 3, empty `top_level_sheets`), unverified against KiCad's bytes: the Save As dialog exists only in KiCad's GUI, and no machine here runs KiCad's GUI for an agent. Only the notice text and the reply's `warnings` field are new.
+- Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").

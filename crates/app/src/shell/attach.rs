@@ -175,10 +175,15 @@ impl State {
                 Ok(to_value(applied))
             }
             "save" => {
-                let written = engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string());
+                let warning = engine.save_warning();
+                let written = engine.save().map(|files| match warning {
+                    Some(warning) => json!({ "written": files, "warnings": [warning] }),
+                    None => json!({ "written": files }),
+                });
                 self.refresh(BoardChange::None);
-                written
+                written.map_err(|error| error.to_string())
             }
+            kelvin_engine::core::CREATE_PROJECT_CALL => engine.create_schematic_project().map(|files| json!({ "written": files })).map_err(|error| error.to_string()),
             _ => match calls_of(tool, args) {
                 Ok(Some(calls)) => return self.propose(session, calls, reply),
                 Ok(None) => Err(format!("unknown tool: {tool}")),

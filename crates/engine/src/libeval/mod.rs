@@ -13,3 +13,5 @@ pub mod vm;
 mod tests;
 #[cfg(test)]
 mod tests_drc;
+#[cfg(test)]
+mod tests_nesting;

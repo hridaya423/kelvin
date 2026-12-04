@@ -52,6 +52,13 @@ struct Expr {
 type Context = Option<(i32, Assoc)>;
 
 const VAR_NAME_LIMIT: usize = 31;
+const STACK_SYMBOLS: usize = 99;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Syntax,
+    Overflow,
+}
 
 fn old_school_scaler(ch: u8) -> Option<f64> {
     Some(match ch {
@@ -84,6 +91,7 @@ pub struct NumericEvaluator {
     original_text: String,
     vars: HashMap<String, f64>,
     cur: Tok,
+    depth: usize,
 }
 
 impl NumericEvaluator {
@@ -97,6 +105,7 @@ impl NumericEvaluator {
             original_text: String::new(),
             vars: HashMap::new(),
             cur: Tok::Ends,
+            depth: 0,
         };
         evaluator.set_default_units(units);
         evaluator
@@ -171,9 +180,17 @@ impl NumericEvaluator {
             return true;
         }
 
+        self.depth = 0;
         self.cur = self.get_token();
-        if self.parse_statements().is_err() {
-            self.parse_error = true;
+        loop {
+            match self.parse_statements() {
+                Ok(()) => break,
+                Err(Stop::Overflow) => {}
+                Err(Stop::Syntax) => {
+                    self.parse_error = true;
+                    break;
+                }
+            }
         }
 
         !self.parse_error
@@ -335,7 +352,14 @@ impl NumericEvaluator {
         self.cur = self.get_token();
     }
 
-    fn parse_statements(&mut self) -> Result<(), ()> {
+    fn shift(&mut self) -> Result<(), Stop> {
+        let full = self.depth == STACK_SYMBOLS;
+        self.depth = if full { 0 } else { self.depth + 1 };
+        self.advance();
+        if full { Err(Stop::Overflow) } else { Ok(()) }
+    }
+
+    fn parse_statements(&mut self) -> Result<(), Stop> {
         loop {
             if self.cur == Tok::Ends {
                 return Ok(());
@@ -343,19 +367,20 @@ impl NumericEvaluator {
             let expr = self.parse_expr(None)?;
             match self.cur {
                 Tok::Semcol => {
+                    self.shift()?;
                     self.set_result(f64::NAN);
-                    self.advance();
+                    self.depth = 1;
                 }
                 Tok::Ends => {
                     self.set_result(if expr.valid { expr.value } else { f64::NAN });
                     return Ok(());
                 }
-                _ => return Err(()),
+                _ => return Err(Stop::Syntax),
             }
         }
     }
 
-    fn parse_expr(&mut self, ctx: Context) -> Result<Expr, ()> {
+    fn parse_expr(&mut self, ctx: Context) -> Result<Expr, Stop> {
         let mut left = self.parse_prefix()?;
 
         loop {
@@ -375,20 +400,22 @@ impl NumericEvaluator {
                 if prec == rule_prec {
                     match rule_assoc {
                         Assoc::Left => break,
-                        Assoc::Nonassoc => return Err(()),
+                        Assoc::Nonassoc => return Err(Stop::Syntax),
                     }
                 }
             }
 
             let Some(op) = op else {
                 let Tok::Unit(factor) = self.cur else { unreachable!() };
-                self.advance();
+                self.shift()?;
+                self.depth -= 1;
                 left = Expr { value: left.value * factor, valid: left.valid };
                 continue;
             };
 
-            self.advance();
+            self.shift()?;
             let right = self.parse_expr(Some((prec, Assoc::Left)))?;
+            self.depth -= 2;
             let value = match op {
                 '+' => left.value + right.value,
                 '-' => left.value - right.value,
@@ -408,26 +435,30 @@ impl NumericEvaluator {
         Ok(left)
     }
 
-    fn parse_prefix(&mut self) -> Result<Expr, ()> {
+    fn parse_prefix(&mut self) -> Result<Expr, Stop> {
         match self.cur.clone() {
             Tok::Value(value) => {
-                self.advance();
+                self.shift()?;
                 Ok(Expr { value, valid: true })
             }
             Tok::Minus => {
-                self.advance();
+                self.shift()?;
                 let operand = self.parse_expr(Some((2, Assoc::Left)))?;
+                self.depth -= 1;
                 Ok(Expr { value: -operand.value, valid: operand.valid })
             }
             Tok::Plus => {
-                self.advance();
-                self.parse_expr(Some((2, Assoc::Left)))
+                self.shift()?;
+                let operand = self.parse_expr(Some((2, Assoc::Left)))?;
+                self.depth -= 1;
+                Ok(operand)
             }
             Tok::Var(name) => {
-                self.advance();
+                self.shift()?;
                 if self.cur == Tok::Assign {
-                    self.advance();
+                    self.shift()?;
                     let rhs = self.parse_expr(Some((1, Assoc::Nonassoc)))?;
+                    self.depth -= 2;
                     self.set_var(&name, rhs.value);
                     Ok(Expr { value: rhs.value, valid: false })
                 } else {
@@ -435,15 +466,16 @@ impl NumericEvaluator {
                 }
             }
             Tok::ParenL => {
-                self.advance();
+                self.shift()?;
                 let inner = self.parse_expr(None)?;
                 if self.cur != Tok::ParenR {
-                    return Err(());
+                    return Err(Stop::Syntax);
                 }
-                self.advance();
+                self.shift()?;
+                self.depth -= 2;
                 Ok(inner)
             }
-            _ => Err(()),
+            _ => Err(Stop::Syntax),
         }
     }
 }

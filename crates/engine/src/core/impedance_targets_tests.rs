@@ -55,6 +55,42 @@ fn table(rows: &[(String, String, f64, f64)]) -> String {
     rows.iter().map(|(profile, layer, width, ohms)| format!("{profile:<20} {layer:<7} {width:.4} mm {ohms:.2} ohm")).collect::<Vec<_>>().join("\n")
 }
 
+fn demo(name: &str, project: &str) -> Engine {
+    let from = crate::test_ref::reference(&format!("kicad/demos/{name}"));
+    let dir = std::env::temp_dir().join(format!("kelvin-impedance-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(&from).unwrap().flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+    }
+    Engine::open(&dir.join(project)).unwrap()
+}
+
+fn signal_layers(report: &Value) -> Vec<String> {
+    report["targets"][0]["layers"].as_array().unwrap().iter().map(|row| row["signal_layer"].as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn without_named_planes_the_stackup_planes_stand_and_an_outer_pour_is_no_plane() {
+    let mut pic = demo("pic_programmer", "pic_programmer.kicad_pro");
+    let default_50 = json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] });
+    let applied = pic.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "jlcpcb-4-7628" })), call("board_stackup.impedance_targets", default_50.clone())]).unwrap();
+    let report = applied.output.last().cloned().unwrap();
+    assert_eq!((&report["planes"], &report["planes_without_zone"]), (&json!(["In1.Cu", "In2.Cu"]), &json!(["In1.Cu", "In2.Cu"])), "pic_programmer's B.Cu ground flood is not the reference of F.Cu");
+    assert_eq!(signal_layers(&report), ["F.Cu", "B.Cu"]);
+    let rows = checked(&pic, &report, &["In1.Cu", "In2.Cu"]);
+    assert!(rows.iter().all(|row| (0.3..0.45).contains(&row.2)), "{rows:?}");
+
+    let mut coldfire = demo("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro");
+    let applied = coldfire.apply_batch(&[call("board_stackup.impedance_targets", default_50)]).unwrap();
+    let report = applied.output.last().cloned().unwrap();
+    assert_eq!(report["planes"], json!(["In1.Cu", "In2.Cu"]), "the routed B.Cu with a pour is a signal layer");
+    assert_eq!(report["planes_without_zone"], json!([]));
+    assert_eq!(signal_layers(&report), ["F.Cu", "B.Cu"]);
+}
+
 fn width_nm(report: &Value, layer: &str) -> i64 {
     report["targets"][0]["layers"].as_array().unwrap().iter().find(|row| row["signal_layer"] == layer).unwrap()["width"].as_i64().unwrap()
 }
@@ -74,12 +110,12 @@ fn four_and_six_layer_widths_hold_the_target_in_the_routing_card_calculator_and_
     let mut six = stackup("impedance-6", "jlcpcb-6-3313", "");
     let report = targets(&mut six, &["In1.Cu", "In4.Cu"]);
     let rows = checked(&six, &report, &["In1.Cu", "In4.Cu"]);
-    let layers: Vec<&str> = rows.iter().filter(|row| row.0 == "50 ohm").take(4).map(|row| row.1.as_str()).collect();
-    assert_eq!(layers, ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
-    let width = |layer: &str| rows.iter().find(|row| row.0 == "50 ohm" && row.1 == layer).unwrap().2;
-    assert!(width("In2.Cu") > width("F.Cu") * 2.0, "In2.Cu lies 0.55 mm and more from its planes, F.Cu 0.1 mm from In1.Cu: {rows:?}");
     eprintln!("jlcpcb-6-3313\n{}", table(&rows));
-    assert_eq!(report["targets"][0]["below_board_minimum"], json!([{ "layer": "F.Cu", "width": width_nm(&report, "F.Cu"), "board_minimum": 200_000 }, { "layer": "B.Cu", "width": width_nm(&report, "B.Cu"), "board_minimum": 200_000 }]), "0.18 mm on the outer layers is under the 0.2 mm default minimum");
+    let layers: Vec<&str> = rows.iter().filter(|row| row.0 == "50 ohm").take(2).map(|row| row.1.as_str()).collect();
+    assert_eq!(layers, ["In2.Cu", "In3.Cu"], "the outer 50 ohm width is under the board minimum");
+    let skipped: Vec<(&str, i64)> = report["targets"][0]["skipped"].as_array().unwrap().iter().map(|row| (row["layer"].as_str().unwrap(), row["width"].as_i64().unwrap())).collect();
+    assert_eq!(skipped.iter().map(|row| row.0).collect::<Vec<_>>(), ["F.Cu", "B.Cu"]);
+    assert!(skipped.iter().all(|row| (150_000..200_000).contains(&row.1)), "{skipped:?}");
 }
 
 const PADS: &str = "(footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000001\") (at 10 10) \

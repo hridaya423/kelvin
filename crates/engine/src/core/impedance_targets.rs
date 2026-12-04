@@ -25,10 +25,11 @@ pub(super) const SET: CommandDef = CommandDef {
                   on every signal layer of the board's stackup, solved by KiCad's tuning profile calculator, and \
                   sets it as the tuning profile of the named classes. While routing such a net the router then takes \
                   the width of the layer it is on, also after a layer switch. A class that has its own track width \
-                  (diff pair width for a differential target) keeps it and is listed as kept. A width under the board's \
-                  minimum track width is listed: the router clamps it to that minimum, as KiCad does. Reference planes are \
-                  the layers with a netted zone over at least half the board, else the second and next to last \
-                  copper layers.",
+                  (diff pair width for a differential target) keeps it and is listed as kept. A layer whose width is under \
+                  the board's minimum track width gets no width and is listed with the reason. Reference planes are \
+                  the inner layers with a netted zone over at least half the board (on a two-layer board, either \
+                  layer), else the second and next to last copper layers of the stackup; the report lists the planes \
+                  that hold no such zone yet, since the widths assume a poured plane there.",
     args: &[
         ArgDef::new(
             "targets",
@@ -82,29 +83,34 @@ fn copper(board: &Board) -> Vec<PcbLayerId> {
     Lset::all_cu_mask(board.copper_layer_count).cu_stack()
 }
 
-pub fn planes(board: &Board) -> Vec<PcbLayerId> {
-    let stack = copper(board);
+fn covering(board: &Board, layer: PcbLayerId) -> bool {
     let outline = board_edges_bbox(board);
     let board_area = outline.width() as f64 * outline.height() as f64;
-    let covering = |layer: PcbLayerId| {
-        board.zones.iter().any(|zone| {
-            if zone.net <= 0 || zone.is_rule_area || !zone.layers.contains(layer) {
-                return false;
-            }
-            let Some(chain) = zone.outline.first() else { return false };
-            let (mut low, mut high) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
-            for point in &chain.points {
-                low = (low.0.min(i64::from(point.x)), low.1.min(i64::from(point.y)));
-                high = (high.0.max(i64::from(point.x)), high.1.max(i64::from(point.y)));
-            }
-            board_area > 0.0 && (high.0 - low.0) as f64 * (high.1 - low.1) as f64 >= 0.5 * board_area
-        })
+    board.zones.iter().any(|zone| {
+        if zone.net <= 0 || zone.is_rule_area || !zone.layers.contains(layer) {
+            return false;
+        }
+        let Some(chain) = zone.outline.first() else { return false };
+        let (mut low, mut high) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
+        for point in &chain.points {
+            low = (low.0.min(i64::from(point.x)), low.1.min(i64::from(point.y)));
+            high = (high.0.max(i64::from(point.x)), high.1.max(i64::from(point.y)));
+        }
+        board_area > 0.0 && (high.0 - low.0) as f64 * (high.1 - low.1) as f64 >= 0.5 * board_area
+    })
+}
+
+pub fn planes(board: &Board) -> Vec<PcbLayerId> {
+    let stack = copper(board);
+    let poured: Vec<PcbLayerId> = if stack.len() <= 2 {
+        stack.iter().copied().filter(|layer| covering(board, *layer)).collect()
+    } else {
+        stack[1..stack.len() - 1].iter().copied().filter(|layer| covering(board, *layer)).collect()
     };
-    let found: Vec<PcbLayerId> = stack.iter().copied().filter(|layer| covering(*layer)).collect();
-    if found.is_empty() || found.len() == stack.len() {
+    if poured.is_empty() || poured.len() == stack.len() {
         return default_planes(stack.len()).into_iter().map(|index| stack[index]).collect();
     }
-    found
+    poured
 }
 
 fn named_planes(board: &Board, args: &Args) -> Result<Vec<PcbLayerId>, CommandError> {
@@ -128,9 +134,9 @@ fn own_width(class: &NetClass, differential: bool) -> Option<f64> {
     if differential { class.diff_pair_width } else { class.track_width }
 }
 
-pub fn layer_rows(board: &Board, planes: &[PcbLayerId], ohms: f64, gap: Option<i32>, minimum: i32) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+pub fn layer_rows(board: &Board, planes: &[PcbLayerId], ohms: f64, gap: Option<i32>, minimum: i32) -> (Vec<Value>, Vec<Value>) {
     let stack = copper(board);
-    let (mut rows, mut skipped, mut clamped) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut rows, mut skipped) = (Vec::new(), Vec::new());
     for (index, &signal) in stack.iter().enumerate() {
         if planes.contains(&signal) {
             continue;
@@ -149,10 +155,16 @@ pub fn layer_rows(board: &Board, planes: &[PcbLayerId], ohms: f64, gap: Option<i
         };
         let names = (top.map(PcbLayerId::name), bottom.map(PcbLayerId::name));
         match solved_width(board, signal, names.0.as_deref(), names.1.as_deref(), ohms, gap) {
+            Ok((width, _)) if width < minimum => skipped.push(json!({
+                "layer": signal.name(),
+                "width": width,
+                "reason": format!(
+                    "{} mm is under the board's minimum track width {} mm, and KiCad's rule for the profile (at least the minimum, at most this width) would flag every track; lower the minimum in Board Setup to route it",
+                    f64::from(width) / 1e6,
+                    f64::from(minimum) / 1e6
+                ),
+            })),
             Ok((width, delay)) => {
-                if width < minimum {
-                    clamped.push(json!({ "layer": signal.name(), "width": width, "board_minimum": minimum }));
-                }
                 rows.push(json!({
                 "signal_layer": signal.name(),
                 "top_reference_layer": top.unwrap_or(UNDEFINED_LAYER).name(),
@@ -165,7 +177,7 @@ pub fn layer_rows(board: &Board, planes: &[PcbLayerId], ohms: f64, gap: Option<i
             Err(error) => skipped.push(json!({ "layer": signal.name(), "reason": error.to_string() })),
         }
     }
-    (rows, skipped, clamped)
+    (rows, skipped)
 }
 
 fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -185,7 +197,7 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         })?;
         let gap = target.gap.map(|gap| if gap > 0 { gap } else { class.diff_pair_gap.map_or(DEFAULT_GAP, |mm| (mm * 1e6).round() as i32) });
         let name = profile_name(target.ohms, gap.is_some());
-        let (rows, skipped, clamped) = layer_rows(&board, &planes, target.ohms, gap, minimum);
+        let (rows, skipped) = layer_rows(&board, &planes, target.ohms, gap, minimum);
         if rows.is_empty() {
             return Err(CommandError::Refused(format!("no signal layer of the board can hold {name}: {}", Value::Array(skipped))));
         }
@@ -193,7 +205,7 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         if kept.is_none() {
             bind.push((class.name.clone(), name.clone()));
         }
-        report.push(json!({ "netclass": class.name, "profile": name, "layers": rows, "skipped": skipped, "below_board_minimum": clamped, "kept_own_width_mm": kept }));
+        report.push(json!({ "netclass": class.name, "profile": name, "layers": rows, "skipped": skipped, "kept_own_width_mm": kept }));
         profiles.retain(|profile: &Value| profile["profile_name"] != name.as_str());
         profiles.push(json!({
             "profile_name": name,
@@ -231,7 +243,8 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         Ok(())
     })?;
-    commit.output(json!({ "planes": planes.iter().map(|layer| layer.name()).collect::<Vec<_>>(), "targets": report }));
+    let unpoured: Vec<String> = planes.iter().filter(|layer| !covering(&board, **layer)).map(|layer| layer.name()).collect();
+    commit.output(json!({ "planes": planes.iter().map(|layer| layer.name()).collect::<Vec<_>>(), "planes_without_zone": unpoured, "targets": report }));
     Ok(())
 }
 

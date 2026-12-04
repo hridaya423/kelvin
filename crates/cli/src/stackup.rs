@@ -154,6 +154,10 @@ fn table(preset: &Preset, planes: &[usize], gap: i32) -> String {
 fn impedance_report(output: &serde_json::Value) -> String {
     let planes: Vec<&str> = output["planes"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
     let mut text = format!("\nimpedance targets (reference planes {}; KiCad's tuning profile calculator, 1 GHz)\n", planes.join(", "));
+    let unpoured: Vec<&str> = output["planes_without_zone"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
+    if !unpoured.is_empty() {
+        text.push_str(&format!("  {} hold no plane zone yet: pour one there (usually GND) or the tracks will not have these impedances\n", unpoured.join(", ")));
+    }
     for target in output["targets"].as_array().into_iter().flatten() {
         let kept = match target["kept_own_width_mm"].as_f64() {
             Some(width) => format!(", not bound: the class keeps its own width {width} mm"),
@@ -163,14 +167,6 @@ fn impedance_report(output: &serde_json::Value) -> String {
         for layer in target["layers"].as_array().into_iter().flatten() {
             let gap = layer["diff_pair_gap"].as_i64().filter(|gap| *gap > 0).map(|gap| format!(", gap {} mm", millimetres(gap as i32))).unwrap_or_default();
             text.push_str(&format!("    {:<8} {} mm{gap}\n", layer["signal_layer"].as_str().unwrap_or_default(), millimetres(layer["width"].as_i64().unwrap_or(0) as i32)));
-        }
-        for clamped in target["below_board_minimum"].as_array().into_iter().flatten() {
-            text.push_str(&format!(
-                "    {:<8} {} mm is under the board's minimum track width {} mm: the router uses the minimum\n",
-                clamped["layer"].as_str().unwrap_or_default(),
-                millimetres(clamped["width"].as_i64().unwrap_or(0) as i32),
-                millimetres(clamped["board_minimum"].as_i64().unwrap_or(0) as i32)
-            ));
         }
         for skipped in target["skipped"].as_array().into_iter().flatten() {
             text.push_str(&format!("    {:<8} no width: {}\n", skipped["layer"].as_str().unwrap_or_default(), skipped["reason"].as_str().unwrap_or_default()));

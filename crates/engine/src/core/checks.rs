@@ -265,6 +265,7 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
     json!({ "title": title, "tests": tests.iter().map(|(code, text)| json!({ "code": key(*code), "text": text })).collect::<Vec<_>>() })
 }
 
+#[derive(Clone)]
 pub struct DrcInput {
     path: PathBuf,
     pub(super) board: Board,

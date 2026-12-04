@@ -1,15 +1,19 @@
 import collections
 import json
+import os
 import random
 import subprocess
 import sys
+import tempfile
 
-usage = "region_gate.py KELVIN PROJECT '{\"windows\": 40, \"seed\": 7}' | '{\"around\": 0.3, \"max\": 300}' [FIXED_BOXES]"
+usage = "region_gate.py KELVIN PROJECT '{\"windows\": 40, \"seed\": 7}' | '{\"around\": 0.3, \"max\": 300}' | '{\"edits\": 40, \"seed\": 7}' [FIXED_BOXES]"
 if len(sys.argv) < 4:
     raise SystemExit(usage)
 kelvin, project, mode = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 fixed = json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
-server = subprocess.Popen([kelvin, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+audit = os.path.join(tempfile.mkdtemp(prefix="kelvin-scene-audit-"), "audit.jsonl")
+env = dict(os.environ, KELVIN_SCENE_AUDIT=audit) if "edits" in mode else None
+server = subprocess.Popen([kelvin, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
 sent = [0]
 BAND = 1.0
 
@@ -45,8 +49,86 @@ def crosses(part, names):
     return part in names or (part.startswith("zone ") and any(part.startswith(name + " ") for name in names if name.startswith("zone ")))
 
 
+def attempt(name, args):
+    sent[0] += 1
+    server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": {**args, "format": "json"}}}) + "\n")
+    server.stdin.flush()
+    result = json.loads(server.stdout.readline())["result"]
+    return not result.get("isError")
+
+
+def audited_since(seen):
+    if not os.path.exists(audit):
+        return []
+    with open(audit) as lines:
+        return [json.loads(line) for line in lines.readlines()[seen:]]
+
+
+def edit_gate(steps, seed):
+    chance = random.Random(seed)
+    whole = [x1 - 5, y1 - 5, x2 + 5, y2 + 5]
+    ids = lambda kind: [row["id"] for row in call("find", {"kind": kind, "fields": ["id"], "limit": 100000}).get(kind + "s", [])]
+    tracks, vias = ids("track"), ids("via")
+    holes = [(row["pad"], row["x"], row["y"]) for row in call("find", {"kind": "pad", "fields": ["pad", "x", "y", "type"], "limit": 100000}).get("pads", []) if row["type"] == "npth"]
+    kinds = ["part", "part", "track", "via", "delete", "undo", "redo"] + (["via by a hole", "part onto a hole"] if holes else [])
+    print(f"tracks {len(tracks)}, vias {len(vias)}, npth holes {len(holes)}")
+    call("check", {"box": whole, "per_rule": 1})
+    seen, tally, differing = len(audited_since(0)), collections.Counter(), 0
+    for step in range(steps):
+        kind = chance.choice(kinds)
+        parts = call("find", {"kind": "part", "fields": ["ref", "x", "y"], "limit": 100000})["parts"]
+        move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": round(at[0] if at else chance.uniform(-reach, reach), 3), "dy": round(at[1] if at else chance.uniform(-reach, reach), 3)}}
+        if kind == "part":
+            calls = [move(chance.choice(parts)["ref"], 2)]
+        elif kind == "track":
+            calls = [move("id:" + chance.choice(tracks), 0.5)]
+        elif kind == "via" and vias:
+            calls = [move("id:" + chance.choice(vias), 1)]
+        elif kind == "delete":
+            calls = [{"command": "item.delete", "args": {"ids": ["id:" + tracks.pop(chance.randrange(len(tracks)))]}}]
+        elif kind == "via by a hole":
+            pad, x, y = chance.choice(holes)
+            calls = [{"command": "board.add_via", "args": {"at": [round(x + chance.uniform(1.0, 3.5), 3), y], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
+        elif kind == "part onto a hole":
+            pad, x, y = chance.choice(holes)
+            part = chance.choice([part for part in parts if part["ref"] != pad.split(".")[0]])
+            offset = (chance.uniform(-3, 3), chance.uniform(-3, 3))
+            calls = [move(part["ref"], 0, (x + offset[0] - part["x"], y + offset[1] - part["y"]))]
+        else:
+            calls = None
+        if kind in ("undo", "redo"):
+            done = attempt("undo", {"redo": True} if kind == "redo" else {})
+        elif calls:
+            done = attempt("edit", {"calls": calls})
+        else:
+            done = False
+        if not done:
+            print(f"step {step} {kind}: refused or nothing to do")
+            continue
+        region = call("check", {"box": whole, "per_rule": 1})
+        scenes = [line for line in audited_since(seen) if line["revision"] == region["revision"]]
+        seen += len(audited_since(seen))
+        for line in scenes:
+            tally[line["path"]] += 1
+            if line["only_updated"] or line["only_full"]:
+                differing += 1
+                print(f"step {step} {kind}: rev {line['revision']} {line['path']} DIFFERS from a full scene")
+                for marker in line["only_updated"][:5]:
+                    print(f"   only updated: {marker}")
+                for marker in line["only_full"][:5]:
+                    print(f"   only full:    {marker}")
+        state = ", ".join(f"{line['path']} {line['markers']} markers" for line in scenes) or "no scene built from a base"
+        print(f"step {step} {kind}: rev {region['revision']}: {state}")
+    print(f"edits {steps}, scenes from a base {sum(tally.values())} ({', '.join(f'{path} {count}' for path, count in sorted(tally.items()))}), differing from a full scene {differing}")
+
+
 call("open", {"path": project})
 x1, y1, x2, y2 = call("summary", {})["board"]["outline_mm"]
+if "edits" in mode:
+    edit_gate(mode["edits"], mode["seed"])
+    server.stdin.close()
+    server.wait()
+    raise SystemExit(0)
 full = call("check", {"per_rule": 100000})
 capped = {group["rule"] for group in full["rules"] if group.get("capped")}
 listed = [(group["rule"], spot) for group in full["rules"] for spot in group["violations"]]

@@ -40,6 +40,7 @@ impl std::fmt::Debug for Scene {
     }
 }
 
+#[derive(Clone)]
 pub struct Input {
     pub revision: u64,
     pub template: DrcInput,
@@ -151,6 +152,15 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
 
 impl Scene {
     pub fn of(input: Input, base: Option<&Scene>) -> Scene {
+        let audit = base.and(std::env::var_os("KELVIN_SCENE_AUDIT")).map(|path| (path, input.clone()));
+        let scene = Scene::build(input, base);
+        if let Some((path, reference)) = audit {
+            audit_against_full(&path, &scene, reference);
+        }
+        scene
+    }
+
+    fn build(input: Input, base: Option<&Scene>) -> Scene {
         let Input { template, board, names, items, .. } = input;
         let reach = RuleReach::of(template.rules_text());
         let (mut scoped, prepared) = template.scoped();
@@ -193,6 +203,38 @@ impl Scene {
     #[cfg(test)]
     pub fn dirty(&self) -> Option<usize> {
         self.dirty
+    }
+}
+
+fn audit_against_full(path: &std::ffi::OsStr, scene: &Scene, reference: Input) {
+    use std::io::Write;
+    let revision = reference.revision;
+    let full = Scene::build(reference, None);
+    let listed = |scene: &Scene| -> Vec<String> {
+        let found = scene.global.iter().chain(&scene.local);
+        found.map(|found| serde_json::json!([found.code, found.position.x, found.position.y, found.uuids.iter().map(Kiid::to_string).collect::<Vec<_>>(), found.detail]).to_string()).collect()
+    };
+    let mut counts: HashMap<String, i64> = HashMap::new();
+    for marker in listed(scene) {
+        *counts.entry(marker).or_default() += 1;
+    }
+    for marker in listed(&full) {
+        *counts.entry(marker).or_default() -= 1;
+    }
+    let only = |sign: i64| -> Vec<serde_json::Value> {
+        let mut markers: Vec<&String> = counts.iter().filter(|(_, count)| count.signum() == sign).flat_map(|(marker, count)| std::iter::repeat_n(marker, count.unsigned_abs() as usize)).collect();
+        markers.sort();
+        markers.into_iter().map(|marker| serde_json::from_str(marker).expect("a marker is JSON")).collect()
+    };
+    let path_taken = match scene.dirty {
+        Some(0) => "reused",
+        Some(_) => "updated",
+        None => "full",
+    };
+    let line = serde_json::json!({ "revision": revision, "path": path_taken, "markers": scene.global.len() + scene.local.len(), "only_updated": only(1), "only_full": only(-1) });
+    let written = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut file| writeln!(file, "{line}"));
+    if let Err(error) = written {
+        eprintln!("scene audit {}: {error}", std::path::Path::new(path).display());
     }
 }
 

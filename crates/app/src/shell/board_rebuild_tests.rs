@@ -334,26 +334,18 @@ fn drawn_digest_of(s: &State) -> Vec<u64> {
     s.canvases[BOARD].scene.digest_drawn()
 }
 
-fn corpus_board(name: &str) -> Option<State> {
-    let demo = Path::new(&std::env::var("KELVIN_REF").ok()?).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-pick-tables-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(&demo).ok()? {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
-        }
-    }
+fn corpus_board(name: &str) -> State {
+    let project = crate::test_ref::demo_for(&format!("pick-tables-{name}"), "pic_programmer/pic_programmer.kicad_pro");
     let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.install(open::open(Path::new(project), s.look(), None).unwrap());
     s.set_view(View::Board);
     connect(&mut s);
-    Some(s)
+    s
 }
 
 #[test]
 fn a_click_while_the_pick_tables_of_an_edit_are_made_waits_for_them_and_picks_as_a_later_click() {
-    let (Some(mut early), Some(mut late)) = (corpus_board("early"), corpus_board("late")) else { return };
+    let (mut early, mut late) = (corpus_board("early"), corpus_board("late"));
     let track = early.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
     let delete = Call { command: "board_item.delete".into(), args: json!({ "ids": [track] }) };
     for s in [&mut early, &mut late] {

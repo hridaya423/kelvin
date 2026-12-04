@@ -5,31 +5,23 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-fn opened(name: &str) -> Option<(State, V2, V2)> {
-    let demo = Path::new(&std::env::var("KELVIN_REF").ok()?).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-route-worker-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(&demo).ok()? {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
-        }
-    }
+fn opened(name: &str) -> (State, V2, V2) {
+    let project = crate::test_ref::demo_for(&format!("route-worker-{name}"), "pic_programmer/pic_programmer.kicad_pro");
     let mut s = State::blank();
-    s.install(crate::shell::open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
     s.ui.view = crate::shell::View::Board;
     unrouted_pad(&mut s);
     let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
     start(&mut s, false);
-    Some((s, edge.source_pos, edge.target_pos))
+    (s, edge.source_pos, edge.target_pos)
 }
 
-fn routing(name: &str) -> Option<(State, V2, V2)> {
-    let (mut s, from, to) = opened(name)?;
+fn routing(name: &str) -> (State, V2, V2) {
+    let (mut s, from, to) = opened(name);
     let point = super::screen(&s, from);
     prime(&mut s, point, Mods::default());
     assert!(route(&mut s).is_some_and(|r| r.routing), "a route starts on the pad");
-    Some((s, from, to))
+    (s, from, to)
 }
 
 fn woken(s: &mut State) -> Arc<AtomicUsize> {
@@ -72,7 +64,7 @@ fn segments(s: &State) -> usize {
 
 #[test]
 fn pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows() {
-    let (Some((mut lent, from, to)), Some((mut direct, ..))) = (routing("lent"), routing("direct")) else { return };
+    let ((mut lent, from, to), (mut direct, ..)) = (routing("lent"), routing("direct"));
     let woken = woken(&mut lent);
     let along = |k: i32| V2::new(from.x + (to.x - from.x) * k / 3, from.y + (to.y - from.y) * k / 3);
     let points: Vec<[f32; 2]> = (1..=3).map(|k| super::screen(&lent, along(k))).collect();
@@ -106,7 +98,7 @@ fn pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_u
 
 #[test]
 fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_fixes() {
-    let (Some((mut lent, from, to)), Some((mut direct, ..))) = (opened("click"), routing("click-direct")) else { return };
+    let ((mut lent, from, to), (mut direct, ..)) = (opened("click"), routing("click-direct"));
     woken(&mut lent);
     let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
     press_at(&mut lent, from);
@@ -127,7 +119,7 @@ fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_f
 
 #[test]
 fn escape_during_a_route_start_drops_the_start_without_waiting() {
-    let Some((mut s, from, _)) = opened("escape") else { return };
+    let (mut s, from, _) = opened("escape");
     woken(&mut s);
     let before = segments(&s);
     press_at(&mut s, from);
@@ -147,7 +139,7 @@ fn escape_during_a_route_start_drops_the_start_without_waiting() {
 
 #[test]
 fn a_panic_on_the_router_thread_ends_the_route_with_a_message_and_routing_goes_on() {
-    let Some((mut s, from, to)) = routing("panic") else { return };
+    let (mut s, from, to) = routing("panic");
     woken(&mut s);
     let waker = s.waker.clone().unwrap();
     s.tools.router = Some(Worker::spawn_with(waker, |loan, name, args| {
@@ -172,7 +164,7 @@ fn a_panic_on_the_router_thread_ends_the_route_with_a_message_and_routing_goes_o
 
 #[test]
 fn undo_during_a_route_ends_the_route_and_the_next_move_neither_routes_nor_sends_an_old_point() {
-    let Some((mut s, from, to)) = routing("undo") else { return };
+    let (mut s, from, to) = routing("undo");
     woken(&mut s);
     let along = |k: i32| super::screen(&s, V2::new(from.x + (to.x - from.x) * k / 3, from.y + (to.y - from.y) * k / 3));
     let (one, two) = (along(1), along(2));

@@ -20,10 +20,7 @@ impl Coming {
     pub(super) fn waited(&self) -> &Carried {
         self.tables.get_or_init(|| {
             let thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner).take().expect("the pick tables thread is joined once");
-            let started = Instant::now();
-            let tables = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            eprintln!("kelvin: pick tables wait {:.3} ms", started.elapsed().as_secs_f64() * 1000.0);
-            tables
+            thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         })
     }
 

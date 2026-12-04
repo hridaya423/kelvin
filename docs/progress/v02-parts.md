@@ -9,7 +9,6 @@ State: done, ready for the critic. Branch `lane/parts`, worktree `kelvin-wt/part
    - `sym export svg -o <dir> <lib>` and `fp export svg -o <dir> [--layers ...] <lib.pretty>` into `$T/k`, `$T/k2`, `$T/csvg`, `$T/hsvg`
    - on a copy of the test project `$T/copy`: `pcb render --side top`, `pcb render --side top --perspective --rotate -35,0,20`, `sch export svg --exclude-drawing-sheet`, `pcb drc --severity-error`, `sch erc --severity-error`
 2. Licence point for the release: every EasyEDA API reply carries a `license` field (copyright JLCEDA/EasyEDA; it asks that the source is named as "JLCEDA/EasyEDA Official Library" with links to https://lceda.cn/ and https://easyeda.com, and that the notice stays). Kelvin writes the source into a hidden `Source` field of every imported symbol, and the recorded test replies keep the notice. Whether recorded replies may stay in a GPL repository is a decision for the owner.
-
 3. `cargo xtask kicad-cli-check` on this branch: "1 places name the kicad-cli program outside xtask/src/kicad_cli.rs": `xtask/fixtures/savecopy/savecopy-oracle.cmd:31`, from commit e1ab24016 on `v02`. Not a file of this lane.
 4. Seen, not changed (outside this lane): the chooser's footprint preview fits the footprint with its texts (`crates/render/src/library.rs` `preview_of`, `footprint_bbox(.., true)`). KiCad's `FOOTPRINT_PREVIEW_PANEL::fitToCurrentFootprint` fits without texts unless the footprint holds only text. With long footprint names (most LCSC ones) the part is drawn very small in the symbol chooser's footprint well.
 

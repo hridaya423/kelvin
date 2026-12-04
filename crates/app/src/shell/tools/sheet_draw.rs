@@ -2357,6 +2357,7 @@ mod tests {
     fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
         use kelvin_engine::sch::screen::SchItem;
         let mut s = schematic();
+        s.ui.move_keeps_wires = false;
         let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
             SchItem::Line(line) => Some((line.start, line.end)),
             _ => None,

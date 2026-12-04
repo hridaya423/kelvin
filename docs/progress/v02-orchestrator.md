@@ -119,3 +119,4 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 ## Wave 2 queue
 
 (started: workspace, agentbar, flagship, bench, gaps); after them: full-corpus gates on `v02`, live-window dogfooding (mini, Linux VM, Windows checklist for the user), deslop/bloat pass; on-demand 3D model cache; at publish time: installers and signing (the user's call), merge `v02` into `main`.
+- 2026-12-04: the user: "dont work on memory so cancel mem/vskicad. just finsih the work u were given and we'll do the further work afterwards." Lanes `mem` and `vskicad` cancelled before their first commit. Memory and the vs-KiCad scoreboard wait until the assigned v0.2 lanes are finished and merged. Eight lanes run.

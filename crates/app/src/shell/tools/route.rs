@@ -676,7 +676,7 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
             if let Some(applied) = &step.applied {
                 s.refresh_after(&applied.diff);
                 if !s.rebuilding_board() {
-                    board_installed(s);
+                    board_installed(s, true);
                 }
             }
             if let Some(note) = step.note {
@@ -750,7 +750,11 @@ fn begin(s: &mut State) {
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
-    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) || lent(s) {
+    if lent(s) {
+        wait(s, Waiting::Prime(point, mods));
+        return;
+    }
+    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) {
         return;
     }
     moved(s, point, mods);
@@ -880,10 +884,12 @@ pub fn rebuilds_beside(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if !r.dragging && !r.looping)
 }
 
-pub fn board_installed(s: &mut State) {
+pub fn board_installed(s: &mut State, settled: bool) {
     let Some(r) = route(s) else { return };
-    r.bridge = None;
-    let hidden = r.preview.hidden.clone();
+    if settled {
+        r.bridge = None;
+    }
+    let hidden: Vec<Kiid> = r.bridge.iter().flat_map(|bridge| &bridge.hidden).chain(&r.preview.hidden).copied().collect();
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.hide(&mut s.canvases[BOARD].scene, &hidden);
     }

@@ -184,6 +184,18 @@ fn escape_during_a_route_start_drops_the_start_without_waiting() {
 }
 
 #[test]
+fn a_second_x_right_after_escape_during_a_route_start_starts_a_route() {
+    let (mut s, from, _) = opened("escape-x");
+    woken(&mut s);
+    press_at(&mut s, from);
+    cancel(&mut s);
+    press_at(&mut s, from);
+    assert!(s.engine.as_ref().unwrap().route_lent(), "the dropped start is still away");
+    settled(&mut s);
+    assert!(route(&mut s).unwrap().routing, "the x waits for the dropped start and then starts");
+}
+
+#[test]
 fn a_panic_on_the_router_thread_ends_the_route_with_a_message_and_routing_goes_on() {
     let (mut s, from, to) = routing("panic");
     woken(&mut s);

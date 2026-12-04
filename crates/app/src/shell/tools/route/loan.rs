@@ -13,6 +13,7 @@ use super::{Active, Preview, V2, action, at, cancel, highlight, magnetic, primar
 pub(super) enum Waiting {
     Move(Value),
     Release(Drag, Mods),
+    Prime([f32; 2], Mods),
     Action(Action),
     Cancel,
     Step(String, Value),
@@ -182,6 +183,7 @@ pub(super) fn forget_ended(s: &mut State) -> bool {
     r.pending = None;
     r.waiting.clear();
     r.preview = Preview::default();
+    r.bridge = None;
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.hide(&mut s.canvases[BOARD].scene, &[]);
     }
@@ -283,6 +285,7 @@ fn replay(s: &mut State) {
         match next {
             Waiting::Move(args) => send_move(s, args),
             Waiting::Release(d, mods) => primary(s, &d, mods),
+            Waiting::Prime(point, mods) => super::prime(s, point, mods),
             Waiting::Action(a) => {
                 action(s, a);
             }

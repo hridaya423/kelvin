@@ -1296,9 +1296,8 @@ impl State {
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
         }
-        if self.rebuilding.is_none() {
-            tools::route::board_installed(self);
-        }
+        let settled = self.rebuilding.is_none();
+        tools::route::board_installed(self, settled);
     }
 
     pub(crate) fn refresh(&mut self, board: BoardChange) {

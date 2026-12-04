@@ -363,7 +363,7 @@ Round 3's k9 and the critic's head are the "before". The load was 54 to 125 duri
 | first start (X, 8.7 s) | k9: 2.3 to 3.4 | 3.0 to 4.6 thread; 3.0 to 13.3 wall |
 | first dependent click (8.9 s, I1) | critic: 28 to 30 thread, 224 to 326 wall | 2.6 to 3.6 thread; 2.5 to 6.0 wall |
 | commit (10.317 s) | critic: 103 to 108 thread, 336 to 490 wall; k9: 63 to 88 thread | 3.1 to 4.6 thread; 3.1 to 36.1 wall |
-| second start click (10.5 s) | | 3.3 to 8.5 thread; the first click after a commit waits for the new board's pick tables (up to 189 ms wall), as ruled |
+| second start click (10.5 s) | | 3.3 to 8.5 thread; the first click after a commit waits for the background scene patch (`tools::primary` → `finish_board_rebuild`), as ruled. Corrected after the final review (M2): the `pick tables wait` lines (up to 189 ms) came from the `kelvin-pick-fill` thread; the UI thread never waited for the pick tables |
 | route move frames (8.6 to 12.5 s) | critic: about 30 ms thread per frame (B1) | p50 2.4 to 2.9, p95 4.5 to 5.7 thread |
 | largest frame of the run | | 24.6, 25.1, 25.2, 27.6, 27.8, 58.8 thread (one frame per run, at 10.2 to 10.8 s, not profiled yet) |
 | route moves shown after the pointer | | p50 8.3, p95 33 to 58 ms (57 to 77 moves) |
@@ -408,17 +408,53 @@ When no spot beside the head is free of target pads (`TARGET_COST - HOLD`), `pla
 - Proof of the same placement: `a_crowded_head_gets_the_place_that_trying_every_place_finds` compares `place` against the old `place`, copied verbatim into the test, on 60 seeded scenes (rings and grids of target pads around the head, 300 loose pads, a track, side panels, a held spot every fourth scene); 32 of the 60 reach the grid search. The first draft of the test compared against a search that always tried the grid, which the old code never did; it failed on scene 1, where both versions rightly keep a spot beside the head.
 - Speed of one placement (the same 60 scenes, 20 calls each, perf build, Mac mini): scenes that reach the grid p50 0.446 → 0.348 ms, max 1.034 → 0.717 ms; scenes that stay beside the head 0.007 ms both.
 - route2 on the MacBook (k11b = `9053b4a2d` against k12 = `2585e0efb`, both built on the mini, 3 alternating runs each, `--realtime`, `SHIFT=8`, load 7 to 15; frames 8.6 to 12.5 s, UI-thread CPU ms): p95 5.06 / 5.00 / 3.25 → 3.03 / 4.02 / 3.47; the largest frame is still the commit frame at 10.325 s, 15.2 / 17.8 / 15.4 → 16.4 / 17.7 / 14.0. Over the whole run (samply, `tmp-smooth/prof12`) `route_hud::card` costs 49 ms in k11b and 52 ms in k12, about 0.13 ms per animating frame: route2's head never reaches the grid search, and the card is no hotspot there. The 10 ms of `tools::screen` under the card is gone.
-- Tests on the mini: `shell::tools` 256 passed, 3 ignored; `cargo xtask comments` 0 forbidden.
+- Tests on the mini: `shell::tools` 256 passed, 3 ignored; `cargo xtask comments` 0 forbidden. This count predates the merge of `v02`; after it, `shell::tools` gives 255 passed, 1 failed, 3 ignored: `probe::tests::a_probe_click_on_a_sheet_below_the_root_...` needs ngspice, `mini-sh` sets `KELVIN_NGSPICE=none`, and since `v02`'s `6589f5323` a missing reference fails instead of skipping (environment, not this lane).
 
 ### Merge of `v02` (`cf17e9a85`)
 
 Three conflicts. `docs/deviations.md`: both sides appended a section (smooth's coalescing ruling, drccrash, bugs); both kept. `crates/render/Cargo.toml`: both dependencies kept (`rustc-hash` for `pcb/rebuild.rs`, `skrifa` from `v02`). `crates/engine/src/font/fontconfig.rs`: `v02` carries its own remembered font search (`4608add96`); its version is taken, this lane's `fontconfig_tests.rs` is gone, and its test `a_remembered_font_match_equals_a_fresh_match` moved into `v02`'s test module (the other test duplicated `v02`'s). After the merge, `route_hud_tests.rs` failed to compile: `v02` made `pic` return the state and removed `test_skip` (skipping tests fail); the pad test now calls `pic` as the others do. On the mini: `cargo check --workspace --all-targets` passes, `route_hud` 11 of 11, `font::fontconfig` 2 of 2.
 
+## Final review (`critic/smooth-final.md`, 2026-12-04)
+
+The user's ruling of 22:45: timing taken while the machines are loaded is indicative only; the real benchmarks run after the code phase on restarted, cleaned machines. So each change below is proven by identical results and byte-identical settled frames, with one CPU-time figure from one run as a sanity check.
+
+### M3, M5 (`c26eebb6b`)
+
+`Coming::waited` no longer prints; a panic on the pick tables thread re-raises on the waiter. The worker and pick-table tests open their corpus copy through `crate::test_ref::demo_for` and fail without `KELVIN_REF`.
+
+### I-1. The net list is kept across a route commit (`f108d040a`, `9f35a3f44`)
+
+- `model::nets` keeps the old `NetEntry` rows when the net classes are unchanged (`NetClassCache`) and `kept_nets` finds the board's nets and every pad's net unchanged; otherwise it counts the pads and builds the rows as before. `refresh_documents` hands both the component rows and the net rows to `built_document`, which keeps each when its board test holds.
+- `9f35a3f44`: the open path left `doc_board` and the net-class cache empty, so the first commit after an open rebuilt everything. `Opened` now carries both.
+- Tests: `the_net_list_is_kept_across_a_track_edit_and_rebuilt_when_a_net_or_a_pad_net_changes`; `the_document_kept_across_edits_after_an_open_equals_a_fresh_one` (a track deleted, then a footprint: `doc.nets` and `doc.components` equal a fresh `Document::from_engine` each time).
+- One run each, MacBook, samply over route2 (indicative): `from_engine_keeping` over the whole run 3 → 0 ms; `refresh_documents` under `shown` 3.8 → 0.7 ms. The critic's 12 ms for the net list (load 38) did not reproduce at load 10, where it cost about 3 ms.
+
+### M1. A click while routing runs on the router thread (`8e7904a0e`)
+
+- `primary` on release calls `fix_lent`: when the tool can be lent, the click's `route.move` and its `route.fix` (or `route.finish` on a double click) go to the router thread as one job; only the engine commit (`take_route_back` → `commit_route`) and `shown` run on the UI thread when it comes back. `Route::closing` names the step for `shown` and the timing line. Dragging, loop routing, scripted runs and the API keep the synchronous path.
+- Test: `a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_route_does` (pic_programmer: the same clicks through the lent and the direct path give the same track and via geometry, sorted, without UUIDs).
+- One run, samply over route2 (indicative): `tools::route::primary` on the UI thread 13 → 1 ms; the router steps run on `kelvin-router`. Commit frame UI-thread CPU: 14.7 ms (m35 = `c26eebb6b`, load 10) against 14.8 ms (m1 = `8e7904a0e`, load 18); whole-run UI CPU 2,190 / 3,486 ms. The load differs too much for the frame figures to say more.
+- Settled frames: the 34 snapshots of `~/kelvin-build/tmp-smooth/ab5/ab.sh` (the critic's 26 plus `uf`, `lf`, `af`, `rf`, `fixmid` at 11.5 s, `clickafter` at 12.9 s) are byte-identical between m35 and m1 (34 of 34). `fixmid` judged by eye: the fixed segment and the new preview, no gap.
+
+### Minors
+
+- M4: `crates/engine/src/core/mod.rs` 1,557 → 1,515 lines (the router loan methods moved to `core/route_loans.rs`); `crates/app/src/shell/pcb.rs` 1,008 → 947 (`Picks` and `picks` moved to `pcb/tables.rs`). `mod.rs` stays over 1,000 as on `v02`.
+- M7: `prime` while the tool is lent queues the press (`Waiting::Prime`) instead of dropping it; on replay it starts a route if none runs. An X pressed right after Escape during a start now starts the route once the dropped start comes back. Test: `a_second_x_right_after_escape_during_a_route_start_starts_a_route`.
+- M6: `forget_ended` drops the bridge with the preview (the reset comes from an undo or an edit, so the bridged route is no longer the engine's state; the scene of the next rebuild is correct either way). `install_board` now calls `route::board_installed` on every install: an intermediate scene of a chained rebuild hides the bridge's and the preview's originals and keeps the bridge; only the last install drops it. Accepted transient: an edit that is not an undo, during the patch window, now hides the bridged route until its rebuild installs (at most one background rebuild, 100 to 600 ms on jetson).
+
+### Benchmark commands for the later benchmark phase
+
+Run on restarted, cleaned machines, several runs each, alternating base and head:
+
+- route2 gesture (jetson): `KELVIN_APP=<bin> OUT=<dir> SHIFT=8 EXTRA=--realtime python3 xtask/fixtures/smooth/run.py route2`; frames: `python3 ~/kelvin-build/tmp-smooth/frameat.py <dir>/route2.jsonl 8700 10325 10583.3`; summary: `python3 ~/kelvin-build/tmp-smooth/route2stats.py <dir>/route2.jsonl`.
+- Profile: `samply record --save-only --unstable-presymbolicate -r 2000 -o r2.json.gz <bin> <jetson .kicad_pro> --size 1440x900 --scale 2 --fps 120 --frames 1704 --script <dir>/route2.json --trace r2.jsonl --realtime`, then `FOCUS=tools::route::primary DEPTH=2 python3 xtask/fixtures/smooth/prof.py r2.json.gz '^kelvin-app' 0 1e9`.
+- Settled frames: `sh ~/kelvin-build/tmp-smooth/ab5/ab.sh <tag> <bin>` for base and head, then for each frame `python3 ~/kelvin-build/tmp-smooth/ab5/cmp0.py out/<base-tag>-<name>.png out/<head-tag>-<name>.png` (differing pixels; 0 is byte-identical pixels).
+
 ## Remaining
 
 1. Memory moved to the lane `mem` (the orchestrator's order of 2026-12-04 evening); this lane does not touch the scene or coverage memory code any more. See "For the lane mem" below.
-2. One frame per route2 run over 8.33 ms UI-thread CPU: the commit frame at 10.325 s, 14.0 to 17.8 ms in the six runs of this round at load 7 to 15 (19 to 28 ms, once 59 ms, in round 4 at load 54 to 125). Profiled once (`p10-2`, the frame after the commit at 10.325 s, 27 ms): no single hotspot. Rune's layout of the board view takes about 10 ms; within it the route overlay and the routing card (`route_hud::card`, `place`) about 4.5 ms; then `Hud::refresh`, `shown`, and `grid::snap` (lane craft). The overlay draws the bridge and the new preview together in that frame.
-3. The first click after a route commit waits for the new board's pick tables (up to 189 ms wall), as ruled ("a click in that window waits").
+2. One frame per route2 run over 8.33 ms UI-thread CPU: the commit frame at 10.325 s, 14.0 to 17.8 ms in the six runs of this round at load 7 to 15 (19 to 28 ms, once 59 ms, in round 4 at load 54 to 125). Corrected after the final review (I-1): its one hotspot was the document's net list (`Document::from_engine_keeping` → `nets`, 11.9 ms of 19.1 at load 38); the router's share is about 2 ms. I-1 and M1 below remove both from the UI thread; what is left is `set_selection` → `emphasize` (about 2.4 ms), `grid::snap` (about 1 ms, lane craft) and Rune's layout.
+3. The first click after a route commit waits for the background scene patch (`finish_board_rebuild`), as ruled ("a click in that window waits"); the pick tables are not what it waits for (M2 of the final review).
 4. Drag: three frames of 10 to 16 ms main-thread CPU (`grid::snap` twice per frame; lane craft). Unchanged.
 5. GPU time of Rune's own passes is invisible to the part plan on Metal (no `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
 6. Found outside this lane: opening a folder that holds macOS `._*` AppleDouble files picks `._<name>.kicad_pro` and fails with "stream did not contain valid UTF-8" (seen on the PC after a tar copy from the Mac).

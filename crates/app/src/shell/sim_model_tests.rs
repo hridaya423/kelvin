@@ -4,17 +4,16 @@ use serde_json::{Value, json};
 
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn schematic() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn schematic() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Schematic);
-    Some(s)
+    s
 }
 
 fn symbol_field(s: &State, reference: &str, name: &str) -> Option<String> {
@@ -31,7 +30,7 @@ fn symbol_field(s: &State, reference: &str, name: &str) -> Option<String> {
 
 #[test]
 fn the_simulation_model_editor_edits_a_parameter_and_ok_writes_it_into_the_symbol() {
-    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
+    let mut s = schematic();
     crate::sim_model_dialog::scenes::open(&mut s);
     let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on the selected symbol");
     assert_eq!(dialog.view["reference"], "R1");
@@ -52,7 +51,7 @@ fn the_simulation_model_editor_edits_a_parameter_and_ok_writes_it_into_the_symbo
 
 #[test]
 fn the_simulation_model_editor_evaluates_an_expression_in_a_parameter_when_ok_is_pressed() {
-    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
+    let mut s = schematic();
     crate::sim_model_dialog::scenes::open(&mut s);
     s.sim_model_dialog.as_mut().unwrap().params[0].edit = rune::TextEdit::new("2200+500");
     s.sim_model_param_edited(0);
@@ -63,7 +62,7 @@ fn the_simulation_model_editor_evaluates_an_expression_in_a_parameter_when_ok_is
 
 #[test]
 fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_model() {
-    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
+    let mut s = schematic();
     crate::sim_model_dialog::scenes::transistor(&mut s);
     let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on Q1");
     let types: Vec<&str> = dialog.view["types"].as_array().unwrap().iter().filter_map(|model| model["description"].as_str()).collect();
@@ -84,7 +83,7 @@ fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_mod
 
 #[test]
 fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_writes_the_ibis_fields() {
-    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
+    let mut s = schematic();
     let ibis_file = crate::sim_model_dialog::scenes::ibis_kept(&mut s);
     let ibis = s.sim_model_dialog.as_ref().expect("the editor opens on D1").view["ibis"].clone();
     assert_eq!(ibis["component"], "Virtual");
@@ -107,7 +106,7 @@ fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_write
 
 #[test]
 fn the_simulation_model_editor_embeds_a_library_file_in_the_schematic() {
-    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
+    let mut s = schematic();
     crate::sim_model_dialog::scenes::embedded(&mut s);
     let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on D1");
     assert!(dialog.embed);

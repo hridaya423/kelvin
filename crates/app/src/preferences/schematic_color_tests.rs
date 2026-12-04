@@ -11,7 +11,9 @@ use crate::shell::{SHEET, State, View, open};
 use crate::theme::LayerPalette;
 use crate::theme::schematic::sheet_colors;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn page() -> usize {
     PAGES.iter().position(|page| page.group == "Colors" && page.title == "Schematic Editor").expect("the Colors group has a Schematic Editor page")
@@ -57,11 +59,8 @@ fn the_schematic_colors_page_lists_the_layers_of_the_theme_and_a_user_colour_rea
 
 #[test]
 fn a_colour_of_the_user_theme_reaches_the_wire_layer_of_the_painted_sheet() {
-    if !Path::new(PIC).is_file() {
-        return crate::test_skip::skipped();
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.ui.layer_colors = LayerPalette::KiCad;
     s.rebuild_sheet();
@@ -156,11 +155,8 @@ fn the_footprint_editor_reads_its_own_theme_file_once_the_page_chooses_it() {
 
 #[test]
 fn the_override_item_colors_checkbox_of_the_schematic_colors_page_follows_the_setting_of_the_sheets() {
-    if !Path::new(PIC).is_file() {
-        return crate::test_skip::skipped();
-    }
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.open_preferences();
     s.preferences_page(page());

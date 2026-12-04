@@ -116,7 +116,9 @@ mod tests {
     use crate::shell::SHEET;
     use crate::shell::tools::{Active, select, screen};
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     fn dangling_wire_end(s: &State) -> Option<(Kiid, kelvin_engine::geom::V2)> {
         let design = s.engine.as_ref()?.design();
@@ -134,10 +136,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_dangling_wire_end_starts_the_wire_tool_for_one_wire_unless_the_option_is_off() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -157,11 +156,8 @@ mod tests {
         assert!(s.tools.active.is_none() && s.selected.contains(&id), "with the option off the click selects the wire");
     }
 
-    fn state_over_a_new_dangling_wire() -> Option<(State, V2)> {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return None;
-        }
+    fn state_over_a_new_dangling_wire() -> (State, V2) {
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -171,12 +167,12 @@ mod tests {
         s.engine_call(kelvin_engine::core::Call { command: "wire.add".into(), args: serde_json::json!({ "document": document, "points": [[38_100_000, 25_400_000], [63_500_000, 25_400_000]] }) });
         let (_, end) = dangling_wire_end(&s).expect("the new wire has a dangling end");
         s.canvases[SHEET].jump_to(([f64::from(end.x), f64::from(end.y)], 0.0004));
-        Some((s, end))
+        (s, end)
     }
 
     #[test]
     fn the_pointer_over_a_dangling_wire_end_sets_the_wire_cursor_kind_and_away_from_it_clears_it() {
-        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return crate::test_skip::skipped() };
+        let (mut s, end) = state_over_a_new_dangling_wire();
         let point = screen(&s, end);
         select::moved(&mut s, point);
         assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
@@ -192,7 +188,7 @@ mod tests {
     #[test]
     #[ignore = "judge the window cursor by eye: run kelvin-app on a project, move the pointer over the dangling end of a wire, a bus and a graphic line: the crosshair shows a green bar, a blue bar and a dashed grey bar; the state is checked here"]
     fn interactive_the_window_cursor_over_a_dangling_end_is_the_wire_cursor_of_the_tool() {
-        let Some((mut s, end)) = state_over_a_new_dangling_wire() else { return crate::test_skip::skipped() };
+        let (mut s, end) = state_over_a_new_dangling_wire();
         let point = screen(&s, end);
         select::moved(&mut s, point);
         assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
@@ -201,10 +197,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_dangling_bus_entry_end_starts_a_bus_and_a_wire_when_the_other_end_sits_on_a_bus() {
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);
@@ -236,10 +229,7 @@ mod tests {
     fn the_finish_action_runs_only_while_a_drawing_tool_has_a_point_and_it_ends_the_wire() {
         use crate::shell::keymap::Action;
         use crate::shell::palette::{Target, disabled};
-        let path = std::path::Path::new(PIC);
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.set_view(View::Schematic);

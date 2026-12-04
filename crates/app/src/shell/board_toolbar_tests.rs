@@ -12,7 +12,9 @@ use super::palette::menu::{Pick, Row, flyout_rows, pick};
 use super::palette::Target;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.InteractiveRouter.SelectLayerPair",
@@ -129,15 +131,12 @@ const NOT_IN_KELVIN: [&str; 5] = [
     "common.Control.open",
 ];
 
-fn loaded() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn loaded() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 fn items(rows: &[Row]) -> Vec<(&str, &Pick, Option<&'static str>)> {
@@ -152,7 +151,7 @@ fn items(rows: &[Row]) -> Vec<(&str, &Pick, Option<&'static str>)> {
 
 #[test]
 fn every_toolbar_action_of_the_board_editor_has_a_button_in_the_strip_or_an_entry_in_its_flyout() {
-    let Some(s) = loaded() else { return crate::test_skip::skipped() };
+    let s = loaded();
     let strip: BTreeSet<&str> = GROUPS.iter().flat_map(|group| group.iter().map(|action| s.keymap.binding(*action).id)).chain([s.keymap.binding(Action::ClearSelection).id]).collect();
     let rows = flyout_rows(&s, &BOARD_FLYOUT);
     let flyout: BTreeSet<&str> = items(&rows).into_iter().map(|(label, _, _)| label).collect();
@@ -180,7 +179,7 @@ fn choose(s: &mut State, id: &str) {
 
 #[test]
 fn the_entries_of_the_board_flyout_run_their_action() {
-    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
+    let mut s = loaded();
     let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
     let orientation = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|f| f.uuid == footprint).unwrap().orient.degrees();
     s.set_selection([footprint].into_iter().collect());
@@ -201,10 +200,7 @@ fn the_entries_of_the_board_flyout_run_their_action() {
 
 #[test]
 fn the_more_button_of_the_board_strip_opens_the_flyout_under_it_and_a_second_press_closes_it() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
@@ -276,10 +272,7 @@ fn the_arc_keep_entries_of_the_flyout_set_the_arc_editing_mode_and_show_it_check
 
 #[test]
 fn the_toolbar_icon_size_of_the_common_settings_sets_the_size_of_the_buttons_of_the_board_strip() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
@@ -298,10 +291,7 @@ fn the_toolbar_icon_size_of_the_common_settings_sets_the_size_of_the_buttons_of_
 
 #[test]
 fn the_plugins_that_ask_for_a_toolbar_button_get_one_after_the_tools_and_the_others_get_none() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
@@ -321,10 +311,7 @@ fn the_plugins_that_ask_for_a_toolbar_button_get_one_after_the_tools_and_the_oth
 
 #[test]
 fn a_plugin_with_an_icon_file_shows_the_picture_on_its_toolbar_button() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let directory = std::env::temp_dir().join(format!("kelvin-plugin-icon-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("icon.png");

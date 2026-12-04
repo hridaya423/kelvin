@@ -36,7 +36,7 @@ use crate::dialogs::save_app_settings;
 use crate::theme::motion;
 
 const HEADLESS_WAIT: f64 = 0.25;
-const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
+pub(super) const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checker {
@@ -189,6 +189,7 @@ pub struct Checks {
     pub comment: Option<CommentEdit>,
     pub inspection: Option<super::inspect::Inspection>,
     pub(super) save_asked: bool,
+    pub(super) saving: Vec<Receiver<super::edit::SavedReport>>,
     pub picked: Vec<u32>,
 }
 
@@ -211,6 +212,7 @@ impl Default for Checks {
             comment: None,
             inspection: None,
             save_asked: false,
+            saving: Vec::new(),
             picked: Vec::new(),
         }
     }
@@ -487,6 +489,7 @@ impl State {
             tx.scroll_into_view(row_key(id));
         }
         self.ask_report(tx);
+        self.take_saved_reports(tx);
         let Some(running) = &mut self.checks.running else { return false };
         if !running.busy {
             if self.ui.now < running.started + motion::BUSY_AFTER {
@@ -517,6 +520,7 @@ impl State {
     }
 
     pub(in crate::shell) fn wait_for_check(&mut self) {
+        self.wait_for_saved_reports();
         if let Some(Ok(result)) = self.checks.running.as_ref().map(|running| running.result.recv()) {
             self.finish_check(result);
         }

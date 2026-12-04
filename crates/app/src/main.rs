@@ -6,8 +6,6 @@ mod embedded_files;
 mod generators_dialog;
 mod syntax_help;
 mod update_notice;
-#[cfg(test)]
-mod test_skip;
 mod bom_dialog;
 mod database_settings;
 mod image_converter;
@@ -39,7 +37,6 @@ mod calculator;
 mod setup;
 mod project_manager;
 mod shell;
-#[cfg(test)]
 mod test_ref;
 #[cfg(all(test, windows))]
 mod package_window_tests;

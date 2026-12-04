@@ -7,24 +7,23 @@ use super::inspector::color::Channel;
 use super::{State, open};
 use crate::setup::Kind;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn stackup_page() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn stackup_page() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.open_setup(Kind::Board);
     let dialog = s.setup.as_mut().unwrap();
     dialog.current = dialog.pages.iter().position(|page| page.title == "Physical Stackup").unwrap();
-    Some(s)
+    s
 }
 
 #[test]
 fn export_to_clipboard_builds_the_report_and_user_defined_opens_the_color_picker() {
-    let Some(mut s) = stackup_page() else { return crate::test_skip::skipped() };
+    let mut s = stackup_page();
     let report = s.stackup_report().expect("the page builds its report");
     assert!(report.starts_with("layer \"F.Silkscreen\" type \"Top Silk Screen\""), "{report}");
     assert!(report.contains("layer \"Dielectric 1\" type \"core\"") && report.ends_with("\n"), "{report}");

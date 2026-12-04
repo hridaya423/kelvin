@@ -88,7 +88,10 @@ pub struct Wrl2 {
     pub nodes: Vec<Node>,
     pub apply_unit_conversion: bool,
     pub use_inline: bool,
+    nesting: usize,
 }
+
+const MAX_NESTING: usize = 256;
 
 const BAD_NAMES: [&str; 14] =
     ["DEF", "EXTERNPROTO", "FALSE", "IS", "NULL", "PROTO", "ROUTE", "TO", "TRUE", "USE", "eventIn", "eventOut", "exposedField", "field"];
@@ -104,7 +107,7 @@ fn scaled(v: [f32; 3]) -> [f32; 3] {
 impl Wrl2 {
     pub fn new(use_inline: bool, apply_unit_conversion: bool) -> Wrl2 {
         let base = Node { data: Data::Base, name: String::new(), parent: None, children: Vec::new(), refs: Vec::new() };
-        Wrl2 { nodes: vec![base], apply_unit_conversion, use_inline }
+        Wrl2 { nodes: vec![base], apply_unit_conversion, use_inline, nesting: 0 }
     }
 
     pub fn node_type(&self, node: usize) -> NodeType {
@@ -302,6 +305,16 @@ impl Wrl2 {
     }
 
     fn read_node(&mut self, proc: &mut WrlProc, parent: usize) -> Option<Option<usize>> {
+        if self.nesting == MAX_NESTING {
+            return None;
+        }
+        self.nesting += 1;
+        let node = self.read_one_node(proc, parent);
+        self.nesting -= 1;
+        node
+    }
+
+    fn read_one_node(&mut self, proc: &mut WrlProc, parent: usize) -> Option<Option<usize>> {
         let glob = proc.read_name()?;
         match glob.as_str() {
             "USE" => {

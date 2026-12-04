@@ -135,7 +135,7 @@ pub mod scenes {
     pub fn layers(s: &mut State) {
         open(s);
         if let Some(export) = s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
-            export.path = TextEdit::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/altium/eDP_adapter_dvt1_source/eDP_adapter_dvt1.PcbDoc");
+            export.path = TextEdit::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/altium/eDP_adapter_dvt1_source/eDP_adapter_dvt1.PcbDoc"));
         }
         form::check(s);
         form::apply(s);
@@ -144,7 +144,7 @@ pub mod scenes {
     pub fn eagle(s: &mut State) {
         open(s);
         if let Some(export) = s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
-            export.path = TextEdit::new("D:/kelvin/ref/kicad/qa/data/pcbnew/plugins/eagle/eagle-import-testfile.brd");
+            export.path = TextEdit::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/eagle/eagle-import-testfile.brd"));
         }
         form::check(s);
     }

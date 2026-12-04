@@ -23,10 +23,10 @@ pub fn check_header(path: &Path) -> bool {
 }
 
 pub fn load_board(path: &Path, log: &mut WxLog) -> std::result::Result<Board, String> {
-    load_board_with_templates(path, log).map(|(board, _)| board)
+    load_board_with_templates(path, log, false).map(|(board, _)| board)
 }
 
-pub fn load_board_with_templates(path: &Path, log: &mut WxLog) -> std::result::Result<(Board, Vec<Footprint>), String> {
+pub fn load_board_with_templates(path: &Path, log: &mut WxLog, auto_match_layers: bool) -> std::result::Result<(Board, Vec<Footprint>), String> {
     let unreadable = || format!("Unable to read file '{}'", path.display());
     let text = fs::read(path).map_err(|_| unreadable())?;
     let doc = match parse_document(&String::from_utf8_lossy(&text)) {
@@ -38,6 +38,7 @@ pub fn load_board_with_templates(path: &Path, log: &mut WxLog) -> std::result::R
     };
     let mut io = PcbIoEagle::new();
     io.file_name = path.display().to_string();
+    io.auto_match_layers = auto_match_layers;
     io.min_trace = i32::MAX;
     io.min_hole = i32::MAX;
     io.min_via = i32::MAX;

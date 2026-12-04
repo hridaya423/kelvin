@@ -6,16 +6,15 @@ use super::palette::form::{self, Input};
 use super::{State, open, select_footprints};
 use crate::dialogs::pcb::{BOARD_FOOTPRINT_PROPERTIES, MOVE_EXACT};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
-    Some(s)
+    s
 }
 
 fn args(s: &State) -> Value {
@@ -36,7 +35,7 @@ fn text(s: &State, name: &str) -> String {
 
 #[test]
 fn the_position_fields_show_and_take_the_display_origin_and_the_axis_directions() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &BOARD_FOOTPRINT_PROPERTIES);
     let internal = args(&s)["x"].as_i64().unwrap();

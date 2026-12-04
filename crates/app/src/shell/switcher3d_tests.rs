@@ -7,15 +7,16 @@ use rune::{Key, KeyEvent, Mods, Tx};
 use super::keymap::Action;
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.run(Action::View3d);
     assert_eq!(s.ui.view, View::Board3d);
-    Some(s)
+    s
 }
 
 fn key(s: &mut State, key: Key, mods: Mods) -> bool {
@@ -32,7 +33,7 @@ fn names(s: &State) -> Vec<String> {
 
 #[test]
 fn ctrl_tab_in_the_3d_viewer_lists_the_layer_presets_in_the_order_of_use_and_enter_applies_the_chosen_one() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     for name in ["Top", "Bottom"] {
         s.viewer3d.cfg.layer_presets.0.push(LayerPreset3d::new(name));
     }
@@ -58,7 +59,7 @@ fn ctrl_tab_in_the_3d_viewer_lists_the_layer_presets_in_the_order_of_use_and_ent
 
 #[test]
 fn alt_tab_and_ctrl_shift_tab_in_the_3d_viewer_list_the_viewports_in_the_order_of_use() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     key(&mut s, Key::Tab, Mods { alt: true, ..Mods::default() });
     assert!(s.viewer3d.switcher.is_none(), "no viewport, no switcher");
     for name in ["Front", "Rear"] {

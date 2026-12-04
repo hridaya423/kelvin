@@ -2,7 +2,7 @@ use super::*;
 use std::path::PathBuf;
 
 fn corpus_dir() -> PathBuf {
-    PathBuf::from(std::env::var("KELVIN_SPECCTRA_CORPUS").unwrap_or_else(|_| "D:/kelvin/oracle/specctra/dsn".to_string()))
+    std::env::var_os("KELVIN_SPECCTRA_CORPUS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("KELVIN_ORACLE").expect("KELVIN_ORACLE names the oracle folder")).join("specctra/dsn"))
 }
 
 fn files_with_extension(dir: &std::path::Path, extension: &str) -> Vec<PathBuf> {

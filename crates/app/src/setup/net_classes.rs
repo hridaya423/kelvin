@@ -436,10 +436,7 @@ mod tests {
     fn the_color_picker_of_a_net_class_writes_the_pcb_or_schematic_color_of_the_draft_and_a_transparent_color_means_unspecified() {
         use crate::shell::{View, open};
         use crate::setup::Kind;
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);
@@ -471,10 +468,7 @@ mod tests {
     #[test]
     fn the_tuning_profile_choice_lists_the_unsaved_profiles_of_the_tuning_profiles_page_of_the_same_dialog() {
         use crate::shell::{View, open};
-        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-        if !path.is_file() {
-            return crate::test_skip::skipped();
-        }
+        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
         s.set_view(View::Board);

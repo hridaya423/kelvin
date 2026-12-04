@@ -8,10 +8,12 @@ use super::Section;
 use crate::shell::State;
 use crate::shell::open;
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 fn project_copy(name: &str) -> Option<PathBuf> {
-    let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+    let source = Path::new(pic_path()).parent().filter(|source| source.is_dir())?;
     let directory = std::env::temp_dir().join(format!("kelvin-vcs-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
@@ -44,15 +46,15 @@ fn run(s: &mut State, name: &'static str, args: serde_json::Value) {
     settle(s);
 }
 
-fn started(name: &str) -> Option<(PathBuf, State)> {
-    let directory = project_copy(name)?;
+fn started(name: &str) -> (PathBuf, State) {
+    let directory = project_copy(name).unwrap();
     let mut s = opened(&directory);
     settle(&mut s);
     run(&mut s, "vcs.init", json!({}));
     s.vcs_open_section(Section::Changes);
     s.vcs_refresh();
     settle(&mut s);
-    Some((directory, s))
+    (directory, s)
 }
 
 fn log(s: &State) -> serde_json::Value {
@@ -62,7 +64,7 @@ fn log(s: &State) -> serde_json::Value {
 
 #[test]
 fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_that_were_typed() {
-    let Some((directory, mut s)) = started("commit") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = started("commit");
     std::fs::write(directory.join("assembly.md"), "first line\n").unwrap();
     std::fs::write(directory.join("notes.md"), "left out\n").unwrap();
     s.vcs_refresh();
@@ -95,7 +97,7 @@ fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_th
 
 #[test]
 fn the_branch_dialog_starts_on_the_current_branch_adds_a_new_name_and_switches_to_an_existing_one() {
-    let Some((directory, mut s)) = started("switch") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = started("switch");
     run(&mut s, "vcs.commit", json!({ "paths": ["pic_programmer.kicad_pro"], "message": "First", "author_name": "Ada", "author_email": "ada@example.com" }));
     s.vcs.new_branch = TextEdit::new("");
     s.vcs_open_section(Section::Branches);
@@ -120,7 +122,7 @@ fn the_branch_dialog_starts_on_the_current_branch_adds_a_new_name_and_switches_t
 
 #[test]
 fn the_restore_dialog_lists_snapshots_shows_the_details_and_restores_the_selected_one() {
-    let Some((directory, mut s)) = started("restore") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = started("restore");
     let project = VcsProject::of(s.engine.as_ref().unwrap());
     let file = directory.join("fp-lib-table");
     std::fs::write(&file, "version one\n").unwrap();

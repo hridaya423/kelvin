@@ -367,6 +367,11 @@ pub mod scenes {
         }
     }
 
+    pub fn unsaved_after_crash(s: &mut State) {
+        let Some(directory) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        after_crash(s, LocalHistory::with_config(&directory, HistoryConfig::load()), "", |_| {});
+    }
+
     pub fn recovery_none_checked(s: &mut State) {
         recovery(s);
         crate::shell::confirm::mark_rows(s, None, false);

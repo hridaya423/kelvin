@@ -4,7 +4,7 @@ use std::time::Duration;
 use kelvin_engine::core::Engine;
 use serde_json::{Value, json};
 
-use crate::{Limits, Mode, Outcome, Permission, Permissions, Script, run};
+use crate::{Invocation, Limits, Mode, Outcome, Permission, Permissions, Plugin, Runner, Scope, Script, run};
 
 const BOARD: &str = r#"(kicad_pcb
 	(version 20260206)
@@ -23,7 +23,8 @@ const BOARD: &str = r#"(kicad_pcb
 "#;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-plugins-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(name);
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -182,4 +183,49 @@ fn scripts_may_be_bodies_expressions_functions_or_modules() {
     let outcome = go(&mut engine, "console.log('a', {b: 1n}, new Map([[1, 2]]))", Mode::Apply);
     assert_eq!(outcome.logs.lines, ["a {\"b\":1} {\"1\":2}"]);
     assert_eq!(value(outcome), Value::Null);
+}
+
+const PY_MANIFEST: &str = r#"id = "py"
+name = "Py"
+version = "0.1.0"
+description = ""
+runtime = "python"
+entry = "plugin.py"
+permissions = ["board.read", "board.write"]
+"#;
+
+fn python(runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
+    std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
+    std::fs::write(dir.join("plugin.py"), format!("def run(kelvin, params):\n{body}")).unwrap();
+    let plugin = Plugin::load(dir, Scope::User).unwrap();
+    let limits = Limits { cpu: Duration::from_secs(1), ..crate::python::limits() };
+    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits) };
+    runner.run(engine, &plugin, invocation).unwrap()
+}
+
+#[test]
+fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
+    let (mut engine, dir) = (engine("python"), scratch("python-plugin"));
+    let mut runner = Runner::default();
+    let moved = r#"    r = kelvin.footprint("R1")
+    kelvin.apply("item.move", {"ids": [r["id"]], "dx": kelvin.mm(1)})
+"#;
+    let first = python(&mut runner, &mut engine, &dir, &format!("{moved}    return kelvin.footprint('R1')['x']"));
+    assert_eq!(value(first), json!(111_130_000));
+    let edited = python(&mut runner, &mut engine, &dir, "    return 'edited'");
+    assert_eq!(value(edited), json!("edited"));
+    for (body, said) in [
+        ("    while True: pass", "time"),
+        ("    import os\n    os._exit(3)", "exit status: 3"),
+        ("    import sys\n    sys.exit(4)", "exit(4)"),
+        ("    raise ValueError('boom')", "ValueError (plugin.py:"),
+        ("    kelvin.footprint('R9')", "plugin.py:"),
+    ] {
+        let outcome = python(&mut runner, &mut engine, &dir, &format!("{moved}{body}"));
+        assert!(outcome.diff.is_empty());
+        let text = error(outcome);
+        assert!(text.contains(said) && !text.contains("<string>"), "{text}");
+    }
+    assert_eq!(engine.undo_depth(), 1);
+    assert_eq!(value(python(&mut runner, &mut engine, &dir, "    return kelvin.footprint('R1')['x']")), json!(111_130_000));
 }

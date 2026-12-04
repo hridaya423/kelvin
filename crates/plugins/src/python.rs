@@ -19,6 +19,7 @@ use crate::run::{Mode, Outcome, Script, finish};
 const WORKER: &str = include_str!("worker.py");
 const FRAME_LIMIT: usize = 64 << 20;
 const STDERR_LINES: usize = 12;
+const EXIT_GRACE: Duration = Duration::from_millis(200);
 
 pub fn limits() -> Limits {
     Limits { cpu: Duration::from_secs(60), wall: Duration::from_secs(300), ..Limits::default() }
@@ -103,6 +104,10 @@ impl Worker {
     }
 
     fn last_words(&mut self) -> String {
+        let deadline = Instant::now() + EXIT_GRACE;
+        while self.alive() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let _ = self.child.kill();
         let status = self.child.wait().map(|status| status.to_string()).unwrap_or_default();
         std::thread::sleep(Duration::from_millis(20));
@@ -175,7 +180,7 @@ pub struct Python {
 }
 
 impl Python {
-    pub fn warm(&mut self, dir: &Path) -> bool {
+    fn warm(&mut self, dir: &Path) -> bool {
         self.workers.get_mut(dir).is_some_and(Worker::alive)
     }
 

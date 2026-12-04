@@ -35,7 +35,7 @@ def send(message):
 def receive():
     header = from_host.read(4)
     if len(header) < 4:
-        sys.exit(0)
+        os._exit(0)
     return json.loads(from_host.read(struct.unpack(">I", header)[0]))
 
 
@@ -222,7 +222,7 @@ def failure(directory, error):
     else:
         frames = [(frame.filename, frame.lineno, (frame.line or "").strip()) for frame in traceback.extract_tb(error.__traceback__)]
     inside = os.path.join(os.path.realpath(directory), "")
-    own = [frame for frame in frames if os.path.realpath(frame[0]).startswith(inside)]
+    own = [frame for frame in frames if not frame[0].startswith("<") and os.path.realpath(frame[0]).startswith(inside)]
     place, line = "", ""
     if own:
         path, number, text = own[-1]
@@ -232,6 +232,8 @@ def failure(directory, error):
         target = ", ".join(part for part in (error.target, place) if part)
         return {"error": error.error, "target": target, "cause": error.cause + line, "hint": error.hint}
     hint = "pip install the module for the Python that KELVIN_PYTHON names" if isinstance(error, ModuleNotFoundError) else ""
+    if isinstance(error, SystemExit):
+        return {"error": "the plugin called exit", "target": place, "cause": f"exit({error.code!r}){line}", "hint": "return a value from run, or raise an exception"}
     message = error.msg if isinstance(error, SyntaxError) else str(error)
     return {"error": type(error).__name__, "target": place, "cause": message + line, "hint": hint}
 
@@ -252,8 +254,6 @@ def main():
             value = main_function(kelvin, run["params"])
             log.finish()
             send({"done": value})
-        except SystemExit:
-            raise
         except BaseException as error:
             log.finish()
             send({"error": failure(directory, error)})

@@ -1,0 +1,178 @@
+use kelvin_engine::core::{COMMANDS, Call, Draft, DraftMark, Engine, args::schema};
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board_outline::board_polygon_outlines;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::error::Failure;
+use crate::policy::{self, Permissions};
+use crate::reference;
+
+pub struct Host<'e> {
+    pub(crate) engine: &'e mut Engine,
+    pub(crate) draft: Draft,
+    permissions: Permissions,
+    selection: Vec<String>,
+    marks: Vec<DraftMark>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Apply {
+    calls: Vec<Call>,
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Deserialize)]
+struct Query {
+    name: String,
+    #[serde(default)]
+    args: Value,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Result<T, Failure> {
+    serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))
+}
+
+fn unknown(name: &str, kind: &str) -> Failure {
+    let near = policy::similar(name, 5);
+    let hint = match near.is_empty() {
+        true => "kelvin.commands(\"words\") searches the names".to_string(),
+        false => format!("did you mean {}? kelvin.commands(\"words\") searches the names", near.join(", ")),
+    };
+    Failure::new(&format!("unknown {kind}"), name, format!("no {kind} has this name"), hint)
+}
+
+impl<'e> Host<'e> {
+    pub fn new(engine: &'e mut Engine, permissions: Permissions, selection: Vec<String>) -> Host<'e> {
+        let draft = engine.begin_draft();
+        Host { engine, draft, permissions, selection, marks: Vec::new() }
+    }
+
+    pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
+        match op {
+            "query" => self.query(parse(op, args)?),
+            "apply" => self.apply(parse(op, args)?),
+            "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
+            "help" => help(args["name"].as_str().unwrap_or_default()),
+            "outline" => self.outline(),
+            "selection" => Ok(json!(self.selection)),
+            "mark" => {
+                self.marks.push(self.draft.mark());
+                Ok(json!(self.marks.len() - 1))
+            }
+            "release" => {
+                self.mark_index(&args)?;
+                self.marks.pop();
+                Ok(Value::Null)
+            }
+            "rewind" => {
+                let index = self.mark_index(&args)?;
+                let mark = self.marks[index];
+                self.engine.rewind_draft(&mut self.draft, mark);
+                self.marks.truncate(index);
+                Ok(Value::Null)
+            }
+            other => Err(Failure::new("unknown operation", other, "the kelvin object has no such operation", "")),
+        }
+    }
+
+    fn mark_index(&self, args: &Value) -> Result<usize, Failure> {
+        let index = args["mark"].as_u64().unwrap_or(u64::MAX) as usize;
+        if index + 1 != self.marks.len() {
+            return Err(Failure::new("bad savepoint", "kelvin.attempt", "attempts must end in the reverse order of their start", ""));
+        }
+        Ok(index)
+    }
+
+    fn query(&mut self, query: Query) -> Result<Value, Failure> {
+        let Some(op) = policy::operation(&query.name) else { return Err(unknown(&query.name, "query")) };
+        if op.command {
+            return Err(Failure::new("not a query", op.name, "it is a command that changes the design", format!("use kelvin.apply({{command: {:?}, args: {{...}}}})", op.name)));
+        }
+        self.permissions.require_read(op.name)?;
+        if let Some(reason) = op.refusal() {
+            return Err(Failure::new("not allowed in a script", op.name, reason, ""));
+        }
+        let args = if query.args.is_null() { json!({}) } else { query.args };
+        self.engine.query(op.name, &args).map_err(|error| {
+            Failure::new("query failed", op.name, error.to_string(), format!("kelvin.help({:?}) lists the arguments", op.name))
+        })
+    }
+
+    fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {
+        if apply.calls.is_empty() {
+            return Err(Failure::new("nothing to apply", "kelvin.apply", "the list of calls is empty", ""));
+        }
+        for (index, call) in apply.calls.iter().enumerate() {
+            let target = format!("calls[{index}] {}", call.command);
+            let Some(def) = COMMANDS.iter().find(|def| def.name == call.command) else {
+                return Err(match policy::operation(&call.command) {
+                    Some(op) if !op.command => Failure::new("not a command", target, "it is a query", format!("use kelvin.query({:?}, {{...}})", op.name)),
+                    Some(op) => Failure::new("not allowed in a script", target, op.refusal().unwrap_or("it works outside the design"), ""),
+                    None => Failure { target, ..unknown(&call.command, "command") },
+                });
+            };
+            if let Some(reason) = policy::refusal(def.name, def.args) {
+                return Err(Failure::new("not allowed in a script", target, reason, ""));
+            }
+        }
+        let mark = self.draft.mark();
+        let applied = self.engine.extend_draft(&mut self.draft, &apply.calls).map_err(|error| {
+            let hint = match &error.error {
+                kelvin_engine::core::CommandError::Argument { .. } => format!("kelvin.help({:?}) lists the arguments", error.command),
+                kelvin_engine::core::CommandError::UnknownItem(_) => "ids come from kelvin.footprints(), kelvin.items() or the diff of an earlier apply".to_string(),
+                _ => String::new(),
+            };
+            Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), error.error.to_string(), hint)
+        })?;
+        if apply.preview {
+            self.engine.rewind_draft(&mut self.draft, mark);
+        } else if let Err(denied) = self.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
+            self.engine.rewind_draft(&mut self.draft, mark);
+            return Err(denied);
+        }
+        Ok(serde_json::to_value(applied).expect("engine results serialize"))
+    }
+
+    fn commands(&self, filter: &str) -> Value {
+        json!(reference::operations(filter))
+    }
+
+    fn outline(&mut self) -> Result<Value, Failure> {
+        self.permissions.require_read("kelvin.board.outline")?;
+        let Some((_, board)) = self.engine.design().board.as_ref() else {
+            return Err(Failure::new("no board", "kelvin.board.outline", "the open design has no board", ""));
+        };
+        let (closed, set) = board_polygon_outlines(board, false);
+        let points = |chain: &kelvin_engine::geom::shape_line_chain::ShapeLineChain| -> Vec<[i32; 2]> { chain.cpoints().iter().map(|&V2 { x, y }| [x, y]).collect() };
+        let polygons: Vec<Value> = set
+            .cpolygons()
+            .iter()
+            .map(|polygon| {
+                let mut chains = polygon.iter();
+                json!({
+                    "outline": chains.next().map(&points).unwrap_or_default(),
+                    "holes": chains.map(&points).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        Ok(json!({ "closed": closed, "polygons": polygons }))
+    }
+}
+
+fn help(name: &str) -> Result<Value, Failure> {
+    let Some(op) = policy::operation(name) else { return Err(unknown(name, "command or query")) };
+    let mut help = json!({
+        "name": op.name,
+        "kind": if op.command { "command" } else { "query" },
+        "title": op.title,
+        "description": op.description,
+        "args": schema(op.args),
+    });
+    if let Some(reason) = op.refusal() {
+        help["refused"] = json!(format!("scripts cannot call it: {reason}"));
+    }
+    Ok(help)
+}

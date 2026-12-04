@@ -8,6 +8,7 @@ pub mod commit;
 pub mod typed_items;
 mod design_block;
 pub mod design;
+mod draft;
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
@@ -380,6 +381,7 @@ mod vcs_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -402,6 +404,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
+pub use draft::{Draft, DraftMark, Parked, Stale};
 pub use pcb_property::completed as board_property_completed;
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
@@ -1344,23 +1347,16 @@ impl Engine {
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
         let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take());
-        for (index, call) in calls.iter().enumerate() {
-            let result = match typed_items::run(&mut commit, &call.command, &call.args) {
-                Some(result) => result,
-                None => match find_command(&call.command) {
-                    Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
-                    None => Err(CommandError::UnknownCommand(call.command.clone())),
-                },
-            };
-            if let Err(error) = result {
+        match catch_unwind(AssertUnwindSafe(|| run_calls(&mut commit, calls))) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
                 commit.revert();
-                return Err(BatchError { index, command: call.command.clone(), error });
+                return Err(error);
             }
-        }
-        if let Err(error) = sch_wire::push_hook(&mut commit).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
-            commit.revert();
-            let index = calls.len().saturating_sub(1);
-            return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
+            Err(panic) => {
+                commit.revert();
+                resume_unwind(panic)
+            }
         }
         let Finished { mut pickers, edited, outputs, files } = commit.finish();
         let embedded_changed = pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }));
@@ -1414,6 +1410,23 @@ impl Engine {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
     }
+}
+
+fn run_calls(commit: &mut Commit, calls: &[Call]) -> Result<(), BatchError> {
+    for (index, call) in calls.iter().enumerate() {
+        let result = match typed_items::run(commit, &call.command, &call.args) {
+            Some(result) => result,
+            None => match find_command(&call.command) {
+                Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(commit, &args)),
+                None => Err(CommandError::UnknownCommand(call.command.clone())),
+            },
+        };
+        result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
+    }
+    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).map_err(|error| {
+        let index = calls.len().saturating_sub(1);
+        BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error }
+    })
 }
 
 fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {

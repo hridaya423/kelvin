@@ -33,6 +33,17 @@ impl State {
         }
     }
 
+    pub fn preferences_clear_stock_models(&mut self) {
+        match self.clear_stock_models() {
+            Ok(_) => {
+                let p = panel(self);
+                p.stock_models = 0;
+                p.notice = Some("Downloaded 3D models deleted. The 3D view shows stand-ins for them again.");
+            }
+            Err(reason) => self.toast("Downloaded 3D models not deleted", reason, false),
+        }
+    }
+
     pub fn preferences_cancel_reset(&mut self) {
         panel(self).confirm_reset = false;
     }

@@ -207,7 +207,15 @@ fn missing_models(s: &State) -> Option<El> {
             pill = pill.fill(c.active);
         }
     }
-    Some(row().key("viewer3d-missing").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(pill.help(lines.join("\n"))))
+    Some(
+        row()
+            .key("viewer3d-missing")
+            .pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None)
+            .justify_center()
+            .gap(space::BUTTON_GAP)
+            .child(pill.help(lines.join("\n")))
+            .children(super::stock_models::control(s)),
+    )
 }
 
 pub fn status(s: &State) -> Option<El> {

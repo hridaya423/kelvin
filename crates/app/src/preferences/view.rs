@@ -170,6 +170,14 @@ fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El 
             let check = Checkbox::new(p.updates).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label("Check for Kelvin updates on startup");
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text("Check for Kelvin updates on startup").font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
+        Row::KelvinModelCache => {
+            let line = match p.stock_models {
+                0 => "Downloaded 3D models: none. The 3D view offers to get missing stock models from KiCad's library.".to_owned(),
+                bytes => format!("Downloaded 3D models: {} from KiCad's library, used by the 3D view and the studio exports.", kelvin_engine::pcb::model3d::stock::megabytes(bytes)),
+            };
+            let clear = (p.stock_models > 0).then(|| chip("preferences-stock-models-clear".to_owned(), "Delete downloaded 3D models".to_owned(), false, c).on_press(|s: &mut State| s.preferences_clear_stock_models()));
+            col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(text(line).font(ty::LABEL).color(c.ink).wrap().min_w(0.0)).children(clear)
+        }
         Row::MoveKeepsWires => {
             let check = Checkbox::new(p.move_keeps_wires).on_toggle(|s: &mut State| s.preferences_toggle_move_keeps_wires()).build(&p.kit).key("preferences-move-keeps-wires").label(super::wires::LABEL);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(super::wires::LABEL).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))

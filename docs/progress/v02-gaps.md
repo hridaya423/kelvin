@@ -15,15 +15,31 @@ Scope: the spec items no lane covered: (1) on-demand 3D model cache (spec 3.3), 
 - Item 1, what is fetched: exactly the models the board names that do not resolve. A library reference (`${KICADn_3DMODEL_DIR}/Lib.3dshapes/X`) is fetched at that path (a missing `.wrl` falls back to the `.step` of the same name, as `discovery::locate` does). A reference outside KiCad's library (jetson's `${ANT3DMDL}/R_0402_1005Metric.step`) is matched by exact file name to the stock footprint of that name in the installed stock footprint libraries (`<stem>.kicad_mod` whose model has the same stem); no fuzzy match.
 - Item 1, where: `<user cache>/kelvin/10.0/3d/stock/<Lib>.3dshapes/<file>` plus `stock.tsv` (file, SHA-256, size; and the name matches). `ModelCache::with_installed_libraries` adds that folder to the installed libraries and the name matches to the resolver, so only Kelvin's own surfaces (Studio, Classic with "Fill in missing models", `pcb render --studio`, glb, pcb3d) see the models; KiCad's ported commands and the board file never change.
 - Item 1, the offer appears only when "Fill in missing models" is on (always in Studio), because only then do fetched models show.
+- Item 2, the KiCad rule after the first segment: the ported `LINE_PLACER::UpdateSizes` changes the head's width only when the width is explicit (`!m_UseConnectedTrackWidth || m_TempOverrideTrackWidth`) or nothing is placed yet. KiCad's default "Automatically select track width" (`auto_track_width` in the `.kicad_prl`, default on) keeps the connected width after a via placed mid-route. Kelvin keeps that exactly (no deviation): a layer switch before the first segment takes the new layer's width in both settings, and a via mid-route takes it when the user turns automatic width off (toolbar toggle, `pcbnew.EditorControl.autoTrackWidth`). Both are pinned by tests, and so is the default case keeping the connected width.
 - Item 2: KiCad 10 already binds net classes to tuning profiles with a width per layer, turns them into implicit DRC width rules, and the ported `update_sizes_after_router_event` takes the new layer's width on a layer switch. Kelvin adds the missing step beside the port: one command writes the profiles from impedance targets (widths solved by KiCad's tuning profile calculator on the board's stackup) and binds the classes. A class with its own track width (diff pair width for a differential target), other than Default, keeps it and is reported as kept: the user's own width wins.
 
-## Done
+## Item 3: what was already done, and by whom
 
-(in work)
+Checked against the code of `v02` at this lane's base and against `lane/smooth` (`docs/progress/v02-smooth.md` there; not merged into `v02` when this lane started).
 
-## Remaining
+| Spec item (Phase 3) | State | Evidence |
+| --- | --- | --- |
+| Incremental net propagation | Done in the engine before v0.2 (KiCad's dirty-net propagation, ported) | `core/edit_speed_tests.rs`: `the_incremental_net_propagation_equals_a_full_propagation_on_jetson` and the corpus variant compare it with a full propagation after each edit, undo and redo |
+| Zero-JSON drag courtyard query | Done (A11 `speed/drag`, 157 ms to 0.9 ms per frame) | `Engine::courtyard_conflicts` calls `pcb_courtyard_conflicts::moving_conflicts` directly (no JSON); it keeps a cached board and rule state per revision, clones a footprint only when it is first displaced, and moves the dragged ones by the offset delta; `the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache` pins it |
+| Edit spikes on the UI thread | Done by smooth: delete, undo, rotate on jetson have main-thread p95 2.4 to 2.3 ms; connectivity (178 ms after a delete of U21) runs on the `kelvin-connectivity` thread | smooth's table, rows "delete of U21", "undo", "rotate U21 twice" |
+| Chunked tracks / track list cloned on delete | See measurements below | |
+| `virtual-fill` 26 ms frame | Not seen in any jetson gesture trace; found in two older motion traces, see below | |
 
-(in work)
+### `virtual-fill`
+
+A frame whose cause (`quality.why` in a `--trace` file) is `virtual-fill` is a frame that Rune draws because an index-built list (`vendor/rune/src/runtime/virtual/window.rs`, `virtual_filling`) still mounts its overscan rows. Search of every trace on the MacBook (`~/kelvin-build/tmp-*/**/*.jsonl` and `~/kelvin-build/snap/motion/*.jsonl`, 73 + 10 files, 76,032 + 2,039 frames):
+
+- smooth's eight jetson gestures (pan, zoom, drag, delete, undo, rotate, layer, route; `tmp-smooth/all-s11`): 0 frames with `virtual-fill`.
+- `snap/motion/select.jsonl` (pic_programmer, 2026-12-03, MacBook debug build): 1 frame, 52.8 ms CPU, at the selection that fills the inspector list (`shell/right/inspector/inspector-face/inspector-list`, 13 property rows mounted in that frame).
+- `snap/motion/tabs.jsonl`: 1 frame, 4.8 ms CPU, on the Nets tab of the layers panel (net rows mounted).
+- The 26 ms frame of `progress.md` (Mac mini, release, 2026-12-03) has no trace file left on this machine.
+
+Both are frames in which a list mounts rows for the first time. What the 52.8 ms is spent on (row build, text shaping, the fill itself) is not profiled. Not fixed in this lane: a fix belongs in Rune's fill (mount a bounded number of rows per frame) or in the inspector's row build, and it needs app builds on a machine above its disk floor to measure before and after (see Blockers met).
 
 ## Blockers met
 

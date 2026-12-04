@@ -9,13 +9,17 @@ use crate::fab::failure;
 
 const USAGE: &str = "usage: kelvin pcb stackup --list\n\
        kelvin pcb stackup [BOARD] --preset ID [--planes LAYER,LAYER] [--gap MM] [-o FILE.kicad_pcb]\n\
+       kelvin pcb stackup BOARD [--preset ID] --target CLASS=OHMS[d] ... [--planes LAYER,LAYER] [-o FILE]\n\
 \n\
 Lists the board house stackups, and for one of them the track widths for 50 ohm single and 90 and\n\
 100 ohm differential lines on each signal layer, from KiCad's transmission line calculator at 1 GHz.\n\
 With a BOARD the stackup is also written into the board's setup (in place, or to -o FILE).\n\
 --planes names the reference planes; by default the two outer layers of a 2 layer board reference\n\
 each other, and the second and next to last layers are planes otherwise. --gap is the space between\n\
-the two tracks of a pair, 0.15 mm by default.";
+the two tracks of a pair, 0.15 mm by default.\n\
+--target binds a net class to an impedance (50, or 90d for a differential pair): a tuning profile with\n\
+the width for each signal layer of the board's stackup, so that routing takes that width on each layer.\n\
+A class with its own track width keeps it.";
 
 const DEFAULT_GAP: i32 = 150_000;
 const ASYMMETRIC: f64 = 0.2;
@@ -23,9 +27,21 @@ const ASYMMETRIC: f64 = 0.2;
 struct Options {
     board: Option<PathBuf>,
     output: Option<PathBuf>,
-    preset: &'static Preset,
+    preset: Option<&'static Preset>,
     planes: Vec<usize>,
+    named_planes: Option<String>,
     gap: i32,
+    targets: Vec<serde_json::Value>,
+}
+
+fn target(text: &str) -> Result<serde_json::Value, String> {
+    let (class, ohms) = text.rsplit_once('=').ok_or_else(|| format!("--target takes CLASS=OHMS, not {text:?}"))?;
+    let (ohms, differential) = match ohms.strip_suffix('d') {
+        Some(ohms) => (ohms, true),
+        None => (ohms, false),
+    };
+    let ohms: f64 = ohms.parse().map_err(|_| format!("--target takes CLASS=OHMS, not {text:?}"))?;
+    Ok(json!({ "netclass": class, "ohms": ohms, "type": if differential { "differential" } else { "single" } }))
 }
 
 fn planes(preset: &Preset, names: &str) -> Result<Vec<usize>, String> {
@@ -36,7 +52,7 @@ fn planes(preset: &Preset, names: &str) -> Result<Vec<usize>, String> {
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
-    let (mut board, mut output, mut preset, mut named, mut gap) = (None, None, None, None, DEFAULT_GAP);
+    let (mut board, mut output, mut preset, mut named, mut gap, mut targets) = (None, None, None, None, DEFAULT_GAP, Vec::new());
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -46,6 +62,7 @@ fn options(args: &[String]) -> Result<Options, String> {
                 preset = Some(Preset::find(id).ok_or_else(|| format!("no stackup preset is named {id:?}, see --list"))?);
             }
             "--planes" => named = Some(value()?.clone()),
+            "--target" => targets.push(target(value()?)?),
             "--gap" => {
                 let text = value()?;
                 let millimetres: f64 = text.parse().ok().filter(|gap| (0.01..=5.0).contains(gap)).ok_or_else(|| format!("--gap takes 0.01 to 5 mm, not {text:?}"))?;
@@ -56,15 +73,21 @@ fn options(args: &[String]) -> Result<Options, String> {
             other => board = Some(PathBuf::from(other)),
         }
     }
-    let preset: &Preset = preset.ok_or("no preset given")?;
-    let planes = match named {
-        Some(names) => planes(preset, &names)?,
-        None => default_planes(preset.copper.len()),
+    if preset.is_none() && targets.is_empty() {
+        return Err("no preset given".to_string());
+    }
+    if !targets.is_empty() && board.is_none() {
+        return Err("--target needs a board".to_string());
+    }
+    let planes = match (preset, &named) {
+        (Some(preset), Some(names)) => planes(preset, names)?,
+        (Some(preset), None) => default_planes(preset.copper.len()),
+        (None, _) => Vec::new(),
     };
     if output.is_some() && board.is_none() {
         return Err("-o needs a board".to_string());
     }
-    Ok(Options { board, output, preset, planes, gap })
+    Ok(Options { board, output, preset, planes, named_planes: named, gap, targets })
 }
 
 fn millimetres(iu: i32) -> String {
@@ -125,6 +148,34 @@ fn table(preset: &Preset, planes: &[usize], gap: i32) -> String {
     text
 }
 
+fn impedance_report(output: &serde_json::Value) -> String {
+    let planes: Vec<&str> = output["planes"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
+    let mut text = format!("\nimpedance targets (reference planes {}; KiCad's tuning profile calculator, 1 GHz)\n", planes.join(", "));
+    for target in output["targets"].as_array().into_iter().flatten() {
+        let kept = match target["kept_own_width_mm"].as_f64() {
+            Some(width) => format!(", not bound: the class keeps its own width {width} mm"),
+            None => String::new(),
+        };
+        text.push_str(&format!("  {} -> profile {:?}{kept}\n", target["netclass"].as_str().unwrap_or_default(), target["profile"].as_str().unwrap_or_default()));
+        for layer in target["layers"].as_array().into_iter().flatten() {
+            let gap = layer["diff_pair_gap"].as_i64().filter(|gap| *gap > 0).map(|gap| format!(", gap {} mm", millimetres(gap as i32))).unwrap_or_default();
+            text.push_str(&format!("    {:<8} {} mm{gap}\n", layer["signal_layer"].as_str().unwrap_or_default(), millimetres(layer["width"].as_i64().unwrap_or(0) as i32)));
+        }
+        for clamped in target["below_board_minimum"].as_array().into_iter().flatten() {
+            text.push_str(&format!(
+                "    {:<8} {} mm is under the board's minimum track width {} mm: the router uses the minimum\n",
+                clamped["layer"].as_str().unwrap_or_default(),
+                millimetres(clamped["width"].as_i64().unwrap_or(0) as i32),
+                millimetres(clamped["board_minimum"].as_i64().unwrap_or(0) as i32)
+            ));
+        }
+        for skipped in target["skipped"].as_array().into_iter().flatten() {
+            text.push_str(&format!("    {:<8} no width: {}\n", skipped["layer"].as_str().unwrap_or_default(), skipped["reason"].as_str().unwrap_or_default()));
+        }
+    }
+    text
+}
+
 pub fn run(args: &[String]) -> Outcome {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
@@ -136,7 +187,7 @@ pub fn run(args: &[String]) -> Outcome {
         Ok(options) => options,
         Err(message) => return failure(1, format!("{message}\n{USAGE}")),
     };
-    let mut stdout = table(options.preset, &options.planes, options.gap);
+    let mut stdout = options.preset.map(|preset| table(preset, &options.planes, options.gap)).unwrap_or_default();
     let Some(board) = &options.board else {
         return Outcome { stdout, ..Outcome::default() };
     };
@@ -144,9 +195,24 @@ pub fn run(args: &[String]) -> Outcome {
         Ok(engine) => engine,
         Err(error) => return failure(3, format!("{}: {error}", board.display())),
     };
-    let call = Call { command: "board_stackup.apply_preset".to_string(), args: json!({ "preset": options.preset.id }) };
-    if let Err(error) = engine.apply_batch(&[call]) {
-        return failure(1, error.error.to_string());
+    let mut calls = Vec::new();
+    if let Some(preset) = options.preset {
+        calls.push(Call { command: "board_stackup.apply_preset".to_string(), args: json!({ "preset": preset.id }) });
+    }
+    if !options.targets.is_empty() {
+        let mut args = json!({ "targets": options.targets });
+        if let Some(names) = &options.named_planes {
+            args["planes"] = json!(names.split(',').map(str::trim).collect::<Vec<_>>());
+        }
+        calls.push(Call { command: "board_stackup.impedance_targets".to_string(), args });
+    }
+    match engine.apply_batch(&calls) {
+        Ok(applied) => {
+            for output in applied.output.iter().filter(|output| output.get("targets").is_some()) {
+                stdout.push_str(&impedance_report(output));
+            }
+        }
+        Err(error) => return failure(1, error.error.to_string()),
     }
     let output = options.output.as_ref().unwrap_or(board);
     if let Err(message) = crate::stitch::save(&mut engine, output) {

@@ -105,3 +105,5 @@ glyph!(ROTATE_Z_CCW, "kelvin-rotate-z-ccw", r#"<path d="M3.5 8A4.5 4.5 0 1 0 4.8
 glyph!(REDRAW, "kelvin-redraw", r#"<rect x="3" y="3" width="10" height="10" rx="1.5" stroke-dasharray="2 2"/><path d="M6 8H10M8 6V10"/>"#);
 glyph!(PAD, "kelvin-pad", r#"<rect x="2.5" y="5" width="11" height="6" rx="3"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/>"#);
 glyph!(MORE, "kelvin-more", r#"<circle cx="4" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/>"#);
+glyph!(DOWNLOAD, "kelvin-download", r#"<path d="M8 2.75V9.75M5.25 7L8 9.75L10.75 7"/><path d="M3 11V13H13V11"/>"#);
+glyph!(STOP, "kelvin-stop", r#"<rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1"/>"#);

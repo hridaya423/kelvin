@@ -246,6 +246,7 @@ impl State {
             Action::V3dClassicLook => self.set_look(Look { studio: false, ..look }),
             Action::V3dCaptureStill => self.start_studio_capture(Shot::Still),
             Action::V3dCaptureTurntable => self.start_studio_capture(Shot::Turntable),
+            Action::V3dFetchModels => self.fetch_stock_models(),
             _ => match preset_of(action) {
                 Some(preset) => self.set_look(Look { studio: true, preset }),
                 None => return false,

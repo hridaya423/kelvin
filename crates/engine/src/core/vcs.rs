@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::vcs::{self, InitResult, LocalHistory, Repo, VcsError};
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::compare;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
@@ -119,6 +120,23 @@ pub static VCS_QUERIES: &[QueryDef] = &[
                       compared.",
         args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").required()],
         run: |engine, args| pcb_merge(&VcsProject::of(engine), args),
+    },
+    QueryDef {
+        name: "vcs.compare",
+        title: "Compare versions",
+        description: "Compares the board or the schematic of two versions item by item: what was added, removed, moved (with \
+                      offset and rotation) or changed (with the properties), and which pins joined or left each net. Returns \
+                      the changes and a Markdown summary for a pull request.",
+        args: compare::COMPARE_ARGS,
+        run: |engine, args| compare::compare(&VcsProject::of(engine), args),
+    },
+    QueryDef {
+        name: "vcs.review",
+        title: "Review pins",
+        description: "Lists the review pins of the project: notes with an author and a position on the board or a sheet, kept \
+                      in a file beside the project that KiCad ignores.",
+        args: compare::REVIEW_ARGS,
+        run: |engine, args| compare::review(&VcsProject::of(engine), args),
     },
 ];
 
@@ -289,6 +307,27 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         description: "Tags the newest snapshot as Save_<type>_N and moves Last_Save_<type> to it.",
         args: &[ArgDef::new("type", ArgKind::Text, "The kind of file that the save wrote.").default("\"project\"")],
         run: history_tag_save,
+    },
+    VcsCommandDef {
+        name: "vcs.pin_add",
+        title: "Add review pin",
+        description: "Places a review pin: a note at a position of the board or a sheet. The design files do not change.",
+        args: compare::PIN_ADD_ARGS,
+        run: compare::pin_add,
+    },
+    VcsCommandDef {
+        name: "vcs.pin_resolve",
+        title: "Resolve review pin",
+        description: "Marks a review pin as resolved, or opens it again.",
+        args: compare::PIN_RESOLVE_ARGS,
+        run: compare::pin_resolve,
+    },
+    VcsCommandDef {
+        name: "vcs.pin_remove",
+        title: "Remove review pin",
+        description: "Deletes a review pin.",
+        args: compare::PIN_REMOVE_ARGS,
+        run: compare::pin_remove,
     },
 ];
 
@@ -462,7 +501,7 @@ fn revert(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandErr
     Ok(json!({}))
 }
 
-fn project_of(project: Option<&VcsProject>) -> Result<&VcsProject, CommandError> {
+pub(super) fn project_of(project: Option<&VcsProject>) -> Result<&VcsProject, CommandError> {
     project.ok_or_else(|| CommandError::Refused("no project is open; call open first".to_string()))
 }
 
@@ -663,6 +702,8 @@ pub fn vcs_call(project: Option<&VcsProject>, name: &str, args: &Value) -> Resul
         "vcs.changes" => changes(project, &args),
         "vcs.history" => history(project, &args),
         "vcs.pcb_merge" => pcb_merge(project, &args),
+        "vcs.compare" => compare::compare(project, &args),
+        "vcs.review" => compare::review(project, &args),
         _ => unreachable!("every query of VCS_QUERIES has a body"),
     }
 }

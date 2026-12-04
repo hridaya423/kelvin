@@ -252,6 +252,7 @@ mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
+mod compare;
 mod vcs;
 #[cfg(test)]
 mod project_import_altium_tests;

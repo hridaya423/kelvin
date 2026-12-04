@@ -1,0 +1,134 @@
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+const FORMAT: u32 = 1;
+const SUFFIX: &str = "kelvin-review.json";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub id: u32,
+    pub file: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub author: String,
+    pub note: String,
+    pub created: u64,
+    #[serde(default)]
+    pub resolved: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    version: u32,
+    pins: Vec<Pin>,
+}
+
+#[derive(Debug)]
+pub enum ReviewError {
+    Io { path: PathBuf, error: std::io::Error },
+    Format { path: PathBuf, message: String },
+    NoPin(u32),
+    Empty,
+}
+
+impl fmt::Display for ReviewError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReviewError::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            ReviewError::Format { path, message } => write!(f, "{} is not a review file of this version: {message}", path.display()),
+            ReviewError::NoPin(id) => write!(f, "no review pin has id {id}; vcs.review lists the pins"),
+            ReviewError::Empty => f.write_str("a review pin needs a note"),
+        }
+    }
+}
+
+impl std::error::Error for ReviewError {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Review {
+    pub path: PathBuf,
+    pub pins: Vec<Pin>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewPin {
+    pub file: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub author: String,
+    pub note: String,
+}
+
+impl Review {
+    pub fn sidecar(project_dir: &Path, project_name: &str) -> PathBuf {
+        project_dir.join(format!("{project_name}.{SUFFIX}"))
+    }
+
+    pub fn beside(design_file: &Path) -> PathBuf {
+        let name = design_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        Review::sidecar(design_file.parent().unwrap_or(Path::new(".")), &name)
+    }
+
+    pub fn load(path: &Path) -> Result<Review, ReviewError> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Review { path: path.to_path_buf(), pins: Vec::new() }),
+            Err(error) => return Err(ReviewError::Io { path: path.to_path_buf(), error }),
+        };
+        let format = |message: String| ReviewError::Format { path: path.to_path_buf(), message };
+        let stored: Stored = serde_json::from_str(&text).map_err(|error| format(error.to_string()))?;
+        if stored.version != FORMAT {
+            return Err(format(format!("version {}", stored.version)));
+        }
+        Ok(Review { path: path.to_path_buf(), pins: stored.pins })
+    }
+
+    pub fn add(&mut self, pin: NewPin) -> Result<u32, ReviewError> {
+        let note = pin.note.trim();
+        if note.is_empty() {
+            return Err(ReviewError::Empty);
+        }
+        let id = self.pins.iter().map(|pin| pin.id).max().unwrap_or(0) + 1;
+        let created = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let round = |mm: f64| (mm * 10_000.0).round() / 10_000.0;
+        self.pins.push(Pin { id, file: pin.file, x_mm: round(pin.x_mm), y_mm: round(pin.y_mm), author: pin.author, note: note.to_string(), created, resolved: false });
+        Ok(id)
+    }
+
+    fn pin(&mut self, id: u32) -> Result<usize, ReviewError> {
+        self.pins.iter().position(|pin| pin.id == id).ok_or(ReviewError::NoPin(id))
+    }
+
+    pub fn resolve(&mut self, id: u32, resolved: bool) -> Result<(), ReviewError> {
+        let at = self.pin(id)?;
+        self.pins[at].resolved = resolved;
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: u32) -> Result<(), ReviewError> {
+        let at = self.pin(id)?;
+        self.pins.remove(at);
+        Ok(())
+    }
+
+    pub fn save(&self) -> Result<(), ReviewError> {
+        let io = |error| ReviewError::Io { path: self.path.clone(), error };
+        if self.pins.is_empty() {
+            return match std::fs::remove_file(&self.path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(io(error)),
+                _ => Ok(()),
+            };
+        }
+        let stored = Stored { version: FORMAT, pins: self.pins.clone() };
+        let text = serde_json::to_string_pretty(&stored).expect("pins serialise") + "\n";
+        let temporary = self.path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&temporary, text).map_err(io)?;
+        std::fs::rename(&temporary, &self.path).map_err(|error| {
+            let _ = std::fs::remove_file(&temporary);
+            io(error)
+        })
+    }
+}

@@ -129,6 +129,9 @@ mod props;
 pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
+mod chooser_online;
+#[cfg(test)]
+mod chooser_online_tests;
 mod append_board;
 mod board_save;
 #[cfg(test)]
@@ -539,6 +542,7 @@ pub struct State {
     saving: Option<saving::Saving>,
     after_backup: Option<saving::Deferred>,
     library_load: Option<library_load::LibraryLoad>,
+    parts_job: Option<chooser_online::PartsJob>,
     pub waker: Option<Waker>,
     pub(crate) leaving: leaving::Leaving,
     pub(crate) updates: crate::update_notice::Updates,
@@ -821,6 +825,7 @@ impl State {
             saving: None,
             after_backup: None,
             library_load: None,
+            parts_job: None,
             waker: None,
             updates: Default::default(),
             navlib: crate::navlib::Navlib::default(),
@@ -2852,7 +2857,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -3554,6 +3559,28 @@ Produce PCB")),
     ("edit-grids", |s| s.run(Action::EditGrids)),
     ("grid-menu", |s| palette::menu::open_grid_menu(s, [40.0, 1040.0])),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
+    ("parts-offer", |s| chooser_online::scene(s, "C25804", false, false)),
+    ("parts-imported", |s| chooser_online::scene(s, "C25804", false, true)),
+    ("parts-imported-footprint", |s| chooser_online::scene(s, "C165948", true, true)),
+    ("parts-imported-3d", |s| {
+        chooser_online::scene(s, "C165948", true, true);
+        chooser::show_3d(s, true);
+    }),
+    ("parts-waiting", chooser_online::waiting_scene),
+    ("parts-search", |s| chooser_online::scene(s, "AMS1117-3.3", false, true)),
+    ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),
+    ("parts-search-dark", |s| {
+        chooser_online::scene(s, "AMS1117-3.3", false, true);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("parts-offline-dark", |s| {
+        chooser_online::scene(s, "C7777777", false, true);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("parts-imported-dark", |s| {
+        chooser_online::scene(s, "C20917", false, true);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);
         s.run(Action::SelectLibTreeColumns);

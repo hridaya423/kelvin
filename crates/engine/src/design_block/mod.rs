@@ -84,6 +84,7 @@ pub enum FileOp {
     CreateDir(PathBuf),
     Write { path: PathBuf, text: String },
     RemoveDir(PathBuf),
+    Parts(Vec<crate::parts::FileWrite>),
 }
 
 pub fn block_dir(library: &Path, name: &str) -> PathBuf {
@@ -230,6 +231,9 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
             FileOp::Write { path, text } => {
                 crate::atomic_file::write(path, text.as_bytes())
                     .map_err(|write| error(format!("{}: {write}", path.display())))?;
+            }
+            FileOp::Parts(writes) => {
+                crate::parts::write_all(writes).map_err(|write| error(write.to_string()))?;
             }
             FileOp::RemoveDir(dir) => {
                 std::fs::remove_dir_all(dir).map_err(|_| error(format!("Design block folder '{}' could not be deleted.", dir.display())))?;

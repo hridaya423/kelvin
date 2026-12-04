@@ -50,6 +50,7 @@ pub struct Chooser {
     pub footprint_status: &'static str,
     pub footprint_drawn: bool,
     pub units_open: Vec<String>,
+    pub online: super::chooser_online::Online,
     previewed: Option<(String, i32, bool)>,
     preview_due: u8,
 }
@@ -68,7 +69,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), previewed: None, preview_due: 0 }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), online: Default::default(), previewed: None, preview_due: 0 }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -239,6 +240,7 @@ pub fn search_again(s: &mut State) {
         chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
     }
     chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
+    super::chooser_online::follow_filter(s);
     if s.waker.is_none() {
         refresh_preview(s);
     } else if let Some(chooser) = s.chooser.as_mut() {
@@ -578,12 +580,22 @@ fn refresh_preview(s: &mut State) {
 }
 
 pub fn close(s: &mut State) {
+    super::chooser_online::drop_job(s);
     s.chooser = None;
+}
+
+pub(super) fn select(s: &mut State, lib_id: &str) {
+    if let Some(chooser) = s.chooser.as_mut()
+        && let Some(at) = chooser.hits.iter().position(|hit| hit.lib_id == lib_id && hit.unit == 0)
+    {
+        chooser.cursor = at;
+    }
+    refresh_preview(s);
 }
 
 fn step(s: &mut State, by: i32) {
     if let Some(chooser) = s.chooser.as_mut() {
-        let last = chooser.hits.len().saturating_sub(1) as i32;
+        let last = (chooser.hits.len() + chooser.online.rows()).saturating_sub(1) as i32;
         let heading = |at: i32| chooser.tree() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty() && hit.library.is_empty());
         let mut at = (chooser.cursor as i32 + by).clamp(0, last);
         while heading(at) && (0..=last).contains(&(at + by.signum())) {
@@ -600,6 +612,10 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     let Some(chooser) = s.chooser.as_mut() else { return };
     if let Some(index) = index {
         chooser.cursor = index;
+    }
+    if let Some(at) = super::chooser_online::selected(chooser) {
+        super::chooser_online::activate(s, at);
+        return;
     }
     let Some(lib_id) = chooser.hit().map(|hit| hit.lib_id.clone()) else { return };
     if lib_id.is_empty() && (chooser.footprints || chooser.grouped()) {
@@ -646,11 +662,12 @@ pub fn pick(s: &mut State, index: Option<usize>) {
 
 fn rows(s: &State, chooser: &Chooser) -> El {
     let c = &s.theme.c;
-    let first = chooser.cursor.saturating_sub(SHOWN - 1);
+    let shown = SHOWN.saturating_sub(chooser.online.list_rows_taken()).max(1);
+    let first = chooser.cursor.min(chooser.hits.len().saturating_sub(1)).saturating_sub(shown - 1);
     let columns = super::chooser_columns::shown(s, chooser);
     let with_description = columns.iter().any(|name| name == "Description");
     let repeated = repeated_names(chooser);
-    let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
+    let list = chooser.hits.iter().enumerate().skip(first).take(shown).map(|(i, hit)| {
         let lit = i == chooser.cursor;
         let header = hit.lib_id.is_empty() && hit.library.is_empty() && chooser.tree();
         let library = (chooser.browsing() || chooser.grouped()) && hit.lib_id.is_empty() && !hit.library.is_empty();
@@ -701,12 +718,12 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { described(hit, repeated.contains(hit.name.as_str())) } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
             .children(count)
     });
-    let header = super::chooser_columns::configurable(chooser).then(|| {
+    let header = (super::chooser_columns::configurable(chooser) && !(chooser.hits.is_empty() && chooser.online.rows() > 0)).then(|| {
         let name_w = el().w(200.0).child(text("Item").font(ty::LABEL).color(c.ink_muted));
         let header = row().key("chooser-header").h(space::ROW_H).px(8.0).gap(8.0).items_center().on_secondary_press(|s: &mut State, at, _| super::chooser_columns::menu(s, [at.x, at.y])).child(name_w);
         if with_description { header.child(el().grow(1.0).min_w(0.0).child(text("Description").font(ty::LABEL).color(c.ink_muted))) } else { header.child(el().grow(1.0)) }
     });
-    col().key("chooser-rows").gap(2.0).children(header).children(list)
+    col().key("chooser-rows").gap(2.0).children(header).children(list).children(super::chooser_online::section(s, chooser))
 }
 
 fn repeated_names(chooser: &Chooser) -> std::collections::HashSet<&str> {
@@ -750,7 +767,10 @@ fn buttons(s: &State, chooser: &Chooser) -> El {
     let keep = Checkbox::new(chooser.keep).label("Place repeated copies").on_toggle(|s: &mut State| flip(s, true)).build(&k).key("chooser-keep").help("Keep the symbol selected for subsequent clicks.");
     let units = Checkbox::new(chooser.all_units).label("Place all units").on_toggle(|s: &mut State| flip(s, false)).build(&k).key("chooser-all-units").help("Sequentially place all units of the symbol.");
     let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| close(s)).build(&k).key("chooser-cancel");
-    let ok = Button::new("OK").variant(ButtonVariant::Submit).disabled(chooser.hit().is_none_or(|hit| hit.lib_id.is_empty())).help("Choose a symbol in the list first.").on_press(|s: &mut State| pick(s, None)).build(&k).key("chooser-ok");
+    let online = super::chooser_online::action(chooser);
+    let (label, enabled) = online.unwrap_or(("OK", chooser.hit().is_some_and(|hit| !hit.lib_id.is_empty())));
+    let help = if online.is_some() { "Wait for LCSC, or press Esc to cancel." } else { "Choose a symbol in the list first." };
+    let ok = Button::new(label).variant(ButtonVariant::Submit).disabled(!enabled).help(help).on_press(|s: &mut State| pick(s, None)).build(&k).key("chooser-ok");
     row().key("chooser-buttons").h(space::CONTROL).px(8.0).gap(24.0).items_center().child(keep).child(units).child(spacer()).child(cancel).child(ok)
 }
 
@@ -792,6 +812,9 @@ pub fn show_3d(s: &mut State, on: bool) {
 }
 
 fn preview(s: &State, chooser: &Chooser) -> El {
+    if let Some(online) = super::chooser_online::preview(s, chooser, PREVIEW_W, PREVIEW_H) {
+        return online;
+    }
     let c = &s.theme.c;
     let hit = chooser.hit();
     let preview3d = &s.viewer3d.preview;
@@ -866,6 +889,8 @@ fn detail(s: &State, chooser: &Chooser) -> El {
         (Some(_), _) => String::new(),
         (None, true) if chooser.footprints => "Type a name, a package such as 0603, or a keyword.".to_owned(),
         (None, true) => "Type a name, a value such as 10k, or a keyword.".to_owned(),
+        (None, false) if chooser.online.rows() > 0 && chooser.hits.is_empty() => format!("\u{201c}{filter}\u{201d} is not in your libraries."),
+        (None, false) if chooser.online.rows() > 0 => String::new(),
         (None, false) if chooser.footprints => format!("No footprint matches \u{201c}{filter}\u{201d}. The search reads names, descriptions and keywords."),
         (None, false) => format!("No symbol matches \u{201c}{filter}\u{201d}. The search reads names, descriptions and keywords."),
     };
@@ -882,7 +907,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else if chooser.footprints { "Search footprints" } else { "Search symbols" }, c.ink_muted)
+        .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else if chooser.footprints { "Search footprints, or paste an LCSC number" } else if chooser.power { "Search symbols" } else { "Search symbols, or paste an LCSC number" }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.chooser.as_mut().expect("the chooser is open while its input shows").filter))
         .on_input_change(|s: &mut State, _| search_again(s))
@@ -900,7 +925,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
                 tx.instant();
                 if s.chooser.as_ref().is_some_and(|chooser| chooser.columns.is_some()) {
                     super::chooser_columns::cancel(s);
-                } else {
+                } else if !super::chooser_online::cancel(s) {
                     close(s);
                 }
                 true

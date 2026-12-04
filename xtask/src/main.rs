@@ -54,6 +54,7 @@ mod parity;
 mod variants;
 mod sch;
 mod sch_edit;
+mod sch_open_save;
 mod sch_scene;
 mod settings;
 mod settings_migrate;
@@ -161,6 +162,8 @@ fn run() -> ExitCode {
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
+        ["sch-open-save"] => sch_open_save::run(None),
+        ["sch-open-save", filter] => sch_open_save::run(Some(filter)),
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["frame-times", rest @ ..] => frame_times::run(rest),

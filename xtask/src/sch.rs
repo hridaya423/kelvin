@@ -265,6 +265,14 @@ pub(crate) fn upgrade_written(path: &Path, source: &str) -> Result<String, Strin
     Ok(sch::write_screen(&screen, &context))
 }
 
+pub(crate) fn matches_upgraded(written: &str, expected: &str, source: &str) -> Result<(), String> {
+    match compare_upgraded(written, expected, source, &mut Tally::default()) {
+        Outcome::Identical => Ok(()),
+        Outcome::Different(reason) | Outcome::Error(reason) => Err(reason),
+        Outcome::Rejected => Err("rejected as newer than KiCad 10".to_string()),
+    }
+}
+
 fn compare_upgraded(written: &str, expected: &str, source: &str, tally: &mut Tally) -> Outcome {
     if written == expected {
         return Outcome::Identical;
@@ -408,7 +416,7 @@ fn project_sheet_count(text: &str) -> Option<usize> {
     None
 }
 
-fn file_version(source: &str) -> Result<i32, String> {
+pub(crate) fn file_version(source: &str) -> Result<i32, String> {
     let root = sexpr::parse(source).map_err(|e| e.to_string())?;
     let version = root.child("version").and_then(|v| v.atom(0)).and_then(|a| a.i64()).unwrap_or(20200310);
     Ok(version as i32)
@@ -468,7 +476,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     Ok(text.replace("\r\n", "\n"))
 }
 
-fn upgraded_schematic(path: &Path) -> Result<String, String> {
+pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
     let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");

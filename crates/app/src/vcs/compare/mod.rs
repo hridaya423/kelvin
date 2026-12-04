@@ -86,7 +86,7 @@ pub struct Compare {
     pub commits: Vec<Commit>,
     pub menu: Option<End>,
     pub mode: Mode,
-    pub split: f32,
+    pub split: Option<f32>,
     pub tab: Tab,
     pub focus: Option<usize>,
     pub page: usize,
@@ -212,7 +212,7 @@ impl State {
             commits: Vec::new(),
             menu: None,
             mode: Mode::Changes,
-            split: 0.5,
+            split: None,
             tab: Tab::Changes,
             focus: None,
             page: 0,
@@ -385,6 +385,7 @@ impl State {
         let Some(compare) = self.vcs.compare.as_mut() else { return };
         let Some(found) = compare.entries().get(entry).cloned() else { return };
         compare.focus = Some(entry);
+        compare.split = None;
         compare.tab = Tab::Changes;
         compare.pin = None;
         let iu = compare.iu_per_mm();

@@ -228,7 +228,9 @@ fn pinned(s: &mut State) {
         return;
     }
     let iu = compare.iu_per_mm();
-    let spots: Vec<[f64; 2]> = compare.markers().iter().take(2).map(|marker| [f64::from(marker.hi.x) / iu, f64::from(marker.lo.y) / iu]).collect();
+    let moved = compare.markers().iter().find(|marker| marker.status == Status::Moved);
+    let routed = compare.diff().and_then(|diff| compare.markers().iter().find(|marker| diff.entries[marker.entry].changes.iter().any(|&change| diff.changes[change].layer.starts_with("In"))));
+    let spots: Vec<[f64; 2]> = [moved, routed].into_iter().flatten().map(|marker| [f64::from(marker.hi.x) / iu, f64::from(marker.lo.y) / iu]).collect();
     let notes = ["Check the courtyard against the neighbouring capacitor before this move ships.", "Is the shorter route on the inner layer still length matched?"];
     let file = compare.page_file();
     for (spot, note) in spots.iter().zip(notes) {

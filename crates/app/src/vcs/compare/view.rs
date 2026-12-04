@@ -49,17 +49,24 @@ fn plate(s: &State, slot: usize) -> El {
         .on_drag(|s: &mut State, drag: &mut Drag, tx: &mut Tx| s.compare_drag(drag, tx))
 }
 
-fn name_tag(c: &Colors, label: &str, detail: &str) -> El {
+fn name_tag(c: &Colors, compare: &Compare, side: usize, detail: &str) -> El {
+    let front = compare.focus.zip(compare.loaded.as_ref()).and_then(|(focus, loaded)| loaded.detail.as_ref()?.front(side, focus, &loaded.diff));
     pill(c)
         .h(space::ROW_H)
         .px(10.0)
         .gap(8.0)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
-        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).max_w(260.0).truncate())
+        .child(text(["Before", "After"][side]).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).max_w(220.0).truncate())
+        .children(front.map(|layer| text(format!("{layer} in front")).font(ty::LABEL_STRONG).color(c.ink)))
+}
+
+fn split_at(compare: &Compare, size: [f32; 2]) -> f32 {
+    compare.split.unwrap_or_else(|| (size[0] + PANEL_W + space::EDGE) / 2.0 / size[0].max(1.0))
 }
 
 fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
-    let at = compare.split * size[0];
+    let split = split_at(compare, size);
+    let at = split * size[0];
     el().key("compare-divider")
         .absolute(at - 14.0, 0.0)
         .w(28.0)
@@ -69,9 +76,9 @@ fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
         .on_drag(move |s: &mut State, drag: &mut Drag, _: &mut Tx| {
             let Some(compare) = s.vcs.compare.as_mut() else { return };
             if drag.phase == Phase::Down {
-                drag.data = compare.split;
+                drag.data = split_at(compare, size);
             }
-            compare.split = (drag.data + drag.dx / size[0].max(1.0)).clamp(0.02, 0.98);
+            compare.split = Some((drag.data + drag.dx / size[0].max(1.0)).clamp(0.02, 0.98));
         })
         .child(el().absolute(13.25, 0.0).w(1.5).h(size[1]).fill(c.ink.alpha(0.7)))
         .child(
@@ -107,17 +114,17 @@ fn stage(s: &State, compare: &Compare, size: [f32; 2]) -> El {
         Mode::Changes => stage.child(plate(s, CHANGES).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))),
         Mode::Before => stage
             .child(plate(s, BEFORE).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
-            .child(name_tag(c, "Before", &before).absolute(left, below)),
+            .child(name_tag(c, compare, 0, &before).absolute(left, below)),
         Mode::After => stage
             .child(plate(s, AFTER).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
-            .child(name_tag(c, "After", &after).absolute(left, below)),
+            .child(name_tag(c, compare, 1, &after).absolute(left, below)),
         Mode::Swipe => {
-            let at = compare.split * size[0];
+            let at = split_at(compare, size) * size[0];
             stage
                 .child(plate(s, AFTER).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
                 .child(el().key("compare-before-clip").absolute(0.0, 0.0).w(at).h(size[1]).clip_rounded(0.0).child(plate(s, BEFORE).absolute(0.0, 0.0).w(size[0]).h(size[1])))
-                .child(name_tag(c, "Before", &before).absolute(left, below))
-                .child(row().pin(None, Some(below), Some(space::EDGE), None).child(name_tag(c, "After", &after)))
+                .child(name_tag(c, compare, 0, &before).absolute(left, below))
+                .child(row().pin(None, Some(below), Some(space::EDGE), None).child(name_tag(c, compare, 1, &after)))
                 .child(divider(compare, c, size))
         }
     }
@@ -333,7 +340,7 @@ fn menu(s: &State, compare: &Compare, left: f32, room: f32) -> Option<El> {
     )
 }
 
-fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, narrow: bool) -> El {
+fn header(s: &State, compare: &Compare, k: &Kit, lead: f32) -> El {
     let c = &s.theme.c;
     let (from, to) = (revision_label(compare, compare.from.as_deref(), "HEAD"), revision_label(compare, compare.to.as_deref(), "Working copy"));
     let versions = pill(c)
@@ -352,7 +359,7 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, narrow: bool) -> El 
         pill(c).px(4.0).child(
             SegmentedControl::new(&names, Some(selected))
                 .label("Document")
-                .width(Some(170.0))
+                .fit()
                 .on_pick(|s: &mut State, index, _| s.compare_kind(if index == 0 { DocKind::Board } else { DocKind::Schematic }))
                 .build(k)
                 .key("compare-kind"),
@@ -361,7 +368,7 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, narrow: bool) -> El 
     let modes = pill(c).px(4.0).child(
         SegmentedControl::new(&Mode::NAMES, Some(compare.mode.index()))
             .label("View")
-            .width(Some(if narrow { 240.0 } else { 288.0 }))
+            .fit()
             .on_pick(|s: &mut State, index, _| s.compare_set_mode(Mode::ALL[index]))
             .build(k)
             .key("compare-mode"),
@@ -448,7 +455,7 @@ fn entry_row(s: &State, compare: &Compare, at: usize, entry: &Entry) -> El {
                                 .child(text(entry.name.clone()).font(ty::LABEL_STRONG).color(c.ink).grow(1.0).min_w(0.0).truncate())
                                 .children(sheet.map(|sheet| text(sheet).font(ty::LABEL).color(c.ink_muted).max_w(100.0).truncate())),
                         )
-                        .child(if focused { headline.wrap() } else { headline.truncate() })
+                        .child(if focused { headline.wrap() } else { headline.max_lines(2) })
                         .children(details),
                 ),
         )
@@ -542,9 +549,17 @@ fn summary(s: &State, compare: &Compare) -> El {
         }
         (None, _) => ("No comparison".to_owned(), None),
     };
+    let sheet = (compare.kind == DocKind::Schematic)
+        .then(|| compare.loaded.as_ref().and_then(|loaded| loaded.pages.get(compare.page)))
+        .flatten()
+        .map(|page| match compare.pages() {
+            1 => format!("Sheet {}", page.title),
+            pages => format!("Sheet {} \u{b7} {} of {pages} changed", page.title, compare.page + 1),
+        })
+        .map(|line| text(line).font(ty::LABEL).color(c.ink_muted).truncate());
     let unsaved = compare.unsaved.then(|| text("Unsaved edits are not compared. Save to include them.").font(ty::LABEL).color(c.warning).wrap());
     let problem = compare.error.clone().or_else(|| compare.review_error.clone()).map(|error| text(error).font(ty::LABEL).color(c.error).wrap());
-    col().px(PAD).pt(10.0).pb(8.0).gap(8.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).children(detail).children(unsaved).children(problem)
+    col().px(PAD).pt(10.0).pb(8.0).gap(8.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).children(sheet).children(detail).children(unsaved).children(problem)
 }
 
 fn panel(s: &State, compare: &Compare, k: &Kit, height: f32) -> El {
@@ -573,7 +588,7 @@ fn panel(s: &State, compare: &Compare, k: &Kit, height: f32) -> El {
     let keys = |cap: &[&str], label: &str| {
         row().gap(6.0).items_center().child(caps(c, &cap.iter().map(|cap| (*cap).to_owned()).collect::<Vec<_>>())).child(text(label.to_owned()).font(ty::MICRO).color(c.ink_muted))
     };
-    let hints = row().px(PAD).h(space::CONTROL).gap(12.0).items_center().child(keys(&["J", "K"], "step")).child(keys(&["1", "4"], "views")).child(keys(&["Space"], "flip")).child(keys(&["P"], "pin"));
+    let hints = row().px(PAD).h(space::CONTROL).gap(12.0).items_center().child(keys(&["J", "K"], "step")).child(keys(&["1\u{2013}4"], "views")).child(keys(&["Space"], "flip")).child(keys(&["P"], "pin"));
     surface(c)
         .key("compare-panel")
         .absolute(space::EDGE, space::EDGE + space::CONTROL + 8.0)
@@ -604,7 +619,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .children(focus_frame(s, compare))
         .children(compare.loaded.is_some().then(|| pins_on_canvas(s, compare)).into_iter().flatten())
         .child(panel(s, compare, &k, height))
-        .child(header(s, compare, &k, lead, size[0] < 1280.0))
+        .child(header(s, compare, &k, lead))
         .children(pin_card(s, compare, &k, size))
         .children(draft_card(s, compare, &k, size));
     if let Some(left) = compare.menu.map(|end| lead + if end == End::From { 0.0 } else { 170.0 }) {

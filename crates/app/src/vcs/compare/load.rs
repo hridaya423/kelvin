@@ -4,7 +4,7 @@ use kelvin_engine::core::{VcsProject, vcs_call};
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::vcs::diff::{Diff, DocKind, Pair, resolve_pair};
+use kelvin_engine::vcs::diff::{Diff, DocKind, Pair, layer_name, resolve_pair};
 use kelvin_render::Scene;
 use kelvin_render::diff::{BoardViews, DiffColors, Overlay, bring_forward, buried_layers, inputs, sheet_views, view_options};
 use kelvin_render::pcb::{BoardScene, ViewOptions};
@@ -76,6 +76,10 @@ pub struct Built {
 impl Detail {
     pub fn show(&self, drawing: &mut BoardScene, side: usize, entries: &[usize], diff: &Diff) {
         bring_forward(drawing, &self.view, buried_layers(&self.board, entries, diff)[side]);
+    }
+
+    pub fn front(&self, side: usize, entry: usize, diff: &Diff) -> Option<String> {
+        buried_layers(&self.board, &[entry], diff)[side].map(|layer| layer_name(&self.board, layer))
     }
 }
 

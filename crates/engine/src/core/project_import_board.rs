@@ -16,6 +16,7 @@ use crate::import::common::render_cache::fill_footprint_render_caches;
 use crate::import::common::string_utils::replace_illegal_file_name_chars;
 use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::pcb_io_eagle;
+use crate::jobs::ImportFormat;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::layer::{PcbLayerId, UNDEFINED_LAYER};
@@ -153,7 +154,7 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     }
     let source = project_dir.join(format!("{project_name}.brd"));
     let copied = !source.exists() && fs::copy(input, &source).is_ok();
-    let loaded = pcb_io_eagle::load_board_with_templates(if copied { &source } else { input }, log);
+    let loaded = pcb_io_eagle::load_board_with_templates(if copied { &source } else { input }, log, true);
     if copied {
         let _ = fs::remove_file(&source);
     }
@@ -291,6 +292,7 @@ pub(super) fn import_into_project(input: &Path, project_file: &Path, chosen: Opt
     let mut mapping = LayerMapping { chosen, described: Vec::new() };
     let loaded = match plugin.load_board_mapped {
         Some(load) => load(input, &mut log, &mut mapping),
+        None if plugin.format == ImportFormat::Eagle => pcb_io_eagle::load_board_with_templates(input, &mut log, true).map(|(board, _)| board).map_err(LoadError::Io),
         None => (plugin.load_board)(input, &mut log),
     };
     let mut board = loaded.map_err(|error| loading_error(input, error))?;

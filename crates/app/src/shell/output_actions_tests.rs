@@ -32,7 +32,7 @@ fn out(directory: &Path, name: &str) -> PathBuf {
 
 #[test]
 fn pcbnew_editorcontrol_generategerbers_opens_the_plot_dialog_on_the_gerber_format_and_writes_the_layers() {
-    let Some((directory, mut s)) = board_copy("act-gerbers") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-gerbers");
     assert_eq!(row_of(&s, Action::GenerateGerbers), ("pcbnew.EditorControl.generateGerbers", Scope::Board));
     s.run(Action::GenerateGerbers);
     let form = s.palette.form.as_ref().expect("the plot dialog opens");
@@ -47,7 +47,7 @@ fn pcbnew_editorcontrol_generategerbers_opens_the_plot_dialog_on_the_gerber_form
 
 #[test]
 fn pcbnew_editorcontrol_generatedrillfiles_and_generateposfile_open_their_dialogs_and_write_the_files() {
-    let Some((directory, mut s)) = board_copy("act-drill") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-drill");
     assert_eq!(row_of(&s, Action::GenerateDrill), ("pcbnew.EditorControl.generateDrillFiles", Scope::Board));
     assert_eq!(row_of(&s, Action::GeneratePosition), ("pcbnew.EditorControl.generatePosFile", Scope::Board));
     let folder = directory.join("out");
@@ -64,7 +64,7 @@ fn pcbnew_editorcontrol_generatedrillfiles_and_generateposfile_open_their_dialog
 
 #[test]
 fn pcbnew_editorcontrol_generateipc2581file_and_generateodbppfile_write_one_file_each() {
-    let Some((directory, mut s)) = board_copy("act-ipc") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-ipc");
     assert_eq!(row_of(&s, Action::ExportIpc2581), ("pcbnew.EditorControl.generateIPC2581File", Scope::Board));
     assert_eq!(row_of(&s, Action::ExportOdb), ("pcbnew.EditorControl.generateODBPPFile", Scope::Board));
     let ipc = out(&directory, "board.xml");
@@ -90,7 +90,7 @@ fn pcbnew_editorcontrol_generateipc2581file_and_generateodbppfile_write_one_file
 
 #[test]
 fn pcbnew_editorcontrol_generated356file_writes_the_netlist_and_the_option_drops_the_unconnected_pads() {
-    let Some((directory, mut s)) = board_copy("act-d356") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-d356");
     assert_eq!(row_of(&s, Action::GenerateD356), ("pcbnew.EditorControl.generateD356File", Scope::Board));
     let all = out(&directory, "all.d356");
     s.run(Action::GenerateD356);
@@ -108,7 +108,7 @@ fn pcbnew_editorcontrol_generated356file_writes_the_netlist_and_the_option_drops
 
 #[test]
 fn pcbnew_editorcontrol_exportgencad_writes_a_gencad_file_with_the_chosen_options() {
-    let Some((directory, mut s)) = board_copy("act-gencad") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-gencad");
     assert_eq!(row_of(&s, Action::ExportGencad), ("pcbnew.EditorControl.exportGenCAD", Scope::Board));
     let plain = out(&directory, "plain.cad");
     s.run(Action::ExportGencad);
@@ -126,7 +126,7 @@ fn pcbnew_editorcontrol_exportgencad_writes_a_gencad_file_with_the_chosen_option
 
 #[test]
 fn the_gencad_dialog_asks_before_it_replaces_a_file_and_replaces_it_on_the_second_press() {
-    let Some((directory, mut s)) = board_copy("act-gencad-replace") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-gencad-replace");
     let file = out(&directory, "again.cad");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "KEEP").unwrap();
@@ -145,7 +145,7 @@ fn the_gencad_dialog_asks_before_it_replaces_a_file_and_replaces_it_on_the_secon
 
 #[test]
 fn pcbnew_editorcontrol_generatereportfile_writes_the_footprint_report_in_the_chosen_folder() {
-    let Some((directory, mut s)) = board_copy("act-report") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-report");
     assert_eq!(row_of(&s, Action::GenerateReport), ("pcbnew.EditorControl.generateReportFile", Scope::Board));
     s.run(Action::GenerateReport);
     let folder = directory.join("out");
@@ -158,7 +158,7 @@ fn pcbnew_editorcontrol_generatereportfile_writes_the_footprint_report_in_the_ch
 
 #[test]
 fn pcbnew_editorcontrol_exportfootprintassociations_writes_the_cmp_file() {
-    let Some((directory, mut s)) = board_copy("act-cmp") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-cmp");
     assert_eq!(row_of(&s, Action::ExportCmp), ("pcbnew.EditorControl.exportFootprintAssociations", Scope::Board));
     let cmp = out(&directory, "board.cmp");
     s.run(Action::ExportCmp);
@@ -170,7 +170,7 @@ fn pcbnew_editorcontrol_exportfootprintassociations_writes_the_cmp_file() {
 
 #[test]
 fn pcbnew_editorcontrol_generatebom_writes_one_line_for_each_value_and_footprint() {
-    let Some((directory, mut s)) = board_copy("act-pcbbom") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-pcbbom");
     assert_eq!(row_of(&s, Action::GeneratePcbBom), ("pcbnew.EditorControl.generateBOM", Scope::Board));
     let bom = out(&directory, "board.csv");
     s.run(Action::GeneratePcbBom);
@@ -183,7 +183,7 @@ fn pcbnew_editorcontrol_generatebom_writes_one_line_for_each_value_and_footprint
 
 #[test]
 fn pcbnew_inspectiontool_showboardstatistics_opens_the_report_and_writes_it_to_the_file() {
-    let Some((directory, mut s)) = board_copy("act-stats") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-stats");
     assert_eq!(row_of(&s, Action::BoardStatistics), ("pcbnew.InspectionTool.ShowBoardStatistics", Scope::Board));
     s.run(Action::BoardStatistics);
     let panel = s.board_statistics.as_ref().expect("the statistics panel opens");
@@ -198,7 +198,7 @@ fn pcbnew_inspectiontool_showboardstatistics_opens_the_report_and_writes_it_to_t
 
 #[test]
 fn common_control_plot_opens_the_plot_dialog_of_the_board_and_of_the_schematic() {
-    let Some((directory, mut s)) = board_copy("act-plot") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-plot");
     assert_eq!(row_of(&s, Action::Plot), ("common.Control.plot", Scope::Everywhere));
     s.run(Action::Plot);
     assert!(s.palette.form.as_ref().is_some_and(|form| form.values().get("format").is_some() && form.values().get("layers").is_some()), "the board plot dialog has a format and layers");
@@ -211,7 +211,7 @@ fn common_control_plot_opens_the_plot_dialog_of_the_board_and_of_the_schematic()
 
 #[test]
 fn eeschema_editorcontrol_generatebom_writes_the_bill_of_materials_of_the_schematic() {
-    let Some((directory, mut s)) = board_copy("act-schbom") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-schbom");
     assert_eq!(row_of(&s, Action::GenerateBom), ("eeschema.EditorControl.generateBOM", Scope::Schematic));
     s.set_view(super::View::Schematic);
     s.run(Action::GenerateBom);
@@ -225,7 +225,7 @@ fn eeschema_editorcontrol_generatebom_writes_the_bill_of_materials_of_the_schema
 
 #[test]
 fn eeschema_editorcontrol_generatebomlegacy_opens_the_generator_dialog() {
-    let Some((directory, mut s)) = board_copy("act-legacybom") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-legacybom");
     assert_eq!(row_of(&s, Action::GenerateBomLegacy), ("eeschema.EditorControl.generateBOMLegacy", Scope::Schematic));
     s.set_view(super::View::Schematic);
     s.run(Action::GenerateBomLegacy);
@@ -251,7 +251,7 @@ fn eeschema_editorcontrol_generatebomexternal_has_no_entry_because_kicad_binds_i
 
 #[test]
 fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_dsn_file() {
-    let Some((directory, mut s)) = board_copy("act-dsn") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-dsn");
     assert_eq!(row_of(&s, Action::ExportSpecctraDsn), ("pcbnew.EditorControl.exportSpecctraDSN", Scope::Board));
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Specctra").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::ExportSpecctraDsn))), "the File > Export menu runs the action: {hits:?}");
@@ -268,7 +268,7 @@ fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_d
 
 #[test]
 fn common_control_print_opens_the_plot_dialog_on_the_pdf_format_in_the_board_and_the_schematic_editor() {
-    let Some((directory, mut s)) = board_copy("act-print") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("act-print");
     assert_eq!(row_of(&s, Action::Print), ("common.Control.print", Scope::Everywhere));
     s.set_view(super::View::Board);
     s.run(Action::Print);
@@ -299,7 +299,7 @@ fn print_is_an_enabled_entry_of_the_file_menu_in_the_gerber_viewer_and_in_the_bo
 fn the_bom_fields_of_the_ipc2581_form_list_the_field_names_of_the_board_and_guess_as_kicad_does() {
     use kelvin_engine::core::Call;
     use serde_json::{Value, json};
-    let Some((directory, mut s)) = board_copy("ipc-fields") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("ipc-fields");
     let id = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.footprints[0].uuid.to_string()).unwrap();
     let mut rows = s.engine.as_ref().unwrap().query("board.footprint_field_table", &json!({ "footprint": id })).unwrap()["fields"].as_array().unwrap().clone();
     for (name, text) in [("Manufacturer", "Acme"), ("DigiKey PN", "296-1234-ND")] {

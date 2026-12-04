@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::items::LineLayer;
@@ -14,11 +12,8 @@ use crate::shell::{SHEET, State, View, open};
 
 const GRID: i32 = 12_700;
 
-fn schematic(name: &str) -> Option<State> {
-    let source = PathBuf::from(std::env::var("KELVIN_REF").ok()?).join("kicad/demos/pic_programmer");
-    if !source.is_dir() {
-        return None;
-    }
+fn schematic(name: &str) -> State {
+    let source = crate::test_ref::reference("kicad/demos/pic_programmer");
     let copy = std::env::temp_dir().join(format!("kelvin-craft-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&copy).unwrap();
     for entry in std::fs::read_dir(&source).unwrap() {
@@ -31,7 +26,7 @@ fn schematic(name: &str) -> Option<State> {
     s.install(open::open(&copy.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.set_view(View::Schematic);
     s.canvases[SHEET].set_viewport([1440.0, 900.0]);
-    Some(s)
+    s
 }
 
 fn items(s: &State) -> Vec<SchItem> {
@@ -115,7 +110,7 @@ fn status(s: &State) -> String {
 
 #[test]
 fn a_move_takes_the_wires_along_with_right_angles_unless_the_user_asks_for_kicads_move() {
-    let Some(mut s) = schematic("rubber") else { return crate::test_skip::skipped() };
+    let mut s = schematic("rubber");
     let (id, wired) = wired_symbol(&s);
     let before = wires(&s);
     let from = carry(&mut s, id);
@@ -147,7 +142,7 @@ fn a_move_takes_the_wires_along_with_right_angles_unless_the_user_asks_for_kicad
 
 #[test]
 fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again() {
-    let Some(mut s) = schematic("rubber-again") else { return crate::test_skip::skipped() };
+    let mut s = schematic("rubber-again");
     let (id, _) = wired_symbol(&s);
     let before = wires(&s);
     let from = carry(&mut s, id);
@@ -166,7 +161,7 @@ fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again(
 
 #[test]
 fn the_carried_sheet_shows_the_wires_following_and_gives_the_scene_back_when_the_move_ends() {
-    let Some(mut s) = schematic("rubber-preview") else { return crate::test_skip::skipped() };
+    let mut s = schematic("rubber-preview");
     let (id, wired) = wired_symbol(&s);
     let before = wires(&s);
     let drawn = |s: &State| s.canvases[SHEET].scene.primitive_count();

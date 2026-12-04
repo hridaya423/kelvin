@@ -4,8 +4,6 @@ use serde_json::Value;
 
 use super::wizard;
 
-const ORACLE: &str = "D:/kelvin/oracle/wizards";
-
 fn without_uuids(text: &str) -> String {
     let mut out = String::new();
     for line in text.replace("\r\n", "\n").lines() {
@@ -32,9 +30,10 @@ fn first_difference(ours: &str, expected: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs the output of KiCad's Python wizards in KELVIN_ORACLE/wizards"]
 fn each_wizard_builds_what_kicads_python_wizard_builds() {
-    let dir = Path::new(ORACLE);
-    let Ok(cases) = std::fs::read_to_string(dir.join("cases.json")) else { return };
+    let dir = Path::new(&std::env::var_os("KELVIN_ORACLE").expect("KELVIN_ORACLE names the oracle folder")).join("wizards");
+    let cases = std::fs::read_to_string(dir.join("cases.json")).expect("the oracle holds cases.json");
     let cases: Vec<Value> = serde_json::from_str(&cases).unwrap();
     let mut failures = Vec::new();
     let mut compared = 0;

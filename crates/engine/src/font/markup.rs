@@ -1,4 +1,7 @@
 // Port of KiCad 10.0.8 common/markup_parser.cpp and include/markup_parser.h.
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     Root,
@@ -30,8 +33,12 @@ impl Node {
     }
 }
 
+const MAX_NESTING: usize = 100;
+
 struct Parser<'a> {
     input: &'a [char],
+    ends: RefCell<HashMap<usize, Option<usize>>>,
+    nesting: Cell<usize>,
 }
 
 fn is_identifier_first(c: char) -> bool {
@@ -71,34 +78,53 @@ impl Parser<'_> {
     }
 
     fn markup(&self, position: usize) -> Option<(usize, Option<Node>)> {
+        let end = self.markup_end(position)?;
         let kind = match self.at(position)? {
             '_' => NodeKind::Subscript,
             '^' => NodeKind::Superscript,
-            '~' => NodeKind::Overbar,
-            _ => return None,
+            _ => NodeKind::Overbar,
         };
-        if self.at(position + 1) != Some('{') {
-            return None;
-        }
         let mut cursor = position + 2;
         let mut children = Vec::new();
-        loop {
-            if self.at(cursor) == Some('}') {
-                cursor += 1;
-                break;
-            }
-            if let Some(end) = self.any_string_within_braces(cursor) {
-                children.push(content_node(NodeKind::Text, &self.input[cursor..end]));
-                cursor = end;
-            } else if let Some((end, node)) = self.markup(cursor) {
-                children.extend(node);
-                cursor = end;
+        while cursor + 1 < end {
+            if let Some(text_end) = self.any_string_within_braces(cursor) {
+                children.push(content_node(NodeKind::Text, &self.input[cursor..text_end]));
+                cursor = text_end;
             } else {
-                return None;
+                let (markup_end, node) = self.markup(cursor)?;
+                children.extend(node);
+                cursor = markup_end;
             }
         }
         let node = (!children.is_empty()).then_some(Node { kind, content: None, children });
-        Some((cursor, node))
+        Some((end, node))
+    }
+
+    fn markup_end(&self, position: usize) -> Option<usize> {
+        if !matches!(self.at(position)?, '_' | '^' | '~') || self.at(position + 1) != Some('{') {
+            return None;
+        }
+        if let Some(&known) = self.ends.borrow().get(&position) {
+            return known;
+        }
+        if self.nesting.get() == MAX_NESTING {
+            self.ends.borrow_mut().insert(position, None);
+            return None;
+        }
+        self.nesting.set(self.nesting.get() + 1);
+        let mut cursor = position + 2;
+        let end = loop {
+            if self.at(cursor) == Some('}') {
+                break Some(cursor + 1);
+            }
+            match self.any_string_within_braces(cursor).or_else(|| self.markup_end(cursor)) {
+                Some(next) => cursor = next,
+                None => break None,
+            }
+        };
+        self.nesting.set(self.nesting.get() - 1);
+        self.ends.borrow_mut().insert(position, end);
+        end
     }
 
     fn escape_sequence(&self, position: usize) -> Option<usize> {
@@ -115,7 +141,7 @@ impl Parser<'_> {
     fn any_string_within_braces(&self, start: usize) -> Option<usize> {
         let mut cursor = start;
         loop {
-            if self.markup(cursor).is_some() {
+            if self.markup_end(cursor).is_some() {
                 break;
             }
             if let Some(end) = self.escape_sequence(cursor) {
@@ -131,7 +157,7 @@ impl Parser<'_> {
 
     fn any_string(&self, start: usize) -> Option<usize> {
         let mut cursor = start;
-        while self.at(cursor).is_some() && self.markup(cursor).is_none() && self.url(cursor).is_none() {
+        while self.at(cursor).is_some() && self.markup_end(cursor).is_none() && self.url(cursor).is_none() {
             cursor += 1;
         }
         (cursor > start).then_some(cursor)
@@ -140,7 +166,7 @@ impl Parser<'_> {
 
 pub fn parse(source: &str) -> Node {
     let chars: Vec<char> = source.chars().collect();
-    let parser = Parser { input: &chars };
+    let parser = Parser { input: &chars, ends: RefCell::default(), nesting: Cell::new(0) };
     let mut root = Node { kind: NodeKind::Root, content: None, children: Vec::new() };
     let mut cursor = 0;
     while cursor < chars.len() {

@@ -8,8 +8,7 @@ use super::{Call, Engine};
 use crate::geom::V2;
 use crate::sch::screen::SchItem;
 
-const JETSON: &str = "C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard";
-const CORPUS: &str = "D:/kelvin/checks/menu-corpus";
+const JETSON: &str = "jetson-agx-thor-baseboard";
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -28,14 +27,14 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn copied(from: &str, project: &str, tag: &str) -> Option<(Engine, PathBuf)> {
-    Path::new(from).is_dir().then_some(())?;
+fn copied(demo: &str, project: &str, tag: &str) -> (Engine, PathBuf) {
+    let from = crate::test_ref::reference(&format!("kicad/demos/{demo}"));
     let dir = std::env::temp_dir().join(format!("kelvin-edit-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    copy_dir(Path::new(from), &dir);
+    copy_dir(&from, &dir);
     let mut engine = Engine::open(&dir.join(project)).unwrap();
     engine.set_ratsnest_later(true);
-    Some((engine, dir))
+    (engine, dir)
 }
 
 fn call(command: &str, args: serde_json::Value) -> Call {
@@ -111,10 +110,8 @@ fn run(engine: &mut Engine, step: &Step) {
 #[test]
 fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro")];
-    let mut used = 0;
     for (name, project) in boards {
-        let Some((mut engine, dir)) = copied(&format!("{CORPUS}/{name}"), project, name) else { continue };
-        used += 1;
+        let (mut engine, dir) = copied(name, project, name);
         let probes: Vec<_> = {
             let design = engine.design();
             design.documents().into_iter().filter_map(|doc| design.entries(doc).into_iter().nth(3).map(|(_, id, _)| id)).collect()
@@ -128,13 +125,12 @@ fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_a
         }
         let _ = std::fs::remove_dir_all(dir);
     }
-    assert!(used > 0 || !Path::new(CORPUS).is_dir());
 }
 
 #[test]
-#[ignore]
+#[ignore = "times and compares edits on the jetson board, which takes minutes"]
 fn the_engine_time_of_each_edit_on_jetson() {
-    let Some((mut engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "speed") else { return };
+    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "speed");
     let names = ["move", "rotate", "flip", "undo", "redo", "lock", "unlock", "delete", "undo-delete", "track-delete", "track-delete-2", "undo-track", "add-line", "undo-line", "redo-line", "undo-line-2", "undo-track-2", "move-small", "rotate-small", "undo-small", "move-track", "undo-move-track", "delete-track", "undo-delete-track"];
     let steps = edits(&engine);
     for round in 0..3 {
@@ -155,9 +151,9 @@ fn the_engine_time_of_each_edit_on_jetson() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "times and compares edits on the jetson board, which takes minutes"]
 fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
-    let Some((engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard") else { return };
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard");
     let pcb = engine.design().pcb();
     let moving = [pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid];
     let path: Vec<V2> = (0..40).map(|step| V2::new(step * 250_000, (step % 7) * -180_000)).collect();
@@ -224,10 +220,8 @@ fn clusters_match_the_sequential_search(engine: &Engine) -> bool {
 #[test]
 fn the_parallel_cluster_search_equals_the_sequential_search_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro"), ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro")];
-    let mut used = 0;
     for (name, project) in boards {
-        let Some((mut engine, dir)) = copied(&format!("{CORPUS}/{name}"), project, &format!("clusters-{name}")) else { continue };
-        used += 1;
+        let (mut engine, dir) = copied(name, project, &format!("clusters-{name}"));
         assert!(clusters_match_the_sequential_search(&engine), "{name}: opened");
         for (at, step) in edits(&engine).iter().enumerate() {
             run(&mut engine, step);
@@ -235,13 +229,12 @@ fn the_parallel_cluster_search_equals_the_sequential_search_after_each_edit_undo
         }
         let _ = std::fs::remove_dir_all(dir);
     }
-    assert!(used > 0 || !Path::new(CORPUS).is_dir());
 }
 
 #[test]
-#[ignore]
+#[ignore = "times and compares edits on the jetson board, which takes minutes"]
 fn the_parallel_cluster_search_equals_the_sequential_search_on_jetson() {
-    let Some((mut engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "clusters") else { return };
+    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "clusters");
     assert!(clusters_match_the_sequential_search(&engine), "opened");
     for (at, step) in edits(&engine).iter().enumerate() {
         run(&mut engine, step);
@@ -270,8 +263,8 @@ fn with_new_uuids_blank(render: &str, known: &std::collections::HashSet<&str>) -
     out
 }
 
-fn incremental_equals_full(from: &str, project: &str, tag: &str) -> bool {
-    let (Some((mut incremental, first)), Some((mut full, second))) = (copied(from, project, &format!("{tag}-a")), copied(from, project, &format!("{tag}-b"))) else { return false };
+fn incremental_equals_full(from: &str, project: &str, tag: &str) {
+    let ((mut incremental, first), (mut full, second)) = (copied(from, project, &format!("{tag}-a")), copied(from, project, &format!("{tag}-b")));
     let (opened, other) = (propagated_state(&incremental), propagated_state(&full));
     let uuids = |render: &str| render.split("(uuid \"").skip(1).filter_map(|rest| rest.split('"').next()).map(str::to_string).collect::<std::collections::HashSet<String>>();
     let shared = uuids(&opened.0).intersection(&uuids(&other.0)).cloned().collect::<std::collections::HashSet<String>>();
@@ -298,18 +291,18 @@ fn incremental_equals_full(from: &str, project: &str, tag: &str) -> bool {
     }
     let _ = std::fs::remove_dir_all(first);
     let _ = std::fs::remove_dir_all(second);
-    true
 }
 
 #[test]
 fn the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("pic_programmer", "pic_programmer.kicad_pro"), ("stickhub", "StickHub.kicad_pro"), ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro")];
-    let used = boards.iter().filter(|(name, project)| incremental_equals_full(&format!("{CORPUS}/{name}"), project, &format!("nets-{name}"))).count();
-    assert!(used > 0 || !Path::new(CORPUS).is_dir());
+    for (name, project) in boards {
+        incremental_equals_full(name, project, &format!("nets-{name}"));
+    }
 }
 
 #[test]
-#[ignore]
+#[ignore = "times and compares edits on the jetson board, which takes minutes"]
 fn the_incremental_net_propagation_equals_a_full_propagation_on_jetson() {
     incremental_equals_full(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "nets-jetson");
 }

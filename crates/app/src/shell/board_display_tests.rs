@@ -9,21 +9,20 @@ use kelvin_render::pcb::ZoneDisplayMode;
 use super::keymap::Action;
 use super::{BOARD, State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    if !Path::new(PIC).is_file() {
-        return None;
-    }
+fn board() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 #[test]
 fn the_sketch_actions_flip_the_fill_of_their_items_and_the_menu_shows_them_checked() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let cases: [(Action, fn(&State) -> bool); 5] = [
         (Action::SketchPads, |s: &State| s.board_display_options().pad_fill),
         (Action::SketchVias, |s: &State| s.board_display_options().via_fill),
@@ -45,7 +44,7 @@ fn the_sketch_actions_flip_the_fill_of_their_items_and_the_menu_shows_them_check
 
 #[test]
 fn the_zone_display_actions_pick_the_mode_and_toggle_cycles_filled_and_outline() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     assert_eq!(s.board_display_options().zone_display, ZoneDisplayMode::ShowFilled);
     s.run(Action::ZoneOutline);
     assert_eq!(s.board_display_options().zone_display, ZoneDisplayMode::ShowZoneOutline);
@@ -63,7 +62,7 @@ fn the_zone_display_actions_pick_the_mode_and_toggle_cycles_filled_and_outline()
 
 #[test]
 fn the_footprint_editor_keeps_its_own_pad_text_and_graphic_modes_and_has_no_track_or_via_mode() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(View::Footprint);
     s.run(Action::SketchPads);
     assert!(!s.footprint_display_options().pad_fill);
@@ -83,7 +82,7 @@ fn page_frame_handles(s: &State) -> usize {
 
 #[test]
 fn the_board_draws_the_drawing_sheet_and_the_page_limits_only_when_the_settings_ask_for_them() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     assert!(s.ui.pcbnew.pcb_display_show_page_borders);
     assert!(s.appearance.visible(LAYER_DRAWINGSHEET));
     let sheet_and_limits = s.canvases[BOARD].scene.primitive_count();
@@ -109,7 +108,7 @@ fn primitives(s: &State) -> usize {
 
 #[test]
 fn the_display_options_of_the_preferences_change_what_the_board_scene_draws() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let base = primitives(&s);
     let mut changes = Vec::new();
 
@@ -142,7 +141,7 @@ fn the_display_options_of_the_preferences_change_what_the_board_scene_draws() {
 
 #[test]
 fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let base = primitives(&s);
     s.open_preferences();
     let page = crate::preferences::pages::page_in("PCB Editor", "Display Options");
@@ -163,7 +162,7 @@ fn readout_xy(s: &mut State) -> (f64, f64) {
 
 #[test]
 fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_preferences() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.canvases[BOARD].set_viewport([1200.0, 800.0]);
     s.ui.pointer = Some([900.0, 300.0]);
     s.run(Action::MetricUnits);
@@ -215,10 +214,10 @@ fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
 
 fn board_with_sheet(directory: &Path, sheet: &str) -> State {
     std::fs::create_dir_all(directory).unwrap();
-    let source = Path::new(PIC).parent().unwrap();
+    let source = Path::new(pic_path()).parent().unwrap();
     std::fs::copy(source.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_pcb")).unwrap();
     std::fs::write(directory.join("own.kicad_wks"), sheet).unwrap();
-    let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(PIC).unwrap()).unwrap();
+    let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(pic_path()).unwrap()).unwrap();
     project["pcbnew"]["page_layout_descr_file"] = serde_json::json!("own.kicad_wks");
     std::fs::write(directory.join("pic_programmer.kicad_pro"), project.to_string()).unwrap();
     let mut s = State::blank();
@@ -229,7 +228,7 @@ fn board_with_sheet(directory: &Path, sheet: &str) -> State {
 
 #[test]
 fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable() {
-    let Some(default) = board() else { return crate::test_skip::skipped() };
+    let default = board();
     let root = std::env::temp_dir().join("board-own-sheet");
     let sheet = |text: &str| format!("(kicad_wks (version 20240618) (generator \"pl_editor\")\n(tbtext \"{text}\" (name \"\") (pos 20 20 rbcorner)))\n");
     let variable = primitives(&board_with_sheet(&root.join("variable"), &sheet("${FILENAME}")));
@@ -255,7 +254,7 @@ fn the_pcb_editing_page_has_the_row_always_show_selected_ratsnest_and_its_ok_rea
 
 #[test]
 fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_every_zoom() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.ui.pcbnew.pcb_display_ratsnest_thickness = 4.0;
     s.apply_board_display();
     let pcb = s.pcb.as_mut().unwrap();
@@ -273,7 +272,7 @@ fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_ever
 #[test]
 fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_indicator() {
     use super::status_flash::{Field, words};
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.ui.common.input_hotkey_feedback = true;
     s.run(Action::HighContrastCycle);
     assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(Field::Contrast));
@@ -334,7 +333,7 @@ fn the_grids_pages_pick_the_fast_grids_and_the_override_grids_of_the_list_of_the
 
 #[test]
 fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatically() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     let edit = |s: &mut State| s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 1_000_000, "dy": 0 }) });
     s.set_view(View::Board3d);
@@ -350,7 +349,7 @@ fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatic
 fn the_fields_of_a_selected_footprint_show_with_their_layer_off_only_with_show_all_fields_when_the_footprint_is_selected() {
     use kelvin_engine::pcb::text::FieldId;
     use kelvin_engine::settings::layer_ids::LAYER_FP_REFERENCES;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let (index, field, id) = {
         let board = s.engine.as_ref().unwrap().design().pcb();
         let (index, fp) = board.footprints.iter().enumerate().find(|(_, fp)| fp.fields.iter().any(|f| f.id == FieldId::Reference && f.text.base.visible)).unwrap();
@@ -375,7 +374,7 @@ fn the_fields_of_a_selected_footprint_show_with_their_layer_off_only_with_show_a
 fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_kicad_checks_the_current_one_and_a_choice_sets_the_zoom() {
     use super::palette::menu::{Pick, Row, rows};
     use kelvin_engine::settings::app_settings::default_zoom_list;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     for (view, canvas, iu_per_mm, app, current) in [(View::Board, BOARD, 1e6, "pcbnew", 8), (View::Schematic, super::SHEET, 1e4, "eeschema", 9)] {
         s.set_view(view);
         s.selected.clear();
@@ -399,7 +398,7 @@ fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_k
 #[test]
 fn the_properties_panel_shows_a_position_from_the_display_origin() {
     use super::model::PropValue;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     super::inspector::scene(&mut s, "via", false);
     let shown = |s: &mut State, name: &str| match s.inspected(name).map(|property| property.value.clone()) {
         Some(PropValue::Distance { iu, .. }) => iu,
@@ -419,7 +418,7 @@ fn the_properties_panel_shows_a_position_from_the_display_origin() {
 #[test]
 fn the_board_takes_the_drawing_sheet_file_of_the_project_at_each_rebuild() {
     use kelvin_engine::project::drawing_sheet::{DEFAULT_DRAWING_SHEET, DrawingSheet};
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let path = std::env::temp_dir().join("kelvin-board-sheet-test.kicad_wks");
     let sheet_items = |s: &State| s.pcb.as_ref().unwrap().drawing_sheet_items();
     let default_items = DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap().items.len();
@@ -438,7 +437,7 @@ fn the_board_takes_the_drawing_sheet_file_of_the_project_at_each_rebuild() {
 #[test]
 fn automatically_refill_zones_fills_the_zones_that_an_edit_made_stale_in_the_step_of_the_edit() {
     use kelvin_engine::core::design::DocId;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let (file, at) = {
         let design = s.engine.as_ref().unwrap().design();
         (design.file(DocId::Board).file_name().unwrap().to_string_lossy().into_owned(), design.pcb().footprints[0].pos)

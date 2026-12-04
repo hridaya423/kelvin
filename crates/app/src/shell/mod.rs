@@ -520,7 +520,7 @@ pub struct State {
     cross_flash: Option<cross_flash::CrossFlash>,
     pub cursor: LiveText,
     pub zoom: LiveText,
-    pub agents: attach::Agents,
+    pub agents: Box<attach::Agents>,
     pub checks: checks::Checks,
     pub api: Option<Box<api_host::ApiHost>>,
     pub api_staged_shown: bool,
@@ -538,7 +538,7 @@ pub struct State {
     next_step: Option<engine_away::Then>,
     returned: Option<Box<engine_away::Prepared>>,
     pub(crate) defer_refresh: bool,
-    net_colors: Option<board_display::NetColors>,
+    net_colors: Option<Box<board_display::NetColors>>,
     saving: Option<saving::Saving>,
     after_backup: Option<saving::Deferred>,
     library_load: Option<library_load::LibraryLoad>,
@@ -566,7 +566,7 @@ pub struct State {
     native: plugins::Native,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
-    pub manager: crate::project_manager::Manager,
+    pub manager: Box<crate::project_manager::Manager>,
     pub gerbview: Box<gerbview::Gerbview>,
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
@@ -803,7 +803,7 @@ impl State {
             cross_flash: None,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
-            agents: attach::Agents::default(),
+            agents: Box::default(),
             checks: checks::Checks::default(),
             api: None,
             api_staged_shown: false,
@@ -848,7 +848,7 @@ impl State {
             native: plugins::Native::default(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
-            manager: crate::project_manager::Manager::default(),
+            manager: Box::default(),
             gerbview,
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
@@ -3219,7 +3219,7 @@ fn generate_rule_areas_scene(s: &mut State) {
 }
 
 fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
-    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    let source = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/issue21184"));
     let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     if std::fs::create_dir_all(&dir).is_err() {
@@ -3238,7 +3238,7 @@ fn multichannel_scene(s: &mut State, action: &'static str, select_reference: boo
 }
 
 fn paste_special_scene(s: &mut State) {
-    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let Ok(opened) = open::open(path, s.look(), None) else { return };
     s.install(opened);
     s.set_view(View::Board);
@@ -4163,7 +4163,7 @@ Produce PCB")),
         s.ui.view = View::Board;
         tools::draw_action(s, Action::DrawReferenceImage);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("file", "D:/kelvin/snaps/board/microwave-polygon-file.png");
+            form.fill("file", crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png"));
         }
         palette::form::check(s);
         palette::form::apply(s);
@@ -4171,7 +4171,7 @@ Produce PCB")),
     }),
     ("reference-image-point-editor", |s| {
         s.set_view(View::Board);
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png") }) });
         let image = s.last_added.first().copied();
         if let Some(id) = image {
             s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
@@ -4180,7 +4180,7 @@ Produce PCB")),
     }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
-        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        let png = std::fs::read(crate::test_ref::corpus("kicad/qa/tests/cli/resources/square_base.png")).expect("the reference image is read");
         s.ui.pointer = Some([720.0, 420.0]);
         s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
@@ -4578,7 +4578,7 @@ Produce PCB")),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-        s.choose_symbols_to_import("Amplifier_Operational".into(), std::path::PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_owned())).join("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym"));
+        s.choose_symbols_to_import("Amplifier_Operational".into(), crate::test_ref::corpus("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").into());
         confirm::mark_rows(s, None, false);
     }),
     ("update-symbol-fields", |s| {

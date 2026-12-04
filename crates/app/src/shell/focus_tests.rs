@@ -31,7 +31,7 @@ fn press(rt: &mut rune::Runtime<State>, key: Key, shift: bool) {
 
 #[test]
 fn ctrl_f_puts_the_focus_in_the_find_field_and_typed_letters_never_reach_the_canvas() {
-    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, _) = board();
     let footprint = rt.state.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
     rt.state.set_selection(HashSet::from([footprint]));
     frames(&mut rt, 2);
@@ -55,7 +55,7 @@ fn ctrl_f_puts_the_focus_in_the_find_field_and_typed_letters_never_reach_the_can
 
 #[test]
 fn ctrl_f_on_an_open_find_bar_puts_the_focus_back_in_its_field() {
-    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, at) = board();
     rt.key(key_of(&rt.state, "common.Interactive.find"));
     frames(&mut rt, 2);
     rt.pointer_move(at.0, at.1);
@@ -72,7 +72,7 @@ fn ctrl_f_on_an_open_find_bar_puts_the_focus_back_in_its_field() {
 #[test]
 fn the_footprint_assignment_tool_opens_with_the_focus_in_its_search_field_and_never_on_delete() {
     for scene in [crate::footprint_assignment::scenes::loading as fn(&mut State), crate::footprint_assignment::scenes::open] {
-        let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+        let (mut rt, _) = board();
         rt.update(|s: &mut State, _| scene(s));
         frames(&mut rt, 30);
         let path = focused(&rt).unwrap_or_default();
@@ -96,7 +96,7 @@ fn tab_walk(rt: &mut rune::Runtime<State>, shift: bool, count: usize) -> Vec<Str
 
 #[test]
 fn tab_reaches_the_board_chrome_in_reading_order_with_the_canvas_as_one_stop() {
-    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, _) = board();
     assert!(focused(&rt).is_none_or(|path| path.contains("canvas")), "a project that opens leaves no control of the chrome focused: {:?}", focused(&rt));
     let walk = tab_walk(&mut rt, false, 160);
     let first = |name: &str| walk.iter().position(|path| region(path) == name).unwrap_or_else(|| panic!("Tab reaches the {name} region: {walk:#?}"));
@@ -130,7 +130,7 @@ fn a_start_screen_field_that_tab_reaches_draws_a_ring_around_its_box() {
 
 #[test]
 fn a_click_on_the_tool_strip_keeps_the_focus_on_the_canvas_and_escape_brings_it_back_from_a_control() {
-    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, at) = board();
     rt.pointer_move(at.0, at.1);
     rt.pointer_down(at.0, at.1);
     rt.pointer_up(at.0, at.1);
@@ -151,7 +151,7 @@ fn a_click_on_the_tool_strip_keeps_the_focus_on_the_canvas_and_escape_brings_it_
 
 #[test]
 fn a_tooltip_never_opens_over_what_its_button_opened_and_a_key_hides_it() {
-    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, _) = board();
     let tab = super::layout_tests::rect_of(&rt, "view-Schematic");
     let (x, y) = (tab[0] + tab[2] / 2.0, tab[1] + tab[3] / 2.0);
     rt.pointer_move(x, y);
@@ -172,7 +172,7 @@ fn a_tooltip_never_opens_over_what_its_button_opened_and_a_key_hides_it() {
 #[test]
 fn a_key_that_changes_the_grid_or_the_layer_marks_its_status_field_at_once_and_the_mark_fades() {
     use super::status_flash::Field;
-    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
+    let (mut rt, _) = board();
     rt.state.ui.common.input_hotkey_feedback = true;
     let fill = |rt: &rune::Runtime<State>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.fill.a).unwrap_or_default();
     assert_eq!(fill(&rt, "status-grid"), 0.0, "no mark before the key");
@@ -211,7 +211,8 @@ const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
 
 #[test]
 fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
-    let Some(project) = project_copy() else { return crate::test_skip::skipped() };
+    crate::test_ref::bom_generators();
+    let project = project_copy();
     let mut lacking = Vec::new();
     let mut engine_names: Vec<String> = Vec::new();
     for &name in DIALOG_SCENES {
@@ -243,17 +244,16 @@ fn destructive(label: &str) -> bool {
     super::confirm::destructive(label)
 }
 
-fn project_copy() -> Option<std::path::PathBuf> {
-    let source = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer");
-    source.is_dir().then_some(())?;
+fn project_copy() -> std::path::PathBuf {
+    let source = std::path::Path::new(crate::test_ref::demo("pic_programmer"));
     static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let directory = std::env::temp_dir().join(format!("kelvin-focus-test-{}-{}", std::process::id(), COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).ok()?;
-    for entry in std::fs::read_dir(source).ok()?.flatten().filter(|e| e.path().is_file()) {
-        std::fs::copy(entry.path(), directory.join(entry.file_name())).ok()?;
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
-    Some(directory)
+    directory
 }
 
 fn open_scene(project: &std::path::Path, name: &str) -> Option<rune::Runtime<State>> {
@@ -277,7 +277,7 @@ fn dialog_root(path: &str) -> String {
 fn every_dialog_opens_on_a_field_or_its_main_action_and_escape_closes_it() {
     let mut faults = Vec::new();
     let mut enter_idle = Vec::new();
-    let Some(project) = project_copy() else { return crate::test_skip::skipped() };
+    let project = project_copy();
     for &name in DIALOG_SCENES {
         let Some(mut rt) = open_scene(&project, name) else {
             faults.push(format!("{name}: no such scene"));

@@ -102,14 +102,8 @@ pub fn bring_forward(drawing: &mut BoardScene, view: &ViewOptions, layer: Option
     drawing.restyle_for_active_layer(active, mode);
 }
 
-struct Side<'a> {
-    board: &'a Board,
-    inputs: Inputs,
-}
-
 struct BoardDocument<'a> {
-    before: Side<'a>,
-    after: Side<'a>,
+    after: &'a Board,
     views: BoardViews,
     view: ViewOptions,
 }
@@ -140,16 +134,16 @@ impl Document for BoardDocument<'_> {
     }
 
     fn depth(&self, entry: usize, diff: &Diff) -> Option<i32> {
-        let layers = buried_layers(self.after.board, &[entry], diff);
+        let layers = buried_layers(self.after, &[entry], diff);
         let [before, after] = layers.map(|layer| layer.map_or(-1, |layer| layer.0));
         layers.iter().any(Option::is_some).then(|| (before + 1) * 1000 + after + 1)
     }
 
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2] {
-        let [before, after] = buried_layers(self.after.board, entries, diff);
+        let [before, after] = buried_layers(self.after, entries, diff);
         bring_forward(&mut self.views.before, &self.view, before);
         bring_forward(&mut self.views.after, &self.view, after);
-        [before, after].map(|layer| layer.map(|layer| layer_name(self.after.board, layer)))
+        [before, after].map(|layer| layer.map(|layer| layer_name(self.after, layer)))
     }
 
     fn render(&mut self, gpu: &mut Offscreen, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
@@ -169,7 +163,6 @@ impl Document for BoardDocument<'_> {
 
 pub fn board_strip(before: &Board, after: &Board, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
     let view = view_options(options.dark);
-    let (before, after) = (Side { board: before, inputs: inputs(before) }, Side { board: after, inputs: inputs(after) });
-    let views = BoardViews::build((before.board, &before.inputs), (after.board, &after.inputs), diff, &view, options.colors(), 1600.0 / 100_000_000.0);
-    compose(&mut BoardDocument { before, after, views, view }, diff, title, options)
+    let views = BoardViews::build((before, &inputs(before)), (after, &inputs(after)), diff, &view, options.colors(), 1600.0 / 100_000_000.0);
+    compose(&mut BoardDocument { after, views, view }, diff, title, options)
 }

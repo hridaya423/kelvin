@@ -2953,7 +2953,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.take_saved() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
-    let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
+    let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
@@ -5011,6 +5011,10 @@ Produce PCB")),
         s.ui.query = TextEdit::new("/grid");
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-classic", |s| turned_3d(s, &[Action::V3dClassicLook])),
+    ("3d-dark-lab", |s| turned_3d(s, &[Action::V3dLightingDarkLab])),
+    ("3d-warm-desk", |s| turned_3d(s, &[Action::V3dLightingWarmDesk])),
+    ("3d-capture", |s| turned_3d(s, &[Action::V3dCaptureStill])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
     ("3d-export-dialog", |s| {
         s.run(Action::View3d);

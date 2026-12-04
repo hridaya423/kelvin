@@ -15,7 +15,9 @@ fn main() {
     if argv.get(1).is_some_and(|command| command == "api") {
         std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));
     }
-    let outcome = if argv.get(1).is_some_and(|command| command == "render") {
+    let outcome = if kelvin_cli::cli::pcb_studio::wanted(&argv) {
+        kelvin_cli::cli::pcb_studio::run(&argv)
+    } else if argv.get(1).is_some_and(|command| command == "render") {
         kelvin_cli::preview::run(&argv[2..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "plot") {
         kelvin_cli::plot::run(&argv[3..])

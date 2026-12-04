@@ -24,6 +24,7 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 | ship | Sonnet 5.5 high | Mac | 24 failing app tests, data safety, macOS accessibility, porcelain surfaces, update check |
 | fab | Sonnet 5.5 high | PC | fab bundle presets, iBOM, via stitching, stackup presets |
 | diff | Sonnet 5.5 high | PC | visual diff overlay, review mode and pins, `kelvin pcb diff` strips (started 2026-12-04) |
+| parity | Opus 5.5 high | PC | engine load/save parity: bus aliases lost when saving KiCad 9 projects (found by `diff`), the class of KiCad 9 constructs the v10 writer drops, jetson first-saves drift (started 2026-12-04) |
 | parts | Sonnet 5.5 high | PC | LCSC/MPN import, `create-part` from a spec (started 2026-12-04) |
 
 ## Events

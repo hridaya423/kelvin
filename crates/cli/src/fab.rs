@@ -10,7 +10,9 @@ const USAGE: &str = "usage: kelvin pcb fab BOARD --preset jlcpcb|pcbway|oshpark 
 Writes the files a board house asks for: Gerbers and drill files (also zipped), BOM and placement CSV,\n\
 a preflight sheet that renders every produced layer, and a report. The default DIR is fab/<preset> next to the board.\n\
 Zones are refilled in memory before plotting and checking unless --no-refill is given.\n\
-Exit code 0: every check passed or warned. Exit code 5: the files were written and at least one check failed.";
+Each preflight row reads pass, info (a fact, not a check), warn or FAIL. DRC errors under the project's own\n\
+rules and anything under the house's published limits are FAIL.\n\
+Exit code 0: no row failed. Exit code 5: the files were written and at least one row failed.";
 
 pub(crate) fn failure(code: i32, message: String) -> Outcome {
     Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }

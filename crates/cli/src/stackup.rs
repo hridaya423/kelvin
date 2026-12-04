@@ -149,8 +149,8 @@ pub fn run(args: &[String]) -> Outcome {
         return failure(1, error.error.to_string());
     }
     let output = options.output.as_ref().unwrap_or(board);
-    if let Err(error) = std::fs::write(output, engine.design().render(DocId::Board)) {
-        return failure(1, format!("{}: {error}", output.display()));
+    if let Err(message) = crate::stitch::save(output, engine.design().render(DocId::Board)) {
+        return failure(1, message);
     }
     stdout.push_str(&format!("\nSaved {}\n", output.display()));
     Outcome { stdout, ..Outcome::default() }

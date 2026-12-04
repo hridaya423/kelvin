@@ -83,8 +83,8 @@ fn summary(report: &Value) -> String {
     )
 }
 
-fn save(path: &Path, text: String) -> Result<(), String> {
-    std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+pub(crate) fn save(path: &Path, text: String) -> Result<(), String> {
+    kelvin_engine::fab::replace_file(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn run(args: &[String]) -> Outcome {
@@ -120,6 +120,23 @@ pub fn run(args: &[String]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_replaces_the_board_instead_of_truncating_it() {
+        let directory = std::env::temp_dir().join(format!("kelvin-stitch-save-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let (board, other) = (directory.join("b.kicad_pcb"), directory.join("other-name.kicad_pcb"));
+        let _ = std::fs::remove_file(&other);
+        std::fs::write(&board, "old board").unwrap();
+        std::fs::hard_link(&board, &other).unwrap();
+        save(&board, "new board".to_string()).unwrap();
+        assert_eq!(std::fs::read_to_string(&board).unwrap(), "new board");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "old board", "the old bytes were never written over");
+        let mut left: Vec<_> = std::fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["b.kicad_pcb", "other-name.kicad_pcb"]);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn lengths_are_read_in_millimetres() {

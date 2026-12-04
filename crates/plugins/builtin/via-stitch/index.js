@@ -11,6 +11,7 @@ if (total("placed") === 0) {
   throw new Error(`no place took a via of net ${params.net}: ${total("places_tried")} tried, ${total("skipped_without_room")} without room, ${total("removed_by_drc")} taken out by DRC${gave}`);
 }
 return {
+  summary: [`${total("placed")} vias placed on ${params.net}`, `${total("places_tried")} places tried, ${total("skipped_without_room")} without room, ${total("removed_by_drc")} taken out by DRC`],
   placed: total("placed"),
   tried: total("places_tried"),
   without_room: total("skipped_without_room"),

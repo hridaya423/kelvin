@@ -6,4 +6,5 @@ const scene = kelvin.blender.open({
   render: params.render,
   samples: params.samples,
 });
-return { model, scene };
+const made = scene.opened ? "Opened in Blender" : scene.picture ? "Rendered the still" : scene.note;
+return { summary: [made].filter(Boolean), model, scene };

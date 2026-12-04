@@ -19,7 +19,10 @@ const report = kelvin.panel.write({
   replace: params.replace,
 });
 const failed = report.problems.filter((problem) => problem.level === "error");
+const checks = !report.drc ? "DRC was not run" : report.drc.new === 0 ? "DRC: nothing new over the boards it is made of" : `DRC: ${report.drc.new} new: ${report.drc.added.map((row) => `${row.count} × ${row.title}`).join(", ")}`;
+const size = report.size.map((side) => Number(toMm(side).toFixed(2)));
 return {
+  summary: [`Panel of ${size[0]} x ${size[1]} mm`, checks, ...failed.map((problem) => problem.text), ...report.notes],
   board: report.board,
   files: report.files,
   size_mm: report.size.map((side) => Number(toMm(side).toFixed(3))),

@@ -16,6 +16,7 @@ const UNIT_W: f32 = 20.0;
 const RUN: &str = "plugin-run";
 const WRITTEN: usize = 5;
 const SEGMENT_PAD: f32 = 8.0;
+const SEGMENT_GAP: f32 = 2.0;
 const SEGMENT_CHARACTER: f32 = 6.5;
 const OUTCOME_H: f32 = 280.0;
 const ASSEMBLY: &str = "ibom";
@@ -234,7 +235,7 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         .grow(1.0)
         .min_w(0.0)
         .flex_wrap()
-        .gap(2.0)
+        .gap(SEGMENT_GAP)
         .radius(radius::TIP)
         .focusable(true)
         .role("radiogroup")
@@ -245,7 +246,7 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
 
 fn fits_beside(choices: &[String]) -> bool {
     let room = inspector::WIDTH - NAME_W - 4.0 * space::ROW_PAD;
-    choices.iter().map(|choice| choice.chars().count() as f32 * SEGMENT_CHARACTER + 2.0 * SEGMENT_PAD).sum::<f32>() <= room
+    choices.iter().map(|choice| choice.chars().count() as f32 * SEGMENT_CHARACTER + 2.0 * SEGMENT_PAD + SEGMENT_GAP).sum::<f32>() <= room
 }
 
 fn field_row(at: usize, field: &Field, c: &Colors) -> El {
@@ -334,11 +335,11 @@ fn report(s: &State, c: &Colors) -> Option<El> {
         return Some(block.child(line("Stopped. The design is as it was.".into(), c.ink_muted, ty::LABEL)));
     }
     let Some(failure) = &said.failure else {
-        if said.lines.is_empty() && said.files.is_empty() {
+        if said.summary.is_empty() && said.lines.is_empty() && said.files.is_empty() {
             return Some(block.child(line("The run finished with no changes.".into(), c.ink_muted, ty::LABEL)));
         }
         let picture = said.picture.as_ref().map(|picture| row().key("plugin-picture").pb(4.0).child(el().w_full().radius(radius::TIP).border(0.5, c.edge).pixels(picture).role("img").label("The result of the run")));
-        return Some(block.children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(picture));
+        return Some(block.children(said.summary.iter().map(|words| line(words.clone(), c.ink, ty::LABEL))).children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(picture));
     };
     let untrusted = failure.error == "plugin not trusted";
     let mut letters = failure.error.chars();
@@ -466,7 +467,7 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
         .children(fields);
     let outcome = report(s, c)
         .or_else(|| super::preview::block(s, c))
-        .map(|outcome| col().key("plugin-outcome").shrink().min_h(0.0).max_h(OUTCOME_H).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(outcome));
+        .map(|outcome| col().key("plugin-outcome").max_h(OUTCOME_H).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(outcome));
     Some(
         surface(c)
             .key("plugin")

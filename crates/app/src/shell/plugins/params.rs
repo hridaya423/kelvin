@@ -13,6 +13,7 @@ const SUGGESTIONS: usize = 6;
 
 pub struct Said {
     pub failure: Option<Failure>,
+    pub summary: Vec<String>,
     pub lines: Vec<String>,
     pub cancelled: bool,
     pub files: Vec<PathBuf>,
@@ -21,11 +22,11 @@ pub struct Said {
 
 impl Said {
     pub fn failed(failure: Failure) -> Said {
-        Said { failure: Some(failure), lines: Vec::new(), cancelled: false, files: Vec::new(), picture: None }
+        Said { failure: Some(failure), summary: Vec::new(), lines: Vec::new(), cancelled: false, files: Vec::new(), picture: None }
     }
 
     pub fn cancelled() -> Said {
-        Said { failure: None, lines: Vec::new(), cancelled: true, files: Vec::new(), picture: None }
+        Said { failure: None, summary: Vec::new(), lines: Vec::new(), cancelled: true, files: Vec::new(), picture: None }
     }
 
     pub fn of(ran: &Outcome) -> Said {
@@ -38,7 +39,10 @@ impl Said {
             pixels.set(image.size.0, image.size.1, image.rgba);
             pixels
         });
-        Said { failure: None, lines: result_lines(&kelvin_plugins::outcome(ran)), cancelled: false, files, picture }
+        let report = kelvin_plugins::outcome(ran);
+        let summary: Vec<String> = report["result"]["summary"].as_array().into_iter().flatten().filter_map(|line| line.as_str()).map(str::to_string).collect();
+        let lines = if summary.is_empty() { result_lines(&report) } else { Vec::new() };
+        Said { failure: None, summary, lines, cancelled: false, files, picture }
     }
 }
 

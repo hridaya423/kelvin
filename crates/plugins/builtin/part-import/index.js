@@ -4,6 +4,7 @@ if (params.datasheet) {
   const reading = kelvin.parts.datasheet({ file: params.datasheet, package: params.package, mpn: params.mpn });
   const report = kelvin.parts.create({ spec: reading.spec, replace: params.replace });
   return {
+    summary: summarize(report, reading.notes.concat(report.notes)),
     symbol: report.symbol_id,
     footprint: report.footprint_id,
     package: reading.package,
@@ -25,6 +26,7 @@ if (!/^c\d+$/i.test(part) && !part.includes("lcsc.com/")) {
 }
 const report = kelvin.parts.import({ number, replace: params.replace });
 return {
+  summary: summarize(report, report.notes),
   number: report.number,
   mpn: report.mpn,
   symbol: report.symbol_id,
@@ -39,4 +41,9 @@ function checked(verification) {
   const messages = verification.pins_without_pad.map((pin) => `pin ${pin} has no pad`)
     .concat(verification.pads_without_pin.map((pad) => `pad ${pad} has no pin`), verification.symbol_messages, verification.footprint_messages);
   return messages.length === 0 ? true : messages;
+}
+
+function summarize(report, notes) {
+  const verdict = checked(report.verification) === true ? "Symbol and footprint pass the library checks" : `Check: ${checked(report.verification).join("; ")}`;
+  return [`Symbol ${report.symbol_id}`, `Footprint ${report.footprint_id}`, verdict, ...notes];
 }

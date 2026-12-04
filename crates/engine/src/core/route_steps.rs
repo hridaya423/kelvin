@@ -73,6 +73,9 @@ pub struct RouteLoan {
 
 impl RouteLoan {
     pub fn run(&mut self, name: &str, args: &serde_json::Value) {
+        if self.ran.is_err() {
+            return;
+        }
         if let Some(make) = self.make.take() {
             match make.tool(&self.board) {
                 Ok(tool) => self.tool = Some(tool),

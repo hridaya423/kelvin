@@ -2,11 +2,17 @@ use super::*;
 
 impl Engine {
     pub fn lend_route_tool(&mut self) -> Option<route_steps::RouteLoan> {
+        if self.drafting() {
+            return None;
+        }
         let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
         self.route.lend(board)
     }
 
     pub fn lend_route_start(&mut self) -> Option<route_steps::RouteLoan> {
+        if self.drafting() {
+            return None;
+        }
         let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
         let inputs = self.router_inputs();
         self.route.lend_new(board, inputs)

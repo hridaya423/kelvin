@@ -934,3 +934,28 @@ fn a_route_commit_adopts_child_ids_prepared_at_its_revision_and_keeps_the_index_
     assert!(stale.board_children.take(stale.revision).is_none());
     assert!(stale.design.uuid_index_is_current());
 }
+
+#[test]
+fn a_loan_job_stops_at_its_first_error_and_a_plugin_draft_lends_no_tool() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let mut engine = board("route-loan-error", &layout);
+    assert!(started_on_a_loan(&mut engine, json!({ "at": mm(10.0, 10.0) })).routing);
+    let before = segments(&engine);
+    let mut loan = engine.lend_route_tool().expect("a routing tool lends");
+    std::thread::spawn(move || {
+        loan.run("route.move", &json!({}));
+        loan.run("route.fix", &json!({ "at": mm(30.0, 20.0) }));
+        loan.give_back();
+    })
+    .join()
+    .unwrap();
+    assert!(engine.wait_route_back().expect("the job came back").is_err(), "the move's error comes back");
+    assert_eq!(segments(&engine), before, "the fix after the failed move did not run");
+
+    let mut idle = board("route-loan-draft", &layout);
+    let draft = idle.begin_draft().unwrap();
+    assert!(idle.lend_route_start().is_none() && idle.lend_route_tool().is_none(), "a plugin draft lends no tool");
+    assert!(idle.route_step("route.start", &json!({ "at": mm(10.0, 10.0) })).is_err(), "the direct step refuses too");
+    idle.abort_draft(draft);
+    assert!(idle.lend_route_start().is_some(), "after the draft the tool lends again");
+}

@@ -75,7 +75,7 @@ pub fn serialize(class: &NetClass) -> cp::NetClass {
 }
 
 pub(crate) fn settings(engine: &Engine) -> NetSettings {
-    let legacy = engine.design().board.as_ref().map(|(_, board)| board.legacy.clone()).unwrap_or_else(LegacySettings::default);
+    let legacy = engine.design().board.as_ref().map(|(_, board)| (*board.legacy).clone()).unwrap_or_else(LegacySettings::default);
     NetSettings::load(engine.project.as_ref().map(|project| &project.file), &legacy)
 }
 

@@ -27,7 +27,7 @@ fn track_clearance(mode: i32) -> TrackClearanceMode {
 
 pub(crate) type NetColors = (NetColorInputs, HashMap<i32, [f32; 4]>);
 
-type NetColorInputs = (Vec<String>, Option<serde_json::Value>, LegacySettings, bool);
+type NetColorInputs = (Vec<String>, Option<serde_json::Value>, Box<LegacySettings>, bool);
 
 fn net_colors(engine: &Engine, known: &mut Option<NetColors>) -> HashMap<i32, [f32; 4]> {
     let design = engine.design();

@@ -20,7 +20,7 @@ fn copied_editor(tag: &str) -> Option<(State, PathBuf)> {
 }
 
 fn written(directory: &Path) -> String {
-    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap()
+    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap().replace("\r\n", "\n")
 }
 
 fn change(s: &mut State, name: &'static str) {

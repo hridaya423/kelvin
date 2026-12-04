@@ -3631,18 +3631,12 @@ Produce PCB")),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
     ("parts-offer", |s| chooser_online::scene(s, "C25804", false, false)),
     ("parts-imported", |s| chooser_online::scene(s, "C25804", false, true)),
-    ("parts-imported-mcu", |s| chooser_online::scene(s, "C529356", false, true)),
     ("parts-imported-footprint", |s| chooser_online::scene(s, "C165948", true, true)),
     ("parts-imported-3d", |s| {
         chooser_online::scene(s, "C165948", true, true);
         chooser::show_3d(s, true);
     }),
-    ("parts-imported-mcu-3d", |s| {
-        chooser_online::scene(s, "C529356", true, true);
-        chooser::show_3d(s, true);
-    }),
     ("parts-waiting", chooser_online::waiting_scene),
-    ("parts-search-offer", |s| chooser_online::scene(s, "AMS1117-3.3", false, false)),
     ("parts-search", |s| chooser_online::scene(s, "AMS1117-3.3", false, true)),
     ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),
     ("parts-search-dark", |s| {

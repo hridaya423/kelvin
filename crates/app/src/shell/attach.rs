@@ -748,7 +748,8 @@ mod tests {
         s.agent_events();
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "The agent left"));
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        drop(s);
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]

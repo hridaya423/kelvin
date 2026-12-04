@@ -37,6 +37,8 @@ pub struct Pending {
 pub struct Agents {
     pub events: Option<Receiver<Event>>,
     pub sessions: Vec<(u64, String, f64)>,
+    pub port: Option<u16>,
+    pub ghost: Option<super::ghost_diff::Ghost>,
     pub pending: Option<Pending>,
     views: Views,
     docs: Vec<Doc>,
@@ -45,7 +47,7 @@ pub struct Agents {
 }
 
 pub enum Event {
-    Connected { session: u64, name: String },
+    Connected { session: u64, name: String, run: Option<String> },
     Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
     Disconnected { session: u64 },
 }
@@ -75,7 +77,8 @@ fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         if let Some(name) = message["hello"].as_str() {
-            connected = send.send(Event::Connected { session, name: name.to_owned() }).is_ok();
+            let run = message["run"].as_str().map(str::to_owned);
+            connected = send.send(Event::Connected { session, name: name.to_owned(), run }).is_ok();
             waker();
             continue;
         }
@@ -130,7 +133,10 @@ impl State {
         while self.agents.running.is_none() {
             let Some(event) = self.agents.queued.pop_front() else { break };
             match event {
-                Event::Connected { session, name } => self.agents.sessions.push((session, name, self.ui.now)),
+                Event::Connected { session, name, run } => {
+                    self.agents.sessions.push((session, name, self.ui.now));
+                    super::agentbar::joined(self, session, run.as_deref());
+                }
                 Event::Disconnected { session } => self.agent_left(session),
                 Event::Call { session, tool, args, reply } => {
                     let activity = tool.replace('_', " ");
@@ -139,11 +145,13 @@ impl State {
                         self.agents.sessions.push(entry);
                     }
                     self.doc.agent.session = None;
+                    super::agentbar::called(self, session, &tool, &args);
                     self.agent_call(session, &tool, &args, reply);
                     self.agent_status(activity);
                 }
             }
         }
+        changed |= self.ghost_tick();
         if let Some(last) = self.agents.sessions.last() {
             if self.doc.agent.session.is_none() {
                 self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
@@ -176,6 +184,7 @@ impl State {
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
+        super::agentbar::stop(self);
         self.agents.running = None;
         self.agents.views = Views::default();
         self.agents.queued.retain(|event| !matches!(event, Event::Call { .. }));
@@ -357,6 +366,7 @@ impl State {
             }
         };
         let revision = engine.revision();
+        let ghost = super::ghost_diff::of_calls(engine, &calls, self.waker.clone()).filter(|ghost| !ghost.is_empty());
         let author = self.agent_name(session);
         let mut commands: Vec<String> = calls.iter().take(SUMMARY_COMMANDS).map(|c| format!("{} {}", c.command, c.args)).collect();
         if calls.len() > SUMMARY_COMMANDS {
@@ -368,7 +378,12 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
+        let on_board = ghost.is_some();
+        self.agents.ghost = ghost;
         self.agents.pending = Some(Pending { session, author, revision, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
+        if on_board && sheet.is_none() && self.ui.view != View::Board {
+            self.set_view(View::Board);
+        }
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -379,6 +394,27 @@ impl State {
         if let (View::Schematic, Some((lo, hi))) = (self.ui.view, self.agents.pending.as_ref().and_then(|p| p.bounds)) {
             self.probe_to(lo, hi, true);
         }
+    }
+
+    fn ghost_tick(&mut self) -> bool {
+        if self.agents.pending.is_none() {
+            return self.agents.ghost.take().is_some();
+        }
+        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
+        let stale = self.agents.ghost.as_ref().is_some_and(|ghost| ghost.revision != revision);
+        if let (true, Some(Pending { change: Change::Calls(calls), .. }), Some(engine)) = (stale, self.agents.pending.as_ref(), self.engine.as_mut()) {
+            let calls = calls.clone();
+            let mut fresh = super::ghost_diff::of_calls(engine, &calls, self.waker.clone());
+            if let (Some(new), Some(old)) = (fresh.as_mut(), self.agents.ghost.take()) {
+                if new.is_empty() && new.stale.is_some() {
+                    let (stale, revision) = (new.stale.take(), new.revision);
+                    *new = old.stale_at(revision, stale);
+                }
+            }
+            self.agents.ghost = fresh;
+            return true;
+        }
+        self.agents.ghost.as_mut().is_some_and(|ghost| ghost.take_drc())
     }
 
     pub fn ghost(&mut self) -> bool {
@@ -483,7 +519,7 @@ mod tests {
         let thread = std::thread::spawn(move || serve(7, server, &send, &waker));
         writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
         writeln!(client, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
-        let Event::Connected { session: 7, name } = events.recv().unwrap() else { panic!("expected a connection") };
+        let Event::Connected { session: 7, name, .. } = events.recv().unwrap() else { panic!("expected a connection") };
         assert_eq!(name, "Probe");
         let Event::Call { session: 7, tool, reply, .. } = events.recv().unwrap() else { panic!("expected a call") };
         assert_eq!(tool, "summary");
@@ -583,7 +619,7 @@ mod tests {
         s.install(open::open(&project, s.look(), None).unwrap());
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, _answer) = channel();
         send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }), reply }).unwrap();
         s.agent_events();
@@ -602,7 +638,7 @@ mod tests {
         s.install(open::open(&project, s.look(), None).unwrap());
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, checked) = channel();
         send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
         let (reply, summed) = channel();

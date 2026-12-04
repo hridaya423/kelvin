@@ -2342,6 +2342,7 @@ dependencies = [
  "rfd",
  "rune",
  "rune-kit",
+ "serde",
  "serde_json",
  "wgpu",
  "windows",

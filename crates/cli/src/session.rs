@@ -116,7 +116,8 @@ pub fn attach(port: Option<&str>) -> i32 {
             return 1;
         }
     };
-    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name })) {
+    let run = std::env::var("KELVIN_AGENT_RUN").ok();
+    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name, "run": run })) {
         eprintln!("{error}");
         return 1;
     }

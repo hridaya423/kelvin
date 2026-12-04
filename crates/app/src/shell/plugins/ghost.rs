@@ -34,12 +34,14 @@ pub struct Seen {
     lit: HashSet<Kiid>,
     holding: Vec<usize>,
     summary: String,
+    ghost: Option<crate::shell::ghost_diff::Ghost>,
 }
 
 pub(in crate::shell) fn inspect(engine: &mut Engine, parked: &mut Parked) -> Option<Seen> {
     let board_name = engine.design().board.as_ref().map(|_| engine.design().name(DocId::Board));
     let before = engine.design().board.as_ref().map(|(_, board)| placements(board)).unwrap_or_default();
-    engine
+    let revision = engine.revision();
+    let seen = engine
         .inspect_parked(parked, |design, diff| {
             let on_board = |document: &str| board_name.as_deref() == Some(document);
             let touched = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|change| on_board(&change.document));
@@ -67,9 +69,18 @@ pub(in crate::shell) fn inspect(engine: &mut Engine, parked: &mut Parked) -> Opt
             }
             let on_board: Vec<Kiid> = diff.added.iter().chain(&diff.modified).chain(&diff.removed).filter(|change| on_board(&change.document)).filter_map(|change| Kiid::parse(&change.id)).collect();
             let holding = design.schematic.as_ref().map(|schematic| sheets_holding(schematic, &lit)).unwrap_or_default();
-            Seen { board, on_board, lit, holding, summary: counts(diff, &unmoved) }
+            let ids: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|change| Kiid::parse(&change.id)).collect();
+            let after = design.board.as_ref().map(|(_, board)| crate::shell::ghost_diff::pieces(board, &ids)).unwrap_or_default();
+            (Seen { board, on_board, lit, holding, summary: counts(diff, &unmoved), ghost: None }, diff.clone(), after)
         })
-        .ok()
+        .ok()?;
+    let (mut seen, diff, after) = seen;
+    if let (Some(name), Some((_, board))) = (board_name, engine.design().board.as_ref()) {
+        let gone: HashSet<Kiid> = diff.removed.iter().chain(&diff.modified).filter_map(|change| Kiid::parse(&change.id)).collect();
+        let before = crate::shell::ghost_diff::pieces(board, &gone);
+        seen.ghost = Some(crate::shell::ghost_diff::compose(&diff, &name, &before, &after, revision)).filter(|ghost| !ghost.is_empty());
+    }
+    Some(seen)
 }
 
 pub struct Settled {
@@ -177,7 +188,8 @@ impl State {
             Some(seen) => Some(seen),
             None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
         };
-        let Some(Seen { board, on_board, lit, holding, summary }) = seen else { return };
+        let Some(Seen { board, on_board, lit, holding, summary, ghost }) = seen else { return };
+        self.agents.ghost = ghost;
         let sheet = self.sheets.as_ref().and_then(|sheets| sheets.first_of(&holding));
         let name = match &author {
             Author::Agent { name } => name.clone(),

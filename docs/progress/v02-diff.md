@@ -104,8 +104,9 @@ it panics at the same line.
   `schematic.bus_aliases`, and `kelvin sch diff` reports "251 added, 235 changed" nets. A clean clone
   reports no differences. `sch/sch_read.rs` keeps the aliases on the screen, the writer leaves them out, and
   nothing moves them into the project as KiCad's `SCHEMATIC::updateProjectBusAliases` does.
-- Outline-font text painting dominates board scene builds (RoyalBlue: 10 s with `Ubuntu Sans`, 1.7 s
-  without).
+- Outline-font board scene builds were slow because `find_font` was not remembered: each text with a
+  stored render cache rescanned every installed face under one lock. Fixed in this lane (see "Critic
+  round", M11).
 
 ## Remaining
 
@@ -114,16 +115,26 @@ Nothing in the lane section is unbuilt. Limits:
 - `kelvin ax diff` does not exist: `kelvin ax` belongs to the `ax` lane and was not on `v02` at the last merge.
 - No live window was used. Swipe dragging, placing a pin by click and the keys were checked through headless
   scenes and app tests only.
-- The 30 ms bar covers switching between two built versions. Building a comparison takes seconds: about 10 s
-  for RoyalBlue (outline-font painting), 0.5 s for its schematic. The jetson bench measured 0.3 s to read,
-  2.3 s to compare and 1.3 s to build the scenes.
+- The 30 ms bar covers switching between two built versions. Building a comparison takes seconds on large
+  boards. The jetson bench measured 0.3 s to read, 2.3 s to compare and 1.3 s to build the scenes.
 - Visual weak points: front-side ghost silkscreen shows through back-side changes in `Changes` panes, the
   schematic overview ghost is faint at fit zoom, an open pin popover can cover a neighbouring pin.
 
 ## Decisions
 
-- Items match by UUID. A footprint or symbol that was deleted and placed again with the same reference is one
-  "changed" item, noted "re-created". Wires and tracks re-created with identical geometry are not reported.
+- Items match by a UUID that the file wrote, then by content (kind, layer, geometry, properties;
+  footprints by reference, library id and position; sheet pins by name inside their sheet), then by a
+  shared duplicate UUID in file order. Identical content under another UUID is never reported, also for a
+  footprint or symbol whose UUID was written. "re-created" is added only when the content differs, other
+  UUIDs of the document were kept and both files wrote the UUID. Parsing keeps KiCad's random UUIDs; the
+  content match lives in the diff layer only.
+- A renamed net (every surviving pad of the old net moved to one new name that gets pads only from it) is
+  one entry in "Renamed nets", the first category. Pad, track, via and zone net changes that the rename
+  explains fold into its counts.
+- A pad's primary drill has no layer span in the file, so the diff does not compare one.
+- A `.brd` file with the `PCBNEW-BOARD` header is read with the legacy reader. Any other `.brd` is refused
+  at the argument with the way to convert it.
+- `vcs.compare` sends each change once, as data. The Markdown form is `kelvin pcb diff --format markdown`.
 - Nets compare by name on boards. Schematic nets compare by their pin sets; a renamed automatic net
   (`Net-(...)`) with the same pins is not a change.
 - Teardrops are redrawn by KiCad and Kelvin with new UUIDs: identical shapes cancel, the rest is one entry

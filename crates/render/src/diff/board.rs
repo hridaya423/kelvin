@@ -176,6 +176,18 @@ fn draw(overlay: &Overlay, scene: &mut BoardScene, index: &Index, ids: &[Kiid], 
     }
 }
 
+fn renamed(overlay: &Overlay, scene: &mut BoardScene, after: &Index, ids: &[Kiid], flipped: bool) {
+    for (class, shape) in after.painted(ids) {
+        let role = match class {
+            Class::Copper => Role::Solid,
+            Class::Hole => Role::Hole,
+            Class::Zone | Class::Ink | Class::Fab => continue,
+        };
+        let shape = if flipped { mirror(&shape) } else { shape };
+        overlay.put(&mut scene.scene, role, Status::Changed, &shape);
+    }
+}
+
 fn strength(view_layer: i32) -> f32 {
     match view_layer {
         EDGE_CUTS => 0.9,
@@ -201,6 +213,9 @@ pub fn board_overlay(scene: &mut BoardScene, before: (&Board, &Inputs), after: (
     let mut overlay = Overlay::new(&mut scene.scene, colors, flipped);
     let (before, after) = (Index::new(before.0, before.1), Index::new(after.0, after.1));
     for change in &diff.changes {
+        if change.renamed_from().is_some() {
+            renamed(&overlay, scene, &after, &change.after, flipped);
+        }
         if matches!(change.kind, ItemKind::Net | ItemKind::Setup | ItemKind::Teardrop) {
             continue;
         }

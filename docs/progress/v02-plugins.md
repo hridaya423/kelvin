@@ -49,7 +49,7 @@ pic_programmer has a pour on one side only, so with the default `min_layers=2` t
 
 ## Critic findings (review of `48db9031e`) and their outcomes
 
-Commits: `3c7bbbe33` (merge of `lane/ax`), `2b21a7c06` (runtime), `cf17a9121` (one shared tool implementation), `6dd554c07` (app tests), `045ce6ed7` (second merge of `lane/ax`), `50c064ae3` (end of a run off the UI thread). Each fix has a test that failed before it, unless the line says otherwise. MCP evidence comes from `~/kelvin-build/tmp-plugins/probe/regress.json` run with `tools/ax/mcp_session.py` against a copy of the critic's pic_programmer project and its plugin folder.
+Commits: `3c7bbbe33` (merge of `lane/ax`), `2b21a7c06` (runtime), `cf17a9121` (one shared tool implementation), `6dd554c07` (app tests), `045ce6ed7` (second merge of `lane/ax`), `50c064ae3` (end of a run off the UI thread), `65ce1041c` (copy-budget test), `16dce422f` (merge of `v02`; `kelvin.drc.local` bound to the facade's check API). Each fix has a test that failed before it, unless the line says otherwise. MCP evidence comes from `~/kelvin-build/tmp-plugins/probe/regress.json` run with `tools/ax/mcp_session.py` against a copy of the critic's pic_programmer project and its plugin folder.
 
 | # | Finding | Outcome | Evidence |
 | --- | --- | --- | --- |

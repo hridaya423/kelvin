@@ -15,7 +15,7 @@ fn opened(path: &str) -> Option<State> {
 
 #[test]
 fn a_sheet_with_a_named_group_draws_again_when_the_zoom_changes_by_a_step_and_not_for_a_small_change() {
-    let Some(mut s) = opened(GROUPS) else { return };
+    let Some(mut s) = opened(GROUPS) else { return crate::test_skip::skipped() };
     let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
     assert!(s.sheets.as_ref().unwrap().zoom_dependent(schematic), "the sheet holds a group with a name");
     let zoom = s.canvases[SHEET].points_per_nm;
@@ -43,7 +43,7 @@ fn a_sheet_with_a_named_group_draws_again_when_the_zoom_changes_by_a_step_and_no
 
 #[test]
 fn a_sheet_without_a_named_group_or_an_operating_point_keeps_its_scene_at_any_zoom() {
-    let Some(mut s) = opened(PIC) else { return };
+    let Some(mut s) = opened(PIC) else { return crate::test_skip::skipped() };
     s.rebuild_sheet();
     let zoom = s.canvases[SHEET].points_per_nm;
     s.canvases[SHEET].points_per_nm = zoom * 4.0;

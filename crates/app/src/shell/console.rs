@@ -313,7 +313,7 @@ mod tests {
     fn a_line_typed_in_the_console_runs_in_python_and_the_answer_and_the_history_show() {
         let python = PathBuf::from("C:/kelvin-build/kipy-venv/Scripts/python.exe");
         if !python.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.toggle_python_console_with(python.clone());

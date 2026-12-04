@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::{Engine, SaveError, write_replacing};
+use super::{Engine, SaveError};
 use crate::project::local_settings::LocalSettings;
 
 pub fn ensure_extension(path: &Path, extension: &str) -> PathBuf {
@@ -27,7 +27,7 @@ impl Engine {
     pub fn save_board_copy(&self, path: &Path, create_project: bool) -> Result<Vec<PathBuf>, SaveError> {
         let target = ensure_board_extension(path);
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };
-        crate::richio::write_text_file(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;
+        crate::atomic_file::write_text(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
         let project_file = target.with_extension("kicad_pro");
         if create_project && !project_file.exists() {
@@ -47,7 +47,7 @@ impl Engine {
         let mut file = project.file.clone();
         file.set("meta.filename", file_name(project_file));
         file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
-        write_replacing(project_file, &file.write()).map_err(|error| SaveError { path: project_file.to_path_buf(), error })?;
+        crate::atomic_file::write(project_file, file.write().as_bytes()).map_err(|error| SaveError { path: project_file.to_path_buf(), error })?;
         let mut written = vec![project_file.to_path_buf()];
         let local = project.path.with_extension("kicad_prl");
         if let Ok(text) = std::fs::read_to_string(&local)
@@ -55,7 +55,7 @@ impl Engine {
         {
             let target = project_file.with_extension("kicad_prl");
             settings.set("meta.filename", file_name(&target));
-            write_replacing(&target, &settings.write()).map_err(|error| SaveError { path: target.clone(), error })?;
+            crate::atomic_file::write(&target, settings.write().as_bytes()).map_err(|error| SaveError { path: target.clone(), error })?;
             written.push(target);
         }
         Ok(written)

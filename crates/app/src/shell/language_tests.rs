@@ -178,7 +178,7 @@ fn a_form_that_is_open_takes_the_new_language_at_once_and_returns_to_english() {
 fn the_layers_panel_and_the_inspector_follow_the_language() {
     const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
     if !std::path::Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let catalog = german();
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);

@@ -102,7 +102,7 @@ fn add_footprint_to_board_closes_the_viewer_and_places_the_footprint_on_the_boar
 fn the_3d_tab_of_the_viewer_draws_the_library_model_of_the_footprint_with_its_body() {
     const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
     if !std::path::Path::new(PIC).is_file() || !std::path::Path::new("D:/KiCad/share/kicad/3dmodels/Resistor_SMD.3dshapes/R_0603_1608Metric.step").is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());

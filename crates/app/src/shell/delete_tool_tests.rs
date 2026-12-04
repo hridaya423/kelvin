@@ -26,7 +26,7 @@ fn tracks(s: &State) -> usize {
 
 #[test]
 fn the_interactive_delete_tool_deletes_the_track_under_each_click_on_the_board_and_ends_with_escape() {
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     s.run(Action::DeleteTool);
     assert!(matches!(s.tools.active, Some(Active::Delete)));
     assert!(super::tools::status(&s).unwrap_or_default().contains("click an item to delete it"));

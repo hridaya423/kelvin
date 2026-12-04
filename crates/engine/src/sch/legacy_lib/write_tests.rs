@@ -61,14 +61,14 @@ fn a_symbol_goes_into_a_new_library_and_comes_out_again() {
     let target = directory.join("target.lib");
     create_library(&target, true).unwrap();
     assert!(create_library(&target, true).is_err());
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n#End Library\n");
-    assert_eq!(std::fs::read_to_string(target.with_extension("dcm")).unwrap(), "EESchema-DOCLIB  Version 2.0\n#\n#End Doc Library\n");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), crate::richio::text_mode("EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n#End Library\n"));
+    assert_eq!(std::fs::read_to_string(target.with_extension("dcm")).unwrap(), crate::richio::text_mode("EESchema-DOCLIB  Version 2.0\n#\n#End Doc Library\n"));
     save_symbol_to_library(&target, &symbol, true).unwrap();
-    let text = std::fs::read_to_string(&target).unwrap();
+    let text = std::fs::read_to_string(&target).unwrap().replace("\r\n", "\n");
     assert!(text.contains("DEF 74LS00 U 0 30 Y Y 4 F N\n"));
     assert!(text.contains("$FPLIST\n DIP*\n$ENDFPLIST\n"));
     assert!(text.contains("X ~ 1 -300 50 200 R 50 50 1 1 I\n"));
-    assert_eq!(std::fs::read_to_string(target.with_extension("dcm")).unwrap(), "EESchema-DOCLIB  Version 2.0\n#\n$CMP 74LS00\nD Quad NAND\n$ENDCMP\n#\n#End Doc Library\n");
+    assert_eq!(std::fs::read_to_string(target.with_extension("dcm")).unwrap(), crate::richio::text_mode("EESchema-DOCLIB  Version 2.0\n#\n$CMP 74LS00\nD Quad NAND\n$ENDCMP\n#\n#End Doc Library\n"));
     let reloaded = LegacyLibCache::load(&target).unwrap().symbol_lib();
     assert_eq!(reloaded.symbols.len(), 1);
     assert_eq!(reloaded.symbols[0].items.len(), symbol.items.len());

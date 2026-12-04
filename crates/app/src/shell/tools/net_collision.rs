@@ -1,21 +1,18 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_drag_net_collision.cpp: the overlay that Update draws (a filled circle with a stroke
 // at each collision, two circles joined by a line at each disconnection, the stroke width in pixels from
-// selection.drag_net_collision_width) and the warning cursor of AdjustCursor, over the engine query
-// schematic.drag_net_collision.
+// selection.drag_net_collision_width) and the warning cursor of AdjustCursor, over the markers of
+// the engine's drag frame.
 
+use kelvin_engine::core::sch_drag::DragMarkers;
 use kelvin_engine::geom::V2;
-use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::LAYER_DRAG_NET_COLLISION;
 use rune::{Color, El, LineCap, Shape, canvas, color};
-use serde_json::{Value, json};
 
-use super::super::palette::form::sheet_of;
 use super::super::State;
 use super::{per_point, screen};
 use crate::theme::schematic::sheet_colors;
 
-const SCHEMATIC_NM: f64 = 100.0;
 const FILL_ALPHA: f64 = 0.35;
 const RING_SEGMENTS: usize = 32;
 
@@ -31,20 +28,9 @@ impl NetCollision {
     }
 }
 
-pub fn find(s: &State, ids: &[Kiid], dx: i64, dy: i64) -> NetCollision {
-    let Some(engine) = s.engine.as_ref() else { return NetCollision::default() };
-    let ids: Vec<String> = ids.iter().map(Kiid::to_string).collect();
-    let mut args = json!({ "ids": ids, "dx": dx, "dy": dy });
-    if let Some(page) = sheet_of(s).1 {
-        args["page"] = json!(page);
-    }
-    let Ok(answer) = engine.query("schematic.drag_net_collision", &args) else { return NetCollision::default() };
-    let point = |value: &Value| V2::new((value[0].as_f64().unwrap_or(0.0) / SCHEMATIC_NM) as i32, (value[1].as_f64().unwrap_or(0.0) / SCHEMATIC_NM) as i32);
-    let radius = |value: &Value| value["radius"].as_f64().unwrap_or(0.0) / SCHEMATIC_NM;
-    let listed = |key: &str| answer[key].as_array().cloned().unwrap_or_default();
-    NetCollision {
-        collisions: listed("collisions").iter().map(|c| (point(&c["at"]), radius(c))).collect(),
-        disconnections: listed("disconnections").iter().map(|d| (point(&d["a"]), point(&d["b"]), radius(d))).collect(),
+impl NetCollision {
+    pub fn of(markers: DragMarkers) -> NetCollision {
+        NetCollision { collisions: markers.collisions, disconnections: markers.disconnections }
     }
 }
 

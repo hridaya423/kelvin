@@ -13,7 +13,7 @@ fn drawings(s: &State) -> usize {
 fn the_footprint_editor_draws_shapes_into_the_open_footprint_and_refuses_zones_and_undo_takes_them_out() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
@@ -41,7 +41,7 @@ fn the_footprint_editor_draws_shapes_into_the_open_footprint_and_refuses_zones_a
 fn the_footprint_editor_imports_vector_graphics_into_the_open_footprint_in_one_group() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());

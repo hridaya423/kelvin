@@ -11,7 +11,6 @@ pub mod stackup;
 pub mod stitch;
 
 use std::fmt;
-use std::io::Write;
 use std::path::PathBuf;
 
 #[derive(Debug)]
@@ -55,27 +54,6 @@ impl Drop for Staging {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut name = std::ffi::OsString::from(".");
-    name.push(target.file_name().unwrap_or_default());
-    name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = target.with_file_name(name);
-    let written = std::fs::File::create_new(&temporary).and_then(|mut file| {
-        file.write_all(bytes)?;
-        if let Ok(existing) = std::fs::metadata(&target) {
-            file.set_permissions(existing.permissions())?;
-        }
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temporary, &target)
-    });
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    written
 }
 
 pub(crate) fn mm(iu: i64) -> f64 {

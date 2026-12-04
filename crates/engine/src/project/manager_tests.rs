@@ -313,7 +313,7 @@ fn sibling_temporaries(target: &Path) -> usize {
 
 #[test]
 fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
-    use crate::settings::json_settings::atomic_write;
+    use crate::atomic_file::write as atomic_write;
     let root = scratch("atomic-happy");
     let target = root.join("target");
     atomic_write(&target, b"{\"setting\":42}\n").unwrap();
@@ -325,7 +325,7 @@ fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
 
 #[test]
 fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
-    use crate::settings::json_settings::atomic_write;
+    use crate::atomic_file::write as atomic_write;
     let root = scratch("atomic-fail");
     let target = root.join("target");
     std::fs::write(&target, "unchanged\n").unwrap();

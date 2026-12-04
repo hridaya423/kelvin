@@ -124,7 +124,7 @@ pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracl
     let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");
     let current = source.contains(CURRENT_VERSION) && source.contains("(generator_version \"10.0\")");
     let expected = if current {
-        text_mode(&source)
+        text_mode(&source).into_owned()
     } else {
         match upgraded_with(path, relative, oracle_root, is_board, oracle) {
             Ok(text) => text,
@@ -164,7 +164,7 @@ pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracl
             Err(e) => return Outcome::Error(e.to_string()),
         }
     };
-    let written = text_mode(&written);
+    let written = text_mode(&written).into_owned();
     let known: HashSet<&str> = uuids(&source).collect();
     let (mut expected, written) = (mask_new_uuids(&expected, &known), mask_new_uuids(&written, &known));
     if expected == written {

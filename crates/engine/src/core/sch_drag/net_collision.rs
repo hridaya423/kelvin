@@ -12,7 +12,6 @@ use crate::kiid::Kiid;
 use crate::sch::bounding_box::junction_radius;
 use crate::sch::common::Color;
 use crate::sch::connectivity::connection::ConnectionType;
-use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::connectivity::items::{ItemType, is_point_on_segment};
 use crate::sch::items::Junction;
@@ -20,10 +19,11 @@ use crate::sch::screen::SchItem;
 use crate::sch::wires;
 
 use super::super::args::{ArgDef, ArgKind, Args};
-use super::super::design::{Design, DocId};
+use super::super::design::Design;
 use super::super::queries::QueryDef;
-use super::super::{CommandError, Engine, sch_connection, sch_edit};
-use super::{Drag, Kind, Mode, Node};
+use super::super::{CommandError, Engine};
+use super::frame::{self, DragMarkers};
+use super::{Drag, Kind, Node};
 
 const MIN_MARKER_RADIUS: f64 = 800.0;
 const SCHEMATIC_NM: f64 = 100.0;
@@ -51,40 +51,23 @@ struct OriginalConnection {
     index_b: usize,
 }
 
-struct Monitor {
+pub(super) struct Monitor {
     nets: BTreeMap<Node, i32>,
     original_connections: Vec<OriginalConnection>,
 }
 
-struct Collision {
-    position: V2,
-    radius: f64,
-}
-
-struct Disconnection {
-    point_a: V2,
-    point_b: V2,
-    radius: f64,
-}
-
 fn drag_net_collision(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
-    let (doc, targets) = sch_edit::selection_in(design, args.ids("ids"))?;
-    let DocId::Screen(screen_index) = doc else { unreachable!("a selection is on a screen") };
-    let delta = design.offset(doc, args.int("dx"), args.int("dy"))?;
-    let sheet = sch_connection::sheet_of(design, screen_index, args.opt_text("page"))?;
-    let resolver = Resolver::new(design.schematic(), Vec::new(), design.text_vars.clone());
-    let graph = sch_connection::recalculate(design, &resolver);
-    let mut drag = Drag::new(design, doc, &targets, Mode::Drag);
-    let monitor = Monitor::initialize(&drag, &graph, screen_index, sheet);
-    drag.prepare(delta);
-    let (collisions, disconnections) = monitor.update(&drag, design);
+    let session = frame::session(design, engine.revision(), args.ids("ids"), &[], args.opt_text("page"))?;
+    let delta = design.offset(session.doc, args.int("dx"), args.int("dy"))?;
+    let markers = frame::moved(design, &session, delta).1.markers;
     let at = |point: V2| json!([i64::from(point.x) * SCHEMATIC_NM as i64, i64::from(point.y) * SCHEMATIC_NM as i64]);
     Ok(json!({
-        "collisions": collisions.iter().map(|c| json!({ "at": at(c.position), "radius": c.radius * SCHEMATIC_NM })).collect::<Vec<_>>(),
-        "disconnections": disconnections
+        "collisions": markers.collisions.iter().map(|&(point, radius)| json!({ "at": at(point), "radius": radius * SCHEMATIC_NM })).collect::<Vec<_>>(),
+        "disconnections": markers
+            .disconnections
             .iter()
-            .map(|d| json!({ "a": at(d.point_a), "b": at(d.point_b), "radius": d.radius * SCHEMATIC_NM }))
+            .map(|&(a, b, radius)| json!({ "a": at(a), "b": at(b), "radius": radius * SCHEMATIC_NM }))
             .collect::<Vec<_>>(),
     }))
 }
@@ -127,7 +110,7 @@ fn net_code(graph: &ConnectionGraph, drag: &Drag, screen: usize, sheet: usize, n
 }
 
 impl Monitor {
-    fn initialize(drag: &Drag, graph: &ConnectionGraph, screen: usize, sheet: usize) -> Monitor {
+    pub(super) fn initialize(drag: &Drag, graph: &ConnectionGraph, screen: usize, sheet: usize) -> Monitor {
         let mut nets = BTreeMap::new();
         for node in (0..drag.items.len()).map(Node::Item).chain(drag.user_selection.iter().copied()) {
             if connectable(drag, node)
@@ -139,15 +122,11 @@ impl Monitor {
         Monitor { nets, original_connections: record_original_connections(drag) }
     }
 
-    fn update(&self, drag: &Drag, design: &Design) -> (Vec<Collision>, Vec<Disconnection>) {
-        let diameter = f64::from(2 * junction_radius(&new_junction(), &design.drawing));
+    pub(super) fn markers(&self, drag: &Drag, design: &Design, junctions: &[V2]) -> DragMarkers {
+        let diameter = f64::from(2 * junction_radius(&junction_at(V2::ZERO), &design.drawing));
         let radius = (diameter * 1.5).max(MIN_MARKER_RADIUS);
-        let collisions = preview_junctions(drag)
-            .into_iter()
-            .filter(|&position| self.junction_collides(drag, position))
-            .map(|position| Collision { position, radius })
-            .collect();
-        (collisions, self.disconnections(drag))
+        let collisions = junctions.iter().filter(|&&position| self.junction_collides(drag, position)).map(|&position| (position, radius)).collect();
+        DragMarkers { collisions, disconnections: self.disconnections(drag) }
     }
 
     fn junction_collides(&self, drag: &Drag, position: V2) -> bool {
@@ -179,7 +158,7 @@ impl Monitor {
         preview_collision || original_collision
     }
 
-    fn disconnections(&self, drag: &Drag) -> Vec<Disconnection> {
+    fn disconnections(&self, drag: &Drag) -> Vec<(V2, V2, f64)> {
         let mut markers = Vec::new();
         for connection in &self.original_connections {
             let (item_a, item_b) = (connection.item_a, connection.item_b);
@@ -196,14 +175,14 @@ impl Monitor {
                 continue;
             }
             let radius = MIN_MARKER_RADIUS.max(f64::from(pen_width(drag, item_a))).max(f64::from(pen_width(drag, item_b)));
-            markers.push(Disconnection { point_a, point_b, radius });
+            markers.push((point_a, point_b, radius));
         }
         markers
     }
 }
 
-fn new_junction() -> Junction {
-    Junction { position: V2::ZERO, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() }
+pub(super) fn junction_at(position: V2) -> Junction {
+    Junction { position, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() }
 }
 
 fn record_original_connections(drag: &Drag) -> Vec<OriginalConnection> {
@@ -234,7 +213,7 @@ fn record_original_connections(drag: &Drag) -> Vec<OriginalConnection> {
     recorded
 }
 
-fn preview_junctions(drag: &Drag) -> Vec<V2> {
+pub(super) fn preview_junctions(drag: &Drag) -> Vec<V2> {
     let live: Vec<SchItem> = (0..drag.items.len()).filter(|&index| !drag.removed[index]).map(|index| drag.items[index].clone()).collect();
     let connections = wires::connections(&live, drag.lib_symbols);
     let dragged_lines = drag.new_drag_lines.iter().chain(&drag.changed_drag_lines).map(|&index| Node::Item(index));

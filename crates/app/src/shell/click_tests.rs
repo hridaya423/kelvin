@@ -12,7 +12,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 #[test]
 fn the_click_and_double_click_actions_select_at_the_cursor_and_open_the_inspector_and_a_running_tool_keeps_them() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
@@ -61,7 +61,7 @@ fn click_tracks_with_the_delete_tool(s: &mut State) -> (usize, usize) {
 #[test]
 fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_also_before_the_canvas_took_a_press() {
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
@@ -94,7 +94,7 @@ fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_o
     use kelvin_engine::sch::bounding_box::symbol_field_bbox;
     use kelvin_engine::sch::screen::SchItem;
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
@@ -128,7 +128,7 @@ fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_o
 
 #[test]
 fn the_enter_key_clicks_in_the_symbol_editor_and_the_delete_tool_removes_the_shape_under_the_cursor() {
-    let Some(mut s) = super::symbol_editor::tests::editor() else { return };
+    let Some(mut s) = super::symbol_editor::tests::editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("74xx:74LS280".into(), true);
     s.canvases[super::SYMBOL].set_viewport([1200.0, 800.0]);
     let (id, at) = s.symbol_editor.parts.iter().filter(|part| part.shape).find_map(|part| part.anchors.first().map(|anchor| (part.id, anchor.pos))).expect("the symbol has a shape with an anchor");
@@ -147,7 +147,7 @@ fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_sel
     use kelvin_engine::sch::field::FieldParent;
     use kelvin_engine::sch::screen::SchItem;
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
@@ -195,7 +195,7 @@ fn a_double_click_on_the_field_of_a_directive_label_opens_that_field() {
     use kelvin_engine::sch::screen::SchItem;
     const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
     if !Path::new(JETSON).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(JETSON), s.look(), None).unwrap());

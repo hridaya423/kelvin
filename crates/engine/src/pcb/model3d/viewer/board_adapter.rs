@@ -136,6 +136,7 @@ pub struct BoardAdapter {
     pub color_settings: ColorSettings,
     pub pcb_visibility: PcbVisibility,
     pub is_board_view: bool,
+    pub outer_polygons_only: bool,
     pub silk_line_width: i32,
     pub color_overrides: HashMap<i32, Color4d>,
     pub board_pos: V2,
@@ -186,6 +187,7 @@ impl BoardAdapter {
             color_settings: create_builtin_color_settings().remove(0).values,
             pcb_visibility: PcbVisibility::default(),
             is_board_view: true,
+            outer_polygons_only: false,
             silk_line_width: mm_to_iu(0.1),
             color_overrides: HashMap::new(),
             board_pos: V2::default(),
@@ -442,7 +444,11 @@ impl BoardAdapter {
             max: [c[0] + half[0], c[1] + half[1], self.layer_zcoord_top[&F_ADHES]],
         };
         status.report("Create layers", Severity::Info);
-        self.create_layers(footprint_bbox, status)?;
+        if self.outer_polygons_only {
+            self.create_outer_polygons()?;
+        } else {
+            self.create_layers(footprint_bbox, status)?;
+        }
         let colors = self.layer_colors();
         let color = |layer: i32| to_sfvec4f(&colors.get(&layer).cloned().unwrap_or_default());
         self.bg_color_top = color(LAYER_3D_BACKGROUND_TOP);

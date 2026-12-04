@@ -60,7 +60,7 @@ fn write_and_register_cache(dir: &Path, cache: &str, definitions: &BTreeMap<Stri
             let mut copy = saved_footprint(copy);
             fill_footprint_render_caches(&Board::default(), &mut copy);
             let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&copy.fpid.item, '_'));
-            crate::richio::write_text_file(&temporary.join(file), &write_footprint(&copy)).is_ok()
+            crate::atomic_file::write_text(&temporary.join(file), &write_footprint(&copy)).is_ok()
         });
     if !written {
         report(reports, "error", format!("Error writing imported footprint cache '{cache}'."));

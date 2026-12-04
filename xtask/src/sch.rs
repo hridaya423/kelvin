@@ -127,10 +127,10 @@ fn check_library(path: &Path, source: &str) -> Outcome {
         Err(SchError::FutureFormat { .. }) => return Outcome::Rejected,
         Err(error) => return Outcome::Error(error.to_string()),
     };
-    let written = text_mode(&sch::write_symbol_lib(&lib));
+    let written = text_mode(&sch::write_symbol_lib(&lib)).into_owned();
     let stock = !path.starts_with(ref_root());
     let expected = if lib.version == sch::SEXPR_SYMBOL_LIB_FILE_VERSION && !stock {
-        text_mode(source)
+        text_mode(source).into_owned()
     } else {
         match upgraded(path, &["sym", "upgrade"]) {
             Ok(expected) => expected,
@@ -173,7 +173,7 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &m
         Err(error) => return Outcome::Error(error),
     };
     let written = match upgrade_written(path, source) {
-        Ok(written) => text_mode(&written),
+        Ok(written) => text_mode(&written).into_owned(),
         Err(error) => return Outcome::Error(error),
     };
     match compare_upgraded(&written, &expected, source, tally) {

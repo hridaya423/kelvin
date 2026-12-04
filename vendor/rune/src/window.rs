@@ -143,6 +143,9 @@ pub(crate) enum WakeEvent {
     /// with `true` the session ends now and the windows close.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     Quit(bool),
+    /// macOS asked the app to quit while a window is held (`App::guard_close`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    AskToClose,
     /// An assistive client asked something of a surface's accessibility tree (`crate::a11y`):
     /// the host answers at the end of the turn this wakes.
     #[cfg_attr(not(feature = "accessibility"), allow(dead_code))]
@@ -176,6 +179,10 @@ pub(crate) trait AnyHost {
     fn vanish(&mut self) {}
     /// The close about to come ends the app (`Host::close`).
     fn closing_ends_app(&mut self) {}
+    /// `App::guard_close` holds the window open now.
+    fn holds_close(&self) -> bool { false }
+    /// A close or quit came while the window is held.
+    fn ask_close(&mut self, _event_loop: &ActiveEventLoop) {}
     /// Ends a tracking pop-up menu and answers waiting ones `None`, before the host drops or
     /// the loop exits.
     fn cancel_menus(&mut self) {}
@@ -361,7 +368,8 @@ impl ApplicationHandler<WakeEvent> for Windows {
             crate::open_url::instance::on_relaunch(move || proxy.send_event(WakeEvent::Reopen).is_ok());
         }
         let proxy = self.proxy.clone();
-        crate::quit::install(move |ending| proxy.send_event(WakeEvent::Quit(ending)).is_ok());
+        let asker = self.proxy.clone();
+        crate::quit::install(move |ending| proxy.send_event(WakeEvent::Quit(ending)).is_ok(), move || asker.send_event(WakeEvent::AskToClose).is_ok());
         crate::open_url::incoming::settle();
         // A window opened at launch took it; a GPU kept for a later one would sit idle until then.
         crate::render::discard_prewarm();
@@ -385,6 +393,13 @@ impl ApplicationHandler<WakeEvent> for Windows {
                 return;
             }
             WakeEvent::Turn => { #[cfg(not(target_arch = "wasm32"))] self.turn(event_loop); return; }
+            WakeEvent::AskToClose => {
+                for host in self.hosts.iter_mut().flatten() {
+                    if host.holds_close() { host.ask_close(event_loop); }
+                }
+                self.cleanup(event_loop);
+                return;
+            }
         };
         if let Some(Some(host)) = self.hosts.get_mut(slot) {
             host.user_event(event_loop, event);
@@ -420,6 +435,7 @@ impl ApplicationHandler<WakeEvent> for Windows {
             }
         }
         crate::marks::loop_waits();
+        crate::quit::set_held(self.hosts.iter().flatten().any(|h| h.holds_close()));
         crate::cursor::os::make_pending(event_loop);
         let mut animating = false;
         for host in self.hosts.iter_mut().flatten() {
@@ -493,6 +509,7 @@ struct Host<S: 'static> {
     /// `App::on_rest`.
     on_rest: Option<fn(&mut S, &mut Tx) -> bool>,
     on_quit: Option<fn(&mut S, &mut Tx)>,
+    guard_close: Option<crate::app::CloseGuard<S>>,
     /// `App::turn_scope`, and whether a turn is in it now.
     turn_scope: Option<crate::app::TurnScope<S>>,
     turn: any_host::Turn,
@@ -569,6 +586,7 @@ impl<S: 'static> Host<S> {
         let (open, keep_running, on_close, release_gpu) = (app.open, app.keep_running, app.on_close, app.release_gpu);
         let on_rest = app.on_rest;
         let (on_reopen, on_quit, turn_scope) = (app.on_reopen, app.on_quit, app.turn_scope);
+        let guard_close = app.guard_close;
         #[cfg(target_os = "macos")]
         let present_log = args.trace.as_ref().map(|_| Arc::default());
         let mut app = app;
@@ -658,6 +676,7 @@ impl<S: 'static> Host<S> {
             on_close,
             on_rest,
             on_quit,
+            guard_close,
             turn_scope,
             turn: any_host::Turn::Between,
             on_reopen,

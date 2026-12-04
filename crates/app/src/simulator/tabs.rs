@@ -150,7 +150,7 @@ impl State {
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
         let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals, "cursor_formats": cursor_formats })).map_err(|error| error.to_string())).and_then(|reply| {
-            std::fs::write(&file, reply["workbook"].as_str().unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))
+            kelvin_engine::atomic_file::write(file.as_ref(), reply["workbook"].as_str().unwrap_or_default().as_bytes()).map_err(|error| format!("{}: {error}", file.display()))
         });
         match saved {
             Ok(()) => self.toast(TITLE, format!("Saved the workbook {}", file.display()), false),
@@ -217,12 +217,12 @@ impl State {
                 opened
             })
             .collect();
-        if tabs.is_empty() {
-            return self.toast(TITLE, "The workbook has no analysis tab.", false);
-        }
         self.simulator_settle();
         let simulator = sim(self);
         simulator.user_signals = reply["user_defined_signals"].as_array().into_iter().flatten().filter_map(|signal| signal.as_str().map(str::to_owned)).collect();
+        if tabs.is_empty() {
+            return self.toast(TITLE, "The workbook has no analysis tab.", false);
+        }
         let count = tabs.iter().map(|tab| tab.cursors.len()).max().unwrap_or(0).max(2);
         let mut formats = if formats.len() >= 3 { formats } else { default_cursor_formats() };
         formats.resize(count + 1, default_cursor_format());

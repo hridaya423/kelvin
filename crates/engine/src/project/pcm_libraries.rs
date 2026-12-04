@@ -128,7 +128,7 @@ pub fn update_global_tables(settings_dir: &Path, environment: &Environment, auto
     let mut failures = Vec::new();
     for (content, table, _) in tables.iter().filter(|(_, _, modified)| *modified) {
         let path = settings_dir.join(content.table_file);
-        if let Err(error) = crate::richio::write_text_file(&path, &table.write()) {
+        if let Err(error) = crate::atomic_file::write_text(&path, &table.write()) {
             failures.push((path.clone(), LibraryTableError::Io(format!("{}: {error}", path.display()))));
         }
     }

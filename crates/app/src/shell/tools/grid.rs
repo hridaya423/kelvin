@@ -261,7 +261,7 @@ fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> 
         "layers": [active],
         "pixel": per_point(s),
         "grid": [grid, grid],
-        "grid_origin": [super::editor(s).grid_origin(s).x, super::editor(s).grid_origin(s).y],
+        "grid_origin": [board::mirror(s, super::editor(s).grid_origin(s)).x, board::mirror(s, super::editor(s).grid_origin(s)).y],
         "use_grid": use_grid,
         "grid_snapping": use_grid,
         "magnetic_pads": magnetic.pads,
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn item_grids_apply_only_while_the_overrides_are_on_and_the_move_takes_the_largest_grid_of_the_selection() {
-        let Some(mut s) = board() else { return };
+        let Some(mut s) = board() else { return crate::test_skip::skipped() };
         let current = s.grid();
         let listed = |s: &State, index: usize| crate::shell::grid_nm(&s.ui.pcbnew.base.window.inner.grid.grids[index].x);
         let (wide, narrow) = {
@@ -742,7 +742,7 @@ mod tests {
 
     #[test]
     fn the_schematic_snaps_to_the_grids_of_the_overrides_and_to_the_current_grid_without_them() {
-        let Some(mut s) = board() else { return };
+        let Some(mut s) = board() else { return crate::test_skip::skipped() };
         s.set_view(crate::shell::View::Schematic);
         let sizes = |s: &State| {
             let args = with_sheet_grids(s, serde_json::json!({}));
@@ -767,7 +767,7 @@ mod tests {
     fn align_to_grid_in_the_schematic_uses_the_grid_that_the_editor_shows() {
         use kelvin_engine::core::Call;
         use kelvin_engine::sch::screen::SchItem;
-        let Some(mut s) = board() else { return };
+        let Some(mut s) = board() else { return crate::test_skip::skipped() };
         s.set_view(crate::shell::View::Schematic);
         let (document, _) = crate::shell::palette::form::sheet_of(&s);
         let document = document.unwrap();

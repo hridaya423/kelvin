@@ -73,34 +73,56 @@ fn a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_
     let dir = copy_fixture("noproject-save");
     fs::remove_file(dir.join("alias.kicad_pro")).unwrap();
     let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
-    assert_eq!(engine.bus_aliases_lost_without_project(), ["ADDR", "DATA"]);
-    let warning = engine.save_warning().expect("the save warns");
-    assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains(super::CREATE_PROJECT_CALL), "{warning}");
+    assert_eq!(engine.save_drops_bus_aliases(), ["ADDR", "DATA"], "a KiCad 9 sheet is rewritten on the save");
     let written = engine.save().unwrap();
+    let warning = engine.save_warning(&written).expect("the save warns");
+    assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains(super::CREATE_PROJECT_CALL), "{warning}");
     assert!(!written.iter().any(|file| file.extension().is_some_and(|ext| ext == "kicad_pro")), "{written:?}");
     assert!(!dir.join("alias.kicad_pro").exists(), "KiCad's editor writes no project file for a schematic opened without one");
     for sheet in ["alias.kicad_sch", "sub.kicad_sch"] {
         assert!(!fs::read_to_string(dir.join(sheet)).unwrap().contains("bus_alias"), "{sheet}");
     }
+    let again = engine.save().unwrap();
+    assert!(again.iter().any(|file| file.ends_with("alias.kicad_sch")), "KiCad rewrites a KiCad 9 sheet on every save: {again:?}");
+    assert_eq!(engine.save_warning(&again), Some(warning), "the notice stays true on the next save");
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn create_project_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them() {
+fn project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them() {
     let dir = copy_fixture("noproject-create");
     fs::remove_file(dir.join("alias.kicad_pro")).unwrap();
     let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
-    let created = engine.create_schematic_project().unwrap();
-    assert_eq!(created, [dir.join("alias.kicad_pro"), dir.join("alias.kicad_prl")]);
-    assert!(engine.bus_aliases_lost_without_project().is_empty() && engine.save_warning().is_none());
+    let create = Call { command: super::CREATE_PROJECT_CALL.into(), args: json!({}) };
+    let applied = engine.apply_batch(std::slice::from_ref(&create)).unwrap();
+    assert_eq!(applied.output, [json!({ "written": ["alias.kicad_pro", "alias.kicad_prl"] })]);
+    assert!(engine.project.is_some() && engine.save_drops_bus_aliases().is_empty(), "the project is open after the command");
     let project: Value = serde_json::from_str(&fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
     assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     assert_eq!(project["meta"], json!({ "filename": "alias.kicad_pro", "version": 3 }));
     assert_eq!(project["sheets"], json!([["6c5d1f0e-3b2a-4c1d-9e8f-0a1b2c3d4e5f", "Root"], ["7d6e2f1a-4c3b-4d2e-8f9a-1b2c3d4e5f60", "Sub"]]));
-    assert!(engine.create_schematic_project().is_err(), "a second call refuses: the project exists");
-    engine.save().unwrap();
+    let refused = engine.apply_batch(&[create]).unwrap_err();
+    assert!(matches!(refused.error, super::CommandError::Refused(_)), "a second call refuses: the project exists");
+    let written = engine.save().unwrap();
+    assert!(engine.save_warning(&written).is_none());
     let reopened = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
     assert_eq!(reopened.design().schematic().bus_aliases, [alias("ADDR", &["A0", "A1"]), alias("DATA", &["D0", "D1"])]);
-    assert!(reopened.save_warning().is_none());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_sheet_imported_into_a_schematic_without_a_project_keeps_its_bus_aliases_in_memory_and_undo_takes_them_back() {
+    let dir = copy_fixture("noproject-import");
+    fs::remove_file(dir.join("alias.kicad_pro")).unwrap();
+    let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
+    engine.apply_batch(&[Call { command: "bus_aliases.set".into(), args: json!({ "aliases": [] }) }]).ok();
+    let before = engine.design().schematic().bus_aliases.clone();
+    fs::copy(fixture().join("sub.kicad_sch"), dir.join("extra.kicad_sch")).unwrap();
+    let import = json!({ "document": "alias.kicad_sch", "file": "extra.kicad_sch", "at": [0, 0], "place_as_group": false });
+    engine.apply_batch(&[Call { command: "sheet.import".into(), args: import }]).unwrap();
+    let names: Vec<String> = engine.design().schematic().bus_aliases.iter().map(|alias| alias.name.clone()).collect();
+    assert!(names.contains(&"DATA".to_string()), "the imported sheet's aliases join the schematic: {names:?}");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().schematic().bus_aliases, before);
     let _ = fs::remove_dir_all(&dir);
 }

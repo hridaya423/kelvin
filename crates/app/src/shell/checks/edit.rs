@@ -450,7 +450,7 @@ impl State {
             }),
             (Checker::Electrical, Some(engine)) => erc_input(engine).and_then(|loaded| erc_report_file(&loaded, severities, units.1, json, self.ui.eeschema.erc_show_all_errors, None)).map_err(|e| e.to_string()),
         };
-        match outcome.and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))) {
+        match outcome.and_then(|text| kelvin_engine::richio::write_text(&path, text.as_bytes()).map_err(|e| format!("Cannot write {}: {e}", path.display()))) {
             Ok(()) => self.toast("Report saved", path.display().to_string(), false),
             Err(message) => self.toast("Report not saved", message, false),
         }

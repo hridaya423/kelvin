@@ -6,7 +6,7 @@ use crate::dialogs::session_only;
 use crate::shell::State;
 use crate::theme::{Appearance, Theme};
 
-const FILE: &str = "kelvin.json";
+pub(super) const FILE: &str = "kelvin.json";
 
 fn setting(appearance: Appearance) -> &'static str {
     match appearance {
@@ -15,8 +15,8 @@ fn setting(appearance: Appearance) -> &'static str {
     }
 }
 
-fn read(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+pub(super) fn read(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
 pub fn load(dir: &Path) -> Appearance {
@@ -30,7 +30,7 @@ pub fn save(dir: &Path, appearance: Appearance) -> std::io::Result<()> {
     let mut settings = read(dir);
     settings["appearance"] = json!({ "theme": setting(appearance) });
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes"))
+    kelvin_engine::atomic_file::write(&dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes())
 }
 
 pub fn at_start() -> Appearance {
@@ -103,6 +103,12 @@ impl State {
         }
     }
 
+    pub(crate) fn take_the_theme_of_a_snapshot(&mut self, theme: Option<&str>) {
+        if theme == Some("dark") {
+            self.show_appearance_of_app(Appearance::Cold);
+        }
+    }
+
     pub fn set_appearance_of_app(&mut self, appearance: Appearance) {
         self.show_appearance_of_app(appearance);
         if !session_only()
@@ -152,6 +158,17 @@ mod tests {
         assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Kelvin);
         s.show_appearance_of_app(Appearance::Porcelain);
         assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Porcelain);
+    }
+
+    #[test]
+    fn the_theme_argument_of_a_snapshot_turns_the_dark_theme_on_and_nothing_else_does() {
+        let mut s = State::blank();
+        for theme in [None, Some("light")] {
+            s.take_the_theme_of_a_snapshot(theme);
+            assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
+        }
+        s.take_the_theme_of_a_snapshot(Some("dark"));
+        assert_eq!(s.theme.c.appearance, Appearance::Cold);
     }
 
     #[test]

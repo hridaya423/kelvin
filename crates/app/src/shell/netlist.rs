@@ -13,7 +13,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::{Value, json};
 
 use super::job_run::Written;
-use super::palette::form::{ExportSpec, Extras, Form, JobSpec, Runner, Task};
+use super::palette::form::{ExportSpec, Extras, Form, JobSpec, Runner, Task, chip};
 use super::{State, View};
 use crate::dialogs::save_app_settings;
 use crate::theme::{Colors, kit, text as ty};
@@ -157,7 +157,7 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
         return Ok(Box::new(move || -> Result<Written, String> {
             let text = with_netlist(&root, |netlist| netlist.write_spice_from_sheet(format, &page))?;
             std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-            std::fs::write(&file, kelvin_engine::richio::text_mode(&text)).map_err(|error| error.to_string())?;
+            kelvin_engine::richio::write_text(&file, text.as_bytes()).map_err(|error| error.to_string())?;
             Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
         }));
     }
@@ -192,7 +192,7 @@ fn below(s: &State, c: &Colors) -> Option<(El, f32)> {
     let list = exporters(s);
     let chips = list.iter().enumerate().map(|(index, (name, _))| {
         let on = *name == title;
-        Button::new(name.clone()).variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral }).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.netlist_pick_exporter(index)).build(&kit).key(format!("netlist-exporter-{index}"))
+        chip(format!("netlist-exporter-{index}"), name.clone(), on, c).on_press(move |s: &mut State| s.netlist_pick_exporter(index))
     });
     let known = list.iter().any(|(name, _)| *name == title);
     let buttons = row()

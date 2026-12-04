@@ -17,7 +17,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into_the_dialog_and_embeds_it() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());

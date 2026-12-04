@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use kelvin_engine::core::sch_drag::DragFrame;
 use kelvin_engine::core::sch_edit::group_boxes;
 use kelvin_engine::core::{Design, DocId};
 use kelvin_engine::geom::V2;
@@ -17,8 +18,8 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
-    Connectivity, FIELD_PART_BASE, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
-    build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, sheet_nets,
+    Connectivity, Dangling, FIELD_PART_BASE, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetLayers, SheetNets,
+    SheetPaint, SheetPatch, SheetScene, build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, paint_items, repainted, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
@@ -48,6 +49,12 @@ pub struct SubItem {
     pub owner: usize,
 }
 
+pub struct DragPaint {
+    paint: SheetPaint,
+    wanted: HashSet<Kiid>,
+    render: SchRenderSettings,
+}
+
 pub struct Sheets {
     pub override_item_colors: bool,
     pub settings: SchematicSettings,
@@ -63,6 +70,7 @@ pub struct Sheets {
     pub groups: Groups,
     pub entered: Option<Kiid>,
     owner: HashMap<u32, usize>,
+    layers: SheetLayers,
     backgrounds: HashSet<Handle>,
     nets: Vec<SheetNets>,
     pub markers: Vec<ScreenMarker>,
@@ -113,6 +121,7 @@ impl Sheets {
             groups: Groups::default(),
             entered: None,
             owner: HashMap::new(),
+            layers: SheetLayers::default(),
             backgrounds: HashSet::new(),
             nets,
             markers: Vec::new(),
@@ -146,6 +155,7 @@ impl Sheets {
         self.items = built.items;
         self.page_size = built.page_size;
         self.backgrounds = built.backgrounds;
+        self.layers = built.layers;
         built.scene
     }
 
@@ -161,12 +171,20 @@ impl Sheets {
         render
     }
 
-    fn scene_with(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> SheetScene {
+    fn context<'a>(&self, schematic: &'a Schematic) -> SheetContext<'a> {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
+        context
+    }
+
+    fn colored_settings(&self, context: &SheetContext, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SchRenderSettings {
         let mut render = self.render_settings(cfg);
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * NM_PER_IU) } else { f64::from(context.page_size().x) / FIT_PIXELS };
+        render
+    }
+
+    fn connectivity(&self, schematic: &Schematic, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> Connectivity {
         let mut connectivity = Connectivity::defaults(&self.settings);
         connectivity.group_boxes = boxes;
         if let Some(nets) = self.nets.get(self.current) {
@@ -185,7 +203,53 @@ impl Sheets {
         }
         let screen = schematic.hierarchy[self.current].screen;
         connectivity.markers = self.markers.iter().filter(|m| m.on_sheet(self.current, screen)).map(|m| m.marker.clone()).collect();
-        build_sheet_scene(&context, &render, &self.settings, &connectivity)
+        connectivity
+    }
+
+    fn scene_with(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> SheetScene {
+        let context = self.context(schematic);
+        let render = self.colored_settings(&context, colors, cfg);
+        build_sheet_scene(&context, &render, &self.settings, &self.connectivity(schematic, cfg, boxes))
+    }
+
+    pub fn owns(&self, scene: &Scene) -> bool {
+        self.layers.belong_to(scene)
+    }
+
+    pub fn drag_base(&self, schematic: &Schematic) -> (Vec<SchItem>, Dangling) {
+        let context = self.context(schematic);
+        (context.items().to_vec(), Dangling::compute(&context))
+    }
+
+    pub fn drag_paint(&self, design: &Design, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, before: &[SchItem], was: &Dangling, frame: &DragFrame) -> Option<DragPaint> {
+        let schematic = design.schematic.as_ref()?;
+        let context = self.context(schematic);
+        let now = Dangling::compute(&context);
+        let mut wanted = repainted(before, was, &context, &now, &frame.changed, &frame.removed, &self.settings);
+        let boxes: HashMap<Kiid, Box2I> = group_boxes(design, self.current).into_iter().collect();
+        wanted.extend(boxes.keys().copied());
+        let render = self.colored_settings(&context, colors, cfg);
+        let mut connectivity = self.connectivity(schematic, cfg, boxes);
+        connectivity.on_bus.extend(frame.bus_junctions.iter().copied());
+        let paint = paint_items(&context, &render, &self.settings, &connectivity, &now, &wanted);
+        Some(DragPaint { paint, wanted, render })
+    }
+
+    pub fn drag_patch(&mut self, scene: &mut Scene, paint: DragPaint, frame: &DragFrame) -> SheetPatch {
+        let gone = |id: &Kiid| paint.wanted.contains(id) || frame.removed.contains(id);
+        let mut looks: HashMap<Kiid, Emphasis> = HashMap::new();
+        let mut hidden = Vec::new();
+        for item in self.items.iter().filter(|item| gone(&item.uuid)) {
+            if let Some(&handle) = item.handles.iter().find(|handle| !self.backgrounds.contains(handle)) {
+                looks.insert(item.uuid, scene.emphasis(handle));
+            }
+            hidden.extend(item.handles.iter().copied());
+        }
+        SheetPatch::apply(scene, &mut self.layers, &paint.render, hidden, &paint.paint, |id, background| match (frame.changed.contains(&id), background) {
+            (true, false) => Emphasis::Highlight,
+            (true, true) => Emphasis::Normal,
+            (false, _) => looks.get(&id).copied().unwrap_or_default(),
+        })
     }
 
     pub fn set_operating_points(&mut self, schematic: &Schematic, values: HashMap<String, f64>) {
@@ -318,6 +382,10 @@ impl Sheets {
         if holds(self.current) { Some(self.current) } else { (0..self.entries.len()).find(|&k| holds(k)) }
     }
 
+    pub fn first_of(&self, holding: &[usize]) -> Option<usize> {
+        if holding.contains(&self.current) { Some(self.current) } else { holding.first().copied() }
+    }
+
     pub fn page_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by(|&a, &b| compare_page_num(&self.entries[a].page, &self.entries[b].page));
@@ -375,6 +443,10 @@ pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) 
 
 pub fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
     (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
+}
+
+pub fn sheets_holding(schematic: &Schematic, ids: &HashSet<Kiid>) -> Vec<usize> {
+    (0..schematic.hierarchy.len()).filter(|&k| screen_of(schematic, k).items.iter().any(|item| ids.contains(&item.uuid()))).collect()
 }
 
 fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {

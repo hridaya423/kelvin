@@ -29,7 +29,7 @@ pub(super) fn centre(rt: &mut rune::Runtime<State>) -> [f64; 2] {
 
 #[test]
 fn a_right_drag_pans_with_the_pan_setting_and_opens_no_menu_and_a_right_click_opens_the_menu() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     let before = centre(&mut rt);
     rt.secondary_down(at.0, at.1);
     rt.pointer_move(at.0 + 60.0, at.1 + 30.0);
@@ -49,7 +49,7 @@ fn a_right_drag_pans_with_the_pan_setting_and_opens_no_menu_and_a_right_click_op
 
 #[test]
 fn a_right_drag_does_nothing_with_the_setting_none_and_zooms_with_the_zoom_setting() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 0);
     let before = centre(&mut rt);
     rt.secondary_down(at.0, at.1);

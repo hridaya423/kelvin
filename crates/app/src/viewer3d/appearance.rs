@@ -16,7 +16,7 @@ use kelvin_engine::settings::layer_ids::*;
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
-use super::Viewer3d;
+use super::{Parts, Viewer3d};
 use crate::shell::chrome::{face, icon_button, surface, swap};
 use crate::shell::inspector::color::{self, Host, Picker};
 use crate::shell::keymap::Action;
@@ -555,6 +555,25 @@ fn presets(s: &State, adapter: &BoardAdapter) -> El {
         }))
 }
 
+fn missing_model_rows(s: &State) -> El {
+    let parts = s.viewer3d.parts;
+    let fill = (!s.viewer3d.studio_shown()).then(|| {
+        check_row(s, "fill-models3d", "Fill in missing models", parts.fill_missing, Vec::new(), |s| {
+            let parts = s.viewer3d.parts;
+            s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, ..parts });
+        })
+        .help("Where a model does not load, look in the installed KiCad libraries, then build a synthesized part. The Studio look always does this.")
+    });
+    let hide = s.viewer3d.shown_parts().fill_missing.then(|| {
+        check_row(s, "hide-synthesized3d", "Hide synthesized parts", parts.hide_synthesized, Vec::new(), |s| {
+            let parts = s.viewer3d.parts;
+            s.set_missing_model_parts(Parts { hide_synthesized: !parts.hide_synthesized, ..parts });
+        })
+        .help("Keeps the models found in the installed libraries and leaves out the parts that Kelvin built.")
+    });
+    col().key("missing-models3d").children(fill).children(hide)
+}
+
 pub fn view(s: &State, room: f32) -> Option<El> {
     let c = &s.theme.c;
     let built = s.viewer3d.built.as_ref()?;
@@ -596,6 +615,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
         .pb(4.0)
         .children(groups.board.iter().map(|row| layer_row(s, row, adapter, &visible, &colors, true)))
         .child(group(s, "models3d", "Models", &groups.models, s.viewer3d.models_open, false, |s| s.viewer3d.models_open = !s.viewer3d.models_open, adapter, &visible, &colors))
+        .child(missing_model_rows(s))
         .child(group(s, "text3d", "Text", &groups.text, s.viewer3d.text_open, false, |s| s.viewer3d.text_open = !s.viewer3d.text_open, adapter, &visible, &colors))
         .child(group(s, "other3d", "Other Layers", &groups.other, s.viewer3d.other_open, true, |s| s.viewer3d.other_open = !s.viewer3d.other_open, adapter, &visible, &colors))
         .child(presets(s, adapter))

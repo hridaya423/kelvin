@@ -15,6 +15,7 @@ impl Client {
     fn start(project: &Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_kelvin"))
             .arg("mcp")
+            .arg("--full-tools")
             .arg(project)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -41,7 +42,7 @@ impl Client {
         if result["isError"] == true {
             return Err(result["content"][0]["text"].as_str().unwrap_or_default().to_string());
         }
-        Ok(result["structuredContent"].clone())
+        Ok(serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap())
     }
 }
 
@@ -117,7 +118,8 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());
     let written = client.call("save", json!({})).unwrap();
     assert_eq!(written["written"], json!(["complex_hierarchy.kicad_sch"]));
-    let platform_line_ends = kelvin_engine::richio::text_mode(&String::from_utf8_lossy(&original).replace("\r\n", "\n"));
+    let original_text = String::from_utf8_lossy(&original).replace("\r\n", "\n");
+    let platform_line_ends = kelvin_engine::richio::text_mode(&original_text);
     assert_eq!(std::fs::read_to_string(&root).unwrap(), platform_line_ends);
 
     let moved = client.call("item_move", json!({ "ids": [first], "dy": -2_540_000 })).unwrap();
@@ -160,7 +162,7 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
 }
 
 #[test]
-fn a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_create_project_keeps_them() {
+fn a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_project_create_keeps_them() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
     let dir = std::env::temp_dir().join(format!("kelvin-mcp-no-project-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -175,11 +177,11 @@ fn a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_create_p
     let saved = client.call("save", json!({})).unwrap();
     assert_eq!(saved["written"], json!(["alias.kicad_sch", "sub.kicad_sch"]), "the save succeeds as KiCad's does");
     let warning = saved["warnings"][0].as_str().expect("the reply carries a warning");
-    assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains("Call create_project"), "{warning}");
+    assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains("project.create"), "{warning}");
     assert!(!dir.join("alias.kicad_pro").exists());
 
-    let created = client.call("create_project", json!({})).unwrap();
-    assert_eq!(created["written"], json!(["alias.kicad_pro", "alias.kicad_prl"]));
+    let created = client.call("apply_batch", json!({ "calls": [{ "command": "project.create" }] })).unwrap();
+    assert_eq!(created["output"], json!([{ "written": ["alias.kicad_pro", "alias.kicad_prl"] }]));
     let project: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
     assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     assert!(client.call("save", json!({})).unwrap().get("warnings").is_none(), "with the project the save keeps the aliases");

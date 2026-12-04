@@ -157,17 +157,14 @@ fn conflicts_on_a_fresh_board(engine: &super::Engine, moving: &[usize], offset: 
 
 #[test]
 fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_each_frame() {
-    let boards = [
-        "C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb",
-        "D:/kelvin/checks/menu-corpus/openair-max/One-Air-Max.kicad_pcb",
-    ];
+    let reference = std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the KiCad reference directory");
+    let jetson = std::path::Path::new(&reference).join("kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb");
+    let openair = std::path::Path::new("D:/kelvin/checks/menu-corpus/openair-max/One-Air-Max.kicad_pcb");
+    let boards = [Some(jetson.as_path()), Some(openair).filter(|path| path.is_file())];
     let (mut frames, mut with_conflicts, mut used) = (0, 0, 0);
-    for name in boards {
-        let path = std::path::Path::new(name);
-        if !path.is_file() {
-            continue;
-        }
+    for path in boards.into_iter().flatten() {
         used += 1;
+        let name = path.display();
         let engine = super::Engine::open(path).unwrap();
         let board = engine.design().pcb();
         let mut by_pads: Vec<usize> = (0..board.footprints.len()).collect();
@@ -199,5 +196,5 @@ fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_
         }
     }
     assert_eq!(frames, 96 * used, "{used} boards");
-    assert!(used == 0 || with_conflicts > 0, "the drags cross other courtyards");
+    assert!(with_conflicts > 0, "the drags cross other courtyards");
 }

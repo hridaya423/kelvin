@@ -56,7 +56,7 @@ pub fn migrate_symbol_library(old_path: &Path, new_path: &Path) -> Migration {
     let legacy = old_path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("lib"));
     if legacy {
         let converted = LegacyLibCache::load(old_path).map_err(|error| error.to_string()).and_then(|cache| {
-            crate::richio::write_text_file(Path::new(&new_path), &write_symbol_lib(&cache.convert())).map_err(|error| error.to_string())
+            crate::atomic_file::write_text(Path::new(&new_path), &write_symbol_lib(&cache.convert())).map_err(|error| error.to_string())
         });
         return match converted {
             Ok(()) => Migration { done: true, messages: Vec::new() },

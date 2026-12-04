@@ -269,7 +269,7 @@ pub(crate) fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path:
         let Some(mut footprint) = footprint.map(saved_footprint) else { continue };
         fill_footprint_render_caches(&Board::default(), &mut footprint);
         let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&footprint.fpid.item, '_'));
-        let _ = crate::richio::write_text_file(&new_path.join(file), &crate::pcb::write_footprint(&footprint));
+        let _ = crate::atomic_file::write_text(&new_path.join(file), &crate::pcb::write_footprint(&footprint));
     }
     true
 }
@@ -339,7 +339,7 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
         }
         Err(LoadError::Unhandled(_)) => return EXIT_UNHANDLED_EXCEPTION,
     };
-    if let Err(error) = crate::richio::write_text_file(Path::new(&output_path), &crate::pcb::write_board(&board)) {
+    if let Err(error) = crate::atomic_file::write_text(Path::new(&output_path), &crate::pcb::write_board(&board)) {
         reporter.report(format!("Error during import: {error}\n"), Severity::Error);
         return ERR_UNKNOWN;
     }

@@ -8,6 +8,7 @@ pub mod commit;
 pub mod typed_items;
 mod design_block;
 pub mod design;
+mod draft;
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
@@ -33,6 +34,7 @@ mod pcb_group;
 mod pcb_pad_primitives;
 mod pcb_pad_properties;
 mod pcb_property;
+pub use pcb_property::layer_by_name;
 mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
@@ -76,6 +78,7 @@ pub use pcb_courtyard_conflicts::Conflict;
 #[cfg(test)]
 mod edit_speed_tests;
 mod revision_cache;
+pub use revision_cache::RevisionCache;
 #[cfg(test)]
 mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
@@ -173,6 +176,8 @@ pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
 mod route_steps;
+mod save;
+pub use save::LaterWrites;
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
@@ -388,11 +393,12 @@ mod vcs_tests;
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -410,6 +416,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
+pub use draft::{Draft, DraftMark, Parked, Stale};
 pub use sch_project::CREATE_PROJECT_CALL;
 pub use pcb_property::completed as board_property_completed;
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
@@ -589,6 +596,7 @@ pub struct Engine {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     revision: u64,
+    newest_revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
     settings_moved: bool,
@@ -601,11 +609,14 @@ pub struct Engine {
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
     pending_fill: Option<Board>,
+    drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
+    first_save: crate::project::first_save::FirstSave,
+    pub(crate) ax_cache: crate::ax::Cache,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -629,6 +640,7 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            newest_revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
             settings_moved: false,
@@ -641,11 +653,14 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save: Default::default(),
+            ax_cache: Default::default(),
         }
     }
 
@@ -753,7 +768,7 @@ impl Engine {
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
-            settings_moved |= update_project_bus_aliases(&design, &mut project.file);
+            settings_moved |= sch_project::update_project_bus_aliases(&design, &mut project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
@@ -765,6 +780,7 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            newest_revision: 0,
             modified: if board_modified { BTreeSet::from([DocId::Board]) } else { BTreeSet::new() },
             project_modified: false,
             settings_moved,
@@ -777,11 +793,14 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save: Default::default(),
+            ax_cache: Default::default(),
         };
         Ok((engine, early))
     }
@@ -842,7 +861,7 @@ impl Engine {
         self.board_items().get(uuid).copied()
     }
 
-    fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+    pub(crate) fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
         let board = self.design.pcb();
         self.board_items.get(self.revision, || board_item_map(board))
     }
@@ -902,8 +921,13 @@ impl Engine {
         self.undo.len()
     }
 
+    pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
+        let entry = if redo { self.redo.last() } else { self.undo.last() }?;
+        Some((&entry.label, &entry.author))
+    }
+
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
-        if self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
+        if self.drafting.is_some() || self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
             return;
         }
         let mut merged = self.undo.drain(depth..);
@@ -949,6 +973,10 @@ impl Engine {
     }
 
     fn apply_with(&mut self, mut tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
+        if self.drafting.is_some() {
+            let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
+            return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
+        }
         self.end_route();
         let fills_dirty = tx.calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !self.dirty_zones.is_empty() {
@@ -970,6 +998,9 @@ impl Engine {
         if let Err(error) = crate::design_block::apply(&files) {
             self.put_back(pickers);
             return Err(refuse(error.0));
+        }
+        if let Some(project_file) = self.created_project(&files) {
+            self.adopt_created_project(&project_file).map_err(|error| refuse(error.to_string()))?;
         }
         let table_written = |op: &crate::design_block::FileOp| {
             matches!(op, crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
@@ -1013,6 +1044,9 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
+        if self.drafting.is_some() {
+            return None;
+        }
         self.end_route();
         let entry = self.undo.pop()?;
         let applied = self.restore(entry, "Undo", false);
@@ -1020,164 +1054,13 @@ impl Engine {
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
+        if self.drafting.is_some() {
+            return None;
+        }
         self.end_route();
         let entry = self.redo.pop()?;
         let applied = self.restore(entry, "Redo", true);
         Some(applied)
-    }
-
-    pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
-        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
-        let path = self.design.library_footprints[index].file();
-        let written = self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?;
-        self.modified.remove(&doc);
-        Ok(written)
-    }
-
-    pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
-        if self.modified.contains(&doc) { self.write_document(doc) } else { Ok(Vec::new()) }
-    }
-
-    fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
-        let path = self.design.file(doc).to_path_buf();
-        if path.as_os_str().is_empty() {
-            self.modified.remove(&doc);
-            return Ok(Vec::new());
-        }
-        crate::richio::write_text_file(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
-        if let DocId::SymbolLib(index) = doc {
-            let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
-            symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
-        }
-        self.modified.remove(&doc);
-        Ok(vec![path])
-    }
-
-    pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
-        self.save_writing_board(true).map(|(written, _)| written)
-    }
-
-    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
-        self.save_writing_board(false)
-    }
-
-    pub fn mark_unsaved(&mut self, doc: DocId) {
-        self.modified.insert(doc);
-    }
-
-    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
-        if let Some(schematic) = &self.design.schematic
-            && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
-        {
-            self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
-        }
-        if self.settings_moved && !self.modified.is_empty() {
-            self.project_modified = true;
-        }
-        let board_saved = self.modified.contains(&DocId::Board);
-        let mut written = Vec::new();
-        let mut later = LaterWrites::default();
-        while let Some(&doc) = self.modified.first() {
-            if let DocId::Footprint(_) = doc {
-                written.extend(self.save_footprint(doc)?);
-                continue;
-            }
-            let path = self.design.file(doc).to_path_buf();
-            if !board_now && !path.as_os_str().is_empty() {
-                let write = match doc {
-                    DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),
-                    DocId::Screen(index) => self.design.schematic.as_ref().map(|schematic| LaterWrite::Screen(schematic.screens[index].screen.clone(), schematic.save_context(index))),
-                    _ => None,
-                };
-                if let Some(write) = write {
-                    written.push(path.clone());
-                    later.writes.push((doc, path, write));
-                    self.modified.remove(&doc);
-                    continue;
-                }
-            }
-            written.extend(self.write_document(doc)?);
-        }
-        if board_saved {
-            written.extend(self.save_board_project()?);
-        }
-        if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
-            let written_rules = match &self.design.drc_rules {
-                Some(text) => write_replacing(&path, text),
-                None if path.exists() => std::fs::remove_file(&path),
-                None => Ok(()),
-            };
-            written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
-            self.drc_rules_modified = false;
-            written.push(path);
-        }
-        written.extend(self.save_project()?);
-        Ok((written, (!later.writes.is_empty()).then_some(later)))
-    }
-
-    fn save_board_project(&mut self) -> Result<Vec<PathBuf>, SaveError> {
-        let mut written = Vec::new();
-        if self.local_settings_moved
-            && let Some(project) = &mut self.project
-            && let Some(local) = &mut project.local_settings
-        {
-            let path = project.path.with_extension("kicad_prl");
-            local.apply_defaults();
-            write_replacing(&path, &local.write()).map_err(|error| SaveError { path: path.clone(), error })?;
-            written.push(path);
-            self.local_settings_moved = false;
-        }
-        let board_file = self.design.file(DocId::Board).to_path_buf();
-        let project_file = board_file.with_extension("kicad_pro");
-        if self.board_project_pending
-            && self.project.is_none()
-            && !project_file.exists()
-            && let Some(board) = self.design.board_snapshot()
-        {
-            let stem = board_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-            let legacy_project = std::fs::read_to_string(board_file.with_extension("pro")).ok();
-            let (project_text, local_text) = board_project::new_project_files(&board, &stem, legacy_project.as_deref());
-            let local_file = board_file.with_extension("kicad_prl");
-            write_replacing(&project_file, &project_text).map_err(|error| SaveError { path: project_file.clone(), error })?;
-            write_replacing(&local_file, &local_text).map_err(|error| SaveError { path: local_file.clone(), error })?;
-            written.extend([project_file, local_file]);
-        }
-        self.board_project_pending = false;
-        Ok(written)
-    }
-
-    pub fn use_empty_drawing_sheet(&mut self) {
-        self.design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::empty_sheet();
-        self.empty_drawing_sheet_pending = true;
-        self.project_modified = true;
-    }
-
-    pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
-        let mut written = None;
-        if self.empty_drawing_sheet_pending
-            && let Some(project) = &mut self.project
-        {
-            let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
-            if !sheet.exists() {
-                crate::richio::write_text_file(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
-            }
-            project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
-            project.schematic_drawing_sheet_file = Some(sheet);
-            self.empty_drawing_sheet_pending = false;
-        }
-        if self.project_modified
-            && let Some(project) = &mut self.project
-        {
-            if let Some(schematic) = &self.design.schematic {
-                project.file.set("schematic.variants", schematic.variants.descriptions_json());
-            }
-            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
-            write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
-            written = Some(project.path.clone());
-            self.settings_moved = false;
-        }
-        self.project_modified = false;
-        Ok(written)
     }
 
     pub fn project_modified(&self) -> bool {
@@ -1190,6 +1073,9 @@ impl Engine {
 
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+        if self.drafting.is_some() {
+            return Err(CommandError::Refused(draft::BUSY.to_string()));
+        }
         let args = Args::parse(def.args, args)?;
         self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
@@ -1310,6 +1196,10 @@ impl Engine {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
+    pub fn route_meter(&mut self) -> Option<crate::router::router_tool::RouteMeter> {
+        self.route.tool.as_mut().and_then(|tool| tool.meter())
+    }
+
     pub fn courtyard_conflicts(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
         pcb_courtyard_conflicts::moving_conflicts(self, items, offset, highlight_moved)
     }
@@ -1411,30 +1301,23 @@ impl Engine {
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
         let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take());
-        for (index, call) in calls.iter().enumerate() {
-            let result = match typed_items::run(&mut commit, &call.command, &call.args) {
-                Some(result) => result,
-                None => match find_command(&call.command) {
-                    Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
-                    None => Err(CommandError::UnknownCommand(call.command.clone())),
-                },
-            };
-            if let Err(error) = result {
+        match catch_unwind(AssertUnwindSafe(|| run_calls(&mut commit, calls))) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
                 commit.revert();
-                return Err(BatchError { index, command: call.command.clone(), error });
+                return Err(error);
             }
-        }
-        if let Err(error) = sch_wire::push_hook(&mut commit).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
-            commit.revert();
-            let index = calls.len().saturating_sub(1);
-            return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
+            Err(panic) => {
+                commit.revert();
+                resume_unwind(panic)
+            }
         }
         let Finished { mut pickers, edited, outputs, files } = commit.finish();
         let embedded_changed = pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }));
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
-            reload_bus_aliases(&mut self.design, &project.file);
+            sch_project::reload_bus_aliases(&mut self.design, &project.file);
             embedded_sheets::sync_embedded_sheets(&self.design, project);
             reload_drawing_sheet(&mut self.design, project);
         } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
@@ -1449,7 +1332,7 @@ impl Engine {
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
                 read_project_settings(&mut self.design, &project.file);
-                reload_bus_aliases(&mut self.design, &project.file);
+                sch_project::reload_bus_aliases(&mut self.design, &project.file);
             }
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
                 embedded_sheets::sync_embedded_sheets(&self.design, project);
@@ -1469,8 +1352,13 @@ impl Engine {
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
+    fn next_revision(&mut self) {
+        self.newest_revision += 1;
+        self.revision = self.newest_revision;
+    }
+
     fn record(&mut self, pickers: &[Picker]) {
-        self.revision += 1;
+        self.next_revision();
         let loaded = |picker: &&Picker| {
             matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
         };
@@ -1485,28 +1373,26 @@ impl Engine {
     }
 }
 
+fn run_calls(commit: &mut Commit, calls: &[Call]) -> Result<(), BatchError> {
+    for (index, call) in calls.iter().enumerate() {
+        let result = match typed_items::run(commit, &call.command, &call.args) {
+            Some(result) => result,
+            None => match find_command(&call.command) {
+                Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(commit, &args)),
+                None => Err(CommandError::UnknownCommand(call.command.clone())),
+            },
+        };
+        result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
+    }
+    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).map_err(|error| {
+        let index = calls.len().saturating_sub(1);
+        BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error }
+    })
+}
+
 fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
     if project.resolve_drawing_sheets() {
         design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
-    }
-}
-
-fn update_project_bus_aliases(design: &Design, file: &mut crate::project::project_file::ProjectFile) -> bool {
-    let Some(schematic) = &design.schematic else { return false };
-    let aliases = json!(sch::bus_aliases::project_bus_aliases(&schematic.bus_aliases));
-    if file.get("schematic.bus_aliases").unwrap_or(&json!({})) == &aliases {
-        return false;
-    }
-    file.set("schematic.bus_aliases", aliases);
-    true
-}
-
-fn reload_bus_aliases(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
-    let project = file.bus_aliases();
-    if let Some(schematic) = &mut design.schematic
-        && sch::bus_aliases::project_bus_aliases(&schematic.bus_aliases) != project
-    {
-        schematic.bus_aliases = sch::bus_aliases::load_bus_aliases_from_project(&project);
     }
 }
 
@@ -1537,6 +1423,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         undo: Vec::new(),
         redo: Vec::new(),
         revision: 0,
+        newest_revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
         settings_moved: false,
@@ -1549,11 +1436,14 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
+            first_save: Default::default(),
+            ax_cache: Default::default(),
     }
 }
 
@@ -1584,35 +1474,4 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
 pub fn describe(calls: &[Call]) -> String {
     let titles: Vec<&str> = calls.iter().map(|call| find_command(&call.command).map_or(call.command.as_str(), |def| def.title)).collect();
     titles.join(", ")
-}
-
-enum LaterWrite {
-    Board(std::sync::Arc<Board>),
-    Screen(crate::pcb::shared::Shared<sch::screen::Screen>, sch::SaveContext),
-}
-
-#[derive(Default)]
-pub struct LaterWrites {
-    writes: Vec<(DocId, PathBuf, LaterWrite)>,
-}
-
-impl LaterWrites {
-    pub fn documents(&self) -> Vec<DocId> {
-        self.writes.iter().map(|(doc, _, _)| *doc).collect()
-    }
-
-    pub fn write(&self) -> Result<(), SaveError> {
-        for (_, path, write) in &self.writes {
-            let text = match write {
-                LaterWrite::Board(board) => crate::pcb::write_board(board),
-                LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
-            };
-            crate::richio::write_text_file(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
-        }
-        Ok(())
-    }
-}
-
-fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    crate::settings::json_settings::atomic_write(path, text.as_bytes())
 }

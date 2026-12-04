@@ -1,0 +1,378 @@
+mod install;
+mod picture;
+mod reply;
+pub mod shell;
+mod surface;
+#[cfg(test)]
+mod tests;
+
+use std::path::Path;
+
+use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, mm, sch_mm};
+use kelvin_engine::core::{Author, CREATE_PROJECT_CALL, Call, CommandError, Engine};
+use kelvin_engine::sch::items::base64_encode;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub use picture::{Drawing, Picture, RenderArgs, Views};
+pub use reply::{Format, Out, Syntax, format_of, parse};
+pub use surface::{TOOLS, ToolDef};
+
+const DEFAULT_SEARCH_LIMIT: usize = 8;
+const AROUND_LIMIT: usize = 10;
+const DEFAULT_QUERY_LIMIT: usize = 50;
+
+#[derive(Debug, Default)]
+pub struct Reply {
+    pub text: String,
+    pub images: Vec<Vec<u8>>,
+}
+
+impl Reply {
+    fn text(text: String) -> Reply {
+        Reply { text, images: Vec::new() }
+    }
+}
+
+pub type Job = Box<dyn FnOnce(&mut Views) -> Result<Reply, String> + Send>;
+
+pub enum Started {
+    Done(Result<Reply, String>),
+    Away(Job),
+}
+
+pub fn call(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool: &str, args: Value, syntax: Syntax) -> Result<Reply, String> {
+    match start(engine, views, docs, tool, args, syntax) {
+        Started::Done(reply) => reply,
+        Started::Away(job) => job(views),
+    }
+}
+
+pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool: &str, mut args: Value, syntax: Syntax) -> Started {
+    let format = match format_of(&mut args) {
+        Ok(format) => format,
+        Err(error) => return Started::Done(Err(Out { format: Format::Toon, syntax }.error(&error))),
+    };
+    let out = Out { format, syntax };
+    let given = args.clone();
+    let answer = match (tool, engine) {
+        ("search", _) => search(docs, args, out).map(Started::done),
+        (_, None) => Err(no_design(syntax)),
+        ("summary", Some(engine)) => summary(engine, args, out).map(Started::done),
+        ("find", Some(engine)) => find(engine, args, out).map(Started::done),
+        ("check", Some(engine)) => check(engine, args, out),
+        ("render", Some(engine)) => render(engine, views, args, out),
+        ("edit", Some(engine)) => edit(engine, args, out).map(Started::done),
+        ("query", Some(engine)) => query(engine, args, out).map(Started::done),
+        ("save", Some(engine)) => save(engine, args, out).map(Started::done),
+        ("undo", Some(engine)) => undo(engine, args, out).map(Started::done),
+        _ => Err(AxError::new(Fault::NotFound, Some(tool), "no tool has this name", "tools/list names the tools")),
+    };
+    answer.unwrap_or_else(|error| Started::Done(Err(out.error(&with_choices(tool, &given, error)))))
+}
+
+const ARG_NAMES: [&str; 27] = [
+    "of", "kind", "ref", "value", "net", "layer", "near", "radius", "box", "fields", "limit", "erc", "parts", "per_rule", "view", "focus", "violation", "sheet", "annotate", "size", "calls", "preview", "name", "args",
+    "query", "detail", "redo",
+];
+const LISTED_CHOICES: usize = 4;
+
+fn with_choices(tool: &str, given: &Value, mut error: AxError) -> AxError {
+    let (Some(target), Some(def)) = (error.target.clone(), TOOLS.iter().find(|def| def.name == tool)) else { return error };
+    for choice in error.choices.iter().take(LISTED_CHOICES) {
+        let swapped = swapped(given, &target, choice);
+        let Value::Object(args) = &swapped else { continue };
+        let args: Option<Vec<(&'static str, Value)>> = args.iter().map(|(name, value)| ARG_NAMES.iter().find(|known| *known == name).map(|known| (*known, value.clone()))).collect();
+        if let (Some(args), true) = (args, &swapped != given) {
+            error.next.push(Hint { tool: def.name, why: "the same call with one of them", args });
+        }
+    }
+    error
+}
+
+fn swapped(value: &Value, target: &str, choice: &str) -> Value {
+    match value {
+        Value::String(text) if text == target || text.strip_prefix("pcb:") == Some(target) => Value::String(choice.to_owned()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| swapped(item, target, choice)).collect()),
+        Value::Object(map) => Value::Object(map.iter().map(|(key, item)| (key.clone(), swapped(item, target, choice))).collect()),
+        other => other.clone(),
+    }
+}
+
+impl Started {
+    fn done(reply: Reply) -> Started {
+        Started::Done(Ok(reply))
+    }
+}
+
+fn no_design(syntax: Syntax) -> AxError {
+    let hint = match syntax {
+        Syntax::Mcp => "open {path: \"board.kicad_pro\"} opens a project, a schematic or a board",
+        Syntax::Shell => "run in a folder that holds one .kicad_pro, or pass --project PATH",
+    };
+    AxError::new(Fault::NoDesign, None, "no design is open", hint)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenArgs {
+    path: String,
+}
+
+pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
+    let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
+    let out = Out { format, syntax };
+    let args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
+    let engine = Engine::open(Path::new(&args.path))
+        .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file")))?;
+    let summary = engine.ax().summary();
+    let text = out.text(&summary, &summary.next);
+    Ok((engine, Reply::text(text)))
+}
+
+pub fn base64(bytes: &[u8]) -> String {
+    base64_encode(bytes)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SummaryArgs {
+    #[serde(default)]
+    of: Option<String>,
+}
+
+fn summary(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    let args: SummaryArgs = parse("summary", args)?;
+    let ax = engine.ax();
+    match args.of {
+        Some(name) => {
+            let (facts, next) = ax.inspect(&name)?;
+            Ok(Reply::text(out.text(&facts, &next)))
+        }
+        None => {
+            let summary = ax.summary();
+            Ok(Reply::text(out.text(&summary, &summary.next)))
+        }
+    }
+}
+
+fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    let query: Query = parse("find", args)?;
+    let ax = engine.ax();
+    let only_near = Query { near: None, radius: None, limit: None, ..query.clone() } == Query::default();
+    if let (Some(place), true) = (&query.near, only_near) {
+        let around = ax.near(place, query.radius.unwrap_or(DEFAULT_RADIUS_MM), query.limit.unwrap_or(AROUND_LIMIT))?;
+        return Ok(Reply::text(out.text(&around, &around.next)));
+    }
+    let found = ax.find(&query)?;
+    Ok(Reply::text(out.text(&found, &found.next)))
+}
+
+fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
+    let args: CheckArgs = parse("check", args)?;
+    let job = engine.ax().check(&args)?;
+    let pages: Vec<String> = match (out.syntax, &engine.design().schematic) {
+        (Syntax::Shell, Some(schematic)) => schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect(),
+        _ => Vec::new(),
+    };
+    Ok(Started::Away(Box::new(move |_| {
+        let mut report = job.run();
+        if out.syntax == Syntax::Shell {
+            shell_render_hints(&pages, &mut report);
+        }
+        Ok(Reply::text(out.text(&report, &report.next)))
+    })))
+}
+
+fn shell_render_hints(pages: &[String], report: &mut Report) {
+    let Report { next, spots, .. } = report;
+    for hint in next.iter_mut().filter(|hint| hint.tool == "render") {
+        let n = hint.args.iter().find(|(name, _)| *name == "violation").and_then(|(_, n)| n.as_u64()).unwrap_or(0) as usize;
+        let Some(spot) = spots.get(n.wrapping_sub(1)) else { continue };
+        let (sheet, at) = (spot.sheet, spot.at);
+        let (x, y, span) = match sheet {
+            Some(_) => (sch_mm(i64::from(at.x)), sch_mm(i64::from(at.y)), 10.0),
+            None => (mm(i64::from(at.x)), mm(i64::from(at.y)), 3.0),
+        };
+        let area = json!([x - span, y - span, x + span, y + span]);
+        *hint = match sheet.and_then(|index| pages.get(index)) {
+            Some(page) => Hint::new("render", hint.why).arg("view", "schematic").arg("sheet", page.as_str()).arg("box", area),
+            None => Hint::new("render", hint.why).arg("box", area).arg("annotate", json!(["drc"])),
+        };
+    }
+}
+
+fn render(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Started, AxError> {
+    let args: RenderArgs = parse("render", args)?;
+    let reply = move |(picture, png): (Picture, Vec<u8>)| Reply { text: out.text(&picture, &[]), images: vec![png] };
+    Ok(match picture::start(engine, views, args)? {
+        Drawing::Done(picture, png) => Started::done(reply((picture, png))),
+        board => Started::Away(Box::new(move |views| board.finish(views).map(reply).map_err(|error| out.error(&error)))),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditArgs {
+    calls: Vec<Call>,
+    #[serde(default)]
+    preview: bool,
+}
+
+fn edit(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    let args: EditArgs = parse("edit", args)?;
+    if args.calls.is_empty() {
+        return Err(AxError::argument("calls", "the batch is empty", "pass at least one {command, args}"));
+    }
+    let author = Author::Agent { name: std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_owned()) };
+    let edited = facade::edit(engine, &args.calls, args.preview, author)?;
+    Ok(Reply::text(out.text(&edited, &edited.next)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueryArgs {
+    name: String,
+    #[serde(default)]
+    args: Value,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    let args: QueryArgs = parse("query", args)?;
+    if args.limit == Some(0) {
+        return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_QUERY_LIMIT}")));
+    }
+    let given = if args.args.is_null() { Value::Object(serde_json::Map::new()) } else { args.args };
+    let resolved = engine.ax().resolve_query(&args.name, &given)?;
+    let value = engine.query(&args.name, &resolved).map_err(|error| match error {
+        CommandError::UnknownCommand(_) => facade::unknown_name(AxError::new(Fault::NotFound, Some(&args.name), "no engine query has this name", ""), &args.name, "query"),
+        CommandError::Argument { name, reason } => AxError::argument(&name, reason, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("detail", true)),
+        other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
+    })?;
+    let limit = args.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
+    let (value, cut) = trimmed(value, limit);
+    let next = if cut { vec![Hint::new("query", "the same query with a higher limit").arg("name", args.name.as_str()).arg("args", given).arg("limit", limit * 4)] } else { Vec::new() };
+    Ok(Reply::text(out.text(&value, &next)))
+}
+
+fn trimmed(value: Value, limit: usize) -> (Value, bool) {
+    let cut_list = |items: Vec<Value>| {
+        let total = items.len();
+        let shown: Vec<Value> = items.into_iter().take(limit).collect();
+        json!({ "showing": format!("{} of {total}", shown.len()), "items": shown })
+    };
+    match value {
+        Value::Array(items) if items.len() > limit => (cut_list(items), true),
+        Value::Object(fields) => {
+            let mut cut = false;
+            let fields = fields
+                .into_iter()
+                .map(|(key, field)| match field {
+                    Value::Array(items) if items.len() > limit => {
+                        cut = true;
+                        (key, cut_list(items))
+                    }
+                    field => (key, field),
+                })
+                .collect();
+            (Value::Object(fields), cut)
+        }
+        value => (value, false),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SearchArgs {
+    query: String,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    detail: bool,
+}
+
+#[derive(Serialize)]
+struct Searched {
+    matches: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    showing: Option<String>,
+    results: Vec<Found>,
+}
+
+#[derive(Serialize)]
+struct Found {
+    name: String,
+    via: &'static str,
+    about: String,
+}
+
+#[derive(Serialize)]
+struct Detailed {
+    matches: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    showing: Option<String>,
+    results: Vec<Doc>,
+}
+
+fn first_sentence(text: &str) -> &str {
+    text.find(". ").map_or(text, |end| &text[..=end])
+}
+
+fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
+    let args: SearchArgs = parse("search", args)?;
+    if args.limit == Some(0) {
+        return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_SEARCH_LIMIT}")));
+    }
+    let limit = args.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
+    let (matches, results) = facade::search(docs, &args.query, limit);
+    if matches == 0 {
+        return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
+    }
+    let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
+    let exact = results.iter().find(|doc| doc.name == args.query.trim()).copied();
+    match (args.detail, exact) {
+        (false, Some(doc)) => return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![doc.clone()] }, &[]))),
+        (true, _) => return Ok(Reply::text(out.text(&Detailed { matches, showing, results: results.into_iter().cloned().collect() }, &[]))),
+        (false, None) => {}
+    }
+    let first = results[0].name.clone();
+    let results = results.into_iter().map(|doc| Found { name: doc.name.clone(), via: doc.via, about: first_sentence(&doc.about).to_owned() }).collect();
+    let next = vec![Hint::new("search", "the arguments of one of them").arg("query", first)];
+    Ok(Reply::text(out.text(&Searched { matches, showing, results }, &next)))
+}
+
+#[derive(Serialize)]
+struct Saved {
+    written: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+}
+
+fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    parse::<NoArgs>("save", args)?;
+    let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let warning = engine.save_warning(&written);
+    let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
+    let dir = engine.design().dir.clone();
+    let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
+    Ok(Reply::text(out.text(&Saved { written, warning }, &next)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoArgs {
+    #[serde(default)]
+    redo: bool,
+}
+
+fn undo(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    let args: UndoArgs = parse("undo", args)?;
+    let (edited, _) = facade::undo(engine, args.redo, None)?;
+    Ok(Reply::text(out.text(&edited, &edited.next)))
+}

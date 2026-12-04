@@ -305,7 +305,7 @@ pub fn run(s: &mut State) {
             if job.opens {
                 opens = files.first().map(PathBuf::from);
             }
-            let wrote = if job.opens { format!("Imported into {} and reloaded it.", count(&files)) } else { format!("Wrote {} into {}.", count(&files), first.display()) };
+            let wrote = if job.opens { format!("Imported into {} and reloaded it.", count(&files)) } else { wrote_into(&files, &first) };
             (wrote, notes)
         }),
         None => {
@@ -343,7 +343,7 @@ pub fn poll(s: &mut State) -> bool {
     };
     let first = PathBuf::from(export.path.text.trim());
     export.running = None;
-    let written = result.map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes));
+    let written = result.map(|(files, notes)| (wrote_into(&files, &first), notes));
     conclude(s, written, None);
     true
 }
@@ -361,24 +361,30 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
             if kept.is_none() {
                 s.toast(title, if report || notes.is_empty() { wrote.clone() } else { format!("{wrote} {}", notes.join(" ")) }, false);
             }
-            if let Some(project) = opens {
-                let imported_schematic = spec.job.is_some_and(|job| job.name == "project.import_schematic");
-                if s.manager.project() == Some(project.as_path()) {
-                    let view = s.ui.view;
-                    s.switch_project(Some(project));
-                    s.keep_view = Some(view);
-                } else {
-                    crate::project_manager::open(s, &project, false);
+            let report = move |s: &mut State| {
+                if let Some(mut form) = kept.take() {
+                    form.outcome = Outcome::Ready(wrote);
+                    if let Some(export) = form.export.as_mut() {
+                        export.log = Some(notes);
+                    }
+                    s.palette.form = Some(form);
+                    s.ui.palette_open = true;
                 }
+            };
+            let Some(project) = opens else { return report(s) };
+            let imported_schematic = spec.job.is_some_and(|job| job.name == "project.import_schematic");
+            if s.manager.project() == Some(project.as_path()) {
+                let view = s.ui.view;
+                s.switch_project(Some(project));
+                s.keep_view = Some(view);
                 s.empty_drawing_sheet_pending = imported_schematic;
-            }
-            if let Some(mut form) = kept.take() {
-                form.outcome = Outcome::Ready(wrote);
-                if let Some(export) = form.export.as_mut() {
-                    export.log = Some(notes);
-                }
-                s.palette.form = Some(form);
-                s.ui.palette_open = true;
+                report(s);
+            } else {
+                s.before_leaving_the_project(move |s| {
+                    crate::project_manager::open_in_place(s, crate::project_manager::project_of(&project), false);
+                    s.empty_drawing_sheet_pending = imported_schematic;
+                    report(s);
+                });
             }
         }
         Err(message) => {
@@ -387,6 +393,13 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 crate::shell::import::choose_project(s, choices);
             }
         }
+    }
+}
+
+fn wrote_into(files: &[String], target: &Path) -> String {
+    match files {
+        [one] if Path::new(one) == target => format!("Wrote {}.", target.display()),
+        _ => format!("Wrote {} into {}.", count(files), target.display()),
     }
 }
 

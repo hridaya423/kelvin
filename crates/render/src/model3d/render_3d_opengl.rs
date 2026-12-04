@@ -675,23 +675,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         draws: Vec::new(),
         commands: vec![Command::Background],
     };
-    let camera_pos = camera.pos;
-    let zpos = if camera_pos[2] > 0.0 {
-        camera_pos[2].max(0.5) + camera_pos[2] * camera_pos[2]
-    } else {
-        camera_pos[2].min(-0.5) - camera_pos[2] * camera_pos[2]
-    };
-    let vector_light = spherical_to_cartesian(std::f32::consts::PI * 0.03, std::f32::consts::PI * 0.25);
-    let uniform = FrameUniform {
-        view: camera.view_matrix,
-        projection: glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix),
-        light0: glm::mul_vec4(&camera.view_matrix, [camera_pos[0], camera_pos[1], zpos, 1.0]),
-        light1: [vector_light[0], vector_light[1], vector_light[2], 0.0],
-        light2: [vector_light[0], vector_light[1], -vector_light[2], 0.0],
-        background_top: premultiply_alpha(adapter.bg_color_top),
-        background_bottom: premultiply_alpha(adapter.bg_color_bot),
-        viewport: [camera.window_size[0] as f32, camera.window_size[1] as f32, 0.0, 0.0],
-    };
+    let uniform = scene_uniform(adapter, camera);
     let cfg = &adapter.cfg;
     let layer_flags = adapter.visible_layers();
     let skip_thickness = is_moving && cfg.render_opengl_thickness_disable_on_move;
@@ -813,6 +797,33 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         recorder.draw_lines(lines, glm::IDENTITY, 1.0, true);
     }
     let navigator = navigator.filter(|_| cfg.render_show_navigator).and_then(|gizmo| render_navigator(&mut recorder, gizmo, camera, &uniform));
+    Frame { uniform, draws: recorder.draws, commands: recorder.commands, navigator }
+}
+
+fn scene_uniform(adapter: &BoardAdapter, camera: &TrackBall) -> FrameUniform {
+    let camera_pos = camera.pos;
+    let zpos = if camera_pos[2] > 0.0 {
+        camera_pos[2].max(0.5) + camera_pos[2] * camera_pos[2]
+    } else {
+        camera_pos[2].min(-0.5) - camera_pos[2] * camera_pos[2]
+    };
+    let vector_light = spherical_to_cartesian(std::f32::consts::PI * 0.03, std::f32::consts::PI * 0.25);
+    FrameUniform {
+        view: camera.view_matrix,
+        projection: glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix),
+        light0: glm::mul_vec4(&camera.view_matrix, [camera_pos[0], camera_pos[1], zpos, 1.0]),
+        light1: [vector_light[0], vector_light[1], vector_light[2], 0.0],
+        light2: [vector_light[0], vector_light[1], -vector_light[2], 0.0],
+        background_top: premultiply_alpha(adapter.bg_color_top),
+        background_bottom: premultiply_alpha(adapter.bg_color_bot),
+        viewport: [camera.window_size[0] as f32, camera.window_size[1] as f32, 0.0, 0.0],
+    }
+}
+
+pub fn redraw_navigator(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: &SpheresGizmo) -> Frame {
+    let mut recorder = Recorder { lists, state, materials: setup_materials(adapter), material: DrawUniform::default(), offset: Offset::None, draws: Vec::new(), commands: Vec::new() };
+    let uniform = scene_uniform(adapter, camera);
+    let navigator = Some(navigator).filter(|_| adapter.cfg.render_show_navigator).and_then(|gizmo| render_navigator(&mut recorder, gizmo, camera, &uniform));
     Frame { uniform, draws: recorder.draws, commands: recorder.commands, navigator }
 }
 

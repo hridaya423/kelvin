@@ -121,7 +121,7 @@ pub fn archive(src_dir: &Path, dest_file: &Path, verbose: bool, include_extra: b
         }
     }
     let bytes = zip.finish();
-    std::fs::write(dest_file, &bytes).map_err(|error| ArchiveError::Create { path: dest_file.to_path_buf(), error })?;
+    crate::atomic_file::write(dest_file, &bytes).map_err(|error| ArchiveError::Create { path: dest_file.to_path_buf(), error })?;
     if verbose {
         reports.push(Report::Info(format!(
             "Zip archive '{}' created ({} uncompressed, {} compressed).",

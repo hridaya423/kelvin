@@ -119,5 +119,5 @@ pub(crate) fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new
         generator_version: GENERATOR_VERSION.to_string(),
         symbols: converted,
     };
-    crate::richio::write_text_file(Path::new(&new_path), &write_symbol_lib(&library)).is_ok()
+    crate::atomic_file::write_text(Path::new(&new_path), &write_symbol_lib(&library)).is_ok()
 }

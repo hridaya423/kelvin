@@ -25,7 +25,7 @@ fn demo_copy(name: &str) -> Option<(PathBuf, State)> {
 
 #[test]
 fn running_the_schematic_plots_two_voltages_and_a_click_adds_and_removes_a_signal() {
-    let Some((directory, mut s)) = demo_copy("run") else { return };
+    let Some((directory, mut s)) = demo_copy("run") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let simulator = s.simulator.as_ref().unwrap();
@@ -46,7 +46,7 @@ fn running_the_schematic_plots_two_voltages_and_a_click_adds_and_removes_a_signa
 
 #[test]
 fn a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log() {
-    let Some((directory, mut s)) = demo_copy("bogus") else { return };
+    let Some((directory, mut s)) = demo_copy("bogus") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".bogus");
     s.simulator_run();
@@ -60,7 +60,7 @@ fn a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log() {
 
 #[test]
 fn a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_clears_it() {
-    let Some((directory, mut s)) = demo_copy("missing") else { return };
+    let Some((directory, mut s)) = demo_copy("missing") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.dll");
     s.simulator_use_path();
@@ -77,7 +77,7 @@ fn a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_cle
 
 #[test]
 fn a_probe_click_on_a_wire_plots_its_voltage_and_a_click_on_nothing_plots_nothing() {
-    let Some((directory, mut s)) = demo_copy("probe") else { return };
+    let Some((directory, mut s)) = demo_copy("probe") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let before = s.simulator.as_ref().unwrap().chosen.clone();
@@ -105,7 +105,7 @@ fn a_probe_click_on_a_wire_plots_its_voltage_and_a_click_on_nothing_plots_nothin
 
 #[test]
 fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused() {
-    let Some((directory, mut s)) = demo_copy("tune") else { return };
+    let Some((directory, mut s)) = demo_copy("tune") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let first = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
@@ -126,7 +126,7 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
 
 #[test]
 fn a_multi_run_tuner_plots_one_trace_for_each_step_and_the_single_run_mode_brings_back_one() {
-    let Some((directory, mut s)) = demo_copy("multi-run") else { return };
+    let Some((directory, mut s)) = demo_copy("multi-run") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let signals = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len();
@@ -151,7 +151,7 @@ fn a_multi_run_tuner_plots_one_trace_for_each_step_and_the_single_run_mode_bring
 
 #[test]
 fn the_steps_arrows_change_the_steps_by_one_and_never_go_below_two() {
-    let Some((directory, mut s)) = demo_copy("steps-arrows") else { return };
+    let Some((directory, mut s)) = demo_copy("steps-arrows") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_tune("R1", None);
@@ -170,7 +170,7 @@ fn the_steps_arrows_change_the_steps_by_one_and_never_go_below_two() {
 
 #[test]
 fn a_tuner_field_takes_its_text_when_it_loses_focus() {
-    let Some((directory, mut s)) = demo_copy("tuner-blur") else { return };
+    let Some((directory, mut s)) = demo_copy("tuner-blur") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_tune("R1", None);
@@ -189,7 +189,7 @@ fn a_tuner_field_takes_its_text_when_it_loses_focus() {
 
 #[test]
 fn a_long_run_stops_on_request_and_keeps_the_plot_that_the_run_had_reached() {
-    let Some((directory, mut s)) = demo_copy("stop") else { return };
+    let Some((directory, mut s)) = demo_copy("stop") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let before = s.simulator.as_ref().unwrap().run.clone();
@@ -208,7 +208,7 @@ fn a_long_run_stops_on_request_and_keeps_the_plot_that_the_run_had_reached() {
 
 #[test]
 fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
-    let Some((directory, mut s)) = demo_copy("tabs") else { return };
+    let Some((directory, mut s)) = demo_copy("tabs") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let first = sim(&mut s).run.as_ref().unwrap().command.clone();
@@ -237,7 +237,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
 
 #[test]
 fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_closes() {
-    let Some((directory, mut s)) = demo_copy("op") else { return };
+    let Some((directory, mut s)) = demo_copy("op") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".op");
     s.simulator_run();
@@ -261,7 +261,7 @@ fn mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view() {
 #[test]
 fn legend_dotted_and_dark_plot_flip_the_look_of_the_plot() {
     use crate::simulator::Panel;
-    let Some((directory, mut s)) = demo_copy("look") else { return };
+    let Some((directory, mut s)) = demo_copy("look") else { return crate::test_skip::skipped() };
     s.open_simulator();
     let before = sim(&mut s).shown_look();
     for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
@@ -279,7 +279,7 @@ fn legend_dotted_and_dark_plot_flip_the_look_of_the_plot() {
 #[test]
 fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some((directory, mut s)) = demo_copy("export") else { return };
+    let Some((directory, mut s)) = demo_copy("export") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".ac dec 20 10 10meg");
     s.simulator_run();
@@ -308,7 +308,7 @@ fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item(
 
 #[test]
 fn a_measurement_shows_its_value_and_a_user_signal_plots_and_both_survive_the_workbook() {
-    let Some((directory, mut s)) = demo_copy("measure") else { return };
+    let Some((directory, mut s)) = demo_copy("measure") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
     s.simulator_run();
@@ -354,7 +354,7 @@ fn a_measurement_shows_its_value_and_a_user_signal_plots_and_both_survive_the_wo
 fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_changes_the_digits() {
     use crate::shell::palette::menu::{Pick, Row};
     use crate::simulator::menu::SimPick;
-    let Some((directory, mut s)) = demo_copy("signal-menu") else { return };
+    let Some((directory, mut s)) = demo_copy("signal-menu") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
     s.simulator_run();
@@ -391,7 +391,7 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
 #[test]
 fn a_menu_measurement_covers_every_selected_signal_row_and_a_plain_click_plots_and_clears_the_selection() {
     use crate::shell::palette::menu::{Pick, Row};
-    let Some((directory, mut s)) = demo_copy("signal-selection") else { return };
+    let Some((directory, mut s)) = demo_copy("signal-selection") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
     s.simulator_run();
@@ -425,7 +425,7 @@ fn a_menu_measurement_covers_every_selected_signal_row_and_a_plain_click_plots_a
 
 #[test]
 fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook() {
-    let Some((directory, mut s)) = demo_copy("cursors-three") else { return };
+    let Some((directory, mut s)) = demo_copy("cursors-three") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let at = sim(&mut s).run.as_ref().unwrap().traces[0].x[10];
@@ -458,7 +458,7 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
 #[test]
 fn a_cursor_sits_on_one_signal_and_the_workbook_keeps_its_signal_and_the_units_of_its_formats() {
     use crate::simulator::menu::SimPick;
-    let Some((directory, mut s)) = demo_copy("cursor-signal") else { return };
+    let Some((directory, mut s)) = demo_copy("cursor-signal") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let signals: Vec<String> = sim(&mut s).run.as_ref().unwrap().traces.iter().map(|trace| trace.signal.clone()).collect();
@@ -496,7 +496,7 @@ fn a_cursor_sits_on_one_signal_and_the_workbook_keeps_its_signal_and_the_units_o
 
 #[test]
 fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_view() {
-    let Some((directory, mut s)) = demo_copy("wheel") else { return };
+    let Some((directory, mut s)) = demo_copy("wheel") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     let wheel = |s: &mut State, dy: f32, ctrl: bool| {
@@ -541,7 +541,7 @@ fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_v
 
 #[test]
 fn the_plot_zoom_actions_zoom_one_axis_about_the_centre_and_undo_and_redo_walk_the_zoom_stack() {
-    let Some((directory, mut s)) = demo_copy("plot-zoom") else { return };
+    let Some((directory, mut s)) = demo_copy("plot-zoom") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.run(Action::ZoomInHorizontally);
     assert!(sim(&mut s).look.view_x.is_none(), "without a plot nothing zooms");
@@ -588,7 +588,7 @@ fn the_plot_zoom_actions_zoom_one_axis_about_the_centre_and_undo_and_redo_walk_t
 
 #[test]
 fn the_analysis_form_writes_the_command_of_each_page_and_reads_it_back() {
-    let Some((directory, mut s)) = demo_copy("analysis") else { return };
+    let Some((directory, mut s)) = demo_copy("analysis") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(false);
@@ -633,7 +633,7 @@ fn the_analysis_form_writes_the_command_of_each_page_and_reads_it_back() {
 
 #[test]
 fn the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands() {
-    let Some((directory, mut s)) = demo_copy("analysis-pages") else { return };
+    let Some((directory, mut s)) = demo_copy("analysis-pages") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(true);
@@ -678,7 +678,7 @@ fn the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands() {
 
 #[test]
 fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() {
-    let Some((directory, mut s)) = demo_copy("analysis-settings") else { return };
+    let Some((directory, mut s)) = demo_copy("analysis-settings") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     assert!(sim(&mut s).run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")));
@@ -703,7 +703,7 @@ fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() 
 
 #[test]
 fn the_fft_signal_filter_uses_the_pattern_matcher_of_kicad_on_upper_case_names() {
-    let Some((directory, mut s)) = demo_copy("fft-filter") else { return };
+    let Some((directory, mut s)) = demo_copy("fft-filter") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(true);
@@ -727,7 +727,7 @@ fn the_fft_signal_filter_uses_the_pattern_matcher_of_kicad_on_upper_case_names()
 
 #[test]
 fn the_compatibility_mode_of_the_form_is_kept_and_reaches_the_run() {
-    let Some((directory, mut s)) = demo_copy("compat") else { return };
+    let Some((directory, mut s)) = demo_copy("compat") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(false);
@@ -746,7 +746,7 @@ fn the_compatibility_mode_of_the_form_is_kept_and_reaches_the_run() {
 #[test]
 fn the_margins_of_the_form_move_the_frame_of_the_plot() {
     use crate::simulator::plot::{self, Margins};
-    let Some((directory, mut s)) = demo_copy("margins") else { return };
+    let Some((directory, mut s)) = demo_copy("margins") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(false);
@@ -771,7 +771,7 @@ fn the_margins_of_the_form_move_the_frame_of_the_plot() {
 #[test]
 fn each_tab_keeps_its_own_plot_setup_and_the_workbook_brings_it_back() {
     use crate::simulator::plot::Margins;
-    let Some((directory, mut s)) = demo_copy("tab-setup") else { return };
+    let Some((directory, mut s)) = demo_copy("tab-setup") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     s.simulator_analysis_open(false);
@@ -824,7 +824,7 @@ fn schematic_copy(name: &str) -> Option<(PathBuf, State)> {
 
 #[test]
 fn the_signal_menu_and_the_user_signal_scenes_do_not_panic_when_ngspice_is_not_found() {
-    let Some((directory, mut s)) = schematic_copy("nongspice") else { return };
+    let Some((directory, mut s)) = schematic_copy("nongspice") else { return crate::test_skip::skipped() };
     s.open_simulator();
     sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.dll");
     s.simulator_use_path();
@@ -840,7 +840,7 @@ fn the_signal_menu_and_the_user_signal_scenes_do_not_panic_when_ngspice_is_not_f
 #[test]
 fn save_workbook_as_asks_for_a_file_and_save_workbook_then_writes_that_file() {
     use super::keymap::Action;
-    let Some((directory, mut s)) = schematic_copy("saveas") else { return };
+    let Some((directory, mut s)) = schematic_copy("saveas") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.run(Action::SimSaveWorkbookAs);
     assert!(s.take_workbook_save_as(&mut rune::Tx::default()), "the file dialog is requested");
@@ -857,7 +857,7 @@ fn save_workbook_as_asks_for_a_file_and_save_workbook_then_writes_that_file() {
 
 #[test]
 fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_spice() {
-    let Some((directory, mut s)) = schematic_copy("usersignal") else { return };
+    let Some((directory, mut s)) = schematic_copy("usersignal") else { return crate::test_skip::skipped() };
     s.open_simulator();
     let signals = |s: &mut State| sim(s).user_signals.clone();
     sim(&mut s).signal_input = rune::TextEdit::new("V(/out) * 2");
@@ -883,7 +883,7 @@ fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_s
 
 #[test]
 fn the_user_signals_are_written_into_the_workbook_and_come_back_with_open_workbook() {
-    let Some((directory, mut s)) = schematic_copy("usersignal-file") else { return };
+    let Some((directory, mut s)) = schematic_copy("usersignal-file") else { return crate::test_skip::skipped() };
     s.open_simulator();
     for expression in ["V(/out) * 2", "abs(V(/out))"] {
         sim(&mut s).signal_input = rune::TextEdit::new(expression);
@@ -905,7 +905,7 @@ fn the_user_signals_are_written_into_the_workbook_and_come_back_with_open_workbo
 
 #[test]
 fn the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces() {
-    let Some((directory, mut s)) = demo_copy("live") else { return };
+    let Some((directory, mut s)) = demo_copy("live") else { return crate::test_skip::skipped() };
     s.open_simulator();
     s.simulator_run();
     assert!(!s.simulator.as_ref().unwrap().chosen.is_empty());

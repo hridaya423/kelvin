@@ -2,30 +2,49 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, CREATE_PROJECT_CALL, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
+use kelvin_cli::ax::{self, Syntax, TOOLS, Views};
+use kelvin_engine::ax::{Doc, engine_docs};
+use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
+use crate::plugin_tools;
 use crate::mcp::{self, Tool, ToolOutput};
 use crate::render;
 
-#[derive(Default)]
 pub struct Session {
-    engine: Option<Engine>,
+    pub(crate) engine: Option<Engine>,
+    pub(crate) views: Views,
+    docs: Vec<Doc>,
+    pub(crate) plugins: kelvin_cli::codemode::Plugins,
 }
 
-pub fn serve(project: Option<&str>) -> i32 {
-    let mut session = Session::default();
-    if let Some(project) = project {
-        match Engine::open(Path::new(project)) {
-            Ok(engine) => session.engine = Some(engine),
-            Err(error) => {
-                eprintln!("{error}");
-                return 1;
-            }
-        }
+pub struct Extension {
+    pub tools: fn() -> Vec<Tool<Session>>,
+    pub docs: fn() -> Vec<Doc>,
+}
+
+pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools, docs: plugin_tools::docs }];
+
+impl Session {
+    fn new(engine: Option<Engine>) -> Session {
+        let mut docs = engine_docs();
+        docs.extend(EXTENSIONS.iter().flat_map(|extension| (extension.docs)()));
+        Session { engine, views: Views::default(), docs, plugins: Default::default() }
     }
+}
+
+pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
+    let engine = match project.map(|project| Engine::open(Path::new(project))).transpose() {
+        Ok(engine) => engine,
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    let mut session = Session::new(engine);
+    let tools = if full_tools { tools() } else { agent_tools() };
     let stdin = std::io::stdin();
-    match mcp::serve(&mut session, &tools(), stdin.lock(), std::io::stdout().lock()) {
+    match mcp::serve(&mut session, &tools, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");
@@ -34,7 +53,37 @@ pub fn serve(project: Option<&str>) -> i32 {
     }
 }
 
+pub fn agent_tools() -> Vec<Tool<Session>> {
+    let mut tools: Vec<Tool<Session>> = TOOLS
+        .iter()
+        .map(|def| Tool {
+            name: def.name.to_owned(),
+            description: def.description.to_owned(),
+            input_schema: (def.schema)(),
+            call: if def.name == "open" { agent_open } else { agent_call },
+        })
+        .collect();
+    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()));
+    tools
+}
+
+fn agent_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    ax::call(session.engine.as_mut(), &mut session.views, &session.docs, tool, args, Syntax::Mcp).map(output_of)
+}
+
+fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    let (engine, reply) = ax::open(args, Syntax::Mcp)?;
+    session.engine = Some(engine);
+    session.views = Views::default();
+    Ok(output_of(reply))
+}
+
+fn output_of(reply: ax::Reply) -> ToolOutput {
+    ToolOutput { text: reply.text, png_base64: reply.images.iter().map(|png| ax::base64(png)).collect() }
+}
+
 const ATTACH_PORT: u16 = 47913;
+const PROPOSAL_NOTE: &str = " In an attached session the change is a proposal: the call returns when the user accepts or rejects it.";
 
 pub struct Remote {
     reader: BufReader<TcpStream>,
@@ -42,11 +91,16 @@ pub struct Remote {
 }
 
 pub fn attach(port: Option<&str>) -> i32 {
-    let port = port
-        .map(str::to_string)
-        .or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok())
-        .map_or(Ok(ATTACH_PORT), |p| p.parse::<u16>())
-        .unwrap_or(ATTACH_PORT);
+    let port = match port.map(str::to_string).or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok()) {
+        None => ATTACH_PORT,
+        Some(word) => match word.parse::<u16>() {
+            Ok(port) => port,
+            Err(_) => {
+                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {ATTACH_PORT}");
+                return 2;
+            }
+        },
+    };
     let stream = match TcpStream::connect(("127.0.0.1", port)) {
         Ok(stream) => stream,
         Err(error) => {
@@ -66,15 +120,15 @@ pub fn attach(port: Option<&str>) -> i32 {
         eprintln!("{error}");
         return 1;
     }
-    let edits: Vec<String> = COMMANDS.iter().map(|def| tool_name(def.name)).chain(["apply_batch".to_string()]).collect();
-    let tools: Vec<Tool<Remote>> = tools()
-        .into_iter()
-        .filter(|tool| tool.name != "open" && tool.name != "render" && !PROJECT_OPS.iter().any(|def| tool_name(def.name) == tool.name))
-        .map(|tool| {
-            let review = if edits.contains(&tool.name) { " In an attached session the change is a proposal: the call returns when the user accepts or rejects it." } else { "" };
-            Tool { description: format!("{}{review}", tool.description), name: tool.name, input_schema: tool.input_schema, call: forward }
+    let mut tools: Vec<Tool<Remote>> = TOOLS
+        .iter()
+        .filter(|def| def.name != "open")
+        .map(|def| {
+            let note = if def.name == "edit" { PROPOSAL_NOTE } else { "" };
+            Tool { name: def.name.to_owned(), description: format!("{}{note}", def.description), input_schema: (def.schema)(), call: forward }
         })
         .collect();
+    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()).map(|tool| Tool { name: tool.name, description: format!("{}{PROPOSAL_NOTE}", tool.description), input_schema: tool.input_schema, call: forward }));
     let stdin = std::io::stdin();
     match mcp::serve(&mut remote, &tools, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
@@ -92,9 +146,15 @@ fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, S
         return Err("the app closed the session".to_string());
     }
     let reply: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
-    match reply.get("error") {
-        Some(message) => Err(message.as_str().unwrap_or("the app refused the call").to_string()),
-        None => Ok(ToolOutput::json(reply["ok"].clone())),
+    if let Some(message) = reply.get("error") {
+        return Err(message.as_str().unwrap_or("the app refused the call").to_string());
+    }
+    match (reply["ok"]["text"].as_str(), reply["ok"]["png_base64"].as_array()) {
+        (Some(text), pngs) => Ok(ToolOutput {
+            text: text.to_owned(),
+            png_base64: pngs.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+        }),
+        (None, _) => Ok(ToolOutput::json(reply["ok"].clone())),
     }
 }
 
@@ -145,15 +205,9 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
         tool(
             "save",
-            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written. A schematic opened without a project file loses its bus aliases on the save, as in KiCad; the reply's `warnings` names them and the call that keeps them.",
+            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written. A schematic without a project file loses its bus aliases on the save, as in KiCad; `warnings` names them and the command that keeps them.",
             no_args(),
             save,
-        ),
-        tool(
-            CREATE_PROJECT_CALL,
-            "Creates <name>.kicad_pro and <name>.kicad_prl beside a schematic that was opened without a project file, as KiCad's Save As with \"Create a new project for this schematic\" writes them, holding the schematic's bus aliases, so that the next save keeps them. Refuses when a project is open or the project file exists. Returns the files written.",
-            no_args(),
-            create_project,
         ),
         tool("undo", "Undoes the last change and returns its revision and diff.", no_args(), undo),
         tool("redo", "Redoes the last undone change and returns its revision and diff.", no_args(), redo),
@@ -171,6 +225,7 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
     ];
     tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
+    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()));
     tools.extend(QUERIES.iter().chain(VCS_QUERIES).map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(VCS_COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), vcs_command)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
@@ -195,26 +250,17 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
     output(summary)
 }
 
-fn written_names(engine: &Engine, written: &[std::path::PathBuf]) -> Vec<String> {
-    let dir = &engine.design().dir;
-    written.iter().map(|path| path.strip_prefix(dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect()
-}
-
 fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {
     let engine = engine(session)?;
-    let warning = engine.save_warning();
     let written = engine.save().map_err(|error| error.to_string())?;
-    let mut reply = json!({ "written": written_names(engine, &written) });
-    if let Some(warning) = warning {
+    let dir = engine.design().dir.clone();
+    let names: Vec<String> =
+        written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
+    let mut reply = json!({ "written": names });
+    if let Some(warning) = engine.save_warning(&written) {
         reply["warnings"] = json!([warning]);
     }
     output(reply)
-}
-
-fn create_project(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> {
-    let engine = engine(session)?;
-    let written = engine.create_schematic_project().map_err(|error| error.to_string())?;
-    output(json!({ "written": written_names(engine, &written) }))
 }
 
 fn render(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {

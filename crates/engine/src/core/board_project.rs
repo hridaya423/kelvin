@@ -1,10 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (BOARD::SetProject: with m_LegacyNetclassesLoaded the net classes of the board
 // replace those of the project, and with m_LegacyDesignSettingsLoaded the design settings of the board, which hold the
-// constructor values of pcbnew/board_design_settings.cpp and the values of the board file, replace those of the
-// project), pcbnew/files.cpp (PCB_EDIT_FRAME::OpenProjectFiles: the legacy view moves to the local settings and the
-// inferred copper edge clearance; PCB_EDIT_FRAME::SavePcbFile: a board without a project file gets <name>.kicad_pro and
+// constructor values of pcbnew/board_design_settings.cpp and the values of the board file, replace the keys that they
+// own in those of the project, as NESTED_SETTINGS::SaveToFile merges them with update()), pcbnew/files.cpp
+// (PCB_EDIT_FRAME::OpenProjectFiles: the legacy view moves to the local settings and the inferred copper edge
+// clearance; PCB_EDIT_FRAME::SavePcbFile: a board without a project file gets <name>.kicad_pro and
 // <name>.kicad_prl through SETTINGS_MANAGER::SaveProjectAs) and common/project/project_file.cpp (the project of a
 // board that has only a legacy <name>.pro).
+
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -14,6 +17,7 @@ use crate::pcb::net_settings::NetSettings;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
+use super::{DocId, Engine, SaveError};
 use super::project_import_settings::{apply_loaded_net_settings, infer_legacy_edge_clearance};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -35,7 +39,11 @@ pub(super) fn legacy_settings_loaded(board: &Board) -> bool {
 fn store_legacy_design_settings(project: &mut ProjectFile, board: &Board) {
     let legacy = &board.legacy;
     let set = |project: &mut ProjectFile, key: &str, value: Value| project.set(&format!("{DESIGN_SETTINGS}.{key}"), value);
-    project.set(DESIGN_SETTINGS, json!({ "meta": { "filename": "board_design_settings.json" } }));
+    let owned = crate::project::project_file::defaults::board_design_settings();
+    let mut kept: serde_json::Map<String, Value> = project.get(DESIGN_SETTINGS).and_then(Value::as_object).cloned().unwrap_or_default();
+    kept.retain(|key, _| owned.get(key).is_none());
+    kept.insert("meta".into(), json!({ "filename": "board_design_settings.json" }));
+    project.set(DESIGN_SETTINGS, Value::Object(kept));
     let rules = [
         ("min_clearance", legacy.min_clearance),
         ("min_track_width", legacy.track_min_width),
@@ -99,17 +107,61 @@ pub(super) fn set_project(project: &mut ProjectFile, board: &Board) {
     }
 }
 
-pub(super) fn new_project_files(board: &Board, stem: &str, legacy_project: Option<&str>) -> (String, String) {
-    let mut project = legacy_project.map_or_else(|| ProjectFile::parse("{}").expect("an empty object parses"), ProjectFile::migrate_from_legacy);
+pub(super) fn new_project_files(board: &Board, stem: &str, legacy_project: Option<(&str, &Path)>) -> (String, String) {
+    let mut project = match legacy_project {
+        Some((text, legacy_file)) => {
+            let mut migrated = ProjectFile::migrate_from_legacy(text, legacy_file);
+            migrated.load_migrated_board_settings();
+            migrated
+        }
+        None => ProjectFile::parse("{}").expect("an empty object parses"),
+    };
     project.set("meta.filename", json!(format!("{stem}.kicad_pro")));
     project.set(&format!("{DESIGN_SETTINGS}.defaults.pads"), json!({ "width": 1.27, "height": 1.27, "drill": 0.8 }));
     set_project(&mut project, board);
     project.complete_for_save(stem);
     project.set("meta.version", json!(3));
-    project.set("schematic.top_level_sheets", json!([]));
+    if legacy_project.is_none() {
+        project.set("schematic.top_level_sheets", json!([]));
+    }
     let mut local = LocalSettings::new_default("");
     local.set_legacy_view(board.legacy.visible_layers, board.legacy.visible_items.as_ref());
     local.apply_defaults();
     local.set("meta.filename", json!(format!("{stem}.kicad_prl")));
     (project.write(), local.write())
+}
+
+impl Engine {
+    pub(super) fn save_board_project(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        let mut written = Vec::new();
+        if self.local_settings_moved
+            && let Some(project) = &mut self.project
+            && let Some(local) = &mut project.local_settings
+        {
+            let path = project.path.with_extension("kicad_prl");
+            local.apply_defaults();
+            crate::atomic_file::write(&path, local.write().as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
+            written.push(path);
+            self.local_settings_moved = false;
+        }
+        let board_file = self.design.file(DocId::Board).to_path_buf();
+        let project_file = board_file.with_extension("kicad_pro");
+        if self.board_project_pending
+            && self.project.is_none()
+            && !project_file.exists()
+            && let Some(board) = self.design.board_snapshot()
+        {
+            let stem = board_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let legacy_file = board_file.with_extension("pro");
+            let legacy_text = std::fs::read(&legacy_file).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            let (project_text, local_text) = new_project_files(&board, &stem, legacy_text.as_deref().map(|text| (text, legacy_file.as_path())));
+            let local_file = board_file.with_extension("kicad_prl");
+            crate::atomic_file::write(&project_file, project_text.as_bytes()).map_err(|error| SaveError { path: project_file.clone(), error })?;
+            crate::atomic_file::write(&local_file, local_text.as_bytes()).map_err(|error| SaveError { path: local_file.clone(), error })?;
+            self.adopt_created_project(&project_file)?;
+            written.extend([project_file, local_file]);
+        }
+        self.board_project_pending = false;
+        Ok(written)
+    }
 }

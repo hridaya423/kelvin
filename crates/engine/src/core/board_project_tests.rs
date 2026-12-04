@@ -72,5 +72,9 @@ fn saving_an_edited_kicad_10_board_without_a_project_creates_default_project_fil
     engine.mark_unsaved(DocId::Board);
     let again = engine.save().unwrap();
     assert!(!again.contains(&dir.join("modern.kicad_pro")), "a project file that exists is not created again: {again:?}");
+    let variables = super::Call { command: "text_variables.set".into(), args: serde_json::json!({ "variables": { "REV": "C" } }) };
+    engine.apply_batch(&[variables]).expect("the project that the save created is open, as KiCad's is after SaveProjectAs");
+    assert_eq!(engine.design().text_vars.get("REV").map(String::as_str), Some("C"));
+    assert!(engine.save().unwrap().contains(&dir.join("modern.kicad_pro")), "the variable goes into the project file");
     let _ = fs::remove_dir_all(&dir);
 }

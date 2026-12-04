@@ -51,10 +51,13 @@ pub struct Colors {
     pub primary_ink: Color,
     pub error: Color,
     pub warning: Color,
+    pub guide: Color,
+    pub guide_ink: Color,
     pub wire: Color,
     pub bus: Color,
     pub shadow: Color,
     pub scrim: Color,
+    pub axes: [[u8; 3]; 3],
 }
 
 impl Colors {
@@ -82,10 +85,13 @@ impl Colors {
             primary_ink: oklch(0.21, 0.035, 232.0),
             error: oklch(0.7, 0.16, 22.0),
             warning: oklch(0.82, 0.13, 82.0),
+            guide: oklch(0.76, 0.22, 345.0),
+            guide_ink: oklch(0.18, 0.05, 345.0),
             wire: oklch(0.78, 0.1, 160.0),
             bus: oklch(0.72, 0.11, 262.0),
             shadow: oklcha(0.08, 0.02, HUE, 0.42),
             scrim: oklcha(0.1, 0.015, HUE, 0.5),
+            axes: [[224, 107, 97], [115, 194, 133], [115, 158, 242]],
         }
     }
 
@@ -113,10 +119,13 @@ impl Colors {
             primary_ink: oklch(0.99, 0.004, PORCELAIN_HUE),
             error: oklch(0.55, 0.19, 25.0),
             warning: oklch(0.62, 0.13, 70.0),
+            guide: oklch(0.55, 0.25, 350.0),
+            guide_ink: oklch(0.99, 0.004, 350.0),
             wire: oklch(0.52, 0.12, 155.0),
             bus: oklch(0.5, 0.13, 262.0),
             shadow: oklcha(0.3, 0.02, PORCELAIN_HUE, 0.16),
             scrim: oklcha(0.3, 0.01, PORCELAIN_HUE, 0.28),
+            axes: [[189, 77, 56], [56, 138, 87], [56, 107, 184]],
         }
     }
 }

@@ -118,7 +118,7 @@ fn through_kelvin(engine: &mut Engine, case: &Case) {
 #[test]
 fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
     if !Path::new(VIDEO).exists() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut inspector = Engine::open(Path::new(VIDEO)).unwrap();
     let mut kelvin = Engine::open(Path::new(VIDEO)).unwrap();
@@ -138,7 +138,7 @@ fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
 fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
     let path = Path::new("D:/kelvin/ref/kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
     if !path.exists() {
-        return;
+        return crate::test_skip::skipped();
     }
     let engine = Engine::open(path).unwrap();
     let schematic = engine.design().schematic.as_ref().unwrap();
@@ -161,7 +161,7 @@ fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
 #[test]
 fn footprint_fields_show_as_rows_after_the_reference() {
     if !Path::new(VIDEO).exists() {
-        return;
+        return crate::test_skip::skipped();
     }
     let engine = Engine::open(Path::new(VIDEO)).unwrap();
     let (_, board) = engine.design().board.as_ref().unwrap();
@@ -183,7 +183,7 @@ fn footprint_fields_show_as_rows_after_the_reference() {
 #[test]
 fn a_mixed_edit_is_one_undo_step() {
     if !Path::new(VIDEO).exists() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut engine = Engine::open(Path::new(VIDEO)).unwrap();
     let widths = |engine: &Engine, ids: &[Kiid]| -> Vec<i32> {

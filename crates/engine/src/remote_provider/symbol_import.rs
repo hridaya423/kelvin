@@ -158,7 +158,7 @@ pub fn ensure_remote_library_entry(table_file: &Path, table_type: LibraryTableTy
     if let Some(row) = table.rows.iter_mut().find(|row| row.nickname == nickname) {
         if row.uri != library_path {
             row.uri = library_path.to_owned();
-            crate::richio::write_text_file(table_file, &table.write()).map_err(|_| "Failed to update the library table.".to_owned())?;
+            crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| "Failed to update the library table.".to_owned())?;
         }
         return Ok(());
     }
@@ -170,7 +170,7 @@ pub fn ensure_remote_library_entry(table_file: &Path, table_type: LibraryTableTy
         description: "Remote download".to_owned(),
         ..LibraryTableRow::default()
     });
-    crate::richio::write_text_file(table_file, &table.write()).map_err(|_| "Failed to save the library table.".to_owned())
+    crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| "Failed to save the library table.".to_owned())
 }
 
 pub fn save_remote_symbol_to_library(library_file: &Path, symbol: LibSymbol) -> Result<(), String> {
@@ -187,7 +187,7 @@ pub fn save_remote_symbol_to_library(library_file: &Path, symbol: LibSymbol) -> 
     if let Some(directory) = library_file.parent().filter(|directory| !directory.is_dir()) {
         std::fs::create_dir_all(directory).map_err(|_| format!("Unable to create '{}'.", library_file.display()))?;
     }
-    crate::richio::write_text_file(library_file, &write_symbol_lib(&library)).map_err(|_| "Unable to save the downloaded symbol.".to_owned())
+    crate::atomic_file::write_text(library_file, &write_symbol_lib(&library)).map_err(|_| "Unable to save the downloaded symbol.".to_owned())
 }
 
 pub fn load_remote_symbol_from_payload(payload: &[u8], lib_item_name: &str) -> Result<LibSymbol, String> {

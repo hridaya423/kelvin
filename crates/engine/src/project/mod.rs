@@ -7,6 +7,7 @@ pub mod drawing_sheet;
 pub mod embedded_sheet;
 pub mod env_paths;
 pub mod env_vars;
+pub mod first_save;
 pub mod history;
 pub mod json;
 pub mod layer_pairs;
@@ -24,6 +25,7 @@ pub mod project_file;
 pub mod start_wizard;
 pub mod template;
 pub mod tree;
+pub mod wx_file_config;
 pub mod zip;
 #[cfg(test)]
 mod manager_tests;

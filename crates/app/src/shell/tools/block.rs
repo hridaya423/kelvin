@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::grid::{self, Snapper};
 use super::select::DRAG_SLOP;
-use super::{Active, screen, world};
+use super::{Active, editor, screen, world};
 use crate::shell::{State, View};
 
 pub struct Block {
@@ -62,11 +62,12 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 
 pub fn overlay(s: &State, block: &Block) -> Vec<El> {
     let (Some(layout), Some(cursor)) = (&block.layout, block.cursor) else { return Vec::new() };
+    let cursor = editor(s).mirror(s, cursor);
     let delta = (i64::from(cursor.x) - i64::from(layout.reference.x), i64::from(cursor.y) - i64::from(layout.reference.y));
     let color = s.theme.c.accent;
     let mut shape = Shape::new();
     for [x, y, width, height] in &layout.boxes {
-        let corner = |dx: i64, dy: i64| screen(s, V2::new((x + dx + delta.0) as i32, (y + dy + delta.1) as i32));
+        let corner = |dx: i64, dy: i64| screen(s, editor(s).mirror(s, V2::new((x + dx + delta.0) as i32, (y + dy + delta.1) as i32)));
         shape = shape.stroke_with(vec![corner(0, 0), corner(*width, 0), corner(*width, *height), corner(0, *height)], true, 1.5, LineCap::Butt, color);
     }
     vec![canvas(shape).key("block-ghost").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
@@ -78,7 +79,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
     let at = world(s, [d.x, d.y]);
     let (at, _) = grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true);
-    place_at(s, at);
+    place_at(s, editor(s).mirror(s, at));
 }
 
 pub fn place_at(s: &mut State, at: V2) {

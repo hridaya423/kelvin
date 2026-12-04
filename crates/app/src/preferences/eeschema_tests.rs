@@ -548,7 +548,7 @@ fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file()
 fn the_fast_grid_labels_of_the_grid_pages_name_the_keys_that_the_keymap_binds() {
     let mut s = State::blank();
     s.open_preferences();
-    assert_eq!(s.preferences.as_ref().unwrap().fast_grid_keys, ["Alt+1", "Alt+2"]);
+    assert_eq!(s.preferences.as_ref().unwrap().fast_grid_keys, if cfg!(target_os = "macos") { ["⌥1", "⌥2"] } else { ["Alt+1", "Alt+2"] });
 }
 
 #[test]

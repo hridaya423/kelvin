@@ -31,7 +31,7 @@ pub(super) fn refused(error: impl std::fmt::Display) -> CommandError {
 }
 
 pub(super) fn write_text(path: &Path, text: &str) -> Result<(), CommandError> {
-    crate::richio::write_text_file(path, text).map_err(|_| CommandError::Refused(format!("Cannot write file '{}'.", path.display())))
+    crate::atomic_file::write_text(path, text).map_err(|_| CommandError::Refused(format!("Cannot write file '{}'.", path.display())))
 }
 
 pub(super) fn write(path: &Path, text: &str) -> Result<(), CommandError> {

@@ -25,14 +25,14 @@ impl Engine {
         let old_root = schematic.screens[root].file.parent().map(Path::to_path_buf).unwrap_or_default();
         let new_root = target.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&new_root).map_err(|error| io(&new_root, error))?;
-        crate::richio::write_text_file(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
+        crate::atomic_file::write_text(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
         for (index, loaded) in schematic.screens.iter().enumerate().filter(|&(index, _)| index != root) {
             let Some(destination) = copied_sheet_destination(&loaded.file, &old_root, &new_root) else { continue };
             if let Some(folder) = destination.parent() {
                 std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
             }
-            crate::richio::write_text_file(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
+            crate::atomic_file::write_text(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
             written.push(destination);
         }
         written.extend(self.write_project_copy(&target.with_extension("kicad_pro"))?);

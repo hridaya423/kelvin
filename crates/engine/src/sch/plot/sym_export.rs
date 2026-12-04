@@ -28,7 +28,7 @@ use crate::settings::layer_ids::LAYER_FIELDS;
 use crate::settings::settings_manager::SettingsManager;
 
 use super::field::plot_field;
-use super::job::{eeschema_defaults, text_mode};
+use super::job::eeschema_defaults;
 use super::resolve::{FieldOwner, letter_sub_reference};
 use super::symbol::{LibPlot, plot_lib_symbol};
 use super::{
@@ -238,8 +238,7 @@ impl SymPlot {
             self.plot_fields(&mut plotter, symbol, root, unit, background, offset, &ctx);
         }
         plotter.end_plot();
-        let data = text_mode(std::mem::take(&mut plotter.base.out));
-        std::fs::write(file, data).map_err(|error| SymExportError::Open { file: file.to_path_buf(), error })
+        crate::richio::write_text(file, &plotter.base.out).map_err(|error| SymExportError::Open { file: file.to_path_buf(), error })
     }
 
 }

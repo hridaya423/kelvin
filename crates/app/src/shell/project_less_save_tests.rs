@@ -57,3 +57,22 @@ fn save_without_them_writes_what_kicad_writes_and_no_project_file() {
     assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_save_of_the_close_prompt_shows_the_same_notice_and_its_answer_finishes_the_close() {
+    let dir = schematic_without_project("close");
+    let mut s = opened(&dir);
+    s.engine.as_mut().unwrap().mark_unsaved(kelvin_engine::core::DocId::Screen(0));
+    s.run(Action::QuitEditor);
+    assert_eq!(confirm::shown_texts(&s).expect("the close prompt").buttons, ["Save", "Discard Changes", "Cancel"]);
+    confirm::answer(&mut s, Reply::Yes);
+    let shown = confirm::shown_texts(&s).expect("the notice follows before any write");
+    assert_eq!(shown.title, "Save without a project file?");
+    assert!(fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "nothing is written while the notice waits");
+    assert!(!s.manager.shown, "the editor stays open while the notice waits");
+    confirm::answer(&mut s, Reply::Ok);
+    assert!(dir.join("alias.kicad_pro").is_file(), "the default creates the project file");
+    assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"), "then the save writes the KiCad 10 sheet");
+    assert!(s.manager.shown, "and the close finishes");
+    let _ = fs::remove_dir_all(&dir);
+}

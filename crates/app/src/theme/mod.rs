@@ -1,6 +1,8 @@
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 mod colors;
+#[cfg(test)]
+mod ink_tests;
 mod layers;
 pub mod motion;
 pub mod plot;
@@ -39,6 +41,16 @@ pub mod space {
     pub const DIALOG_FOOTER_H: f32 = 56.0;
     pub const DIALOG_PAD: f32 = 16.0;
     pub const BUTTON_GAP: f32 = 8.0;
+    pub const STRIP_PAD: f32 = 4.0;
+    pub const STRIP_GAP: f32 = 2.0;
+    pub const DIVIDER_H: f32 = 16.0;
+    pub const DIVIDER_MARGIN: f32 = 3.0;
+    pub const RING_GAP: f32 = 3.0;
+}
+
+pub mod stroke {
+    pub const HAIRLINE: f32 = 1.0;
+    pub const RING: f32 = 1.5;
 }
 
 pub struct Theme {

@@ -39,7 +39,7 @@ fn footprint(s: &State) -> &kelvin_engine::pcb::footprint::Footprint {
 
 #[test]
 fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check_lists_that_offer_no_technical_layer() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let held = args(&s);
     assert_eq!(held["name"], json!("SOIC-8_3.9x4.9mm_P1.27mm"));
     assert_eq!(held["custom_layers"], Value::Null);
@@ -82,7 +82,7 @@ fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check
 
 #[test]
 fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     let before = footprint(&s).models.len();
     s.open_document_models();
     assert!(s.palette.form.is_none() && s.viewer3d.models_panel.is_some(), "the panel takes the place of the dialog");
@@ -97,7 +97,7 @@ fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step(
 
 #[test]
 fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footprint_and_the_dialog_comes_back() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     fill(&mut s, "description", "typed before the page");
     let dir = std::env::temp_dir().join(format!("kelvin-fp-embedded-page-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -118,7 +118,7 @@ fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footpri
 
 #[test]
 fn the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     fill(&mut s, "description", "typed before the pages");
     s.open_fp_fields();
     assert!(s.palette.form.is_none() && s.fp_fields.is_some(), "the Fields page takes the place of the dialog");

@@ -357,18 +357,105 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Outputs: none.
 - Decided: 2026-12-01, the orchestrator's polish brief.
 
+## Lane ship (v0.2)
+
+### Restoring an auto-save copy is atomic
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/eda_base_frame.cpp` (`doAutoSaveRecovery`, `wxCopyFile` onto the user's file).
+- KiCad does: copies the auto-save file over the board or schematic in place. A process that dies during the copy leaves a truncated file with a newer time than the copy, so the recovery is not offered again.
+- Kelvin does: writes the copy to a sibling temporary file, flushes it and renames it over the file (`crates/app/src/autosave.rs` `restore` and `keep_both`, `kelvin_engine::atomic_file::copy`).
+- Why: the truncated file is the user's only board.
+- Test: `kill_mid_save::a_process_killed_during_autosave_save_or_restore_leaves_whole_files`.
+- Outputs: the restored bytes equal the auto-save file.
+- Decided: 2026-12-04, the v0.2 ship brief.
+
+### Every write of a user file is atomic
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: the writers that call `wxFFile`, `std::ofstream` or `FILE_OUTPUTFORMATTER` on the target (the rule editor, the hotkeys file, the project archive, the legacy library writers, auto-save files, the regulator and simulator files).
+- KiCad does: truncates the file and writes it in place in several of these places.
+- Kelvin does: routes them through the port of `KIPLATFORM::IO::AtomicWriteFile` (`crates/engine/src/atomic_file.rs`), which also keeps symbolic links and permissions. `pcb stitch` writes through it too.
+- Why: `kill -9` during `kelvin pcb upgrade --force` of `jetson-agx-thor-baseboard` left an empty board in 4 of 8 trials before the change.
+- Test: `atomic_file::tests`, `kill_mid_save`.
+- Outputs: the same bytes as before.
+- Decided: 2026-12-04, the v0.2 ship brief.
+
+### No writer replaces a read-only file
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `libs/kiplatform/os/common/io.cpp` (`CommitTempFile`, lines 180 to 260); the editors test first (`pcbnew/files.cpp` line 982 `IsWritable`, `eeschema/files-io.cpp` line 844 `IsFileWritable`).
+- KiCad does: the editors refuse to save a read-only file. The writer under them does not: it renames the new file over the old one (POSIX needs only a writable folder; on Windows it clears the read-only bit first), so `kicad-cli` replaces a read-only file. Measured with `kicad-cli` 10.0.8 on Windows, 2026-12-04: `pcb upgrade --force` and `sch upgrade --force` on files with the read-only attribute both ended with exit code 0 and changed the files; the attribute stayed.
+- Kelvin does: `kelvin_engine::atomic_file::write` refuses a target that this user may not write (`access(W_OK)`, the read-only attribute on Windows), after it resolved a symbolic link. Every writer of Kelvin goes through it, the command line too: the upgrade jobs end with their save error.
+- Why: a read-only file is the user's statement that it must not change; Kelvin refused it on the command line before it made its writes atomic.
+- Test: `atomic_file::tests::a_read_only_file_is_refused_with_the_error_of_the_system_also_behind_a_link`, `jobs::upgrade::tests::a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file`.
+- Outputs: a writable file gets the same bytes. A read-only file is left as it was.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
+
+### The first save of a project backs it up
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/settings/settings_manager.cpp` (`GetBackupRootForProject`, `BackupProject`, `TriggerBackupIfNeeded`), `common/settings/common_settings.cpp` (`auto_backup.*`).
+- KiCad does: makes no copy of the files as they were before this program first changed them. It backs up after a save: with the incremental format (the default) into the local history, with the zip format into the backup folder.
+- Kelvin does: when a project opens, a background thread keeps the files as they are, once per project, and a save that comes first waits for it and says so. It follows KiCad's settings: off with `auto_backup.enabled`; with the incremental format a commit of the local history, tagged `Save_before-kelvin_1`, which KiCad's size limit keeps, in the folder that `auto_backup.location` names; with the zip format `<name>-before-kelvin-<time>.zip` in KiCad's backup folder for that location, a name that KiCad's retention does not count. Where the history cannot hold the files (a linked project file, no `git`, a history that stays locked for 10 s) the zip is written instead (`crates/engine/src/project/first_save.rs`).
+- Why: an engineer who opens an only copy in a new program can return to it.
+- Test: `project::first_save::tests`, `shell::saving::tests::a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready`.
+- Outputs: no file that KiCad writes changes. The local history holds one more commit, or the backup folder one more zip.
+- Decided: 2026-12-04, the v0.2 spec, Pillar 5, and its critic.
+
+### A recovery is offered only for work that the files do not have
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/local_history.cpp` (`HeadNewerThanLastSave`, line 1374), `kicad/kicad_manager_frame.cpp` (lines 987 to 1013).
+- KiCad does: offers the head of the local history whenever it is newer than every `Last_Save_*` tag, also when there is no tag at all, and makes Restore the default. It never looks at the files on disk. A history whose saves were never tagged (Kelvin 0.1 wrote such histories) or files that changed since (another program, `git pull`) are replaced by older ones on Enter.
+- Kelvin does: `LocalHistory::recovery_offer` (`crates/engine/src/vcs/recovery_offer.rs`) offers only when a commit before the head carries a save mark, the head holds something that the files do not have, and not every file of that unsaved work was changed after the auto-save. When restoring would also replace a file that changed after the auto-save, or one that changed outside it, the dialog names the files and both times, and Keep Current Files is the default. Before the first auto-save of a session the files on disk are committed and marked, so that the history of a session starts from what the session opened.
+- Why: the default answer of KiCad's dialog replaced newer saved files with older auto-saved ones.
+- Test: `autosave::tests::a_history_of_version_01_that_never_marked_a_save_is_not_offered_over_the_work_saved_since` and the five tests beside it.
+- Outputs: no design file differs. The local history holds a commit "Saved files" where the files differed from its head.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
+
+### The update check of Kelvin has its own switch
+
+- Lane: ship
+- Reason class: loses or corrupts work (the user's setting for KiCad).
+- KiCad source: `common/startwizard/startwizard_provider_privacy.cpp` (`NeedsUserInput`, `Finish`), `common/settings/kicad_settings.cpp` (`system.check_for_kicad_updates`).
+- KiCad does: its setup wizard writes `system.check_for_kicad_updates` and `pcm.check_for_updates` to `kicad.json` and the two `do_not_show_again` prompts to `kicad_common.json`; the preference page writes the same keys.
+- Kelvin does: Kelvin shares KiCad's settings folder, so its own switch is `update.enabled` in `kelvin.json`. The wizard asks while that key is absent, and no request goes out before it is `true`. Neither the wizard nor Preferences writes `check_for_kicad_updates` or the two prompts, so KiCad still asks its own questions. `pcm.check_for_updates` stays KiCad's key, written by the wizard and by Preferences as KiCad does: it is the setting of the shared Plugin and Content Manager.
+- Why: unticking Kelvin's box switched off KiCad's update check, and the request to GitHub went out before the question was asked.
+- Test: `update_notice::tests::no_request_goes_out_before_the_question_of_the_first_run_is_answered_with_yes`, `preferences::program_tests::the_kelvin_update_check_is_kelvins_own_switch_and_never_the_setting_of_kicad`.
+- Outputs: `kicad.json` and `kicad_common.json` keep their values for these keys.
+- Decided: 2026-12-04, the v0.2 ship brief and its critic.
+
+### A history restore refuses a lock file of another user
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/local_history.cpp` (`checkForLockedFiles`, lines 2126 to 2171; `RestoreCommit`).
+- KiCad does: counts a lock file only when `LOCKFILE( originalFile ).Valid()` holds, and `Valid()` is false for a lock file that exists already, so a restore writes over files that another user holds open.
+- Kelvin does: refuses the restore for a lock file of another user or of an unknown owner, and ignores the locks of this user on this host, which Kelvin holds while it offers the recovery (`crates/engine/src/vcs/local_history.rs` `locked_files`).
+- Why: the other user's open files change under them and their next save loses the restore or the restore loses their work.
+- Test: `vcs::tests_history::a_restore_refuses_a_lock_file_and_an_unknown_commit`.
+- Outputs: none.
+- Decided: 2026-12-04, the v0.2 ship brief.
+
 ## Lane parity
 
 ### A schematic opened without a project file: the save names the bus aliases it drops
 
 - Lane: parity
 - Reason class: loses or corrupts work
-- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SETTINGS_MANAGER::SaveProject`: `if( aProject->IsReadOnly() ) return false;`), `eeschema/schematic.cpp` (`SCHEMATIC::AddBusAlias` and `updateProjectBusAliases` move each `(bus_alias` of a KiCad 9 sheet into the project), and the KiCad 10 schematic writer, which never writes `bus_alias`.
-- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format without their bus aliases and writes no project file, so the aliases are gone without a word. A project is created only by Save As with "Create a new project for this schematic" (`SCH_EDIT_FRAME::SaveProject`, files-io.cpp 1451-1455: `Prj().SetReadOnly( !createNewProject ); GetSettingsManager()->SaveProjectAs(...)`).
+- KiCad source: `eeschema/files-io.cpp` 207-210 (`SCH_EDIT_FRAME::OpenProjectFiles`, the comment "Do not allow saving a project if one doesn't exist": `if( !pro.Exists() && !legacyPro.Exists() && !( aCtl & KICTL_CREATE ) ) Prj().SetReadOnly();`), `common/settings/settings_manager.cpp` 1242-1243 (`SaveProject` returns false for a read-only project), `eeschema/schematic.cpp` (`AddBusAlias` keeps the aliases in memory, `updateProjectBusAliases` writes them only into the project), `eeschema/files-io.cpp` 1451-1455 (only Save As with "Create a new project for this schematic" creates the project: `Prj().SetReadOnly( !createNewProject ); SaveProjectAs(...)`).
+- KiCad does: a KiCad 9 schematic opened without `<name>.kicad_pro` or `<name>.pro` gets a read-only project; the save writes the sheets in the KiCad 10 format, which keeps bus aliases only in the project file, and writes no project file. The aliases are gone from disk without a message. A schematic beside a legacy `<name>.pro` is not affected: its project is writable, and the save writes the migrated `.kicad_pro` with the aliases (Kelvin does the same, see `core/sch_project.rs`).
 - Kelvin does: the files stay as KiCad writes them, and the loss is no longer silent.
-  - App: Save and Save All of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with that box does and then saves; "Save without them" saves as KiCad does (`crates/app/src/shell/project_less_save.rs`).
-  - MCP and attached agents: `save` writes as KiCad does, and its reply carries `warnings` with the names and the recovery call `create_project`, a new tool that runs `Engine::create_schematic_project` (`crates/engine/src/core/sch_project.rs`, `crates/cli/src/session.rs`, `crates/app/src/shell/attach.rs`).
+  - App: Save, Save All and the save of "Save changes before closing?" of such a schematic first show "Save without a project file?", which names the number and the names of the aliases; "Create project file" (the default) runs the engine command `project.create`, which writes `<name>.kicad_pro` and `<name>.kicad_prl` as KiCad's Save As with "Create a new project for this schematic" writes them and opens the project, then saves; "Save without them" saves as KiCad does; "Cancel" writes nothing and keeps the editor open.
+  - Agents (MCP `save` on the default surface and on `--full-tools`, attached agents through the same `save`): the save writes as KiCad does; each save that writes a sheet while the aliases have no project file to go to (KiCad rewrites every sheet of a KiCad 9 schematic on each save) carries a warning with their names and, on the default surface, a `next` hint that runs `edit` with `project.create`. The command is listed by `search` and run by `edit`; it adds no tool.
 - Why: the exact port silently deletes bus aliases, which changes the netlist of the design (on the jetson demo, 7505 netlist lines).
-- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::create_project_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `crates/cli/tests/mcp.rs::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_create_project_keeps_them`, `shell::project_less_save_tests::saving_a_schematic_without_a_project_names_the_bus_aliases_it_drops_before_the_write_and_creates_the_project_by_default`, `shell::project_less_save_tests::save_without_them_writes_what_kicad_writes_and_no_project_file`.
-- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file; "Create project file" and `create_project` write the project that KiCad's Save As with "Create a new project for this schematic" writes under the same name. That project file is a port from the source (`hierarchy_sheets`, the default project with the schematic settings, `schematic.bus_aliases`, `meta.version` 3, empty `top_level_sheets`), unverified against KiCad's bytes: the Save As dialog exists only in KiCad's GUI, and no machine here runs KiCad's GUI for an agent. Only the notice text and the reply's `warnings` field are new.
+- Test: `core::bus_aliases_tests::a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_names_them_and_the_recovery_call`, `core::bus_aliases_tests::project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_and_the_save_after_it_keeps_them`, `mcp::a_save_of_a_schematic_without_a_project_warns_of_its_bus_aliases_and_project_create_keeps_them`, `ax::tests::a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them`, `shell::project_less_save_tests` (Save, "Save without them", and the close prompt).
+- Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file. The project file of `project.create` is a port of KiCad's Save As; its bytes are `unverified: ` against KiCad (Save As runs only in KiCad's GUI, and no agent machine runs it).
 - Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").
+

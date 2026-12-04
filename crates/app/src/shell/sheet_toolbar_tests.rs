@@ -123,7 +123,7 @@ fn items(rows: &[Row]) -> Vec<(&str, &Pick, Option<&'static str>)> {
 
 #[test]
 fn every_toolbar_action_of_the_schematic_editor_has_a_button_in_the_strip_or_an_entry_in_its_flyout() {
-    let Some(s) = loaded() else { return };
+    let Some(s) = loaded() else { return crate::test_skip::skipped() };
     let actions: Vec<Action> = GROUPS.iter().flat_map(|group| group.iter().map(|kind| kind.action())).chain([Action::ClearSelection]).collect();
     let strip: BTreeSet<&str> = s.keymap.binds.iter().filter(|bind| actions.contains(&bind.action)).map(|bind| bind.id).collect();
     let rows = flyout_rows(&s, &SHEET_FLYOUT);
@@ -152,7 +152,7 @@ fn choose(s: &mut State, id: &str) {
 
 #[test]
 fn the_entries_of_the_schematic_flyout_run_their_action() {
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     let hierarchy = s.ui.hierarchy_open;
     choose(&mut s, "eeschema.EditorTool.showHierarchy");
     assert_ne!(s.ui.hierarchy_open, hierarchy, "Show Hierarchy toggles the panel");
@@ -168,7 +168,7 @@ fn the_entries_of_the_schematic_flyout_run_their_action() {
 fn the_more_button_of_the_schematic_strip_opens_the_flyout_under_it_and_a_second_press_closes_it() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {

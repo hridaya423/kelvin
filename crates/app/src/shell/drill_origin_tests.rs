@@ -7,7 +7,7 @@ use super::{State, View, tools};
 fn the_drill_origin_tool_places_the_origin_with_one_click_and_reset_sets_it_to_zero_and_both_undo() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -34,7 +34,7 @@ fn the_drill_origin_tool_places_the_origin_with_one_click_and_reset_sets_it_to_z
 fn the_grid_origin_tool_places_the_grid_origin_with_one_click_and_undo_takes_it_back() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -58,7 +58,7 @@ fn the_grid_origin_tool_places_the_grid_origin_with_one_click_and_undo_takes_it_
 fn the_footprint_editor_sets_and_resets_its_own_grid_origin_without_touching_the_board() {
     let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());

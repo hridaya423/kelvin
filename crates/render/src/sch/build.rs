@@ -90,6 +90,57 @@ pub struct SheetScene {
     pub page_size: V2,
     pub backgrounds: HashSet<Handle>,
     pub bounds: Option<(V2, V2)>,
+    pub layers: SheetLayers,
+}
+
+#[derive(Default)]
+pub struct SheetLayers {
+    scene: u64,
+    by_key: HashMap<(i32, [u32; 4], bool), LayerId>,
+    order: Vec<(usize, LayerId)>,
+}
+
+impl SheetLayers {
+    pub fn belong_to(&self, scene: &Scene) -> bool {
+        self.scene == scene.serial()
+    }
+
+    pub(super) fn in_draw_order(&self, prims: &[Prim]) -> Vec<usize> {
+        let ranks = draw_order();
+        let mut order: Vec<usize> = (0..prims.len()).filter(|&k| ranks.contains(&prims[k].layer)).collect();
+        order.sort_by_key(|&k| ranks.iter().position(|&layer| layer == prims[k].layer));
+        order
+    }
+
+    pub(super) fn insert(&mut self, scene: &mut Scene, settings: &SchRenderSettings, prim: &Prim) -> Handle {
+        let color = plotted_color(settings, prim.color);
+        let key = (prim.layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
+        let layer = match self.by_key.get(&key) {
+            Some(&layer) => layer,
+            None => {
+                let layer = scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true });
+                self.by_key.insert(key, layer);
+                let rank = draw_order().iter().position(|&view| view == prim.layer).unwrap_or(usize::MAX);
+                let after = self.order.partition_point(|&(other, _)| other <= rank);
+                self.order.insert(after, (rank, layer));
+                if after + 1 < self.order.len() {
+                    scene.set_layer_order(&self.order.iter().map(|&(_, layer)| layer).collect::<Vec<_>>());
+                }
+                layer
+            }
+        };
+        scene.insert(layer, &prim.shape)
+    }
+}
+
+pub(super) fn paint_item(painter: &Painter, out: &mut Vec<Prim>, index: usize, item: &SchItem) {
+    if let SchItem::Symbol(symbol) = item {
+        painter.draw_symbol(out, index, symbol, &SYMBOL_LAYERS);
+        return;
+    }
+    for layer in painter.view_layers(item) {
+        painter.draw_item(out, index, item, layer);
+    }
 }
 
 pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
@@ -106,13 +157,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     let painter = Painter { settings, schematic, conn, sheet, dangling: &dangling };
     let mut prims: Vec<Prim> = Vec::new();
     for (index, item) in sheet.items().iter().enumerate() {
-        if let SchItem::Symbol(symbol) = item {
-            painter.draw_symbol(&mut prims, index, symbol, &SYMBOL_LAYERS);
-            continue;
-        }
-        for layer in painter.view_layers(item) {
-            painter.draw_item(&mut prims, index, item, layer);
-        }
+        paint_item(&painter, &mut prims, index, item);
     }
     let item_count = sheet.items().len();
     for (k, marker) in conn.markers.iter().enumerate() {
@@ -129,7 +174,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         .reduce(|(lo, hi), (a, b)| (V2::new(lo.x.min(a.x), lo.y.min(a.y)), V2::new(hi.x.max(b.x), hi.y.max(b.y))));
     let background = settings.background();
     let mut scene = Scene::new([background.r as f32, background.g as f32, background.b as f32]);
-    let mut layer_of: HashMap<(i32, [u32; 4], bool), LayerId> = HashMap::new();
+    let mut layers = SheetLayers { scene: scene.serial(), ..SheetLayers::default() };
     let mut by_layer: HashMap<i32, Vec<usize>> = HashMap::new();
     for (k, prim) in prims.iter().enumerate() {
         by_layer.entry(prim.layer).or_default().push(k);
@@ -143,12 +188,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         let Some(indices) = by_layer.get(&view_layer) else { continue };
         for &k in indices {
             let prim = &prims[k];
-            let color = plotted_color(settings, prim.color);
-            let key = (view_layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
-            let layer = *layer_of.entry(key).or_insert_with(|| {
-                scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true })
-            });
-            let handle = scene.insert(layer, &prim.shape);
+            let handle = layers.insert(&mut scene, settings, prim);
             if prim.item == DRAWING_SHEET_ITEM {
                 drawing_sheet.push(handle);
             } else if prim.item >= item_count {
@@ -166,7 +206,7 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     }
     let page_size = sheet.page_size();
     let parts = parts.into_iter().map(|((item, part), handles)| PartHandles { item, part, handles }).collect();
-    SheetScene { scene, items, markers, parts, drawing_sheet, page_size, backgrounds, bounds }
+    SheetScene { scene, items, markers, parts, drawing_sheet, page_size, backgrounds, bounds, layers }
 }
 
 impl Painter<'_> {

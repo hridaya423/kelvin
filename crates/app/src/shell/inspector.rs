@@ -20,7 +20,7 @@ pub use scenes::{long_sheet_path, scene};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, ItemAction, Units};
+use super::model::{PropValue, Property, Selection, StandInNote, ItemAction, Units};
 use super::props::Edit;
 use super::{LayerId, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -72,7 +72,7 @@ fn swatched(fill: Color, label: &str, ink: Color, c: &Colors) -> El {
         .child(plain(label, ink).shrink())
 }
 
-fn switch(on: Option<bool>, c: &Colors) -> El {
+pub(super) fn switch(on: Option<bool>, c: &Colors) -> El {
     let lit = on == Some(true);
     let x = match on {
         Some(true) => 12.0,
@@ -320,14 +320,69 @@ impl State {
     }
 }
 
+fn stand_in_height(sel: &Selection) -> f32 {
+    sel.stand_in.as_ref().map_or(0.0, |note| space::ROW_H * if note.height_estimated { 3.0 } else { 2.0 } + 4.0)
+}
+
+fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
+    let missing = match &note.tried {
+        Some(path) => format!("The 3D model was not found: {path}."),
+        None => "The footprint names no 3D model.".to_owned(),
+    };
+    let height = if note.height_estimated { "Its height is an estimate: nothing in the footprint gives it." } else { "Its height follows the package standard or the footprint name." };
+    let press = match (note.in_view, s.viewer3d.shown_parts().fill_missing) {
+        (true, _) => "Press to highlight every synthesized part in the 3D view.",
+        (false, true) => "Synthesized parts are hidden. Press to show them in the 3D view.",
+        (false, false) => "The Classic look leaves it out. The Studio look and Studio exports include it. Press to show it in the Classic look.",
+    };
+    let help = format!("{missing} Kelvin builds this {} from the pads, the outlines, the footprint name and the value. {height} {press}", note.package);
+    let in_view = note.in_view;
+    let marked = in_view && s.viewer3d.mark_synthesized;
+    let name = row()
+        .h(space::ROW_H)
+        .gap(8.0)
+        .items_center()
+        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.warning))
+        .child(text(format!("{}: {}", if note.in_view { "Synthesized 3D" } else { "No 3D model" }, note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0));
+    let estimated = note.height_estimated.then(|| row().h(space::ROW_H).pl(16.0).items_center().child(text("Estimated height").font(ty::LABEL).color(c.ink)));
+    let highlight = row()
+        .h(space::ROW_H)
+        .pl(16.0)
+        .gap(8.0)
+        .items_center()
+        .child(text(if note.in_view { "Highlight in the 3D view" } else { "Show in the 3D view" }).font(ty::LABEL).color(c.ink_muted))
+        .child(spacer())
+        .child(switch(Some(marked), c));
+    col()
+        .key("inspector-stand-in")
+        .mx(4.0)
+        .mb(4.0)
+        .px(space::ROW_PAD)
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .focusable(true)
+        .role("button")
+        .label("Synthesized 3D part")
+        .help(help)
+        .on_press(move |s: &mut State| match in_view {
+            true => s.toggle_synthesized_marks(),
+            false => s.show_synthesized_parts(),
+        })
+        .child(name)
+        .children(estimated)
+        .child(highlight)
+}
+
 pub fn rows_within(sel: &Selection, height: f32) -> usize {
-    let chrome = TITLE_H + 4.0 + actions_height(sel);
+    let chrome = TITLE_H + 4.0 + stand_in_height(sel) + actions_height(sel);
     let fits = ((height - chrome) / space::ROW_H).floor().max(1.0) as usize;
     fits.min(VISIBLE_ROWS as usize)
 }
 
 pub fn natural_height(sel: &Selection) -> f32 {
-    TITLE_H + 4.0 + space::ROW_H * entries(sel).count().min(VISIBLE_ROWS as usize) as f32 + actions_height(sel)
+    TITLE_H + 4.0 + stand_in_height(sel) + space::ROW_H * entries(sel).count().min(VISIBLE_ROWS as usize) as f32 + actions_height(sel)
 }
 
 pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
@@ -355,7 +410,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         .instant_changes()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).children(actions))
+        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(sel.stand_in.as_ref().map(|note| stand_in_row(s, note, c))).children(list).children(actions))
 }
 
 pub fn overlay(s: &State) -> Option<El> {

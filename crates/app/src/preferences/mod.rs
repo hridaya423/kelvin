@@ -5,6 +5,7 @@ mod data_sources;
 mod field_names;
 pub(crate) mod adapter;
 pub(crate) mod appearance;
+pub(crate) mod wires;
 mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
@@ -80,7 +81,10 @@ pub struct Preferences {
     pub interpreter_before: String,
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
+    pub updates: bool,
+    pub updates_before: bool,
     pub appearance_before: crate::theme::Appearance,
+    pub move_keeps_wires: bool,
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, String, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
@@ -453,6 +457,7 @@ impl State {
     pub fn open_preferences(&mut self) {
         self.refresh_theme_files();
         let (adapter, adapters) = adapter::open_state();
+        let updates = !session_only() && user_settings_dir().is_some_and(|dir| crate::update_notice::answer(&dir) == Some(true));
         let mut preferences = Preferences {
             page: 0,
             reveal: false,
@@ -470,7 +475,10 @@ impl State {
             interpreter_before: String::new(),
             adapter: adapter.clone(),
             adapter_before: adapter,
+            updates,
+            updates_before: updates,
             appearance_before: self.theme.c.appearance,
+            move_keeps_wires: self.ui.move_keeps_wires,
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme_file.clone(), self.ui.user_theme.clone()),
             grid_selected: 0,
@@ -493,7 +501,7 @@ impl State {
             layer_name_selected: 0,
             layer_name_form: None,
             touched: [false; 9],
-            fast_grid_keys: [crate::shell::keymap::Action::GridFast1, crate::shell::keymap::Action::GridFast2].map(|action| self.keymap.caps(action).join("+")),
+            fast_grid_keys: [crate::shell::keymap::Action::GridFast1, crate::shell::keymap::Action::GridFast2].map(|action| self.keymap.binding(action).keys.label()),
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,
@@ -549,6 +557,11 @@ impl State {
         }
     }
 
+    pub fn preferences_toggle_move_keeps_wires(&mut self) {
+        let preferences = panel(self);
+        preferences.move_keeps_wires = !preferences.move_keeps_wires;
+    }
+
     pub fn preferences_page(&mut self, page: usize) {
         let preferences = panel(self);
         preferences.page = page;
@@ -595,6 +608,7 @@ impl State {
                 preferences.sketch[*index] = !preferences.sketch[*index];
                 preferences.sketch_changed = true;
             }
+            Row::KelvinUpdates => preferences.updates = !preferences.updates,
             Row::Flag(_, path, on) => {
                 let now = preferences.number_of(file, path) != 0;
                 preferences.put(file, path, Value::from(if now { 0 } else { *on }));
@@ -727,8 +741,14 @@ impl State {
                 save_viewer3d_options(&preferences, &dir);
             }
             preferences.save_adapter(&dir);
+            if preferences.updates != preferences.updates_before {
+                crate::update_notice::set_answer(&dir, preferences.updates);
+            }
             if self.theme.c.appearance != preferences.appearance_before {
                 let _ = appearance::save(&dir, self.theme.c.appearance);
+            }
+            if self.ui.move_keeps_wires != preferences.move_keeps_wires && wires::save(&dir, preferences.move_keeps_wires).is_err() {
+                self.toast("Schematic", "The move setting could not be saved to kelvin.json.", false);
             }
         }
         if hotkeys_written {
@@ -738,6 +758,7 @@ impl State {
     }
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
+        self.ui.move_keeps_wires = preferences.move_keeps_wires;
         self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);

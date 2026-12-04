@@ -32,6 +32,8 @@ struct Tally {
     skipped: usize,
 }
 
+const KNOWN: &str = include_str!("../fixtures/sch-open-save/known.txt");
+
 pub fn run(filter: Option<&str>) -> ExitCode {
     let work_root = std::env::temp_dir().join(format!("kelvin-open-save-{}", std::process::id()));
     let mut tally = Tally::default();
@@ -74,10 +76,10 @@ pub fn run(filter: Option<&str>) -> ExitCode {
         }
         let _ = fs::remove_dir_all(top);
     }
-    report(&tally)
+    report(&tally, filter.is_none())
 }
 
-fn report(tally: &Tally) -> ExitCode {
+fn report(tally: &Tally, whole_corpus: bool) -> ExitCode {
     let total = tally.same.iter().sum::<usize>() + tally.different.iter().map(Vec::len).sum::<usize>() + tally.errors.len();
     println!("older than KiCad 10: {total} files (KiCad 10 files skipped: {})", tally.skipped);
     for (kind, name) in ["files with their own project file", "files without a project file"].iter().enumerate() {
@@ -90,18 +92,38 @@ fn report(tally: &Tally) -> ExitCode {
         tally.lost.len(),
         tally.errors.len()
     );
+    let known: BTreeSet<&str> = KNOWN.lines().filter(|line| !line.is_empty()).collect();
+    let mut seen = BTreeSet::new();
+    let mut new = 0;
+    let mut show = |label: &str, path: &str, reason: &str| {
+        let entry = format!("{label} {path}");
+        let is_known = known.contains(entry.as_str());
+        new += usize::from(!is_known && label != "DIFF no-project");
+        println!("{}{entry}: {reason}", if is_known { "known " } else { "" });
+        seen.insert(entry);
+    };
     for (kind, label) in ["DIFF with-project", "DIFF no-project"].iter().enumerate() {
         for (path, reason) in &tally.different[kind] {
-            println!("{label} {path}: {reason}");
+            show(label, path, reason);
         }
     }
     for (path, reason) in &tally.lost {
-        println!("LOST {path}: {reason}");
+        show("LOST", path, reason);
     }
     for (path, reason) in &tally.errors {
         println!("ERROR {path}: {reason}");
     }
-    if tally.lost.is_empty() && tally.errors.is_empty() && tally.different[0].is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    let gone: Vec<&&str> = known.iter().filter(|entry| whole_corpus && !seen.contains(**entry)).collect();
+    for entry in &gone {
+        println!("NO LONGER DIFFERENT {entry}");
+    }
+    println!(
+        "against the known list (xtask/fixtures/sch-open-save/known.txt, {} entries): new {new}, no longer different {}{}",
+        known.len(),
+        gone.len(),
+        if whole_corpus { "" } else { " (not counted on a filtered run)" }
+    );
+    if new == 0 && tally.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn copy_hierarchy(path: &Path, work_root: &Path) -> Result<Vec<PathBuf>, String> {

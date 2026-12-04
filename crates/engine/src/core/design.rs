@@ -642,7 +642,7 @@ impl Design {
         if let Some(footprint) = entry.footprint.as_ref().filter(|_| in_library)
             && entry.on_disk.as_ref().is_none_or(|(file, saved)| *file != target || saved != footprint)
         {
-            crate::richio::write_text_file(&target, &crate::pcb::write_footprint(footprint))?;
+            crate::atomic_file::write_text(&target, &crate::pcb::write_footprint(footprint))?;
             written.push(target.clone());
         }
         let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());
@@ -815,7 +815,7 @@ impl Design {
         }
     }
 
-    fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
+    pub(super) fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         if let DocId::Screen(index) = doc {
             self.uuid_index_mut().screens.remove(&index);
         }
@@ -1325,6 +1325,10 @@ impl Design {
             page: std::mem::replace(&mut board.page, settings.page),
             properties: std::mem::replace(&mut board.properties, settings.properties),
         }
+    }
+
+    pub(super) fn swap_bus_aliases(&mut self, aliases: Vec<crate::sch::items::BusAlias>) -> Vec<crate::sch::items::BusAlias> {
+        std::mem::replace(&mut self.schematic_mut().bus_aliases, aliases)
     }
 
     pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {

@@ -39,6 +39,7 @@ mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
+mod smart_guides;
 pub mod zone_settings;
 pub(in crate::shell) mod edit;
 mod filter;
@@ -67,6 +68,9 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
+mod route_hud;
+#[cfg(test)]
+mod rubber_tests;
 pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
@@ -178,6 +182,7 @@ pub struct Tools {
     pub design_block_search: String,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
+    pub keyed: Option<[f32; 2]>,
     pub hint: hint::Hint,
 }
 
@@ -203,7 +208,7 @@ pub(super) fn marker_at(s: &State, local: [f32; 2]) -> Option<u32> {
     let scale = if board { BOARD_MARKER_SCALE_NM / (points_per_nm * 25.4e6 / 72.0).sqrt() } else { SCH_MARKER_SCALE };
     let (body, pad) = (MARKER_BODY * scale, MARKER_HIT_POINTS / points_per_nm);
     let sheet = s.sheets.as_ref().and_then(|sheets| sheets.entries.get(sheets.current)).map(|entry| entry.path.as_str());
-    let at = world(s, local);
+    let at = editor(s).mirror(s, world(s, local));
     let listed = |id: u32| s.checks.rows.iter().any(|row| matches!(row, super::checks::Row::Marker(m) if *m == id));
     s.doc
         .violations
@@ -310,7 +315,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
-    if s.agents.pending.is_some() {
+    if s.agents.pending.is_some() || s.native.running() {
         return;
     }
     if !editing(s) {
@@ -488,6 +493,13 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.tools.select.lasso.is_some() {
         return select::lasso_key(s, ev);
+    }
+    if matches!(ev.key, rune::Key::Modifier { .. }) && s.ui.view == View::Board && matches!(s.tools.active, Some(Active::Move(_))) {
+        if let Some(point) = s.ui.pointer {
+            tx.instant();
+            edit::moved(s, point, ev.mods);
+        }
+        return false;
     }
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
@@ -814,22 +826,25 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
-fn restart_move(s: &mut State, keep_connections: bool) {
-    if s.ui.view == View::Schematic
-        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
-    {
+fn restart_move(s: &mut State, keep_connections: bool) -> bool {
+    let restarts = s.ui.view == View::Schematic && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections));
+    if restarts {
         edit::cancel(s);
     }
+    restarts
 }
 
 pub fn start_move(s: &mut State) {
-    restart_move(s, false);
+    let detaching = restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
     {
         s.tools.select.cancel();
         edit::start(s, point, false);
+        if !detaching && s.ui.view == View::Schematic && s.ui.move_keeps_wires {
+            edit::move_with_wires(s);
+        }
     }
 }
 
@@ -1555,6 +1570,15 @@ pub fn layer(s: &State) -> Vec<El> {
     out
 }
 
+pub fn guides_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+    smart_guides::scene(s, at, points_per_mm);
+}
+
+pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].jump_to(([at[0] * 1e4, at[1] * 1e4], points_per_mm * 1e-4));
+}
+
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
 }
@@ -1608,6 +1632,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Move(m)) if m.pin_wiring() => return Some("Wire Pins · click to place the wire ends · Esc removes the wires".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
+        Some(Active::Move(m)) if m.moves_with_wires() => {
+            let again = s.keymap.caps(Action::Move).join("+");
+            return Some(format!("{} \u{b7} wires follow; {again} again leaves them behind", s.action_name(Action::Move)));
+        }
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,

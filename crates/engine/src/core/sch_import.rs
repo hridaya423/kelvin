@@ -289,6 +289,7 @@ fn add_loaded_bus_aliases(commit: &mut Commit, loaded: &mut Loaded) -> Result<()
         add_bus_alias(&mut aliases, alias);
     }
     if commit.project().is_none() {
+        commit.set_bus_aliases(aliases);
         return Ok(());
     }
     let project = json!(project_bus_aliases(&aliases));

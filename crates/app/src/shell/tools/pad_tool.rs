@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn a_click_places_the_pad_that_follows_the_cursor_in_one_undo_step_and_escape_ends_the_tool() {
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         let before = pads(&s).len();
         start_place(&mut s);
         let point = screen(&mut s, V2::ZERO);
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn the_placing_cursor_on_a_pad_anchor_shows_the_snap_guides() {
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         s.ui.pcbnew.editing_magnetic_pads = 2;
         start_place(&mut s);
         let key = |s: &mut State| match state_of(s) {
@@ -448,7 +448,7 @@ mod tests {
         use kelvin_engine::geom::point_types::PT_ON_ELEMENT;
         use kelvin_engine::pcb::item::Drawing;
         use kelvin_engine::pcb::shape::ShapeType;
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         let (start, end, layer) = {
             let board = s.footprint_editor.board.as_ref().unwrap();
             let found = board.footprints[0].drawings.iter().find_map(|drawing| match drawing {
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_anchor_tool_waits_for_a_click_and_the_click_moves_every_child_in_one_undo_step() {
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         let first = footprint_pads(&s)[0].pos;
         assert!(action(&mut s, Action::PlaceAnchor));
         assert!(matches!(state_of(&mut s).map(|tool| &tool.mode), Some(Mode::Anchor)));
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn finishing_the_numbering_sets_the_numbers_in_one_undo_step() {
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         let first = pads(&s);
         settled(&mut s, json!({ "prefix": "", "start": 11, "step": 1 }));
         let tool = state_of(&mut s).unwrap();
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn control_e_opens_the_selected_custom_pad_as_shapes_and_a_second_press_regroups_them() {
-        let Some(mut s) = footprint_editor_state() else { return };
+        let Some(mut s) = footprint_editor_state() else { return crate::test_skip::skipped() };
         let first = pads(&s)[0].1;
         assert!(editable_pad(&s).is_none(), "no pad is selected");
         s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });

@@ -1,21 +1,25 @@
 // Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::SaveProject with aSaveAs and the "Create a new
 // project for this schematic" box of FILEDLG_HOOK_SAVE_PROJECT, saving under the same name: the sheet list of the
 // hierarchy, then SETTINGS_MANAGER::SaveProjectAs of the project that SCH_EDIT_FRAME::OpenProjectFiles loaded read-only,
-// whose schematic.bus_aliases SCHEMATIC::updateProjectBusAliases filled on load).
+// whose schematic.bus_aliases SCHEMATIC::updateProjectBusAliases filled on load; and the plain save of a schematic beside a
+// legacy <name>.pro, whose project OpenProjectFiles leaves writable: PROJECT_FILE::LoadFromFile migrates the .pro and adds
+// the default top-level sheet, and SaveProject writes it with the hierarchy's sheet list through saveProjectSettings).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::project::Project;
+use crate::design_block::FileOp;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 use crate::sch::Schematic;
 use crate::sch::bus_aliases::project_bus_aliases;
 
-use super::{Engine, SaveError, write_replacing};
+use super::args::Args;
+use super::commit::Commit;
+use super::{CommandError, Design, Engine, SaveError};
 
-pub const CREATE_PROJECT_CALL: &str = "create_project";
+pub const CREATE_PROJECT_CALL: &str = "project.create";
 
 fn hierarchy_sheets(schematic: &Schematic) -> Value {
     let pairs = schematic.hierarchy.iter().filter_map(|path| {
@@ -32,8 +36,11 @@ fn hierarchy_sheets(schematic: &Schematic) -> Value {
     Value::Array(pairs.collect())
 }
 
-fn new_project_texts(schematic: &Schematic, stem: &str) -> (String, String) {
-    let mut project = ProjectFile::parse("{}").expect("an empty object parses");
+fn new_project_texts(schematic: &Schematic, stem: &str, legacy_project: Option<(&str, &Path)>) -> (String, String) {
+    let mut project = match legacy_project {
+        Some((text, legacy_file)) => ProjectFile::migrate_from_legacy(text, legacy_file),
+        None => ProjectFile::parse("{}").expect("an empty object parses"),
+    };
     project.set("meta.filename", json!(format!("{stem}.kicad_pro")));
     project.set("schematic.bus_aliases", json!(project_bus_aliases(&schematic.bus_aliases)));
     project.set("sheets", hierarchy_sheets(schematic));
@@ -44,26 +51,62 @@ fn new_project_texts(schematic: &Schematic, stem: &str) -> (String, String) {
         }
     }
     project.set("meta.version", json!(3));
-    project.set("schematic.top_level_sheets", json!([]));
+    let top_level_sheets = match legacy_project {
+        Some(_) => json!([{ "filename": format!("{stem}.kicad_sch"), "name": stem, "uuid": "00000000-0000-0000-0000-000000000000" }]),
+        None => json!([]),
+    };
+    project.set("schematic.top_level_sheets", top_level_sheets);
     let mut local = LocalSettings::new_default("");
     local.apply_defaults();
     local.set("meta.filename", json!(format!("{stem}.kicad_prl")));
     (project.write(), local.write())
 }
 
+fn root_file(schematic: &Schematic) -> &Path {
+    &schematic.screens[schematic.top_levels[0].screen].file
+}
+
+pub(super) fn create(commit: &mut Commit, _: &Args) -> Result<(), CommandError> {
+    if commit.project().is_some() {
+        return Err(CommandError::Refused("the design has a project file already".into()));
+    }
+    let Some(schematic) = commit.design().schematic.as_ref() else {
+        return Err(CommandError::Refused("only a schematic opened without a project file gets a new one".into()));
+    };
+    let root = root_file(schematic);
+    let (project_file, local_file) = (root.with_extension("kicad_pro"), root.with_extension("kicad_prl"));
+    if project_file.exists() {
+        return Err(CommandError::Refused(format!("{} exists already", project_file.display())));
+    }
+    let stem = root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let (project_text, local_text) = new_project_texts(schematic, &stem, None);
+    let names = [&project_file, &local_file].map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    commit.stage_files(vec![FileOp::Write { path: project_file, text: project_text }, FileOp::Write { path: local_file, text: local_text }]);
+    commit.output(json!({ "written": names }));
+    Ok(())
+}
+
 impl Engine {
     pub fn bus_aliases_lost_without_project(&self) -> Vec<String> {
         match (&self.project, &self.design.schematic) {
-            (None, Some(schematic)) => project_bus_aliases(&schematic.bus_aliases).into_keys().collect(),
+            (None, Some(schematic)) if !root_file(schematic).with_extension("pro").exists() => project_bus_aliases(&schematic.bus_aliases).into_keys().collect(),
             _ => Vec::new(),
         }
     }
 
-    pub fn save_warning(&self) -> Option<String> {
+    pub fn save_drops_bus_aliases(&self) -> Vec<String> {
+        let Some(schematic) = &self.design.schematic else { return Vec::new() };
+        let old_format = schematic.screens[schematic.top_levels[0].screen].screen.version < crate::sch::SEXPR_SCHEMATIC_FILE_VERSION;
+        let writes_a_sheet = old_format || self.modified.iter().any(|doc| matches!(doc, super::DocId::Screen(_)));
+        if writes_a_sheet { self.bus_aliases_lost_without_project() } else { Vec::new() }
+    }
+
+    pub fn save_warning(&self, written: &[PathBuf]) -> Option<String> {
         let lost = self.bus_aliases_lost_without_project();
-        (!lost.is_empty()).then(|| {
+        let wrote_a_sheet = written.iter().any(|path| path.extension().is_some_and(|extension| extension == "kicad_sch"));
+        (wrote_a_sheet && !lost.is_empty()).then(|| {
             format!(
-                "This schematic has no project file, and KiCad keeps bus aliases only there: the save drops {} bus alias{} ({}). Call {CREATE_PROJECT_CALL} before the save to keep them.",
+                "This schematic has no project file, and KiCad keeps bus aliases only there, so the saved sheets do not hold its {} bus alias{} ({}). Run the command {CREATE_PROJECT_CALL}, then save again to keep them.",
                 lost.len(),
                 if lost.len() == 1 { "" } else { "es" },
                 lost.join(", ")
@@ -71,23 +114,55 @@ impl Engine {
         })
     }
 
-    pub fn create_schematic_project(&mut self) -> Result<Vec<PathBuf>, SaveError> {
-        let refused = |path: PathBuf, kind: std::io::ErrorKind, message: &str| SaveError { path, error: std::io::Error::new(kind, message.to_string()) };
-        let Some(schematic) = self.design.schematic.as_ref().filter(|_| self.project.is_none()) else {
-            return Err(refused(self.design.dir.clone(), std::io::ErrorKind::InvalidInput, "only a schematic opened without a project file gets a new one"));
-        };
-        let root = schematic.screens[schematic.top_levels[0].screen].file.clone();
-        let project_file = root.with_extension("kicad_pro");
+    pub(super) fn save_legacy_schematic_project(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        let Some(schematic) = self.design.schematic.as_ref().filter(|_| self.project.is_none()) else { return Ok(Vec::new()) };
+        let root = root_file(schematic);
+        let (legacy_file, project_file, local_file) = (root.with_extension("pro"), root.with_extension("kicad_pro"), root.with_extension("kicad_prl"));
         if project_file.exists() {
-            return Err(refused(project_file, std::io::ErrorKind::AlreadyExists, "the project file exists already"));
+            return Ok(Vec::new());
         }
+        let Ok(bytes) = std::fs::read(&legacy_file) else { return Ok(Vec::new()) };
         let stem = root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        let (project_text, local_text) = new_project_texts(schematic, &stem);
-        let local_file = root.with_extension("kicad_prl");
-        write_replacing(&project_file, &project_text).map_err(|error| SaveError { path: project_file.clone(), error })?;
-        write_replacing(&local_file, &local_text).map_err(|error| SaveError { path: local_file.clone(), error })?;
-        let project = Project::open(&project_file).map_err(|error| refused(project_file.clone(), std::io::ErrorKind::InvalidData, &error.to_string()))?;
-        self.project = Some(project);
+        let (project_text, local_text) = new_project_texts(schematic, &stem, Some((&String::from_utf8_lossy(&bytes), &legacy_file)));
+        crate::atomic_file::write(&project_file, project_text.as_bytes()).map_err(|error| SaveError { path: project_file.clone(), error })?;
+        crate::atomic_file::write(&local_file, local_text.as_bytes()).map_err(|error| SaveError { path: local_file.clone(), error })?;
+        self.adopt_created_project(&project_file)?;
         Ok(vec![project_file, local_file])
+    }
+
+    pub(super) fn created_project(&self, files: &[FileOp]) -> Option<PathBuf> {
+        let expected = root_file(self.design.schematic.as_ref()?).with_extension("kicad_pro");
+        files.iter().find_map(|op| match op {
+            FileOp::Write { path, .. } if self.project.is_none() && *path == expected => Some(path.clone()),
+            _ => None,
+        })
+    }
+
+    pub(super) fn adopt_created_project(&mut self, project_file: &Path) -> Result<(), SaveError> {
+        let project = crate::project::Project::open(project_file).map_err(|error| SaveError { path: project_file.to_path_buf(), error: std::io::Error::other(error.to_string()) })?;
+        super::read_project_settings(&mut self.design, &project.file);
+        self.project = Some(project);
+        self.project_modified = false;
+        self.settings_moved = false;
+        Ok(())
+    }
+}
+
+pub(super) fn update_project_bus_aliases(design: &Design, file: &mut ProjectFile) -> bool {
+    let Some(schematic) = &design.schematic else { return false };
+    let aliases = json!(project_bus_aliases(&schematic.bus_aliases));
+    if file.get("schematic.bus_aliases").unwrap_or(&json!({})) == &aliases {
+        return false;
+    }
+    file.set("schematic.bus_aliases", aliases);
+    true
+}
+
+pub(super) fn reload_bus_aliases(design: &mut Design, file: &ProjectFile) {
+    let project = file.bus_aliases();
+    if let Some(schematic) = &mut design.schematic
+        && project_bus_aliases(&schematic.bus_aliases) != project
+    {
+        schematic.bus_aliases = crate::sch::bus_aliases::load_bus_aliases_from_project(&project);
     }
 }

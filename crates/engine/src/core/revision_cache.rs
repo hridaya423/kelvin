@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-pub(super) struct RevisionCache<T>(Mutex<Option<(u64, Arc<T>)>>);
+pub struct RevisionCache<T>(Mutex<Option<(u64, Arc<T>)>>);
 
 impl<T> Default for RevisionCache<T> {
     fn default() -> Self {
@@ -15,7 +15,7 @@ impl<T> std::fmt::Debug for RevisionCache<T> {
 }
 
 impl<T> RevisionCache<T> {
-    pub(super) fn prepare(&self, revision: u64, build: impl FnOnce() -> T) {
+    pub fn prepare(&self, revision: u64, build: impl FnOnce() -> T) {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if guard.as_ref().is_some_and(|(built_at, _)| *built_at >= revision) {
             return;
@@ -23,7 +23,7 @@ impl<T> RevisionCache<T> {
         *guard = Some((revision, Arc::new(build())));
     }
 
-    pub(super) fn get(&self, revision: u64, build: impl FnOnce() -> T) -> Arc<T> {
+    pub fn get(&self, revision: u64, build: impl FnOnce() -> T) -> Arc<T> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((built_at, value)) = guard.as_ref()
             && *built_at == revision
@@ -33,5 +33,14 @@ impl<T> RevisionCache<T> {
         let value = Arc::new(build());
         *guard = Some((revision, value.clone()));
         value
+    }
+
+    pub fn peek(&self, revision: u64) -> Option<Arc<T>> {
+        let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.as_ref().filter(|(built_at, _)| *built_at == revision).map(|(_, value)| value.clone())
+    }
+
+    pub fn put(&self, revision: u64, value: T) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((revision, Arc::new(value)));
     }
 }

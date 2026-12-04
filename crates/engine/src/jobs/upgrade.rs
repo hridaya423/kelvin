@@ -9,7 +9,6 @@ use crate::pcb::board::SEXPR_BOARD_FILE_VERSION;
 use crate::pcb::export::jobs::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, JobOutcome, OK, absolute, get_board};
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::footprint::LibId;
-use crate::richio::text_mode;
 use crate::sch;
 use crate::sch::legacy_lib::LegacyLibCache;
 
@@ -31,8 +30,7 @@ fn pcb_upgrade(job: &PcbUpgrade, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     if job.force || board.file_format_version_at_load < SEXPR_BOARD_FILE_VERSION {
         crate::pcb::connectivity::build_connectivity(&mut board);
-        let text = text_mode(&crate::pcb::write_board(&board));
-        if let Err(error) = fs::write(&board_file.path, text) {
+        if let Err(error) = crate::atomic_file::write_text(&board_file.path, &crate::pcb::write_board(&board)) {
             reporter.report(format!("Error saving board file '{}'.\n{error}", job.filename), Severity::Error);
             return ERR_UNKNOWN;
         }
@@ -90,7 +88,7 @@ fn sch_upgrade(job: &SchUpgrade, reporter: &mut Reporter) -> i32 {
         reporter.report("Schematic file was not updated\n", Severity::Error);
         return OK;
     }
-    if let Err(error) = fs::write(&path, text_mode(&text)) {
+    if let Err(error) = crate::atomic_file::write_text(&path, &text) {
         reporter.report(format!("Error saving schematic file '{}'.\n{error}", path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
@@ -165,7 +163,7 @@ fn save_footprints(footprints: &[(String, crate::pcb::footprint::Footprint)], di
         fs::create_dir(directory)?;
     }
     for (file_name, footprint) in footprints {
-        fs::write(directory.join(file_name), text_mode(&crate::pcb::write_footprint(footprint)))?;
+        crate::atomic_file::write_text(&directory.join(file_name), &crate::pcb::write_footprint(footprint))?;
     }
     Ok(())
 }
@@ -211,7 +209,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
             }
             reporter.report("Saving symbol library in updated format\n", Severity::Action);
             let target = if job.output_library_path.is_empty() { library.as_path() } else { output };
-            if fs::write(target, text_mode(&sch::write_symbol_lib(&symbols))).is_err() {
+            if crate::atomic_file::write_text(target.as_ref(), &sch::write_symbol_lib(&symbols)).is_err() {
                 reporter.report("Unable to save library\n", Severity::Error);
                 return ERR_UNKNOWN;
             }
@@ -219,7 +217,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
         SymbolLibraryKind::Legacy => {
             let converted = LegacyLibCache::load(&library).map(|cache| sch::write_symbol_lib(&cache.convert()));
             match converted {
-                Ok(text) if fs::write(output, text_mode(&text)).is_ok() => {}
+                Ok(text) if crate::atomic_file::write_text(output.as_ref(), &text).is_ok() => {}
                 _ => {
                     reporter.report("Unable to convert library\n", Severity::Error);
                     return ERR_UNKNOWN;
@@ -250,6 +248,35 @@ mod tests {
         assert_eq!(outcome.code, ERR_INVALID_INPUT_FILE, "KiCad 10.0.8 dereferences a null board here and the process crashes");
         assert!(outcome.reporter.messages.iter().any(|(severity, message)| *severity == Severity::Error && message.starts_with("Failed to load board")), "{:?}", outcome.reporter.messages);
         assert_eq!(fs::read_to_string(&broken).unwrap(), "(kicad_pcb (version 20241229) (general", "the file is not touched");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-readonly-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("b.kicad_pcb");
+        let schematic = folder.join("s.kicad_sch");
+        let library = folder.join("l.kicad_sym");
+        fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\"))").unwrap();
+        fs::write(&schematic, "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"6f8c8a12-5c1e-4b52-9b0e-0f0f0f0f0f0f\") (paper \"A4\"))").unwrap();
+        fs::write(&library, "(kicad_symbol_lib (version 20241209) (generator \"kicad_symbol_editor\"))").unwrap();
+        let jobs = [
+            (&board, Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() })),
+            (&schematic, Job::SchUpgrade(SchUpgrade { filename: schematic.to_string_lossy().into_owned(), force: true, ..SchUpgrade::default() })),
+            (&library, Job::SymUpgrade(SymUpgrade { library_path: library.to_string_lossy().into_owned(), force: true, ..SymUpgrade::default() })),
+        ];
+        for (file, job) in jobs {
+            let before = fs::read_to_string(file).unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o444)).unwrap();
+            let inode = fs::metadata(file).unwrap().ino();
+            let outcome = run(&job).expect("the upgrade job has a handler");
+            assert_eq!(outcome.code, ERR_UNKNOWN, "{}: {:?}", file.display(), outcome.reporter.messages);
+            assert_eq!((fs::read_to_string(file).unwrap(), fs::metadata(file).unwrap().ino()), (before, inode), "{}", file.display());
+        }
         let _ = fs::remove_dir_all(&folder);
     }
 }

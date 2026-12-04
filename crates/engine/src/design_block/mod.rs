@@ -155,20 +155,21 @@ pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, boar
     let sources = [(schematic, &block.schematic_file, "kicad_sch", "Schematic"), (board, &block.board_file, "kicad_pcb", "Board")];
     for (text, source, extension, kind) in sources {
         let destination = block_file(library, name, extension);
-        let text = match (text, source) {
-            (Some(text), _) => Some(text),
+        let op = match (text, source) {
+            (Some(text), _) => Some(FileOp::WriteText { path: destination.clone(), text }),
             (None, Some(source)) if !source.is_file() => {
                 return Err(error(format!("{kind} source file '{}' does not exist.", source.display())));
             }
             (None, Some(source)) if *source == destination => None,
-            (None, Some(source)) => Some(std::fs::read_to_string(source).map_err(|_| {
-                error(format!("{kind} file '{}' could not be saved as design block at '{}'.", source.display(), destination.display()))
-            })?),
+            (None, Some(source)) => Some(FileOp::Write {
+                path: destination.clone(),
+                text: std::fs::read_to_string(source).map_err(|_| {
+                    error(format!("{kind} file '{}' could not be saved as design block at '{}'.", source.display(), destination.display()))
+                })?,
+            }),
             (None, None) => None,
         };
-        if let Some(text) = text {
-            ops.push(FileOp::Write { path: destination, text });
-        }
+        ops.extend(op);
     }
     ops.push(FileOp::Write { path: block_file(library, name, "json"), text: metadata_json(block) });
     Ok(ops)
@@ -229,11 +230,11 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
                 }
             }
             FileOp::Write { path, text } => {
-                crate::settings::json_settings::atomic_write(path, text.as_bytes())
+                crate::atomic_file::write(path, text.as_bytes())
                     .map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::WriteText { path, text } => {
-                crate::richio::write_text_file(path, text).map_err(|write| error(format!("{}: {write}", path.display())))?;
+                crate::atomic_file::write_text(path, text).map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::RemoveDir(dir) => {
                 std::fs::remove_dir_all(dir).map_err(|_| error(format!("Design block folder '{}' could not be deleted.", dir.display())))?;

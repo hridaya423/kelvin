@@ -21,6 +21,7 @@ use crate::theme::{motion, radius, space, text as ty};
 const ROW_H: f32 = space::ROW_H;
 const LIST_H: f32 = ROW_H * 14.0;
 const FIELD: &str = "search-pane-text";
+const LIBRARY_NAMES: [&str; 2] = ["Footprint", "Library Link"];
 
 const ZOOM_NONE: i32 = 0;
 const ZOOM_PAN: i32 = 1;
@@ -70,6 +71,7 @@ pub struct SearchPane {
     pub tab: usize,
     pub query: TextEdit,
     pub columns: Vec<String>,
+    pub shown: Vec<usize>,
     pub rows: Vec<Hit>,
     pub sort: Option<usize>,
     pub ascending: bool,
@@ -79,13 +81,13 @@ pub struct SearchPane {
 
 impl Default for SearchPane {
     fn default() -> SearchPane {
-        SearchPane { view: View::Board, tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: Vec::new(), anchor: None }
+        SearchPane { view: View::Board, tab: 0, query: TextEdit::default(), columns: Vec::new(), shown: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: Vec::new(), anchor: None }
     }
 }
 
 fn width(view: View, tab: usize, column: usize) -> Option<f32> {
     let widths: &[Option<f32>] = match (view, tab) {
-        (View::Schematic, 0) => &[Some(64.0), None, None, Some(40.0), Some(76.0), Some(76.0), Some(52.0), Some(52.0), Some(62.0), Some(84.0), Some(34.0), None, None],
+        (View::Schematic, 0) => &[Some(64.0), None, None, Some(40.0), Some(76.0), Some(76.0), Some(64.0), Some(68.0), Some(76.0), Some(92.0), Some(34.0), None, None],
         (View::Schematic, 1) => &[Some(84.0), None, Some(40.0), Some(76.0), Some(76.0)],
         (View::Schematic, 2) => &[Some(80.0), None, Some(40.0), Some(76.0), Some(76.0)],
         (View::Schematic, 3) => &[Some(100.0), None, Some(40.0), Some(76.0), Some(76.0)],
@@ -145,6 +147,11 @@ fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
     (columns, rows)
 }
 
+fn filled_columns(pane: &SearchPane) -> Vec<usize> {
+    let filled = |column: &usize| *column == 0 || pane.rows.is_empty() || pane.rows.iter().any(|hit| hit.cells.get(*column).is_some_and(|cell| !cell.is_empty()));
+    (0..pane.columns.len()).filter(filled).collect()
+}
+
 pub fn refresh(s: &mut State) {
     let Some(pane) = s.search_pane.as_ref().filter(|pane| pane.view == s.ui.view) else { return };
     let Some(engine) = s.engine.as_ref() else { return };
@@ -170,6 +177,7 @@ pub fn refresh(s: &mut State) {
         pane.selected.clear();
         pane.anchor = None;
         sort_rows(pane);
+        pane.shown = filled_columns(pane);
     }
 }
 
@@ -347,8 +355,9 @@ fn cell(s: &State, pane: &SearchPane, hit: &Hit, column: usize, selected: bool) 
     let c = &s.theme.c;
     let words = hit.cells.get(column).cloned().unwrap_or_default();
     let ink = if selected || column == 0 { c.ink } else { c.ink_muted };
-    let label = text(words).font(if selected { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate();
-    slot(pane.view, pane.tab, column).child(label)
+    let label = text(words.clone()).font(if selected { ty::LABEL_STRONG } else { ty::LABEL }).color(ink);
+    let label = if pane.columns.get(column).is_some_and(|name| LIBRARY_NAMES.contains(&name.as_str())) { label.truncate_middle() } else { label.truncate() };
+    slot(pane.view, pane.tab, column).child(label.help_when_truncated(words))
 }
 
 fn line(s: &State, position: usize) -> El {
@@ -371,7 +380,7 @@ fn line(s: &State, position: usize) -> El {
             click(s, position, if mods.shift { Click::Range } else if mods.ctrl || mods.cmd { Click::Toggle } else { Click::Replace });
         })
         .on_double_press(move |s: &mut State| activate(s, position));
-    for column in 0..pane.columns.len() {
+    for &column in &pane.shown {
         line = line.child(cell(s, pane, hit, column, selected));
     }
     line
@@ -463,7 +472,7 @@ fn options(s: &State, pane: &SearchPane) -> El {
 fn columns(s: &State, pane: &SearchPane) -> El {
     let c = &s.theme.c;
     let mut line = row().h(ROW_H).px(8.0).pr(16.0).gap(8.0).items_center();
-    for (index, name) in pane.columns.iter().enumerate() {
+    for (index, name) in pane.shown.iter().map(|&index| (index, &pane.columns[index])) {
         let sorted = pane.sort == Some(index);
         let label = row().gap(2.0).items_center().min_w(0.0).child(text(name.clone()).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).truncate().min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, pane.ascending)));
         line = line.child(slot(pane.view, pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));

@@ -87,33 +87,83 @@ fn surface_header(builder: &mut Builder, local: &Local, pads: &[&LocalPad], layo
     Some(())
 }
 
+struct Sideways {
+    along: usize,
+    across: usize,
+    direction: f32,
+    edge: f32,
+}
+
+impl Sideways {
+    fn of(local: &Local, layout: &Row) -> Sideways {
+        let bounds = layout.bounds;
+        let body = local.fab.unwrap_or(bounds.inflated(layout.pitch * 2.0));
+        let reach = |axis: usize| (body.max[axis] - bounds.max[axis]).max(bounds.min[axis] - body.min[axis]);
+        let across = match local.fab {
+            Some(_) if (reach(0) - reach(1)).abs() > 0.5 => usize::from(reach(1) > reach(0)),
+            _ => usize::from(layout.columns_along_x),
+        };
+        let direction = if body.max[across] - bounds.max[across] >= bounds.min[across] - body.min[across] { 1.0f32 } else { -1.0 };
+        let edge = if direction > 0.0 { bounds.max[across] } else { bounds.min[across] };
+        Sideways { along: 1 - across, across, direction, edge }
+    }
+
+    fn point(&self, along: f32, across: f32, z: f32) -> V3 {
+        let mut p = [0.0, 0.0, z];
+        p[self.along] = along;
+        p[self.across] = across;
+        p
+    }
+
+    fn columns<'a>(&self, pads: &[&'a LocalPad]) -> Vec<Vec<&'a LocalPad>> {
+        let mut ordered: Vec<&LocalPad> = pads.to_vec();
+        ordered.sort_by(|a, b| a.at[self.along].total_cmp(&b.at[self.along]).then((a.at[self.across] - self.edge).abs().total_cmp(&(b.at[self.across] - self.edge).abs())));
+        ordered.chunk_by(|a, b| (a.at[self.along] - b.at[self.along]).abs() < 0.1).map(<[&LocalPad]>::to_vec).collect()
+    }
+
+    fn block(&self, builder: &mut Builder, position: f32, span: [f32; 2], width: f32, height: [f32; 2]) {
+        let centre = self.point(position, (span[0] + span[1]) / 2.0, 0.0);
+        let size = self.point(width, (span[1] - span[0]).abs(), 0.0);
+        builder.body(palette::PLASTIC_BLACK, &Frame::IDENTITY, [centre[0], centre[1]], [size[0], size[1]], height, 0.2, 0.2);
+    }
+
+    fn bent_pin(&self, builder: &mut Builder, local: &Local, pad: &LocalPad, z: f32, end: f32, radius: f32) {
+        let (position, start) = (pad.at[self.along], pad.at[self.across]);
+        let path = [self.point(position, start, local.legs_reach()), self.point(position, start, z - 0.35), self.point(position, start + self.direction * 0.35, z), self.point(position, end, z)];
+        builder.tube(palette::GOLD, &path, radius, 4);
+    }
+}
+
 fn right_angle_header(builder: &mut Builder, local: &Local, pads: &[&LocalPad], layout: &Row, pin: f32, tall: f32, mating: f32) -> Option<()> {
     let pitch = layout.pitch;
-    let bounds = layout.bounds;
-    let body = local.fab.unwrap_or(bounds.inflated(pitch * 2.0));
-    let rows_along_x = layout.columns_along_x;
-    let (axis_low, axis_high, fab_low, fab_high) = if rows_along_x { (bounds.min[1], bounds.max[1], body.min[1], body.max[1]) } else { (bounds.min[0], bounds.max[0], body.min[0], body.max[0]) };
-    let direction = if (fab_high - axis_high) >= (axis_low - fab_low) { 1.0f32 } else { -1.0 };
-    let edge = if direction > 0.0 { axis_high } else { axis_low };
-    let near = edge + direction * (pitch * 0.59);
-    let far = near + direction * tall;
-    let along = |pad: &LocalPad| if rows_along_x { pad.at[0] } else { pad.at[1] };
-    let across = |pad: &LocalPad| if rows_along_x { pad.at[1] } else { pad.at[0] };
-    let mut ordered: Vec<&LocalPad> = pads.to_vec();
-    ordered.sort_by(|a, b| along(a).total_cmp(&along(b)).then((across(a) - edge).abs().total_cmp(&(across(b) - edge).abs())));
-    for column in ordered.chunk_by(|a, b| (along(a) - along(b)).abs() < 0.1) {
+    let side = Sideways::of(local, layout);
+    let near = side.edge + side.direction * (pitch * 0.59);
+    let far = near + side.direction * tall;
+    for column in side.columns(pads) {
         for (row, pad) in column.iter().enumerate() {
-            let position = along(pad);
             let level = row as f32 * pitch;
-            let z = level + tall / 2.0;
-            let middle = (near + far) / 2.0;
-            let centre: V2f = if rows_along_x { [position, middle] } else { [middle, position] };
-            let size: V2f = if rows_along_x { [pitch - 0.004, tall] } else { [tall, pitch - 0.004] };
-            builder.body(palette::PLASTIC_BLACK, &Frame::IDENTITY, centre, size, [level, level + pitch.min(tall) - 0.004], 0.2, 0.2);
-            let point = |at: f32, z: f32| -> V3 { if rows_along_x { [position, at, z] } else { [at, position, z] } };
-            let start = across(pad);
-            let path = [point(start, local.legs_reach()), point(start, z - 0.35), point(start + direction * 0.35, z), point(far + direction * mating, z)];
-            builder.tube(palette::GOLD, &path, pin * 0.56, 4);
+            side.block(builder, pad.at[side.along], [near, far], pitch - 0.004, [level, level + pitch.min(tall) - 0.004]);
+            side.bent_pin(builder, local, pad, level + tall / 2.0, far + side.direction * mating, pin * 0.56);
+        }
+    }
+    Some(())
+}
+
+fn right_angle_socket(builder: &mut Builder, local: &Local, pads: &[&LocalPad], layout: &Row, body: Rect) -> Option<()> {
+    let pitch = layout.pitch;
+    let side = Sideways::of(local, layout);
+    let (low, high) = (body.min[side.across], body.max[side.across]);
+    let (near, far) = if side.direction > 0.0 { (low, high) } else { (high, low) };
+    let hole = pitch * 0.38;
+    for column in side.columns(pads) {
+        for (row, pad) in column.iter().enumerate() {
+            let level = row as f32 * pitch;
+            let position = pad.at[side.along];
+            let z = level + pitch / 2.0;
+            side.block(builder, position, [near, far], pitch - 0.004, [level, level + pitch - 0.004]);
+            let (a, b) = (side.point(position - hole / 2.0, far - side.direction * 0.01, z - hole / 2.0), side.point(position + hole / 2.0, far + side.direction * 0.012, z + hole / 2.0));
+            builder.boxed(palette::CAVITY, &Frame::IDENTITY, std::array::from_fn(|i| a[i].min(b[i])), std::array::from_fn(|i| a[i].max(b[i])));
+            side.bent_pin(builder, local, pad, z, near + side.direction * 0.1, (pitch * 0.1).min(0.3));
         }
     }
     Some(())
@@ -123,11 +173,14 @@ pub fn pin_socket(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opti
     let pads: Vec<&LocalPad> = local.electrical().collect();
     let layout = rows(&pads, name)?;
     let pitch = layout.pitch;
+    if let Some(fab) = local.fab.filter(|_| name.has("horizontal") && pads.iter().all(|pad| pad.through_hole)) {
+        return right_angle_socket(builder, local, &pads, &layout, fab);
+    }
     let tall = if pitch >= 2.5 { 8.5 } else { pitch * 2.2 };
     let body = local.fab.unwrap_or(layout.bounds.inflated(pitch / 2.0));
     builder.body(palette::PLASTIC_BLACK, &Frame::IDENTITY, body.center(), body.size(), [0.0, tall], 0.1, 0.12);
     for pad in &pads {
-        let at = if pad.through_hole { pad.at } else { [pad.at[0], pad.at[1].clamp(body.min[1] + pitch / 2.0, body.max[1] - pitch / 2.0)] };
+        let at = if pad.through_hole { pad.at } else { [pad.at[0], body.nearest_inside(pad.at, pitch / 2.0)[1]] };
         let hole = pitch * 0.38;
         builder.boxed(palette::CAVITY, &Frame::IDENTITY, [at[0] - hole / 2.0, at[1] - hole / 2.0, tall - 0.01], [at[0] + hole / 2.0, at[1] + hole / 2.0, tall + 0.012]);
         if pad.through_hole {

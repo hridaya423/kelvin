@@ -50,7 +50,7 @@ pub fn surface_crystal(builder: &mut Builder, local: &Local, name: &Name<'_>) ->
     if name.has("oscillator") {
         let radius = body.width().min(body.height()) * 0.06;
         if let Some(first) = local.pin_one() {
-            let at = [first.at[0].clamp(inner.min[0] + radius, inner.max[0] - radius), first.at[1].clamp(inner.min[1] + radius, inner.max[1] - radius)];
+            let at = inner.nearest_inside(first.at, radius);
             builder.flat(palette::PLASTIC_DARK, &Frame::IDENTITY, &triangulate(&shift(&circle(radius, 16), at)), height + 0.009);
         }
     }
@@ -145,7 +145,7 @@ pub fn connector(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Optio
         }
         let contacts: Vec<&LocalPad> = local.electrical().collect();
         for pad in &contacts {
-            let at = [pad.at[0].clamp(inner.min[0] + 0.15, (inner.max[0] - 0.15).max(inner.min[0] + 0.15)), pad.at[1].clamp(inner.min[1] + 0.15, (inner.max[1] - 0.15).max(inner.min[1] + 0.15))];
+            let at = inner.nearest_inside(pad.at, 0.15);
             let thin = (pad.size()[0].min(pad.size()[1]) * 0.35).clamp(0.08, 0.5);
             builder.boxed(palette::GOLD, &Frame::IDENTITY, [at[0] - thin / 2.0, at[1] - thin / 2.0, tall * 0.4], [at[0] + thin / 2.0, at[1] + thin / 2.0, tall * 0.82]);
         }

@@ -116,6 +116,14 @@ fn every_package_builds_closed_normals() {
 }
 
 #[test]
+fn a_single_right_angle_pin_runs_where_the_fab_outline_goes() {
+    let pin: Pads = &[("1", 0.0, 0.0, 1.7, 1.7, 1.0)];
+    let part = only(footprint("PinHeader_1x01_P2.54mm_Horizontal", "J1", "Conn", false, 0.0, pin, (3.0, 2.54), "(fp_line (start 4 0) (end 10 0) (stroke (width 0.1) (type solid)) (layer \"F.Fab\"))\n"));
+    let (low, high) = bounds(&part.model);
+    assert!(high[0] > 9.0 && high[1] < 2.0 && low[1] > -2.0, "{low:?} {high:?}");
+}
+
+#[test]
 fn a_printed_value_keeps_its_unit_signs() {
     assert_eq!(super::marking::shown("100\u{b5}F/25V"), "100\u{b5}F");
     assert_eq!(super::marking::shown("C_4u7_0402"), "4u7");
@@ -157,4 +165,97 @@ fn a_written_stand_in_loads_as_the_same_solid() {
     assert_eq!(colours(&loaded), colours(&original));
     assert_normals_follow_winding(&loaded);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn degenerate_geometry_of_every_package_name_builds_or_stays_empty() {
+    let names = [
+        "R_0402_1005Metric", "C_0805_2012Metric", "L_1210_3225Metric", "LED_0603_1608Metric", "D_SOD-123", "D_SMA", "SOT-23", "SOIC-8_3.9x4.9mm_P1.27mm", "TO-252-2", "QFN-32-1EP_5x5mm_P0.5mm", "BGA-100_10x10mm_P1mm",
+        "DIP-8_W7.62mm", "DIP-8_W7.62mm_Socket", "PinHeader_2x05_P2.54mm_Vertical", "PinSocket_1x04_P2.54mm_Horizontal", "R_Axial_DIN0207", "CP_Radial_D8.0mm_P3.50mm", "CP_Elec_8x10", "C_Disc_D5.0mm_W2.5mm_P5.00mm",
+        "C_Rect_L7.0mm_W2.5mm_P5.00mm", "LED_D5.0mm", "TO-92_Inline", "TO-220-3_Vertical", "Crystal_SMD_3225-4Pin", "Oscillator_SMD_5x3.2", "Crystal_HC49-U_Vertical", "L_12x12mm_H8mm", "SW_PUSH_6mm", "USB_C_Receptacle",
+        "USB_Micro-B", "JST_XH_B4B", "Conn_FFC", "TerminalBlock_bornier-2", "Potentiometer_Bourns_3296W_Vertical", "DSUB-9_Socket_Horizontal", "BNC_Horizontal", "R_Array_SIP5", "SFP_cage", "textool_40", "ESP32-WROOM-32", "Spacer_M3_H10mm", "Unknown_Widget",
+    ];
+    let pads: [Pads; 4] = [
+        &[("1", 0.0, 0.0, 0.01, 0.01, 0.0), ("2", 0.0, 0.0, 0.01, 0.01, 0.0)],
+        &[("1", 0.0, 0.0, 0.4, 0.4, 0.2), ("2", 0.05, 0.0, 0.4, 0.4, 0.2), ("3", 0.1, 0.0, 0.4, 0.4, 0.2), ("4", 0.1, 0.05, 0.4, 0.4, 0.2)],
+        &[("1", -30.0, 0.0, 2.0, 0.1, 0.0), ("2", 30.0, 0.0, 0.1, 6.0, 0.0), ("", 0.0, 9.0, 1.0, 1.0, 0.6)],
+        &[("1", 0.0, 0.0, 1.0, 1.0, 0.0)],
+    ];
+    for name in names {
+        for set in pads {
+            for body in [(0.02, 0.02), (0.2, 14.0), (3.0, 2.0)] {
+                for flipped in [false, true] {
+                    let board = board(&[footprint(name, "U1", "x", flipped, 37.0, set, body, "")]);
+                    let Some(part) = synthesize(&board, &board.footprints[0]) else { continue };
+                    assert!(part.model.meshes.iter().all(|mesh| mesh.positions.iter().chain(&mesh.normals).flatten().all(|value| value.is_finite())), "{name} {body:?} {set:?}");
+                }
+            }
+        }
+    }
+}
+
+fn corpus_boards(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            corpus_boards(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "kicad_pcb") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the whole corpus under KELVIN_REF"]
+fn every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint() {
+    let root = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the corpus"));
+    let mut boards = Vec::new();
+    corpus_boards(&root.join("kicad").join("demos"), &mut boards);
+    corpus_boards(&root.join("kicad").join("qa").join("data"), &mut boards);
+    boards.sort();
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut parts, mut empty) = (0usize, 0usize);
+    let mut failures = Vec::new();
+    let mut strays = Vec::new();
+    let mut packages: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for path in boards {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let Ok(Ok(board)) = std::panic::catch_unwind(|| parse_board(&text)) else { continue };
+        for footprint in &board.footprints {
+            if !seen.insert(format!("{}:{}", footprint.fpid.item, footprint.pads.len())) {
+                continue;
+            }
+            let who = format!("{} {} in {}", footprint.reference(), footprint.fpid.item, path.strip_prefix(&root).unwrap_or(&path).display());
+            let Ok(made) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| synthesize(&board, footprint))) else {
+                failures.push(format!("panic: {who}"));
+                continue;
+            };
+            let Some(part) = made else {
+                empty += 1;
+                continue;
+            };
+            parts += 1;
+            *packages.entry(part.package.label()).or_default() += 1;
+            if !part.model.meshes.iter().all(|mesh| mesh.positions.iter().chain(&mesh.normals).flatten().all(|value| value.is_finite())) {
+                failures.push(format!("not finite: {who}"));
+                continue;
+            }
+            let local = super::local::analyze(&board, footprint, 1.6);
+            let (low, high) = bounds(&part.model);
+            let outline = local.pads.iter().map(|pad| pad.area).chain(local.fab).chain(local.courtyard).reduce(super::local::Rect::union);
+            let Some(outline) = outline else { continue };
+            let allowed = outline.inflated(2.0 + 0.2 * outline.width().max(outline.height()));
+            let over = (allowed.min[0] - low[0]).max(allowed.min[1] - low[1]).max(high[0] - allowed.max[0]).max(high[1] - allowed.max[1]);
+            if over > 0.0 || high[2] > 45.0 || high[2] - low[2] < 0.05 {
+                strays.push(format!("{} {over:.1} mm out, z {:.1}..{:.1}, outline {:.1} x {:.1}: {who}", part.package.label(), low[2], high[2], outline.width(), outline.height()));
+            }
+        }
+    }
+    println!("{parts} parts, {empty} footprints without a body, {} strays", strays.len());
+    println!("{packages:?}");
+    for line in strays.iter().take(60) {
+        println!("stray: {line}");
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

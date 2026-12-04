@@ -12,6 +12,8 @@ use kelvin_engine::pcb::shape_hatch::transform_shape_to_poly_set;
 use super::mesh::V2f;
 
 const MAX_ERROR: i32 = 5_000;
+const MIN_BODY_SIDE: f32 = 0.19;
+const MIN_BODY_SHARE: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -52,6 +54,10 @@ impl Rect {
 
     pub fn center(&self) -> V2f {
         [(self.min[0] + self.max[0]) / 2.0, (self.min[1] + self.max[1]) / 2.0]
+    }
+
+    pub fn nearest_inside(&self, p: V2f, inset: f32) -> V2f {
+        std::array::from_fn(|axis| p[axis].min(self.max[axis] - inset).max(self.min[axis] + inset))
     }
 
     pub fn inflated(&self, by: f32) -> Rect {
@@ -186,8 +192,10 @@ pub fn analyze(board: &Board, footprint: &Footprint, board_thickness: f32) -> Lo
     let flipped = footprint.is_flipped();
     let transform = Transform::of(footprint);
     let pads: Vec<LocalPad> = footprint.pads.iter().filter_map(|pad| local_pad(pad, &transform, flipped)).collect();
-    let fab = layer_bounds(board, footprint, if flipped { B_FAB } else { F_FAB }, &transform);
-    let courtyard = layer_bounds(board, footprint, if flipped { B_CRTYD } else { F_CRTYD }, &transform);
+    let copper = Rect::around(pads.iter().filter(|pad| pad.plated).flat_map(|pad| [pad.area.min, pad.area.max]));
+    let could_be_a_body = |rect: &Rect| rect.width().min(rect.height()) >= MIN_BODY_SIDE && copper.is_none_or(|copper| rect.width() * rect.height() >= MIN_BODY_SHARE * copper.width() * copper.height());
+    let fab = layer_bounds(board, footprint, if flipped { B_FAB } else { F_FAB }, &transform).filter(could_be_a_body);
+    let courtyard = layer_bounds(board, footprint, if flipped { B_CRTYD } else { F_CRTYD }, &transform).filter(could_be_a_body);
     Local {
         pads,
         fab,

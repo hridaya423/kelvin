@@ -106,10 +106,7 @@ pub fn dimple(builder: &mut Builder, local: &Local, body: Rect, z: f32) {
     }
     let radius = (small * 0.08).clamp(0.12, 0.45);
     let inset = radius * 1.9;
-    let [px, py] = first.center();
-    let x = px.clamp(body.min[0] + inset, body.max[0] - inset);
-    let y = py.clamp(body.min[1] + inset, body.max[1] - inset);
-    let disc: Vec<[V2f; 3]> = super::mesh::triangulate(&shift(&circle(radius, 20), [x, y]));
+    let disc: Vec<[V2f; 3]> = super::mesh::triangulate(&shift(&circle(radius, 20), body.nearest_inside(first.center(), inset)));
     builder.flat(palette::EPOXY_DIMPLE, &Frame::IDENTITY, &disc, z + 0.007);
 }
 

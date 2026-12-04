@@ -379,8 +379,8 @@ pub fn shift(points: &[V2f], by: V2f) -> Vec<V2f> {
 }
 
 pub fn rounded_rect(width: f32, height: f32, radius: f32, segments: u32) -> Vec<V2f> {
-    let (hw, hh) = (width / 2.0, height / 2.0);
-    let radius = radius.clamp(0.0, hw.min(hh));
+    let (hw, hh) = (width.max(0.0) / 2.0, height.max(0.0) / 2.0);
+    let radius = radius.max(0.0).min(hw.min(hh));
     let corners = [(hw - radius, hh - radius, 0.0f32), (-hw + radius, hh - radius, 90.0), (-hw + radius, -hh + radius, 180.0), (hw - radius, -hh + radius, 270.0)];
     let segments = if radius > 1e-4 { segments.max(1) } else { 0 };
     let mut ring = Vec::new();

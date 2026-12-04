@@ -237,6 +237,7 @@ impl Pipelines {
 
 struct Geometry {
     board: Option<(wgpu::Buffer, u32)>,
+    faces: Option<(wgpu::Buffer, u32)>,
     metal: Option<(wgpu::Buffer, u32)>,
     model_vertices: wgpu::Buffer,
     model_indices: wgpu::Buffer,
@@ -275,6 +276,7 @@ impl Geometry {
         });
         Geometry {
             board: surface_buffer(device, queue, "studio board", &scene.board),
+            faces: surface_buffer(device, queue, "studio board faces", &scene.faces),
             metal: surface_buffer(device, queue, "studio metal", &scene.metal),
             model_vertices: data_buffer(device, queue, "studio model vertices", bytemuck::cast_slice(&scene.model_vertices), wgpu::BufferUsages::VERTEX),
             model_indices: data_buffer(device, queue, "studio model indices", bytemuck::cast_slice(&scene.model_indices), wgpu::BufferUsages::INDEX),
@@ -585,30 +587,33 @@ impl Studio {
             let p = &self.pipelines;
             let g = &self.geometry;
             pass.set_bind_group(0, &frame_group, &[]);
-            pass.set_bind_group(1, &g.part_group, &[0]);
-            for (pipeline, geometry) in [(&p.board, &g.board), (&p.metal, &g.metal)] {
-                if let Some((buffer, count)) = geometry {
-                    pass.set_pipeline(pipeline);
-                    pass.set_vertex_buffer(0, buffer.slice(..));
-                    pass.draw(0..*count, 0..1);
+            for see_through_pass in [false, true] {
+                if see_through_pass {
+                    pass.set_bind_group(1, &g.part_group, &[0]);
+                    for (pipeline, geometry) in [(&p.board, &g.faces), (&p.metal, &g.metal)] {
+                        if let Some((buffer, count)) = geometry {
+                            pass.set_pipeline(pipeline);
+                            pass.set_vertex_buffer(0, buffer.slice(..));
+                            pass.draw(0..*count, 0..1);
+                        }
+                    }
                 }
-            }
-            if !placed.instances.draws.is_empty() {
+                if placed.instances.draws.is_empty() {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, g.model_vertices.slice(..));
                 pass.set_vertex_buffer(1, placed.buffer.slice(..));
                 pass.set_index_buffer(g.model_indices.slice(..), wgpu::IndexFormat::Uint32);
-                for see_through_pass in [false, true] {
-                    pass.set_pipeline(if see_through_pass { &p.model_transparent } else { &p.model });
-                    for draw in &placed.instances.draws {
-                        let mesh = &scene.meshes[draw.mesh];
-                        for (part, offset) in mesh.parts.iter().zip(&g.part_offsets[draw.mesh]) {
-                            if (draw.see_through || part.material.transparent) != see_through_pass {
-                                continue;
-                            }
-                            pass.set_bind_group(1, &g.part_group, &[*offset]);
-                            let start = mesh.first_index + part.first_index;
-                            pass.draw_indexed(start..start + part.index_count, mesh.base_vertex, draw.instances.clone());
+                pass.set_pipeline(if see_through_pass { &p.model_transparent } else { &p.model });
+                for draw in &placed.instances.draws {
+                    let mesh = &scene.meshes[draw.mesh];
+                    for (part, offset) in mesh.parts.iter().zip(&g.part_offsets[draw.mesh]) {
+                        if (draw.see_through || part.material.transparent) != see_through_pass {
+                            continue;
                         }
+                        pass.set_bind_group(1, &g.part_group, &[*offset]);
+                        let start = mesh.first_index + part.first_index;
+                        pass.draw_indexed(start..start + part.index_count, mesh.base_vertex, draw.instances.clone());
                     }
                 }
             }

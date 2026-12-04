@@ -32,6 +32,11 @@ fn fs_triangle_2() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 1.0, 0.0);
 }
 
+@fragment
+fn fs_triangle_3() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
 struct ShapeOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec2<f32>,
@@ -94,4 +99,9 @@ fn fs_shape_1(in: ShapeOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_shape_2(in: ShapeOut) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, shape_coverage(in), 0.0);
+}
+
+@fragment
+fn fs_shape_3(in: ShapeOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, shape_coverage(in));
 }

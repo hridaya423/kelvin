@@ -51,13 +51,21 @@ pub fn run(argv: &[String]) -> Outcome {
         },
         Err(message) => return failure(ERR_ARGS, message),
     };
+    let bench = match take_value(&mut argv, "--bench") {
+        Ok(None) => None,
+        Ok(Some(frames)) => match frames.parse::<u32>() {
+            Ok(frames) if (1..=10_000).contains(&frames) => Some(frames),
+            _ => return failure(ERR_ARGS, format!("--bench takes a frame count from 1 to 10000, not '{frames}'")),
+        },
+        Err(message) => return failure(ERR_ARGS, message),
+    };
     if !argv.iter().any(|word| word == "--preset") {
         argv.extend(["--preset".to_owned(), FOLLOW_PCB.to_owned()]);
     }
     let (outcome, job) = execute_to_job(&argv);
     let Some(Job::PcbRender(job)) = job else { return outcome };
     let mut reporter = Reporter::default();
-    let code = render(&job, preset, turntable, &mut reporter);
+    let code = render(&job, preset, turntable, bench, &mut reporter);
     let mut out = Outcome { code, ..Outcome::default() };
     for (severity, message) in reporter.messages {
         let target = if severity == Severity::Error { &mut out.stderr } else { &mut out.stdout };
@@ -72,7 +80,7 @@ fn frame_path(path: &Path, frame: u32) -> PathBuf {
     path.with_file_name(format!("{stem}-{frame:04}.png"))
 }
 
-fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, reporter: &mut Reporter) -> i32 {
+fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option<u32>, reporter: &mut Reporter) -> i32 {
     if job.width <= 0 || job.height <= 0 || job.width > 7680 || job.height > 4320 {
         reporter.report("Image size must be from 1x1 to 7680x4320", Severity::Error);
         return ERR_ARGS;
@@ -87,15 +95,22 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, reporter: &mu
         let scene_seconds = started.elapsed().as_secs_f64();
         let mut headless = StudioHeadless::new(&studio_scene, size);
         let mut lines = vec![format!(
-            "Studio scene {:.0} ms, surface {}x{} px, {} shapes, bake {:.0} ms",
+            "Studio scene {:.0} ms, surface {}x{} px, {} shapes, {} board triangles, bake {:.0} ms",
             scene_seconds * 1000.0,
             studio_scene.surface_size[0],
             studio_scene.surface_size[1],
             studio_scene.shape_count(),
+            (studio_scene.board.len() + studio_scene.metal.len()) / 3,
             headless.bake_seconds() * 1000.0
         )];
+        if let Some(frames) = bench {
+            let view = View { camera, preset, key: place_key(adapter, &[]), transparent, selection: [0.0; 3] };
+            let ms = headless.bench(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]), frames);
+            lines.push(format!("Frame time over {frames} frames submitted back to back: {ms:.2} ms ({:.0} fps)", 1000.0 / ms));
+        }
         let frames = turntable.unwrap_or(1);
         let mut paths = Vec::new();
+        let mut times = Vec::new();
         for frame in 0..frames {
             if frame > 0 {
                 camera.rotate_z(std::f32::consts::TAU / frames as f32);
@@ -103,15 +118,24 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, reporter: &mu
             let view = View { camera, preset, key: place_key(adapter, &[]), transparent, selection: [0.0; 3] };
             let drawn = Instant::now();
             headless.draw(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]));
+            let spent = drawn.elapsed().as_secs_f64() * 1000.0;
             let rgba = headless.rgba();
             if frame == 0 {
-                lines.push(format!("First frame {:.0} ms", drawn.elapsed().as_secs_f64() * 1000.0));
+                lines.push(format!("First frame {spent:.0} ms"));
+            } else {
+                times.push(spent);
             }
             let path = if turntable.is_some() { frame_path(&out_path, frame + 1) } else { out_path.clone() };
             if std::fs::write(&path, encode_png(&rgba, size)).is_err() {
                 return (lines, Err(path));
             }
             paths.push(path);
+        }
+        if !times.is_empty() {
+            times.sort_by(f64::total_cmp);
+            let mean = times.iter().sum::<f64>() / times.len() as f64;
+            let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
+            lines.push(format!("Frames 2 to {frames}: mean {mean:.1} ms, p95 {p95:.1} ms, max {:.1} ms", times[times.len() - 1]));
         }
         (lines, Ok(paths))
     });

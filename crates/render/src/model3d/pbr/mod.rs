@@ -49,6 +49,19 @@ impl StudioHeadless {
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio frame");
     }
 
+    pub fn bench(&mut self, scene: &StudioScene, view: &View, make: &dyn Fn() -> Instances, n: u32) -> f64 {
+        self.draw(scene, view, make);
+        let output = self.target.create_view(&Default::default());
+        let started = std::time::Instant::now();
+        for _ in 0..n {
+            let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("studio bench") });
+            self.studio.render(&self.device, &self.queue, &mut encoder, scene, view, make, self.size, &output);
+            self.queue.submit([encoder.finish()]);
+        }
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the studio frames");
+        started.elapsed().as_secs_f64() * 1000.0 / f64::from(n)
+    }
+
     pub fn rgba(&self) -> Vec<u8> {
         let (width, height) = self.size;
         let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);

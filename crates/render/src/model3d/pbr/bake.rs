@@ -100,8 +100,8 @@ fn max_target() -> wgpu::ColorTargetState {
     wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: Some(wgpu::BlendState { color: max, alpha: max }), write_mask: wgpu::ColorWrites::ALL }
 }
 
-const TRIANGLE_FRAGMENTS: [&str; 3] = ["fs_triangle_0", "fs_triangle_1", "fs_triangle_2"];
-const SHAPE_FRAGMENTS: [&str; 3] = ["fs_shape_0", "fs_shape_1", "fs_shape_2"];
+const TRIANGLE_FRAGMENTS: [&str; 4] = ["fs_triangle_0", "fs_triangle_1", "fs_triangle_2", "fs_triangle_3"];
+const SHAPE_FRAGMENTS: [&str; 4] = ["fs_shape_0", "fs_shape_1", "fs_shape_2", "fs_shape_3"];
 
 struct LayerBuffers {
     triangles: Option<(wgpu::Buffer, u32)>,
@@ -149,7 +149,7 @@ pub fn bake_surface(device: &wgpu::Device, queue: &wgpu::Queue, mipper: &mut Mip
             samples: BAKE_SAMPLES,
         })
     };
-    let pipelines: Vec<[wgpu::RenderPipeline; 2]> = (0..3).map(|channel| [make(channel, false), make(channel, true)]).collect();
+    let pipelines: Vec<[wgpu::RenderPipeline; 2]> = (0..4).map(|channel| [make(channel, false), make(channel, true)]).collect();
     let tiles: Vec<(u32, u32, u32, u32)> = (0..size.1.div_ceil(TILE))
         .flat_map(|ty| (0..size.0.div_ceil(TILE)).map(move |tx| (tx * TILE, ty * TILE)))
         .map(|(x, y)| (x, y, TILE.min(size.0 - x), TILE.min(size.1 - y)))

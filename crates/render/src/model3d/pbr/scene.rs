@@ -73,8 +73,9 @@ pub struct StudioScene {
     pub extent: [f32; 2],
     pub surface_size: [u32; 2],
     pub units_per_mm: f32,
-    pub sides: [[BakeLayer; 3]; 2],
+    pub sides: [[BakeLayer; 4]; 2],
     pub board: Vec<SurfaceVertex>,
+    pub faces: Vec<SurfaceVertex>,
     pub metal: Vec<SurfaceVertex>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
@@ -109,10 +110,21 @@ fn bake_layer<'a>(objects: impl IntoIterator<Item = &'a Object2d>) -> BakeLayer 
     layer
 }
 
-fn side_layers(adapter: &BoardAdapter, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>) -> [BakeLayer; 3] {
+fn side_layers(adapter: &BoardAdapter, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>, body: BakeLayer) -> [BakeLayer; 4] {
     let map = &adapter.layers.layer_map;
     let objects = |layer: PcbLayerId| map.get(&layer).into_iter().flatten();
-    [bake_layer(objects(copper).chain(plated.into_iter().flatten())), bake_layer(objects(mask)), bake_layer(objects(silk))]
+    [bake_layer(objects(copper).chain(plated.into_iter().flatten())), bake_layer(objects(mask)), bake_layer(objects(silk)), body]
+}
+
+fn body_layer(board: Option<&RenderList>, cover: Option<&Vec<Vertex>>) -> BakeLayer {
+    let triangles = board.map(|list| &list.top_triangles).into_iter().chain(cover).flatten().map(|vertex| [vertex.position[0], vertex.position[1]]).collect();
+    BakeLayer { triangles, shapes: Vec::new() }
+}
+
+fn face(origin: [f32; 2], extent: [f32; 2], z: f32, up: f32) -> [SurfaceVertex; 6] {
+    let corner = |x: f32, y: f32| SurfaceVertex { position: [origin[0] + x * extent[0], origin[1] + y * extent[1], z], normal: [0.0, 0.0, up] };
+    let (a, b, c, d) = (corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0));
+    if up > 0.0 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] }
 }
 
 fn surface_vertices(list: &RenderList, map_z: impl Fn(f32) -> f32) -> Vec<SurfaceVertex> {
@@ -170,9 +182,10 @@ impl StudioScene {
         let extent = [bbox.max[0] - bbox.min[0] + 2.0 * margin, bbox.max[1] - bbox.min[1] + 2.0 * margin];
         let surface_size = extent.map(|e| ((e / units_per_mm * texels_per_mm).ceil() as u32).clamp(16, SURFACE_SIDE_MAX as u32));
         let layers = &adapter.layers;
+        let board_list = scene.board_with_holes.as_ref();
         let sides = [
-            side_layers(adapter, F_CU, F_MASK, F_SILKS, layers.plated_pads_front.as_ref()),
-            side_layers(adapter, B_CU, B_MASK, B_SILKS, layers.plated_pads_back.as_ref()),
+            side_layers(adapter, F_CU, F_MASK, F_SILKS, layers.plated_pads_front.as_ref(), body_layer(board_list, scene.via_front_cover.as_ref().map(|cover| &cover.top_triangles))),
+            side_layers(adapter, B_CU, B_MASK, B_SILKS, layers.plated_pads_back.as_ref(), body_layer(board_list, scene.via_back_cover.as_ref().map(|cover| &cover.bot_triangles))),
         ];
         let top = adapter.layer_zcoord_top.get(&F_MASK).copied().unwrap_or(adapter.board_body_thickness_3du / 2.0);
         let bottom = adapter.layer_zcoord_bottom.get(&B_MASK).copied().unwrap_or(-adapter.board_body_thickness_3du / 2.0);
@@ -181,13 +194,11 @@ impl StudioScene {
         for list in [&scene.pad_holes, &scene.microvia_holes].into_iter().flatten() {
             metal.extend(surface_vertices(list, |z| z));
         }
-        let lift = (top - bottom) * 2e-3;
-        let mut board = board;
-        if let Some(cover) = &scene.via_front_cover {
-            board.extend(cover.top_triangles.iter().map(|v| SurfaceVertex { position: [v.position[0], v.position[1], top + lift], normal: [0.0, 0.0, 1.0] }));
-        }
-        if let Some(cover) = &scene.via_back_cover {
-            board.extend(cover.bot_triangles.iter().map(|v| SurfaceVertex { position: [v.position[0], v.position[1], bottom - lift], normal: [0.0, 0.0, -1.0] }));
+        let mut faces = Vec::new();
+        if let Some(list) = board_list {
+            faces.extend(face(origin, extent, top, 1.0));
+            faces.extend(face(origin, extent, bottom, -1.0));
+            faces.extend(list.middle_contours_quads.iter().map(|vertex| SurfaceVertex { position: [vertex.position[0], vertex.position[1], bottom + vertex.position[2] * (top - bottom)], normal: vertex.normal }));
         }
         let mut studio = StudioScene {
             origin,
@@ -196,6 +207,7 @@ impl StudioScene {
             units_per_mm,
             sides,
             board,
+            faces,
             metal,
             bounds_min: [bbox.min[0], bbox.min[1], bottom],
             bounds_max: [bbox.max[0], bbox.max[1], top],

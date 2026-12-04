@@ -187,8 +187,21 @@ fn finish_material(n: vec3<f32>) -> Material {
     return Material(frame.finish.rgb, 1.0, frame.finish.w, 0.0, 0.0, n);
 }
 
+struct BoardOut {
+    @location(0) color: vec4<f32>,
+    @builtin(sample_mask) mask: u32,
+};
+
+fn coverage_mask(coverage: f32, pixel: vec2<f32>) -> u32 {
+    let dither = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let count = u32(clamp(floor(coverage * 4.0 + dither), 0.0, 4.0));
+    let rotate = u32(pixel.x + pixel.y * 2.0) & 3u;
+    let bits = (1u << count) - 1u;
+    return ((bits << rotate) | (bits >> (4u - rotate))) & 15u;
+}
+
 @fragment
-fn fs_board(in: SurfaceOut) -> @location(0) vec4<f32> {
+fn fs_board(in: SurfaceOut) -> BoardOut {
     let geometric = normalize(in.normal);
     let v = view_dir(in.world);
     let uv = surface_uv(in.world.xy);
@@ -196,7 +209,8 @@ fn fs_board(in: SurfaceOut) -> @location(0) vec4<f32> {
     let dy = dpdy(uv);
     let side = select(1, 0, geometric.z > 0.0);
     let size = frame.surface_size.xy;
-    let raw = textureSampleGrad(surface, surface_sampler, uv, side, dx, dy).rgb;
+    let sampled = textureSampleGrad(surface, surface_sampler, uv, side, dx, dy);
+    let raw = sampled.rgb;
     let rho = max(length(dx * size), length(dy * size));
     let sharpen = max(1.0, 0.75 / max(rho, 1e-4));
     let cover = layers_at(clamp((raw - 0.5) * sharpen + 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), side);
@@ -213,7 +227,12 @@ fn fs_board(in: SurfaceOut) -> @location(0) vec4<f32> {
     let variance = normal_variance(bumped);
     if abs(geometric.z) < 0.5 {
         var m = fr4_material(geometric);
-        return vec4<f32>(shade(m, in.world, v, geometric), 1.0);
+        return BoardOut(vec4<f32>(shade(m, in.world, v, geometric), 1.0), 15u);
+    }
+    let body = clamp((sampled.a - 0.5) * sharpen + 0.5, 0.0, 1.0);
+    let mask = coverage_mask(body, in.clip.xy);
+    if mask == 0u {
+        discard;
     }
     let mask_color = select(frame.mask_bot, frame.mask_top, side == 0);
     let silk_color = select(frame.silk_bot, frame.silk_top, side == 0);
@@ -232,7 +251,7 @@ fn fs_board(in: SurfaceOut) -> @location(0) vec4<f32> {
     m = Material(mix(m.albedo, frame.finish.rgb, metal), metal, mix(m.roughness, frame.finish.w, metal), mix(m.clearcoat, 0.0, metal), m.clearcoat_roughness, bumped);
     m.roughness = widened(m.roughness, variance);
     m.clearcoat_roughness = widened(m.clearcoat_roughness, variance);
-    return vec4<f32>(shade(m, in.world, v, geometric), 1.0);
+    return BoardOut(vec4<f32>(shade(m, in.world, v, geometric), 1.0), mask);
 }
 
 @fragment

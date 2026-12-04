@@ -64,6 +64,8 @@ Datasheet checks:
 | AO3400A | AOS Rev 3, Dec 2011, p1 | gate alone on one side, pin 1 dot at gate: G=1, S=2, D=3. The datasheet prints no pin numbers |
 | KT-0603R | KENTO A.0, 2018-12-06, p2 | 1 anode, 2 cathode; gap 0.7 mm as suggested |
 | 0603WAF1002T5E | UNI-ROYAL thick film V.3, 2019-02-12, pp2-4 | 10k 1% 1/10 W 0603, 1.6×0.8, terminal 0.30±0.20 |
+| LM358D | IDCHIP LM358D Ver1.1, pin diagram and table p2 | 1 OUT1, 2 -IN1, 3 +IN1 in unit A; 5 +IN2, 6 -IN2, 7 OUT2 in unit B; 4 -VS and 8 +VS drawn on unit A |
+| SS34 | source pin data against its own footprint | pin 1 K on pad 1, the silk bar beside it |
 | ESP32-S3-WROOM-1-N16R8 | Espressif ESP32-S3-WROOM-1 datasheet v1.8, Figure 3-1 and Table 3-1, pp10-12 | all 41 pin numbers and names match. EN (type I), RXD0 and TXD0 (I/O/T) carry no type in the source and stay unspecified |
 
 ## Snapshots judged and faults corrected

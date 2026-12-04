@@ -205,7 +205,7 @@ At-rest footprint (`~/kelvin-build/tmp-smooth/rest.sh <bin> <tag>`, 40 s, `--rea
 No change from this round: the graphics part is fixed by design, malloc varies by 100 MB between runs of one binary. The target of 1,000 MB is not met. What the next cuts cost:
 
 1. Coverage channel merge: −219 MB, small pixel differences (above).
-2. One coverage accumulator per change class instead of one channel per layer (KiCad keeps a few cached targets): about −420 MB; a layer visibility or opacity change re-rasterizes the board (20 to 60 ms of GPU on jetson, a split redraw); hover stays cheap because highlight uses the separate `lit` target.
+2. One coverage accumulator per change class instead of one channel per layer (KiCad keeps a few cached targets): about −420 MB; a layer visibility or opacity change re-rasterizes the board (20 to 60 ms of GPU on jetson, a split redraw); hover does not stay cheap: the composite applies the highlight per layer (`composite.wgsl`, `over`: `colour = mix(color, bright, lit)` inside the layer-ordered loop), so a pixel-identical accumulator must re-rasterize every layer on each highlight or hover change (correction of the second critic, M5; the record first said that highlight uses the separate `lit` target and so stays cheap, which is wrong).
 3. Heap: live 734 MB (section Memory) inside 840 to 960 MB of malloc; the engine model is about 350 MB of it and the rest is the scene copy (196), hit index, pick tables and app state. 800 MB would need items 1 or 2 and a smaller engine model.
 
 ### 5. Hygiene
@@ -311,13 +311,116 @@ The route appears after the start comes back from the router thread: 169 to 258 
 
 Settled frames: 26 snapshots (`critic/ab.sh k9` plus `critic/zooms.sh k9`) against k4a: 26 of 26 identical, 0 differing pixels.
 
+## Round 4 (2026-12-04)
+
+The orchestrator's order (second critic, `~/kelvin-build/critic/smooth-2.md`): B1 the routing card, I1 no UI-thread wait during a route start, I2 router panics, I3 undo during a route, I4 a ruling on coalescing, the commit frame off the UI thread, memory against KiCad's own resident memory, the minor findings and the files over 1,000 lines. `git merge v02` first (clean).
+
+### B1. The routing card reads pad rectangles from the engine (`bc0a89fc5`)
+
+`route_hud.rs`: `NearPads` caches the pads around the route head per neighbourhood: the board pointer, the engine revision, the flip, the cell size (`PADS_WITHIN` in nm at the current zoom) and the cell of the head. Only when the head enters a new cell does it query the board: each pad's `pad_bbox(pad, max_error)`, mirrored, in the 3 by 3 cells around the head. Each frame filters that short list by distance and by `footprint_shown`. The rendered scene is no longer read. Test: `the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_neighbourhood` (the model rectangles equal the scene's within 1 px; the cache is kept for a 1 µm move and replaced for a 100 mm move); the other 9 `route_hud` tests pass unchanged.
+
+### I1. Inputs during a lent start or move wait in a queue; Escape drops the start
+
+`tools/route/loan.rs` (new; `route.rs` stays under 1,000 lines). While the router thread holds the tool (`route_lent`), every input that reads the routing state waits in `Route::waiting` in input order instead of blocking: a click release, a route action (`deferred`: the router actions and the layer keys while routing), Escape, an engine step, a session step from a card, the router settings dialog and its result. When the loan comes back (`came_back`), the result is shown and the queue replays in order (`replay`); an input that lends again during the replay keeps its place (`replay_at`). Pointer moves still coalesce to the latest (`pending`, or the last queued move when inputs wait). Escape during a bare start (nothing queued) sets `dropping`: the start's result is not shown, and `route.cancel` runs on it as KiCad's cancel would; the tool stays. Escape behind queued inputs waits in the queue and drops the moves just before it. A release replays with a synchronous move to its own point before the fix, as the direct path does. `settle_start` and every blocking `recv` of the app are gone. `route_allows_drc_violations` reads the lent settings, and `route_dynamic_ratsnest` reads no tool while one is lent (a drag never lends). The engine's `route_tool()` still takes a loan back by waiting; the app never calls it while lent. Undo and edits do the same through `end_route`, which in a window runs on the engine thread (`send_history_away`, `send_call_away`).
+
+Tests (`route/worker_tests.rs`): `a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_fixes` (the move and the click return in under 5 ms and wait as 2 entries; the fixed segments and the preview equal a direct route's); `escape_during_a_route_start_drops_the_start_without_waiting` (Escape returns in under 5 ms with the start still lent; afterwards no route and no segment; the next start is lent too: M1); the coalescing test now asserts that Escape does not wait for the running move.
+
+### I2. A router panic ends the route with a message, and routing goes on
+
+`route/worker.rs`: the steps of a job run under `catch_unwind`; on a panic the loan is failed (`RouteLoan::fail`: the tool is dropped and the result is `Refused("the router stopped: <panic message>")`) and given back as usual, so the UI thread shows "Not routed" with the reason. `RouteSession::home` bumps the session generation when no tool comes back, so the UI route state resets (`forget_ended`). `Worker::send` hands a job back when the thread is gone, and the app spawns a new worker and resends it. A disconnected loan also bumps the generation. Test: `a_panic_on_the_router_thread_ends_the_route_with_a_message_and_routing_goes_on` (a worker made with `Worker::spawn_with` panics in `route.move`: the toast names the fault, the route ended; a new start and move on a fresh worker route again without reopening the board).
+
+### I3. Undo or an edit during a route resets the UI route state
+
+`RouteSession::generation` grows whenever the tool goes away: `drop_tool` (every `end_route`: undo, redo, edits), a loan that comes back without a tool, a disconnected loan. `Route` remembers the generation of its last lend or step; `forget_ended` (each poll, each pointer move, each action, Escape, and before a move is lent or stepped) sees a newer one, sets `routing = false`, clears `starting`, `pending`, the queue and the preview, unhides and drops the highlight, without calling the engine. `keep_warm` then builds the next tool on its thread, so the next pointer move neither routes nor builds a router on the UI thread, and no old point reaches the next route (M2). `end_route` still takes the lent tool back before it cancels, so the fixed part of the route is committed before the edit, as before. Test: `undo_during_a_route_ends_the_route_and_the_next_move_neither_routes_nor_sends_an_old_point`; engine `a_move_on_a_lent_tool_answers_as_the_step_does_and_a_later_step_or_edit_waits_for_it` still passes. A first version that dropped the loan without waiting lost the fixed segments, and that test caught it.
+
+### I4. Coalescing ruled as event delivery
+
+Recorded in `docs/deviations.md` (section "Lane smooth (v0.2)") with the critic's three-path evidence and the 97/98-of-120 real-clock runs. No code change: scripts and the API run every move.
+
+### Commit frame off the UI thread
+
+`prepare_board_rebuild_beside` now takes the background path when the route tool is active (not dragging, not looping: `tools::route::rebuilds_beside`), as edits with no tool active already did: the patch and the hit index are built by `spawn_rebuild`. Until the patched scene arrives, the route overlay also draws the preview from before the commit (`Route::bridge`), and the items hidden before and after the commit stay hidden, so the screen shows neither the old board nor a gap. `install_board` (when no further rebuild waits) calls `route::board_installed`, which drops the bridge and hides the current preview's items on the new scene. A press with a tool active already waits for the rebuild (`tools::primary` → `finish_board_rebuild`), so a click in that window sees the new hit index.
+
+### Minor
+
+- M1: `lend_new` lends an idle tool as well (a start after Escape or after a commit with a tool kept); `RouteLoan` carries pending settings for every loan and `run` applies them once it has a tool.
+- M2: covered by I3 (`pending` and the queue are cleared on a generation change).
+- M3: `pcb.rs` split along its job boundary: `pcb/tables.rs` (pick tables: `Tables`, `Coming`, `Carried`, the pick threads) and `pcb/jobs.rs` (background jobs: connectivity, rebuild, restyle, display, `Carry`/`Shown`, board page source, the list comparisons); `pcb.rs` 1,323 → 998 lines. `route.rs` stays at about 930 with the queue in `route/loan.rs`.
+- M4: the `route start/move shown` lines print only with `--trace` (`State::timed`).
+- M5: the memory record is corrected (see Round 2, item 4, option 2).
+- M6: `released` in `render/src/pcb/rebuild.rs` is an `FxHashSet`, so the order in which freed slots are reused is the same in every run.
+
+### A refused start sends no moves (`01c0ba687`)
+
+Found by the route2 runs at head (2 of 6 runs had one frame of 250 to 280 ms UI-thread CPU at 10.8 s; samply profile `p10-3`: `take_moved` → `send_move` → `step("route.move")` → `route_tool` → `RouterInputs::build`). The second start of the gesture is refused by the router ("The routing start point violates DRC", the same in round 3's k9), and the moves coalesced during that start were sent afterwards; with no route running the fallback stepped `route.move` synchronously and built a router on the UI thread. `send_move` now sends nothing unless a route runs or starts. After the fix: 0 of 6 runs.
+
+### Numbers at head (route2 gesture, jetson, `--realtime`, `SHIFT=8`, MacBook, k11 = `01c0ba687`; UI-thread CPU / frame wall in ms)
+
+Round 3's k9 and the critic's head are the "before". The load was 54 to 125 during these runs (other lanes built the whole time).
+
+| Frame | before | k11, 6 runs |
+| --- | --- | --- |
+| first start (X, 8.7 s) | k9: 2.3 to 3.4 | 3.0 to 4.6 thread; 3.0 to 13.3 wall |
+| first dependent click (8.9 s, I1) | critic: 28 to 30 thread, 224 to 326 wall | 2.6 to 3.6 thread; 2.5 to 6.0 wall |
+| commit (10.317 s) | critic: 103 to 108 thread, 336 to 490 wall; k9: 63 to 88 thread | 3.1 to 4.6 thread; 3.1 to 36.1 wall |
+| second start click (10.5 s) | | 3.3 to 8.5 thread; the first click after a commit waits for the new board's pick tables (up to 189 ms wall), as ruled |
+| route move frames (8.6 to 12.5 s) | critic: about 30 ms thread per frame (B1) | p50 2.4 to 2.9, p95 4.5 to 5.7 thread |
+| largest frame of the run | | 24.6, 25.1, 25.2, 27.6, 27.8, 58.8 thread (one frame per run, at 10.2 to 10.8 s, not profiled yet) |
+| route moves shown after the pointer | | p50 8.3, p95 33 to 58 ms (57 to 77 moves) |
+
+### Settled frames
+
+The 26 snapshots of `critic/ab.sh` and `critic/zooms.sh` (route and undo, router drag, pan, layer toggles, part drag, jetson at 4 zooms), run on the PC (`D:/kelvin/smooth-mem/ab-pc.sh`) for the round-3 base (`b0d166386`, the `v02` merge before this round) and head (`1ca84fc1f`; the later commits change no scripted frame): 19 of 26 identical. The 7 others (`drag-1.5`, `drag-3.6`, `pan-0.8`, `pan-3.3`, `pan-6.0`, `ru-5.9`, `ru-6.4`) differ by the same amounts between two runs of the base binary itself (base against base2: 23,879 / 22,996 / 5,801 / 1,764,633 / 24,670 pixels on `ru-5.9`, `ru-6.4`, `pan-0.8`, `pan-6.0`, `drag-1.5`), so on the PC these frames depend on when a background job lands. In the second pair (base2 against head2), `ru-6.4`, `pan-0.8` and `pan-6.0` are identical, and `ru-5.9` and `drag-1.5` differ as the base differs from itself. The first pass of the comparison was void: a tar copy from the Mac brought `._*` files, the folder open picked `._jetson-agx-thor-baseboard.kicad_pro`, and every frame showed "jetson did not open". The frames were judged by eye after the rerun.
+
+### Tests and checks at head
+
+On the PC through `pc-sh smooth`: app `tools::route` plus `board_rebuild` 51 of 51 (the 5 worker tests run on `pic_programmer` with `KELVIN_REF`), engine `core::route` 43 of 43, render `pcb::rebuild` 3 of 3, `cargo xtask comments` 0 forbidden. On the Mac before the PC move: engine `core::route` 43 of 43, app `tools::route` 42 of 42.
+
+### Memory against KiCad
+
+The orchestrator's ruling: the bar is "no more than KiCad 10.0.8's own resident memory on the same board and view".
+
+| Program | Machine | How | Memory on jetson |
+| --- | --- | --- | ---: |
+| KiCad 10.0.8 | Windows PC | `D:/KiCad/bin/python.exe` runs `pcbnew.LoadBoard`, `BuildConnectivity`, `RecalculateRatsnest`, then sleeps; read after 90 s with `Get-Process` (`C:/kelvin-build/tmp-smooth/mem.ps1`, private KiCad settings and cache folders) | working set 595 MB, private 572 MB |
+| Kelvin, v02 perf binary of the release lane (`C:/kelvin-build/target-release/perf/kelvin-app.exe`, 3 Dec 19:11) | Windows PC | headless `--size 1440x900 --scale 2 --fps 30 --frames 1800 --realtime` on the project, read after 50 s (the board had opened: `engine 409 ms`) | working set 1,818 MB, private 1,817 MB (Intel UHD 770 shared GPU memory is not in the working set) |
+| KiCad 10.0.7 (the Mac's install; 10.0.8 is not installed here) | MacBook | the same Python script, `footprint` after the load | phys_footprint 539 MB |
+| Kelvin k9 (round 3) | MacBook | `rest.sh`, median of 3 | phys_footprint 2,059 MB |
+
+| Kelvin head (`1ca84fc1f`, perf build on the PC through `pc-sh`) | Windows PC | as above, read after 60 s, 3 runs | working set 1,824 / 1,857 / 1,863 MB (median 1,857), private median 1,854 MB |
+| Kelvin v02 perf binary, the same 3 alternating runs | Windows PC | as above | working set 1,818 / 1,836 / 1,848 MB (median 1,836) |
+| Kelvin k11 (head with the malloc relief) | MacBook | `rest.sh`, 3 runs | phys_footprint 2,461 / 2,411 / 2,377 MB (median 2,411); graphics 1,031, Malloc Small 689 dirty + 142 reclaimable, Malloc Large 553 |
+
+KiCad's figure has no view: a Python load builds no GAL view and no GPU caches. KiCad's editor window cannot open in the PC's session 0. Kelvin's figure includes the view (its coverage array alone is 498 MB of graphics on the Mac). Kelvin is at 3.1 to 3.8 times KiCad's no-view figure.
+
+Kelvin is at 3.1 times KiCad's no-view figure on the PC (1,857 against 595 MB) and 4.5 times on the Mac (2,411 against 539 MB, KiCad 10.0.7). This round's code does not change Kelvin's memory: head equals v02 on the PC (1,857 against 1,836 MB, inside the spread). The Mac footprint rose from 2,059 MB (k9) to 2,411 MB, all in malloc (Malloc Small 482 → 689 MB dirty, Malloc Large 442 → 553 MB) and not in graphics (1,031 both). None of this round's code runs at rest, so the rise comes in with the `v02` merge. A Mac baseline build to confirm it was refused at the disk floor.
+
+What was tried for memory this round:
+
+- `malloc_zone_pressure_relief` after each rebuild and after the pick geometry fill (`763185e7f`, dropped in `da1ba8328`). `footprint` counts dirty pages only, and reclaimable pages are not part of it (k9: 482 MB dirty plus 326 MB reclaimable in Malloc Small; the footprint sum matches the dirty column). Returning reclaimable pages therefore cannot lower the footprint. The k11 runs showed reclaimable 142 MB.
+- Coverage tile occupancy (`render/src/pcb/occupancy_tests.rs`, ignored test; `KELVIN_OCCUPANCY_BOARD=<jetson .kicad_pcb>`; run on the PC): bounding boxes of every shape, 64-pixel tiles of the 2880x1744 coverage target, the camera fitted to all shapes of the scene (that includes the page frame, so the board covers about 300 of the 1,260 tiles). Per 4-lane slice: 8,025 of 32,760 slice tiles occupied, 26 slices with 103 visible layers. A slice holds 4 layers, and their union covers almost every board tile (309 tiles per slice on average, against about 300 for the whole board). So a tile-sparse RGBA store saves only the margin around the board, not the 200 to 300 MB of the critic's estimate. Per layer: 14,563 tiles in all, 16 % of the 103-layer by 875-tile grid. The large cut needs one-channel (R8) tiles per layer and a lane-aware indirection in the composite, a rewrite of the coverage and composite passes. Not built this round.
+- Not done this round: dropping the scene's CPU copy of the primitives (spec 4.1 item 5; the export, headless and patch paths read it) and the engine model de-duplication. Both are the next memory steps, in that order after the per-layer tile store.
+
 ## Remaining
 
-1. Route commit frame, 63 to 88 ms of UI-thread CPU (k9): `BoardScene::patched` about 54 ms (the `items` map rebuild, 22 ms, and its SipHash order is kept on purpose; `pair_footprints` 18 ms walking every part of every footprint), the scene hit index 24 ms (`select_footprints` builds it eagerly after every rebuild; it could be patched instead of rebuilt), and `device.poll` waits in the wall time. Moving the whole route-commit rebuild to the background path (as edits with no tool active do) would remove it from the frame but shows the old scene for a few frames; that is the orchestrator's call.
-2. Memory under 1,000 MB: the coverage merge failed the pixel bar (section Round 3, item 1); the remaining options are the accumulator redesign (ruled out) or a smaller engine model.
-3. Split part cost model: skipped by the orchestrator's order; the budget stays at 12/16 ms.
+1. Memory moved to the lane `mem` (the orchestrator's order of 2026-12-04 evening); this lane does not touch the scene or coverage memory code any more. See "For the lane mem" below.
+2. One frame of 19 to 28 ms UI-thread CPU per route2 run (once 59 ms), at 10.2 to 10.8 s. Profiled once (`p10-2`, the frame after the commit at 10.325 s, 27 ms): no single hotspot. Rune's layout of the board view takes about 10 ms; within it the route overlay and the routing card (`route_hud::card`, `place`) about 4.5 ms; then `Hud::refresh`, `shown`, and `grid::snap` (lane craft). The overlay draws the bridge and the new preview together in that frame.
+3. The first click after a route commit waits for the new board's pick tables (up to 189 ms wall), as ruled ("a click in that window waits").
 4. Drag: three frames of 10 to 16 ms main-thread CPU (`grid::snap` twice per frame; lane craft). Unchanged.
 5. GPU time of Rune's own passes is invisible to the part plan on Metal (no `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
+6. Found outside this lane: opening a folder that holds macOS `._*` AppleDouble files picks `._<name>.kicad_pro` and fails with "stream did not contain valid UTF-8" (seen on the PC after a tar copy from the Mac).
+
+## For the lane mem (handed over 2026-12-04)
+
+How each figure of "Memory against KiCad" was measured, so that it can be repeated exactly:
+
+- Board: `jetson-agx-thor-baseboard` (the copy in `~/kelvin-build/tmp-smooth/jetson/` on the Mac; the same files in `D:/kelvin/smooth-mem/jetson/` on the PC, with the macOS `._*` files deleted).
+- KiCad on the PC: `C:/kelvin-build/tmp-smooth/mem.ps1 -Exe D:/KiCad/bin/python.exe -ArgLine "C:/kelvin-build/tmp-smooth/load.py D:/kelvin/smooth-mem/jetson/jetson-agx-thor-baseboard.kicad_pcb 120" -Wait 90 -Tag kicad1`. `load.py` runs `pcbnew.LoadBoard(path)`, `board.BuildConnectivity()`, `board.GetConnectivity().RecalculateRatsnest()`, prints the counts (1,125 footprints, 25,386 tracks, 125 zones), then sleeps. `mem.ps1` sets `KICAD_CONFIG_HOME=C:/kelvin-build/kicad-config`, `KICAD_CACHE_HOME=C:/kelvin-build/kicad-cache`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, `KELVIN_OFFLINE=1` and `TMP`/`TEMP`, starts the process with `Start-Process -NoNewWindow`, sleeps `-Wait` seconds, reads `WorkingSet64`, `PrivateMemorySize64` and `PeakWorkingSet64` of that process, and stops it. `user-files-check` passed after the run. Result: working set 595 MB, private 572 MB, peak 598 MB.
+- Kelvin on the PC: the same `mem.ps1` with `-Exe <kelvin-app.exe> -ArgLine "D:/kelvin/smooth-mem/jetson/jetson-agx-thor-baseboard.kicad_pro --size 1440x900 --scale 2 --fps 30 --frames 2400 --realtime" -Wait 60` (`C:/kelvin-build/tmp-smooth/memruns.sh` alternates two binaries, 3 runs each). Pass the `.kicad_pro` file, not the folder. The stderr must contain `jetson-agx-thor-baseboard opened`. Binaries: the release lane's `C:/kelvin-build/target-release/perf/kelvin-app.exe` (v02, 3 Dec 19:11): 1,818 / 1,836 / 1,848 MB; this lane's head (copy in `D:/kelvin/smooth-mem/app-head.exe`): 1,824 / 1,857 / 1,863 MB. The app picks the Intel UHD 770 (lowest power); its shared GPU memory is not in the working set.
+- KiCad 10.0.7 on the Mac: `/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3.9` with `PYTHONPATH=/Applications/KiCad/KiCad.app/Contents/Frameworks/python/site-packages`, private `KICAD_CONFIG_HOME` and `KICAD_CACHE_HOME`, the same `load.py`, then `footprint -p <pid>` 5 s after the "loaded" line: 539 MB.
+- Kelvin on the Mac: `~/kelvin-build/tmp-smooth/rest.sh <binary> <tag>` (40 s at rest, `--realtime`, then `footprint -p`), median of 3.
+- What none of these measure: KiCad's view. A Python load builds no GAL view and no GPU cache. The pcbnew window cannot open in the PC's session 0, and the Mac mini has no KiCad (3 GB free).
+- Coverage occupancy: `KELVIN_OCCUPANCY_BOARD=<board .kicad_pcb> cargo test -p kelvin-render --lib -- --ignored coverage_tiles --nocapture` (`render/src/pcb/occupancy_tests.rs`). It fits the camera to every shape of the scene, page frame included; fit it to the board outline for the real camera.
 
 ## Memory at rest: where 2.2 GB goes, and the floor
 

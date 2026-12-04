@@ -103,6 +103,7 @@ pub struct DrcEngine {
     pub(crate) netclass_clearances: HashMap<String, i32>,
     pub(crate) own_clearance_cache: ShardedMap<(Kiid, PcbLayerId), i32>,
     error_limits: Mutex<ErrorLimits>,
+    unlimited_errors: bool,
     keepout_zones: HashMap<usize, ItemId>,
 }
 
@@ -128,6 +129,7 @@ impl DrcEngine {
             netclass_clearances: HashMap::new(),
             own_clearance_cache: ShardedMap::default(),
             error_limits: Mutex::new([ERROR_LIMIT; DRC_CODE_COUNT]),
+            unlimited_errors: false,
             keepout_zones: HashMap::new(),
         };
         engine.load_implicit_rules(board);
@@ -341,12 +343,18 @@ impl DrcEngine {
         for code in DrcCode::ALL {
             limits[code as usize] = if design.ignore(code) {
                 0
+            } else if self.unlimited_errors {
+                i32::MAX
             } else if matches!(code, DrcCode::Clearance | DrcCode::UnconnectedItems) {
                 EXTENDED_ERROR_LIMIT
             } else {
                 ERROR_LIMIT
             };
         }
+    }
+
+    pub fn report_every_error(&mut self) {
+        self.unlimited_errors = true;
     }
 
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {

@@ -104,6 +104,8 @@ mod pcb_create;
 mod pcb_dimension;
 mod pcb_table_board;
 mod pcb_via;
+mod stitch_vias;
+mod stackup_preset;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;

@@ -436,3 +436,16 @@ fn a_light_step_hands_every_engine_read_to_the_engine_step() {
         session.cancel(&mut engine);
     }
 }
+
+#[test]
+fn a_test_refuses_to_copy_a_crowded_design_folder() {
+    let dir = scratch("crowded");
+    std::fs::write(dir.join("board.kicad_pcb"), "(kicad_pcb)").unwrap();
+    let (_copy, copied) = crate::testing::copy_design(&dir.join("board.kicad_pcb")).unwrap();
+    assert!(copied.is_file());
+    for k in 0..5_000 {
+        std::fs::write(dir.join(format!("note-{k}.txt")), "").unwrap();
+    }
+    let failure = crate::testing::copy_design(&dir.join("board.kicad_pcb")).err().expect("a folder with more than 5,000 entries is refused");
+    assert_eq!(failure.error, "the design folder is too large to copy");
+}

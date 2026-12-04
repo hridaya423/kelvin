@@ -165,11 +165,19 @@ fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again(
 }
 
 #[test]
-fn the_engine_takes_the_preview_of_a_drag_so_the_wires_are_drawn_while_carried() {
+fn the_carried_sheet_shows_the_wires_following_and_gives_the_scene_back_when_the_move_ends() {
     let Some(mut s) = schematic("rubber-preview") else { return };
     let (id, wired) = wired_symbol(&s);
-    let engine = s.engine.as_mut().unwrap();
-    let call = edit::drag_call(&[id], i64::from(6 * GRID) * 100, 0, false);
-    let changed = engine.preview_batch_with(&[call], |_, diff| diff.modified.len() + diff.added.len()).unwrap().1;
-    assert!(changed > wired.len(), "the symbol and its wires change in the preview: {changed}");
+    let before = wires(&s);
+    let drawn = |s: &State| s.canvases[SHEET].scene.primitive_count();
+    let (serial, count) = (s.canvases[SHEET].scene.serial(), drawn(&s));
+    let from = carry(&mut s, id);
+    move_by(&mut s, from, V2::new(6 * GRID, 0));
+    assert_eq!(s.canvases[SHEET].scene.serial(), serial, "the preview paints into the sheet scene instead of building another");
+    assert!(drawn(&s) > count, "the moved symbol and {} wires are painted at their new places", wired.len());
+    move_by(&mut s, from + V2::new(6 * GRID, 0), V2::new(-6 * GRID, 0));
+    commit_move(&mut s);
+    assert_eq!(wires(&s), before);
+    assert_eq!(drawn(&s), count, "a move that ends where it began leaves the scene as it was");
+    assert_eq!(s.canvases[SHEET].scene.serial(), serial);
 }

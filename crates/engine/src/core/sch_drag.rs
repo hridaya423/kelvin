@@ -5,6 +5,7 @@
 // wires that the drag adds.
 
 mod align;
+mod frame;
 mod motion;
 mod net_collision;
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod split;
 mod tests;
 
 pub(super) use align::ITEM_ALIGN_TO_GRID;
+pub use frame::{DragFrame, DragMarkers, DragSession};
 pub(super) use net_collision::DRAG_NET_COLLISION;
 pub(super) use split::{WIRE_BREAK, WIRE_SLICE};
 

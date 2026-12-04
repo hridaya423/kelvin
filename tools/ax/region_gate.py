@@ -82,13 +82,13 @@ def edit_gate(steps, seed):
         kind = chance.choice(kinds)
         parts = call("find", {"kind": "part", "fields": ["ref", "x", "y"], "limit": 100000})["parts"]
         move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": round(at[0] if at else chance.uniform(-reach, reach), 3), "dy": round(at[1] if at else chance.uniform(-reach, reach), 3)}}
-        if kind == "part":
+        if kind == "part" and parts:
             calls = [move(chance.choice(parts)["ref"], 2)]
-        elif kind == "track":
+        elif kind == "track" and tracks:
             calls = [move("id:" + chance.choice(tracks), 0.5)]
         elif kind == "via" and vias:
             calls = [move("id:" + chance.choice(vias), 1)]
-        elif kind == "delete":
+        elif kind == "delete" and tracks:
             calls = [{"command": "item.delete", "args": {"ids": ["id:" + tracks.pop(chance.randrange(len(tracks)))]}}]
         elif kind == "via by a hole":
             pad, x, y, radius = chance.choice(holes)

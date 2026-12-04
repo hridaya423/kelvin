@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::geom::box2::Box2I;
+use crate::geom::shape::Shape;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::geom::vector2d::V2;
@@ -18,6 +19,12 @@ use super::super::item::{
     PCB_TRACE_T, PCB_VIA_T,
 };
 use super::super::layer::{Lset, PcbLayerId};
+use super::super::footprint::Footprint;
+use super::super::shared::Shared;
+use super::super::track::BoardTrack;
+use super::super::text::Text;
+use super::super::text_polygons::text_effective_shape;
+use super::super::text_vars::shown_text;
 use super::engine::DrcEngine;
 use super::eval::maximum_clearance;
 use super::geometry::zone_bbox;
@@ -45,25 +52,112 @@ pub struct DrcCaches {
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
     pub copper_slivers: OnceLock<Vec<Vec<V2>>>,
-    zone_trees: Option<Arc<ZoneTrees>>,
+    run_caches: Option<Arc<RunCaches>>,
 }
 
 type ZoneFills = Vec<(PcbLayerId, Arc<ShapePolySet>)>;
 
-#[derive(Default)]
-pub struct ZoneTrees(Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>);
+pub type Spots = Vec<(V2, V2)>;
 
-impl ZoneTrees {
-    fn get_or_build(&self, zone: (ItemId, Kiid), fills: ZoneFills, build: impl FnOnce() -> DrcRtree) -> Arc<DrcRtree> {
-        if let Some((built_from, tree)) = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&zone)
+pub enum CopperRef<'a> {
+    Pad(&'a Shared<Footprint>, usize),
+    Track(&'a BoardTrack),
+    Fill(Option<Arc<ShapePolySet>>),
+}
+
+enum Copper {
+    Pad(Shared<Footprint>, usize),
+    Track(BoardTrack),
+    Fill(Option<Arc<ShapePolySet>>),
+}
+
+impl Copper {
+    fn of(item: &CopperRef) -> Copper {
+        match item {
+            CopperRef::Pad(footprint, pad) => Copper::Pad((*footprint).clone(), *pad),
+            CopperRef::Track(track) => Copper::Track((*track).clone()),
+            CopperRef::Fill(fill) => Copper::Fill(fill.clone()),
+        }
+    }
+
+    fn is(&self, item: &CopperRef) -> bool {
+        match (self, item) {
+            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => (std::ptr::eq::<Footprint>(&**a, &***b) && a_pad == b_pad) || a.pads[*a_pad] == b.pads[*b_pad],
+            (Copper::Track(a), CopperRef::Track(b)) => a == *b,
+            (Copper::Fill(Some(a)), CopperRef::Fill(Some(b))) => Arc::ptr_eq(a, b),
+            (Copper::Fill(None), CopperRef::Fill(None)) => true,
+            _ => false,
+        }
+    }
+}
+
+struct NarrowSpots {
+    items: Vec<Copper>,
+    max_error: i32,
+    widths: Vec<i32>,
+    epsilon: i32,
+    spots: Arc<Vec<Spots>>,
+}
+
+struct TextShape {
+    text: Text,
+    shown: String,
+    in_footprint: bool,
+    max_error: i32,
+    shape: Arc<Shape>,
+}
+
+#[derive(Default)]
+pub struct RunCaches {
+    zone_trees: Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>,
+    narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
+    text_shapes: Mutex<HashMap<Kiid, Arc<TextShape>>>,
+}
+
+impl RunCaches {
+    fn zone_tree(&self, zone: (ItemId, Kiid), fills: ZoneFills, build: impl FnOnce() -> DrcRtree) -> Arc<DrcRtree> {
+        if let Some((built_from, tree)) = self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).get(&zone)
             && built_from.len() == fills.len()
             && built_from.iter().zip(&fills).all(|((a, a_fill), (b, b_fill))| a == b && Arc::ptr_eq(a_fill, b_fill))
         {
             return tree.clone();
         }
         let tree = Arc::new(build());
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(zone, (fills, tree.clone()));
+        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).insert(zone, (fills, tree.clone()));
         tree
+    }
+
+    fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
+        let cached = self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
+        if let Some(cached) = cached
+            && cached.max_error == max_error
+            && cached.widths == widths
+            && cached.epsilon == epsilon
+            && cached.items.len() == items.len()
+            && cached.items.iter().zip(items).all(|(a, b)| a.is(b))
+        {
+            return cached.spots.clone();
+        }
+        let spots = Arc::new(find());
+        let entry = NarrowSpots { items: items.iter().map(Copper::of).collect(), max_error, widths: widths.to_vec(), epsilon, spots: spots.clone() };
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
+        spots
+    }
+
+    fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {
+        let cached = self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).get(&text.uuid).cloned();
+        if let Some(cached) = cached
+            && cached.in_footprint == in_footprint
+            && cached.max_error == max_error
+            && cached.shown == shown
+            && cached.text == *text
+        {
+            return cached.shape.clone();
+        }
+        let shape = Arc::new(draw());
+        let entry = TextShape { text: text.clone(), shown, in_footprint, max_error, shape: shape.clone() };
+        self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).insert(text.uuid, Arc::new(entry));
+        shape
     }
 }
 
@@ -188,7 +282,7 @@ impl DrcCaches {
             copper_items: OnceLock::new(),
             copper_zone_trees: OnceMap::default(),
             copper_slivers: OnceLock::new(),
-            zone_trees: engine.zone_trees(),
+            run_caches: engine.run_caches(),
         }
     }
 
@@ -219,6 +313,24 @@ impl DrcCaches {
             .clone()
     }
 
+    pub fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
+        match &self.run_caches {
+            Some(shared) => shared.narrow_spots(key, items, max_error, widths, epsilon, find),
+            None => Arc::new(find()),
+        }
+    }
+
+    pub fn text_shape(&self, board: &ExprBoard, item: ItemId, text: &Text) -> Arc<Shape> {
+        let pcb = board.board;
+        let footprint = item.parent_footprint().map(|index| &*pcb.footprints[index]);
+        let max_error = board.design.max_error;
+        let draw = || text_effective_shape(pcb, footprint, text, max_error);
+        match &self.run_caches {
+            Some(shared) => shared.text_shape(text, shown_text(pcb, footprint, text, 0), footprint.is_some(), max_error, draw),
+            None => Arc::new(draw()),
+        }
+    }
+
     pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<DrcRtree>> {
         self.copper_zone_trees.get_or_init(zone, || {
             let pcb = board.board;
@@ -235,11 +347,11 @@ impl DrcCaches {
                 }
                 tree
             };
-            Some(match &self.zone_trees {
+            Some(match &self.run_caches {
                 Some(shared) => {
                     let filled = data.layers.seq().into_iter().filter(|layer| layer.is_copper() && data.fills.contains_key(layer));
                     let fills = filled.map(|layer| (layer, board.zone_fill(zone, layer))).collect();
-                    shared.get_or_build((zone, data.uuid), fills, build)
+                    shared.zone_tree((zone, data.uuid), fills, build)
                 }
                 None => Arc::new(build()),
             })

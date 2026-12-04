@@ -14,7 +14,7 @@ use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::drc::cache::ZoneTrees;
+use crate::pcb::drc::cache::RunCaches;
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -336,7 +336,7 @@ pub struct ScopedDrc {
     drawing_sheet: DrawingSheet,
     rules: Option<String>,
     rules_file: String,
-    zone_trees: Arc<ZoneTrees>,
+    run_caches: Arc<RunCaches>,
 }
 
 impl DrcInput {
@@ -350,17 +350,17 @@ impl DrcInput {
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let settings = BoardSettings::for_board(&path, &board, project.as_ref());
-        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, zone_trees: Arc::default() }, board)
+        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default() }, board)
     }
 }
 
 impl ScopedDrc {
-    pub fn share_zone_trees(&mut self, trees: Arc<ZoneTrees>) {
-        self.zone_trees = trees;
+    pub fn share_run_caches(&mut self, caches: Arc<RunCaches>) {
+        self.run_caches = caches;
     }
 
-    pub fn zone_trees(&self) -> Arc<ZoneTrees> {
-        self.zone_trees.clone()
+    pub fn run_caches(&self) -> Arc<RunCaches> {
+        self.run_caches.clone()
     }
 
     pub fn same_source(&self, other: &ScopedDrc) -> bool {
@@ -381,7 +381,7 @@ impl ScopedDrc {
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
             checker.report_every_error();
             checker.skip_ignored_providers();
-            checker.share_zone_trees(self.zone_trees.clone());
+            checker.share_run_caches(self.run_caches.clone());
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
             let mut violations = run_tests(&checker, &expr, &drc.state, options, None);

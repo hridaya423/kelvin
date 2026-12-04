@@ -3,6 +3,77 @@
 Scope: `docs/briefs/v02-lanes.md` section "ax" (spec `docs/plans/2026-12-03-kelvin-v02-design.md` 1.1 to 1.4).
 Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`. Builds since 2026-12-04 run on the PC through `~/kelvin-build/pc-sh ax '<cmd>'`, and since 21:20 on the Mac mini through `~/kelvin-build/mini-sh ax '<cmd>'` (build dir `~/kelvin-build/target-v02-ax` there; the PC only for what must be measured on Windows) (build dir `D:/kelvin/build/target-v02-ax`, scratch `D:/kelvin/build/tmp-v02-ax/ax` with the gate boards, `pc-gate.sh`, `region_cpu.py`, `trace2.py` and the r7 and r9 binaries); the Mac build dir was deleted by the orchestrator for disk space. Never run `du` on the PC's drive D.
 
+## Round 5, 2026-12-04: the update path, audited (critic report `~/kelvin-build/critic/ax-3.md`)
+
+Commits: `12075dcdb` (B1 and the M1 test), `1751c92a7` (scene audit, gate edit mode), `649f88d57` (I1), `7310cd2f9` (edit mode aims its hole edits), I2_COMMIT (run caches). Builds, tests and gates on the Mac mini (`~/kelvin-build/mini-sh ax`); binaries in `~/kelvin-build/tmp-v02-ax/work/` there: `kelvin-critic` (the critic's head), `kelvin-nob1` (B1 reverted), `kelvin-i1` (`649f88d57`), `kelvin-i2` to `kelvin-i4` (the I2 steps below; i4 is the committed state). Timing numbers come from loaded machines and are indicative only (the user's call of 22:45); the benchmark commands for the later phase are at the end of this section.
+
+### B1: a violation that names a changed item
+- Reproduced with `kelvin-critic` on pic_programmer, the critic's three cases: a via 2.5 mm from P102 (box check 0 E, whole board 1 E `hole_to_hole`); the via deleted again (the stale 1 E stayed); P101's courtyard moved onto P102's hole (updated 0 E/0 W, full 0 E/1 W). `hole_to_hole` and `npth_inside_courtyard` put the marker on the hole that did not move, outside every changed box.
+- Fix (`Scene::updated`, `crates/engine/src/ax/scene.rs`): a local violation from the base stays only when its marker lies outside every changed box and it names no changed item. The changed items are the old and new ids of every changed footprint (with its pads, fields and drawings), track, zone and drawing (`ids(BoardRef::..)`). The sub-board holds the changed items, so the fresh run finds again each violation that names one.
+- Tests (`crates/engine/src/ax/tests.rs`, each step asserts the update path and equality with a full scene): `an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move` (the via, then its deletion from a full base) and `an_updated_scene_follows_a_courtyard_error_marked_on_the_hole_it_covers` (P101 onto P102's hole, then undo).
+- The edit gate catches it: with B1 reverted (`kelvin-nob1`), pic seed 7 gives 19 of 36 updated scenes that differ from the full scene, every difference a `hole_to_hole` marker that only the full scene has (`gate-edits-nob1/pic.txt` on the mini).
+
+### I3: the gate's edit mode
+- `KELVIN_SCENE_AUDIT=<file>` (`Scene::of`): each scene built from a base is also built in full in the same process, with fresh caches (`Scene::build(input, None)`), and one JSON line per scene is appended: revision, path (`updated`, `reused`, `full`), marker count, and the markers only in the updated scene and only in the full one (multiset difference on code, position, uuids, detail).
+- `python tools/ax/region_gate.py KELVIN PROJECT '{"edits": 40, "seed": 7}'`: random edits (part moves of up to 2 mm, track moves, via moves, track deletes, undo, redo) and, on boards with holes of 1.5 mm or more, targeted ones: a via placed just inside a hole's hole clearance, a part dropped onto a hole. After each edit a whole-board `box` check, then the audit line of that revision. Kinds with nothing to pick are skipped.
+- Result, release build i4 (the committed state), 15 boards: **0 scenes differ from a full scene**. The two boards before pic report `connection_width` markers (3 and 13), which no other gate board does, so the narrow-spot cache below is gated on boards where it reports.
+
+| Board | Scenes from a base (path) | Differing, i1 | i2 | i3 | i4 |
+| --- | --- | --- | --- | --- | --- |
+| connection_width_rules (qa, 3 `connection_width`) | updated 16 | not run | not run | 0 | 0 |
+| issue9870 (qa, 13 `connection_width`) | updated 37 | not run | not run | 0 | 0 |
+| pic_programmer | updated 36 | 0 | 0 | 0 | 0 |
+| severities (qa) | updated 24 | 0 | 0 | 0 | 0 |
+| groups_tight | updated 24 | 0 | 0 | 0 | 0 |
+| issue16182 (qa) | full 19, updated 12 | 0 | 0 | 0 | 0 |
+| issue11814 (qa) | full 26, updated 12 | 0 | 0 | 0 | 0 |
+| keep_pic | full 13, updated 23 | 0 | 0 | 0 | 0 |
+| rules_silk | updated 36 | 0 | 0 | 0 | 0 |
+| rules_court | updated 36 | 0 | 0 | 0 | 0 |
+| video | updated 40 | 0 | 0 | 0 | 0 |
+| openair-max | updated 38 | 0 | 0 | 0 | 0 |
+| cm5_minima | full 1, updated 33 | 0 | 0 | 0 | 0 |
+| vme-wren (`fromTo`) | full 33 | 0 | 0 | 0 | 0 |
+| jetson | updated 37 | 0 | 0 | 0 | 0 |
+
+Each board: 40 edits, seed 7; the path counts are the same for every build. Summaries `~/kelvin-build/tmp-ax/edit-gate-i{1,2,3,4}.txt`; per-board logs `~/kelvin-build/tmp-v02-ax/work/gate-edits-i{1,2,3,4}/` on the mini.
+
+vme-wren has `fromTo` rules, so every edit takes the full path (the audit still compares it, with the shared caches against fresh ones).
+
+### I1: the scene a preview returns to
+- Reproduced: after an `execute` preview that runs `kelvin.drc.local`, a check on pic took 227 ms until the next edit (jetson: 4.6 to 5.1 s, the critic's numbers), because `State::store` refused to step back to an older revision.
+- Fix: revisions are never reused (`next_revision` counts from `newest_revision`), so a stored scene is valid for its revision whatever came before; `store` replaces the built scene unconditionally, and any built scene is a base.
+- Test `a_preview_that_checks_leaves_the_check_of_the_board_it_returns_to_warm` (`crates/plugins/src/tests.rs`): a preview that moves U1 and calls `kelvin.drc.local`, then two checks; the second reports `took_ms < 5`.
+
+### M1: net propagation along a netless chain
+`an_updated_scene_follows_a_net_that_reaches_along_a_netless_chain` (pic): a netless B.Cu chain of two tracks, then C1 moved so its GND pad lands on the chain's start. Before the move the far track is named in a violation; after it, no violation names it, and the model's far track has net GND. It passed without a code change: every commit propagates nets on the model (`recalculate_ratsnest`), so the far tracks that take the net are changed items with their own boxes. The test stays as the pin.
+
+### I2: caches that keep the whole-board pass exact
+The correction first: round 4 said a per-net `connection_width` would save only that provider's share and that the 50 ms target could not be reached without giving up exact agreement. The critic's profile showed otherwise. The target is still not met, but the dominant costs were cacheable exactly, and these are now cached. All live in `RunCaches` (`crates/engine/src/pcb/drc/cache.rs`, the round-4 zone-tree store renamed), one per scene chain, shared by `ScopedDrc::share_run_caches`; KiCad's own runs, jobs and fab checks have no store and compute as before.
+
+1. **`connection_width` narrow spots per (net, layer) unit.** The geometric part (the unit's polygon, `fracture`, `PolygonTest::find_pairs` for each minimum width) is cached as the vertex pairs it finds. It is keyed by the unit's items in order and reused only when all of these match: pads (by footprint `Arc` address and index, else by pad value), tracks and vias by value, zone fills by the `Arc` from the board's triangulation cache (which returns one `Arc` only for equal outlines), plus `max_error`, the widths and epsilon. A unit with any changed item is rebuilt, including a plane net touched by an edit. The reporting part (the items at each spot from the whole board's copper tree and zone trees, the rule, the marker) runs on every pass, so a cached spot still names the items that are there now.
+2. **Silk text shapes** per text uuid, kept while the text's value, its resolved shown text, whether it sits in a footprint and `max_error` are equal. The R-tree build and the candidate search stay whole-board, in the full run's order.
+3. **Silk narrow phase:** `bounding_box(test_item)` against the outline box was computed for every candidate pair and laid out the text each time (`text_bbox`, 20 % of the busy CPU after step 2); it is memoized per item within a run.
+
+CPU sanity, one run each on the mini (release, jetson, `tools/ax/edit_cpu.py`, three edits per part, then `check near` at once; load average 8 to 25):
+
+| Build | Signal part U1: server CPU (wall) | Capacitor C276, GND pad: server CPU (wall) |
+| --- | --- | --- |
+| i1 (`649f88d57`, no caches) | 2,080 to 2,130 ms (458 to 485 ms) | 2,190 to 2,210 ms (457 to 483 ms) |
+| i2 (spots keyed by the raw polygon, text shapes) | 1,330 to 1,350 ms (358 to 364 ms) | 1,380 to 1,430 ms (369 to 383 ms) |
+| i4 (spots keyed by items, outline-box memo) | 1,010 to 1,040 ms (321 to 331 ms) | 1,100 to 1,120 ms (341 to 348 ms) |
+
+Profile of i3 (`sample`, the critic's `prof.py`, 45 edit-and-check cycles, busy CPU over all threads): connectivity 20.6 % (the scene pass's whole-board build and the edit commit's own net propagation), silk 16.6 % (R-tree build in board order, candidate search, narrow phase), the whole-board silk and mask R-tree insert and search in rayon jobs about 12 %, `solder_mask` 7.2 %, `edge_clearance` 5.5 %, `copper_clearance` (sub-board) 5.4 %, `connection_width` 3.7 % (49.4 % in the critic's profile). **The 50 ms target is not met**: a check sent at once after an edit on jetson waits about 260 to 280 ms (`took_ms`) on the mini. What is left: the order-exact whole-board R-trees of silk and mask, which must stay whole-board; the whole-board connectivity build of the scene pass, which could take the model's live connectivity or update the scene's own (`change_seeds` and `clusters_around` in `pcb/connectivity/algo.rs`), the next row; `solder_mask`'s item walk.
+
+### M2 (out of scope, numbers only)
+The critic: 521 MB board only, 703 MB after the scene, 1,259 to 1,262 MB after edits, peak 1,354 MB; the zone-tree store keeps entries of deleted zones. On the mini (`rss2.py`, jetson, RSS every 6 edits over 30): i1 687, 1,251, 1,251, 1,265, 1,270, 1,265 MB; i4 628, 1,073, 1,415, 1,408, 1,415, 1,229 MB. Both plateau; the caches add up to about 150 MB at the plateau. The text-shape and narrow-spot stores, like the zone-tree store, keep entries of deleted items and are never evicted.
+
+### Benchmark commands (for the benchmark phase, on restarted, cleaned machines)
+- Edit then check at once, signal part and plane net: `python tools/ax/edit_cpu.py KELVIN JETSON.kicad_pro U1 15`.
+- Warm, at once after an edit, and cycle CPU for three scopes: `python tools/ax/region_cpu.py JETSON.kicad_pro 15 KELVIN_OLD KELVIN_NEW KELVIN_OLD KELVIN_NEW`.
+- Region speed and exactness on the 13 boards: `python tools/ax/region_gate.py KELVIN PROJECT '{"windows": 40}'` and `'{"around": 300}'`; the update path: `'{"edits": 40, "seed": 7}'` (with the two `connection_width` boards, `qa/data/pcbnew/connection_width_rules` and `issue9870`, copied out of the reference first).
+- Profile (macOS): the critic's `prof.py` in `~/kelvin-build/tmp-ax/critic3/` runs `sample` over 23 s of edit-and-check cycles; `~/kelvin-build/tmp-ax/byprov.py SAMPLE` splits it by DRC provider.
+
 ## Round 4, 2026-12-04: speed without giving the gate back
 
 Commits `d20861c43` (scene), `d71136073` (Cargo.lock), `44da2517e` (zone trees), merge of `v02` `605a73e2c`. Release builds since `e92fce274` run on the PC (`~/kelvin-build/pc-sh ax`): r7 is the round-3 head `4e3bfa495` (`D:/kelvin/build/tmp-v02-ax/ax/kelvin-r7.exe`), r9 is `605a73e2c` (`kelvin-r9.exe`). r8 (`d20861c43`, the scene without the zone trees) was built and gated on the Mac before the rule changed.
@@ -21,7 +92,7 @@ Commits `d20861c43` (scene), `d71136073` (Cargo.lock), `44da2517e` (zone trees),
 
 A full rebuild instead when: the rules are not local (`fromTo`, mask expansion); the project, rules or rules file differ (`ScopedDrc::same_source`); anything outside footprints, tracks, zones and drawings differs (`same_frame` destructures `Board` field by field, so a new field fails to compile until it is listed); the uuid order of kept items differs or a uuid repeats; a change touches Edge.Cuts or Margin, or a rule area, or a footprint with outline drawings or rule areas; or the rules read areas or courtyards (`insideArea`, `insideCourtyard`, ...) and a part or zone changed. An edit that changes nothing reuses the scene.
 
-**Why the 9 board-wide codes rerun on the whole board.** `silk_overlap`, `silk_over_copper` and `solder_mask_bridge` keep the first shape pair in the order the R-tree returns candidates; any change to the tree can move the marker of a pair far from the edit, so only a whole-board run equals a whole-board run. The whole-board pass stays for them, with the board's connectivity and caches; the other six share it. Net scoping was checked for `connection_width`, the largest of the six: its marker names every copper item and zone of any net at the narrow point (`copper_item_tree().objects_at` and every copper zone tree), so a per-net rerun does not equal the full run without also rerunning markers near the edit, and it would save only that provider's share of a pass that runs anyway. The dangling, via-centring and post-machined codes read whole-net connectivity.
+**Why the 9 board-wide codes rerun on the whole board.** `silk_overlap`, `silk_over_copper` and `solder_mask_bridge` keep the first shape pair in the order the R-tree returns candidates; any change to the tree can move the marker of a pair far from the edit, so only a whole-board run equals a whole-board run. The whole-board pass stays for them, with the board's connectivity and caches; the other six share it. Net scoping was checked for `connection_width`, the largest of the six: its marker names every copper item and zone of any net at the narrow point (`copper_item_tree().objects_at` and every copper zone tree), so a per-net rerun does not equal the full run without also rerunning markers near the edit, and it would save only that provider's share of a pass that runs anyway. (Corrected in round 5: the geometric part is per (net, layer) and is now cached exactly; see I2 there.) The dangling, via-centring and post-machined codes read whole-net connectivity.
 
 **Zone R-trees reused across runs (task 1).** `ZoneTrees` (`crates/engine/src/pcb/drc/cache.rs`) is a store of each copper zone's DRC R-tree, keyed by zone id and uuid and holding the fill polygons (`Arc`s from the board's zone triangulations) it was built from; a lookup reuses the tree when every layer's fill is the same `Arc`. The scene owns one store per engine and passes it to each `ScopedDrc` run (`DrcEngine::share_zone_trees`, facade-only like `skip_ignored_providers`; KiCad's own runs, the jobs and the fab checks build their trees as before). Fills stay the same `Arc` across revisions because a board clone shares the triangulation cache and an edit that does not refill keeps the fills. Sub-boards now keep every zone in board order (they kept the zones meeting the reach before), so zone ids match the whole-board run and the store serves both; on jetson every plane met every reach already. `ZoneTriangulations::kept` (round 3) has no user left and is gone.
 

@@ -105,7 +105,7 @@ pub struct DrcEngine {
     error_limits: Mutex<ErrorLimits>,
     unlimited_errors: bool,
     ignored_providers_skipped: bool,
-    zone_trees: Option<Arc<super::cache::ZoneTrees>>,
+    run_caches: Option<Arc<super::cache::RunCaches>>,
     keepout_zones: HashMap<usize, ItemId>,
 }
 
@@ -133,7 +133,7 @@ impl DrcEngine {
             error_limits: Mutex::new([ERROR_LIMIT; DRC_CODE_COUNT]),
             unlimited_errors: false,
             ignored_providers_skipped: false,
-            zone_trees: None,
+            run_caches: None,
             keepout_zones: HashMap::new(),
         };
         engine.load_implicit_rules(board);
@@ -365,12 +365,12 @@ impl DrcEngine {
         self.ignored_providers_skipped = true;
     }
 
-    pub fn share_zone_trees(&mut self, trees: Arc<super::cache::ZoneTrees>) {
-        self.zone_trees = Some(trees);
+    pub fn share_run_caches(&mut self, caches: Arc<super::cache::RunCaches>) {
+        self.run_caches = Some(caches);
     }
 
-    pub fn zone_trees(&self) -> Option<Arc<super::cache::ZoneTrees>> {
-        self.zone_trees.clone()
+    pub fn run_caches(&self) -> Option<Arc<super::cache::RunCaches>> {
+        self.run_caches.clone()
     }
 
     pub fn runs(&self, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {

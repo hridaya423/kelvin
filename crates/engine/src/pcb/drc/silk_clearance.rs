@@ -14,6 +14,7 @@ use crate::properties::ItemRef;
 
 use super::super::board_outline::update_board_outline;
 use super::super::expr::item::ItemId;
+use super::super::expr::sharded::OnceMap;
 use super::super::expr::ExprBoard;
 use super::super::item::{PCB_SHAPE_T, PCB_ZONE_T};
 use super::super::layer::{
@@ -84,6 +85,7 @@ struct PairContext<'c, 'a> {
     silk_tree: &'c DrcRtree,
     outline: Option<&'c ShapePolySet>,
     outline_bbox: Option<Box2I>,
+    meets_outline_bbox: OnceMap<ItemId, bool>,
     outline_collisions: Vec<OnceLock<bool>>,
     check_individual_mask_items: bool,
 }
@@ -113,7 +115,7 @@ impl PairContext<'_, '_> {
             test_is_entry = false;
         }
         if let (Some(outline), Some(outline_bbox)) = (self.outline, &self.outline_bbox) {
-            if !board.bounding_box(test_item).intersects(outline_bbox) {
+            if !self.meets_outline_bbox.get_or_init(test_item, || board.bounding_box(test_item).intersects(outline_bbox)) {
                 return PairTest::Skip;
             }
             let outline_shape = ShapeRef::PolySet(outline);
@@ -161,16 +163,26 @@ impl PairContext<'_, '_> {
     }
 }
 
-fn entry_shapes(board: &ExprBoard, items: &[ItemId], layers: impl Fn(ItemId) -> Vec<PcbLayerId> + Sync) -> Vec<Vec<(PcbLayerId, Option<ParentShape>)>> {
+fn entry_shapes(run: &DrcRun, items: &[ItemId], layers: impl Fn(ItemId) -> Vec<PcbLayerId> + Sync) -> Vec<Vec<(PcbLayerId, Option<ParentShape>)>> {
+    let board = run.board;
     items
         .par_iter()
         .map(|&item| {
             if is_rule_area(board, item) {
                 return Vec::new();
             }
-            layers(item).into_iter().map(|layer| (layer, entry_shape(board, item, layer))).collect()
+            layers(item).into_iter().map(|layer| (layer, cached_entry_shape(run, item, layer))).collect()
         })
         .collect()
+}
+
+fn cached_entry_shape(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> Option<ParentShape> {
+    let text = match item.view(run.board.board) {
+        ItemRef::PcbText(text) => text,
+        ItemRef::PcbField(field) if field.text.base.visible => &field.text,
+        _ => return entry_shape(run.board, item, layer),
+    };
+    Some(ParentShape::Shape(run.caches.text_shape(run.board, item, text)))
 }
 
 fn is_rule_area(board: &ExprBoard, item: ItemId) -> bool {
@@ -198,8 +210,8 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let items = silk_items.len() + target_items.len();
-    let silk_shapes = entry_shapes(board, &silk_items, |item| [F_SILKS, B_SILKS].into_iter().filter(|&layer| item.is_on_layer(pcb, layer)).collect());
-    let target_shapes = entry_shapes(board, &target_items, |item| item.layer_set(pcb).and(target_layers()).seq());
+    let silk_shapes = entry_shapes(run, &silk_items, |item| [F_SILKS, B_SILKS].into_iter().filter(|&layer| item.is_on_layer(pcb, layer)).collect());
+    let target_shapes = entry_shapes(run, &target_items, |item| item.layer_set(pcb).and(target_layers()).seq());
     let mut silk_entries = Vec::new();
     for (index, (&item, shapes)) in silk_items.iter().zip(silk_shapes).enumerate() {
         if !run.report_progress_every(index, items, 500) {
@@ -225,6 +237,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             silk_tree: &silk_tree,
             outline: outline.as_ref(),
             outline_bbox: outline.as_ref().map(|outline| outline.bbox(0)),
+            meets_outline_bbox: OnceMap::default(),
             outline_collisions: (0..target_tree.size()).map(|_| OnceLock::new()).collect(),
             check_individual_mask_items,
         };

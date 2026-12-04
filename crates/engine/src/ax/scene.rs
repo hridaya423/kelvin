@@ -163,7 +163,7 @@ impl Scene {
         let reach = RuleReach::of(template.rules_text());
         let (mut scoped, prepared) = template.scoped();
         if let Some(base) = base {
-            scoped.share_zone_trees(base.scoped.zone_trees());
+            scoped.share_run_caches(base.scoped.run_caches());
         }
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
         match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {

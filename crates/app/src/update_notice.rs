@@ -20,12 +20,14 @@ pub struct Updates {
 }
 
 fn read(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
 fn remember(dir: &Path, key: &str, value: Value) {
     let mut settings = read(dir);
-    settings["update"][key] = value;
+    let mut update = settings.get("update").and_then(Value::as_object).cloned().unwrap_or_default();
+    update.insert(key.to_owned(), value);
+    settings["update"] = Value::Object(update);
     let text = serde_json::to_string_pretty(&settings).expect("a JSON value serializes");
     if let Err(error) = std::fs::create_dir_all(dir).and_then(|()| kelvin_engine::atomic_file::write(&dir.join(FILE), text.as_bytes())) {
         eprintln!("kelvin: the update check could not be saved to {FILE}: {error}");
@@ -144,6 +146,21 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(10), "the check did not end");
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn a_settings_file_edited_into_another_shape_does_not_stop_the_start() {
+        let dir = std::env::temp_dir().join(format!("kelvin-update-shape-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for text in ["[]", r#"{"update":5}"#] {
+            std::fs::write(dir.join(FILE), text).unwrap();
+            remember(&dir, "checked", json!(7));
+            assert_eq!(read(&dir).pointer("/update/checked"), Some(&json!(7)), "{text}");
+            std::fs::write(dir.join(FILE), text).unwrap();
+            crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
+            assert_eq!(crate::preferences::appearance::load(&dir), crate::theme::Appearance::Cold, "{text}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

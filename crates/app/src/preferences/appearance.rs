@@ -16,7 +16,7 @@ fn setting(appearance: Appearance) -> &'static str {
 }
 
 fn read(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
+    std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
 pub fn load(dir: &Path) -> Appearance {

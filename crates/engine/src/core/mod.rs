@@ -21,7 +21,7 @@ mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
-mod pcb_edit;
+pub(crate) mod pcb_edit;
 mod pcb_footprint_children;
 mod pcb_edit_attributes;
 mod pcb_increment;

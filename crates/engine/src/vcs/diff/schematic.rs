@@ -1,7 +1,7 @@
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::core::sch_item::move_item;
+use crate::core::sch_item::{move_item, position};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
@@ -12,8 +12,10 @@ use crate::sch::field::{Field, FieldId};
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind};
 use crate::sch::screen::{SchItem, Screen};
+use crate::sch::sheet::{Sheet, SheetPin};
 use crate::sch::symbol::{Symbol, Transform};
 
+use super::identity::{anonymous_item, paired, written, SCHEMATIC_UUIDS_SINCE};
 use super::schematic_nets::net_changes;
 use super::{Change, Diff, DiffError, ItemKind, Motion, Property, SheetPair, Status, SCHEMATIC_IU_PER_MM};
 
@@ -196,11 +198,13 @@ fn field_changes(props: &mut Vec<Property>, before: &Symbol, after: &Symbol) {
 
 fn plain(symbol: &Symbol) -> Symbol {
     let mut symbol = symbol.clone();
+    symbol.uuid = Kiid::NIL;
     symbol.instances.clear();
     symbol.prefix.clear();
     symbol.fields_autoplaced = false;
     symbol.fields.sort_by_key(Field::ordinal);
     for pin in &mut symbol.pins {
+        pin.uuid = Kiid::NIL;
         pin.lib_pin = None;
         pin.base_name.clear();
     }
@@ -329,20 +333,29 @@ impl Pairing<'_, '_> {
         Some(change)
     }
 
-    fn sheet_symbol(&self, a: &crate::sch::sheet::Sheet, b: &crate::sch::sheet::Sheet) -> Option<Change> {
+    fn sheet_symbol(&self, a: &Sheet, b: &Sheet) -> Option<Change> {
         let mut props = Vec::new();
         compare(&mut props, "name", a.name(), b.name());
         compare(&mut props, "file", a.file_name(), b.file_name());
         if a.size != b.size {
             props.push(Property::new("resized", "", ""));
         }
+        let by = b.position - a.position;
+        let mut left: Vec<&SheetPin> = b.pins.iter().collect();
+        let mut unplaced = Vec::new();
         for pin in &a.pins {
-            match b.pins.iter().find(|now| now.uuid == pin.uuid) {
-                None => props.push(Property::new("sheet pin", pin.text.text.clone(), "")),
-                Some(now) => compare(&mut props, "sheet pin renamed", &pin.text.text, &now.text.text),
+            match left.iter().position(|now| now.uuid == pin.uuid) {
+                Some(at) => sheet_pin_changes(&mut props, pin, left.remove(at), by, a.size == b.size),
+                None => unplaced.push(pin),
             }
         }
-        for pin in b.pins.iter().filter(|pin| !a.pins.iter().any(|was| was.uuid == pin.uuid)) {
+        for pin in unplaced {
+            match left.iter().position(|now| now.text.text == pin.text.text) {
+                Some(at) => sheet_pin_changes(&mut props, pin, left.remove(at), by, a.size == b.size),
+                None => props.push(Property::new("sheet pin", pin.text.text.clone(), "")),
+            }
+        }
+        for pin in left {
             props.push(Property::new("sheet pin", "", pin.text.text.clone()));
         }
         flag(&mut props, "DNP", a.dnp, b.dnp);
@@ -355,7 +368,10 @@ impl Pairing<'_, '_> {
         }
         let motion = (a.position != b.position).then_some(Motion { from: a.position, to: b.position, turn: 0.0, flipped: false });
         if motion.is_none() && props.is_empty() {
-            return None;
+            if plain_sheet(a) == plain_sheet(b) {
+                return None;
+            }
+            props.push(Property::new("appearance", "", ""));
         }
         let mut change = Change::new(if motion.is_some() { Status::Moved } else { Status::Changed }, ItemKind::Sheet, b.name());
         change.motion = motion;
@@ -364,19 +380,18 @@ impl Pairing<'_, '_> {
     }
 
     fn plain_item(&self, was: &SchItem, is: &SchItem) -> Option<Change> {
-        if was == is {
+        let (old, new) = (anonymous_item(was), anonymous_item(is));
+        if old == new {
             return None;
         }
         let kind = item_kind(is);
         let mut change = Change::new(Status::Changed, kind, item_name(is));
-        let from = crate::core::sch_item::position(was);
-        let to = crate::core::sch_item::position(is);
-        if let (Some(from), Some(to)) = (from, to)
+        if let (Some(from), Some(to)) = (position(was), position(is))
             && from != to
         {
-            let mut moved = was.clone();
+            let mut moved = old.clone();
             move_item(&mut moved, to - from);
-            if &moved == is {
+            if moved == new {
                 change.status = Status::Moved;
                 change.motion = Some(Motion { from, to, turn: 0.0, flipped: false });
                 return Some(change);
@@ -513,65 +528,89 @@ fn item_name(item: &SchItem) -> String {
     }
 }
 
-fn geometry(item: &SchItem) -> String {
-    let mut item = item.clone();
-    crate::core::sch_item::set_uuid(&mut item, Kiid::NIL);
-    format!("{item:?}")
+fn plain_sheet(sheet: &Sheet) -> Sheet {
+    let mut sheet = sheet.clone();
+    sheet.uuid = Kiid::NIL;
+    sheet.instances.clear();
+    sheet.fields_autoplaced = false;
+    sheet.pins.iter_mut().for_each(|pin| pin.uuid = Kiid::NIL);
+    sheet.pins.sort_by(|a, b| a.text.text.cmp(&b.text.text));
+    sheet
 }
 
-fn screen_changes(pair: &Pairing, old: &[SchItem], new: &[SchItem], changes: &mut Vec<Change>) {
-    let mut by_id: HashMap<Kiid, VecDeque<usize>> = HashMap::new();
-    for (index, item) in old.iter().enumerate() {
-        by_id.entry(item.uuid()).or_default().push_back(index);
+fn sheet_pin_changes(props: &mut Vec<Property>, was: &SheetPin, is: &SheetPin, by: V2, same_size: bool) {
+    compare(props, "sheet pin renamed", &was.text.text, &is.text.text);
+    if same_size && was.text.pos + by != is.text.pos {
+        props.push(Property::new(format!("sheet pin {} moved", is.text.text), "", ""));
     }
-    let mut matched = vec![false; old.len()];
-    let mut added: Vec<usize> = Vec::new();
-    for (index, item) in new.iter().enumerate() {
-        match by_id.get_mut(&item.uuid()).and_then(VecDeque::pop_front) {
-            Some(was) => {
-                matched[was] = true;
-                changes.extend(pair.compare(&old[was], item));
-            }
-            None => added.push(index),
-        }
+    if was.shape != is.shape {
+        props.push(Property::new(format!("sheet pin {} shape", is.text.text), format!("{:?}", was.shape).to_lowercase(), format!("{:?}", is.shape).to_lowercase()));
     }
-    let mut removed: Vec<usize> = (0..old.len()).filter(|&index| !matched[index]).collect();
-    let mut twins: HashMap<String, VecDeque<usize>> = HashMap::new();
-    for &index in &added {
-        if !matches!(new[index], SchItem::Symbol(_)) {
-            twins.entry(geometry(&new[index])).or_default().push_back(index);
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Place {
+    kind: std::mem::Discriminant<SchItem>,
+    ends: [Option<(i32, i32)>; 2],
+}
+
+fn place_of(item: &SchItem) -> Place {
+    let at = |point: V2| Some((point.x, point.y));
+    let ends = match item {
+        SchItem::Line(line) => {
+            let (a, b) = (at(line.start), at(line.end));
+            if a <= b { [a, b] } else { [b, a] }
         }
+        _ => [position(item).and_then(at), None],
+    };
+    Place { kind: std::mem::discriminant(item), ends }
+}
+
+fn screen_changes(pair: &Pairing, old: &[SchItem], new: &[SchItem], changes: &mut Vec<Change>, aliases: &mut HashMap<Kiid, Kiid>) {
+    let filed = |sheets: &Sheets, screen: usize, item: &SchItem| written(sheets.screen(screen).version, SCHEMATIC_UUIDS_SINCE, item.uuid());
+    let both_filed = |was: &SchItem, is: &SchItem| filed(pair.before, pair.old, was) && filed(pair.after, pair.new, is);
+    let same = |was: &SchItem, is: &SchItem| match (was, is) {
+        (SchItem::Symbol(a), SchItem::Symbol(b)) => pair.symbol(a, b).is_none(),
+        (SchItem::Sheet(a), SchItem::Sheet(b)) => pair.sheet_symbol(a, b).is_none(),
+        (SchItem::Line(_), SchItem::Line(_)) => pair.line(was, is).is_none(),
+        _ => anonymous_item(was) == anonymous_item(is),
+    };
+    let mut pairs = paired(old.iter().collect(), new.iter().collect(), SchItem::uuid, place_of, place_of, same);
+    for &(was, is) in &pairs.both {
+        changes.extend(pair.compare(was, is));
     }
-    let mut cancelled = BTreeSet::new();
-    removed.retain(|&index| match twins.get_mut(&geometry(&old[index])).and_then(VecDeque::pop_front) {
-        Some(twin) => {
-            cancelled.insert(twin);
-            false
-        }
-        None => true,
-    });
-    added.retain(|index| !cancelled.contains(index));
-    removed.retain(|&was| {
-        let SchItem::Symbol(a) = &old[was] else { return true };
+    let ids_kept = pairs.both.iter().any(|(was, is)| was.uuid() == is.uuid());
+    let mut known: Vec<(&SchItem, &SchItem)> = pairs.both.iter().chain(&pairs.unchanged).copied().collect();
+    let mut gone = Vec::new();
+    for was in std::mem::take(&mut pairs.removed) {
+        let SchItem::Symbol(a) = was else {
+            gone.push(was);
+            continue;
+        };
         let reference = pair.before.reference(pair.old, a);
-        if reference.contains('?') || reference.starts_with('#') {
-            return true;
+        let twin = (!reference.contains('?') && !reference.starts_with('#'))
+            .then(|| pairs.added.iter().position(|is| matches!(is, SchItem::Symbol(b) if pair.after.reference(pair.new, b) == reference && b.unit == a.unit)))
+            .flatten();
+        let Some(at) = twin else {
+            gone.push(was);
+            continue;
+        };
+        let is = pairs.added.remove(at);
+        known.push((was, is));
+        let mut replaced = pair.compare(was, is);
+        if ids_kept && both_filed(was, is) {
+            if replaced.is_empty() {
+                let mut change = Change::new(Status::Changed, ItemKind::Symbol, reference.clone());
+                change.description = symbol_description(a);
+                replaced.push(pair.placed(change, Some(was), Some(is)));
+            }
+            replaced[0].properties.push(Property::new("re-created on the sheet", "", ""));
         }
-        let twin = added.iter().position(|&is| matches!(&new[is], SchItem::Symbol(b) if pair.after.reference(pair.new, b) == reference && b.unit == a.unit));
-        let Some(at) = twin else { return true };
-        let is = added.remove(at);
-        let mut replaced = pair.compare(&old[was], &new[is]);
-        if replaced.is_empty() {
-            let mut change = Change::new(Status::Changed, ItemKind::Symbol, reference.clone());
-            change.description = symbol_description(a);
-            replaced.push(pair.placed(change, Some(&old[was]), Some(&new[is])));
-        }
-        replaced[0].properties.push(Property::new("re-created on the sheet", "", ""));
         changes.extend(replaced);
-        false
-    });
-    changes.extend(removed.into_iter().map(|index| pair.removed(&old[index])));
-    changes.extend(added.into_iter().map(|index| pair.added(&new[index])));
+    }
+    aliases.extend(known.iter().filter(|(was, is)| matches!(was, SchItem::Symbol(_) | SchItem::Sheet(_)) && was.uuid() != is.uuid()).map(|(was, is)| (was.uuid(), is.uuid())));
+    changes.extend(gone.into_iter().map(|item| pair.removed(item)));
+    changes.extend(pairs.added.into_iter().map(|item| pair.added(item)));
 }
 
 fn page_words(screen: &Screen) -> String {
@@ -597,19 +636,48 @@ fn sheet_setup(before: &Screen, after: &Screen, sheet: usize, title: &str, chang
     }
 }
 
+fn name_clusters(diff: &mut Diff, before: &Sheets, after: &Sheets) {
+    let pairs = &diff.sheets;
+    super::entries::disambiguate(&mut diff.entries, |entry| {
+        let pair = pairs.get(entry.sheet)?;
+        let centre = entry.area?.centre();
+        [(after, pair.after), (before, pair.before)].into_iter().find_map(|(sheets, screen)| {
+            let screen = screen?;
+            sheets
+                .screen(screen)
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    SchItem::Symbol(symbol) => Some((symbol.position - centre, sheets.reference(screen, symbol))),
+                    _ => None,
+                })
+                .filter(|(_, reference)| !reference.starts_with('#') && !reference.contains('?'))
+                .min_by_key(|(by, _)| i64::from(by.x).pow(2) + i64::from(by.y).pow(2))
+                .map(|(_, reference)| reference)
+        })
+    });
+}
+
 pub fn diff_schematics(before: &LoadedSchematic, after: &LoadedSchematic) -> Result<Diff, DiffError> {
     let (before, after) = (Sheets::new(before), Sheets::new(after));
     let sheets = pair_sheets(&before, &after);
     let mut changes = Vec::new();
+    let mut aliases = HashMap::new();
     for (sheet, pair) in sheets.iter().enumerate() {
         let pairing = Pairing { before: &before, after: &after, old: pair.before.unwrap_or(0), new: pair.after.unwrap_or(0), sheet };
         let old = pair.before.map_or(&[][..], |screen| &before.screen(screen).items[..]);
         let new = pair.after.map_or(&[][..], |screen| &after.screen(screen).items[..]);
-        screen_changes(&pairing, old, new, &mut changes);
+        screen_changes(&pairing, old, new, &mut changes, &mut aliases);
         if let (Some(old), Some(new)) = (pair.before, pair.after) {
-            sheet_setup(before.screen(old), after.screen(new), sheet, &pair.title, &mut changes);
+            let (old, new) = (before.screen(old), after.screen(new));
+            if old.uuid != new.uuid {
+                aliases.insert(old.uuid, new.uuid);
+            }
+            sheet_setup(old, new, sheet, &pair.title, &mut changes);
         }
     }
-    changes.extend(net_changes(&before, &after, &sheets)?);
-    Ok(Diff::of(SCHEMATIC_IU_PER_MM, changes, sheets))
+    changes.extend(net_changes(&before, &after, &sheets, &aliases)?);
+    let mut diff = Diff::of(SCHEMATIC_IU_PER_MM, changes, sheets);
+    name_clusters(&mut diff, &before, &after);
+    Ok(diff)
 }

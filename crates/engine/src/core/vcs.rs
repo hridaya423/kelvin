@@ -125,8 +125,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
         name: "vcs.compare",
         title: "Compare versions",
         description: "Compares the board or the schematic of two versions item by item: what was added, removed, moved (with \
-                      offset and rotation) or changed (with the properties), and which pins joined or left each net. Returns \
-                      the changes and a Markdown summary for a pull request.",
+                      offset and rotation) or changed (with the properties), which nets were renamed, and which pins joined or \
+                      left each net.",
         args: compare::COMPARE_ARGS,
         run: |engine, args| compare::compare(&VcsProject::of(engine), args),
     },

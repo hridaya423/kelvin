@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::core::pcb_item::{move_drawing, move_zone, position, BoardRef};
 use crate::geom::V2;
@@ -12,8 +12,9 @@ use crate::pcb::polyline::LineChain;
 use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::pcb::zone::Zone;
 
-use super::footprint::footprint_changes;
-use super::nets::{net_changes, setup_changes};
+use super::footprint::{footprint_changes, pair_footprints};
+use super::identity::{anonymous_drawing, paired};
+use super::nets::{net_changes, net_renames, setup_changes};
 use super::{millimetres, Change, Diff, ItemKind, Motion, Property, Status, BOARD_IU_PER_MM};
 
 pub(super) fn length(iu: i32) -> String {
@@ -43,16 +44,25 @@ pub(super) fn layer_names(board: &Board, layers: Lset) -> String {
 pub(super) struct Nets<'a> {
     before: &'a Board,
     codes: HashMap<&'a str, i32>,
+    pub renames: BTreeMap<String, String>,
 }
 
 impl<'a> Nets<'a> {
     fn new(before: &'a Board, after: &'a Board) -> Nets<'a> {
         let codes = after.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
-        Nets { before, codes }
+        Nets { before, codes, renames: BTreeMap::new() }
+    }
+
+    pub(super) fn renamed<'n>(&'n self, name: &'n str) -> &'n str {
+        self.renames.get(name).map_or(name, String::as_str)
     }
 
     pub(super) fn in_after(&self, code: i32) -> i32 {
-        self.codes.get(self.before.net_name(code)).copied().unwrap_or(-1000 - code)
+        self.codes.get(self.renamed(self.before.net_name(code))).copied().unwrap_or(-1000 - code)
+    }
+
+    pub(super) fn name_in_after(&self, code: i32) -> &str {
+        self.renamed(self.before.net_name(code))
     }
 }
 
@@ -62,28 +72,11 @@ pub(super) struct Boards<'a> {
     pub nets: Nets<'a>,
 }
 
-fn matched<'a, T>(before: impl Iterator<Item = &'a T>, after: impl Iterator<Item = &'a T>, uuid: impl Fn(&T) -> Kiid) -> (Vec<(&'a T, &'a T)>, Vec<&'a T>, Vec<&'a T>) {
-    let mut old: HashMap<Kiid, &T> = HashMap::new();
-    let mut order = Vec::new();
-    for item in before {
-        order.push(uuid(item));
-        old.insert(uuid(item), item);
-    }
-    let mut both = Vec::new();
-    let mut added = Vec::new();
-    for item in after {
-        match old.remove(&uuid(item)) {
-            Some(was) => both.push((was, item)),
-            None => added.push(item),
-        }
-    }
-    let removed = order.iter().filter_map(|id| old.remove(id)).collect();
-    (both, removed, added)
-}
-
 pub fn diff_boards(before: &Board, after: &Board) -> Diff {
-    let boards = Boards { before, after, nets: Nets::new(before, after) };
-    let mut changes = footprint_changes(&boards);
+    let mut boards = Boards { before, after, nets: Nets::new(before, after) };
+    let footprints = pair_footprints(&boards);
+    boards.nets.renames = net_renames(&boards, &footprints);
+    let mut changes = footprint_changes(&boards, footprints);
     changes.extend(track_changes(&boards));
     changes.extend(zone_changes(&boards));
     changes.extend(teardrop_changes(&boards));
@@ -91,11 +84,36 @@ pub fn diff_boards(before: &Board, after: &Board) -> Diff {
     changes.extend(point_changes(&boards));
     changes.extend(net_changes(&boards));
     changes.extend(setup_changes(&boards));
-    Diff::of(BOARD_IU_PER_MM, changes, Vec::new())
+    let mut diff = Diff::of(BOARD_IU_PER_MM, changes, Vec::new());
+    name_clusters(&mut diff, before, after);
+    diff
+}
+
+fn name_clusters(diff: &mut Diff, before: &Board, after: &Board) {
+    let changes = &diff.changes;
+    super::entries::disambiguate(&mut diff.entries, |entry| {
+        let net = &changes[*entry.changes.first()?].net;
+        if net.is_empty() {
+            return None;
+        }
+        let centre = entry.area?.centre();
+        [after, before]
+            .into_iter()
+            .flat_map(|board| {
+                board.footprints.iter().flat_map(move |footprint| {
+                    footprint.pads.iter().filter(move |pad| board.net_name(pad.net) == net && !pad.number.is_empty()).map(move |pad| {
+                        let by = pad.pos - centre;
+                        (i64::from(by.x).pow(2) + i64::from(by.y).pow(2), format!("{}.{}", footprint.reference(), pad.number))
+                    })
+                })
+            })
+            .min_by_key(|(distance, _)| *distance)
+            .map(|(_, label)| label)
+    });
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct TrackShape {
+pub(super) struct TrackShape {
     ends: [V2; 2],
     mid: Option<V2>,
     sizes: [i32; 2],
@@ -104,21 +122,28 @@ struct TrackShape {
     via: bool,
 }
 
-fn track_shape(board: &Board, item: &BoardTrack) -> TrackShape {
+pub(super) fn track_shape(item: &BoardTrack, net: &str) -> TrackShape {
     match item {
         BoardTrack::Track(track) => {
             let mut ends = [track.start, track.end];
             ends.sort();
-            TrackShape { ends, mid: track.mid, sizes: [track.width, 0], layer: track.layer.0, net: board.net_name(track.net).to_string(), via: false }
+            TrackShape { ends, mid: track.mid, sizes: [track.width, 0], layer: track.layer.0, net: net.to_string(), via: false }
         }
         BoardTrack::Via(via) => TrackShape {
             ends: [via.pos, via.pos],
             mid: None,
             sizes: [via_width(via), via.padstack.drill.size.x],
             layer: via.padstack.drill.start.0 * 1000 + via.padstack.drill.end.0,
-            net: board.net_name(via.net).to_string(),
+            net: net.to_string(),
             via: true,
         },
+    }
+}
+
+pub(super) fn track_net(item: &BoardTrack) -> i32 {
+    match item {
+        BoardTrack::Track(track) => track.net,
+        BoardTrack::Via(via) => via.net,
     }
 }
 
@@ -172,18 +197,31 @@ fn place(change: &mut Change, board: &Board, item: &BoardTrack, side_after: bool
 }
 
 fn track_changes(boards: &Boards) -> Vec<Change> {
-    let (both, removed, added) = matched(boards.before.tracks.iter(), boards.after.tracks.iter(), BoardTrack::uuid);
+    let pairs = paired(
+        boards.before.tracks.iter().collect(),
+        boards.after.tracks.iter().collect(),
+        BoardTrack::uuid,
+        |item: &BoardTrack| track_shape(item, boards.nets.name_in_after(track_net(item))),
+        |item: &BoardTrack| track_shape(item, boards.after.net_name(track_net(item))),
+        |_, _| true,
+    );
     let mut changes = Vec::new();
-    for (was, is) in both {
+    for (was, is) in pairs.both {
         let mut remapped = was.clone();
         match &mut remapped {
-            BoardTrack::Track(track) => track.net = boards.nets.in_after(track.net),
-            BoardTrack::Via(via) => via.net = boards.nets.in_after(via.net),
+            BoardTrack::Track(track) => {
+                track.net = boards.nets.in_after(track.net);
+                track.uuid = is.uuid();
+            }
+            BoardTrack::Via(via) => {
+                via.net = boards.nets.in_after(via.net);
+                via.uuid = is.uuid();
+            }
         }
         if remapped == *is {
             continue;
         }
-        if track_kind(was) != track_kind(is) && matches!((was, is), (BoardTrack::Via(_), BoardTrack::Track(_)) | (BoardTrack::Track(_), BoardTrack::Via(_))) {
+        if matches!((was, is), (BoardTrack::Via(_), BoardTrack::Track(_)) | (BoardTrack::Track(_), BoardTrack::Via(_))) {
             let mut gone = track_record(boards.before, Status::Removed, was);
             place(&mut gone, boards.before, was, false);
             let mut new = track_record(boards.after, Status::Added, is);
@@ -209,24 +247,12 @@ fn track_changes(boards: &Boards) -> Vec<Change> {
         change.properties = properties;
         changes.push(change);
     }
-    let mut recreated: HashMap<TrackShape, Vec<usize>> = HashMap::new();
-    for (at, item) in removed.iter().enumerate() {
-        recreated.entry(track_shape(boards.before, item)).or_default().push(at);
-    }
-    let mut kept = HashSet::new();
-    for item in added {
-        if let Some(at) = recreated.get_mut(&track_shape(boards.after, item)).and_then(Vec::pop) {
-            kept.insert(at);
-            continue;
-        }
+    for item in pairs.added {
         let mut change = track_record(boards.after, Status::Added, item);
         place(&mut change, boards.after, item, true);
         changes.push(change);
     }
-    for (at, item) in removed.iter().enumerate() {
-        if kept.contains(&at) {
-            continue;
-        }
+    for item in pairs.removed {
         let mut change = track_record(boards.before, Status::Removed, item);
         place(&mut change, boards.before, item, false);
         changes.push(change);
@@ -424,14 +450,23 @@ fn fill_property(old: &Zone, new: &Zone) -> Property {
     match (new.is_filled, old.is_filled) {
         (false, true) => Property::new("fill removed", "", ""),
         (true, false) => Property::new("filled", "", ""),
-        _ => Property::new("refilled, copper area", format!("{before:.1} mm\u{b2}"), format!("{after:.1} mm\u{b2}")),
+        _ => {
+            let (a, b) = (format!("{before:.1} mm\u{b2}"), format!("{after:.1} mm\u{b2}"));
+            if a != b {
+                Property::new("refilled, copper area", a, b)
+            } else if (after - before).abs() >= 0.005 {
+                Property::new("refilled, copper area", "", format!("{:+.2} mm\u{b2}", after - before))
+            } else {
+                Property::new("refilled", "", "")
+            }
+        }
     }
 }
 
 type TeardropShape = (String, Vec<PcbLayerId>, Vec<Vec<V2>>);
 
-fn teardrop_shape(board: &Board, zone: &Zone) -> TeardropShape {
-    (board.net_name(zone.net).to_string(), zone.layers.seq(), zone.outline.iter().map(|chain| chain.points.clone()).collect())
+fn teardrop_shape(net: &str, zone: &Zone) -> TeardropShape {
+    (net.to_string(), zone.layers.seq(), zone.outline.iter().map(|chain| chain.points.clone()).collect())
 }
 
 fn teardrop_record(status: Status) -> Change {
@@ -441,11 +476,11 @@ fn teardrop_record(status: Status) -> Change {
 fn teardrop_changes(boards: &Boards) -> Vec<Change> {
     let mut old: HashMap<TeardropShape, Vec<Kiid>> = HashMap::new();
     for zone in boards.before.zones.iter().filter(|zone| zone.is_teardrop_area()) {
-        old.entry(teardrop_shape(boards.before, zone)).or_default().push(zone.uuid);
+        old.entry(teardrop_shape(boards.nets.name_in_after(zone.net), zone)).or_default().push(zone.uuid);
     }
     let mut added = Vec::new();
     for zone in boards.after.zones.iter().filter(|zone| zone.is_teardrop_area()) {
-        if old.get_mut(&teardrop_shape(boards.after, zone)).and_then(Vec::pop).is_none() {
+        if old.get_mut(&teardrop_shape(boards.after.net_name(zone.net), zone)).and_then(Vec::pop).is_none() {
             added.push(zone.uuid);
         }
     }
@@ -467,11 +502,24 @@ fn teardrop_changes(boards: &Boards) -> Vec<Change> {
 
 fn zone_changes(boards: &Boards) -> Vec<Change> {
     let plain = |zone: &&Zone| !zone.is_teardrop_area();
-    let (both, removed, added) = matched(boards.before.zones.iter().filter(plain), boards.after.zones.iter().filter(plain), |zone| zone.uuid);
-    let mut changes = Vec::new();
-    for (was, is) in both {
+    let moved_over = |was: &Zone, uuid: Kiid| {
         let mut old = was.clone();
         old.net = boards.nets.in_after(old.net);
+        old.uuid = uuid;
+        old
+    };
+    let key = |net: &str, zone: &Zone| (net.to_string(), zone.layers.seq(), zone.outline.first().and_then(|chain| chain.points.first().copied()));
+    let pairs = paired(
+        boards.before.zones.iter().filter(plain).collect(),
+        boards.after.zones.iter().filter(plain).collect(),
+        |zone: &Zone| zone.uuid,
+        |zone: &Zone| key(boards.nets.name_in_after(zone.net), zone),
+        |zone: &Zone| key(boards.after.net_name(zone.net), zone),
+        |was, is| same_zone_settings(&moved_over(was, is.uuid), is),
+    );
+    let mut changes = Vec::new();
+    for (was, is) in pairs.both.into_iter().chain(pairs.unchanged) {
+        let old = moved_over(was, is.uuid);
         if old == *is {
             continue;
         }
@@ -503,13 +551,13 @@ fn zone_changes(boards: &Boards) -> Vec<Change> {
         }
         changes.push(change);
     }
-    for zone in added {
+    for zone in pairs.added {
         let mut change = zone_record(boards.after, Status::Added, zone);
         change.after = vec![zone.uuid];
         change.after_area = chains_area(&zone.outline);
         changes.push(change);
     }
-    for zone in removed {
+    for zone in pairs.removed {
         let mut change = zone_record(boards.before, Status::Removed, zone);
         change.before = vec![zone.uuid];
         change.before_area = chains_area(&zone.outline);
@@ -564,16 +612,6 @@ fn drawing_record(board: &Board, status: Status, drawing: &Drawing) -> Change {
     change
 }
 
-pub(super) fn drop_render_cache(drawing: &mut Drawing) {
-    match drawing {
-        Drawing::Text(text) => text.base.render_cache = None,
-        Drawing::TextBox(textbox) => textbox.text.render_cache = None,
-        Drawing::Dimension(dimension) => dimension.text.base.render_cache = None,
-        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.text.render_cache = None),
-        Drawing::Shape(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) | Drawing::Barcode(_) => {}
-    }
-}
-
 fn drawing_area(board: &Board, drawing: &Drawing) -> Option<Box2I> {
     drawing_bbox(board, None, drawing)
 }
@@ -614,15 +652,18 @@ fn drawing_properties(boards: &Boards, old: &Drawing, new: &Drawing) -> Vec<Prop
 }
 
 fn drawing_changes(boards: &Boards) -> Vec<Change> {
-    let (both, removed, added) = matched(boards.before.drawings.iter(), boards.after.drawings.iter(), Drawing::uuid);
-    let mut changes = Vec::new();
-    for (was, is) in both {
-        let (mut old, mut new) = (was.clone(), is.clone());
-        if let Drawing::Shape(shape) = &mut old {
+    let old_form = |drawing: &Drawing| {
+        let mut copy = anonymous_drawing(drawing);
+        if let Drawing::Shape(shape) = &mut copy {
             shape.net = boards.nets.in_after(shape.net);
         }
-        drop_render_cache(&mut old);
-        drop_render_cache(&mut new);
+        copy
+    };
+    let key = |drawing: &Drawing| (drawing.layer().0, drawing.kicad_type(), position(BoardRef::Drawing(drawing)));
+    let pairs = paired(boards.before.drawings.iter().collect(), boards.after.drawings.iter().collect(), Drawing::uuid, key, key, |was, is| old_form(was) == anonymous_drawing(is));
+    let mut changes = Vec::new();
+    for (was, is) in pairs.both {
+        let (old, new) = (old_form(was), anonymous_drawing(is));
         if old == new {
             continue;
         }
@@ -631,7 +672,7 @@ fn drawing_changes(boards: &Boards) -> Vec<Change> {
         change.after = vec![is.uuid()];
         change.before_area = drawing_area(boards.before, was);
         change.after_area = drawing_area(boards.after, is);
-        let delta = match (position(BoardRef::Drawing(&old)), position(BoardRef::Drawing(is))) {
+        let delta = match (position(BoardRef::Drawing(&old)), position(BoardRef::Drawing(&new))) {
             (Some(a), Some(b)) => b - a,
             _ => V2::ZERO,
         };
@@ -646,13 +687,13 @@ fn drawing_changes(boards: &Boards) -> Vec<Change> {
         }
         changes.push(change);
     }
-    for drawing in added {
+    for drawing in pairs.added {
         let mut change = drawing_record(boards.after, Status::Added, drawing);
         change.after = vec![drawing.uuid()];
         change.after_area = drawing_area(boards.after, drawing);
         changes.push(change);
     }
-    for drawing in removed {
+    for drawing in pairs.removed {
         let mut change = drawing_record(boards.before, Status::Removed, drawing);
         change.before = vec![drawing.uuid()];
         change.before_area = drawing_area(boards.before, drawing);
@@ -662,15 +703,16 @@ fn drawing_changes(boards: &Boards) -> Vec<Change> {
 }
 
 fn point_changes(boards: &Boards) -> Vec<Change> {
-    let (both, removed, added) = matched(boards.before.points.iter(), boards.after.points.iter(), |point| point.uuid);
+    let key = |point: &crate::pcb::point::Point| (point.pos, point.layer.0, point.size, point.locked);
+    let pairs = paired(boards.before.points.iter().collect(), boards.after.points.iter().collect(), |point: &crate::pcb::point::Point| point.uuid, key, key, |_, _| true);
     let record = |board: &Board, status, item: &crate::pcb::point::Point| {
         let mut change = Change::new(status, ItemKind::Point, "snap point");
         change.layer = layer_name(board, item.layer);
         change
     };
     let mut changes = Vec::new();
-    for (was, is) in both {
-        if was == is {
+    for (was, is) in pairs.both {
+        if key(was) == key(is) {
             continue;
         }
         let mut change = record(boards.after, if was.pos == is.pos { Status::Changed } else { Status::Moved }, is);
@@ -683,13 +725,13 @@ fn point_changes(boards: &Boards) -> Vec<Change> {
         }
         changes.push(change);
     }
-    for item in added {
+    for item in pairs.added {
         let mut change = record(boards.after, Status::Added, item);
         change.after = vec![item.uuid];
         change.after_area = Some(point_bbox(item));
         changes.push(change);
     }
-    for item in removed {
+    for item in pairs.removed {
         let mut change = record(boards.before, Status::Removed, item);
         change.before = vec![item.uuid];
         change.before_area = Some(point_bbox(item));

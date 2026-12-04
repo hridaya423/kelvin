@@ -1,7 +1,9 @@
 mod board;
 mod entries;
 mod footprint;
+mod identity;
 mod nets;
+mod pad;
 mod report;
 mod schematic;
 mod schematic_nets;
@@ -20,6 +22,8 @@ pub use board::{diff_boards, layer_name};
 pub use report::{json_report, markdown_report, text_report};
 pub use schematic::diff_schematics;
 pub use source::{resolve_pair, DocKind, Pair, Revision, Side, Version};
+
+const RENAMED_FROM: &str = "renamed from";
 
 pub const BOARD_IU_PER_MM: f64 = 1_000_000.0;
 pub const SCHEMATIC_IU_PER_MM: f64 = 10_000.0;
@@ -56,6 +60,7 @@ impl Status {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
+    Rename,
     Part,
     Net,
     Routing,
@@ -65,10 +70,11 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 6] = [Category::Part, Category::Net, Category::Routing, Category::Zone, Category::Drawing, Category::Setup];
+    pub const ALL: [Category; 7] = [Category::Rename, Category::Part, Category::Net, Category::Routing, Category::Zone, Category::Drawing, Category::Setup];
 
     pub fn title(self) -> &'static str {
         match self {
+            Category::Rename => "Renamed nets",
             Category::Part => "Parts",
             Category::Net => "Nets",
             Category::Routing => "Routing",
@@ -219,6 +225,10 @@ impl Change {
 
     pub fn area(&self) -> Option<Box2I> {
         joined(self.before_area, self.after_area)
+    }
+
+    pub fn renamed_from(&self) -> Option<&str> {
+        self.properties.iter().find(|property| self.kind == ItemKind::Net && property.name == RENAMED_FROM).map(|property| property.after.as_str())
     }
 }
 

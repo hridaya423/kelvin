@@ -5,13 +5,14 @@ use crate::sch::connectivity::items::ItemType;
 use crate::sch::netlist::with_loaded;
 
 use super::schematic::Sheets;
-use super::{joined, Change, DiffError, ItemKind, Property, SheetPair, Status};
+use super::{joined, Change, DiffError, ItemKind, Property, SheetPair, Status, RENAMED_FROM};
 
 type PinKey = (Vec<Kiid>, Kiid, String);
 
 struct Pin {
     label: String,
     screen: usize,
+    symbol: Kiid,
 }
 
 #[derive(Default)]
@@ -20,8 +21,9 @@ struct Net {
     items: Vec<(usize, Kiid)>,
 }
 
-fn nets(sheets: &Sheets) -> Result<BTreeMap<String, Net>, DiffError> {
+fn nets(sheets: &Sheets, aliases: &HashMap<Kiid, Kiid>) -> Result<BTreeMap<String, Net>, DiffError> {
     let loaded = sheets.loaded;
+    let known = |id: Kiid| aliases.get(&id).copied().unwrap_or(id);
     with_loaded(loaded, |netlist| {
         let (graph, design) = (&netlist.graph, netlist.design);
         let mut nets: BTreeMap<String, Net> = BTreeMap::new();
@@ -46,8 +48,8 @@ fn nets(sheets: &Sheets) -> Result<BTreeMap<String, Net>, DiffError> {
                         continue;
                     }
                     let number = item.pin.as_ref().map(|pin| pin.number.clone()).unwrap_or_default();
-                    let key = (design.sheets[sheet].path.0.clone(), symbol.uuid, number.clone());
-                    net.pins.insert(key, Pin { label: format!("{reference}.{number}"), screen: item.screen });
+                    let key = (design.sheets[sheet].path.0.iter().map(|&id| known(id)).collect(), known(symbol.uuid), number.clone());
+                    net.pins.insert(key, Pin { label: format!("{reference}.{number}"), screen: item.screen, symbol: symbol.uuid });
                 }
             }
         }
@@ -107,7 +109,7 @@ impl Located<'_, '_> {
 }
 
 fn symbols<'a>(pins: impl Iterator<Item = (&'a PinKey, &'a Pin)>) -> Vec<(usize, Kiid)> {
-    pins.map(|(key, pin)| (pin.screen, key.1)).collect()
+    pins.map(|(_, pin)| (pin.screen, pin.symbol)).collect()
 }
 
 fn record(status: Status, name: &str) -> Change {
@@ -116,9 +118,9 @@ fn record(status: Status, name: &str) -> Change {
     change
 }
 
-pub(super) fn net_changes(before: &Sheets, after: &Sheets, pairs: &[SheetPair]) -> Result<Vec<Change>, DiffError> {
-    let old: Vec<(String, Net)> = nets(before)?.into_iter().collect();
-    let new: Vec<(String, Net)> = nets(after)?.into_iter().collect();
+pub(super) fn net_changes(before: &Sheets, after: &Sheets, pairs: &[SheetPair], aliases: &HashMap<Kiid, Kiid>) -> Result<Vec<Change>, DiffError> {
+    let old: Vec<(String, Net)> = nets(before, aliases)?.into_iter().collect();
+    let new: Vec<(String, Net)> = nets(after, &HashMap::new())?.into_iter().collect();
     let mut owner: HashMap<&PinKey, usize> = HashMap::new();
     for (at, (_, net)) in new.iter().enumerate() {
         for key in net.pins.keys() {
@@ -168,7 +170,7 @@ pub(super) fn net_changes(before: &Sheets, after: &Sheets, pairs: &[SheetPair]) 
         }
         let mut change = record(Status::Changed, new_name);
         if renamed {
-            change.properties.push(Property::new("renamed from", "", old_name.clone()));
+            change.properties.push(Property::new(RENAMED_FROM, "", old_name.clone()));
         }
         if !gained.is_empty() {
             change.properties.push(Property::new("connects", "", listed(gained.iter().map(|(_, pin)| *pin))));

@@ -1,21 +1,22 @@
-use std::collections::HashMap;
-
 use crate::core::pcb_item::move_footprint;
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
-use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::footprint_rotate::set_footprint_orientation;
 use crate::pcb::item::Drawing;
+use crate::kiid::Kiid;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, text_bbox};
 use crate::pcb::layer::{B_CU, F_CU};
 use crate::pcb::out::{Out, CTL_FOR_BOARD};
 use crate::pcb::pad::Pad;
 use crate::pcb::text::{FieldId, Text};
+use crate::pcb::zone::Zone;
 
-use super::board::{drop_render_cache, layer_name, layer_names, length, locked, Boards};
+use super::board::{layer_name, layer_names, length, locked, Boards};
+use super::identity::{anonymous_drawing, anonymous_footprint, authored, paired, written, Paired, BOARD_UUIDS_SINCE};
+use super::pad::{inherited, pad_label, pad_properties, ratio, zone_connection};
 use super::{degrees, joined, Change, ItemKind, Motion, Property, Status};
 
 const SLACK: i32 = 3;
@@ -63,33 +64,46 @@ fn whole(change: &mut Change, board: &Board, footprint: &Footprint, side_after: 
     }
 }
 
-pub(super) fn footprint_changes(boards: &Boards) -> Vec<Change> {
-    let mut old: HashMap<Kiid, &Footprint> = boards.before.footprints.iter().map(|f| (f.uuid, &**f)).collect();
-    let mut changes = Vec::new();
-    let mut added: Vec<&Footprint> = Vec::new();
-    for footprint in boards.after.footprints.iter() {
-        match old.remove(&footprint.uuid) {
-            Some(was) => changes.extend(compare(boards, was, footprint)),
-            None => added.push(footprint),
-        }
-    }
-    let mut removed: Vec<&Footprint> = boards.before.footprints.iter().filter(|f| old.contains_key(&f.uuid)).map(|f| &**f).collect();
-    for footprint in added {
+fn filed(board: &Board, footprint: &Footprint) -> bool {
+    written(board.file_format_version_at_load, BOARD_UUIDS_SINCE, footprint.uuid)
+}
+
+fn named(reference: &str) -> bool {
+    !reference.is_empty() && !reference.ends_with('?') && !reference.contains('*')
+}
+
+pub(super) fn pair_footprints<'a>(boards: &Boards<'a>) -> Paired<&'a Footprint> {
+    let key = |footprint: &Footprint| (footprint.reference().to_string(), footprint.fpid.format(), footprint.pos);
+    let mut pairs = paired(
+        boards.before.footprints.iter().map(|footprint| &**footprint).collect(),
+        boards.after.footprints.iter().map(|footprint| &**footprint).collect(),
+        |footprint: &Footprint| footprint.uuid,
+        key,
+        key,
+        |was, is| identical(boards, &anonymous_footprint(was), &anonymous_footprint(is)),
+    );
+    for footprint in std::mem::take(&mut pairs.added) {
         let reference = footprint.reference();
-        let named = !reference.is_empty() && !reference.ends_with('?') && !reference.contains('*');
-        match removed.iter().position(|was| named && was.reference() == reference) {
+        match pairs.removed.iter().position(|was| named(reference) && was.reference() == reference) {
             Some(at) => {
-                let was = removed.remove(at);
-                changes.extend(compare(boards, was, footprint));
+                let was = pairs.removed.remove(at);
+                pairs.both.push((was, footprint));
             }
-            None => {
-                let mut change = record(boards.after, Status::Added, footprint);
-                whole(&mut change, boards.after, footprint, true);
-                changes.push(change);
-            }
+            None => pairs.added.push(footprint),
         }
     }
-    for footprint in removed {
+    pairs
+}
+
+pub(super) fn footprint_changes(boards: &Boards, pairs: Paired<&Footprint>) -> Vec<Change> {
+    let ids_kept = pairs.both.iter().any(|(was, is)| was.uuid == is.uuid);
+    let mut changes: Vec<Change> = pairs.both.into_iter().filter_map(|(was, is)| compare(boards, was, is, ids_kept)).collect();
+    for footprint in pairs.added {
+        let mut change = record(boards.after, Status::Added, footprint);
+        whole(&mut change, boards.after, footprint, true);
+        changes.push(change);
+    }
+    for footprint in pairs.removed {
         let mut change = record(boards.before, Status::Removed, footprint);
         whole(&mut change, boards.before, footprint, false);
         changes.push(change);
@@ -101,7 +115,7 @@ fn identical(boards: &Boards, was: &Footprint, is: &Footprint) -> bool {
     if was.pads.len() != is.pads.len() {
         return false;
     }
-    if was.pads.iter().zip(&is.pads).any(|(a, b)| boards.before.net_name(a.net) != boards.after.net_name(b.net)) {
+    if was.pads.iter().zip(&is.pads).any(|(a, b)| boards.nets.name_in_after(a.net) != boards.after.net_name(b.net)) {
         return false;
     }
     let mut copy = was.clone();
@@ -134,37 +148,29 @@ fn align(board: &Board, was: &Footprint, is: &Footprint) -> Aligned {
     Aligned { footprint, flipped, turn: if rotated { turn } else { 0.0 }, pure_shift: !flipped && !rotated }
 }
 
-fn authored(footprint: &Footprint) -> Footprint {
-    let mut copy = footprint.clone();
-    copy.fields.iter_mut().for_each(|field| field.text.base.render_cache = None);
-    copy.drawings.iter_mut().for_each(drop_render_cache);
-    copy
-}
-
-fn compare(boards: &Boards, was: &Footprint, is: &Footprint) -> Option<Change> {
-    if was.uuid == is.uuid && identical(boards, was, is) {
+fn compare(boards: &Boards, was: &Footprint, is: &Footprint, ids_kept: bool) -> Option<Change> {
+    let same_id = was.uuid == is.uuid;
+    if same_id && identical(boards, was, is) || identical(boards, &anonymous_footprint(was), &anonymous_footprint(is)) {
         return None;
     }
+    let recreated = !same_id && ids_kept && filed(boards.before, was) && filed(boards.after, is);
     let (was, is) = (&authored(was), &authored(is));
-    if was.uuid == is.uuid && identical(boards, was, is) {
-        return None;
-    }
     let aligned = align(boards.after, was, is);
     let mut parts = Parts::default();
     compare_identity(was, is, &mut parts);
     compare_pads(boards, &aligned, was, is, &mut parts);
     compare_fields(boards, &aligned, was, is, &mut parts);
     compare_drawings(boards, &aligned, was, is, &mut parts);
-    compare_rest(&aligned, was, is, &mut parts);
+    compare_rest(boards, &aligned, was, is, &mut parts);
     let moved = aligned.flipped || aligned.turn != 0.0 || was.pos != is.pos;
-    if was.uuid != is.uuid {
+    if recreated {
         parts.add(Property::new("re-created on the board", "", ""));
         parts.whole = true;
     } else if !moved && parts.properties.is_empty() {
-        if printed(boards.after, &aligned.footprint, boards.before) == printed(boards.after, is, boards.after) {
-            return None;
-        }
-        parts.add(Property::new("footprint data", "", ""));
+        let before = printed(boards.after, &anonymous_footprint(&aligned.footprint), boards.before);
+        let after = printed(boards.after, &anonymous_footprint(is), boards.after);
+        let key = differing_key(&before, &after)?;
+        parts.add(Property::new(format!("footprint data ({key})"), "", ""));
         parts.whole = true;
     }
     let mut change = record(boards.after, if moved { Status::Moved } else { Status::Changed }, is);
@@ -183,21 +189,29 @@ fn compare(boards: &Boards, was: &Footprint, is: &Footprint) -> Option<Change> {
     } else {
         change.before = parts.before;
         change.after = parts.after;
-        change.before_area = joined(change.before_area, parts.before_area);
-        change.after_area = joined(change.after_area, parts.after_area);
+        if parts.before_area.is_some() || parts.after_area.is_some() {
+            change.before_area = parts.before_area;
+            change.after_area = parts.after_area;
+        }
     }
     Some(change)
 }
 
-fn printed(layers: &Board, footprint: &Footprint, nets: &Board) -> String {
+fn printed(layers: &Board, footprint: &Footprint, nets: &Board) -> Vec<String> {
     let mut copy = footprint.clone();
-    copy.uuid = Kiid::NIL;
     copy.file_format_version_at_load = 0;
     let mut out = Out::new(CTL_FOR_BOARD, Some(layers.copper_layer_count), &nets.nets);
     out.board = Some(layers);
     out.format_footprint(&copy, None);
     let text = out.w.finish(crate::sexpr::FormatMode::Normal);
-    text.lines().filter(|line| !line.trim_start().starts_with("(uuid ")).collect()
+    text.lines().map(str::trim).filter(|line| !line.starts_with("(uuid ")).map(str::to_string).collect()
+}
+
+fn differing_key(before: &[String], after: &[String]) -> Option<String> {
+    let at = (0..before.len().max(after.len())).find(|&at| before.get(at) != after.get(at))?;
+    let lines = if at < after.len() { after } else { before };
+    let head = lines[..=at].iter().rev().find_map(|line| line.strip_prefix('('))?;
+    head.split([' ', ')']).next().map(str::to_string)
 }
 
 #[derive(Default)]
@@ -274,25 +288,47 @@ fn compare_identity(was: &Footprint, is: &Footprint, parts: &mut Parts) {
         parts.add(if a == b { Property::new("3D model placement", "", "") } else { Property::new("3D model", a, b) });
         parts.whole = true;
     }
-    let local = |value: Option<i32>| value.map_or_else(|| "inherited".to_string(), length);
-    parts.whole_part("clearance", local(was.clearance), local(is.clearance));
-    parts.whole_part("solder mask margin", local(was.solder_mask_margin), local(is.solder_mask_margin));
-    parts.whole_part("solder paste margin", local(was.solder_paste_margin), local(is.solder_paste_margin));
-    parts.whole_part("zone connection", was.zone_connection.to_string(), is.zone_connection.to_string());
-}
-
-fn pad_label(pad: &Pad) -> String {
-    if pad.number.is_empty() { "unnumbered pad".into() } else { format!("pad {}", pad.number) }
-}
-
-fn pad_shape(pad: &Pad) -> String {
-    let layer = pad.padstack.layer_set.seq().into_iter().find(|layer| layer.is_copper()).unwrap_or(F_CU);
-    let size = pad.size(layer);
-    format!("{} {} \u{d7} {}", format!("{:?}", pad.shape(layer)).to_lowercase(), length(size.x).trim_end_matches(" mm"), length(size.y))
+    parts.whole_part("clearance", inherited(was.clearance), inherited(is.clearance));
+    parts.whole_part("solder mask margin", inherited(was.solder_mask_margin), inherited(is.solder_mask_margin));
+    parts.whole_part("solder paste margin", inherited(was.solder_paste_margin), inherited(is.solder_paste_margin));
+    parts.whole_part("solder paste ratio", ratio(was.solder_paste_margin_ratio), ratio(is.solder_paste_margin_ratio));
+    parts.whole_part("zone connection", zone_connection(was.zone_connection), zone_connection(is.zone_connection));
+    parts.whole_part("library description", was.lib_description.clone(), is.lib_description.clone());
+    parts.whole_part("keywords", was.keywords.clone(), is.keywords.clone());
+    parts.whole_part("footprint filters", was.filters.clone(), is.filters.clone());
+    parts.whole_part("sheet name", was.sheetname.clone(), is.sheetname.clone());
+    let groups = |footprint: &Footprint| footprint.net_tie_pad_groups.join("; ");
+    parts.whole_part("net tie groups", groups(was), groups(is));
+    let jumpers = |footprint: &Footprint| footprint.jumper_pad_groups.iter().map(|group| group.iter().cloned().collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ");
+    parts.whole_part("jumper pad groups", jumpers(was), jumpers(is));
+    parts.whole_part("component classes", was.component_classes.join(", "), is.component_classes.join(", "));
+    for (name, differs) in [
+        ("duplicate pad numbers as jumpers", was.duplicate_pad_numbers_are_jumpers != is.duplicate_pad_numbers_are_jumpers),
+        ("missing courtyard allowance", was.allow_missing_courtyard != is.allow_missing_courtyard),
+        ("solder mask bridge allowance", was.allow_solder_mask_bridges != is.allow_solder_mask_bridges),
+        ("autoplace flag", was.placed != is.placed),
+        ("units", was.units != is.units),
+        ("embedded fonts", was.embedded_fonts != is.embedded_fonts),
+        ("embedded files", was.embedded_files != is.embedded_files),
+        ("file comments", was.initial_comments != is.initial_comments),
+    ] {
+        if differs {
+            parts.add(Property::new(name, "", ""));
+            parts.whole = true;
+        }
+    }
 }
 
 fn net_or_none(name: &str) -> &str {
     if name.is_empty() { "no net" } else { name }
+}
+
+fn partner<'a>(old: &[(&'a Pad, &'a Pad)], pad: &Pad) -> Option<usize> {
+    let numbered = !pad.number.is_empty();
+    old.iter()
+        .position(|(a, _)| a.uuid == pad.uuid)
+        .or_else(|| old.iter().position(|(a, placed)| a.number == pad.number && near(placed.pos, pad.pos)))
+        .or_else(|| old.iter().position(|(a, _)| numbered && a.number == pad.number))
 }
 
 fn compare_pads(boards: &Boards, aligned: &Aligned, was: &Footprint, is: &Footprint, parts: &mut Parts) {
@@ -300,45 +336,26 @@ fn compare_pads(boards: &Boards, aligned: &Aligned, was: &Footprint, is: &Footpr
     let mut old: Vec<(&Pad, &Pad)> = was.pads.iter().zip(&aligned.footprint.pads).collect();
     let mut added = Vec::new();
     for pad in &is.pads {
-        let at = old.iter().position(|(a, _)| a.uuid == pad.uuid).or_else(|| old.iter().position(|(a, _)| a.number == pad.number && !pad.number.is_empty()));
-        let Some(at) = at else {
+        let Some(at) = partner(&old, pad) else {
             added.push(pad);
             continue;
         };
         let (original, placed) = old.remove(at);
         let label = pad_label(pad);
         let mut found = Vec::new();
-        let (a, b) = (boards.before.net_name(original.net), boards.after.net_name(pad.net));
+        let (a, b) = (boards.nets.name_in_after(original.net), boards.after.net_name(pad.net));
         if a != b {
-            found.push(Property::new(format!("{label} net"), net_or_none(a), net_or_none(b)));
+            found.push(Property::new(format!("{label} net"), net_or_none(boards.before.net_name(original.net)), net_or_none(b)));
         }
         if original.number != pad.number {
             found.push(Property::new("pad number", original.number.clone(), pad.number.clone()));
-        }
-        if pad_shape(original) != pad_shape(pad) {
-            found.push(Property::new(format!("{label} shape"), pad_shape(original), pad_shape(pad)));
-        }
-        if original.padstack.drill.size != pad.padstack.drill.size {
-            found.push(Property::new(format!("{label} drill"), length(original.padstack.drill.size.x.max(0)), length(pad.padstack.drill.size.x.max(0))));
-        }
-        if original.attribute != pad.attribute {
-            found.push(Property::new(format!("{label} type"), format!("{:?}", original.attribute).to_uppercase(), format!("{:?}", pad.attribute).to_uppercase()));
-        }
-        if !aligned.flipped && original.padstack.layer_set != pad.padstack.layer_set {
-            found.push(Property::new(format!("{label} layers"), layer_names(boards.before, original.padstack.layer_set), layer_names(boards.after, pad.padstack.layer_set)));
         }
         if !near(placed.pos, pad.pos) {
             found.push(Property::new(format!("{label} moved inside the footprint by"), "", length((pad.pos - placed.pos).euclidean_norm())));
         } else if turned(placed.padstack.orientation.degrees(), pad.padstack.orientation.degrees(), 180.0) {
             found.push(Property::new(format!("{label} rotated inside the footprint"), "", ""));
         }
-        if original.pin_function != pad.pin_function || original.pin_type != pad.pin_type {
-            let pin = |pad: &Pad| format!("{} {}", pad.pin_function, pad.pin_type).trim().to_string();
-            found.push(Property::new(format!("{label} pin"), pin(original), pin(pad)));
-        }
-        if original.padstack.solder_mask_margin != pad.padstack.solder_mask_margin || original.padstack.solder_paste_margin != pad.padstack.solder_paste_margin {
-            found.push(Property::new(format!("{label} mask or paste margin"), "", ""));
-        }
+        found.extend(pad_properties(boards, aligned.flipped, original, placed, pad));
         if !found.is_empty() {
             parts.properties.extend(found);
             parts.child(Some((original.uuid, Some(pad_bbox(original, max_error)))), Some((pad.uuid, Some(pad_bbox(pad, max_error)))));
@@ -443,46 +460,71 @@ fn same_drawing(aligned: &Aligned, placed: &Drawing, now: &Drawing) -> bool {
 }
 
 fn compare_drawings(boards: &Boards, aligned: &Aligned, was: &Footprint, is: &Footprint, parts: &mut Parts) {
-    let mut old: HashMap<Kiid, (&Drawing, &Drawing)> = was.drawings.iter().zip(&aligned.footprint.drawings).map(|(a, b)| (a.uuid(), (a, b))).collect();
+    let pairs = paired(
+        was.drawings.iter().zip(&aligned.footprint.drawings).collect(),
+        is.drawings.iter().map(|drawing| (drawing, drawing)).collect(),
+        |(drawing, _): (&Drawing, &Drawing)| drawing.uuid(),
+        |(drawing, _): (&Drawing, &Drawing)| drawing.kicad_type(),
+        |(drawing, _): (&Drawing, &Drawing)| drawing.kicad_type(),
+        |(_, placed), (now, _)| same_drawing(aligned, &anonymous_drawing(placed), &anonymous_drawing(now)),
+    );
     let mut changed = 0usize;
-    let mut added: Vec<&Drawing> = Vec::new();
-    for drawing in &is.drawings {
-        match old.remove(&drawing.uuid()) {
-            Some((original, placed)) => {
-                if !same_drawing(aligned, placed, drawing) {
-                    changed += 1;
-                    parts.child(Some((original.uuid(), drawing_bbox(boards.before, Some(was), original))), Some((drawing.uuid(), drawing_bbox(boards.after, Some(is), drawing))));
-                }
-            }
-            None => added.push(drawing),
+    for ((original, placed), (drawing, _)) in pairs.both {
+        if !same_drawing(aligned, &anonymous_drawing(placed), &anonymous_drawing(drawing)) {
+            changed += 1;
+            parts.child(Some((original.uuid(), drawing_bbox(boards.before, Some(was), original))), Some((drawing.uuid(), drawing_bbox(boards.after, Some(is), drawing))));
         }
     }
-    let mut removed: Vec<(&Drawing, &Drawing)> = was.drawings.iter().filter_map(|d| old.get(&d.uuid()).copied()).collect();
-    added.retain(|drawing| match removed.iter().position(|(_, placed)| same_drawing(aligned, placed, drawing)) {
-        Some(at) => {
-            removed.remove(at);
-            false
-        }
-        None => true,
-    });
-    for drawing in &added {
+    for (drawing, _) in &pairs.added {
         parts.child(None, Some((drawing.uuid(), drawing_bbox(boards.after, Some(is), drawing))));
     }
-    for (original, _) in &removed {
+    for (original, _) in &pairs.removed {
         parts.child(Some((original.uuid(), drawing_bbox(boards.before, Some(was), original))), None);
     }
-    let counted = [(changed, "changed"), (added.len(), "added"), (removed.len(), "removed")];
+    let counted = [(changed, "changed"), (pairs.added.len(), "added"), (pairs.removed.len(), "removed")];
     let words: Vec<String> = counted.iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
     if !words.is_empty() {
         parts.add(Property::new("graphics", "", words.join(", ")));
     }
 }
 
-fn compare_rest(aligned: &Aligned, was: &Footprint, is: &Footprint, parts: &mut Parts) {
+fn compare_rest(boards: &Boards, aligned: &Aligned, was: &Footprint, is: &Footprint, parts: &mut Parts) {
     let outlines = |footprint: &Footprint| footprint.zones.iter().flat_map(|zone| zone.outline.iter().flat_map(|chain| chain.points.clone())).collect::<Vec<_>>();
     let (a, b) = (outlines(&aligned.footprint), outlines(is));
-    if was.zones.len() != is.zones.len() || a.len() != b.len() || !a.iter().zip(&b).all(|(&p, &q)| near(p, q)) {
+    let reshaped = was.zones.len() != is.zones.len() || a.len() != b.len() || !a.iter().zip(&b).all(|(&p, &q)| near(p, q));
+    let settings = |placed: &Zone, now: &Zone| {
+        let mut copy = placed.clone();
+        copy.uuid = now.uuid;
+        copy.net = now.net;
+        copy.outline.clone_from(&now.outline);
+        copy.fills.clone_from(&now.fills);
+        copy.is_filled = now.is_filled;
+        copy.layers = now.layers;
+        copy == *now
+    };
+    if reshaped {
         parts.add(Property::new("footprint zones", "", ""));
+        parts.whole = true;
+    } else if !aligned.footprint.zones.iter().zip(&is.zones).all(|(placed, now)| settings(placed, now)) {
+        parts.add(Property::new("footprint zone settings", "", ""));
+        parts.whole = true;
+    }
+    let points = |footprint: &Footprint| footprint.points.iter().map(|point| (point.pos, point.size)).collect::<Vec<_>>();
+    let (a, b) = (points(&aligned.footprint), points(is));
+    if a.len() != b.len() || !a.iter().all(|&(p, size)| b.iter().any(|&(q, other)| near(p, q) && size == other)) {
+        parts.add(Property::new("snap points", "", ""));
+        parts.whole = true;
+    }
+    let groups = |footprint: &Footprint| footprint.groups.iter().map(|group| format!("{} ({})", group.name, group.members.len())).collect::<std::collections::BTreeSet<_>>();
+    if groups(was) != groups(is) {
+        parts.add(Property::new("groups", "", ""));
+        parts.whole = true;
+    }
+    let sides = |footprint: &Footprint| (footprint.private_layers, footprint.stackup_layers, footprint.stackup_mode);
+    if sides(&aligned.footprint) != sides(is) {
+        let words = |board: &Board, footprint: &Footprint| layer_names(board, footprint.private_layers);
+        let (a, b) = (words(boards.after, &aligned.footprint), words(boards.after, is));
+        parts.add(if a == b { Property::new("footprint stackup", "", "") } else { Property::new("private layers", a, b) });
         parts.whole = true;
     }
     if was.variants != is.variants {

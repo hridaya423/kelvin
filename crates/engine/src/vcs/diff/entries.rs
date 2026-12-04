@@ -98,8 +98,19 @@ pub(super) fn motion_words(motion: &Motion, iu_per_mm: f64) -> String {
     if words.is_empty() { "moved".into() } else { words.join(", ") }
 }
 
+fn renamed(changes: &[Change], at: usize, old: &str) -> Entry {
+    let change = &changes[at];
+    let others: Vec<String> = change.properties.iter().filter(|p| p.after != old).map(|p| p.sentence()).collect();
+    let mut said = vec![if change.description.is_empty() { "renamed".to_string() } else { format!("renamed \u{b7} {}", change.description) }];
+    said.extend(others.iter().cloned());
+    Entry { status: change.status, category: Category::Rename, name: format!("{old} \u{2192} {}", change.name), headline: said.join("; "), details: others, changes: vec![at], sheet: change.sheet, area: change.area() }
+}
+
 fn single(changes: &[Change], at: usize, iu_per_mm: f64) -> Entry {
     let change = &changes[at];
+    if let Some(old) = change.renamed_from() {
+        return renamed(changes, at, old);
+    }
     let sentences: Vec<String> = change.properties.iter().filter(|p| !(change.motion.is_some_and(|m| m.flipped) && p.name == "side")).map(|p| p.sentence()).collect();
     let headline = match (change.status, &change.motion) {
         _ if change.kind == ItemKind::Net && !sentences.is_empty() => sentences.join(", "),
@@ -128,6 +139,23 @@ fn single(changes: &[Change], at: usize, iu_per_mm: f64) -> Entry {
     };
     let headline = if matches!(change.kind, ItemKind::Zone | ItemKind::Text | ItemKind::Dimension) && !change.layer.is_empty() { format!("{headline} on {}", change.layer) } else { headline };
     Entry { status: change.status, category: change.kind.category(), name, headline, details, changes: vec![at], sheet: change.sheet, area: change.area() }
+}
+
+pub(super) fn disambiguate(entries: &mut [Entry], locate: impl Fn(&Entry) -> Option<String>) {
+    let mut seen: BTreeMap<(Category, usize, String), Vec<usize>> = BTreeMap::new();
+    for (at, entry) in entries.iter().enumerate() {
+        seen.entry((entry.category, entry.sheet, entry.name.clone())).or_default().push(at);
+    }
+    for members in seen.into_values().filter(|members| members.len() > 1) {
+        let places: Vec<Option<String>> = members.iter().map(|&at| locate(&entries[at])).collect();
+        for (order, &at) in members.iter().enumerate() {
+            let alone = places[order].as_ref().filter(|place| places.iter().filter(|other| other.as_ref() == Some(*place)).count() == 1);
+            entries[at].name = match alone {
+                Some(place) => format!("{} near {place}", entries[at].name),
+                None => format!("{} #{}", entries[at].name, order + 1),
+            };
+        }
+    }
 }
 
 fn join_words(verb: &str, what: &str) -> String {

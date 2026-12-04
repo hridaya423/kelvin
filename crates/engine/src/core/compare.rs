@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use crate::vcs::diff::{json_report, markdown_report, resolve_pair, DocKind};
+use crate::vcs::diff::{json_report, resolve_pair, DocKind};
 use crate::vcs::review::{NewPin, Review, ReviewError};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -44,7 +44,9 @@ pub(super) fn compare(project: &VcsProject, args: &Args) -> Result<Value, Comman
     let diff = pair.diff().map_err(refused)?;
     let limit = args.int("limit").max(0) as usize;
     let mut report = json_report(&diff, &pair.title(), limit);
-    report["markdown"] = json!(markdown_report(&diff, &pair.title(), limit));
+    if diff.entries.len() > limit {
+        report["more"] = json!(format!("vcs.compare limit={} lists all {} changes", diff.entries.len(), diff.entries.len()));
+    }
     Ok(report)
 }
 

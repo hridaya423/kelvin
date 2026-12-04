@@ -69,6 +69,10 @@ fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) 
     let mut board_wide = Vec::new();
     let mut nets = Vec::new();
     for (at, entry) in diff.entries.iter().enumerate() {
+        if entry.category == Category::Rename {
+            board_wide.push(at);
+            continue;
+        }
         if entry.category == Category::Net {
             nets.push(at);
             continue;

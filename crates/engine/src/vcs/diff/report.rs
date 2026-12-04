@@ -82,7 +82,7 @@ pub fn markdown_report(diff: &Diff, title: &str, limit: usize) -> String {
         }
     }
     if shown < diff.entries.len() {
-        let _ = writeln!(out, "\n_Showing {shown} of {} changes._", diff.entries.len());
+        let _ = writeln!(out, "\n_Showing {shown} of {} changes; pass --limit {} for all of them._", diff.entries.len(), diff.entries.len());
     }
     out
 }
@@ -103,7 +103,7 @@ pub fn json_report(diff: &Diff, title: &str, limit: usize) -> Value {
             if !entry.details.is_empty() {
                 value["details"] = json!(entry.details);
             }
-            if let Some(area) = entry.area {
+            if let Some(area) = entry.area.filter(|_| !matches!(entry.category, Category::Net | Category::Rename)) {
                 value["area_mm"] = json!([mm(area.left()), mm(area.top()), mm(area.right()), mm(area.bottom())]);
             }
             if let Some(sheet) = sheet_title(diff, entry) {

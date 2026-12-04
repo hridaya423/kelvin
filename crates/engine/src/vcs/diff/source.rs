@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::import::common::wx_log::WxLog;
+use crate::import::kicad_legacy::board::load_board;
 use crate::pcb::board::Board;
 use crate::sch::eeschema_helpers::{load_schematic, LoadedSchematic};
 use crate::vcs::Repo;
@@ -90,16 +92,25 @@ impl Side {
         }
     }
 
-    fn text(&self) -> Result<String, DiffError> {
-        let bytes = match &self.contents {
-            Some(bytes) => bytes.clone(),
-            None => std::fs::read(&self.file).map_err(|error| DiffError::Io { path: self.file.clone(), error })?,
-        };
-        String::from_utf8(bytes).map_err(|error| DiffError::Parse { path: self.shown.display().to_string(), message: error.to_string() })
+    fn bytes(&self) -> Result<Vec<u8>, DiffError> {
+        match &self.contents {
+            Some(bytes) => Ok(bytes.clone()),
+            None => std::fs::read(&self.file).map_err(|error| DiffError::Io { path: self.file.clone(), error }),
+        }
     }
 
     pub fn board(&self) -> Result<Board, DiffError> {
-        crate::pcb::parse_board(&self.text()?).map_err(|error| DiffError::Parse { path: format!("{} ({})", self.shown.display(), self.label()), message: error.to_string() })
+        let bytes = self.bytes()?;
+        let failed = |message: String| DiffError::Parse { path: format!("{} ({})", self.shown.display(), self.label()), message };
+        if bytes.starts_with(b"PCBNEW-BOARD") {
+            return load_board(&self.shown.display().to_string(), &bytes, &mut WxLog::untimed()).map_err(|error| failed(error.to_string()));
+        }
+        if self.shown.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("brd")) {
+            let shown = self.shown.display();
+            return Err(DiffError::Argument(format!("{shown} ({}) is a .brd file that is not a KiCad legacy board; convert it with `kelvin pcb import {shown}` and compare the .kicad_pcb", self.label())));
+        }
+        let text = String::from_utf8(bytes).map_err(|error| failed(error.to_string()))?;
+        crate::pcb::parse_board(&text).map_err(|error| failed(error.to_string()))
     }
 
     pub fn schematic(&self) -> Result<LoadedSchematic, DiffError> {

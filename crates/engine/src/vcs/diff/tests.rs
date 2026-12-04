@@ -216,3 +216,156 @@ fn review_pins_live_beside_the_project_and_leave_no_file_behind() {
     review.save().unwrap();
     assert!(!path.exists());
 }
+
+fn without_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("(uuid \"") {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        rest = &rest[rest.find(')').expect("the uuid list closes") + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+const LINE: &str = "(gr_line (start 0 0) (end 30 0) (stroke (width 0.1) (type default)) (layer \"Edge.Cuts\") (uuid \"66666666-0000-4000-8000-000000000001\"))";
+const ZONE: &str = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"66666666-0000-4000-8000-000000000002\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (filled_areas_thickness no) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 0 0) (xy 30 0) (xy 30 30))))";
+
+#[test]
+fn items_without_a_uuid_are_matched_by_content() {
+    let text = without_ids(&board_text(&[FOOTPRINT, &FOOTPRINT.replace("\"R1\"", "\"R2\"").replace("(at 10 10)", "(at 20 10)"), GROUND, INNER, LINE, ZONE]));
+    let load = || crate::pcb::parse_board(&text).expect("a board without uuids parses");
+    let diff = diff_boards(&load(), &load());
+    assert!(diff.is_empty(), "{:?}", diff.changes);
+    let moved = crate::pcb::parse_board(&text.replace("(at 20 10)", "(at 21 10)")).expect("the moved board parses");
+    let diff = diff_boards(&load(), &moved);
+    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
+    assert_eq!((diff.entries[0].name.as_str(), diff.entries[0].headline.as_str()), ("R2", "moved 1 mm"));
+}
+
+#[test]
+fn a_schematic_without_uuids_equals_itself() {
+    let (one, two) = (resistor(1, 50.8, "10k"), resistor(2, 63.5, "10k"));
+    let sheet_pin = "(sheet (at 100 100) (size 20 20) (uuid \"33333333-0000-4000-8000-000000000020\")
+        (property \"Sheetname\" \"s\" (at 100 99 0)) (property \"Sheetfile\" \"s.kicad_sch\" (at 100 121 0))
+        (pin \"IN\" input (at 100 105 180) (uuid \"33333333-0000-4000-8000-000000000021\")))";
+    let items = [one.as_str(), two.as_str(), WIRE, LABEL, sheet_pin];
+    let temp = Temp::new();
+    let text = schematic_text(&items);
+    let stripped: String = text.lines().map(|line| if line.contains("(path ") { line.to_string() } else { without_ids(line) }).collect::<Vec<_>>().join("\n");
+    write(temp.path(), "t.kicad_sch", &stripped);
+    write(temp.path(), "s.kicad_sch", &schematic_text(&[]));
+    let load = || crate::sch::eeschema_helpers::load_schematic(&temp.path().join("t.kicad_sch")).expect("the test schematic loads");
+    let diff = diff_schematics(&load(), &load()).expect("the schematics compare");
+    assert!(diff.is_empty(), "{:?}", diff.changes);
+}
+
+#[test]
+fn a_renamed_net_is_one_entry_that_ranks_first() {
+    let after = board(&[&FOOTPRINT.replace("\"SIG\"", "\"CLK\""), GROUND, &INNER.replace("\"SIG\"", "\"CLK\"")]);
+    let diff = diff_boards(&base(), &after);
+    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
+    let entry = &diff.entries[0];
+    assert_eq!((entry.category, entry.name.as_str(), entry.headline.as_str()), (Category::Rename, "SIG \u{2192} CLK", "renamed \u{b7} 1 pad, 1 track segment"));
+    let moved = FOOTPRINT.replace("\"SIG\"", "\"CLK\"").replace("(at 10 10)", "(at 12 10)");
+    let diff = diff_boards(&base(), &board(&[&moved, GROUND, &INNER.replace("\"SIG\"", "\"CLK\"")]));
+    assert_eq!(diff.entries[0].category, Category::Rename, "{:?}", diff.entries);
+    assert_eq!(diff.entries.len(), 2, "{:?}", diff.entries);
+}
+
+#[test]
+fn a_pad_property_is_named_with_its_old_and_new_value() {
+    let pad = "(pad \"1\" smd roundrect (at -1 0) (size 0.8 0.9) (roundrect_rratio 0.1) (layers \"F.Cu\" \"F.Mask\")";
+    let before = FOOTPRINT.replace("(pad \"1\" smd rect (at -1 0) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\")", pad);
+    let after = before.replace("(roundrect_rratio 0.1)", "(roundrect_rratio 0.25) (clearance 0.5)");
+    let diff = diff_boards(&board(&[&before]), &board(&[&after]));
+    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
+    assert_eq!(diff.entries[0].headline, "pad 1 corner ratio 10 % \u{2192} 25 %, pad 1 clearance inherited \u{2192} 0.5 mm");
+}
+
+#[test]
+fn two_routing_changes_of_one_net_have_two_names() {
+    let far = "(segment (start 40 40) (end 50 40) (width 0.25) (layer \"F.Cu\") (net \"SIG\") (uuid \"22222222-0000-4000-8000-000000000007\"))";
+    let diff = diff_boards(&board(&[FOOTPRINT, INNER, far]), &board(&[FOOTPRINT]));
+    let names: Vec<&str> = diff.entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_ne!(names[0], names[1], "{names:?}");
+}
+
+#[test]
+fn a_brd_file_that_is_not_a_kicad_board_is_refused_with_the_way_to_convert_it() {
+    let temp = Temp::new();
+    write(temp.path(), "a.brd", "<?xml version=\"1.0\"?><eagle></eagle>");
+    let args = ["a.brd".to_string(), "a.brd".to_string()];
+    let error = resolve_pair(DocKind::Board, &args, temp.path()).expect("the files exist").diff().unwrap_err().to_string();
+    assert!(error.contains("not a KiCad legacy board") && error.contains("kelvin pcb import"), "{error}");
+}
+
+#[test]
+#[ignore = "reads every board and schematic of the KiCad corpus"]
+fn every_corpus_file_equals_itself() {
+    use rayon::prelude::*;
+    let root = std::path::PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let mut files = Vec::new();
+    let mut folders = vec![root.join("demos"), root.join("qa/data")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("the corpus folder lists").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "kicad_pcb" | "brd" | "kicad_sch" | "sch")) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(8).stack_size(64 << 20).build().expect("a thread pool");
+    let results: Vec<(String, Option<bool>, Result<usize, String>)> = pool.install(|| {
+        files
+            .par_iter()
+            .map(|path| {
+                let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_string();
+                let kind = if matches!(extension.as_str(), "kicad_pcb" | "brd") { DocKind::Board } else { DocKind::Schematic };
+                let outcome = std::panic::catch_unwind(|| {
+                    let name = path.to_string_lossy().into_owned();
+                    let pair = resolve_pair(kind, &[name.clone(), name], &root).map_err(|error| error.to_string())?;
+                    let older = match kind {
+                        DocKind::Board => pair.before.board().map_err(|error| error.to_string())?.file_format_version_at_load < 20_250_000,
+                        DocKind::Schematic => pair.before.schematic().map_err(|error| error.to_string())?.schematic.screens.iter().any(|s| s.screen.version < 20_250_000),
+                    };
+                    let diff = pair.diff().map_err(|error| error.to_string())?;
+                    if !diff.is_empty() {
+                        eprintln!("DIFFERS {}: {}", path.display(), text_report(&diff, "", 4));
+                    }
+                    Ok::<_, String>((older, diff.entries.len()))
+                });
+                match outcome {
+                    Ok(Ok((older, entries))) => (extension, Some(older), Ok(entries)),
+                    Ok(Err(error)) => (extension, None, Err(error)),
+                    Err(_) => (extension, None, Err(format!("panic on {}", path.display()))),
+                }
+            })
+            .collect()
+    });
+    let mut totals: std::collections::BTreeMap<(String, &str), [usize; 3]> = Default::default();
+    for (extension, older, outcome) in &results {
+        let age = match older {
+            Some(true) => "older",
+            Some(false) => "current",
+            None => "not loaded",
+        };
+        let total = totals.entry((extension.clone(), age)).or_default();
+        total[0] += 1;
+        match outcome {
+            Ok(0) => total[1] += 1,
+            Ok(_) => total[2] += 1,
+            Err(error) if error.starts_with("panic") => eprintln!("{error}"),
+            Err(_) => {}
+        }
+    }
+    for ((extension, age), [all, equal, different]) in &totals {
+        eprintln!("{extension:10} {age:10} {all:5} files, {equal:5} equal to themselves, {different} with differences");
+    }
+    assert!(results.iter().all(|(_, _, outcome)| !matches!(outcome, Ok(entries) if *entries > 0)));
+}

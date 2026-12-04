@@ -110,9 +110,53 @@ judged). The counter said "1 places".
 Merge with `v02`: the `ax` lane's `Headless` renderer and the strip's own did the same job; one `Headless`
 remains, keeps 3 renderers (a crop row has 3 scenes), and a missing GPU is an error from `pcb diff -o`.
 
-`kelvin ax diff` is not built: the round's order was to skip it.
+`kelvin ax diff` was left out of this round on the orchestrator's order and built after it (next section).
 
-## Tests on the final tree
+## `kelvin ax diff` (spec 4.3)
+
+`kelvin ax diff [REV[..REV]] [FILE] [--view board|schematic] [--limit N] [--out PNG] [--theme light|dark]
+[--crops N] [--project PATH] [--json]`. Facade: `crates/engine/src/ax/diff.rs`; shell: `crates/cli/src/ax/diff.rs`;
+the version grammar is that of `kelvin pcb diff`. No new MCP tool: `tools/list` is 12 tools, 9,915 B.
+
+Reply: `compared`, `differences`, one `documents` row per document with `added`, `removed`, `moved`, `changed`,
+one `status,category,name,change[,sheet]` table per changed document, `pictures`. `differences: 0` carries the
+summary "No differences between the two versions." and draws nothing. A cut table says `board_showing: 3 of 11`
+and `next` repeats the call with the same flags and `--limit 11`.
+
+End to end on the PC, debug build, after merging `v02` at dab129ee4 (tokens are bytes/4):
+
+| Run | Result | Reply | Time |
+| --- | --- | --- | --- |
+| RoyalBlue, unedited clone | `differences: 0`, exit 0 | | |
+| RoyalBlue edit set, both documents | schematic 7 and board 11 entries, exactly the edits; 2 strips | 1,429 B, about 357 tok | 6.4 s |
+| same, `--view board --limit 3` | 3 of 11 and the recovery call; the call with `--limit 11` lists all | 604 B, about 151 tok | |
+| jetson 7-edit set, both documents | board 7 entries, exactly the edits; schematic 0; 1 strip | 705 B, about 176 tok | 27.1 s |
+| same, `--view board --json` | | 947 B, about 237 tok | 25.4 s |
+| unknown revision; unknown flag | `bad_argument` with the commit hint, exit 1; usage, exit 2 | | |
+
+Strips opened and judged: RoyalBlue board and schematic in light and dark, jetson board in light.
+
+The jetson copy of the critic round held sheets that Kelvin had saved without the bus alias fix (`lane/parity`,
+not on `v02` at dab129ee4). On it `ax diff` listed 486 schematic differences (251 added nets, 235 changed),
+cut to 50 with the recovery call: 5,072 B, about 1,268 tok. That is the loss on disk. For the table above the
+sheets were restored from the index, which leaves the 7 board edits.
+
+Tests after the merge: `cargo check --workspace --all-targets` exit 0; `cargo te vcs::diff` 23 passed, 1
+ignored; `cargo te ax::` 23 passed; `cargo test -p kelvin-cli --lib` 36 passed; `cargo xtask comments`
+`0 forbidden in 0 files`. The app and render suites were not run again: `crates/app` and `crates/render` did not
+change.
+
+Decisions:
+
+- `ax diff` compares both documents of a project; one that neither version holds is left out, one that only one
+  version holds is named in `<view>_one_sided` and counts as one difference.
+- It draws by default, as `ax render` does: `kelvin-diff.png`, or `-schematic` and `-board` names when two
+  documents are compared. A failed drawing keeps the list, adds `picture_error` and exits 1; no run on a machine
+  without a GPU tested that path.
+- Exit code 0 also when versions differ; `kelvin pcb diff --exit-code` stays the CI check, and
+  `--format markdown` there stays the pull request comment.
+
+## Tests on the final tree of the critic round
 
 Run on the PC, debug profile, after the last merge of `v02` (d3e1139b6), at b256f7567:
 
@@ -150,7 +194,6 @@ The five failures:
 
 Nothing in the lane section is unbuilt. Limits:
 
-- `kelvin ax diff` does not exist. `lane/ax` is on `v02` now; the critic round's order was to skip the command.
 - No live window was used. Swipe dragging, placing a pin by click and the keys were checked through headless
   scenes and app tests only.
 - The 30 ms bar covers switching between two built versions. Building a comparison takes seconds on large
@@ -183,8 +226,8 @@ Nothing in the lane section is unbuilt. Limits:
 - A flipped part shows each side from the face it was on.
 - Review pins live in `<project>.kelvin-review.json`. The file is removed when the last pin is removed. KiCad
   does not read it and no KiCad file changes.
-- Agents reach the diff and the pins through the engine registry (`vcs.*`), so the MCP server exposes them
-  without a change in `crates/cli`. `kelvin ax` belongs to the `ax` lane.
+- The diff and the pins are engine commands (`vcs.*`), listed by `kelvin mcp --full-tools`. The default MCP
+  surface has no tool for them; an agent with a shell runs `kelvin ax diff`.
 - The compare view takes over the window and is read-only: editing keys and actions do nothing while it is
   open. Dialogs (quit, save) still show over it.
 - The compare view reads the saved files for "Working copy" and says so when the document has unsaved edits.

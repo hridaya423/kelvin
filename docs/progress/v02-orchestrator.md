@@ -44,6 +44,17 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: `ax` reported done (`333855f5f..e2fa5a102`): tools/list 159k to 1.5k tokens, jetson five tasks 1.23 MB to 7.9 KB, warm render median 16 ms, region DRC 19 to 64 ms. Critic started.
 - Note: until 03:00 on 2026-12-04, `lane-cargo` exited 0 even when cargo failed (the `status` bug). Test results reported before then rest on the printed output, not the exit code.
 
+- 2026-12-04: `ship` reported done (0 failing of 1667 app tests; data-safety faults reproduced and fixed; macOS empty tree = the mini driver's missing grant; 1073 scenes audited; update check). It opened a Kelvin window on the MacBook screen for about ten minutes by launching the app binary instead of the test binary (its runner now takes the name from cargo's output). Critic started.
+- 2026-12-04: `ax` critic (`~/kelvin-build/critic/ax.md`): numbers and TOON (strict decode equals JSON on 35 replies) hold; blocker B1: region DRC reports clean where the full DRC has errors (keeps a violation only by marker position; sub-board misses text); 11 important (nm in `edit`, silent filters, names not accepted back, render rebuild 5-9.6 s after an edit, attach on the UI thread, agent undo reverting the user's edit). Follow-up on Opus xhigh; the plugins follow-up was told to keep its binding thin and re-merge `lane/ax`.
+
+- 2026-12-04: PC drive C at 1.3 GB, still falling (the user's `phonedriver` builds in `C:\pd-v2`). `pc-sh` now sets `CARGO_HOME=D:/kelvin/build/cargo-home`, so PC lanes write nothing to C; the C stop is 300 MB. The user was told.
+
+- 2026-12-04: `export3d` reported done (`5f08867eb..a5de08db7`): glb validates with 0 errors on 9 boards, pcb3d loads in pcb2blender's reader, 709 footprint kinds get a synthesized stand-in. Critic started. At merge with `studio3d`: expect a conflict in `viewer3d/mod.rs build()` (keep `StudioScene::new` after `load_3d_models`), then wire `ModelCache::with_installed_libraries()` and `synth::with_stand_ins` into `pcb render --studio`.
+
+- 2026-12-04: `smooth` reported done (`026de03d2..3aa24c6ba`): every jetson gesture but route at main-thread p95 < 8.33 ms; pan GPU p95 10.04 to 6.81 ms; route commit 463 to 205 ms. Unmet: router moves (KiCad's walkaround, ~15 ms per move on the UI thread), split-redraw GPU frames 15-19 ms, memory at rest 2.2 GB (claimed floor ~1,040 MB). Critic started and asked for recommendations on the router and memory decisions, which the orchestrator takes after the review.
+
+- 2026-12-04: `ship` critic (`~/kelvin-build/critic/ship.md`): 24/24 original tests and 34/34 new pass, no test weakened, saves safe under kill -9, full disk, read-only folder. Important: stale v0.1 autosave offered as newer with Restore as default; update request before the wizard's network question and stored in KiCad's own setting; CLI `--force` now replaces read-only files; first-save backup freezes the UI. Suspected file drift on jetson's first saves and after `upgrade --force` (needs the KiCad comparison on the PC). Follow-up on Sonnet, including the parity investigation.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

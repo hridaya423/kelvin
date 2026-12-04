@@ -1,3 +1,4 @@
+pub mod ax;
 pub mod cli;
 pub mod exporters;
 pub mod plot;

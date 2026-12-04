@@ -64,9 +64,9 @@ fn render_sheet(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     let built = build_sheet_scene(&context, &SchRenderSettings::editor(&settings), &settings, &connectivity);
     let (lo, hi) = region(args, SCH_IU_PER_MM)?.unwrap_or((V2::ZERO, built.page_size));
     let frame = Frame::new(lo, hi, args, SCH_IU_PER_MM)?;
-    let mut out = frame.picture(&built.scene);
-    out.structured.as_mut().expect("a picture has its numbers")["sheet"] = json!(schematic.hierarchy[index].page_number);
-    Ok(out)
+    let (mut numbers, png) = frame.picture(&built.scene);
+    numbers["sheet"] = json!(schematic.hierarchy[index].page_number);
+    Ok(output(numbers, &png))
 }
 
 fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
@@ -85,7 +85,8 @@ fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     };
     let frame = Frame::new(extent.0, extent.1, args, PCB_IU_PER_MM)?;
     let built = BoardScene::build(board, &inputs, view, frame.pixels_per_iu);
-    Ok(frame.picture(&built.scene))
+    let (numbers, png) = frame.picture(&built.scene);
+    Ok(output(numbers, &png))
 }
 
 fn region(args: &Value, iu_per_mm: f64) -> Result<Option<(V2, V2)>, String> {
@@ -119,16 +120,20 @@ impl Frame {
         Ok(Frame { lo, hi, iu_per_mm, pixels_per_iu, size: (width.max(1.0) as u32, height.max(1.0) as u32) })
     }
 
-    fn picture(&self, scene: &Scene) -> ToolOutput {
+    fn picture(&self, scene: &Scene) -> (Value, Vec<u8>) {
         let (lo, hi) = (self.lo, self.hi);
         let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: self.pixels_per_iu };
         let png = kelvin_render::render_png(scene, &camera, self.size);
         let to_mm = |v: i32| f64::from(v) / self.iu_per_mm;
-        let structured = json!({
+        let numbers = json!({
             "region": [to_mm(lo.x), to_mm(lo.y), to_mm(hi.x), to_mm(hi.y)],
             "width": self.size.0,
             "height": self.size.1,
         });
-        ToolOutput { structured: Some(structured), images: vec![png] }
+        (numbers, png)
     }
+}
+
+fn output(numbers: Value, png: &[u8]) -> ToolOutput {
+    ToolOutput { text: numbers.to_string(), png_base64: vec![kelvin_cli::ax::base64(png)] }
 }

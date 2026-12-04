@@ -1,0 +1,487 @@
+use kelvin_engine::ax::{AxError, Checked, Fault, Report, Scope, mm, sch_mm};
+use kelvin_engine::core::Engine;
+use kelvin_engine::font::{Glyph, Metrics, TextAttributes, get_font};
+use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::item_bbox::pad_bbox;
+use kelvin_engine::pcb::track::BoardTrack;
+use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::project::read_drawing_sheet;
+use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions};
+use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene, sheet_nets};
+use kelvin_render::{Camera, Emphasis, Handle, Headless, LayerId, LayerStyle, Scene, Shape};
+use serde::{Deserialize, Serialize};
+
+const DEFAULT_SIZE: u32 = 1024;
+const MARGIN: f64 = 0.15;
+const MIN_SPAN_MM: f64 = 4.0;
+const SPOT_SPAN_MM: f64 = 6.0;
+const LABEL_PX: f64 = 11.0;
+const MAX_LABELS: usize = 400;
+const SCH_IU_PER_MM: f64 = 10_000.0;
+
+#[derive(Default)]
+pub struct Views {
+    gpu: Option<Headless>,
+    board: Option<BoardView>,
+    sheet: Option<SheetView>,
+    pub(super) checked: Option<Report>,
+}
+
+struct BoardView {
+    revision: u64,
+    scene: BoardScene,
+    overlay: Overlay,
+}
+
+struct SheetView {
+    revision: u64,
+    index: usize,
+    built: SheetScene,
+    overlay: Overlay,
+}
+
+#[derive(Clone, Copy)]
+struct Overlay {
+    halo: LayerId,
+    marks: LayerId,
+    ratsnest: LayerId,
+    labels: LayerId,
+}
+
+impl Overlay {
+    fn add(scene: &mut Scene) -> Overlay {
+        let mut layer = |color: [f32; 3], opacity: f32| scene.add_layer(LayerStyle { color, opacity, visible: true });
+        Overlay { halo: layer([0.0, 0.0, 0.0], 0.85), marks: layer([1.0, 0.18, 0.12], 1.0), ratsnest: layer([0.85, 0.85, 0.85], 0.9), labels: layer([1.0, 0.92, 0.2], 1.0) }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderArgs {
+    #[serde(default)]
+    view: Option<View>,
+    #[serde(default)]
+    focus: Option<String>,
+    #[serde(default)]
+    violation: Option<usize>,
+    #[serde(default, rename = "box")]
+    area: Option<[f64; 4]>,
+    #[serde(default)]
+    sheet: Option<String>,
+    #[serde(default)]
+    annotate: Vec<Annotation>,
+    #[serde(default)]
+    size: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    Board,
+    Schematic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Annotation {
+    Refs,
+    Nets,
+    Drc,
+    Ratsnest,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Picture {
+    pub view: View,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<String>,
+    pub box_mm: [f64; 4],
+    pub size: [u32; 2],
+    pub revision: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub drawn: Vec<String>,
+}
+
+pub fn render(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<(Picture, Vec<u8>), AxError> {
+    let size = args.size.unwrap_or(DEFAULT_SIZE);
+    if !(64..=4096).contains(&size) {
+        return Err(AxError::argument("size", format!("{size} is outside 64 to 4096"), "leave it out for 1024 pixels"));
+    }
+    let design = engine.design();
+    let spot = match args.violation {
+        Some(n) => Some(spot(engine, views, n)?),
+        None => None,
+    };
+    let names = engine.ax();
+    let symbol = args.focus.as_deref().filter(|name| names.names().is_symbol(name) && !names.names().is_part(name) && !names.names().is_net(name));
+    let view = match (args.view, &spot, symbol) {
+        (Some(view), _, _) => view,
+        (None, Some((Checked::Erc, ..)), _) | (None, None, Some(_)) => View::Schematic,
+        (None, ..) if design.board.is_none() => View::Schematic,
+        (None, ..) => View::Board,
+    };
+    if args.sheet.is_some() && view == View::Board {
+        return Err(AxError::argument("sheet", "sheet picks a schematic page", "pass view: schematic with it"));
+    }
+    match view {
+        View::Board => render_board(engine, views, &args, spot, size),
+        View::Schematic => render_sheet(engine, views, &args, spot, size),
+    }
+}
+
+fn spot(engine: &Engine, views: &Views, n: usize) -> Result<(Checked, Option<usize>, V2), AxError> {
+    let Some(report) = views.checked.as_ref().filter(|report| report.revision == engine.revision()) else {
+        return Err(AxError::new(Fault::NotFound, Some("violation"), "no check ran on this revision of the design", "run check first; its violations are numbered"));
+    };
+    match report.spots.get(n.wrapping_sub(1)) {
+        Some(&(sheet, at)) => Ok((report.check, sheet, at)),
+        None => Err(AxError::argument("violation", format!("the last check found {} violations", report.spots.len()), "pass a number from its list")),
+    }
+}
+
+fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
+    let (_, board) = engine.design().board.as_ref().ok_or_else(AxError::no_board)?;
+    let board: &Board = board;
+    let ax = engine.ax();
+    let names = ax.names();
+    let mut lit: Vec<ItemId> = Vec::new();
+    let mut frame = match (&args.focus, spot, args.area) {
+        (Some(name), None, None) if names.is_part(name) => {
+            let index = names.part(name)? as usize;
+            lit.push(ItemId::Footprint(index));
+            names.part_boxes(board)[index]
+        }
+        (Some(name), None, None) if names.is_net(name) => {
+            let code = names.net(name)?;
+            lit = net_items(board, code);
+            ax.net_box(name)?
+        }
+        (Some(name), None, None) if name.contains('.') => {
+            let (footprint, pads) = names.pads(board, name)?;
+            let footprint = footprint as usize;
+            lit.extend(pads.iter().map(|&pad| ItemId::FpPad(footprint, pad as usize)));
+            pads.iter().map(|&pad| pad_bbox(&board.footprints[footprint].pads[pad as usize], board.design.max_error)).reduce(|mut a, b| *a.merge(&b)).expect("a pad name names a pad")
+        }
+        (Some(name), None, None) => return Err(unknown(name, names.is_symbol(name))),
+        (None, Some((_, _, at)), None) => around(at, SPOT_SPAN_MM * 1e6),
+        (None, None, Some(area)) => mm_box(area, 1e6),
+        (None, None, None) => ax.outline().or_else(|| board_bounds(views, engine)).ok_or_else(|| AxError::new(Fault::Refused, None, "the board draws nothing", "open a board with an outline or items"))?,
+        _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
+    };
+    pad_frame(&mut frame, 1e6);
+    let revision = engine.revision();
+    if views.board.as_ref().is_none_or(|view| view.revision != revision) {
+        views.board = Some(board_view(engine, board, revision));
+    }
+    let mut drawn = Vec::new();
+    let checked = if args.annotate.contains(&Annotation::Drc) { Some(drc_spots(engine, views, frame)?) } else { None };
+    let gpu = views.gpu.get_or_insert_with(Headless::new);
+    let view = views.board.as_mut().expect("the board view was just built");
+    let (px, camera, pixels) = camera(frame, size);
+    view.scene.set_zoom(camera.pixels_per_nm);
+    let overlay = view.overlay;
+    let scene = &mut view.scene;
+    let mut added: Vec<Handle> = Vec::new();
+    if !lit.is_empty() {
+        for &item in &lit {
+            scene.set_emphasis(item, Emphasis::Highlight);
+        }
+        scene.scene.dim_normal = true;
+    }
+    for annotation in &args.annotate {
+        match annotation {
+            Annotation::Refs => {
+                let boxes = names.part_boxes(board);
+                let mut parts: Vec<usize> = (0..board.footprints.len()).filter(|&k| boxes[k].intersects(&frame)).collect();
+                parts.sort_by_key(|&k| std::cmp::Reverse(boxes[k].width() * boxes[k].height()));
+                parts.truncate(MAX_LABELS);
+                for &k in &parts {
+                    label(&mut scene.scene, overlay, &mut added, board.footprints[k].reference(), boxes[k].centre(), px);
+                }
+                drawn.push(format!("refs: {}", parts.len()));
+            }
+            Annotation::Nets => {
+                let anchors = net_anchors(board, frame);
+                for (code, at) in &anchors {
+                    label(&mut scene.scene, overlay, &mut added, board.net_name(*code), *at, px);
+                }
+                drawn.push(format!("nets: {}", anchors.len()));
+            }
+            Annotation::Ratsnest => {
+                let edges = ratsnest(engine, board);
+                let mut shown = 0;
+                for (a, b) in edges.into_iter().filter(|&(a, b)| frame.intersects_segment(a, b)) {
+                    added.push(scene.scene.insert(overlay.ratsnest, &Shape::Segment { a, b, width: px(1.5) }));
+                    shown += 1;
+                }
+                drawn.push(format!("ratsnest: {shown} lines"));
+            }
+            Annotation::Drc => {
+                let (spots, revision) = checked.as_ref().expect("drc spots were gathered");
+                let mut shown = 0;
+                for &(n, at) in spots.iter().filter(|(_, at)| frame.contains(*at)) {
+                    mark(&mut scene.scene, overlay, &mut added, n, at, px);
+                    shown += 1;
+                }
+                drawn.push(format!("drc: {shown} violations of the check at revision {revision}"));
+            }
+        }
+    }
+    if let Some((_, _, at)) = spot {
+        mark(&mut scene.scene, overlay, &mut added, args.violation.unwrap_or_default(), at, px);
+    }
+    let png = gpu.png(&mut scene.scene, &camera, pixels);
+    for handle in added {
+        scene.scene.remove(handle);
+    }
+    if !lit.is_empty() {
+        scene.scene.clear_emphasis();
+    }
+    let picture = Picture { view: View::Board, sheet: None, box_mm: box_mm(frame, 1e6), size: [pixels.0, pixels.1], revision, drawn };
+    Ok((picture, png))
+}
+
+fn unknown(name: &str, symbol: bool) -> AxError {
+    if symbol {
+        return AxError::argument("focus", format!("{name} is a symbol without a footprint on the board"), "pass view: schematic to see the symbol");
+    }
+    AxError::new(Fault::NotFound, Some(name), "no part, pad or net has this name", "find lists parts; find {kind: net} lists nets")
+}
+
+fn board_bounds(views: &Views, engine: &Engine) -> Option<Box2I> {
+    views.board.as_ref().filter(|view| view.revision == engine.revision()).and_then(|view| view.scene.bounds()).map(|(lo, hi)| Box2I::by_corners(lo, hi))
+}
+
+fn board_view(engine: &Engine, board: &Board, revision: u64) -> BoardView {
+    let inputs = match engine.design().connectivity() {
+        Some(connectivity) => Inputs::from_connectivity(board, connectivity),
+        None => {
+            let mut connected = board.clone();
+            let connectivity = ConnectivityData::build(&mut connected);
+            Inputs::from_connectivity(&connected, &connectivity)
+        }
+    };
+    let view = ViewOptions { palette: Palette::KiCad, ..ViewOptions::default() };
+    let mut scene = BoardScene::build(board, &inputs, view, 1e-5);
+    let overlay = Overlay::add(&mut scene.scene);
+    BoardView { revision, scene, overlay }
+}
+
+fn net_items(board: &Board, code: i32) -> Vec<ItemId> {
+    let mut items: Vec<ItemId> = Vec::new();
+    for (f, footprint) in board.footprints.iter().enumerate() {
+        items.extend(footprint.pads.iter().enumerate().filter(|(_, pad)| pad.net == code).map(|(p, _)| ItemId::FpPad(f, p)));
+    }
+    for (t, track) in board.tracks.iter().enumerate() {
+        let net = match track {
+            BoardTrack::Track(segment) => segment.net,
+            BoardTrack::Via(via) => via.net,
+        };
+        if net == code {
+            items.push(ItemId::Track(t));
+        }
+    }
+    items.extend(board.zones.iter().enumerate().filter(|(_, zone)| zone.net == code).map(|(z, _)| ItemId::Zone(z)));
+    items
+}
+
+fn net_anchors(board: &Board, frame: Box2I) -> Vec<(i32, V2)> {
+    let mut best: Vec<Option<(i64, V2)>> = vec![None; board.nets.len()];
+    let mut offer = |code: i32, weight: i64, at: V2| {
+        if let Some(slot) = usize::try_from(code).ok().filter(|&code| code > 0).and_then(|code| best.get_mut(code)) {
+            if slot.is_none_or(|(held, _)| weight > held) {
+                *slot = Some((weight, at));
+            }
+        }
+    };
+    for track in board.tracks.iter() {
+        if let BoardTrack::Track(segment) = track {
+            let middle = V2::new(((i64::from(segment.start.x) + i64::from(segment.end.x)) / 2) as i32, ((i64::from(segment.start.y) + i64::from(segment.end.y)) / 2) as i32);
+            if frame.contains(middle) {
+                let (dx, dy) = (i64::from(segment.end.x - segment.start.x), i64::from(segment.end.y - segment.start.y));
+                offer(segment.net, 1 + dx.abs() + dy.abs(), middle);
+            }
+        }
+    }
+    for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads) {
+        if frame.contains(pad.pos) {
+            offer(pad.net, 0, pad.pos);
+        }
+    }
+    let mut anchors: Vec<(i32, V2)> = best.into_iter().enumerate().filter_map(|(code, held)| held.map(|(_, at)| (code as i32, at))).collect();
+    anchors.truncate(MAX_LABELS);
+    anchors
+}
+
+fn ratsnest(engine: &Engine, board: &Board) -> Vec<(V2, V2)> {
+    let edges = match engine.design().connectivity() {
+        Some(connectivity) => connectivity.unconnected_edges(),
+        None => ConnectivityData::build(&mut board.clone()).unconnected_edges(),
+    };
+    edges.into_iter().filter(|edge| edge.visible).map(|edge| (edge.source_pos, edge.target_pos)).collect()
+}
+
+fn drc_spots(engine: &Engine, views: &mut Views, frame: Box2I) -> Result<(Vec<(usize, V2)>, u64), AxError> {
+    let revision = engine.revision();
+    let fresh = views.checked.as_ref().is_some_and(|report| report.check == Checked::Drc && report.revision == revision);
+    if !fresh {
+        views.checked = Some(engine.ax().drc(&Scope::Area(frame), 0)?);
+    }
+    let report = views.checked.as_ref().expect("a DRC report is held");
+    Ok((report.spots.iter().enumerate().map(|(k, &(_, at))| (k + 1, at)).collect(), report.revision))
+}
+
+fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Option<(Checked, Option<usize>, V2)>, size: u32) -> Result<(Picture, Vec<u8>), AxError> {
+    let schematic = engine.design().schematic.as_ref().ok_or_else(AxError::no_schematic)?;
+    if !args.annotate.is_empty() {
+        return Err(AxError::argument("annotate", "annotations draw on the board", "leave annotate out for a schematic sheet"));
+    }
+    if spot.is_some_and(|(check, ..)| check == Checked::Drc) {
+        return Err(AxError::argument("violation", "the last check was DRC, whose violations are on the board", "pass view: board"));
+    }
+    let ax = engine.ax();
+    let symbol = match args.focus.as_deref() {
+        Some(name) => Some(ax.names().symbols(name)?.first().expect("a known reference has a symbol")),
+        None => None,
+    };
+    let page = args.sheet.as_deref();
+    let index = match (page, symbol, spot) {
+        (Some(page), ..) => schematic.hierarchy.iter().position(|path| path.page_number == page).ok_or_else(|| {
+            let pages: Vec<&str> = schematic.hierarchy.iter().map(|path| path.page_number.as_str()).collect();
+            AxError::argument("sheet", format!("no sheet has page number {page}"), format!("the pages are {}", pages.join(", ")))
+        })?,
+        (None, Some(symbol), _) => symbol.sheet,
+        (None, None, Some((_, Some(sheet), _))) => sheet,
+        _ => 0,
+    };
+    let revision = engine.revision();
+    if views.sheet.as_ref().is_none_or(|view| view.revision != revision || view.index != index) {
+        let mut built = sheet_scene(engine, index);
+        let overlay = Overlay::add(&mut built.scene);
+        views.sheet = Some(SheetView { revision, index, built, overlay });
+    }
+    let gpu = views.gpu.get_or_insert_with(Headless::new);
+    let view = views.sheet.as_mut().expect("the sheet view was just built");
+    let mut lit: Vec<Handle> = Vec::new();
+    let mut frame = match (symbol, spot, args.area) {
+        (Some(symbol), None, None) => {
+            if symbol.sheet != index {
+                return Err(AxError::argument("sheet", format!("{} is on another sheet", args.focus.as_deref().unwrap_or_default()), "leave sheet out to go to the symbol"));
+            }
+            lit = view.built.items.iter().filter(|item| item.uuid == symbol.uuid).flat_map(|item| item.handles.iter().copied()).collect();
+            lit.iter().filter_map(|&handle| view.built.scene.bounds(handle)).map(|(lo, hi)| Box2I::by_corners(lo, hi)).reduce(|mut a, b| *a.merge(&b)).ok_or_else(|| {
+                AxError::new(Fault::Refused, args.focus.as_deref(), "the symbol draws nothing on its sheet", "render the whole sheet instead")
+            })?
+        }
+        (None, Some((_, _, at)), None) => around(at, SPOT_SPAN_MM * SCH_IU_PER_MM),
+        (None, None, Some(area)) => mm_box(area, SCH_IU_PER_MM),
+        (None, None, None) => Box2I::by_corners(V2::ZERO, view.built.page_size),
+        _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
+    };
+    pad_frame(&mut frame, SCH_IU_PER_MM);
+    let (px, camera, pixels) = camera(frame, size);
+    let mut added = Vec::new();
+    for &handle in &lit {
+        view.built.scene.set_emphasis(handle, Emphasis::Highlight);
+    }
+    view.built.scene.dim_normal = !lit.is_empty();
+    if let Some((_, _, at)) = spot {
+        mark(&mut view.built.scene, view.overlay, &mut added, args.violation.unwrap_or_default(), at, px);
+    }
+    let png = gpu.png(&mut view.built.scene, &camera, pixels);
+    for handle in added {
+        view.built.scene.remove(handle);
+    }
+    if !lit.is_empty() {
+        view.built.scene.clear_emphasis();
+    }
+    let sheet = Some(schematic.hierarchy[index].page_number.clone());
+    Ok((Picture { view: View::Schematic, sheet, box_mm: box_mm(frame, SCH_IU_PER_MM), size: [pixels.0, pixels.1], revision, drawn: Vec::new() }, png))
+}
+
+fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
+    let schematic = engine.design().schematic.as_ref().expect("the caller checked the schematic");
+    let project = engine.project.as_ref();
+    let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
+    let mut context = SheetContext::new(schematic, index, &settings.text_vars);
+    context.drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref())).unwrap_or_else(|_| DrawingSheet::default_sheet());
+    let mut connectivity = Connectivity::defaults(&settings);
+    if let Some(nets) = sheet_nets(schematic, project.map(|p| &p.file), &settings).get(index) {
+        nets.apply(&mut connectivity);
+    }
+    build_sheet_scene(&context, &SchRenderSettings::editor(&settings), &settings, &connectivity)
+}
+
+fn around(at: V2, span: f64) -> Box2I {
+    let half = (span / 2.0) as i32;
+    Box2I::by_corners(V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half))
+}
+
+fn mm_box([x1, y1, x2, y2]: [f64; 4], per_mm: f64) -> Box2I {
+    let iu = |v: f64| (v * per_mm).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    Box2I::by_corners(V2::new(iu(x1), iu(y1)), V2::new(iu(x2), iu(y2)))
+}
+
+fn box_mm(frame: Box2I, per_mm: f64) -> [f64; 4] {
+    let mm = |v: i32| if per_mm == 1e6 { mm(i64::from(v)) } else { sch_mm(i64::from(v)) };
+    [mm(frame.left()), mm(frame.top()), mm(frame.right()), mm(frame.bottom())]
+}
+
+fn pad_frame(frame: &mut Box2I, per_mm: f64) {
+    let least = MIN_SPAN_MM * per_mm;
+    let grow = |span: i64| ((span as f64 * MARGIN).max((least - span as f64).max(0.0) / 2.0)) as i32;
+    let (dx, dy) = (grow(frame.width()), grow(frame.height()));
+    frame.inflate(dx, dy);
+}
+
+fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32, u32)) {
+    let (width, height) = (frame.width().max(1) as f64, frame.height().max(1) as f64);
+    let pixels_per_nm = f64::from(size) / width.max(height);
+    let pixels = ((width * pixels_per_nm).round().max(1.0) as u32, (height * pixels_per_nm).round().max(1.0) as u32);
+    let centre = frame.centre();
+    let camera = Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm };
+    (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
+}
+
+fn mark(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, n: usize, at: V2, px: impl Fn(f64) -> i32 + Copy) {
+    added.push(scene.insert(overlay.halo, &Shape::Ring { center: at, radius: px(12.0), width: px(5.0) }));
+    added.push(scene.insert(overlay.marks, &Shape::Ring { center: at, radius: px(12.0), width: px(2.5) }));
+    label(scene, overlay, added, &n.to_string(), V2::new(at.x + px(22.0), at.y - px(14.0)), px);
+}
+
+fn label(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
+    let height = px(LABEL_PX);
+    let attrs = TextAttributes { size: V2::new(height, height), stroke_width: (height / 7).max(1), ..TextAttributes::default() };
+    let glyphs = get_font("", false, false, &[]).draw(text, at, V2::ZERO, &attrs, &Metrics::DEFAULT);
+    for glyph in glyphs {
+        let Glyph::Stroke(glyph) = glyph else { continue };
+        for stroke in glyph.strokes {
+            let mut points: Vec<V2> = stroke.iter().map(|p| V2::new(p.x.round() as i32, p.y.round() as i32)).collect();
+            if points.len() == 1 {
+                points.push(points[0]);
+            }
+            added.push(scene.insert(overlay.halo, &Shape::Polyline { points: points.clone(), width: attrs.stroke_width * 3 }));
+            added.push(scene.insert(overlay.labels, &Shape::Polyline { points, width: attrs.stroke_width }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_keeps_a_margin_and_a_least_span() {
+        let mut frame = Box2I::by_corners(V2::new(0, 0), V2::new(1_000_000, 1_000_000));
+        pad_frame(&mut frame, 1e6);
+        assert_eq!((frame.width(), frame.height()), (4_000_000, 4_000_000));
+        let mut wide = Box2I::by_corners(V2::new(0, 0), V2::new(100_000_000, 10_000_000));
+        pad_frame(&mut wide, 1e6);
+        assert_eq!((wide.left(), wide.width(), wide.height()), (-15_000_000, 130_000_000, 13_000_000));
+        let (_, _, pixels) = camera(wide, 1000);
+        assert_eq!(pixels, (1000, 100));
+    }
+}

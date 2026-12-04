@@ -10,7 +10,12 @@ fn main() {
         if argv.get(2).is_some_and(|flag| flag == "--attach") {
             std::process::exit(session::attach(argv.get(3).map(String::as_str)));
         }
-        std::process::exit(session::serve(argv.get(2).map(String::as_str)));
+        let full_tools = argv[2..].iter().any(|flag| flag == "--full-tools");
+        let project = argv[2..].iter().find(|word| *word != "--full-tools").map(String::as_str);
+        std::process::exit(session::serve(project, full_tools));
+    }
+    if argv.get(1).is_some_and(|command| command == "ax") {
+        std::process::exit(kelvin_cli::ax::shell::run(&argv[2..]));
     }
     if argv.get(1).is_some_and(|command| command == "api") {
         std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));

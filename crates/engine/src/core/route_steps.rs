@@ -107,6 +107,7 @@ impl RouteSession {
             self.size_choice = Some(tool.size_choice());
             self.layer_pairs = Some(tool.layer_pairs());
             self.settings = Some(tool.settings());
+            let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(tool));
         }
     }
 }

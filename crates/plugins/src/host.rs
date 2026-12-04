@@ -33,6 +33,8 @@ pub(crate) struct Host<'a> {
     pub(crate) state: &'a mut HostState,
 }
 
+const APPLY_LIMIT: usize = 20_000;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Apply {
@@ -162,6 +164,9 @@ impl Host<'_> {
     }
 
     fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {
+        if apply.calls.len() > APPLY_LIMIT {
+            return Err(Failure::new("too many calls", "kelvin.apply", format!("{} calls; one apply takes at most {APPLY_LIMIT}", apply.calls.len()), "apply them in slices; the run is still one undo step"));
+        }
         if apply.calls.is_empty() {
             return Err(Failure::new("nothing to apply", "kelvin.apply", "the list of calls is empty", ""));
         }

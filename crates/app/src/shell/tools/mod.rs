@@ -310,7 +310,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
-    if s.agents.pending.is_some() {
+    if s.agents.pending.is_some() || s.native.running() {
         return;
     }
     if !editing(s) {

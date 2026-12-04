@@ -86,6 +86,9 @@ pub fn scaffold(root: &Path, id: &str, name: Option<&str>, description: &str, ru
         let path = dir.join(file);
         std::fs::write(&path, text).map_err(|error| Failure::new("cannot write the plugin", path.display().to_string(), error.to_string(), ""))
     };
+    if let Some(taken) = [entry.as_str(), "kelvin.d.ts"].iter().map(|file| dir.join(file)).find(|path| path.exists()) {
+        return Err(Failure::new("the folder is in use", taken.display().to_string(), "scaffold does not overwrite files", "pick another id, or write kelvin-plugin.toml beside the file"));
+    }
     std::fs::create_dir_all(&dir).map_err(|error| Failure::new("cannot make the plugin folder", dir.display().to_string(), error.to_string(), ""))?;
     write(FILE_NAME, &text)?;
     write(&entry, source)?;

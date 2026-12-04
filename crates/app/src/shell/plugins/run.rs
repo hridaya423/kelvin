@@ -6,7 +6,7 @@ use kelvin_plugins::{Invocation, Mode, Outcome, Progress, Session};
 use serde_json::Value;
 
 use super::super::engine_away::{Preview, Returned};
-use super::super::State;
+use super::super::{State, tools};
 use super::params::Said;
 
 const STEP: Duration = Duration::from_millis(4);
@@ -27,6 +27,13 @@ pub(in crate::shell) struct Run {
 }
 
 impl State {
+    pub(super) fn settle_tools(&mut self) {
+        if tools::any_active(self) {
+            tools::cancel(self);
+        }
+        self.finish_edit();
+    }
+
     pub fn run_panel_plugin(&mut self) {
         let Some(panel) = &self.native.panel else { return };
         if self.native.running() {
@@ -40,7 +47,7 @@ impl State {
         let params = panel.values();
         let selection = self.selected_references();
         let callable = self.native.callable();
-        self.finish_edit();
+        self.settle_tools();
         let Some(engine) = self.engine.as_mut() else { return };
         let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None };
         match self.native.runner.start(engine, &plugin, invocation) {

@@ -18,6 +18,7 @@ pub(super) use params::Panel;
 pub(super) use run::Run;
 
 use super::State;
+use super::attach::Pending;
 
 #[derive(Default)]
 pub struct Native {
@@ -70,6 +71,12 @@ impl Native {
 
 impl State {
     pub(super) fn plugins_opened(&mut self) {
+        if let Some(Pending { change: Change::Parked(_), .. }) = &self.agents.pending {
+            if let Some(reply) = self.agents.pending.take().and_then(|pending| pending.reply) {
+                let _ = reply.send(Err("the user opened another project, so the proposal was dropped".into()));
+            }
+            self.doc.agent.proposal = None;
+        }
         let Some(project) = self.engine.as_ref().map(|engine| engine.design().dir.clone()).filter(|dir| !dir.as_os_str().is_empty()) else {
             self.native = Native::default();
             return;

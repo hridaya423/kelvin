@@ -69,6 +69,12 @@ impl Guest for JsGuest {
     }
 }
 
+impl Drop for JsGuest {
+    fn drop(&mut self) {
+        self.clock.stop();
+    }
+}
+
 pub(crate) fn timed_out(clock: &Clock, file: &str) -> Failure {
     let limits = clock.limits;
     match clock.over() {

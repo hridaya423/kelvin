@@ -71,6 +71,12 @@ impl Plugin {
             std::fs::read_to_string(dir.join(name)).map_err(|error| Failure::new("cannot read the plugin", dir.join(name).display().to_string(), error.to_string(), ""))
         };
         let manifest = Manifest::parse(&read(FILE_NAME)?)?;
+        let resolved = |path: &Path| std::fs::canonicalize(path).ok();
+        if let (Some(entry), Some(folder)) = (resolved(&dir.join(&manifest.entry)), resolved(dir))
+            && !entry.starts_with(&folder)
+        {
+            return Err(Failure::new("bad manifest", format!("{FILE_NAME} entry"), format!("{} is a link out of the plugin folder", manifest.entry), "keep the script inside the plugin folder"));
+        }
         let source = read(&manifest.entry)?;
         Ok(Plugin { manifest, dir: dir.to_path_buf(), scope, source, stamp })
     }

@@ -132,6 +132,7 @@ pub(crate) struct PythonGuest {
     home: Pool,
     dir: PathBuf,
     logs: LogSink,
+    idle: bool,
 }
 
 impl Guest for PythonGuest {
@@ -156,10 +157,12 @@ impl Guest for PythonGuest {
                 let op = op.to_string();
                 return Event::Call { op, args: message["args"].take().to_string(), sent };
             } else if message.get("error").is_some() {
+                self.idle = true;
                 let failure = &message["error"];
                 let text = |key: &str| failure[key].as_str().unwrap_or_default().to_string();
                 return Event::Done(Err(Failure::new(&text("error"), text("target"), text("cause"), text("hint"))));
             } else {
+                self.idle = true;
                 let value = message["done"].take();
                 return Event::Done(Ok(if value.is_null() { String::new() } else { value.to_string() }));
             }
@@ -180,6 +183,7 @@ impl Guest for PythonGuest {
 impl Drop for PythonGuest {
     fn drop(&mut self) {
         if let Some(mut worker) = self.worker.take()
+            && self.idle
             && worker.alive()
         {
             self.home.lock().unwrap_or_else(PoisonError::into_inner).insert(std::mem::take(&mut self.dir), worker);
@@ -207,6 +211,6 @@ impl Python {
         if worker.send(&request).is_err() {
             return Err(Failure::new("Python does not answer", plugin.manifest.id.clone(), worker.last_words(), ""));
         }
-        Ok(PythonGuest { worker: Some(worker), home: self.workers.clone(), dir: plugin.dir.clone(), logs })
+        Ok(PythonGuest { worker: Some(worker), home: self.workers.clone(), dir: plugin.dir.clone(), logs, idle: false })
     }
 }

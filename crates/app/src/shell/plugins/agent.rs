@@ -85,7 +85,7 @@ impl State {
                 script.author = kelvin_engine::core::Author::Agent { name: author.clone() };
                 script.callable = self.native.callable();
                 script.selection = selection;
-                self.finish_edit();
+                self.settle_tools();
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
                 let run = kelvin_plugins::Session::start(engine, script, if preview { Mode::Preview } else { Mode::Park });
                 self.run_session(run, Origin::Agent { session, reply: reply.clone() }, "Agent script".to_string(), author);
@@ -102,7 +102,7 @@ impl State {
                     return Err(format!("{} does not mount mcp; add \"mcp\" to mounts in its manifest", plugin.manifest.id));
                 }
                 let callable = self.native.callable();
-                self.finish_edit();
+                self.settle_tools();
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
                 let invocation = Invocation { params: &params, selection: &selection, callable, mode: if preview { Mode::Preview } else { Mode::Park }, limits: None };
                 let run = self.native.runner.start(engine, &plugin, invocation).map_err(said)?;

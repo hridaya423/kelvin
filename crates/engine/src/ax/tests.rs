@@ -395,6 +395,23 @@ fn an_updated_scene_follows_a_net_that_reaches_along_a_netless_chain() {
 }
 
 #[test]
+fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629")).unwrap();
+    let at = [153.2, 97.0];
+    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": at, "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]));
+    let via = track_ending_at(&engine, at);
+    let names_via = |scene: &Scene| markers(scene).iter().any(|marker| marker.0 == "clearance" && marker.3.contains(&via));
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert!(names_via(&base), "the via beside U2's pin 8 is a clearance error: {:#?}", markers(&base));
+    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 0.1, "dy": 0.0 } }]));
+    let after = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+    let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert!(names_via(&after), "U1 shares its pad uuids with U2, 35 mm away, so moving U1 keeps U2's error: {:#?}", markers(&after));
+    assert_eq!(markers(&after), markers(&full));
+}
+
+#[test]
 fn an_updated_scene_equals_a_full_one() {
     updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
 }

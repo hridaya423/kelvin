@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::core::checks::{DrcInput, ScopedDrc};
-use crate::core::pcb_item::{BoardRef, ids};
+use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -267,42 +267,78 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
         return None;
     }
     let mut changes = Vec::new();
+    let (mut before, mut after) = (Vec::new(), Vec::new());
     let footprints = paired(&old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
-    for (before, after) in footprints {
+    for (was, now) in footprints {
         let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false };
-        for (board, footprint) in [(old, before), (new, after)] {
+        for (board, footprint, side) in [(old, was, &mut before), (new, now, &mut after)] {
             if let Some(footprint) = footprint {
                 let (bbox, outline) = footprint_change(board, footprint);
                 change.boxes.push(bbox);
-                change.items.extend(ids(BoardRef::Footprint(footprint)));
+                let held = ids(BoardRef::Footprint(footprint));
+                change.items.extend(&held);
+                side.extend(held);
                 change.full |= outline;
             }
         }
         changes.push(change);
     }
     if !std::ptr::eq(&*old.tracks, &*new.tracks) {
-        for (before, after) in paired(&old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)? {
-            let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
-            let items = [before, after].into_iter().flatten().flat_map(|track| ids(BoardRef::Track(track))).collect();
+        for (was, now) in paired(&old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)? {
+            let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
+            before.extend(was.map(BoardTrack::uuid));
+            after.extend(now.map(BoardTrack::uuid));
+            let items = [was, now].into_iter().flatten().map(BoardTrack::uuid).collect();
             changes.push(Change { boxes, items, part_or_zone: false, full: false });
         }
     }
     if !std::ptr::eq(&*old.zones, &*new.zones) {
-        for (before, after) in paired(&old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)? {
-            let full = [before, after].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
-            let items = [before, after].into_iter().flatten().flat_map(|zone| ids(BoardRef::Zone(zone))).collect();
-            changes.push(Change { boxes: [before, after].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full });
+        for (was, now) in paired(&old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)? {
+            let full = [was, now].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
+            before.extend(was.map(|zone| zone.uuid));
+            after.extend(now.map(|zone| zone.uuid));
+            let items = [was, now].into_iter().flatten().map(|zone| zone.uuid).collect();
+            changes.push(Change { boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full });
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
-        for (before, after) in paired(&old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)? {
-            let full = [before, after].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
-            let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
-            let items = [before, after].into_iter().flatten().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect();
-            changes.push(Change { boxes, items, part_or_zone: false, full });
+        for (was, now) in paired(&old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)? {
+            let full = [was, now].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
+            let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
+            let (was_ids, now_ids): (Vec<Kiid>, Vec<Kiid>) = (was.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect(), now.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect());
+            before.extend(&was_ids);
+            after.extend(&now_ids);
+            changes.push(Change { boxes, items: was_ids.into_iter().chain(now_ids).collect(), part_or_zone: false, full });
         }
     }
+    if shares_a_uuid(old, &before) || shares_a_uuid(new, &after) {
+        return None;
+    }
     Some(changes)
+}
+
+fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
+    let mut owned: HashMap<Kiid, usize> = HashMap::new();
+    for &id in changed {
+        *owned.entry(id).or_default() += 1;
+    }
+    let mut held: HashMap<Kiid, usize> = HashMap::new();
+    let mut count = |id: Kiid| {
+        if owned.contains_key(&id) {
+            *held.entry(id).or_default() += 1;
+        }
+    };
+    for footprint in board.footprints.iter() {
+        count(footprint.uuid);
+        each_child_id(BoardRef::Footprint(footprint), &mut count);
+    }
+    board.tracks.iter().for_each(|track| count(track.uuid()));
+    board.zones.iter().for_each(|zone| count(zone.uuid));
+    for drawing in board.drawings.iter() {
+        count(drawing.uuid());
+        each_child_id(BoardRef::Drawing(drawing), &mut count);
+    }
+    held.iter().any(|(id, &count)| count > owned[id])
 }
 
 type Pairs<'a, T> = Vec<(Option<&'a T>, Option<&'a T>)>;

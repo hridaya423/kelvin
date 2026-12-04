@@ -320,7 +320,7 @@ impl State {
     }
 }
 
-const STAND_IN_H: f32 = space::ROW_H + 4.0;
+const STAND_IN_H: f32 = space::ROW_H * 2.0 + 4.0;
 
 fn stand_in_height(sel: &Selection) -> f32 {
     if sel.stand_in.is_some() { STAND_IN_H } else { 0.0 }
@@ -333,14 +333,25 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
     };
     let help = format!("{missing} Kelvin built this {} from the pads, the outlines, the footprint name and the value. Check its height before a mechanical fit. Press to highlight every synthesized part in the 3D view.", note.package);
     let marked = s.viewer3d.mark_synthesized;
-    row()
+    let name = row()
+        .h(space::ROW_H)
+        .gap(8.0)
+        .items_center()
+        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.warning))
+        .child(text(format!("Synthesized 3D: {}", note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0));
+    let highlight = row()
+        .h(space::ROW_H)
+        .pl(16.0)
+        .gap(8.0)
+        .items_center()
+        .child(text("Highlight in the 3D view").font(ty::LABEL).color(c.ink_muted))
+        .child(spacer())
+        .child(switch(Some(marked), c));
+    col()
         .key("inspector-stand-in")
         .mx(4.0)
         .mb(4.0)
-        .h(space::ROW_H)
         .px(space::ROW_PAD)
-        .gap(8.0)
-        .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
@@ -350,10 +361,8 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
         .label("Synthesized 3D part")
         .help(help)
         .on_press(|s: &mut State| s.toggle_synthesized_marks())
-        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.warning))
-        .child(text(format!("Synthesized 3D: {}", note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0))
-        .child(spacer())
-        .child(switch(Some(marked), c))
+        .child(name)
+        .child(highlight)
 }
 
 pub fn rows_within(sel: &Selection, height: f32) -> usize {

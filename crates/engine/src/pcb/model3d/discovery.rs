@@ -68,7 +68,7 @@ pub(super) fn library_relative(file_name: &str) -> Option<&str> {
     (first.ends_with(".3dshapes") && first.len() < file_name.len()).then_some(file_name)
 }
 
-pub(super) fn locate(dirs: &[PathBuf], file_name: &str, substitute_missing_wrl: bool) -> Option<PathBuf> {
+pub(super) fn locate(dirs: &[PathBuf], file_name: &str) -> Option<PathBuf> {
     let relative = library_relative(file_name)?.replace('\\', "/");
     if relative.split('/').any(|part| part == "..") {
         return None;
@@ -78,7 +78,7 @@ pub(super) fn locate(dirs: &[PathBuf], file_name: &str, substitute_missing_wrl: 
         if exact.is_file() {
             return Some(exact);
         }
-        if !substitute_missing_wrl || !is_wrl_extension(&relative) {
+        if !is_wrl_extension(&relative) {
             return None;
         }
         STEP_EXTENSIONS.iter().map(|extension| exact.with_extension(extension)).find(|path| path.is_file())
@@ -109,9 +109,9 @@ mod tests {
         environment.set("KICAD9_3DMODEL_DIR", &dir.to_string_lossy());
         assert_eq!(installed_model_dirs(&environment).first(), Some(&dir));
         let dirs = [dir.clone()];
-        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/B.wrl", true), Some(library.join("B.step")));
-        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/B.wrl", false), None);
-        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/../A.3dshapes/B.step", true), None);
+        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/B.wrl"), Some(library.join("B.step")));
+        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/C.wrl"), None);
+        assert_eq!(locate(&dirs, "${KICAD6_3DMODEL_DIR}/A.3dshapes/../A.3dshapes/B.step"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

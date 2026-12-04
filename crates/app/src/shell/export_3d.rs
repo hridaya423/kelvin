@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::export_studio::{self, PCB3D, STUDIO_GLB, Studio};
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, no_preview};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task, no_preview};
 use super::State;
 
 const FORMATS: [(&str, &str, Export3dFormat); 9] = [
@@ -75,7 +75,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "",
     default_output,
     notice,
-    run: Runner::Now(run),
+    run: Runner::Worker(prepare),
     opens: false,
     report: "Export log",
     options,
@@ -267,10 +267,15 @@ fn origin(engine: &Engine, job: &mut ExportPcb3d, args: &Value) {
     }
 }
 
-fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+fn prepare(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
     if let Some(studio) = Studio::chosen(args) {
-        return export_studio::run(engine, studio, args, file);
+        return export_studio::prepare(engine, studio, args, file);
     }
+    let written = run(engine, args, file);
+    Ok(Box::new(move || written))
+}
+
+fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let board = board_file(engine).ok_or("The project has no board.")?;
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
     let tolerance = TOLERANCES.iter().find(|(label, _)| args["tolerance"] == *label).map_or(TOLERANCES[0].1, |(_, mm)| *mm);

@@ -159,7 +159,7 @@ impl ModelCache {
 }
 
 fn locate_in(resolver: &FilenameResolver, installed_dirs: &[PathBuf], file_name: &str, base_path: &str) -> Option<PathBuf> {
-    resolver.resolve_for_load(file_name, base_path).or_else(|| locate(installed_dirs, file_name, resolver.substitute_missing_wrl))
+    resolver.resolve_for_load(file_name, base_path).or_else(|| locate(installed_dirs, file_name))
 }
 
 fn load(plugins: &mut PluginManager, full: &Path, cache_dir: Option<&Path>) -> Option<S3dModel> {

@@ -56,6 +56,9 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04: `ship` critic (`~/kelvin-build/critic/ship.md`): 24/24 original tests and 34/34 new pass, no test weakened, saves safe under kill -9, full disk, read-only folder. Important: stale v0.1 autosave offered as newer with Restore as default; update request before the wizard's network question and stored in KiCad's own setting; CLI `--force` now replaces read-only files; first-save backup freezes the UI. Suspected file drift on jetson's first saves and after `upgrade --force` (needs the KiCad comparison on the PC). Follow-up on Sonnet, including the parity investigation.
 
+- 2026-12-04 05:40: Mac disk at 200 MB free: swap had grown to 34.5 GB (the export3d critic's pcb3d run on VCU118 reached a 75 GB footprint). Builds paused, `lane-cargo` lowered to 3 slots of 5 jobs, memory rule added to the brief; 28 GB free after swap released.
+- 2026-12-04: `export3d` critic (`~/kelvin-build/critic/export3d.md`): glb placement equals KiCad's own glb (170/170, 56/56 with odd transforms), 0 panics in 528 runs; blocker: pcb3d OOM on VCU118; stand-in heights low on many THT/passive classes, matcher false matches, stand-ins on by default in the classic view, pcb3d plots from the saved file, 3 GB peak, paste is 46% of jetson's glb. Decision: stand-ins default on in Studio, off in Classic (one switch), a hide switch in both. Follow-up on Sonnet.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

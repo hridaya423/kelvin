@@ -5,6 +5,7 @@ use rune::{Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use super::keymap::{Action, Keymap, Preset};
 use super::keymap::Scope;
+use super::test_keys::event_of;
 use super::tools::edit_keys::Edit;
 use super::{State, View, open};
 
@@ -20,28 +21,9 @@ fn board() -> State {
     s
 }
 
-fn event_of(chord: &str) -> KeyEvent {
-    let mut mods = Mods::default();
-    let mut key = None;
-    for part in chord.split('+') {
-        match part {
-            "shift" => mods.shift = true,
-            "alt" => mods.alt = true,
-            "ctrl" | "mod" => (mods.cmd, mods.ctrl) = (true, true),
-            "backspace" => key = Some(Key::Backspace),
-            "delete" => key = Some(Key::Delete),
-            "insert" => key = Some(Key::Insert),
-            "f8" => key = Some(Key::Function(8)),
-            letter if mods.cmd => key = Some(Key::Command(letter.chars().next().unwrap())),
-            letter => key = Some(Key::Text(letter.to_owned())),
-        }
-    }
-    KeyEvent { key: key.unwrap(), mods }
-}
-
 fn chord_of(s: &State, id: &str) -> String {
     let bind = s.keymap.binds.iter().find(|bind| bind.id == id && bind.scope == Scope::Board).unwrap_or_else(|| panic!("{id} has a row"));
-    bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string()
+    bind.keys.chords_on(KeyPlatform::current()).first().unwrap_or_else(|| panic!("{id} has a key")).to_string()
 }
 
 fn press(s: &mut State, id: &str) -> String {
@@ -62,8 +44,9 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 #[test]
 fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() {
     let mut s = board();
+    let add_corner = if cfg!(target_os = "macos") { "f1" } else { "insert" };
     let chords: Vec<String> = ["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveEdit.deleteFull", "pcbnew.InteractiveEdit.packAndMoveFootprints", "pcbnew.InteractiveEdit.swap", "pcbnew.EditorControl.toggleLock", "pcbnew.ZoneFiller.zoneFillAll", "pcbnew.ZoneFiller.zoneUnfillAll", "pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.PointEditor.addCorner", "pcbnew.EditorControl.EditFpInFpEditor"].into_iter().map(|id| chord_of(&s, id)).collect();
-    assert_eq!(chords, ["r", "shift+r", "f", "shift+delete", "p", "alt+s", "l", "b", "mod+b", "backspace", "insert", "mod+e"]);
+    assert_eq!(chords, ["r", "shift+r", "f", "shift+delete", "p", "alt+s", "l", "b", "mod+b", "backspace", add_corner, "mod+e"]);
 
     select_footprints(&mut s, &["C1"]);
     let before = footprint(&s, "C1");
@@ -110,6 +93,12 @@ fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
     s.set_selection(HashSet::from([first_track(&s)]));
     press(&mut s, "pcbnew.InteractiveSelection.unrouteSegment");
     assert_eq!(track_count(&s), all - 1, "Backspace deletes the selected segment");
+    if cfg!(target_os = "macos") {
+        assert!(s.selected.is_empty(), "Backspace is Delete on a Mac in KiCad, and Delete leaves nothing selected");
+        s.set_selection(HashSet::from([first_track(&s)]));
+        s.run(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"));
+        assert_eq!(track_count(&s), all - 2, "Unroute Segment deletes the selected segment");
+    }
     assert!(!s.selected.is_empty(), "the segments that touched it stay selected, as in KiCad");
 
     let all = track_count(&s);
@@ -140,7 +129,7 @@ fn the_key_of_select_connection_takes_the_tracks_that_the_selected_track_reaches
     let mut s = board();
     let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
     s.set_selection(HashSet::from([track]));
-    let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == Scope::Board).unwrap().keys.chords_on(KeyPlatform::Windows)[0].to_string();
+    let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == Scope::Board).unwrap().keys.chords_on(KeyPlatform::current())[0].to_string();
     assert_eq!(chord, "u");
     assert!(super::on_key(&mut s, &event_of(&chord), &mut Tx::default()));
     assert!(s.selected.contains(&track) && s.selected.len() > 1, "U selects the connection: {} items", s.selected.len());
@@ -156,7 +145,7 @@ fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_updat
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         s.sheets.as_ref().unwrap().screen(schematic).items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some((symbol.uuid, symbol.position)) } else { None }).collect()
     };
-    let key_of = |s: &State, edit: Edit| s.keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string).unwrap_or_default();
+    let key_of = |s: &State, edit: Edit| s.keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::current()).first().map(ToString::to_string).unwrap_or_default();
     let chords: Vec<String> = [Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint].into_iter().map(|edit| key_of(&s, edit)).collect();
     assert_eq!(chords, ["o", "u", "v", "f"]);
     let tap = |s: &mut State, chord: &str| assert!(super::on_key(s, &event_of(chord), &mut Tx::default()), "{chord} is taken");
@@ -197,7 +186,7 @@ fn each_edit_key_is_the_key_of_the_hotkeys_page_and_the_kelvin_preset_has_it_too
         let action = Action::BoardEdit(edit);
         let id = kicad.binding(action).id;
         let default = kelvin_engine::action::find_action(id).unwrap().get_default_hot_key();
-        let chord = |keymap: &Keymap| keymap.binding(action).keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string);
+        let chord = |keymap: &Keymap| keymap.binding(action).keys.chords_on(KeyPlatform::current()).first().map(ToString::to_string);
         assert!(chord(&kicad).is_some(), "{id} has a key in the KiCad preset (default {default})");
         assert_eq!(chord(&kicad), chord(&kelvin), "{id} has the same key in the Kelvin preset");
     }

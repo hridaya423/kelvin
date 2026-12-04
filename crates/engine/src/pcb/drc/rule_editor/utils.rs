@@ -8,7 +8,7 @@ use super::enums::{ConstraintName, LayerCategory, RuleGenerationContext};
 use super::{Rule, parse_rules_text};
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
-use crate::settings::json_settings::atomic_write;
+use crate::atomic_file::write as atomic_write;
 
 const CODE_MAP: [(ConstraintName, &str); 28] = [
     (ConstraintName::MinimumClearance, "clearance"),

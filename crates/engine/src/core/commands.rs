@@ -640,6 +640,7 @@ pub static COMMANDS: &[CommandDef] = &[
     design_block::PLACE_LINKED,
     design_block::APPLY_LAYOUT,
     design_block::PLACE_AS_SHEET,
+    super::parts_library::PART_IMPORT,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

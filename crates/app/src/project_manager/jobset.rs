@@ -74,7 +74,7 @@ pub fn create(s: &mut State, path: &Path) {
         s.toast("Jobset", format!("Cannot replace {}", file_name(path)), false);
         return;
     }
-    match std::fs::write(path, Jobset::new(Vec::new(), Vec::new()).to_text()) {
+    match kelvin_engine::atomic_file::write(path.as_ref(), Jobset::new(Vec::new(), Vec::new()).to_text().as_bytes()) {
         Ok(()) => open(s, path),
         Err(error) => s.toast("Jobset", format!("Cannot create {}: {error}", file_name(path)), false),
     }
@@ -115,7 +115,7 @@ fn edit(s: &mut State, change: impl FnOnce(&mut Editor)) {
 pub fn save(s: &mut State) -> bool {
     let Some(editor) = s.manager.editor.as_mut() else { return false };
     let text = editor.jobset.to_text();
-    match std::fs::write(&editor.path, &text) {
+    match kelvin_engine::atomic_file::write(&editor.path, text.as_bytes()) {
         Ok(()) => {
             editor.saved = text;
             editor.error = None;

@@ -28,7 +28,7 @@ set "KICAD_CONFIG_HOME=%run%\config"
 set "KICAD_CACHE_HOME=C:\kelvin-build\kicad-cache"
 set "TMP=%run%\tmp"
 set "TEMP=%run%\tmp"
-set "KICAD_CLI=D:/KiCad/bin/kicad-cli.exe"
+set "KICAD_STOCK_DATA_HOME=D:\KiCad\share\kicad"
 
 call :one pic_noprl "%demos%\pic_programmer" pic_programmer ""
 call :one pic_prl "%demos%\pic_programmer" pic_programmer "%here%pic_programmer.kicad_prl"

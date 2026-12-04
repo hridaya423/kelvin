@@ -207,7 +207,7 @@ fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_
     s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
     let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
     let none = rune::Mods::default();
-    let ctrl = rune::Mods { cmd: true, ctrl: true, ..none };
+    let ctrl = super::test_keys::primary();
     let shift = rune::Mods { shift: true, ..none };
     let path = |name: &str| directory.join(name);
     let selected = |s: &State| -> Vec<String> { s.manager.files.as_ref().unwrap().selected.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };

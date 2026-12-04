@@ -70,15 +70,27 @@ pub struct Reading {
     pub short: f32,
 }
 
+const TURNS: [(f32, V2f); 4] = [(0.0, [1.0, 0.0]), (0.5, [0.0, 1.0]), (-0.5, [0.0, -1.0]), (1.0, [-1.0, 0.0])];
+
 pub fn reading(local: &Local, body: Rect, rows: Option<usize>) -> Reading {
     let [w, h] = body.size();
-    let centre = body.center();
     let along = rows.or_else(|| if h > w * 1.2 { Some(1) } else if w > h * 1.2 { Some(0) } else { None });
+    turned(local, body, along, &TURNS)
+}
+
+pub fn upright_reading(local: &Local, body: Rect) -> Reading {
+    let [w, h] = body.size();
+    turned(local, body, Some(usize::from(h > w * 1.2)), &TURNS[..3])
+}
+
+fn turned(local: &Local, body: Rect, along: Option<usize>, turns: &[(f32, V2f)]) -> Reading {
+    let [w, h] = body.size();
+    let centre = body.center();
     let first = local.pin_one().map_or([0.0; 2], |pad| [pad.at[0] - centre[0], pad.at[1] - centre[1]]);
-    let turns: [(f32, V2f); 4] = [(0.0, [1.0, 0.0]), (0.5, [0.0, 1.0]), (-0.5, [0.0, -1.0]), (1.0, [-1.0, 0.0])];
     let lower_left = |d: V2f| -(first[0] * d[0] + first[1] * d[1]) - (first[1] * d[0] - first[0] * d[1]);
     let (turn, d) = turns
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|(_, d)| along.is_none_or(|axis| d[axis] != 0.0))
         .reduce(|best, next| if lower_left(next.1) > lower_left(best.1) + 0.01 { next } else { best })
         .unwrap_or(turns[0]);

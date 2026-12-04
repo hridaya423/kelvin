@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::{SimModelDialog, SimTarget, TITLE};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
+use crate::shell::palette::form::chip;
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 1080.0;
@@ -52,15 +53,10 @@ fn scroll_list(key: &'static str, rows: Vec<El>) -> El {
     col().key(key).grow(rows.len().max(1) as f32).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
 }
 
-fn source_switch(d: &SimModelDialog) -> El {
+fn source_switch(d: &SimModelDialog, c: &Colors) -> El {
     let library = text_of(&d.view, "source") == "library";
     let pick = |label: &'static str, key: &'static str, on: bool, source: &'static str| {
-        Button::new(label)
-            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral })
-            .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_source", "source": source })))
-            .build(&d.kit)
-            .key(key)
+        chip(key.to_owned(), label.to_owned(), on, c).on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_source", "source": source })))
     };
     row().h(44.0).px(12.0).gap(8.0).items_center().child(pick("Library model", "sim-source-library", library, "library")).child(pick("Built-in model", "sim-source-builtin", !library, "builtin"))
 }
@@ -177,7 +173,7 @@ fn builtin_side(d: &SimModelDialog, c: &Colors) -> El {
 
 fn side(d: &SimModelDialog, c: &Colors) -> El {
     let body = if text_of(&d.view, "source") == "library" { library_side(d, c) } else { builtin_side(d, c) };
-    col().w(SIDE_W).shrink().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(source_switch(d)).child(body)
+    col().w(SIDE_W).shrink().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(source_switch(d, c)).child(body)
 }
 
 fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> El {
@@ -201,12 +197,7 @@ fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> E
     let pills = choices.into_iter().enumerate().map(|(position, choice)| {
         let (label, value) = (choice.to_owned(), choice.to_owned());
         let param_name = name.clone();
-        Button::new(label)
-            .variant(if choice == current { ButtonVariant::Submit } else { ButtonVariant::Neutral })
-            .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_param", "name": param_name, "value": value })))
-            .build(&d.kit)
-            .key(format!("sim-param-{name}-{position}"))
+        chip(format!("sim-param-{name}-{position}"), label, choice == current, c).on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_param", "name": param_name, "value": value })))
     });
     row().gap(4.0).items_center().children(pills)
 }
@@ -237,12 +228,7 @@ fn ibis_block(d: &SimModelDialog, c: &Colors) -> El {
     let waveforms = ibis["waveforms"].as_array().into_iter().flatten().enumerate().map(|(position, waveform)| {
         let on = waveform["selected"] == true;
         let edit = json!({ "op": "choose_waveform", "type": waveform["index"] });
-        Button::new(text_of(waveform, "description").to_owned())
-            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Neutral })
-            .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
-            .build(&d.kit)
-            .key(format!("sim-ibis-waveform-{position}"))
+        chip(format!("sim-ibis-waveform-{position}"), text_of(waveform, "description").to_owned(), on, c).on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
     });
     let diff = ibis["can_diff"] == true;
     let on = ibis["diff"] == true;
@@ -318,24 +304,10 @@ fn pins(d: &SimModelDialog, c: &Colors) -> El {
             let mut pills = Vec::new();
             for (index, label) in model_pins.iter().enumerate() {
                 let chosen_pin = number.clone();
-                pills.push(
-                    Button::new(*label)
-                        .variant(if assigned == Some(index as u64) { ButtonVariant::Submit } else { ButtonVariant::Neutral })
-                        .control_size(ControlSize::Regular)
-                        .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": chosen_pin, "model_pin": index })))
-                        .build(&d.kit)
-                        .key(format!("sim-pin-{number}-{index}")),
-                );
+                pills.push(chip(format!("sim-pin-{number}-{index}"), (*label).to_owned(), assigned == Some(index as u64), c).on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": chosen_pin, "model_pin": index }))));
             }
             let none_pin = number.clone();
-            pills.push(
-                Button::new("Not Connected")
-                    .variant(if assigned.is_none() { ButtonVariant::Submit } else { ButtonVariant::Neutral })
-                    .control_size(ControlSize::Regular)
-                    .on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": none_pin, "model_pin": null })))
-                    .build(&d.kit)
-                    .key(format!("sim-pin-{number}-none")),
-            );
+            pills.push(chip(format!("sim-pin-{number}-none"), "Not Connected".to_owned(), assigned.is_none(), c).on_press(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_pin", "pin": none_pin, "model_pin": null }))));
             row()
                 .h(ROW_H + 4.0)
                 .px(12.0)

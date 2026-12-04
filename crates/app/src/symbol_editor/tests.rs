@@ -1137,7 +1137,7 @@ fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_s
     use crate::shell::keymap::Action;
     let mut s = editor();
     s.set_view(View::Schematic);
-    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), ["Ctrl", "E"]);
+    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), if cfg!(target_os = "macos") { ["⌘", "E"] } else { ["Ctrl", "E"] });
     let symbol = s
         .engine
         .as_ref()

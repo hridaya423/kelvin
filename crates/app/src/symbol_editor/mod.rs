@@ -37,6 +37,8 @@ use super::{List, SYMBOL, State, View};
 pub(super) mod tests;
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(test)]
+mod leaving_tests;
 
 pub use parts::{Part, emphasize};
 pub use side::side;

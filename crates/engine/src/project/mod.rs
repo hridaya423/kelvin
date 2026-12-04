@@ -7,6 +7,7 @@ pub mod drawing_sheet;
 pub mod embedded_sheet;
 pub mod env_paths;
 pub mod env_vars;
+pub mod first_save;
 pub mod history;
 pub mod json;
 pub mod layer_pairs;

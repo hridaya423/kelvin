@@ -71,7 +71,7 @@ impl State {
         let project: Option<PathBuf> = written.iter().find(|file| file.extension().is_some_and(|extension| extension == "kicad_pro")).cloned();
         self.keep_view = Some(View::Board);
         match project {
-            Some(project) => crate::project_manager::open(self, &project, false),
+            Some(project) => crate::project_manager::open_in_place(self, project, false),
             None => self.switch_project(Some(board.clone())),
         }
         self.toast("Saved", board.display().to_string(), false);

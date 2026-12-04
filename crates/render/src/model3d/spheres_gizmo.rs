@@ -14,6 +14,8 @@ const SLICES: usize = 32;
 const STACKS: usize = 32;
 const CIRCLE_SEGMENTS: usize = 64;
 const LABEL_SIZE: f32 = 0.30;
+const KICAD_AXES: [Vec3; 3] = [[0.9, 0.0, 0.0], [0.0, 0.9, 0.0], [0.0, 0.0, 0.9]];
+const BEHIND: f32 = 0.4 / 0.9;
 
 pub const RING_VERTICES: u32 = (CIRCLE_SEGMENTS * 6) as u32;
 
@@ -32,6 +34,7 @@ pub struct SpheresGizmo {
     ndc: [f32; 2],
     camera_rotation_matrix: Mat4,
     colors: [Vec3; 6],
+    axes: [Vec3; 3],
     selected: Option<usize>,
 }
 
@@ -48,8 +51,12 @@ pub struct GizmoFrame {
 
 impl Default for SpheresGizmo {
     fn default() -> SpheresGizmo {
-        SpheresGizmo { gizmo_pos: [4, 4], viewport: [0; 4], ndc: [-1.0, -1.0], camera_rotation_matrix: glm::IDENTITY, colors: SPHERES.map(|(_, color)| color), selected: None }
+        SpheresGizmo { gizmo_pos: [4, 4], viewport: [0; 4], ndc: [-1.0, -1.0], camera_rotation_matrix: glm::IDENTITY, colors: SPHERES.map(|(_, color)| color), axes: KICAD_AXES, selected: None }
     }
+}
+
+fn sphere_color(axes: &[Vec3; 3], sphere: usize) -> Vec3 {
+    if sphere % 2 == 0 { axes[sphere / 2] } else { glm::scale(axes[sphere / 2], BEHIND) }
 }
 
 fn view_matrix(camera_rotation_matrix: &Mat4) -> Mat4 {
@@ -144,7 +151,14 @@ impl SpheresGizmo {
             }
         }
         for (i, color) in self.colors.iter_mut().enumerate() {
-            *color = if self.selected == Some(i) { [1.0; 3] } else { SPHERES[i].1 };
+            *color = if self.selected == Some(i) { [1.0; 3] } else { sphere_color(&self.axes, i) };
+        }
+    }
+
+    pub fn set_axis_colors(&mut self, axes: [Vec3; 3]) {
+        self.axes = axes;
+        for (i, color) in self.colors.iter_mut().enumerate() {
+            *color = if self.selected == Some(i) { [1.0; 3] } else { sphere_color(&self.axes, i) };
         }
     }
 
@@ -197,9 +211,9 @@ impl SpheresGizmo {
         let strip = [glm::sub(glm::add(z, up), right), glm::add(glm::add(z, up), right), glm::sub(glm::sub(z, up), right), glm::add(glm::sub(z, up), right)];
         labels.extend(strip.windows(2).map(|pair| line(pair[0], pair[1], black)));
         let axes = vec![
-            line([0.0; 3], [ARROW_SIZE, 0.0, 0.0], [0.9, 0.0, 0.0, 1.0]),
-            line([0.0; 3], [0.0, ARROW_SIZE, 0.0], [0.0, 0.9, 0.0, 1.0]),
-            line([0.0; 3], [0.0, 0.0, ARROW_SIZE], [0.0, 0.0, 0.9, 1.0]),
+            line([0.0; 3], [ARROW_SIZE, 0.0, 0.0], [self.axes[0][0], self.axes[0][1], self.axes[0][2], 1.0]),
+            line([0.0; 3], [0.0, ARROW_SIZE, 0.0], [self.axes[1][0], self.axes[1][1], self.axes[1][2], 1.0]),
+            line([0.0; 3], [0.0, 0.0, ARROW_SIZE], [self.axes[2][0], self.axes[2][1], self.axes[2][2], 1.0]),
         ];
         let with_alpha = |color: Vec3, alpha: f32| [color[0], color[1], color[2], alpha];
         GizmoFrame {

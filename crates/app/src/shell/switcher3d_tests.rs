@@ -24,7 +24,7 @@ fn key(s: &mut State, key: Key, mods: Mods) -> bool {
 }
 
 fn ctrl() -> Mods {
-    Mods { cmd: true, ctrl: true, ..Mods::default() }
+    super::test_keys::control()
 }
 
 fn names(s: &State) -> Vec<String> {

@@ -73,6 +73,7 @@ pub enum Row {
     ActionPlugins,
     Adapter,
     Appearance,
+    KelvinUpdates,
     MoveKeepsWires,
     Hotkeys,
 }
@@ -662,7 +663,9 @@ static GERBVIEW_DISPLAY: [Row; 16] = [
     GAL_CURSOR_ALWAYS,
 ];
 
-static PACKAGES: [Row; 6] = [
+static PACKAGES: [Row; 8] = [
+    Row::Group("Updates"),
+    Row::KelvinUpdates,
     Row::Group("Plugin and Content Manager"),
     Row::Check("Check for package updates on startup", "pcm.check_for_updates"),
     Row::Group("Library Package Handling"),
@@ -851,6 +854,7 @@ impl Row {
             Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames | Row::Hotkeys => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
+            Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
             Row::MoveKeepsWires => Some(super::wires::LABEL),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

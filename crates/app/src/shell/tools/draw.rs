@@ -1251,7 +1251,7 @@ mod tests {
         let mut s = board_state();
         s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
         s.ui.pointer = Some([700.0, 400.0]);
-        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { ctrl: true, cmd: true, shift: true, ..rune::Mods::default() } };
+        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { shift: true, ..crate::shell::test_keys::primary() } };
         assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
         assert_eq!(draw(&mut s).expect("the line tool is active").points.len(), 1, "the hotkey with the pointer on the canvas sets the first point");
         s.tools.active = None;

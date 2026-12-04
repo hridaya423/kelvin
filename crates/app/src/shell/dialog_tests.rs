@@ -2482,7 +2482,7 @@ fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fiel
         assert_eq!(chooser.for_field, Some(field));
         chooser.filter = rune::TextEdit::new("R_0603");
         super::chooser::search_again(&mut s);
-        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        let chosen = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()).expect("the chooser lists a footprint");
         super::chooser::pick(&mut s, Some(0));
         assert!(s.chooser.is_none(), "the choice closes the chooser");
         assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");

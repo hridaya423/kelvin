@@ -27,6 +27,10 @@ fn read_owner(path: &Path) -> Option<(String, String)> {
     Some((json.get("username")?.as_str()?.to_string(), json.get("hostname")?.as_str()?.to_string()))
 }
 
+pub fn is_held_by_this_user(lock: &Path) -> bool {
+    read_owner(lock).is_some_and(|(user, host)| user == user_id() && host == host_name())
+}
+
 fn dir_writable(path: &Path) -> bool {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && !m.permissions().readonly())

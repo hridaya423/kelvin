@@ -138,7 +138,7 @@ fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regr
     let entered = |s: &State| footprint(s).pads.iter().find(|candidate| candidate.uuid == pad).unwrap().entered;
     assert!(!entered(&s));
     select(&mut s, &[pad]);
-    let ctrl_e = KeyEvent { key: Key::Text("e".to_owned()), mods: Mods { ctrl: true, cmd: true, ..Mods::default() } };
+    let ctrl_e = KeyEvent { key: Key::Text("e".to_owned()), mods: super::test_keys::primary() };
     assert!(super::on_key(&mut s, &ctrl_e, &mut Tx::default()), "Ctrl+E is bound in the footprint editor");
     s.rebuild_footprint(false);
     assert!(entered(&s), "Ctrl+E on a selected custom pad opens it as graphic shapes");

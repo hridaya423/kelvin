@@ -310,9 +310,23 @@ fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), Command
 
 fn import_source(path: &Path) -> Result<SymbolLib, CommandError> {
     let unreadable = || CommandError::Refused(format!("Unable to find a reader for '{}'.", path.display()));
+    let cannot_read = |reason: String| CommandError::Refused(format!("Cannot read symbol library '{}'.\n{reason}", path.display()));
+    let not_read = |error: std::io::Error| {
+        cannot_read(match error.kind() {
+            std::io::ErrorKind::NotFound => "The file does not exist.".to_string(),
+            std::io::ErrorKind::PermissionDenied => "You do not have permission to read the file.".to_string(),
+            kind => kind.to_string(),
+        })
+    };
     match path.extension().and_then(|extension| extension.to_str()) {
-        Some("kicad_sym") => parse_symbol_lib(&read_file(path)?).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display()))),
-        Some("lib") => LegacyLibCache::load(path).map(|cache| cache.symbol_lib()).map_err(|error| CommandError::Refused(error.to_string())),
+        Some("kicad_sym") => {
+            let text = std::fs::read_to_string(path).map_err(not_read)?;
+            parse_symbol_lib(&text).map_err(|error| cannot_read(error.to_string()))
+        }
+        Some("lib") => {
+            std::fs::File::open(path).map_err(not_read)?;
+            LegacyLibCache::load(path).map(|cache| cache.symbol_lib()).map_err(|error| cannot_read(error.to_string()))
+        }
         _ => Err(unreadable()),
     }
 }
@@ -351,4 +365,16 @@ fn lib_symbol_import(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_file_that_is_not_there_is_reported_in_words() {
+        let message = import_source(Path::new("/nowhere/Missing.kicad_sym")).unwrap_err().to_string();
+        assert!(message.ends_with("Cannot read symbol library '/nowhere/Missing.kicad_sym'.\nThe file does not exist."), "{message}");
+        assert!(!message.contains("os error"));
+    }
 }

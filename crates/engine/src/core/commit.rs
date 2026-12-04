@@ -719,6 +719,10 @@ impl<'a> Commit<'a> {
         sheets.iter().try_for_each(|sheet| self.design.link_sheet(doc, sheet))
     }
 
+    pub fn stages_parts(&self) -> bool {
+        self.files.iter().any(|op| matches!(op, FileOp::Parts(_)))
+    }
+
     pub fn stage_files(&mut self, ops: Vec<FileOp>) {
         self.files.extend(ops);
     }

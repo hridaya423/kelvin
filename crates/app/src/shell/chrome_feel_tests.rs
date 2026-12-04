@@ -192,13 +192,13 @@ fn the_third_level_of_a_menu_never_covers_the_rows_of_the_second_level_at_1280_b
         settle(&mut rt, 0.05);
         let mut path = None;
         rt.update(|s: &mut State, _| {
-            let Some(menu) = s.palette.menu.as_ref() else { return };
+            let menu = s.palette.menu.as_ref().expect("the menu opens");
             path = menu.rows.iter().enumerate().find_map(|(i, r)| match r {
                 Row::Submenu { rows, .. } => rows.iter().position(|r| matches!(r, Row::Submenu { .. })).map(|j| (i, j)),
                 _ => None,
             });
         });
-        let Some((i, j)) = path else { return };
+        let (i, j) = path.expect("the menu holds a submenu entry");
         rt.update(|s: &mut State, _| {
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = Some(i);

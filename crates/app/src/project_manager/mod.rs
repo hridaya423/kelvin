@@ -167,7 +167,7 @@ fn locking() -> bool {
     session()
 }
 
-fn project_of(path: &Path) -> PathBuf {
+pub(crate) fn project_of(path: &Path) -> PathBuf {
     crate::shell::open::project_file(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -285,6 +285,10 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
         s.manager.shown = false;
         return;
     }
+    s.before_leaving_the_project(move |s| open_in_place(s, file, override_foreign));
+}
+
+pub(crate) fn open_in_place(s: &mut State, file: PathBuf, override_foreign: bool) {
     close_current(s);
     let Some(locks) = claim(s, &file, override_foreign) else { return };
     remember(&file);
@@ -298,9 +302,19 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
 }
 
 pub fn close(s: &mut State) {
-    close_current(s);
-    s.switch_project(None);
-    start(s);
+    s.before_leaving_the_project(|s| {
+        close_current(s);
+        s.switch_project(None);
+        start(s);
+    });
+}
+
+pub fn release(s: &mut State, keep_history_open: bool) {
+    if keep_history_open {
+        s.manager.locks.clear();
+    } else {
+        close_current(s);
+    }
 }
 
 pub fn saved(s: &State) {

@@ -240,13 +240,25 @@ pub fn quitting() -> bool {
 /// Hooks the system's quit requests into the loop: `send` delivers a quit (`true` when the
 /// session ends now and the windows must close) to `Windows`. Once per process, on the UI thread.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn install(send: impl Fn(bool) -> bool + 'static) {
+pub(crate) fn install(send: impl Fn(bool) -> bool + 'static, ask: impl Fn() -> bool + 'static) {
     #[cfg(target_os = "windows")]
-    win32::install(send);
+    { let _ = ask; win32::install(send); }
     #[cfg(target_os = "macos")]
-    { let _ = send; mac::install(); }
+    { let _ = send; mac::install(Box::new(ask)); }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = send;
+    let _ = (send, ask);
+}
+
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a window is held open now (`App::guard_close`), as the loop last saw it.
+pub(crate) fn set_held(held: bool) {
+    HELD.store(held, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn held() -> bool {
+    HELD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Whether the event loop is inside one of its handlers, on the UI thread: a session message

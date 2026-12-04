@@ -84,6 +84,10 @@ impl Native {
 }
 
 impl State {
+    fn opens_programs(&self) -> bool {
+        self.waker.is_some() && !rune::is_headless()
+    }
+
     pub(super) fn plugins_opened(&mut self) {
         if let Some(Pending { change: Change::Parked(_), .. }) = &self.agents.pending {
             if let Some(reply) = self.agents.pending.take().and_then(|pending| pending.reply) {

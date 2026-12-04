@@ -83,7 +83,7 @@ impl State {
                 let callable = self.native.callable();
                 self.settle_tools();
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
-                let invocation = Invocation { params: &args.params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external: self.waker.is_some() };
+                let invocation = Invocation { params: &args.params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external: self.opens_programs() };
                 let run = self.native.runner.start(engine, &plugin, invocation).map_err(|failure| codemode::failed(&failure, &[], out))?;
                 self.run_session(run, Origin::Agent { session, reply: reply.clone(), out, preview: args.preview }, plugin.manifest.name.clone(), author);
             }

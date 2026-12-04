@@ -1,13 +1,17 @@
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
+use crate::geom::shape_arc::ShapeArc;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::item_bbox::{pad_bbox, track_bbox};
-use crate::pcb::layer::{B_CRTYD, B_CU, F_CRTYD};
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::{B_CRTYD, B_CU, EDGE_CUTS, F_CRTYD};
+use crate::pcb::shape::ShapeType;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::{EdaAngle, rotate_point_about};
 use crate::pcb::units::mm_to_iu;
@@ -134,6 +138,55 @@ fn is_rectangle(outline: &ShapePolySet, bbox: &Box2I) -> bool {
         && corner(bbox.right(), bbox.bottom())
 }
 
+fn with_arcs(board: &Board, faceted: ShapePolySet) -> ShapePolySet {
+    if faceted.outline_count() != 1 || faceted.hole_count(0) != 0 || board.footprints.iter().any(|footprint| footprint.drawings.iter().any(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == EDGE_CUTS))) {
+        return faceted;
+    }
+    let shapes: Vec<_> = board
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.layer == EDGE_CUTS => Some(&shape.base),
+            _ => None,
+        })
+        .collect();
+    if shapes.iter().any(|shape| !matches!(shape.shape, ShapeType::Segment | ShapeType::Arc)) || shapes.iter().all(|shape| shape.shape != ShapeType::Arc) {
+        return faceted;
+    }
+    let epsilon = i64::from(mm_to_iu(0.01));
+    let near = |a: V2, b: V2| (a - b).squared_euclidean_norm() <= epsilon * epsilon;
+    let max_error = board.design.max_error;
+    let mut used = vec![false; shapes.len()];
+    let mut chain = ShapeLineChain::new();
+    let mut here = shapes[0].start;
+    chain.append(here, false);
+    for _ in 0..shapes.len() {
+        let Some(next) = (0..shapes.len()).find(|&index| !used[index] && (near(shapes[index].start, here) || near(shapes[index].end, here))) else {
+            return faceted;
+        };
+        used[next] = true;
+        let shape = shapes[next];
+        let forward = near(shape.start, here);
+        let (from, to) = if forward { (here, shape.end) } else { (here, shape.start) };
+        if shape.shape == ShapeType::Arc {
+            chain.append_arc_with_error(&ShapeArc::new(from, shape.arc_mid(), to, 0), max_error);
+        } else {
+            chain.append(to, false);
+        }
+        here = to;
+    }
+    if !near(here, shapes[0].start) {
+        return faceted;
+    }
+    chain.set_closed(true);
+    let mut outline = ShapePolySet::new();
+    outline.add_outline(&chain);
+    if outline.bbox(0) != faceted.bbox(0) {
+        return faceted;
+    }
+    outline
+}
+
 impl Prepared {
     pub fn of(source: &Source) -> Result<Prepared, FabError> {
         let board: &Board = source.board;
@@ -141,6 +194,7 @@ impl Prepared {
         if !closed || outline.outline_count() == 0 {
             return invalid(format!("the outline of {} on Edge.Cuts is not closed", source.name));
         }
+        let outline = with_arcs(board, outline);
         let bbox = outline.bbox(0);
         let rectangular = is_rectangle(&outline, &bbox);
         let max_error = board.design.max_error;

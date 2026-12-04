@@ -1,0 +1,427 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use regex::Regex;
+
+use crate::geom::V2;
+use crate::pcb::export::place_file_exporter::PlaceFileExporter;
+use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
+use crate::pcb::layer::B_CU;
+use crate::pcb::pad::PadAttrib;
+use crate::pcb::text_vars::field_shown_text;
+use crate::pcb::trigo::EdaAngle;
+use crate::pcb::board::Board;
+use crate::sch::lib_symbol::str_num_cmp_ignore_case;
+
+use super::house::House;
+use super::rotations;
+
+const LCSC_KEYS: &[&str] = &["lcsc", "lcscpart", "lcscpartnumber", "lcscpn", "lcscpartno", "jlcpcbpart", "jlcpcbpartnumber", "jlcpcb", "jlc", "jlcpn"];
+const MPN_KEYS: &[&str] = &["mpn", "manufacturerpartnumber", "mfgpart", "mfrpn", "mfgpartnumber", "mfrpartnumber", "partnumber", "pn", "manufacturerpart", "mfrpart", "mfgpn"];
+const MANUFACTURER_KEYS: &[&str] = &["manufacturer", "mfg", "mfr", "mfrname", "manufacturername"];
+const ROTATION_KEYS: &[&str] = &["ftrotationoffset", "rotationoffset", "rotoffset"];
+const OFFSET_KEYS: &[&str] = &["ftpositionoffset", "positionoffset", "posoffset"];
+const ORIGIN_KEYS: &[&str] = &["ftorigin", "origin"];
+const SIDE_KEYS: &[&str] = &["ftlayeroverride", "layeroverride"];
+const ROW_LIMIT: usize = 200;
+
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub index: usize,
+    pub reference: String,
+    pub value: String,
+    pub footprint: String,
+    pub library: String,
+    pub description: String,
+    pub bottom: bool,
+    pub smd: bool,
+    pub through_hole: bool,
+    pub has_pads: bool,
+    pub dnp: bool,
+    pub excluded_from_bom: bool,
+    pub excluded_from_pos: bool,
+    pub lcsc: String,
+    pub mpn: String,
+    pub manufacturer: String,
+    pub fields: BTreeMap<String, String>,
+    pub anchor: V2,
+    pub pad_center: V2,
+    pub orient: f64,
+}
+
+impl Part {
+    fn field(&self, keys: &[&str]) -> Option<&str> {
+        keys.iter().find_map(|key| self.fields.get(*key)).map(String::as_str).filter(|value| !value.trim().is_empty())
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match (self.smd, self.through_hole) {
+            (true, false) => "SMD",
+            (false, true) => "Thru-hole",
+            (true, true) => "Mixed",
+            (false, false) => "Other",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Placement {
+    pub designator: String,
+    pub x: f64,
+    pub y: f64,
+    pub rotation: f64,
+    pub bottom: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Assembly {
+    pub bom: String,
+    pub cpl: String,
+    pub bom_lines: usize,
+    pub placements: usize,
+    pub missing_part_numbers: Vec<String>,
+    pub odd_part_numbers: Vec<String>,
+    pub duplicates: Vec<String>,
+    pub unannotated: Vec<String>,
+    pub not_populated: Vec<String>,
+    pub left_out: Vec<String>,
+}
+
+fn normalized(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn schematic_fields(board_path: &Path) -> HashMap<String, Vec<(String, String)>> {
+    let schematic = board_path.with_extension("kicad_sch");
+    if !schematic.is_file() {
+        return HashMap::new();
+    }
+    let Ok(netlist) = crate::pcb::drc::job::schematic_netlist(&schematic) else { return HashMap::new() };
+    netlist.components.into_iter().map(|component| (component.reference, component.fields)).collect()
+}
+
+fn pad_center(footprint: &Footprint, max_error: i32) -> V2 {
+    if footprint.pads.is_empty() {
+        return footprint.pos;
+    }
+    let angle = footprint.orient.degrees();
+    let mut upright = footprint.clone();
+    let turned = angle % 90.0 != 0.0 && crate::pcb::footprint_rotate::set_footprint_orientation(&mut upright, EdaAngle(0.0), max_error);
+    let mut bounds = crate::pcb::item_bbox::pad_bbox(&upright.pads[0], max_error);
+    for pad in &upright.pads[1..] {
+        bounds.merge(&crate::pcb::item_bbox::pad_bbox(pad, max_error));
+    }
+    let center = bounds.center();
+    let center = V2::new(center.x as i32, center.y as i32);
+    if !turned {
+        return center;
+    }
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let (x, y) = (f64::from(center.x - footprint.pos.x), f64::from(center.y - footprint.pos.y));
+    V2::new(footprint.pos.x + (x * cos + y * sin).round() as i32, footprint.pos.y + (-x * sin + y * cos).round() as i32)
+}
+
+pub fn parts(board: &Board, board_path: &Path) -> Vec<Part> {
+    let schematic = schematic_fields(board_path);
+    let mut parts: Vec<Part> = board
+        .footprints
+        .iter()
+        .enumerate()
+        .map(|(index, footprint)| {
+            let reference = footprint.reference().to_string();
+            let mut fields = BTreeMap::new();
+            for (name, value) in schematic.get(&reference).into_iter().flatten() {
+                if !value.trim().is_empty() {
+                    fields.insert(normalized(name), value.trim().to_string());
+                }
+            }
+            let mut value = footprint.value().to_string();
+            let mut description = footprint.lib_description.clone();
+            for field in &footprint.fields {
+                let name = field.name();
+                let text = field_shown_text(board, footprint, field, 0);
+                match name.as_str() {
+                    "Value" => value = text.clone(),
+                    "Description" if !text.trim().is_empty() => description = text.clone(),
+                    _ => {}
+                }
+                if !text.trim().is_empty() {
+                    fields.insert(normalized(&name), text.trim().to_string());
+                }
+            }
+            let mut part = Part {
+                index,
+                reference,
+                value,
+                footprint: footprint.fpid.item.clone(),
+                library: footprint.fpid.library.clone(),
+                description,
+                bottom: footprint.layer == B_CU,
+                smd: footprint.attributes & FP_SMD != 0,
+                through_hole: footprint.attributes & FP_THROUGH_HOLE != 0,
+                has_pads: footprint.pads.iter().any(|pad| pad.attribute != PadAttrib::Npth),
+                dnp: footprint.dnp_for_variant(&board.current_variant),
+                excluded_from_bom: footprint.excluded_from_bom_for_variant(&board.current_variant),
+                excluded_from_pos: footprint.excluded_from_pos_files_for_variant(&board.current_variant),
+                lcsc: String::new(),
+                mpn: String::new(),
+                manufacturer: String::new(),
+                fields,
+                anchor: footprint.pos,
+                pad_center: pad_center(footprint, board.design.max_error),
+                orient: footprint.orient.degrees(),
+            };
+            part.lcsc = part.field(LCSC_KEYS).unwrap_or("").to_string();
+            part.mpn = part.field(MPN_KEYS).unwrap_or("").to_string();
+            part.manufacturer = part.field(MANUFACTURER_KEYS).unwrap_or("").to_string();
+            part.dnp |= part.value.eq_ignore_ascii_case("dnp") || part.fields.contains_key("dnp");
+            part
+        })
+        .collect();
+    parts.sort_by(|a, b| str_num_cmp_ignore_case(&a.reference, &b.reference));
+    parts
+}
+
+fn number(value: f64) -> String {
+    let mut text = format!("{value:.6}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    if text == "-0" { "0".to_string() } else { text }
+}
+
+pub fn jlc_placement(part: &Part) -> Result<Placement, String> {
+    let mut anchor = part.smd;
+    match part.field(ORIGIN_KEYS).map(|text| text.trim().to_ascii_lowercase()).as_deref() {
+        Some("anchor") => anchor = true,
+        Some("center") => anchor = false,
+        _ => {}
+    }
+    let origin = if anchor { part.anchor } else { part.pad_center };
+    let bottom = match part.field(SIDE_KEYS).and_then(|text| text.chars().next()) {
+        Some('b' | 'B') => true,
+        Some('t' | 'T') => false,
+        _ => part.bottom,
+    };
+    let number_field = |text: &str| text.trim().parse::<f64>().map_err(|_| format!("{}: '{text}' is not a number", part.reference));
+    let turn = part.field(ROTATION_KEYS).map(number_field).transpose()?.unwrap_or(0.0);
+    let (mut dx, mut dy) = match part.field(OFFSET_KEYS) {
+        Some(text) => {
+            let (x, y) = text.split_once(',').ok_or_else(|| format!("{}: position offset '{text}' is not 'x,y'", part.reference))?;
+            (number_field(x)?, number_field(y)?)
+        }
+        None => (0.0, 0.0),
+    };
+    let correction = rotations::lookup(&part.footprint, &part.library).unwrap_or_default();
+    dx += correction.offset.0;
+    dy += correction.offset.1;
+    let (sin, cos) = part.orient.to_radians().sin_cos();
+    let (ox, oy) = if bottom { (dx * cos + dy * sin, dx * sin - dy * cos) } else { (dx * cos - dy * sin, dx * sin + dy * cos) };
+    let facing = if bottom { 180.0 - part.orient } else { part.orient };
+    Ok(Placement {
+        designator: part.reference.clone(),
+        x: f64::from(origin.x) / 1e6 + ox,
+        y: -f64::from(origin.y) / 1e6 + oy,
+        rotation: (facing + correction.rotation + turn).rem_euclid(360.0),
+        bottom,
+    })
+}
+
+fn jlc_footprint_name(name: &str) -> String {
+    static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| Regex::new(r"^(\w*_SMD:)?\w{1,4}_(\d+)_\d+Metric.*$").expect("the pattern compiles"));
+    pattern.replace(name, "${2}").into_owned()
+}
+
+fn annotated(reference: &str) -> bool {
+    !reference.is_empty() && !reference.contains(['?', '*'])
+}
+
+struct Selection<'a> {
+    parts: Vec<(String, &'a Part)>,
+    report: Assembly,
+}
+
+fn select<'a>(parts: &'a [Part], keep: impl Fn(&Part) -> bool) -> Selection<'a> {
+    let mut report = Assembly::default();
+    let chosen: Vec<&Part> = parts
+        .iter()
+        .filter(|part| {
+            if part.dnp {
+                report.not_populated.push(part.reference.clone());
+                return false;
+            }
+            let kept = !part.excluded_from_bom && part.has_pads && keep(part);
+            if !kept && part.has_pads {
+                report.left_out.push(part.reference.clone());
+            }
+            kept
+        })
+        .collect();
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for part in &chosen {
+        *count.entry(part.reference.to_uppercase()).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let parts = chosen
+        .into_iter()
+        .map(|part| {
+            let key = part.reference.to_uppercase();
+            if !annotated(&part.reference) {
+                report.unannotated.push(part.reference.clone());
+            }
+            if count[&key] < 2 {
+                return (part.reference.clone(), part);
+            }
+            let nth = seen.entry(key).or_default();
+            *nth += 1;
+            if *nth == 1 {
+                report.duplicates.push(part.reference.clone());
+            }
+            (format!("{}_{nth}", part.reference), part)
+        })
+        .collect();
+    Selection { parts, report }
+}
+
+struct Group<'a> {
+    designators: Vec<String>,
+    part: &'a Part,
+}
+
+fn grouped<'a>(parts: &[(String, &'a Part)], key: impl Fn(&Part) -> Vec<String>) -> Vec<Group<'a>> {
+    let mut groups: Vec<Group<'a>> = Vec::new();
+    let mut open: HashMap<Vec<String>, usize> = HashMap::new();
+    for (designator, part) in parts {
+        let key = key(part);
+        match open.get(&key) {
+            Some(&at) if groups[at].designators.len() < ROW_LIMIT => groups[at].designators.push(designator.clone()),
+            _ => {
+                open.insert(key, groups.len());
+                groups.push(Group { designators: vec![designator.clone()], part });
+            }
+        }
+    }
+    groups
+}
+
+fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
+    let Selection { parts, mut report } = select(board_parts, |part| !part.excluded_from_pos && (!smd_only || part.smd));
+    let groups = grouped(&parts, |part| vec![part.value.clone(), jlc_footprint_name(&part.footprint), part.lcsc.clone()]);
+    report.bom = super::csv_row(&["Comment", "Designator", "Footprint", "LCSC Part #"]);
+    for group in &groups {
+        let part = group.part;
+        report.bom.push_str(&super::csv_row(&[&part.value, &group.designators.join(","), &jlc_footprint_name(&part.footprint), &part.lcsc]));
+    }
+    report.bom_lines = groups.len();
+    report.cpl = super::csv_row(&["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]);
+    for (designator, part) in &parts {
+        let placement = jlc_placement(part)?;
+        report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
+        if part.lcsc.is_empty() {
+            report.missing_part_numbers.push(designator.clone());
+        } else if !part.lcsc.strip_prefix('C').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
+            report.odd_part_numbers.push(format!("{designator}: {}", part.lcsc));
+        }
+    }
+    report.placements = parts.len();
+    Ok(report)
+}
+
+fn generic(board: &Board, board_parts: &[Part], smd_only: bool) -> Assembly {
+    let Selection { parts, mut report } = select(board_parts, |part| !smd_only || part.smd);
+    let groups = grouped(&parts, |part| vec![part.value.clone(), part.footprint.clone(), part.mpn.clone(), part.manufacturer.clone()]);
+    report.bom = super::csv_row(&["Item #", "Designator", "Qty", "Manufacturer", "Mfg Part #", "Description / Value", "Package/Footprint", "Type", "Notes"]);
+    for (index, group) in groups.iter().enumerate() {
+        let part = group.part;
+        let description = match part.description.trim() {
+            "" => part.value.clone(),
+            text if part.value.trim().is_empty() => text.to_string(),
+            text => format!("{} {text}", part.value),
+        };
+        report.bom.push_str(&super::csv_row(&[
+            &(index + 1).to_string(),
+            &group.designators.join(","),
+            &group.designators.len().to_string(),
+            &part.manufacturer,
+            &part.mpn,
+            &description,
+            &part.footprint,
+            part.kind(),
+            "",
+        ]));
+    }
+    report.bom_lines = groups.len();
+    for (designator, part) in &parts {
+        if part.mpn.is_empty() {
+            report.missing_part_numbers.push(designator.clone());
+        }
+    }
+    let mut exporter = PlaceFileExporter::new(board, true, smd_only, false, true, false, true, true, true, false, false);
+    exporter.set_variant(&board.current_variant);
+    report.cpl = exporter.gen_position_data();
+    report.placements = exporter.footprint_count();
+    report
+}
+
+pub fn assembly(house: House, board: &Board, parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
+    match house {
+        House::Jlcpcb => jlc(parts, smd_only),
+        House::Pcbway | House::Oshpark => Ok(generic(board, parts, smd_only)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(reference: &str, orient: f64, bottom: bool, footprint: &str) -> Part {
+        Part {
+            index: 0,
+            reference: reference.into(),
+            value: "10k".into(),
+            footprint: footprint.into(),
+            library: String::new(),
+            description: String::new(),
+            bottom,
+            smd: true,
+            through_hole: false,
+            has_pads: true,
+            dnp: false,
+            excluded_from_bom: false,
+            excluded_from_pos: false,
+            lcsc: "C25804".into(),
+            mpn: String::new(),
+            manufacturer: String::new(),
+            fields: BTreeMap::new(),
+            anchor: V2::new(10_000_000, 20_000_000),
+            pad_center: V2::new(11_000_000, 20_000_000),
+            orient,
+        }
+    }
+
+    #[test]
+    fn jlc_rotation_follows_the_community_toolkit() {
+        let top = jlc_placement(&part("Q1", 90.0, false, "SOT-23")).unwrap();
+        assert_eq!((top.x, top.y, top.rotation, top.bottom), (10.0, -20.0, 270.0, false));
+        let bottom = jlc_placement(&part("U1", 90.0, true, "SOIC-8_3.9x4.9mm_P1.27mm")).unwrap();
+        assert_eq!(bottom.rotation, 0.0);
+        let mut shifted = part("J1", 90.0, false, "R_0402_1005Metric");
+        shifted.smd = false;
+        shifted.fields.insert("ftpositionoffset".into(), "1,0".into());
+        let placed = jlc_placement(&shifted).unwrap();
+        assert!((placed.x - 11.0).abs() < 1e-9 && (placed.y + 19.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bom_rows_group_equal_parts_and_rename_duplicates() {
+        let parts = [part("R1", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric")];
+        let assembly = jlc(&parts, false).unwrap();
+        assert_eq!(assembly.bom, "Comment,Designator,Footprint,LCSC Part #\r\n10k,\"R1,R2_1,R2_2\",0402,C25804\r\n");
+        assert_eq!(assembly.duplicates, ["R2"]);
+        assert!(assembly.cpl.contains("R2_2,10,-20,Top,0\r\n"));
+    }
+}

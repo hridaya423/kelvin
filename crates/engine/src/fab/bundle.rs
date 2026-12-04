@@ -1,0 +1,184 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::jobs::Job;
+use crate::pcb::export::jobs::JobOutcome;
+use crate::pcb::export::{archive, DateTime, Reporter, Severity};
+use crate::pcb::board::Board;
+
+use super::assembly::{assembly, parts, Assembly};
+use super::checks::{assembly_checks, board_checks, drc_checks, outline, Check, Level};
+use super::house::{safe_name, House};
+use super::preflight::{self, Sheet};
+use super::{mm, write, FabError};
+
+pub struct Options {
+    pub house: House,
+    pub board: PathBuf,
+    pub out: PathBuf,
+    pub check_zones: bool,
+    pub smd_only: bool,
+    pub drc: bool,
+}
+
+pub struct Bundle {
+    pub zip: PathBuf,
+    pub zipped: Vec<String>,
+    pub bom: PathBuf,
+    pub cpl: PathBuf,
+    pub preflight: PathBuf,
+    pub report: PathBuf,
+    pub checks: Vec<Check>,
+    pub assembly: Assembly,
+}
+
+impl Bundle {
+    pub fn failures(&self) -> usize {
+        self.checks.iter().filter(|check| check.level == Level::Fail).count()
+    }
+}
+
+pub fn load(path: &Path) -> Result<Board, FabError> {
+    let mut reporter = Reporter::default();
+    crate::pcb::export::jobs::get_board(&path.to_string_lossy(), &mut reporter).map(|(board, _)| board).ok_or_else(|| FabError::Load(messages(&reporter)))
+}
+
+fn messages(reporter: &Reporter) -> String {
+    reporter.messages.iter().filter(|(severity, _)| *severity == Severity::Error).map(|(_, message)| message.trim().to_string()).collect::<Vec<_>>().join("; ")
+}
+
+fn ran(outcome: Option<JobOutcome>, what: &str) -> Result<(), FabError> {
+    let outcome = outcome.ok_or_else(|| FabError::Export(format!("no runner for the {what} job")))?;
+    if outcome.code != 0 {
+        return Err(FabError::Export(format!("{what} export failed with code {}: {}", outcome.code, messages(&outcome.reporter))));
+    }
+    Ok(())
+}
+
+fn directory(path: &Path) -> Result<(), FabError> {
+    fs::create_dir_all(path).map_err(|error| FabError::Io(path.to_path_buf(), error))
+}
+
+fn entries(path: &Path) -> Result<Vec<String>, FabError> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path).map_err(|error| FabError::Io(path.to_path_buf(), error))? {
+        let entry = entry.map_err(|error| FabError::Io(path.to_path_buf(), error))?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
+}
+
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn export(options: &Options, board: &Board, stem: &str) -> Result<Vec<(String, Vec<u8>)>, FabError> {
+    let staging = Staging(options.out.join(format!(".fab-staging-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&staging.0);
+    directory(&staging.0)?;
+    let layers = options.house.layers(board.enabled_layers);
+    let gerbers = options.house.gerber_job(&options.board, &layers, &staging.0, options.check_zones);
+    ran(crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(gerbers)), "Gerber")?;
+    let drill = options.house.drill_job(&options.board, &staging.0);
+    ran(crate::pcb::export::jobs::run(&Job::ExportPcbDrill(drill)), "drill")?;
+    let produced = entries(&staging.0)?;
+    let renamed = produced.iter().any(|name| options.house.upload_name(stem, name) != *name);
+    let mut files = Vec::new();
+    for name in produced {
+        if renamed && name.ends_with(".gbrjob") {
+            continue;
+        }
+        let path = staging.0.join(&name);
+        let bytes = fs::read(&path).map_err(|error| FabError::Io(path.clone(), error))?;
+        files.push((options.house.upload_name(stem, &name), bytes));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+pub fn build(options: &Options) -> Result<Bundle, FabError> {
+    let absolute = |path: &Path| std::path::absolute(path).map_err(|error| FabError::Io(path.to_path_buf(), error));
+    let options = Options { board: absolute(&options.board)?, out: absolute(&options.out)?, ..*options };
+    let house = options.house;
+    let board = load(&options.board)?;
+    let stem = options.board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    directory(&options.out)?;
+    let files = export(&options, &board, &stem)?;
+
+    let gerber_directory = options.out.join("gerbers");
+    directory(&gerber_directory)?;
+    for (name, bytes) in &files {
+        write(&gerber_directory.join(name), bytes)?;
+    }
+    let unrelated: Vec<String> = entries(&gerber_directory)?.into_iter().filter(|name| !files.iter().any(|(written, _)| written == name)).collect();
+
+    let base = format!("{}-{}", safe_name(&stem), house.id());
+    let output = |suffix: &str| options.out.join(format!("{base}{suffix}"));
+    let zip = output("-gerbers.zip");
+    let archived: Vec<(&str, &[u8])> = files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+    write(&zip, &archive::zip(&archived, &DateTime::now()))?;
+
+    let assembly = assembly(house, &board, &parts(&board, &options.board), options.smd_only).map_err(FabError::Invalid)?;
+    let (bom, cpl) = (output("-bom.csv"), output("-cpl.csv"));
+    write(&bom, assembly.bom.as_bytes())?;
+    write(&cpl, assembly.cpl.as_bytes())?;
+
+    let produced = preflight::read(&files);
+    let mut checks = board_checks(house, &board);
+    if options.drc {
+        let mut checked = board.clone();
+        if options.check_zones {
+            crate::pcb::zone_fill::fill_board_zones(&mut checked, &options.board);
+        }
+        checks.extend(drc_checks(house, &options.board, &checked));
+    }
+    checks.extend(assembly_checks(house, &assembly));
+    if !unrelated.is_empty() {
+        checks.push(Check::new(Level::Warn, "Other files", format!("gerbers/ also holds files that are not in the zip: {}", unrelated.join(", "))));
+    }
+
+    let size = outline(&board);
+    let thickness = mm(i64::from(board.design.board_thickness));
+    let facts = format!(
+        "{:.2} x {:.2} mm, {} copper layers, {thickness:.2} mm thick, {} files in the zip{}",
+        mm(i64::from(size.width)),
+        mm(i64::from(size.height)),
+        board.copper_layer_count,
+        files.len(),
+        if options.check_zones { ", zones refilled before plotting" } else { "" }
+    );
+    let title = format!("{stem} for {}", house.name());
+    let png = preflight::render(&Sheet { title: &title, facts: &facts, files: &produced, checks: &checks }).map_err(FabError::Export)?;
+    let preflight = output("-preflight.png");
+    write(&preflight, &png)?;
+
+    let file_name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let zipped: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    let report = output("-report.json");
+    let listed: Vec<Value> = checks.iter().map(|check| json!({ "level": check.level.word().to_lowercase(), "title": check.title, "detail": check.detail })).collect();
+    let summary = json!({
+        "house": house.id(),
+        "board": file_name(&options.board),
+        "size_mm": [mm(i64::from(size.width)), mm(i64::from(size.height))],
+        "copper_layers": board.copper_layer_count,
+        "thickness_mm": thickness,
+        "zip": file_name(&zip),
+        "zip_contents": zipped,
+        "bom": file_name(&bom),
+        "placements": file_name(&cpl),
+        "bom_lines": assembly.bom_lines,
+        "placement_count": assembly.placements,
+        "preflight": file_name(&preflight),
+        "checks": listed,
+        "requirements": house.sources(),
+    });
+    write(&report, format!("{summary:#}\n").as_bytes())?;
+    Ok(Bundle { zip, zipped, bom, cpl, preflight, report, checks, assembly })
+}

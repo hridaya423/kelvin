@@ -1,0 +1,65 @@
+pub mod assembly;
+pub mod bundle;
+mod canvas;
+pub mod checks;
+pub mod house;
+mod preflight;
+pub mod rotations;
+
+use std::fmt;
+use std::path::PathBuf;
+
+#[derive(Debug)]
+pub enum FabError {
+    Load(String),
+    Io(PathBuf, std::io::Error),
+    Export(String),
+    Invalid(String),
+}
+
+impl fmt::Display for FabError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message) => f.write_str(message),
+            FabError::Io(path, error) => write!(f, "{}: {error}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for FabError {}
+
+pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), FabError> {
+    std::fs::write(path, bytes).map_err(|error| FabError::Io(path.to_path_buf(), error))
+}
+
+pub(crate) fn mm(iu: i64) -> f64 {
+    iu as f64 / 1e6
+}
+
+pub(crate) fn csv_row(cells: &[&str]) -> String {
+    let mut row = String::new();
+    for (index, cell) in cells.iter().enumerate() {
+        if index > 0 {
+            row.push(',');
+        }
+        if cell.contains([',', '"', '\n', '\r']) || cell.starts_with(' ') || cell.ends_with(' ') {
+            row.push('"');
+            row.push_str(&cell.replace('"', "\"\""));
+            row.push('"');
+        } else {
+            row.push_str(cell);
+        }
+    }
+    row.push_str("\r\n");
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_row;
+
+    #[test]
+    fn cells_with_separators_are_quoted() {
+        assert_eq!(csv_row(&["10k", "R1,R2", "5\" screen", ""]), "10k,\"R1,R2\",\"5\"\" screen\",\r\n");
+    }
+}

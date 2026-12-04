@@ -132,6 +132,7 @@ struct Drag<'a> {
     special_case_sheet_pins: BTreeMap<Node, (usize, bool)>,
     hidden_junctions: Vec<HiddenJunction>,
     prior_dangling: BTreeMap<usize, (bool, bool)>,
+    unmoved: Option<(&'a [SchItem], &'a [Box2I])>,
 }
 
 fn item_drag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -255,6 +256,7 @@ impl<'a> Drag<'a> {
             special_case_sheet_pins: BTreeMap::new(),
             hidden_junctions: Vec::new(),
             prior_dangling: BTreeMap::new(),
+            unmoved: None,
         };
         for node in selection {
             drag.add_to_selection(node);
@@ -375,7 +377,10 @@ impl<'a> Drag<'a> {
 
     fn bbox(&self, node: Node) -> Box2I {
         match node {
-            Node::Item(index) => self.work.bbox(&self.items[index]),
+            Node::Item(index) => match self.unmoved {
+                Some((items, boxes)) if items.get(index) == Some(&self.items[index]) => boxes[index],
+                _ => self.work.bbox(&self.items[index]),
+            },
             Node::Pin(sheet, pin) => sheet_pin_bbox(&self.sheet(sheet).pins[pin], &self.design.drawing),
         }
     }

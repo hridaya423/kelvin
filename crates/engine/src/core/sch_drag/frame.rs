@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::items::test_segment_hit;
@@ -15,7 +16,7 @@ use super::super::design::{Design, DocId};
 use super::super::sch_edit::{self, Target};
 use super::super::{CommandError, Engine, sch_connection};
 use super::net_collision::{self, Monitor};
-use super::{Drag, Mode};
+use super::{Drag, Mode, Node};
 
 pub struct DragSession {
     revision: u64,
@@ -23,6 +24,7 @@ pub struct DragSession {
     targets: Vec<Target>,
     end_only: Vec<Kiid>,
     monitor: Monitor,
+    boxes: Vec<Box2I>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -47,11 +49,13 @@ pub(super) fn session(design: &Design, revision: u64, ids: &[Kiid], end_only: &[
     let graph = sch_connection::recalculate(design, &resolver);
     let drag = Drag::new(design, doc, &targets, Mode::Drag);
     let monitor = Monitor::initialize(&drag, &graph, screen, sheet);
-    Ok(DragSession { revision, doc, targets, end_only: end_only.to_vec(), monitor })
+    let boxes = (0..drag.items.len()).map(|index| drag.bbox(Node::Item(index))).collect();
+    Ok(DragSession { revision, doc, targets, end_only: end_only.to_vec(), monitor, boxes })
 }
 
-pub(super) fn moved(design: &Design, session: &DragSession, delta: V2) -> (Vec<SchItem>, DragFrame) {
+pub(super) fn moved<'a>(design: &'a Design, session: &'a DragSession, delta: V2) -> (Vec<SchItem>, DragFrame) {
     let mut drag = Drag::new(design, session.doc, &session.targets, Mode::Drag);
+    drag.unmoved = Some((&design.screen(session.doc).items, &session.boxes));
     drag.select_only_end_points(&session.end_only);
     drag.prepare(delta);
     let junctions = net_collision::preview_junctions(&drag);

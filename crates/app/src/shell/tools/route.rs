@@ -22,6 +22,7 @@ use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, route_hud, screen, world};
 
 mod autoroute;
+mod loan;
 mod scenes;
 mod worker;
 #[cfg(test)]
@@ -30,6 +31,8 @@ mod action_tests;
 mod worker_tests;
 
 pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
+pub use loan::{keep_warm, run_pending_move, take_moved};
+use loan::{Waiting, cancel_lent, deferred, forget_ended, lent, send_move, start_lent, wait};
 pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};
 pub use worker::Worker;
 use crate::shell::palette::form::Creating;
@@ -106,6 +109,11 @@ pub struct Route {
     sent_at: f64,
     starting: Option<(V2, std::time::Instant)>,
     warmed: Option<u64>,
+    waiting: VecDeque<Waiting>,
+    replay_at: Option<usize>,
+    dropping: bool,
+    generation: Option<u64>,
+    bridge: Option<Preview>,
 }
 
 impl Route {
@@ -161,7 +169,6 @@ impl Route {
 }
 
 pub fn start(s: &mut State, diff_pair: bool) {
-    settle_start(s);
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() {
         return;
     }
@@ -394,6 +401,10 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
 }
 
 pub fn open_settings(s: &mut State) {
+    if lent(s) {
+        wait(s, Waiting::Action(Action::RouteSettings));
+        return;
+    }
     let Some(current) = s.engine.as_mut().and_then(|engine| engine.route_settings().ok()) else { return };
     let creating = Creating { command: "route.set_settings", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::ROUTER_SETTINGS, creating);
@@ -407,7 +418,7 @@ pub fn settings_settled(s: &mut State, command: &str, settings: Value) {
     if let Some(mode) = settings["mode"].as_str() {
         s.tools.router_mode = Mode::of_name(mode);
     }
-    if route(s).is_some_and(|r| r.routing) {
+    if route(s).is_some_and(|r| r.routing) || lent(s) {
         step(s, command, settings);
     } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step(command, &settings)) {
         let words = s.command_error_words(command, &error);
@@ -426,7 +437,9 @@ pub fn open_pair_dimensions(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
-    settle_start(s);
+    if deferred(s, a) {
+        return true;
+    }
     if a == Action::RouteAutoWidth {
         if let Err(error) = session_step(s, "route.set_sizes", json!({ "choice": "auto_toggle" }), "Track and via sizes") {
             let words = s.command_error_words("route.set_sizes", &error);
@@ -569,6 +582,10 @@ pub fn place_via_on(s: &mut State, via_type: &str, layer: &str) {
 }
 
 pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Result<(), CommandError> {
+    if lent(s) && route(s).is_some() {
+        wait(s, Waiting::Session(name.to_owned(), args, title.to_owned()));
+        return Ok(());
+    }
     run_pending_move(s);
     let engine = s.engine.as_mut().ok_or_else(|| CommandError::Refused("no board is open".to_owned()))?;
     let step = engine.route_step(name, &args)?;
@@ -601,112 +618,15 @@ fn at(s: &State, point: V2) -> Value {
     json!([p.x, p.y])
 }
 
-pub fn run_pending_move(s: &mut State) {
-    settle_start(s);
-    if let Some(args) = route(s).and_then(|r| r.pending.take()) {
-        step(s, "route.move", args);
-    }
-}
-
-fn send_move(s: &mut State, args: Value) {
-    let now = s.ui.now;
-    let Some(engine) = s.engine.as_mut() else { return };
-    if engine.route_lent() {
-        if let Some(r) = route(s) {
-            r.pending = Some(args);
-        }
-        return;
-    }
-    let (Some(loan), Some(waker)) = (engine.lend_route_tool(), s.waker.clone()) else {
-        step(s, "route.move", args);
-        return;
-    };
-    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, vec![("route.move", args)]);
-    if let Some(r) = route(s) {
-        r.sent_at = now;
-    }
-}
-
-pub fn take_moved(s: &mut State) -> bool {
-    let Some(engine) = s.engine.as_mut() else { return false };
-    let Some(result) = engine.take_route_back() else { return false };
-    came_back(s, result);
-    true
-}
-
-fn settle_start(s: &mut State) {
-    if route(s).is_none_or(|r| r.starting.is_none()) {
-        return;
-    }
-    match s.engine.as_mut().and_then(|engine| engine.wait_route_back()) {
-        Some(result) => came_back(s, result),
-        None => {
-            if let Some(r) = route(s) {
-                r.starting = None;
-            }
-        }
-    }
-}
-
-fn start_lent(s: &mut State, args: Value, cursor: V2) -> bool {
-    if route(s).is_none_or(|r| r.dragging || r.looping) || s.loads_wait {
-        return false;
-    }
-    let magnetic = magnetic(s);
-    let (Some(engine), Some(waker)) = (s.engine.as_mut(), s.waker.clone()) else { return false };
-    let Some(loan) = engine.lend_route_start() else { return false };
-    s.tools.router.get_or_insert_with(|| Worker::spawn(waker)).send(loan, vec![("route.set_magnetic", magnetic), ("route.start", args)]);
-    if let Some(r) = route(s) {
-        r.starting = Some((cursor, std::time::Instant::now()));
-    }
-    true
-}
-
 fn magnetic(s: &State) -> Value {
     json!({ "pads": s.ui.pcbnew.editing_magnetic_pads != grid::NO_EFFECT, "tracks": s.ui.pcbnew.editing_magnetic_tracks != grid::NO_EFFECT })
 }
 
-pub fn keep_warm(s: &mut State) {
-    let realtime = s.waker.is_some() && !s.loads_wait;
-    let Some(engine) = s.engine.as_mut() else { return };
-    match &mut s.tools.active {
-        Some(Active::Route(r)) => {
-            let revision = engine.revision();
-            if realtime && !r.routing && r.starting.is_none() && !r.dragging && !r.looping && r.warmed != Some(revision) {
-                engine.warm_route_tool();
-                r.warmed = Some(revision);
-            }
-        }
-        _ => engine.cool_route_tool(),
-    }
-}
-
-fn came_back(s: &mut State, result: Result<kelvin_engine::core::RouteStep, CommandError>) {
-    let Some(engine) = s.engine.as_mut() else { return };
-    let preview = engine.route_preview().unwrap_or_default();
-    let now = s.ui.now;
-    if let Some((cursor, sent)) = route(s).and_then(|r| r.starting.take()) {
-        eprintln!("kelvin: route start shown {:.1} ms after the input", sent.elapsed().as_secs_f64() * 1000.0);
-        if shown(s, "route.start", result, preview)
-            && let Some(r) = route(s)
-        {
-            r.start = r.routing.then_some(cursor);
-        }
-    } else if let Some(r) = route(s).filter(|r| r.routing) {
-        eprintln!("kelvin: route move shown {:.1} ms after the pointer", (now - r.sent_at) * 1000.0);
-        shown(s, "route.move", result, preview);
-    } else if let Ok(applied) = result.as_ref().map(|step| &step.applied)
-        && let Some(applied) = applied
-    {
-        s.refresh_after(&applied.diff);
-    }
-    if let Some(args) = route(s).and_then(|r| r.pending.take()) {
-        send_move(s, args);
-    }
-}
-
 fn step(s: &mut State, name: &str, args: Value) -> bool {
-    settle_start(s);
+    if lent(s) && route(s).is_some() {
+        wait(s, Waiting::Step(name.to_owned(), args));
+        return true;
+    }
     if name == "route.cancel" {
         if let Some(r) = route(s) {
             r.pending = None;
@@ -721,12 +641,21 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     }
     let result = engine.route_step(name, &args);
     let preview = engine.route_preview().unwrap_or_default();
+    let generation = engine.route_generation();
+    if let Some(r) = route(s) {
+        r.generation = Some(generation);
+    }
     shown(s, name, result, preview)
 }
 
 fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteStep, CommandError>, preview: Preview) -> bool {
+    let applied = result.as_ref().is_ok_and(|step| step.applied.is_some());
+    let mut hidden = preview.hidden.clone();
+    if let Some(before) = route(s).filter(|_| applied).map(|r| &r.preview) {
+        hidden.extend(before.hidden.iter().copied());
+    }
     if let Some(pcb) = s.pcb.as_mut() {
-        pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
+        pcb.hide(&mut s.canvases[BOARD].scene, &hidden);
     }
     match result {
         Ok(step) => {
@@ -737,11 +666,17 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
                 r.routing = step.routing;
                 r.placing_via = step.placing_via;
                 r.corner_mode = step.corner_mode.to_owned();
-                r.preview = preview;
+                let before = std::mem::replace(&mut r.preview, preview);
+                if applied {
+                    r.bridge = Some(before);
+                }
             }
             highlight(s, &step.nets);
             if let Some(applied) = &step.applied {
                 s.refresh_after(&applied.diff);
+                if !s.rebuilding_board() {
+                    board_installed(s);
+                }
             }
             if let Some(note) = step.note {
                 s.toast("Routing", note, false);
@@ -814,7 +749,7 @@ fn begin(s: &mut State) {
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
-    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) {
+    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) || lent(s) {
         return;
     }
     moved(s, point, mods);
@@ -822,6 +757,11 @@ pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    moved_to(s, point, mods, true)
+}
+
+fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
+    forget_ended(s);
     let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
     let kind = if route(s).is_some_and(|r| r.placing_via) { GridHelperGrids::Vias } else { GridHelperGrids::Wires };
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, kind);
@@ -832,7 +772,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (routing, lent) = (r.routing || r.starting.is_some(), !r.dragging && !r.looping);
     if routing {
         let args = json!({ "at": at(s, cursor) });
-        if lent && s.waker.is_some() && !s.loads_wait {
+        if lending && lent && s.waker.is_some() && !s.loads_wait {
             send_move(s, args);
         } else {
             step(s, "route.move", args);
@@ -862,9 +802,9 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
             moved(s, [d.x, d.y], mods);
         }
         Phase::Up if d.cancelled() => {}
+        Phase::Up if lent(s) => wait(s, Waiting::Release(*d, mods)),
         Phase::Up => {
-            moved(s, [d.x, d.y], mods);
-            settle_start(s);
+            moved_to(s, [d.x, d.y], mods, false);
             let Some(r) = route(s) else { return };
             let Some(&(cursor, _)) = r.cursor.as_ref() else { return };
             if r.dragging {
@@ -883,7 +823,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 }
 
 pub fn cancel(s: &mut State) {
-    settle_start(s);
+    forget_ended(s);
+    if lent(s) {
+        cancel_lent(s);
+        return;
+    }
     if let Some(r) = route(s).filter(|r| r.looping) {
         r.queue.clear();
         r.autoroute = None;
@@ -924,6 +868,19 @@ fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
+pub fn rebuilds_beside(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if !r.dragging && !r.looping)
+}
+
+pub fn board_installed(s: &mut State) {
+    let Some(r) = route(s) else { return };
+    r.bridge = None;
+    let hidden = r.preview.hidden.clone();
+    if let Some(pcb) = s.pcb.as_mut() {
+        pcb.hide(&mut s.canvases[BOARD].scene, &hidden);
+    }
+}
+
 pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;
@@ -941,7 +898,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     if routing {
         out.extend(route_hud::halos(s, &r.hud));
     }
-    for (k, item) in r.preview.items.iter().enumerate() {
+    for (k, item) in r.bridge.iter().flat_map(|bridge| &bridge.items).chain(&r.preview.items).enumerate() {
         let shows_clearance = item.clearance > 0;
         match &item.shape {
             PreviewShape::Chain { points, width } => {

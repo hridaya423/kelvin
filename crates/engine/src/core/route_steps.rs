@@ -38,6 +38,8 @@ pub(super) struct RouteSession {
     pub(super) settings: Option<RoutingSettings>,
     pub(super) ratsnest_blocked: bool,
     warm: Option<Warm>,
+    pub(super) lent_settings: Option<RoutingSettings>,
+    pub(super) generation: u64,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -73,12 +75,7 @@ impl RouteLoan {
     pub fn run(&mut self, name: &str, args: &serde_json::Value) {
         if let Some(make) = self.make.take() {
             match make.tool(&self.board) {
-                Ok(mut tool) => {
-                    if let Some(settings) = self.settings.take() {
-                        tool.change_settings(|current| *current = settings);
-                    }
-                    self.tool = Some(tool);
-                }
+                Ok(tool) => self.tool = Some(tool),
                 Err(error) => {
                     self.ran = Err(error);
                     return;
@@ -86,10 +83,19 @@ impl RouteLoan {
             }
         }
         let Some(tool) = self.tool.as_mut() else { return };
+        if let Some(settings) = self.settings.take() {
+            tool.change_settings(|current| *current = settings);
+        }
         self.ran = find_route_step(name)
             .ok_or_else(|| CommandError::UnknownCommand(name.to_string()))
             .and_then(|def| Ok((def, Args::parse(def.args, args)?)))
             .and_then(|(def, args)| (def.run)(tool, &self.board, &args));
+    }
+
+    pub fn fail(&mut self, why: &str) {
+        self.tool = None;
+        self.make = None;
+        self.ran = Err(CommandError::Refused(format!("the router stopped: {why}")));
     }
 
     pub fn give_back(self) {
@@ -107,25 +113,34 @@ impl RouteSession {
         if self.lent.is_some() || !self.tool.as_mut()?.routing_in_progress() {
             return None;
         }
-        let tool = self.tool.take()?;
+        let mut tool = self.tool.take()?;
         self.size_choice = Some(tool.size_choice());
         self.layer_pairs = Some(tool.layer_pairs());
+        self.lent_settings = Some(self.settings.clone().unwrap_or_else(|| tool.settings()));
         Some(self.loan(board, Some(tool), None))
     }
 
     pub(super) fn lend_new(&mut self, board: Arc<Board>, inputs: RouterInputs) -> Option<RouteLoan> {
-        if self.lent.is_some() || self.tool.is_some() {
+        if self.lent.is_some() {
             return None;
         }
-        let make = self.make(&board, inputs);
-        Some(self.loan(board, None, Some(make)))
+        let Some(mut tool) = self.tool.take() else {
+            let make = self.make(&board, inputs);
+            self.lent_settings = self.settings.clone();
+            return Some(self.loan(board, None, Some(make)));
+        };
+        if tool.routing_in_progress() {
+            self.tool = Some(tool);
+            return None;
+        }
+        self.lent_settings = Some(self.settings.clone().unwrap_or_else(|| tool.settings()));
+        Some(self.loan(board, Some(tool), None))
     }
 
     fn loan(&mut self, board: Arc<Board>, tool: Option<RouterTool>, make: Option<Make>) -> RouteLoan {
         let (back, lent) = channel();
         self.lent = Some(lent);
-        let settings = if make.is_some() { self.settings.take() } else { None };
-        RouteLoan { tool, make, settings, board, ran: Ok(None), back }
+        RouteLoan { tool, make, settings: self.settings.take(), board, ran: Ok(None), back }
     }
 
     pub(super) fn make(&mut self, board: &Arc<Board>, inputs: RouterInputs) -> Make {
@@ -156,15 +171,21 @@ impl RouteSession {
     }
 
     pub(super) fn reclaim(&mut self) {
-        if let Some(lent) = self.lent.take()
-            && let Ok(loan) = lent.recv()
-        {
-            let _ = self.home(loan);
+        let Some(lent) = self.lent.take() else { return };
+        match lent.recv() {
+            Ok(loan) => {
+                let _ = self.home(loan);
+            }
+            Err(_) => self.generation += 1,
         }
     }
 
     fn home(&mut self, loan: RouteLoan) -> Result<Option<String>, CommandError> {
+        self.lent_settings = None;
         self.tool = loan.tool;
+        if self.tool.is_none() {
+            self.generation += 1;
+        }
         if loan.settings.is_some() {
             self.settings = loan.settings;
         }
@@ -177,6 +198,7 @@ impl RouteSession {
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => {
                 self.lent = None;
+                self.generation += 1;
                 return None;
             }
         };
@@ -195,6 +217,7 @@ impl RouteSession {
             self.size_choice = Some(tool.size_choice());
             self.layer_pairs = Some(tool.layer_pairs());
             self.settings = Some(tool.settings());
+            self.generation += 1;
             let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(tool));
         }
     }

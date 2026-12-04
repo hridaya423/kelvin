@@ -442,3 +442,18 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `vcs::tests_history::a_restore_refuses_a_lock_file_and_an_unknown_commit`.
 - Outputs: none.
 - Decided: 2026-12-04, the v0.2 ship brief.
+
+## Lane smooth (v0.2)
+
+### Pointer moves that the router has not taken yet are coalesced to the latest
+
+- Lane: smooth (`crates/app/src/shell/tools/route/loan.rs`, `send_move`)
+- Reason class: event delivery, not router behaviour (the orchestrator's ruling I4 of round 4, 2026-12-04: "pointer coalescing under the real clock is event delivery"). The router, its steps and its outputs stay an exact port.
+- KiCad source: `pcbnew/router/pns_line_placer.cpp` line 1555 (`LINE_PLACER::Move` feeds `MOUSE_TRAIL_TRACER::AddTrailPoint`); `pcbnew/router/router_tool.cpp` `performRouting` (one `Move` per motion event that wx delivers).
+- KiCad does: it runs the router once for each motion event that reaches it. The OS already merges motion events while the program is busy: macOS keeps only the latest mouse-moved event, and Windows synthesizes `WM_MOUSEMOVE`. So the moves that KiCad's router sees already depend on how long each `Move` takes.
+- Kelvin does: in a window with the real clock, a route move runs on the router thread. While it runs, the newer pointer positions wait as one, the latest, and that one runs next. Scripted runs (`--script`, `--scene`, headless) and the command and MCP API run every move in order (`s.loads_wait`).
+- Why: a move that waits for every earlier move queues the head ever further behind the pointer on a large board (jetson: a move takes tens to hundreds of ms under load), which is the frozen route that the lane removes. KiCad's own input is merged in the same way, by the OS.
+- Evidence (the second critic's review of 2026-12-04, `critic/smooth-2.md` I4): the committed track depends on the trail. On jetson, from the same start pad to the same final pointer (double click at 796,466), scripted runs give different first segments for three paths: `dense` (120 moves) `126,101 → 129,104 → 133.417,104 → 135.892,101.525`; `single` (one move) `126,101 → 127.175,102.175 → 134.355,102.175 → 135.005,101.525`; `detour` `126,101 → 129.4,104.4 → 133.017,104.4 → 135.892,101.525`. The last four segments are equal. Real-clock runs, 3 of 3: the router took 97 to 98 of the 120 moves and committed the same track as `dense`. On a slow board the posture of the first segment can still differ from what KiCad would show for the same hand motion, because Kelvin's move takes longer than KiCad's.
+- Test: `pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows` (`crates/app/src/shell/tools/route/worker_tests.rs`): the coalesced head equals the head of a direct route over the first and the latest move.
+- Outputs: for a given sequence of moves no file, number or order differs. Scripts and the API take every move.
+- Decided: 2026-12-04, the orchestrator (round 4 of lane smooth, item 5).

@@ -67,7 +67,7 @@ mod pick;
 mod reference;
 mod measure;
 mod probe;
-mod route;
+pub(crate) mod route;
 mod route_hud;
 #[cfg(test)]
 mod rubber_tests;

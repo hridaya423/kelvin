@@ -1100,6 +1100,10 @@ impl Engine {
         Some(ran.and_then(|note| self.route_stepped("route.move", note)))
     }
 
+    pub fn route_generation(&self) -> u64 {
+        self.route.generation
+    }
+
     pub fn route_lent(&self) -> bool {
         self.route.lent.is_some()
     }
@@ -1152,8 +1156,7 @@ impl Engine {
     }
 
     pub fn route_allows_drc_violations(&mut self) -> bool {
-        self.route.reclaim();
-        if let Some(pending) = &self.route.settings {
+        if let Some(pending) = self.route.settings.as_ref().or(self.route.lent_settings.as_ref()) {
             return pending.allow_drc_violations();
         }
         self.route.tool.as_mut().is_some_and(|tool| tool.settings().allow_drc_violations())
@@ -1250,7 +1253,6 @@ impl Engine {
     }
 
     pub fn route_dynamic_ratsnest(&mut self) -> Vec<RnDynamicLine> {
-        self.route.reclaim();
         let dragged = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()).map(|(moved, offset)| (moved.to_vec(), offset));
         let Some((moved, offset)) = dragged else {
             self.clear_route_ratsnest();

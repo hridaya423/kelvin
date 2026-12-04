@@ -65,11 +65,14 @@ mod tests {
 
     #[test]
     fn the_file_explorer_setting_gets_the_quoted_file_or_falls_back_to_the_directory() {
-        let file = Path::new("D:/kelvin/shell/lib.kicad_sym");
-        assert_eq!(explorer("explorer.exe /n,/select,%F", file), Some(Explorer::Command("explorer.exe /n,/select,\"D:/kelvin/shell/lib.kicad_sym\"".to_owned())));
-        assert_eq!(explorer("files --open", file), Some(Explorer::Malformed));
-        assert_eq!(explorer("", Path::new("D:/kelvin/no-such-folder/lib.kicad_sym")), None, "a directory that does not exist is not launched");
-        assert_eq!(explorer("", Path::new("D:/kelvin/shell/lib.kicad_sym")), Some(Explorer::Directory(PathBuf::from("D:/kelvin/shell"))));
+        let folder = std::env::temp_dir().join(format!("kelvin-explorer-setting-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("lib.kicad_sym");
+        assert_eq!(explorer("explorer.exe /n,/select,%F", &file), Some(Explorer::Command(format!("explorer.exe /n,/select,\"{}\"", file.display()))));
+        assert_eq!(explorer("files --open", &file), Some(Explorer::Malformed));
+        assert_eq!(explorer("", &folder.join("no-such-folder").join("lib.kicad_sym")), None, "a directory that does not exist is not launched");
+        assert_eq!(explorer("", &file), Some(Explorer::Directory(folder.clone())));
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[cfg(windows)]

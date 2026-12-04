@@ -7,10 +7,18 @@ use crate::pcb::board::Board;
 use crate::project::first_save::BackupFailed;
 use crate::sch;
 
-use super::{DocId, EMPTY_DRAWING_SHEET_FILE, Engine, SaveError, symbol_edit};
+use super::{DocId, EMPTY_DRAWING_SHEET_FILE, Engine, SaveError, draft, symbol_edit};
 
 impl Engine {
+    fn save_allowed(&self) -> Result<(), SaveError> {
+        match self.drafting.is_some() {
+            true => Err(SaveError { path: self.design.dir.clone(), error: io::Error::other(draft::BUSY) }),
+            false => Ok(()),
+        }
+    }
+
     pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
         self.backup_before_first_save()?;
         let path = self.design.library_footprints[index].file();
@@ -20,6 +28,7 @@ impl Engine {
     }
 
     pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
         if !self.modified.contains(&doc) {
             return Ok(Vec::new());
         }
@@ -52,9 +61,13 @@ impl Engine {
 
     pub fn mark_unsaved(&mut self, doc: DocId) {
         self.modified.insert(doc);
+        if let Some(marked) = &mut self.drafting {
+            marked.insert(doc);
+        }
     }
 
     fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+        self.save_allowed()?;
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
         {
@@ -129,6 +142,7 @@ impl Engine {
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        self.save_allowed()?;
         if self.project_modified || self.empty_drawing_sheet_pending {
             self.backup_before_first_save()?;
         }

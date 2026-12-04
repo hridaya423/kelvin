@@ -12,7 +12,7 @@ mod preferences;
 mod recovery_offer;
 mod remote;
 mod secrets;
-mod sha256;
+pub mod sha256;
 mod ssh;
 mod status;
 #[cfg(test)]

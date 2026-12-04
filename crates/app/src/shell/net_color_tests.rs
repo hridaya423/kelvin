@@ -94,6 +94,12 @@ fn while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every
 
     s.clear_highlight();
     assert_eq!(colored(&s), [[1.0, 0.0, 0.0, 1.0]], "the highlight ends: the colour of the net is back");
+
+    assert_eq!(s.theme.c.appearance, crate::theme::Appearance::Porcelain);
+    s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    s.set_net(Some(code));
+    let lit = colored(&s);
+    assert!(lit.contains(&[1.0, 0.8, 0.8, 0.9]), "on the dark board the highlighted net is brighter by 0.8: {lit:?}");
 }
 
 #[test]

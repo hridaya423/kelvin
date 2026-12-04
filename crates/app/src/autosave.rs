@@ -251,7 +251,7 @@ impl State {
         if self.autosave.writing() || self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
             return false;
         }
-        let Some(engine) = self.engine.as_ref() else { return false };
+        let Some(engine) = self.engine.as_ref().filter(|engine| !engine.drafting()) else { return false };
         let revision = engine.revision();
         if engine.modified().is_empty() || self.autosave.done_at_revision == Some(revision) {
             self.autosave.due = None;

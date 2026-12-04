@@ -1,4 +1,4 @@
-const rails = { "Top and bottom": "top-bottom", "Left and right": "left-right", "All sides": "frame", None: "none" };
+const rails = { "Top/bottom": "top-bottom", "Left/right": "left-right", "All four": "frame", None: "none" };
 const report = kelvin.panel.write({
   rows: params.rows,
   columns: params.columns,

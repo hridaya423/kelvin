@@ -1,4 +1,4 @@
-const rails = { "Top and bottom": "top-bottom", "Left and right": "left-right", "All sides": "frame", None: "none" };
+const rails = { "Top/bottom": "top-bottom", "Left/right": "left-right", "All four": "frame", None: "none" };
 const plan = kelvin.panel.plan({
   rows: params.rows,
   columns: params.columns,
@@ -34,7 +34,9 @@ for (const at of plan.fiducials) {
 }
 for (const at of plan.tooling) shapes.push({ kind: "circle", at, radius: Math.round(plan.toolingDrill / 2), tone: "drill" });
 for (const problem of plan.problems) {
-  if (problem.at) shapes.push({ kind: "circle", at: problem.at, radius: mm(2), tone: "blocked" });
+  if (!problem.at) continue;
+  const failed = problem.level === "error";
+  shapes.push({ kind: "circle", at: problem.at, radius: mm(failed ? 1.5 : 0.8), tone: failed ? "blocked" : "tab" });
 }
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 const size = plan.size.map((side) => Number(toMm(side).toFixed(2)));

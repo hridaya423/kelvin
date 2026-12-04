@@ -15,6 +15,9 @@ const NAME_W: f32 = 112.0;
 const UNIT_W: f32 = 20.0;
 const RUN: &str = "plugin-run";
 const WRITTEN: usize = 5;
+const SEGMENT_PAD: f32 = 8.0;
+const SEGMENT_CHARACTER: f32 = 6.5;
+const OUTCOME_H: f32 = 280.0;
 const ASSEMBLY: &str = "ibom";
 
 fn field_key(at: usize) -> String {
@@ -217,7 +220,7 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         let pick = choice.clone();
         row().key(format!("plugin-choice{at}-{index}"))
             .h(22.0)
-            .px(8.0)
+            .px(SEGMENT_PAD)
             .items_center()
             .radius(radius::TIP)
             .fill(if on { c.active } else { Color::TRANSPARENT })
@@ -231,7 +234,6 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         .grow(1.0)
         .min_w(0.0)
         .flex_wrap()
-        .justify_end()
         .gap(2.0)
         .radius(radius::TIP)
         .focusable(true)
@@ -239,6 +241,11 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         .label(format!("{}: {}", field.param.title(), field.text.text))
         .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
         .children(parts)
+}
+
+fn fits_beside(choices: &[String]) -> bool {
+    let room = inspector::WIDTH - NAME_W - 4.0 * space::ROW_PAD;
+    choices.iter().map(|choice| choice.chars().count() as f32 * SEGMENT_CHARACTER + 2.0 * SEGMENT_PAD).sum::<f32>() <= room
 }
 
 fn field_row(at: usize, field: &Field, c: &Colors) -> El {
@@ -258,7 +265,8 @@ fn field_row(at: usize, field: &Field, c: &Colors) -> El {
             .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
             .child(label(0.0).grow(1.0))
             .child(inspector::switch(Some(field.on), c)),
-        ParamKind::Choice => base.child(label(NAME_W)).child(segments(at, field, c)),
+        ParamKind::Choice if fits_beside(&field.param.choices) => base.child(label(NAME_W)).child(segments(at, field, c).justify_end()),
+        ParamKind::Choice => col().px(space::ROW_PAD).py(4.0).gap(4.0).child(row().child(label(0.0).grow(1.0))).child(row().ml(-SEGMENT_PAD).child(segments(at, field, c))),
         kind => {
             let unit = matches!(kind, ParamKind::LengthMm | ParamKind::Int).then(|| text(if kind == ParamKind::LengthMm { "mm" } else { "" }).font(ty::LABEL).color(c.ink_muted).w(UNIT_W));
             let browse = (kind == ParamKind::File).then(|| {
@@ -330,7 +338,7 @@ fn report(s: &State, c: &Colors) -> Option<El> {
             return Some(block.child(line("The run finished with no changes.".into(), c.ink_muted, ty::LABEL)));
         }
         let picture = said.picture.as_ref().map(|picture| row().key("plugin-picture").pb(4.0).child(el().w_full().radius(radius::TIP).border(0.5, c.edge).pixels(picture).role("img").label("The result of the run")));
-        return Some(block.children(picture).children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)));
+        return Some(block.children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(picture));
     };
     let untrusted = failure.error == "plugin not trusted";
     let mut letters = failure.error.chars();
@@ -455,9 +463,10 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_edge_fade(24.0)
         .children(about)
-        .children(fields)
-        .children(super::preview::block(s, c))
-        .children(report(s, c));
+        .children(fields);
+    let outcome = report(s, c)
+        .or_else(|| super::preview::block(s, c))
+        .map(|outcome| col().key("plugin-outcome").shrink().min_h(0.0).max_h(OUTCOME_H).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(outcome));
     Some(
         surface(c)
             .key("plugin")
@@ -470,6 +479,7 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
             .label(format!("Plugin {name}"))
             .child(head)
             .child(body)
+            .children(outcome)
             .child(footer(s, plugin.is_some(), c)),
     )
 }

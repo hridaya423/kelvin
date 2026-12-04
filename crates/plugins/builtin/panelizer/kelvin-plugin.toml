@@ -31,8 +31,8 @@ default = "Mouse-bite tabs"
 [[params]]
 name = "rails"
 kind = "choice"
-choices = ["Top and bottom", "Left and right", "All sides", "None"]
-default = "Top and bottom"
+choices = ["Top/bottom", "Left/right", "All four", "None"]
+default = "Top/bottom"
 
 [[params]]
 name = "rail_mm"

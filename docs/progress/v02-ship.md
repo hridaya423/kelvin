@@ -19,7 +19,7 @@ Scope: `docs/briefs/v02-lanes.md`, section "ship". Branch `lane/ship`.
 
 ## 1. The 24 tests
 
-Full run of 2026-12-04 02:07: 1662 passed, 0 failed, 18 ignored, 1073 s. Full run on `d1bafbd3b` (with the later tests): 1666 passed, 0 failed, 18 ignored, 1105 s.
+Full run of 2026-12-04 02:07: 1662 passed, 0 failed, 18 ignored, 1073 s. Full run on `d1bafbd3b` (with the later tests): 1666 passed, 0 failed, 18 ignored, 1105 s. Two full runs on `2137c08bd` (merged with the fab lane), load average 43 to 50 from other lanes: first 1666 passed and 1 failed (`show_ratsnest_flips_...`: connectivity not built within the 60 s of its helper; it passes alone in 1 s, three times), second 1667 passed, 0 failed, 18 ignored, 1246 s.
 
 | Tests | Cause | Fix |
 | --- | --- | --- |

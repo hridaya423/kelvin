@@ -271,14 +271,13 @@ fn tick(key: String, state: (usize, usize), label: String, c: &Colors) -> El {
     let (done, all) = state;
     let full = done == all && all > 0;
     let mark = if full {
-        Some(icon(&glyphs::CHECK).size(11.0).color(c.primary_ink))
+        Some(icon(&glyphs::CHECK, 11.0).color(c.primary_ink))
     } else {
         (done > 0).then(|| el().w(7.0).h(1.5).fill(c.ink))
     };
     row()
         .key(key)
         .size(22.0, 22.0)
-        .shrink_0()
         .items_center()
         .justify_center()
         .radius(radius::TIP)
@@ -323,7 +322,7 @@ fn chips(at: usize, line: &Line, assembly: &Assembly, c: &Colors) -> El {
                 let shown = s.native.assembly.as_ref().is_some_and(|assembly| assembly.only.as_deref() == Some(reference.as_str()));
                 if shown { s.mark_reference(ticked.clone()) } else { s.choose_line(at, Some(reference.clone())) }
             })
-            .children(done.then(|| icon(&glyphs::CHECK).size(10.0).color(c.ink_muted)))
+            .children(done.then(|| icon(&glyphs::CHECK, 10.0).color(c.ink_muted)))
             .child(text(placed.reference.clone()).font(ty::MONO).color(if done { c.ink_muted } else { c.ink }))
     });
     row().pl(30.0).pb(6.0).gap(4.0).flex_wrap().children(chips).children((more > 0).then(|| row().h(22.0).items_center().child(text(format!("and {more} more: search a reference")).font(ty::LABEL).color(c.ink_muted))))
@@ -344,7 +343,7 @@ fn line_row(at: usize, assembly: &Assembly, c: &Colors) -> El {
         .child(
             col().min_w(0.0)
                 .grow(1.0)
-                .child(row().gap(6.0).items_center().child(text(value.clone()).font(ty::BODY_MEDIUM).color(ink).truncate()).children(tag).child(spacer()).child(text(format!("\u{d7}{all}")).font(ty::FIGURE).color(c.ink_muted).shrink_0()))
+                .child(row().gap(6.0).items_center().child(text(value.clone()).font(ty::BODY_MEDIUM).color(ink).truncate()).children(tag).child(spacer()).child(text(format!("\u{d7}{all}")).font(ty::FIGURE).color(c.ink_muted)))
                 .child(text(listed(line, assembly)).font(ty::MONO).color(c.ink_muted).truncate())
                 .child(text(line.footprint.clone()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(line.footprint.clone())),
         );

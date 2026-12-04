@@ -451,3 +451,26 @@ fn a_test_refuses_to_copy_a_crowded_design_folder() {
     let failure = crate::testing::copy_design(&dir.join("board.kicad_pcb")).err().expect("a folder with more than 5,000 entries is refused");
     assert_eq!(failure.error, "the design folder is too large to copy");
 }
+
+fn panelize(engine: &mut Engine, params: Value) -> Outcome {
+    let plugin = crate::builtin::all().into_iter().find(|plugin| plugin.manifest.id == "panelizer").unwrap();
+    let params = params.as_object().unwrap().clone();
+    let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    Runner::default().run(engine, &plugin, invocation).unwrap()
+}
+
+#[test]
+fn the_panelizer_writes_a_panel_beside_the_board_and_keeps_other_files() {
+    let mut engine = engine("panel");
+    let folder = engine.design().dir.clone();
+    let done = value(panelize(&mut engine, json!({ "rows": 1, "columns": 2 })));
+    assert_eq!(done["drc"]["new"], json!(0), "{done}");
+    assert_eq!(done["clean"], json!(true), "{done}");
+    let panel = std::fs::read_to_string(folder.join("t-panel.kicad_pcb")).unwrap();
+    assert!(panel.contains("\"R1_1\"") && panel.contains("\"R1_2\"") && panel.contains("KELVIN_PANEL"));
+    assert!(folder.join("t-panel.kicad_pro").is_file());
+    assert!(!engine.can_undo());
+    value(panelize(&mut engine, json!({ "rows": 1, "columns": 2 })));
+    std::fs::write(folder.join("t-panel.kicad_pcb"), BOARD).unwrap();
+    assert!(error(panelize(&mut engine, json!({ "rows": 1, "columns": 2 }))).contains("not a panel Kelvin wrote"));
+}

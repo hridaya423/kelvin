@@ -32,7 +32,7 @@ impl State {
             return false;
         }
         if now - panel.looking.since >= SETTLE {
-            self.look();
+            self.preview_now();
         }
         if let Some(wake) = &self.waker {
             wake();
@@ -51,7 +51,7 @@ impl State {
         Some(format!("{} {revision} {values} {:?}", panel.id, self.selected_references()))
     }
 
-    pub(super) fn look(&mut self) {
+    pub(super) fn preview_now(&mut self) {
         let Some(panel) = &self.native.panel else { return };
         let Some(plugin) = self.native.plugin(&panel.id).cloned() else { return };
         let values = self.plugin_values(panel);

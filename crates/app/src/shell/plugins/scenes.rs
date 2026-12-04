@@ -100,7 +100,7 @@ fn built_in(s: &mut State, id: &str, values: &[(&str, &str)]) {
 }
 
 fn looked(s: &mut State) {
-    s.look();
+    s.preview_now();
     s.show_whole_preview();
 }
 

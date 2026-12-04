@@ -5,7 +5,7 @@ use crate::pcb::board_outline::board_polygon_outlines;
 
 use super::super::canvas::{Canvas, Rgb};
 use super::super::{FabError, assembly::Part, assembly::parts};
-use super::{geometry, groups};
+use super::{geometry, grouped, shown as listed_parts};
 
 const WIDTH: u32 = 1600;
 const MARGIN: i64 = 32;
@@ -143,8 +143,8 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
 
 pub fn sheet(board: &Board, path: &Path) -> Result<Vec<u8>, FabError> {
     let all = parts(board, path);
-    let listed: Vec<&Part> = all.iter().filter(|part| part.has_pads || !part.excluded_from_bom).collect();
-    let (lines, _) = groups(&listed);
+    let listed = listed_parts(&all);
+    let (lines, _) = grouped(&listed);
     let fitted = listed.iter().filter(|part| !part.excluded_from_bom && !part.dnp).count();
     let shown = lines.len().min(ROWS);
     let table_top = HEAD + VIEW + 20;
@@ -161,13 +161,12 @@ pub fn sheet(board: &Board, path: &Path) -> Result<Vec<u8>, FabError> {
     for (x, width, title) in columns {
         canvas.fitted_text(x as f64, (table_top + 22) as f64, 13.0, width as f64, MUTED, title);
     }
-    for (row, line) in lines.iter().take(shown).enumerate() {
+    for (row, (first, members)) in lines.iter().take(shown).enumerate() {
         let y = table_top + 40 + ROW * row as i64;
         canvas.fill(MARGIN + 16, y, i64::from(WIDTH) - 2 * MARGIN - 32, 1, RULE);
-        let refs: Vec<&str> = line["refs"].as_array().into_iter().flatten().filter_map(|at| at.as_u64()).map(|at| listed[at as usize].reference.as_str()).collect();
+        let refs: Vec<&str> = members.iter().map(|&at| listed[at].reference.as_str()).collect();
         let quantity = refs.len().to_string();
-        let footprint = line["footprint"].as_str().unwrap_or_default();
-        let cells = [quantity.as_str(), line["value"].as_str().unwrap_or_default(), footprint, &refs.join(", ")];
+        let cells = [quantity.as_str(), first.value.as_str(), first.footprint.as_str(), &refs.join(", ")];
         for ((x, width, _), cell) in columns.into_iter().zip(cells) {
             canvas.fitted_text(x as f64, (y + ROW / 2 + 1) as f64, 13.0, width as f64, INK, cell);
         }

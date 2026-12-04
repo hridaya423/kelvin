@@ -86,10 +86,13 @@ fn kicad_control_openproject_and_opendemoproject_ask_with_the_right_start_folder
     assert_eq!(s.manager.ask, Some(Ask::OpenDemo));
 
     let project = Path::new("C:/work/board/board.kicad_pro");
-    assert_eq!(open_directory(Ask::OpenProject, Some(project)), Some(PathBuf::from("C:/work/board")), "the dialog starts in the folder of the open project");
-    if let Some(demos) = open_directory(Ask::OpenDemo, Some(project)) {
-        assert!(demos.ends_with("demos"), "the demo dialog starts in the demos folder of the stock data");
-    }
+    let stock = Scratch::new("stock");
+    let folder = Some(PathBuf::from("C:/work/board"));
+    assert_eq!(open_directory(Ask::OpenProject, Some(project), Some(stock.0.clone())), folder, "the dialog starts in the folder of the open project");
+    assert_eq!(open_directory(Ask::OpenDemo, Some(project), Some(stock.0.clone())), folder, "an install without demos starts the demo dialog in the folder of the open project");
+    stock.file("demos/pic_programmer/pic_programmer.kicad_pro", "{}");
+    assert_eq!(open_directory(Ask::OpenProject, Some(project), Some(stock.0.clone())), folder);
+    assert_eq!(open_directory(Ask::OpenDemo, Some(project), Some(stock.0.clone())), Some(stock.0.join("demos")), "the demo dialog starts in the demos folder of the stock data");
 }
 
 #[test]

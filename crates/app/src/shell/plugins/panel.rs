@@ -325,8 +325,12 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
     let (name, kind, description) = match plugin {
         Some(plugin) => {
             let language = if plugin.manifest.runtime == Runtime::Python { "Python" } else { "JavaScript" };
-            let scope = if plugin.scope == Scope::Project { "Project" } else { "User" };
-            (plugin.manifest.name.clone(), format!("{scope} plugin \u{b7} {language}"), plugin.manifest.description.clone())
+            let kind = match plugin.scope {
+                Scope::BuiltIn => "Built into Kelvin".to_string(),
+                Scope::Project => format!("Project plugin \u{b7} {language}"),
+                Scope::User => format!("User plugin \u{b7} {language}"),
+            };
+            (plugin.manifest.name.clone(), kind, plugin.manifest.description.clone())
         }
         None => (panel.id.clone(), "Plugin".to_string(), String::new()),
     };

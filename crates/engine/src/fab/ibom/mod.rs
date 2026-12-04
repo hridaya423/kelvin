@@ -1,4 +1,7 @@
 mod geometry;
+mod sheet;
+
+pub use sheet::sheet;
 
 use std::collections::HashMap;
 use std::io::Write;

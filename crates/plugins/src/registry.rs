@@ -4,11 +4,13 @@ use std::time::SystemTime;
 
 use kelvin_engine::settings::settings_manager::{Platform, calculate_user_settings_path};
 
+use crate::builtin;
 use crate::error::Failure;
 use crate::manifest::{FILE_NAME, Manifest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
+    BuiltIn,
     User,
     Project,
 }
@@ -16,6 +18,7 @@ pub enum Scope {
 impl Scope {
     pub fn name(self) -> &'static str {
         match self {
+            Scope::BuiltIn => "built-in",
             Scope::User => "user",
             Scope::Project => "project",
         }
@@ -28,6 +31,7 @@ pub struct Plugin {
     pub dir: PathBuf,
     pub scope: Scope,
     pub source: String,
+    pub preview: Option<String>,
     pub stamp: Stamp,
 }
 
@@ -72,13 +76,16 @@ impl Plugin {
         };
         let manifest = Manifest::parse(&read(FILE_NAME)?)?;
         let resolved = |path: &Path| std::fs::canonicalize(path).ok();
-        if let (Some(entry), Some(folder)) = (resolved(&dir.join(&manifest.entry)), resolved(dir))
-            && !entry.starts_with(&folder)
-        {
-            return Err(Failure::new("bad manifest", format!("{FILE_NAME} entry"), format!("{} is a link out of the plugin folder", manifest.entry), "keep the script inside the plugin folder"));
+        for script in std::iter::once(&manifest.entry).chain(&manifest.preview) {
+            if let (Some(file), Some(folder)) = (resolved(&dir.join(script)), resolved(dir))
+                && !file.starts_with(&folder)
+            {
+                return Err(Failure::new("bad manifest", format!("{FILE_NAME} entry"), format!("{script} is a link out of the plugin folder"), "keep the script inside the plugin folder"));
+            }
         }
         let source = read(&manifest.entry)?;
-        Ok(Plugin { manifest, dir: dir.to_path_buf(), scope, source, stamp })
+        let preview = manifest.preview.as_deref().map(read).transpose()?;
+        Ok(Plugin { manifest, dir: dir.to_path_buf(), scope, source, preview, stamp })
     }
 }
 
@@ -130,17 +137,23 @@ struct Found {
 pub struct Registry {
     roots: Vec<(PathBuf, Scope)>,
     found: BTreeMap<PathBuf, Found>,
+    builtin: Vec<Plugin>,
 }
 
 impl Registry {
     pub fn new(project: Option<&Path>) -> Registry {
-        Registry::at(project.map(project_plugins), user_plugins())
+        Registry::at(project.map(project_plugins), user_plugins()).with_builtins()
+    }
+
+    pub fn with_builtins(mut self) -> Registry {
+        self.builtin = builtin::all();
+        self
     }
 
     pub fn at(project: Option<PathBuf>, user: PathBuf) -> Registry {
         let mut roots = vec![(user, Scope::User)];
         roots.extend(project.map(|dir| (dir, Scope::Project)));
-        let mut registry = Registry { roots, found: BTreeMap::new() };
+        let mut registry = Registry { roots, found: BTreeMap::new(), builtin: Vec::new() };
         registry.refresh();
         registry
     }
@@ -181,11 +194,11 @@ impl Registry {
     }
 
     pub fn plugins(&self) -> Vec<&Plugin> {
-        let mut chosen: BTreeMap<&str, &Plugin> = BTreeMap::new();
+        let mut chosen: BTreeMap<&str, &Plugin> = self.builtin.iter().map(|plugin| (plugin.manifest.id.as_str(), plugin)).collect();
         for found in self.found.values() {
             let Ok(plugin) = &found.plugin else { continue };
             let slot = chosen.entry(plugin.manifest.id.as_str()).or_insert(plugin);
-            if found.scope == Scope::Project {
+            if found.scope == Scope::Project || slot.scope == Scope::BuiltIn {
                 *slot = plugin;
             }
         }

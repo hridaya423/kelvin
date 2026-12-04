@@ -12,6 +12,9 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, Palette, ViewOptions};
 use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, build_sheet_scene, sheet_nets};
 use kelvin_render::{Emphasis, render_rgba};
+use kelvin_engine::fab::canvas::Canvas;
+use kelvin_plugins::preview::{Preview, Shape, Tone};
+use kelvin_plugins::{Band, Failure, Image, stack};
 
 const PANEL_PIXELS: f64 = 1100.0;
 const GAP: u32 = 12;
@@ -23,6 +26,7 @@ const MARK_PAD: i64 = 2;
 const MARK_WIDTH: i64 = 2;
 const MARK_SMALLEST: i64 = 7;
 
+#[derive(Clone)]
 pub struct Picture {
     rgba: Vec<u8>,
     size: (u32, u32),
@@ -52,14 +56,18 @@ impl Camera {
     }
 
     pub fn of(engine: &Engine) -> Option<Camera> {
+        let (lo, hi) = Camera::extent(engine)?;
+        Some(Camera::framing(lo, hi))
+    }
+
+    fn extent(engine: &Engine) -> Option<(V2, V2)> {
         let (_, board) = engine.design().board.as_ref()?;
         let outline = board_outline_loops(board, board.design.max_error)
             .into_iter()
             .flatten()
             .map(|p| (p, p))
             .reduce(|(a, b), (c, d)| (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(b.x.max(d.x), b.y.max(d.y))));
-        let (lo, hi) = outline.or_else(|| scene_of(engine, 1e-5)?.bounds())?;
-        Some(Camera::framing(lo, hi))
+        outline.or_else(|| scene_of(engine, 1e-5)?.bounds())
     }
 
     pub fn picture(&self, engine: &Engine) -> Option<Picture> {
@@ -96,6 +104,10 @@ impl Camera {
                 paint(right - line, y);
             }
         }
+    }
+
+    pub fn encode(&self, picture: &Picture) -> Vec<u8> {
+        png_of(&picture.rgba, picture.size)
     }
 
     pub fn compare(&self, mut before: Picture, mut after: Picture, old: &Boxes, new: &Boxes, diff: &Diff) -> Vec<u8> {
@@ -190,13 +202,93 @@ pub fn side_by_side(before: &Picture, after: &Picture) -> Vec<u8> {
             rgba[start..start + line.len()].copy_from_slice(line);
         }
     }
+    png_of(&rgba, (width, height))
+}
+
+fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
     let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, width, height);
+    let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
     let mut writer = encoder.write_header().expect("PNG header into memory");
-    writer.write_image_data(&rgba).expect("PNG data into memory");
+    writer.write_image_data(rgba).expect("PNG data into memory");
     writer.finish().expect("PNG end into memory");
     png
+}
+
+fn tone(tone: Tone) -> ([u8; 3], f64) {
+    match tone {
+        Tone::Add => ([64, 255, 120], 0.75),
+        Tone::Halo => ([64, 255, 120], 0.10),
+        Tone::Blocked => ([255, 86, 86], 0.35),
+        Tone::Outline => ([232, 236, 240], 0.10),
+        Tone::Cut => ([255, 190, 40], 0.18),
+        Tone::Tab => ([96, 176, 255], 0.35),
+        Tone::Drill => ([255, 120, 220], 0.55),
+        Tone::Mark => ([255, 220, 90], 0.45),
+    }
+}
+
+pub fn preview(engine: &Engine, shown: &Preview) -> Option<Vec<u8>> {
+    let (mut lo, mut hi) = Camera::extent(engine)?;
+    if let Some([left, top, right, bottom]) = shown.bounds() {
+        let clamp = |value: i64| value.clamp(i64::from(i32::MIN / 2), i64::from(i32::MAX / 2)) as i32;
+        lo = V2::new(lo.x.min(clamp(left)), lo.y.min(clamp(top)));
+        hi = V2::new(hi.x.max(clamp(right)), hi.y.max(clamp(bottom)));
+    }
+    let camera = Camera::framing(lo, hi);
+    let picture = camera.picture(engine)?;
+    let mut canvas = Canvas::new(picture.size.0, picture.size.1, [0, 0, 0]);
+    canvas.rgba(0, 0, picture.size.0, &picture.rgba);
+    let at = |[x, y]: [i64; 2]| {
+        let to = |value: i64, center: f64, size: u32| (value as f64 - center) * camera.pixels_per_iu + f64::from(size) / 2.0;
+        (to(x, camera.center[0], picture.size.0), to(y, camera.center[1], picture.size.1))
+    };
+    let scale = camera.pixels_per_iu;
+    for shape in &shown.shapes {
+        match shape {
+            Shape::Circle { at: centre, radius, tone: kind, fill } => {
+                let (color, alpha) = tone(*kind);
+                let (centre, radius) = (at(*centre), (*radius as f64 * scale).max(1.5));
+                if *fill {
+                    canvas.disc(centre, radius, color, alpha);
+                }
+                canvas.circle(centre, radius, if *kind == Tone::Halo { 0.8 } else { 1.4 }, color);
+            }
+            Shape::Path { points, tone: kind, closed, fill, width } => {
+                let (color, alpha) = tone(*kind);
+                let points: Vec<(f64, f64)> = points.iter().map(|&point| at(point)).collect();
+                if *fill {
+                    canvas.polygon(&points, color, alpha);
+                }
+                let width = (*width as f64 * scale).max(1.4);
+                for pair in points.windows(2) {
+                    canvas.line(pair[0], pair[1], width, color);
+                }
+                if *closed && points.len() > 2 {
+                    canvas.line(points[points.len() - 1], points[0], width, color);
+                }
+            }
+            Shape::Label { at: place, text, tone: kind } => {
+                let (x, y) = at(*place);
+                canvas.text(x - canvas.text_width(text, 15.0) / 2.0, y, 15.0, tone(*kind).0, text);
+            }
+        }
+    }
+    canvas.png().ok()
+}
+
+pub fn compose(first: Option<Vec<u8>>, bands: &[(&str, Option<Vec<u8>>)]) -> Result<Option<Vec<u8>>, Failure> {
+    let decode = |png: &[u8]| Image::decode(png).map_err(|cause| Failure::new("cannot compose the picture", "", cause, ""));
+    let images: Vec<(&str, Image)> = bands.iter().filter_map(|(title, png)| png.as_deref().map(|png| decode(png).map(|image| (*title, image)))).collect::<Result<_, _>>()?;
+    let Some(first) = first else {
+        return Ok(bands.iter().rev().find_map(|(_, png)| png.clone()));
+    };
+    if images.is_empty() {
+        return Ok(Some(first));
+    }
+    let first = decode(&first)?;
+    let bands: Vec<Band> = images.iter().map(|(title, image)| Band { title, note: "", image }).collect();
+    stack(&first, &bands).map(Some).map_err(|cause| Failure::new("cannot compose the picture", "", cause, ""))
 }

@@ -2396,6 +2396,8 @@ name = "kelvin-plugins"
 version = "0.2.0"
 dependencies = [
  "kelvin-engine",
+ "kelvin-render",
+ "png 0.18.1",
  "rquickjs",
  "serde",
  "serde_json",

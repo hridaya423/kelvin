@@ -204,7 +204,7 @@ fn python(runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body:
     std::fs::write(dir.join("plugin.py"), format!("def run(kelvin, params):\n{body}")).unwrap();
     let plugin = Plugin::load(dir, Scope::User).unwrap();
     let limits = Limits { cpu: Duration::from_secs(1), ..crate::python::limits() };
-    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits) };
+    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits), external: false };
     runner.run(engine, &plugin, invocation).unwrap()
 }
 
@@ -401,7 +401,7 @@ fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
     let plugin = Plugin::load(&dir, Scope::User).unwrap();
     let params = serde_json::Map::new();
     for _ in 0..2 {
-        let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None };
+        let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
         assert_eq!(value(runner.run(&mut engine, &plugin, invocation).unwrap()), json!(1));
     }
     let released = error(python(&mut runner, &mut engine, &dir, "    kelvin._call('release')"));
@@ -419,7 +419,8 @@ fn testing_honours_the_trust_of_a_project_plugin() {
     let marker = project.join("PWNED");
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), format!("open({:?}, 'w').write('x')\ndef run(kelvin, params):\n    return 1\n", marker.display().to_string())).unwrap();
-    let refused = crate::test(&mut Runner::default(), &dir, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
+    let evil = Plugin::load(&dir, Scope::Project).unwrap();
+    let refused = crate::test(&mut Runner::default(), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
     assert!(refused.to_string().contains("not trusted"), "{refused}");
     assert!(!marker.exists());
 }

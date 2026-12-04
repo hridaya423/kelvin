@@ -1,6 +1,6 @@
 pub mod assembly;
 pub mod bundle;
-mod canvas;
+pub mod canvas;
 pub mod checks;
 pub mod house;
 mod house_rules;

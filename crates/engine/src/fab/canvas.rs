@@ -47,6 +47,13 @@ impl Canvas {
         }
     }
 
+    pub fn rgba(&mut self, x: i64, y: i64, width: u32, pixels: &[u8]) {
+        for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+            let (column, row) = (index as u32 % width, index as u32 / width);
+            self.blend(x + i64::from(column), y + i64::from(row), [pixel[0], pixel[1], pixel[2]], f64::from(pixel[3]) / 255.0);
+        }
+    }
+
     pub fn line(&mut self, a: (f64, f64), b: (f64, f64), width: f64, color: Rgb) {
         let radius = width / 2.0;
         let (left, right) = ((a.0.min(b.0) - radius - 1.0).floor() as i64, (a.0.max(b.0) + radius + 1.0).ceil() as i64);
@@ -61,6 +68,53 @@ impl Canvas {
                 self.blend(column, row, color, radius + 0.5 - distance);
             }
         }
+    }
+
+    pub fn polygon(&mut self, points: &[(f64, f64)], color: Rgb, alpha: f64) {
+        if points.len() < 3 {
+            return;
+        }
+        let top = points.iter().map(|point| point.1).fold(f64::MAX, f64::min).floor().max(0.0) as i64;
+        let bottom = (points.iter().map(|point| point.1).fold(f64::MIN, f64::max).ceil() as i64).min(i64::from(self.height));
+        for row in top..=bottom {
+            let mut covered = std::collections::BTreeMap::<i64, f64>::new();
+            for sample in 0..4 {
+                let y = row as f64 + (f64::from(sample) + 0.5) / 4.0;
+                let mut crossings: Vec<f64> = (0..points.len())
+                    .filter_map(|index| {
+                        let (a, b) = (points[index], points[(index + 1) % points.len()]);
+                        ((a.1 <= y) != (b.1 <= y)).then(|| a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0))
+                    })
+                    .collect();
+                crossings.sort_by(f64::total_cmp);
+                for pair in crossings.chunks_exact(2) {
+                    let (from, to) = (pair[0].max(0.0), pair[1].min(f64::from(self.width)));
+                    for column in from.floor() as i64..=to.floor() as i64 {
+                        let part = (to.min(column as f64 + 1.0) - from.max(column as f64)).max(0.0);
+                        *covered.entry(column).or_default() += part / 4.0;
+                    }
+                }
+            }
+            for (column, part) in covered {
+                self.blend(column, row, color, part * alpha);
+            }
+        }
+    }
+
+    pub fn circle(&mut self, centre: (f64, f64), radius: f64, width: f64, color: Rgb) {
+        let steps = (radius.max(2.0) * 2.0).ceil().min(180.0) as u32;
+        let at = |step: u32| {
+            let (sin, cos) = (f64::from(step) / f64::from(steps) * std::f64::consts::TAU).sin_cos();
+            (centre.0 + radius * cos, centre.1 + radius * sin)
+        };
+        for step in 0..steps {
+            self.line(at(step), at(step + 1), width, color);
+        }
+    }
+
+    pub fn disc(&mut self, centre: (f64, f64), radius: f64, color: Rgb, alpha: f64) {
+        let points: Vec<(f64, f64)> = (0..48).map(|step| (f64::from(step) / 48.0 * std::f64::consts::TAU).sin_cos()).map(|(sin, cos)| (centre.0 + radius * cos, centre.1 + radius * sin)).collect();
+        self.polygon(&points, color, alpha);
     }
 
     fn attributes(size: f64) -> TextAttributes {

@@ -102,6 +102,34 @@ class Board:
     def zones_at(self, points):
         return self._call("zones_at", {"points": points})
 
+    def stitch_plan(self, **options):
+        return self._call("stitch_plan", options)
+
+    def pours(self, net):
+        return self._call("pours", {"net": net})
+
+
+class Export:
+    def __init__(self, call):
+        self._call = call
+
+    def fab(self, **options):
+        return self._call("export_fab", options)
+
+    def ibom(self, **options):
+        return self._call("export_ibom", options)
+
+    def model(self, **options):
+        return self._call("export_model", options)
+
+
+class Blender:
+    def __init__(self, call):
+        self._call = call
+
+    def open(self, **options):
+        return self._call("blender_open", options)
+
 
 class Kelvin:
     KelvinError = KelvinError
@@ -112,6 +140,8 @@ class Kelvin:
 
     def __init__(self):
         self.board = Board(self._call)
+        self.export = Export(self._call)
+        self.blender = Blender(self._call)
         self.drc = Drc(self._call)
 
     def _call(self, op, args=None):

@@ -77,6 +77,19 @@ type Place = string | [number, number];
 /** One row of kelvin.find; the fields depend on the kind, such as ref, value, x, y, side for parts (mm). */
 type Row = Record<string, string | number | boolean>;
 
+/**
+ * kelvin.export: file outputs. Each writes inside the project folder, needs files.write, and writes nothing
+ * in a preview. Paths are relative to the project folder. A run that writes files lists them in its reply.
+ */
+interface KelvinExport {
+  /** kelvin.export.fab: Gerbers, drill files, zip, BOM, placement file, preflight sheet (with a 3D view) and report for a board house: "jlcpcb", "pcbway" or "oshpark". */
+  fab(options: { house: string; smd_only?: boolean; drc?: boolean; refill?: boolean; view3d?: boolean; folder?: string }): { house: string; folder: string; files: string[]; bom_lines: number; placements: number; passed: number; warnings: number; failed: number; problems: { level: "warn" | "fail"; check: string; detail: string }[] };
+  /** kelvin.export.ibom: one offline HTML assembly view with its BOM. */
+  ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
+  /** kelvin.export.model: a binary glTF (.glb) or a .pcb3d archive of the board. */
+  model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
+}
+
 declare namespace kelvin {
 
   /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
@@ -164,7 +177,24 @@ declare namespace kelvin {
 
     /** For each point, the filled copper zones that cover it, one entry per net and layer. */
     function zonesAt(points: [number, number][]): { net: string; layer: string }[][];
+
+    /** The copper zones of a net, one per distinct outline. */
+    function pours(net: string): { id: string; name: string; layers: string[] }[];
+
+    /**
+     * Where board.stitch_vias would try a via, without running DRC: places are [x, y, fits] in nm.
+     * Along the board edge for net, or along the outline of the zone id.
+     */
+    function stitchPlan(options: { net?: string; zone?: string; spacing?: number; offset?: number; diameter?: number; drill?: number }): { places: [number, number, boolean][]; diameter: number; drill: number; offset: number; clearance: number };
   }
+
+  const blender: {
+    /**
+     * Writes a studio lighting and camera script beside a model and, when Blender is installed, renders it in
+     * the background (render) or opens Blender with it (open). Needs files.write and programs.open.
+     */
+    open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string };
+  };
 
   function log(...values: any[]): void;
 }

@@ -6,13 +6,16 @@ use serde_json::{Value, json};
 
 use crate::clock::Limits;
 use crate::error::Failure;
+use crate::export;
 use crate::facade;
 use crate::logs::LogSink;
+use crate::outputs::{Outputs, Reach};
 use crate::policy::{self, Permission, Permissions};
 use crate::reads::{self, Check, PartKind};
 use crate::reference;
 use crate::registry::Plugin;
-use crate::run::Script;
+use crate::run::{Mode, Script};
+use crate::stitch;
 
 pub(crate) struct HostState {
     pub(crate) draft: Draft,
@@ -25,10 +28,12 @@ pub(crate) struct HostState {
     pub(crate) limits: Limits,
     pub(crate) calls: usize,
     pub(crate) changes: usize,
+    pub(crate) reach: Reach,
+    pub(crate) outputs: Outputs,
 }
 
 impl HostState {
-    pub(crate) fn new(engine: &mut Engine, script: &Script, logs: LogSink) -> Result<HostState, Failure> {
+    pub(crate) fn new(engine: &mut Engine, script: &Script, mode: Mode, logs: LogSink) -> Result<HostState, Failure> {
         let draft = engine.begin_draft().map_err(|busy| Failure::new("the design is busy", &script.label, busy.to_string(), "run it again when the other run ends"))?;
         Ok(HostState {
             draft,
@@ -41,6 +46,8 @@ impl HostState {
             limits: script.limits,
             calls: 0,
             changes: 0,
+            reach: Reach { external: script.external, dry: mode == Mode::Preview, reads: script.reads.clone() },
+            outputs: Outputs::default(),
         })
     }
 }
@@ -157,6 +164,39 @@ impl Host<'_> {
             "drc_local" => {
                 permissions.require(Permission::BoardRead, "kelvin.drc.local")?;
                 facade::drc_local(self.engine, parse(op, args)?)
+            }
+            "stitch_plan" => {
+                permissions.require(Permission::BoardRead, "kelvin.board.stitchPlan")?;
+                stitch::stitch_plan(self.engine, parse(op, args)?)
+            }
+            "pours" => {
+                permissions.require(Permission::BoardRead, "kelvin.board.pours")?;
+                let net = args["net"].as_str().unwrap_or_default().to_string();
+                stitch::pours(self.engine, &net)
+            }
+            "export_fab" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.fab")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.fab")?;
+                let args = parse(op, args)?;
+                export::fab(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "export_ibom" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.ibom")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.ibom")?;
+                let args = parse(op, args)?;
+                export::ibom(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "export_model" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.model")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
+                let args = parse(op, args)?;
+                export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "blender_open" => {
+                permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
+                permissions.require(Permission::FilesWrite, "kelvin.blender.open")?;
+                let args = parse(op, args)?;
+                export::blender(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),

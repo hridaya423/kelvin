@@ -52,7 +52,7 @@ impl State {
         let callable = self.native.callable();
         self.settle_tools();
         let Some(engine) = self.engine.as_mut() else { return };
-        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None };
+        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None, external: self.waker.is_some() };
         match self.native.runner.start(engine, &plugin, invocation) {
             Ok(session) => {
                 let name = plugin.manifest.name.clone();

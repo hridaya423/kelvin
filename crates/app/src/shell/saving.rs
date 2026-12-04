@@ -195,7 +195,6 @@ mod tests {
     fn copied(name: &str) -> Option<PathBuf> {
         let source = Path::new(PIC);
         if !source.is_dir() {
-            eprintln!("skipped: no reference project at {PIC}; run scripts/test-refs.sh");
             return None;
         }
         let directory = std::env::temp_dir().join(format!("kelvin-saving-{name}-{}", std::process::id()));
@@ -214,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready() {
-        let Some(directory) = copied("waits") else { return };
+        let Some(directory) = copied("waits") else { return crate::test_skip::skipped() };
         let before = std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap();
         let lock = directory.join(".history").join(".repo.lock");
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();

@@ -13,7 +13,7 @@ fn texts(s: &State) -> Vec<(String, [i64; 2])> {
 
 #[test]
 fn a_symbol_text_follows_the_cursor_after_its_form_and_the_second_click_places_it_once() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let known = texts(&s);
     let before = known.len();
@@ -43,7 +43,7 @@ fn a_symbol_text_follows_the_cursor_after_its_form_and_the_second_click_places_i
 
 #[test]
 fn escape_while_a_symbol_text_follows_the_cursor_drops_the_text_and_keeps_the_tool() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let before = texts(&s).len();
     super::symbol_draw_scene(&mut s, SymbolDrawKind::Text, &[(5080, 5080)], (5080, 5080));
@@ -59,7 +59,7 @@ fn escape_while_a_symbol_text_follows_the_cursor_drops_the_text_and_keeps_the_to
 
 #[test]
 fn a_symbol_text_box_takes_its_corners_from_two_clicks_and_its_text_from_the_form() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "text_box").count();
     let before = count(&s);
@@ -75,7 +75,7 @@ fn a_symbol_text_box_takes_its_corners_from_two_clicks_and_its_text_from_the_for
 
 #[test]
 fn imported_graphics_of_the_symbol_editor_follow_the_pointer_and_the_click_places_them_in_one_step() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     let dir = std::env::temp_dir().join(format!("kelvin-import-symbol-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -101,7 +101,7 @@ fn imported_graphics_of_the_symbol_editor_follow_the_pointer_and_the_click_place
 
 #[test]
 fn a_new_symbol_text_starts_with_the_default_text_size_of_the_symbol_editor_settings() {
-    let Some(mut s) = editor() else { return };
+    let Some(mut s) = editor() else { return crate::test_skip::skipped() };
     s.open_library_symbol("Device:R".into(), true);
     s.ui.symbol_editor.defaults_text_size = 80;
     super::symbol_draw_scene(&mut s, SymbolDrawKind::Text, &[(5080, 5080)], (5080, 5080));

@@ -22,7 +22,7 @@ fn centre(rect: [f32; 4]) -> (f32, f32) {
 
 #[test]
 fn a_right_press_opens_the_menu_at_once_and_a_release_over_an_item_after_a_drag_chooses_it() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 0);
     settle(&mut rt, 0.1);
     rt.secondary_down(at.0, at.1);
@@ -49,7 +49,7 @@ fn item_is_a_submenu(rt: &mut rune::Runtime<State>) -> bool {
 
 #[test]
 fn a_plain_right_click_with_the_setting_none_opens_the_menu_on_the_press_and_leaves_it_open() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 0);
     settle(&mut rt, 0.1);
     rt.secondary_down(at.0, at.1);
@@ -62,7 +62,7 @@ fn a_plain_right_click_with_the_setting_none_opens_the_menu_on_the_press_and_lea
 
 #[test]
 fn with_the_pan_setting_the_menu_still_opens_on_the_release() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 2);
     settle(&mut rt, 0.1);
     rt.secondary_down(at.0, at.1);
@@ -99,7 +99,7 @@ fn open_context_menu(rt: &mut rune::Runtime<State>) {
 
 #[test]
 fn a_submenu_opens_when_the_pointer_rests_on_its_row_and_closes_when_it_rests_on_another_row() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     open_context_menu(&mut rt);
     let sub = first_submenu_row(&mut rt);
     let plain = first_plain_row(&mut rt);
@@ -125,7 +125,7 @@ fn a_submenu_opens_when_the_pointer_rests_on_its_row_and_closes_when_it_rests_on
 
 #[test]
 fn a_click_opens_a_submenu_at_once_and_a_second_click_leaves_it_open() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     open_context_menu(&mut rt);
     let sub = first_submenu_row(&mut rt);
     let on_sub = centre(rect_of(&rt, &format!("context-menu-{sub}")));
@@ -183,7 +183,7 @@ fn no_path_of_the_selection_menu_repeats_a_title_or_the_first_word_of_its_parent
 
 #[test]
 fn the_third_level_of_a_menu_never_covers_the_rows_of_the_second_level_at_1280_by_720() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     for x in (20..1100).step_by(120) {
         rt.update(|s: &mut State, _| {
             s.palette.menu = None;
@@ -192,13 +192,13 @@ fn the_third_level_of_a_menu_never_covers_the_rows_of_the_second_level_at_1280_b
         settle(&mut rt, 0.05);
         let mut path = None;
         rt.update(|s: &mut State, _| {
-            let Some(menu) = s.palette.menu.as_ref() else { return };
+            let Some(menu) = s.palette.menu.as_ref() else { return crate::test_skip::skipped() };
             path = menu.rows.iter().enumerate().find_map(|(i, r)| match r {
                 Row::Submenu { rows, .. } => rows.iter().position(|r| matches!(r, Row::Submenu { .. })).map(|j| (i, j)),
                 _ => None,
             });
         });
-        let Some((i, j)) = path else { return };
+        let Some((i, j)) = path else { return crate::test_skip::skipped() };
         rt.update(|s: &mut State, _| {
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = Some(i);
@@ -255,7 +255,7 @@ fn two_toasts_never_overlap_while_one_leaves_and_the_next_moves_into_its_place()
 
 #[test]
 fn the_checks_list_keeps_its_selected_row_and_scroll_position_when_the_list_updates() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| super::checks::scene(s, "drc"));
     settle(&mut rt, 0.5);
     let mut chosen = None;
@@ -263,7 +263,7 @@ fn the_checks_list_keeps_its_selected_row_and_scroll_position_when_the_list_upda
         chosen = s.doc.violations.last().map(|v| v.id);
         s.ui.selected_violation = chosen;
     });
-    let Some(chosen) = chosen else { return };
+    let Some(chosen) = chosen else { return crate::test_skip::skipped() };
     let list = rt.elements().iter().find(|e| e.key.as_deref() == Some("violations")).map(|e| e.rect);
     if let Some(list) = list {
         let at = centre(list);

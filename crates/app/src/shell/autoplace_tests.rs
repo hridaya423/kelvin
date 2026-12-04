@@ -22,7 +22,7 @@ fn footprint_positions(s: &State, count: usize) -> Vec<(kelvin_engine::kiid::Kii
 
 #[test]
 fn place_selected_footprints_places_the_selected_ones_in_one_undo_step_and_says_how_many() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let chosen = footprint_positions(&s, 3);
     s.set_selection(chosen.iter().map(|(id, _, _)| *id).collect());
     s.run(Action::AutoplaceSelected);
@@ -36,7 +36,7 @@ fn place_selected_footprints_places_the_selected_ones_in_one_undo_step_and_says_
 
 #[test]
 fn place_off_board_footprints_with_every_footprint_on_the_board_places_none() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let before = footprint_positions(&s, 100);
     s.run(Action::AutoplaceOffboard);
     s.wait_for_autoplace();
@@ -46,7 +46,7 @@ fn place_off_board_footprints_with_every_footprint_on_the_board_places_none() {
 
 #[test]
 fn the_autoplacer_runs_off_the_ui_thread_with_a_progress_panel_and_cancel_leaves_the_board_as_it_was() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let chosen = footprint_positions(&s, 6);
     s.set_selection(chosen.iter().map(|(id, _, _)| *id).collect());
     s.run(Action::AutoplaceSelected);
@@ -68,7 +68,7 @@ fn the_autoplacer_runs_off_the_ui_thread_with_a_progress_panel_and_cancel_leaves
 
 #[test]
 fn the_refresh_overlay_outlines_each_footprint_the_placer_has_moved_and_ends_with_the_run() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     assert!(super::autoplace::overlay(&s).is_empty(), "nothing is drawn without a run");
     super::autoplace::progress_scene(&mut s);
     let moved = s.autoplace_run.as_ref().map(|running| running.moved_count()).unwrap_or(0);

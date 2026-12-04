@@ -32,7 +32,7 @@ fn names(s: &State) -> Vec<String> {
 
 #[test]
 fn ctrl_tab_in_the_3d_viewer_lists_the_layer_presets_in_the_order_of_use_and_enter_applies_the_chosen_one() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     for name in ["Top", "Bottom"] {
         s.viewer3d.cfg.layer_presets.0.push(LayerPreset3d::new(name));
     }
@@ -58,7 +58,7 @@ fn ctrl_tab_in_the_3d_viewer_lists_the_layer_presets_in_the_order_of_use_and_ent
 
 #[test]
 fn alt_tab_and_ctrl_shift_tab_in_the_3d_viewer_list_the_viewports_in_the_order_of_use() {
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
     key(&mut s, Key::Tab, Mods { alt: true, ..Mods::default() });
     assert!(s.viewer3d.switcher.is_none(), "no viewport, no switcher");
     for name in ["Front", "Rear"] {

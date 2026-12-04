@@ -29,7 +29,7 @@ fn schematic() -> Option<(rune::Runtime<State>, (f32, f32))> {
 
 #[test]
 fn the_wire_tool_shows_its_first_point_in_the_frame_of_the_key() {
-    let Some((mut rt, _)) = schematic() else { return };
+    let Some((mut rt, _)) = schematic() else { return crate::test_skip::skipped() };
     assert!(!shown(&rt, "start-mark"));
     rt.key(text("w"));
     rt.frame(1.0 / 120.0);
@@ -40,7 +40,7 @@ fn the_wire_tool_shows_its_first_point_in_the_frame_of_the_key() {
 #[test]
 fn the_line_and_the_circle_of_the_board_show_their_first_point_in_the_frame_of_the_key() {
     for (letter, name) in [('l', "line"), ('c', "circle")] {
-        let Some((mut rt, _)) = board() else { return };
+        let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
         let (x, y) = {
             let canvas = super::layout_tests::rect_of(&rt, &format!("canvas{}", super::BOARD));
             (canvas[0] + canvas[2] / 2.0, canvas[1] + canvas[3] / 2.0)
@@ -55,7 +55,7 @@ fn the_line_and_the_circle_of_the_board_show_their_first_point_in_the_frame_of_t
 
 #[test]
 fn the_via_tool_shows_the_via_that_will_be_placed_in_the_frame_of_the_key() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.pointer_move(at.0, at.1);
     frames(&mut rt, 2);
     rt.key(command('x', true));
@@ -65,7 +65,7 @@ fn the_via_tool_shows_the_via_that_will_be_placed_in_the_frame_of_the_key() {
 
 #[test]
 fn a_symbol_chosen_with_the_pointer_off_the_canvas_follows_the_last_place_of_the_pointer() {
-    let Some((mut rt, at)) = schematic() else { return };
+    let Some((mut rt, at)) = schematic() else { return crate::test_skip::skipped() };
     rt.pointer_move(at.0 + 40.0, at.1 + 30.0);
     frames(&mut rt, 2);
     rt.update(|s: &mut State, _| {
@@ -78,7 +78,7 @@ fn a_symbol_chosen_with_the_pointer_off_the_canvas_follows_the_last_place_of_the
 
 #[test]
 fn a_footprint_chosen_with_the_pointer_off_the_canvas_goes_to_the_last_place_of_the_pointer() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     let corner = (at.0 + 200.0, at.1 + 150.0);
     rt.pointer_move(corner.0, corner.1);
     frames(&mut rt, 2);
@@ -107,7 +107,7 @@ fn canvas_top(rt: &rune::Runtime<State>) -> f32 {
 
 #[test]
 fn the_hint_sits_beside_the_pointer_for_the_first_three_uses_of_a_tool_then_stays_in_the_status_bar() {
-    let Some((mut rt, _)) = schematic() else { return };
+    let Some((mut rt, _)) = schematic() else { return crate::test_skip::skipped() };
     for use_number in 1..=4 {
         rt.key(text("w"));
         frames(&mut rt, 2);
@@ -122,7 +122,7 @@ fn the_hint_sits_beside_the_pointer_for_the_first_three_uses_of_a_tool_then_stay
 
 #[test]
 fn the_first_click_takes_the_hint_away() {
-    let Some((mut rt, _)) = schematic() else { return };
+    let Some((mut rt, _)) = schematic() else { return crate::test_skip::skipped() };
     rt.key(text("w"));
     frames(&mut rt, 2);
     assert!(shown(&rt, "tool-hint"));
@@ -133,7 +133,7 @@ fn the_first_click_takes_the_hint_away() {
 
 #[test]
 fn a_hint_never_covers_the_item_that_follows_the_pointer() {
-    let Some((mut rt, _)) = schematic() else { return };
+    let Some((mut rt, _)) = schematic() else { return crate::test_skip::skipped() };
     rt.update(|s: &mut State, _| {
         super::tools::start_symbol_place_chosen(s, "Device:R".to_owned(), false, false, false, None);
     });
@@ -143,7 +143,7 @@ fn a_hint_never_covers_the_item_that_follows_the_pointer() {
 
 #[test]
 fn an_edit_with_its_result_at_the_pointer_gets_no_toast_and_an_edit_elsewhere_gets_one() {
-    let Some((mut rt, _)) = schematic() else { return };
+    let Some((mut rt, _)) = schematic() else { return crate::test_skip::skipped() };
     let before = rt.state.ui.toasts.len();
     rt.update(|s: &mut State, _| {
         let document = super::palette::form::sheet_of(s).0.expect("a sheet is open");
@@ -183,7 +183,7 @@ fn pic() -> Option<State> {
 
 #[test]
 fn the_palette_jump_to_a_part_keeps_the_context_and_the_jump_to_a_net_clears_the_old_selection() {
-    let Some(mut s) = pic() else { return };
+    let Some(mut s) = pic() else { return crate::test_skip::skipped() };
     let part = s.doc.components.iter().position(|c| c.footprint_id.is_some()).expect("a part with a footprint");
     s.travel_to_component(part, false);
     assert!(!s.selected.is_empty());
@@ -198,7 +198,7 @@ fn the_palette_jump_to_a_part_keeps_the_context_and_the_jump_to_a_net_clears_the
 
 #[test]
 fn the_checks_panel_waits_as_a_pill_until_something_was_checked() {
-    let Some((mut rt, _)) = board() else { return };
+    let Some((mut rt, _)) = board() else { return crate::test_skip::skipped() };
     assert!(!rt.state.ui.checks_open, "nothing was checked: the card stays closed");
     frames(&mut rt, 4);
     let right = super::layout_tests::rect_of(&rt, "checks");

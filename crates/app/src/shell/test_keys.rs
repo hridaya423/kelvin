@@ -21,6 +21,7 @@ pub(crate) fn event_of(chord: &str) -> KeyEvent {
             "shift" => Mods { shift: true, ..Mods::default() },
             _ => {
                 key = Some(match part {
+                    "enter" => Key::Enter,
                     "delete" => Key::Delete,
                     "backspace" => Key::Backspace,
                     "insert" => Key::Insert,

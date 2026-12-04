@@ -35,7 +35,7 @@ fn value_of_c1(directory: &Path) -> String {
 
 #[test]
 fn update_schematic_from_pcb_with_values_off_leaves_the_value_and_with_values_on_writes_the_board_value_into_the_schematic_file() {
-    let Some((directory, mut s)) = project_with_changed_board("update-pcb") else { return };
+    let Some((directory, mut s)) = project_with_changed_board("update-pcb") else { return crate::test_skip::skipped() };
     assert_eq!(value_of_c1(&directory), "100µF");
     s.run(Action::UpdateSchematicFromPcb);
     s.palette.form.as_mut().expect("the dialog opens").toggle("values", false);

@@ -39,7 +39,7 @@ fn the_mail_names_the_mode_and_the_parts() {
 
 #[test]
 fn sync_selection_selects_the_footprint_or_the_pad_that_the_schematic_names_and_replaces_the_selection() {
-    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let Some(mut s) = opened(PIC, View::Board) else { return crate::test_skip::skipped() };
     let found = footprints(&s);
     let (first, second) = (&found[0], &found[1]);
     s.mail_to_board(&format!("$SELECT: 0,{}", footprint_spec(&first.0)));
@@ -58,7 +58,7 @@ fn sync_selection_selects_the_footprint_or_the_pad_that_the_schematic_names_and_
 
 #[test]
 fn sync_selection_with_nets_adds_the_tracks_that_leave_the_pads_and_the_nets_that_the_footprints_own() {
-    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let Some(mut s) = opened(PIC, View::Board) else { return crate::test_skip::skipped() };
     let tracks = track_ids(&s);
     let all: Vec<String> = footprints(&s).iter().map(|(reference, ..)| footprint_spec(reference)).collect();
     s.mail_to_board(&format!("$SELECT: 0,{}", all.join(",")));
@@ -78,7 +78,7 @@ fn sync_selection_with_nets_adds_the_tracks_that_leave_the_pads_and_the_nets_tha
 
 #[test]
 fn sync_selection_on_the_schematic_opens_the_sheet_of_the_symbol_and_selects_it() {
-    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return crate::test_skip::skipped() };
     let sheets = s.sheets.as_ref().unwrap().entries.len();
     assert!(sheets > 1, "the project has {sheets} sheets");
     let elsewhere = s.doc.components.iter().find(|component| component.symbols.iter().all(|symbol| symbol.sheet != s.sheets.as_ref().unwrap().current) && !component.symbols.is_empty()).expect("a symbol on another sheet").clone();

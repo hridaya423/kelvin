@@ -192,7 +192,7 @@ fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_li
     let footprint = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some());
     let Some(footprint) = footprint else {
         let _ = fs::remove_dir_all(dir);
-        return;
+        return crate::test_skip::skipped();
     };
     s.selected = [footprint].into_iter().collect();
     s.diff_selected_footprint();

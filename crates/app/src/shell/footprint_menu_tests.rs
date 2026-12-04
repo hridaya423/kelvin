@@ -56,7 +56,7 @@ const ROTATE: [&str; 5] = ["Rotate Counterclockwise", "Rotate Clockwise", "Chang
 
 #[test]
 fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in_kicads_order_for_each_kind_of_item() {
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     let pads: Vec<Kiid> = footprint(&s).pads.iter().map(|pad| pad.uuid).collect();
     let text = footprint(&s).fields[0].text.uuid;
     let zone = footprint(&s).zones[0].uuid;
@@ -127,7 +127,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
 #[test]
 fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regroups_them() {
     use rune::{Key, KeyEvent, Mods, Tx};
-    let Some(mut s) = loaded() else { return };
+    let Some(mut s) = loaded() else { return crate::test_skip::skipped() };
     s.keymap = super::keymap::Keymap::new(super::keymap::Preset::KiCad);
     let pad = footprint(&s).pads[0].uuid;
     let at = footprint(&s).pads[0].pos;

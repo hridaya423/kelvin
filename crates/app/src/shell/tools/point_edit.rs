@@ -706,7 +706,7 @@ mod tests {
 
     #[test]
     fn dragging_a_point_of_a_rectangle_a_circle_a_line_an_arc_a_polygon_and_a_zone_moves_that_point_and_one_undo_restores_the_shape() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -736,7 +736,7 @@ mod tests {
 
     #[test]
     fn move_corner_and_move_midpoint_to_ask_for_the_exact_position_of_the_handle_under_the_pointer() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let id = drawn(&mut s, "board.add_polygon", json!({ "points": [[origin.x, origin.y], [origin.x + 8_000_000, origin.y], [origin.x + 8_000_000, origin.y + 8_000_000], [origin.x, origin.y + 8_000_000]] }));
@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn a_polygon_side_slides_along_its_neighbours_and_folds_at_their_meeting_point_and_ctrl_keeps_its_length() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let unit = i32::try_from(s.grid()).expect("the grid fits") * 2;
@@ -804,7 +804,7 @@ mod tests {
     fn a_polygon_side_dragged_with_the_pointer_keeps_its_length_from_the_move_at_which_ctrl_is_held() {
         use rune::{Mods as KeyMods, PhysicalInput, PointerButton};
         if !std::path::Path::new(PIC).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
         rt.update(|s: &mut State, _| {
@@ -849,7 +849,7 @@ mod tests {
     fn a_polygon_side_dragged_with_the_pointer_to_the_neighbourhood_of_an_anchor_puts_its_middle_on_the_anchor() {
         use rune::PointerButton;
         if !std::path::Path::new(PIC).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
         rt.update(|s: &mut State, _| {
@@ -893,7 +893,7 @@ mod tests {
 
     #[test]
     fn a_proposal_that_waits_for_the_extension_timeout_is_accepted_by_the_poll_and_the_cursor_snaps_again() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
@@ -919,7 +919,7 @@ mod tests {
 
     #[test]
     fn the_point_editor_shows_the_snap_marker_on_the_anchor_that_the_dragged_point_took() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x + 10_000_000), f64::from(origin.y + 6_000_000)], 2e-5));
         let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
@@ -945,7 +945,7 @@ mod tests {
 
     #[test]
     fn the_original_end_of_a_dragged_line_is_the_snap_line_origin_near_it_without_being_snapped_to() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x + 10_000_000), f64::from(origin.y + 6_000_000)], 2e-5));
         let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
@@ -968,7 +968,7 @@ mod tests {
 
     #[test]
     fn the_snap_anchors_debug_key_lists_the_anchors_in_range_marks_the_nearest_and_draws_them() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
@@ -990,7 +990,7 @@ mod tests {
 
     #[test]
     fn a_dragged_line_end_snaps_to_the_crossing_of_the_original_line_extended_and_a_hovered_line() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
         s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x - 4_000_000), f64::from(origin.y)], 2e-5));
@@ -1015,7 +1015,7 @@ mod tests {
 
     #[test]
     fn after_a_point_drag_the_edited_item_is_still_the_selection_and_keeps_its_handles() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -1027,7 +1027,7 @@ mod tests {
 
     #[test]
     fn a_hovered_corner_of_a_polygon_shows_its_angle_and_those_of_its_neighbours_and_a_rectangle_shows_none() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let at = |x: i32, y: i32| json!([origin.x + x, origin.y + y]);
@@ -1043,7 +1043,7 @@ mod tests {
 
     #[test]
     fn with_the_angle_snap_modes_a_dragged_point_keeps_a_45_or_90_degree_line_to_where_it_started_and_the_snap_lines_show() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -1078,7 +1078,7 @@ mod tests {
 
     #[test]
     fn the_end_of_a_line_keeps_its_45_degree_line_to_the_other_end_and_the_snap_lines_start_there() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn cancel_during_the_drag_puts_the_shape_back_and_only_one_selected_shape_has_handles() {
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -1151,7 +1151,7 @@ mod tests {
 
     #[test]
     fn dragging_a_corner_of_a_sheet_rectangle_follows_the_pointer_on_the_grid_and_one_undo_restores_it() {
-        let Some(mut s) = sheet_state() else { return };
+        let Some(mut s) = sheet_state() else { return crate::test_skip::skipped() };
         sheet_view_at(&mut s, V2::new(80_000, 80_000));
         let id = sheet_shape(&mut s, json!({ "kind": "rectangle", "points": [[5_080_000, 5_080_000], [12_700_000, 10_160_000]] }));
         let before = sheet_points(&s, id);
@@ -1172,7 +1172,7 @@ mod tests {
 
     #[test]
     fn dragging_a_corner_of_a_hierarchical_sheet_and_of_a_text_box_resizes_them_and_one_undo_restores_each() {
-        let Some(mut s) = sheet_state() else { return };
+        let Some(mut s) = sheet_state() else { return crate::test_skip::skipped() };
         sheet_view_at(&mut s, V2::new(80_000, 80_000));
         let document = crate::shell::palette::form::sheet_of(&s).0.expect("the sheet has a document");
         let calls = [
@@ -1201,7 +1201,7 @@ mod tests {
 
     #[test]
     fn the_arc_editing_mode_cycles_and_an_arc_midpoint_drag_follows_it() {
-        let Some(mut s) = sheet_state() else { return };
+        let Some(mut s) = sheet_state() else { return crate::test_skip::skipped() };
         sheet_view_at(&mut s, V2::new(80_000, 80_000));
         assert_eq!(arc_edit_mode(&s), 0);
         let id = sheet_shape(&mut s, json!({ "kind": "arc", "points": [[10_160_000, 5_080_000], [7_620_000, 7_620_000], [5_080_000, 5_080_000]] }));
@@ -1237,7 +1237,7 @@ mod tests {
 
     #[test]
     fn dragging_a_corner_of_a_symbol_rectangle_edits_the_library_symbol_and_one_undo_restores_it() {
-        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return };
+        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return crate::test_skip::skipped() };
         s.canvases[crate::shell::SYMBOL].set_viewport([1200.0, 800.0]);
         s.open_library_symbol("Device:R".into(), true);
         let id = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").expect("Device:R has a body rectangle").id;
@@ -1260,7 +1260,7 @@ mod tests {
 
     #[test]
     fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_unless_the_setting_is_off() {
-        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return };
+        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return crate::test_skip::skipped() };
         s.canvases[crate::shell::SYMBOL].set_viewport([1200.0, 800.0]);
         s.open_library_symbol("Device:R".into(), true);
         let id = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").expect("Device:R has a body rectangle").id;
@@ -1289,7 +1289,7 @@ mod tests {
     #[test]
     fn cycle_arc_edit_mode_steps_through_the_three_modes_and_the_arc_handles_follow_the_mode() {
         use crate::shell::keymap::Action;
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         let origin = V2::new(60_000_000, 60_000_000);
         center_view(&mut s, origin);
         let grid = i32::try_from(s.grid()).expect("the grid fits");
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn the_footprint_editor_drags_a_point_of_a_shape_and_keeps_its_own_arc_edit_mode() {
         use crate::shell::keymap::Action;
-        let Some(mut s) = board_state() else { return };
+        let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);

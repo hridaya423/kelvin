@@ -593,7 +593,7 @@ mod tests {
     fn two_clicks_place_a_tuning_pattern_in_one_step_and_escape_goes_back_one_stage() {
         let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -622,7 +622,7 @@ mod tests {
     fn the_pair_modes_place_a_pattern_on_a_coupled_pair_in_one_step() {
         let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         for mode in [Mode::DiffPair, Mode::DiffPairSkew] {
             let mut s = State::blank();
@@ -646,7 +646,7 @@ mod tests {
     fn the_amplitude_keys_and_the_settings_dialog_change_the_pattern_that_the_tool_places() {
         let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -685,7 +685,7 @@ mod tests {
     fn the_settings_dialog_tunes_a_delay_in_picoseconds_and_a_skew_delay_in_the_skew_mode() {
         let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());

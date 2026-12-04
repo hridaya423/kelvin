@@ -136,7 +136,7 @@ fn kicad_control_editsymbols_and_editfootprints_need_a_project_and_show_their_ed
 
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.manager.files = Some(Files::load(path));

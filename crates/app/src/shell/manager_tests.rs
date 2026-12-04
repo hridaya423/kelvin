@@ -20,7 +20,7 @@ fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_scre
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Create (or open) a project to edit a pcb."));
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.install(open::open(path, s.look(), None).unwrap());
     s.manager.files = Some(Files::load(path));
@@ -62,7 +62,7 @@ fn labels(rows: &[Row]) -> Vec<String> {
 fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
     let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
@@ -120,7 +120,7 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
 fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
@@ -138,7 +138,7 @@ fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
 fn the_version_control_menu_follows_the_git_settings() {
     let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));

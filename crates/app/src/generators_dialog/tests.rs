@@ -19,7 +19,7 @@ fn opened(path: &str) -> Option<State> {
 
 #[test]
 fn a_board_without_generators_opens_no_dialog() {
-    let Some(mut s) = opened(PIC) else { return };
+    let Some(mut s) = opened(PIC) else { return crate::test_skip::skipped() };
     s.run(Action::GeneratorsManager);
     assert!(s.generators_dialog.is_none());
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
@@ -27,7 +27,7 @@ fn a_board_without_generators_opens_no_dialog() {
 
 #[test]
 fn the_dialog_has_one_page_with_the_count_in_its_title_and_selecting_rows_selects_the_generators_on_the_canvas() {
-    let Some(mut s) = opened(BOARD) else { return };
+    let Some(mut s) = opened(BOARD) else { return crate::test_skip::skipped() };
     tools::place_tuning_patterns(&mut s, 2);
     s.run(Action::GeneratorsManager);
     assert!(s.generators_dialog.is_some(), "the dialog is open and the canvas stays usable");
@@ -52,7 +52,7 @@ fn the_dialog_has_one_page_with_the_count_in_its_title_and_selecting_rows_select
 
 #[test]
 fn rebuild_this_type_regenerates_every_row_of_the_page_and_rebuild_all_regenerates_the_board() {
-    let Some(mut s) = opened(BOARD) else { return };
+    let Some(mut s) = opened(BOARD) else { return crate::test_skip::skipped() };
     tools::place_tuning_patterns(&mut s, 2);
     s.open_generators_dialog();
     let before = s.generators_tables()[0].rows.len();

@@ -126,7 +126,7 @@ fn the_3d_tab_of_the_preview_builds_the_chosen_footprint_and_follows_the_choice(
 #[test]
 fn a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged() {
     if std::env::var_os("KICAD10_FOOTPRINT_DIR").is_none() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-reopen-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

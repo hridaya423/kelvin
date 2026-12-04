@@ -29,7 +29,7 @@ fn drawings(s: &State) -> Vec<kelvin_engine::pcb::item::Drawing> {
 
 #[test]
 fn the_footprint_editor_places_a_text_through_the_form_and_edits_a_table_of_the_footprint_in_its_dialog() {
-    let Some(mut s) = footprint_editor() else { return };
+    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
     let before = drawings(&s).len();
     assert!(super::tools::draw_action(&mut s, Action::DrawText), "the editor takes the text tool");
     s.ui.palette_open = true;
@@ -61,7 +61,7 @@ fn the_footprint_editor_places_a_text_through_the_form_and_edits_a_table_of_the_
 fn the_footprint_editor_action_toggles_the_view_and_edit_library_footprint_opens_the_selected_footprint() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -83,7 +83,7 @@ fn the_footprint_editor_action_toggles_the_view_and_edit_library_footprint_opens
 
 #[test]
 fn the_footprint_editor_places_a_point_and_the_five_dimensions_in_the_open_footprint() {
-    let Some(mut s) = footprint_editor() else { return };
+    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
     let document = s.footprint_editor.open.clone().unwrap();
     let before = drawings(&s).len();
     let points = |s: &State| {
@@ -116,7 +116,7 @@ fn the_footprint_editor_places_a_point_and_the_five_dimensions_in_the_open_footp
 
 #[test]
 fn the_group_and_ungroup_actions_of_the_footprint_editor_group_the_selected_children_and_remove_the_group() {
-    let Some(mut s) = footprint_editor() else { return };
+    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
     let ids: Vec<kelvin_engine::kiid::Kiid> = drawings(&s).iter().take(2).map(|drawing| drawing.uuid()).collect();
     assert_eq!(ids.len(), 2, "the footprint has two graphics");
     let groups = |s: &State| {

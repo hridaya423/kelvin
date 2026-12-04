@@ -103,7 +103,7 @@ fn assert_same(s: &State, extra: serde_json::Value, what: &str) {
 
 #[test]
 fn the_engine_query_and_the_app_scene_pick_the_same_items_on_the_same_click() {
-    let Some(mut s) = board_state() else { return };
+    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
     assert_same(&s, json!({}), "with F.Cu active");
     s.doc.active_layer = LayerId::B_CU;
     assert_same(&s, json!({}), "with B.Cu active");
@@ -111,7 +111,7 @@ fn the_engine_query_and_the_app_scene_pick_the_same_items_on_the_same_click() {
 
 #[test]
 fn a_hidden_layer_is_left_out_of_the_pick_of_the_app_and_of_the_engine() {
-    let Some(mut s) = board_state() else { return };
+    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
     s.doc.layers.iter_mut().find(|row| row.id == LayerId::B_CU).unwrap().visible = false;
     show_layers(&mut s);
     let on_back = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
@@ -126,7 +126,7 @@ fn a_hidden_layer_is_left_out_of_the_pick_of_the_app_and_of_the_engine() {
 
 #[test]
 fn high_contrast_leaves_only_the_active_layer_to_the_pick_of_the_app_and_of_the_engine() {
-    let Some(mut s) = board_state() else { return };
+    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
     for mode in [HighContrastMode::Dimmed, HighContrastMode::Hidden] {
         s.appearance.high_contrast = mode;
         show_layers(&mut s);
@@ -162,7 +162,7 @@ fn replay(s: &State) -> Vec<String> {
 
 #[test]
 fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order() {
-    let Some(mut s) = board_state() else { return };
+    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
     let mut lines = replay(&s);
     s.canvases[BOARD].points_per_nm *= 6.0;
     lines.extend(replay(&s));

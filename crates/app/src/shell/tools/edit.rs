@@ -885,7 +885,7 @@ mod tests {
     fn a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_back() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -933,7 +933,7 @@ mod tests {
     fn the_move_of_the_board_snaps_to_the_lines_of_the_angle_snap_mode_from_the_origin_of_the_drag() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -976,7 +976,7 @@ mod tests {
     fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1009,7 +1009,7 @@ mod tests {
     fn allow_free_pads_lets_position_x_of_a_pad_in_the_properties_move_the_pad_alone() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -1040,7 +1040,7 @@ mod tests {
     fn allow_free_pads_lets_the_orientation_of_a_pad_in_the_properties_turn_the_pad_alone() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());

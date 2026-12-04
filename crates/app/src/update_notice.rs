@@ -196,7 +196,7 @@ mod tests {
         s.start_wizard_finish();
         assert_eq!(requests(&dir), 1, "yes was answered");
         let kicad: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kicad.json")).unwrap()).unwrap();
-        assert_eq!(kicad.pointer("/system/check_for_kicad_updates"), None, "the setting of KiCad is not Kelvin's to write");
+        assert_eq!(kicad.pointer("/system/check_for_kicad_updates"), Some(&Value::Bool(true)), "the switch of KiCad keeps its default");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

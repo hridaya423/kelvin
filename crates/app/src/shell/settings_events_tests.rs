@@ -6,7 +6,7 @@ use crate::preferences::pages::{File, PAGES, Row};
 
 #[test]
 fn the_update_menu_event_shows_the_state_of_an_action_in_its_menu_row_at_once() {
-    let Some((directory, mut s)) = board_copy("update-menu") else { return };
+    let Some((directory, mut s)) = board_copy("update-menu") else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     let before = super::palette::menubar::checked(&s, Action::ToggleGrid);
     assert!(before.is_some(), "the Show Grid row has a check mark");
@@ -19,7 +19,7 @@ fn the_update_menu_event_shows_the_state_of_an_action_in_its_menu_row_at_once() 
 
 #[test]
 fn the_update_preferences_event_applies_an_accepted_preference_to_the_running_editors() {
-    let Some((directory, mut s)) = board_copy("update-preferences") else { return };
+    let Some((directory, mut s)) = board_copy("update-preferences") else { return crate::test_skip::skipped() };
     let (page, row) = PAGES
         .iter()
         .enumerate()
@@ -42,7 +42,7 @@ fn the_update_preferences_event_applies_an_accepted_preference_to_the_running_ed
 
 #[test]
 fn the_update_find_event_makes_the_next_search_count_the_items_that_are_left() {
-    let Some((directory, mut s)) = board_copy("update-find") else { return };
+    let Some((directory, mut s)) = board_copy("update-find") else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     s.run(Action::FindNext);

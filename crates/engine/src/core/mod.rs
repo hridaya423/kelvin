@@ -1266,6 +1266,10 @@ impl Engine {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
+    pub fn route_meter(&mut self) -> Option<crate::router::router_tool::RouteMeter> {
+        self.route.tool.as_mut().and_then(|tool| tool.meter())
+    }
+
     pub fn courtyard_conflicts(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
         pcb_courtyard_conflicts::moving_conflicts(self, items, offset, highlight_moved)
     }

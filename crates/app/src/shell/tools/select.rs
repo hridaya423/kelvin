@@ -251,7 +251,7 @@ fn begin_cells(s: &mut State, start: [f32; 2], mods: Modifiers) -> bool {
 fn update_cells(s: &mut State, at: V2) {
     let Some(drag) = s.tools.select.cells.as_ref() else { return };
     let Some(host) = board::host(s) else { return };
-    let (inside, all) = (board::cells_between(host.board, drag.table, drag.anchor, at), board::table_cell_ids(host.board, drag.table));
+    let (inside, all) = (board::cells_between(host.board, drag.table, board::mirror(s, drag.anchor), board::mirror(s, at)), board::table_cell_ids(host.board, drag.table));
     let (mods, base) = (drag.mods, &drag.base);
     let mut selection: HashSet<Kiid> = s.selected.iter().copied().filter(|id| !all.contains(id)).collect();
     for id in all {

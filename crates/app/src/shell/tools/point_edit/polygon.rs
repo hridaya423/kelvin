@@ -44,7 +44,8 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     line.constraint.mode = if mods.cmd { PolygonLineMode::FixedLength } else { PolygonLineMode::Converging };
     let kind = grid::selection_grid(s, &[id]);
     let nm = nm_per_iu(s);
-    let mut at = world(s, point);
+    let seen = |s: &State, at: V2| super::super::editor(s).mirror(s, at);
+    let mut at = seen(s, world(s, point));
     if !mods.cmd && grid_snapping(s) {
         let step = grid::grid_size(s, kind) as f64 / nm;
         if let Some(snapped) = line.constraint.snap_along_perpendicular(at, V2D::new(step, step)) {
@@ -54,7 +55,8 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (mut origin, mut end) = line.constraint.apply(at, line.current.0, line.current.1);
     let center = origin / 2.0 + end / 2.0;
     let mut probe = grid::Snapper::default();
-    let (anchor, found) = grid::best_snap_on(s, center, mods, &mut probe, &|_| true, kind);
+    let (anchor, found) = grid::best_snap_on(s, seen(s, center), mods, &mut probe, &|_| true, kind);
+    let anchor = seen(s, anchor);
     let mut cursor = None;
     if anchor != center {
         let (anchored_origin, anchored_end) = line.constraint.apply(anchor, line.current.0, line.current.1);

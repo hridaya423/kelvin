@@ -3,6 +3,7 @@
 
 mod connect;
 mod copper;
+mod dag;
 mod hatch;
 pub(crate) mod items;
 mod spokes;
@@ -227,24 +228,6 @@ impl<'a> Worker<'a> {
 pub(super) fn inner_pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().build().expect("the zone fill thread pool starts"))
-}
-
-fn run_dag(successors: &[Vec<usize>], in_degree: &[AtomicUsize], seeds: &[usize], work: &(dyn Fn(usize) + Sync)) {
-    fn spawn<'s>(scope: &rayon::ScopeFifo<'s>, item: usize, successors: &'s [Vec<usize>], in_degree: &'s [AtomicUsize], work: &'s (dyn Fn(usize) + Sync)) {
-        scope.spawn_fifo(move |scope| {
-            work(item);
-            for &next in &successors[item] {
-                if in_degree[next].fetch_sub(1, AtomicOrdering::AcqRel) == 1 {
-                    spawn(scope, next, successors, in_degree, work);
-                }
-            }
-        });
-    }
-    rayon::scope_fifo(|scope| {
-        for &item in seeds {
-            spawn(scope, item, successors, in_degree, work);
-        }
-    });
 }
 
 struct Filler<'a> {
@@ -487,7 +470,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
             }
         }
     };
-    run_dag(&successors, &in_degree, &seeds, &work);
+    dag::run_dag(&successors, &in_degree, &seeds, &work);
     if cancelled(rules) {
         return None;
     }

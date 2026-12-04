@@ -177,14 +177,47 @@ fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
     let json = dir.join("ERC.json");
     s.save_report(Checker::Electrical, text.clone());
     s.save_report(Checker::Electrical, json.clone());
+    s.wait_for_check();
     let engine = s.engine.as_ref().unwrap();
     let query = |format: &str| engine.query("erc.report", &json!({ "format": format, "severities": ["error", "warning"] })).unwrap()["text"].as_str().unwrap().to_owned();
     let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
     assert_eq!(mask(&fs::read_to_string(&text).unwrap()), mask(&query("report")));
     assert_eq!(mask(&fs::read_to_string(&json).unwrap()), mask(&query("json")));
     s.save_report(Checker::Electrical, dir.join("ERC"));
+    s.wait_for_check();
     assert!(dir.join("ERC.rpt").exists());
     assert_eq!(s.checks.page(), Section::Violations);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_saved_drc_report_lists_the_markers_of_the_dialog_without_running_the_check_again() {
+    let (mut s, dir) = opened("drc-report");
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    s.show_checker(Checker::Design);
+    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
+    let save = |s: &mut State, name: &str| {
+        let path = dir.join(name);
+        s.save_report(Checker::Design, path.clone());
+        s.wait_for_check();
+        fs::read_to_string(path).expect("the report is written")
+    };
+    let query = |s: &State, format: &str, severities: &[&str]| s.engine.as_ref().unwrap().query("drc.report", &json!({ "format": format, "severities": severities })).unwrap()["text"].as_str().unwrap().to_owned();
+    for (name, format) in [("DRC.rpt", "report"), ("DRC.json", "json")] {
+        assert_eq!(mask(&save(&mut s, name)), mask(&query(&s, format, &["error", "warning"])), "{format}");
+    }
+
+    let id = first(&s);
+    exclude(&mut s, id, "checked by hand");
+    s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+    let excluded = save(&mut s, "excluded.rpt");
+    assert!(excluded.contains("checked by hand"), "{excluded}");
+    assert_eq!(mask(&excluded), mask(&query(&s, "report", &["error", "warning", "exclusion"])));
+
+    pick_now(&mut s, CheckPick::DeleteAll(true));
+    let emptied = save(&mut s, "deleted.rpt");
+    assert!(emptied.contains("** Found 0 DRC violations **") && emptied.contains("** Found 0 unconnected pads **"), "{emptied}");
     let _ = fs::remove_dir_all(dir);
 }
 

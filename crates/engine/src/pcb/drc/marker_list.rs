@@ -66,6 +66,8 @@ pub struct DrcMarker {
     pub page: DrcPage,
     pub rule: Option<String>,
     follows_test: bool,
+    violation: Violation,
+    listed: usize,
 }
 
 impl DrcMarker {
@@ -109,8 +111,10 @@ impl DrcMarkers {
         let providers = Providers::new(violations, design, SEVERITY_ERROR | SEVERITY_WARNING | SEVERITY_EXCLUSION);
         let markers = [(DrcPage::Violations, &providers.markers), (DrcPage::Unconnected, &providers.ratsnest), (DrcPage::Parity, &providers.parity)]
             .into_iter()
-            .flat_map(|(page, list)| list.iter().map(move |&i| (page, &violations[i])))
-            .map(|(page, violation)| DrcMarker {
+            .flat_map(|(page, list)| list.iter().map(move |&i| (page, i, &violations[i])))
+            .map(|(page, listed, violation)| DrcMarker {
+                violation: violation.clone(),
+                listed,
                 node: marker_node(context, violation),
                 code: violation.code,
                 position: violation.position,
@@ -162,7 +166,8 @@ impl DrcMarkers {
             node.add_item(uuid, text);
         }
         node.set_comment(false, "");
-        self.markers.push(DrcMarker { node, code: violation.code, position: violation.position, path: None, page: DrcPage::Violations, rule: None, follows_test: false });
+        let listed = self.markers.iter().map(|marker| marker.listed + 1).max().unwrap_or(0);
+        self.markers.push(DrcMarker { node, code: violation.code, position: violation.position, path: None, page: DrcPage::Violations, rule: None, follows_test: false, violation: violation.clone(), listed });
         self.recount();
     }
 
@@ -180,7 +185,9 @@ impl DrcMarkers {
             }
             marker.node.set_code_severity(severity as i32, marker.follows_test);
             let found = matching_exclusion(&marker.node.key, &exclusions, &mut unconnected);
-            marker.node.set_excluded(found.is_some(), found.map_or("", |key| &exclusions[key]));
+            marker.violation.excluded = found.is_some();
+            marker.violation.comment = found.map_or("", |key| &exclusions[key]).to_owned();
+            marker.node.set_excluded(marker.violation.excluded, &marker.violation.comment);
             true
         });
         self.ignored = DrcCode::WITH_SEVERITIES
@@ -196,6 +203,12 @@ impl DrcMarkers {
         let counted = |marker: &&DrcMarker| self.footprint_tests_run || marker.page != DrcPage::Parity;
         let total = |severity: i32| self.markers.iter().filter(counted).filter(|marker| marker.node.severity & severity > 0).count();
         (self.errors, self.warnings, self.exclusions) = (total(RPT_SEVERITY_ERROR), total(RPT_SEVERITY_WARNING), total(SEVERITY_EXCLUSION));
+    }
+
+    pub fn violations(&self) -> Vec<Violation> {
+        let mut markers: Vec<&DrcMarker> = self.markers.iter().collect();
+        markers.sort_by_key(|marker| marker.listed);
+        markers.into_iter().map(|marker| marker.violation.clone()).collect()
     }
 
     pub fn delete(&mut self, index: usize) {

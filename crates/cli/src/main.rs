@@ -1,9 +1,7 @@
 mod codemode;
 mod mcp;
-mod plugin;
 mod render;
 mod session;
-mod strip;
 
 use std::io::Write;
 
@@ -19,7 +17,7 @@ fn main() {
         std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));
     }
     let outcome = if argv.get(1).is_some_and(|command| command == "plugin") {
-        plugin::run(&argv[2..])
+        kelvin_cli::plugin::run(&argv[2..])
     } else if argv.get(1).is_some_and(|command| command == "render") {
         kelvin_cli::preview::run(&argv[2..])
     } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "plot") {

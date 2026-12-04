@@ -5,7 +5,7 @@ use kelvin_plugins::{Failure, Invocation, Mode, Mount, Outcome, Plugin, Registry
 use serde_json::{Map, Value, json};
 
 use crate::mcp::{Tool, ToolOutput};
-use crate::plugin;
+use kelvin_cli::plugin;
 use crate::session::Session;
 
 #[derive(Default)]
@@ -96,7 +96,7 @@ fn answer(ran: &Outcome, preview: bool) -> Result<ToolOutput, String> {
         }
         return Err(text);
     }
-    let mut out = plugin::outcome(ran);
+    let mut out = kelvin_plugins::outcome(ran);
     let object = out.as_object_mut().expect("an outcome is an object");
     object.remove("ok");
     if !ran.diff.is_empty() {
@@ -148,9 +148,9 @@ fn plugin_tool(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput
     };
     let selection: Vec<String> = args["selection"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     match action {
-        "list" => Ok(ToolOutput::json(plugin::listing(registry))),
+        "list" => Ok(ToolOutput::json(kelvin_plugins::listing(registry))),
         "reload" => {
-            let mut out = plugin::listing(registry);
+            let mut out = kelvin_plugins::listing(registry);
             out["loaded"] = json!(changes.loaded);
             out["removed"] = json!(changes.removed);
             Ok(ToolOutput::json(out))

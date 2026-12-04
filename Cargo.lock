@@ -2336,6 +2336,7 @@ dependencies = [
  "kelvin-api",
  "kelvin-cli",
  "kelvin-engine",
+ "kelvin-plugins",
  "kelvin-render",
  "png 0.18.1",
  "rfd",

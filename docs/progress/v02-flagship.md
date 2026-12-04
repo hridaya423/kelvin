@@ -38,7 +38,12 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
   keeps its place; nets get the prefix `B<n>-`, references the suffix `_<n>`; net classes follow as
   per-net assignments. Zone outlines are cut to their own board; tab panels refill the zones around the
   mouse-bite holes. V-score needs rectangular outlines and a full grid; lines go on User.Comments.
-- Full builds and tests run on the PC through `pc-sh` since 2026-12-04 (orchestrator, Mac disk floor).
+- Full builds and tests run on the PC through `pc-sh` since 2026-12-04 (orchestrator, Mac disk floor);
+  the build dir is `C:/kelvin-build/target-v02-flagship` since 2026-12-04 20:40.
+- A panel keeps the printed designators: the reference field becomes `R1_2` and is hidden, and a silk
+  text `R1` stands in its place. A mouse-bite hole closer than the board's hole-to-hole minimum to a
+  drilled hole is left out and named in the preview. Panel-only footprints allow a missing courtyard.
+- A headless app never opens a program.
 
 ## Status
 
@@ -76,5 +81,7 @@ unchanged by every test (`shasum`).
 
 - Via stitching: the diff of a run lists every footprint as modified after the zone refill; the saved
   file differs from a plain format upgrade only in the 5 zones and the new vias.
+- Panel of two different boards: the panel has one project, so rule severities, minimum spokes and the
+  default net class (copper without a net) come from the first board. The panel DRC names what differs.
 - Datasheet reader: QFN, QFP, BGA and drawings without text are refused. The AP2112 body outline is
   estimated from the pads (its outline table uses unlabeled letters); the note says so.

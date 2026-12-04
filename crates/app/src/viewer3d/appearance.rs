@@ -557,19 +557,21 @@ fn presets(s: &State, adapter: &BoardAdapter) -> El {
 
 fn missing_model_rows(s: &State) -> El {
     let parts = s.viewer3d.parts;
-    let fill = check_row(s, "fill-models3d", "Fill in missing models", parts.fill_missing, Vec::new(), |s| {
-        let parts = s.viewer3d.parts;
-        s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, ..parts });
-    })
-    .help("Where a model does not load, look in the installed KiCad libraries, then build a synthesized part. KiCad's own view leaves the part out.");
-    let hide = parts.fill_missing.then(|| {
+    let fill = (!s.viewer3d.look.studio).then(|| {
+        check_row(s, "fill-models3d", "Fill in missing models", parts.fill_missing, Vec::new(), |s| {
+            let parts = s.viewer3d.parts;
+            s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, ..parts });
+        })
+        .help("Where a model does not load, look in the installed KiCad libraries, then build a synthesized part. The Studio look always does this.")
+    });
+    let hide = s.viewer3d.shown_parts().fill_missing.then(|| {
         check_row(s, "hide-synthesized3d", "Hide synthesized parts", parts.hide_synthesized, Vec::new(), |s| {
             let parts = s.viewer3d.parts;
             s.set_missing_model_parts(Parts { hide_synthesized: !parts.hide_synthesized, ..parts });
         })
         .help("Keeps the models found in the installed libraries and leaves out the parts that Kelvin built.")
     });
-    col().key("missing-models3d").child(fill).children(hide)
+    col().key("missing-models3d").children(fill).children(hide)
 }
 
 pub fn view(s: &State, room: f32) -> Option<El> {

@@ -158,8 +158,9 @@ pub fn stage(s: &State) -> El {
             .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), building_detail(&viewer.stage()), true))
             .child(cancel_button(s)),
     };
-    let area = el().key("viewer3d-stage").w_full().h_full().fill(s.theme.c.ground);
-    if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)) } else { area.center().child(content) }
+    let ground = if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.look.preset) } else { s.theme.c.ground };
+    let area = el().key("viewer3d-stage").w_full().h_full().fill(ground);
+    if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)).child(super::look_bar::look_bar(s)) } else { area.center().child(content) }
 }
 
 fn building_detail(stage: &str) -> String {

@@ -402,7 +402,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             }))
         }))
     };
-    let in_view = s.viewer3d.parts.synthesized();
+    let in_view = s.viewer3d.shown_parts().synthesized();
     let synthesized = p.stand_in.as_ref().and_then(|stand_in| stand_in.found).map(|(package, height_estimated)| {
         let line = |words: String| text(words).font(ty::LABEL).color(c.ink_muted).truncate().shrink();
         let marked = row()

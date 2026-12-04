@@ -93,7 +93,7 @@ impl State {
         let footprint = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
         let cache = self.model_resolution(path.parent().unwrap_or(Path::new("")))?;
         let part = synth::unresolved(board, footprint, &cache)?;
-        let in_view = self.viewer3d.parts.synthesized();
+        let in_view = self.viewer3d.shown_parts().synthesized();
         let base_path = cache.footprint_library_path(footprint);
         let tried = footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).find_map(|model| cache.not_found(&model.filename, &base_path));
         Some(StandInNote { package: part.package.label(), height_estimated: part.height_estimated, in_view, tried })

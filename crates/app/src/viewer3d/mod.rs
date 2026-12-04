@@ -8,6 +8,7 @@
 pub mod appearance;
 mod export;
 pub mod export_dialog;
+mod look_bar;
 pub mod models_panel;
 pub mod select_model;
 pub(crate) mod navlib;
@@ -19,6 +20,7 @@ mod stage;
 mod parts;
 pub use parts::Parts;
 mod stand_ins;
+pub mod studio;
 pub mod strip;
 mod viewports;
 pub mod switcher;
@@ -43,6 +45,7 @@ use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_colo
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
+use kelvin_render::model3d::pbr::StudioScene;
 use kelvin_render::model3d::raytracing::ray::Ray;
 use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_item};
 use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
@@ -70,6 +73,7 @@ const STAGES: [&str; 4] = ["Building the board outline\u{2026}", "Building the b
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
+    pub studio: Arc<StudioScene>,
     pub raytrace: raytrace::TraceInput,
     pub kicad_background: [[f32; 4]; 2],
     pub scene_engine: i32,
@@ -122,6 +126,9 @@ pub struct Viewer3d {
     pub mark_synthesized: bool,
     pub parts: Parts,
     moving: Option<Moving>,
+    pub look: studio::Look,
+    capture: Option<studio::Capture>,
+    pub studio_gpu: Option<studio::StudioGpu>,
 }
 
 struct Moving {
@@ -169,6 +176,9 @@ impl Default for Viewer3d {
             mark_synthesized: false,
             parts: parts::at_start(),
             moving: None,
+            look: studio::at_start(),
+            capture: None,
+            studio_gpu: None,
         }
     }
 }
@@ -187,7 +197,22 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
-    adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    let as_made_input = studio::as_made_settings(&adapter).map(|settings| (settings, adapter.connectivity.clone(), adapter.color_settings.clone()));
+    let (result, as_made) = std::thread::scope(|scope| {
+        let as_made = as_made_input.map(|((cfg, visible), connectivity, colors)| {
+            let board = board.clone();
+            let footprint_box = &footprint_box;
+            scope.spawn(move || {
+                let mut as_made = BoardAdapter::new(board, connectivity, dimension_shapes, cfg);
+                as_made.color_settings = colors;
+                as_made.set_visible_layers(&visible);
+                as_made.init_settings(footprint_box, &mut Reporter::default()).ok().map(|()| as_made)
+            })
+        });
+        let result = adapter.init_settings(&footprint_box, &mut status);
+        (result, as_made.and_then(|thread| thread.join().ok().flatten()))
+    });
+    result.map_err(|error| error.message)?;
     let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
     if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
@@ -208,11 +233,13 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
+    let studio = Arc::new(StudioScene::new(&adapter, &scene, as_made.as_ref()));
+    drop(as_made);
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
     let scene_engine = adapter.cfg.render_engine;
-    Ok(Built { adapter, lists, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing, stand_ins })
+    Ok(Built { adapter, lists, studio, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing, stand_ins })
 }
 
 fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
@@ -457,13 +484,13 @@ impl State {
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = viewer.parts.model_cache(engine.project.as_ref(), &board_dir);
+            let cache = viewer.shown_parts().model_cache(engine.project.as_ref(), &board_dir);
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
-        let synthesized = viewer.parts.synthesized();
+        let synthesized = viewer.shown_parts().synthesized();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
         let reported = stage.clone();
@@ -637,6 +664,9 @@ impl State {
             self.cancel_3d_build();
             return true;
         }
+        if self.run_studio(action) {
+            return true;
+        }
         if action == Action::V3dReload {
             self.start_3d_build(true);
             return true;
@@ -704,6 +734,9 @@ impl State {
     }
 
     pub fn viewer3d_checked(&self, action: Action) -> Option<bool> {
+        if let Some(checked) = self.studio_checked(action) {
+            return Some(checked);
+        }
         let cfg = &self.viewer3d.cfg;
         if let Some(grid_type) = grid_type_of(action) {
             return Some(cfg.render_grid_type == grid_type);

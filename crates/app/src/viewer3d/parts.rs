@@ -5,6 +5,7 @@ use kelvin_engine::project::{user_settings_dir, Project};
 use serde_json::{Value, json};
 
 use crate::dialogs::session_only;
+use super::Viewer3d;
 use crate::shell::State;
 
 const FILE: &str = "kelvin.json";
@@ -18,10 +19,6 @@ pub struct Parts {
 impl Parts {
     pub fn synthesized(self) -> bool {
         self.fill_missing && !self.hide_synthesized
-    }
-
-    pub fn showing_synthesized() -> Parts {
-        Parts { fill_missing: true, hide_synthesized: false }
     }
 
     pub fn model_cache(self, project: Option<&Project>, board_dir: &Path) -> ModelCache {
@@ -60,21 +57,39 @@ pub fn at_start() -> Parts {
     user_settings_dir().map_or_else(Parts::default, |dir| load(&dir))
 }
 
+impl Viewer3d {
+    pub fn shown_parts(&self) -> Parts {
+        Parts { fill_missing: self.parts.fill_missing || self.look.studio, ..self.parts }
+    }
+}
+
 impl State {
+    pub(super) fn refresh_model_parts(&mut self) {
+        let shown = self.viewer3d.built.is_some() || self.viewer3d.building();
+        self.viewer3d.forget_models();
+        self.set_selection(self.selected.clone());
+        if shown {
+            self.start_3d_build(true);
+        }
+    }
+
+    pub fn show_synthesized_parts(&mut self) {
+        let fill_missing = self.viewer3d.parts.fill_missing || !self.viewer3d.look.studio;
+        self.set_missing_model_parts(Parts { fill_missing, hide_synthesized: false });
+    }
+
     pub fn set_missing_model_parts(&mut self, parts: Parts) {
         if self.viewer3d.parts == parts {
             return;
         }
         self.viewer3d.parts = parts;
-        self.viewer3d.forget_models();
-        self.set_selection(self.selected.clone());
+        self.refresh_model_parts();
         if !session_only()
             && let Some(dir) = user_settings_dir()
             && let Err(error) = save(&dir, parts)
         {
             self.toast("3D view", format!("The choice could not be saved: {error}"), false);
         }
-        self.start_3d_build(true);
     }
 }
 

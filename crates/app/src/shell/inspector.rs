@@ -330,7 +330,11 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
         None => "The footprint names no 3D model.".to_owned(),
     };
     let height = if note.height_estimated { "Its height is an estimate: nothing in the footprint gives it." } else { "Its height follows the package standard or the footprint name." };
-    let press = if note.in_view { "Press to highlight every synthesized part in the 3D view." } else { "The KiCad view leaves it out. Studio exports include it. Press to show it in the 3D view." };
+    let press = match (note.in_view, s.viewer3d.shown_parts().fill_missing) {
+        (true, _) => "Press to highlight every synthesized part in the 3D view.",
+        (false, true) => "Synthesized parts are hidden. Press to show them in the 3D view.",
+        (false, false) => "The Classic look leaves it out. The Studio look and Studio exports include it. Press to show it in the Classic look.",
+    };
     let help = format!("{missing} Kelvin builds this {} from the pads, the outlines, the footprint name and the value. {height} {press}", note.package);
     let in_view = note.in_view;
     let marked = in_view && s.viewer3d.mark_synthesized;
@@ -364,7 +368,7 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
         .help(help)
         .on_press(move |s: &mut State| match in_view {
             true => s.toggle_synthesized_marks(),
-            false => s.set_missing_model_parts(crate::shell::viewer3d::Parts::showing_synthesized()),
+            false => s.show_synthesized_parts(),
         })
         .child(name)
         .children(estimated)

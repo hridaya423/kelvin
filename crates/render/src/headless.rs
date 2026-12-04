@@ -269,7 +269,7 @@ fn adapters(instance: &wgpu::Instance, backends: wgpu::Backends) -> Vec<wgpu::Ad
 
 pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags: wgpu::InstanceFlags::default().with_env(), ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
     assert!(!candidates.is_empty(), "a GPU adapter for headless rendering");
     let mut failure = String::new();
@@ -356,14 +356,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damaged_one() {
-        const ALONE: &str = "KELVIN_SHADER_CACHE_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = format!("{}::a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damaged_one", module_path!().split_once("::").expect("a test module").1);
-            let run = std::process::Command::new(std::env::current_exe().expect("the test program")).args([name.as_str(), "--exact"]).env(ALONE, "1").env("WGPU_DEBUG", "0").output().expect("the test program starts");
-            let report = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
-            assert!(run.status.success() && report.contains("1 passed"), "{report}");
-            return;
-        }
         let directory = std::env::temp_dir().join(format!("kelvin-shader-cache-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         crate::keep_compiled_shaders_in(directory.clone());

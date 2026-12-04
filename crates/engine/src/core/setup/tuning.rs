@@ -527,6 +527,20 @@ fn differential(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, gi
     Ok(Calculated { width: to_iu_length(width), gap: to_iu_length(gap), delay: to_iu_delay(delay) })
 }
 
+pub(crate) fn solved_width(board: &Board, signal: PcbLayerId, top: Option<&str>, bottom: Option<&str>, target: f64, gap: Option<i32>) -> Result<(i32, i32), CommandError> {
+    let layers = copper_layers(board);
+    let row = Row { signal, top, bottom };
+    let microstrip = signal == F_CU || signal == B_CU;
+    let calculated = match gap {
+        Some(gap) => differential(board, &row, &layers, target, (None, Some(i64::from(gap))), Solve::Width, microstrip)?,
+        None => single(board, &row, &layers, target, 0, Solve::Width, microstrip)?,
+    };
+    if calculated.width <= 0 || calculated.delay <= 0 {
+        return Err(CommandError::Refused("Could not compute track width".to_string()));
+    }
+    Ok((calculated.width, calculated.delay))
+}
+
 fn calculate_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let board = engine.design().board.as_ref().map(|(_, board)| board).ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
     let layers = copper_layers(board);

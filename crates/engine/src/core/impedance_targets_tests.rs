@@ -1,0 +1,147 @@
+use serde_json::{json, Value};
+
+use crate::geom::V2;
+use crate::pcb::impedance::track_impedance;
+use crate::pcb::layer::{Lset, PcbLayerId};
+use crate::pcb::polyline::LineChain;
+use crate::pcb::track::BoardTrack;
+use crate::pcb::zone::Zone;
+use crate::project::local_settings::LocalSettings;
+
+use super::super::pcb_tests::{board_with_project, call};
+use super::super::Engine;
+
+const HERE: V2 = V2 { x: 20_000_000, y: 15_000_000 };
+
+fn plane(layer: &str) -> Zone {
+    let mut zone = Zone::new();
+    zone.net = 1;
+    zone.layers = Lset::of(&[PcbLayerId::name_to_layer(layer).expect("a copper layer")]);
+    zone.outline = vec![LineChain { points: vec![V2::new(0, 0), V2::new(60_000_000, 0), V2::new(60_000_000, 40_000_000), V2::new(0, 40_000_000)], closed: true, ..LineChain::default() }];
+    zone
+}
+
+fn stackup(name: &str, preset: &str, text: &str) -> Engine {
+    let mut engine = board_with_project(name, text);
+    engine.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": preset })), call("net_classes.merge", json!({ "classes": [{ "name": "USB" }, { "name": "Power", "track_width": 1_000_000 }] }))]).unwrap();
+    engine
+}
+
+fn targets(engine: &mut Engine, planes: &[&str]) -> Value {
+    let targets = json!([{ "netclass": "Default", "ohms": 50 }, { "netclass": "USB", "ohms": 90, "type": "differential" }, { "netclass": "Power", "ohms": 50 }]);
+    let applied = engine.apply_batch(&[call("board_stackup.impedance_targets", json!({ "targets": targets, "planes": planes }))]).unwrap();
+    applied.output.last().cloned().expect("the command reports what it wrote")
+}
+
+fn checked(engine: &Engine, report: &Value, planes: &[&str]) -> Vec<(String, String, f64, f64)> {
+    let mut board = engine.design().pcb().clone();
+    board.zones.extend(planes.iter().map(|layer| plane(layer)));
+    let mut rows = Vec::new();
+    for target in report["targets"].as_array().unwrap() {
+        let ohms = if target["profile"].as_str().unwrap().ends_with("differential") { 90.0 } else { 50.0 };
+        for row in target["layers"].as_array().unwrap() {
+            let layer = PcbLayerId::name_to_layer(row["signal_layer"].as_str().unwrap()).unwrap();
+            let gap = Some(row["diff_pair_gap"].as_i64().unwrap() as i32).filter(|gap| *gap > 0);
+            let found = track_impedance(&board, layer, row["width"].as_i64().unwrap() as i32, gap, HERE).expect("a plane under the track");
+            assert!(!found.planes_assumed);
+            rows.push((target["profile"].as_str().unwrap().to_owned(), layer.name(), row["width"].as_f64().unwrap() / 1e6, found.ohms));
+            assert!((found.ohms - ohms).abs() / ohms < 0.03, "{} on {}: {:.2} ohm", target["profile"], layer.name(), found.ohms);
+        }
+    }
+    rows
+}
+
+fn table(rows: &[(String, String, f64, f64)]) -> String {
+    rows.iter().map(|(profile, layer, width, ohms)| format!("{profile:<20} {layer:<7} {width:.4} mm {ohms:.2} ohm")).collect::<Vec<_>>().join("\n")
+}
+
+fn width_nm(report: &Value, layer: &str) -> i64 {
+    report["targets"][0]["layers"].as_array().unwrap().iter().find(|row| row["signal_layer"] == layer).unwrap()["width"].as_i64().unwrap()
+}
+
+#[test]
+fn four_and_six_layer_widths_hold_the_target_in_the_routing_card_calculator_and_bind_classes_without_their_own_width() {
+    let mut four = stackup("impedance-4", "jlcpcb-4-7628", "");
+    let report = targets(&mut four, &["In1.Cu", "In2.Cu"]);
+    let rows = checked(&four, &report, &["In1.Cu", "In2.Cu"]);
+    eprintln!("jlcpcb-4-7628\n{}", table(&rows));
+    assert_eq!(rows.len(), 6, "F.Cu and B.Cu for three targets: {rows:?}");
+    assert_eq!(report["targets"][2]["kept_own_width_mm"], json!(1.0), "a class with its own width keeps it");
+    let classes = four.project.as_ref().unwrap().file.net_settings().classes;
+    let profile = |name: &str| classes.iter().find(|class| class.name == name).and_then(|class| class.tuning_profile.clone());
+    assert_eq!((profile("Default").as_deref(), profile("USB").as_deref(), profile("Power").as_deref()), (Some("50 ohm"), Some("90 ohm differential"), Some("")));
+
+    let mut six = stackup("impedance-6", "jlcpcb-6-3313", "");
+    let report = targets(&mut six, &["In1.Cu", "In4.Cu"]);
+    let rows = checked(&six, &report, &["In1.Cu", "In4.Cu"]);
+    let layers: Vec<&str> = rows.iter().filter(|row| row.0 == "50 ohm").take(4).map(|row| row.1.as_str()).collect();
+    assert_eq!(layers, ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
+    let width = |layer: &str| rows.iter().find(|row| row.0 == "50 ohm" && row.1 == layer).unwrap().2;
+    assert!(width("In2.Cu") > width("F.Cu") * 2.0, "In2.Cu lies 0.55 mm and more from its planes, F.Cu 0.1 mm from In1.Cu: {rows:?}");
+    eprintln!("jlcpcb-6-3313\n{}", table(&rows));
+    assert_eq!(report["targets"][0]["below_board_minimum"], json!([{ "layer": "F.Cu", "width": width_nm(&report, "F.Cu"), "board_minimum": 200_000 }, { "layer": "B.Cu", "width": width_nm(&report, "B.Cu"), "board_minimum": 200_000 }]), "0.18 mm on the outer layers is under the 0.2 mm default minimum");
+}
+
+const PADS: &str = "(footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000001\") (at 10 10) \
+     (property \"Reference\" \"P1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000101\") (effects (font (size 1 1) (thickness 0.15)))) \
+     (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000201\"))) \
+     (footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000002\") (at 30 20) \
+     (property \"Reference\" \"P2\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000102\") (effects (font (size 1 1) (thickness 0.15)))) \
+     (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000203\")))";
+
+fn width_i32(report: &Value, layer: &str) -> i32 {
+    width_nm(report, layer) as i32
+}
+
+fn at(x: f64, y: f64) -> Value {
+    json!([(x * 1e6) as i64, (y * 1e6) as i64])
+}
+
+fn routed(name: &str, auto_track_width: bool, steps: &[(&str, Value)]) -> (Vec<(String, i32)>, Value) {
+    let mut engine = stackup(name, "jlcpcb-6-7628", PADS);
+    let report = targets(&mut engine, &["In1.Cu", "In4.Cu"]);
+    if !auto_track_width {
+        let mut local = LocalSettings::new_default(&format!("{name}.kicad_prl"));
+        local.set("board.auto_track_width", json!(false));
+        engine.project.as_mut().expect("a project").local_settings = Some(local);
+    }
+    for (step, args) in steps {
+        engine.route_step(step, args).unwrap_or_else(|error| panic!("{step}: {error}"));
+    }
+    let mut widths: Vec<(String, i32)> = engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some((t.layer.name(), t.width)) } else { None }).collect();
+    widths.sort();
+    widths.dedup();
+    (widths, report)
+}
+
+#[test]
+fn a_layer_switch_before_the_first_segment_takes_the_width_of_the_new_layer() {
+    let (widths, report) = routed(
+        "impedance-direct",
+        true,
+        &[
+            ("route.start", json!({ "at": at(30.0, 20.0) })),
+            ("route.switch_layer", json!({ "layer": "In2.Cu" })),
+            ("route.move", json!({ "at": at(20.0, 10.0) })),
+            ("route.fix", json!({ "at": at(20.0, 10.0) })),
+            ("route.finish", json!({})),
+        ],
+    );
+    assert_eq!(widths, [("In2.Cu".to_owned(), width_i32(&report, "In2.Cu"))]);
+}
+
+#[test]
+fn with_automatic_track_width_off_a_via_mid_route_takes_the_width_of_the_new_layer() {
+    let steps = [
+        ("route.start", json!({ "at": at(10.0, 10.0) })),
+        ("route.move", json!({ "at": at(20.0, 10.0) })),
+        ("route.switch_layer", json!({ "layer": "In2.Cu" })),
+        ("route.fix", json!({ "at": at(20.0, 10.0) })),
+        ("route.move", json!({ "at": at(30.0, 20.0) })),
+        ("route.fix", json!({ "at": at(30.0, 20.0) })),
+    ];
+    let (widths, report) = routed("impedance-via", false, &steps);
+    assert_eq!(widths, [("F.Cu".to_owned(), width_i32(&report, "F.Cu")), ("In2.Cu".to_owned(), width_i32(&report, "In2.Cu"))]);
+    let (widths, report) = routed("impedance-via-auto", true, &steps);
+    assert_eq!(widths, [("F.Cu".to_owned(), width_i32(&report, "F.Cu")), ("In2.Cu".to_owned(), width_i32(&report, "F.Cu"))], "KiCad's automatic track width keeps the connected width after the first segment");
+}

@@ -211,6 +211,7 @@ const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
 
 #[test]
 fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
+    crate::test_ref::bom_generators();
     let project = project_copy();
     let mut lacking = Vec::new();
     let mut engine_names: Vec<String> = Vec::new();

@@ -913,6 +913,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the stock 3D model Package_TO_SOT_THT/TO-92_Inline.step, which the stock data of the Mac does not hold"]
     fn the_3d_view_lists_each_model_it_did_not_find_with_the_path_it_tried() {
         let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
         let mut s = crate::shell::State::blank();

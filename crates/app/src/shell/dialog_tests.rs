@@ -1236,6 +1236,7 @@ fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
 
 #[test]
 fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
+    crate::test_ref::bom_generators();
     let (directory, mut s) = project_copy("bom-dialog");
     s.open_bom_dialog();
     let dialog = s.bom_dialog.as_ref().expect("Tools > Generate Legacy Bill of Materials opens the dialog");

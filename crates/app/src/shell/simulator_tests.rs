@@ -198,15 +198,15 @@ fn a_long_run_stops_on_request_and_keeps_the_plot_that_the_run_had_reached() {
     s.simulator_run();
     let before = s.simulator.as_ref().unwrap().run.clone();
     assert!(before.is_some());
-    sim(&mut s).command = rune::TextEdit::new(".tran 1n 1000");
+    sim(&mut s).command = rune::TextEdit::new(".tran 1 1001 1000 1n");
     s.simulator_start();
     assert!(s.simulator.as_ref().unwrap().running.is_some());
     std::thread::sleep(std::time::Duration::from_millis(300));
     s.simulator_stop();
     s.simulator_wait();
     let simulator = s.simulator.as_ref().unwrap();
-    assert!(simulator.running.is_none() && simulator.stopped && simulator.error.is_none());
-    assert!(simulator.run == before || simulator.run.as_ref().is_some_and(|run| run.command == ".tran 1n 1000"), "the plot is the earlier one or the part of the stopped run");
+    assert!(simulator.running.is_none() && simulator.stopped && simulator.error.is_none(), "running {}, stopped {}, error {:?}", simulator.running.is_some(), simulator.stopped, simulator.error);
+    assert!(simulator.run == before || simulator.run.as_ref().is_some_and(|run| run.command == ".tran 1 1001 1000 1n"), "the plot is the earlier one or the part of the stopped run");
     let _ = std::fs::remove_dir_all(&directory);
 }
 

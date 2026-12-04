@@ -367,6 +367,12 @@ impl<'a> Commit<'a> {
         if !self.design.find(id).is_empty() {
             return Err(CommandError::DuplicateItem(id));
         }
+        self.append(doc, item)
+    }
+
+    pub(super) fn append(&mut self, doc: DocId, item: Item) -> Result<(), CommandError> {
+        self.watch_board(doc);
+        let id = item.uuid();
         self.check_links(doc, &item)?;
         let slot = self.design.end_slot(doc, item.list());
         let kind = item.kind();
@@ -389,6 +395,11 @@ impl<'a> Commit<'a> {
             })?;
         }
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+        self.remove_slot(doc, slot)
+    }
+
+    pub(super) fn remove_slot(&mut self, doc: DocId, slot: Slot) -> Result<(), CommandError> {
+        self.watch_board(doc);
         let item = self.design.take(doc, slot);
         let old_lib = match &item {
             Held::Item(item) => lib_name(item),
@@ -608,14 +619,14 @@ impl<'a> Commit<'a> {
     }
 
     pub(super) fn touched(&self, wanted: impl Fn(DocId) -> bool) -> Vec<(DocId, Option<Seen<'_>>, Option<Seen<'_>>)> {
-        let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.seen(doc, slot));
+        let now = |doc: DocId, id: Kiid, at: Slot| self.design.locate_near(doc, id, at).map(|slot| self.design.seen(doc, slot));
         self.pickers
             .iter()
             .filter(|picker| picker.doc().is_some_and(&wanted))
             .filter_map(|picker| match picker {
-                Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
+                Picker::New { doc, id, slot, .. } => Some((*doc, None, now(*doc, *id, *slot))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(Seen::of(item)), None)),
-                Picker::Changed { doc, item, .. } => Some((*doc, Some(Seen::of(item)), now(*doc, item.uuid()))),
+                Picker::Changed { doc, item, slot } => Some((*doc, Some(Seen::of(item)), now(*doc, item.uuid(), *slot))),
                 Picker::LibSymbol { .. }
                 | Picker::Nets { .. }
                 | Picker::Screen { .. }

@@ -342,6 +342,8 @@ mod pcb_append_tests;
 #[cfg(test)]
 mod pcb_repair_tests;
 #[cfg(test)]
+mod pcb_zone_merge_tests;
+#[cfg(test)]
 mod pcb_microwave_tests;
 #[cfg(test)]
 mod pcb_increment_tests;

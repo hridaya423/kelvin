@@ -228,8 +228,11 @@ fn render_board(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
             Annotation::Drc => {
                 let (spots, source) = checked.as_ref().expect("drc spots were gathered");
                 let shown: Vec<(usize, V2)> = spots.iter().copied().filter(|&(_, at)| frame.contains(at)).collect();
-                for (numbers, at) in clustered(&shown, px(20.0)) {
-                    mark(&mut scene.scene, overlay, &mut added, &numbers, at, px);
+                for &(_, at) in &shown {
+                    ring(&mut scene.scene, overlay, &mut added, at, px);
+                }
+                for (numbers, at) in clustered(&shown, px(80.0), px(40.0)) {
+                    label(&mut scene.scene, overlay, &mut added, &numbers, beside(at, px), px);
                 }
                 drawn.push(format!("drc: {} violations from {source}", shown.len()));
             }
@@ -466,10 +469,10 @@ fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32,
     (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
 }
 
-fn clustered(spots: &[(usize, V2)], reach: i32) -> Vec<(String, V2)> {
+fn clustered(spots: &[(usize, V2)], wide: i32, tall: i32) -> Vec<(String, V2)> {
     let mut clusters: Vec<(Vec<usize>, V2)> = Vec::new();
     for &(n, at) in spots {
-        match clusters.iter_mut().find(|(_, centre)| (centre.x - at.x).abs() <= reach && (centre.y - at.y).abs() <= reach) {
+        match clusters.iter_mut().find(|(_, first)| (first.x - at.x).abs() <= wide && (first.y - at.y).abs() <= tall) {
             Some((numbers, _)) => numbers.push(n),
             None => clusters.push((vec![n], at)),
         }
@@ -487,9 +490,17 @@ fn clustered(spots: &[(usize, V2)], reach: i32) -> Vec<(String, V2)> {
 }
 
 fn mark(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
+    ring(scene, overlay, added, at, px);
+    label(scene, overlay, added, text, beside(at, px), px);
+}
+
+fn ring(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, at: V2, px: impl Fn(f64) -> i32 + Copy) {
     added.push(scene.insert(overlay.halo, &Shape::Ring { center: at, radius: px(16.0), width: px(6.0) }));
     added.push(scene.insert(overlay.marks, &Shape::Ring { center: at, radius: px(16.0), width: px(3.0) }));
-    label(scene, overlay, added, text, V2::new(at.x + px(28.0), at.y - px(18.0)), px);
+}
+
+fn beside(at: V2, px: impl Fn(f64) -> i32) -> V2 {
+    V2::new(at.x + px(28.0), at.y - px(18.0))
 }
 
 fn label(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: &str, at: V2, px: impl Fn(f64) -> i32 + Copy) {
@@ -526,8 +537,9 @@ mod tests {
     }
 
     #[test]
-    fn close_markers_share_one_ring() {
+    fn close_markers_share_one_label() {
         let spots = [(1, V2::new(0, 0)), (2, V2::new(500, 0)), (3, V2::new(10_000, 0)), (4, V2::new(0, 900)), (5, V2::new(100, 100)), (6, V2::new(200, 200))];
-        assert_eq!(clustered(&spots, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
+        assert_eq!(clustered(&spots, 1000, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
+        assert_eq!(clustered(&spots, 10_000, 500).len(), 2);
     }
 }

@@ -11,12 +11,23 @@ pub enum House {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ring {
+    pub least: i32,
+    pub advised: i32,
+}
+
+const fn ring(least: i32, advised: i32) -> Ring {
+    Ring { least, advised }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
     pub track: i32,
     pub space: i32,
     pub drill: i32,
-    pub via_diameter: i32,
-    pub annular: i32,
+    pub via_diameter: Option<i32>,
+    pub via_ring: Ring,
+    pub pad_ring: Ring,
     pub npth: i32,
     pub min_board: (i32, i32),
     pub max_board: (i32, i32),
@@ -100,8 +111,9 @@ impl House {
                 track: if multi { um(90) } else { um(100) },
                 space: if multi { um(90) } else { um(100) },
                 drill: um(150),
-                via_diameter: um(250),
-                annular: if multi { um(150) } else { um(180) },
+                via_diameter: Some(um(250)),
+                via_ring: ring(um(50), um(75)),
+                pad_ring: if multi { ring(um(150), um(200)) } else { ring(um(180), um(250)) },
                 npth: um(500),
                 min_board: mm(3000, 3000),
                 max_board: match copper_layers {
@@ -114,8 +126,9 @@ impl House {
                 track: um(100),
                 space: um(100),
                 drill: um(150),
-                via_diameter: um(450),
-                annular: um(150),
+                via_diameter: None,
+                via_ring: ring(76_200, um(150)),
+                pad_ring: ring(um(150), um(150)),
                 npth: um(150),
                 min_board: mm(3000, 3000),
                 max_board: if multi { mm(560_000, 1_150_000) } else { mm(600_000, 1_200_000) },
@@ -124,8 +137,9 @@ impl House {
                 track: if multi { um(127) } else { 152_400 },
                 space: if multi { um(127) } else { 152_400 },
                 drill: um(254),
-                via_diameter: um(254) + 2 * if multi { 101_600 } else { um(127) },
-                annular: if multi { 101_600 } else { um(127) },
+                via_diameter: None,
+                via_ring: if multi { ring(101_600, 101_600) } else { ring(um(127), um(127)) },
+                pad_ring: if multi { ring(101_600, 101_600) } else { ring(um(127), um(127)) },
                 npth: um(254),
                 min_board: mm(6350, 6350),
                 max_board: mm(406_400, 558_800),

@@ -8,13 +8,13 @@ use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{effective_exclusions, resolve_exclusions, Violation};
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::layer::F_CU;
-use crate::pcb::pad::PadAttrib;
+use crate::pcb::pad::{PadAttrib, PadProp};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::board::Board;
 use crate::project::project_file::ProjectFile;
 
 use super::assembly::Assembly;
-use super::house::House;
+use super::house::{House, Ring};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -59,6 +59,15 @@ fn minimum(title: &str, found: Option<i32>, limit: i32) -> Check {
     }
 }
 
+fn ring_check(title: &str, found: Option<i32>, ring: Ring) -> Check {
+    match found {
+        Some(found) if found >= ring.least && found < ring.advised => {
+            Check::new(Level::Warn, title, format!("smallest {} mm is under the advised {} mm (least {} mm)", millimetres(found), millimetres(ring.advised), millimetres(ring.least)))
+        }
+        found => minimum(title, found, ring.least),
+    }
+}
+
 pub struct Outline {
     pub closed: bool,
     pub width: i32,
@@ -98,7 +107,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
     }
 
     let mut track = None;
-    let (mut via_drill, mut via_diameter, mut annular) = (None, None, None);
+    let (mut via_drill, mut via_diameter, mut via_ring, mut pad_ring) = (None, None, None, None);
     let (mut pad_drill, mut npth_drill) = (None, None);
     let lower = |slot: &mut Option<i32>, value: i32| *slot = Some(slot.map_or(value, |old: i32| old.min(value)));
     for item in board.tracks.iter() {
@@ -110,7 +119,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
                 let diameter = via.padstack.copper_layer(F_CU).shape.size.x;
                 lower(&mut via_drill, drill);
                 lower(&mut via_diameter, diameter);
-                lower(&mut annular, (diameter - drill) / 2);
+                lower(&mut via_ring, (diameter - drill) / 2);
             }
         }
     }
@@ -126,14 +135,18 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
                 lower(&mut pad_drill, narrow);
                 let size = pad.padstack.copper_layer(F_CU).shape.size;
                 let ring = (size.x - drill.x).min(size.y - if drill.y > 0 { drill.y } else { drill.x }) / 2;
-                lower(&mut annular, ring);
+                let slot = if pad.property == PadProp::Heatsink { &mut via_ring } else { &mut pad_ring };
+                lower(slot, ring);
             }
         }
     }
     checks.push(minimum("Track width", track, limits.track));
     checks.push(minimum("Via drill", via_drill, limits.drill));
-    checks.push(minimum("Via diameter", via_diameter, limits.via_diameter));
-    checks.push(minimum("Annular ring", annular, limits.annular));
+    if let Some(least) = limits.via_diameter {
+        checks.push(minimum("Via diameter", via_diameter, least));
+    }
+    checks.push(ring_check("Via annular ring", via_ring, limits.via_ring));
+    checks.push(ring_check("Pad annular ring", pad_ring, limits.pad_ring));
     checks.push(minimum("Plated hole", pad_drill, limits.drill));
     checks.push(minimum("Non-plated hole", npth_drill, limits.npth));
     checks
@@ -244,4 +257,18 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
         checks.push(Check::new(Level::Warn, "Assembly", format!("{} does not assemble boards: the BOM and placement files are for another assembler", house.name())));
     }
     checks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_common_via_passes_where_a_pad_ring_of_its_size_would_not() {
+        let limits = House::Jlcpcb.limits(2);
+        assert_eq!(ring_check("Via annular ring", Some(100_000), limits.via_ring).level, Level::Pass);
+        assert_eq!(ring_check("Pad annular ring", Some(100_000), limits.pad_ring).level, Level::Fail);
+        assert_eq!(ring_check("Pad annular ring", Some(200_000), limits.pad_ring).level, Level::Warn);
+        assert_eq!(ring_check("Via annular ring", Some(100_000), House::Pcbway.limits(2).via_ring).level, Level::Warn);
+    }
 }

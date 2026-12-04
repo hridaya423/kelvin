@@ -1,0 +1,50 @@
+# v0.2 orchestration
+
+Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `docs/plans/2026-12-03-kelvin-v02-design.md`, Sonnet 5.5 for most agents and Opus 5.5 for the hard ones, every result reviewed by a critic, up to about 10 agents at once ("eight is a soft limit. you can go higher to like 10"), builds may run on the Windows PC.
+
+## Setup
+
+- Integration branch `v02` (from `ui/porcelain` `f4229c6c1`). Lane branches `lane/<name>`, worktrees `/Users/hridyaagrawal/Honey/kelvin-wt/<name>`.
+- Briefs: `docs/briefs/v02.md` (machine and bar), `docs/briefs/v02-lanes.md` (scope per lane).
+- Mac builds: `~/kelvin-build/lane-cargo <lane> ...` (4 build slots, 6 jobs each, disk floor 12 GB). Targets `~/kelvin-build/target-<lane>` were APFS clones of `~/kelvin-build/target-base` (full debug build of `v02`, 6 min, 10 GB).
+- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `D:/kelvin/build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>` and scratch `D:/kelvin/build/tmp-v02-<lane>`, so a PC lane writes nothing to drive C. Floors: D 25 GB; C 2 GB as a last-resort stop only (2026-12-04 01:45: the user's other project `phonedriver` builds in `C:\pd-v2` and filled C to under 10 GB; a PC lane keeps nothing on C, so the stop was lowered; never touch that project) (2026-12-04: C fell to 19.8 GB from activity outside the lanes, the lanes held about 250 MB there; the user's 20 GB floor for C was about builds on C). `C:/kelvin-build/user-files-check` already fails on a `kicad_common.json` write of 2026-11-24, before v0.2.
+- 2026-12-04 00:40: the Mac disk fell from 46 GB to 10 GB free in the first hour: each lane's incremental cache held 5 to 11 GB and the APFS clones stopped sharing as soon as a lane rebuilt. `lane-cargo` now sets `CARGO_INCREMENTAL=0` and can be paused with `~/kelvin-build/slots-paused`; every `incremental` folder, `target-base` and the old packaging stages (`pkg`, `pkg-lite`, `dmg`, `dmg-lite`, regenerable with `xtask package`; the user's `~/Downloads/Kelvin.dmg` is untouched) were deleted: 44 GB free, lane targets 3 to 8 GB each.
+- The Mac mini has 3.3 GB free: no builds there.
+
+## Lanes (wave 1, started 2026-12-03)
+
+| Lane | Model | Builds on | Scope |
+| --- | --- | --- | --- |
+| ax | Opus 5.5 xhigh | Mac | AX facade, MCP v2, `kelvin ax`, revision cache, attach render |
+| plugins | Sonnet 5.5 high | Mac | QuickJS Code Mode `execute`/`search`, manifests, hot reload, `plugin test`, Python worker, app mounts |
+| studio3d | Opus 5.5 high | Mac | Studio PBR 3D, presets, capture |
+| export3d | Sonnet 5.5 high | Mac | `.glb`, `.pcb3d`, procedural packages, model discovery |
+| smooth | Opus 5.5 high | Mac | frame time and memory on jetson |
+| craft | Sonnet 5.5 high | Mac | smart guides, inertia/pinch, routing HUD, rubber-band move |
+| ship | Sonnet 5.5 high | Mac | 24 failing app tests, data safety, macOS accessibility, porcelain surfaces, update check |
+| fab | Sonnet 5.5 high | PC | fab bundle presets, iBOM, via stitching, stackup presets |
+| diff | Sonnet 5.5 high | PC | visual diff overlay, review mode and pins, `kelvin pcb diff` strips (started 2026-12-04) |
+| parts | Sonnet 5.5 high | PC | LCSC/MPN import, `create-part` from a spec (started 2026-12-04) |
+
+## Events
+
+- 2026-12-04: `plugins` reported done except the ax binding (`583db4ee9..48db9031e`). Critic started (Opus, findings to `~/kelvin-build/critic/plugins.md`). The follow-up merges `lane/ax` into `lane/plugins` directly; neither goes into `v02` before its critic.
+- Disk: `lane-cargo` prunes its own target after each run (`~/kelvin-build/prune-targets <lane>`, keeps the two newest artifacts per crate); `pc-sh` does the same on the PC (`D:/kelvin/build/prune-target-dir.py`) and builds non-incremental.
+
+- 2026-12-04: `fab` reported done; critic (`~/kelvin-build/critic/fab.md`): outputs match all three houses, preflight weak (DRC errors only warn, missing edge/hole rules, wrong PCBWay ring, layer-count limits, `pcbway-6`). Follow-up fixing all 12 on Sonnet.
+- 2026-12-04: `studio3d` reported done; critic started (runs the 3D oracle gate on the PC, since the Mac has KiCad 10.0.7 only).
+- 2026-12-04: `plugins` critic (`~/kelvin-build/critic/plugins.md`): blocker, `plugin test` skipped the trust check; UI-thread engine reads; runaway writer bound by 120 s only; duplicated `plugin` tool. Follow-up on Opus fixes all and binds to `lane/ax`.
+
+- 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
+
+- 2026-12-04: `studio3d` critic (`~/kelvin-build/critic/studio3d.md`): classic invariant holds (3D gates 60/60 and 66/66 on the PC, default `pcb render` byte-identical on 9 PNGs); 8 important look defects (premultiplied alpha, dark board edge, MSAA before tonemap, no key specular, relief sawtooth, mask energy, jetson measured without models, Studio on an unmasked board). Follow-up on Opus. Decision: Studio shows the board as manufactured (mask and silkscreen on) whatever KiCad's plot preset; Classic keeps KiCad's behaviour.
+
+## Process
+
+1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).
+2. Findings that are small: the orchestrator fixes them. Larger ones: a follow-up agent in the same worktree with the critic's findings.
+3. Merge into `v02` with `cargo check --workspace --all-targets` and the lane's own tests; `ax` facade merges early so `plugins` can bind to it.
+
+## Wave 2 queue
+
+`bench-ax` (after ax and plugins); GPU visual diff, review mode and `kelvin ax diff`; split view with live schematic-to-board sync and inline BOM; multi-project tabs; `Cmd+J` agent bar; part import by LCSC/MPN and datasheet-to-part; panelizer; Open in Blender; first-party plugins wrapping fab, stitching, iBOM; spatial design review; on-demand 3D model cache; Windows installer and Linux AppImage; merge `v02` into `main` at the end.

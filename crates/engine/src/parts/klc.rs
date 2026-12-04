@@ -8,6 +8,7 @@ use crate::pcb::footprint_rotate::rotate_footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, B_PASTE, F_CU, F_PASTE, Lset};
 use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::shape::{Shape, ShapeType};
 use crate::pcb::trigo::{ANGLE_0, EdaAngle};
@@ -68,12 +69,16 @@ fn snap_shape(shape: &mut Shape) {
     for point in [&mut base.start, &mut base.end, &mut base.bezier_c1, &mut base.bezier_c2] {
         *point = snapped_point(*point);
     }
-    for polygon in &mut base.poly {
-        for chain in polygon {
-            for point in &mut chain.points {
-                *point = snapped_point(*point);
-            }
+    for chain in base.poly.iter_mut().flatten().filter(|chain| chain.arcs.is_empty()) {
+        let mut moved = LineChain { closed: chain.closed, ..LineChain::default() };
+        for point in &chain.points {
+            moved.append(snapped_point(*point));
         }
+        if moved.closed && moved.points.len() > 1 && moved.points.first() == moved.points.last() {
+            moved.points.pop();
+            moved.shapes.pop();
+        }
+        *chain = moved;
     }
 }
 
@@ -371,5 +376,19 @@ pub fn clear_holes(footprint: &mut Footprint, notes: &mut Vec<String>) {
     }
     if !left.is_empty() {
         notes.push(format!("pads {} are closer than {HOLE_CLEARANCE_MM} mm to a hole; check them against the datasheet before DRC", listed(left)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapping_leaves_no_repeated_point_in_a_polygon() {
+        let text = r#"(footprint "T" (layer "F.Cu") (fp_poly (pts (xy 0 0) (xy 1 0) (xy 1.0001 0) (xy 1 1) (xy 0.0001 0)) (stroke (width 0) (type default)) (fill yes) (layer "F.Paste")))"#;
+        let mut footprint = crate::pcb::parse_footprint(text).unwrap();
+        snap(&mut footprint);
+        let Drawing::Shape(shape) = &footprint.drawings[0] else { panic!("a polygon") };
+        assert_eq!(shape.base.poly[0][0].points, [V2::new(0, 0), V2::new(1_000_000, 0), V2::new(1_000_000, 1_000_000)]);
     }
 }

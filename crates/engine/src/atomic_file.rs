@@ -73,29 +73,19 @@ fn flush_directory(_: &Path) -> io::Result<()> {
 
 fn commit_temp(temp: &Path, target: &Path) -> io::Result<()> {
     let existing = fs::metadata(target).ok().filter(|meta| meta.is_file()).map(|meta| meta.permissions());
-    if let Some(permissions) = &existing {
-        // Forced by cloud drives and FAT volumes: they refuse a change of permissions.
-        #[cfg(unix)]
-        let _ = fs::set_permissions(temp, permissions.clone());
-        #[cfg(windows)]
-        if permissions.readonly() {
-            let mut writable = permissions.clone();
-            writable.set_readonly(false);
-            fs::set_permissions(target, writable)?;
-        }
+    // Forced by cloud drives and FAT volumes: they refuse a change of permissions.
+    #[cfg(unix)]
+    if let Some(permissions) = existing {
+        let _ = fs::set_permissions(temp, permissions);
     }
-    let renamed = fs::rename(temp, target);
-    #[cfg(windows)]
-    if let Some(permissions) = existing.filter(|permissions| permissions.readonly()) {
-        let _ = fs::set_permissions(target, permissions);
-    }
-    renamed?;
+    fs::rename(temp, target)?;
     let directory = target.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     flush_directory(directory)
 }
 
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
     let target = resolve_symlink_target(path);
+    refuse_read_only(&target)?;
     let (mut file, temp) = open_unique_sibling_temp(&target)?;
     let written = file.write_all(contents).and_then(|()| flush_to_disk(&file));
     drop(file);
@@ -108,7 +98,7 @@ pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
     write(target, &fs::read(source)?)
 }
 
-pub fn refuse_read_only(path: &Path) -> io::Result<()> {
+fn refuse_read_only(path: &Path) -> io::Result<()> {
     if !path.is_file() {
         return Ok(());
     }
@@ -174,15 +164,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_read_only_file_is_refused_with_the_error_of_the_system() {
+    fn a_read_only_file_is_refused_with_the_error_of_the_system_also_behind_a_link() {
         use std::os::unix::fs::PermissionsExt;
         let directory = scratch("readonly");
-        let file = directory.join("a.kicad_sch");
+        let (file, link) = (directory.join("a.kicad_sch"), directory.join("link.kicad_sch"));
         fs::write(&file, "x").unwrap();
-        assert!(refuse_read_only(&file).is_ok());
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        write(&file, b"y").unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
-        assert_eq!(refuse_read_only(&file).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert!(refuse_read_only(&directory.join("absent")).is_ok());
+        for target in [&file, &link] {
+            assert_eq!(write(target, b"z").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
+        assert_eq!(copy(&directory.join("a.kicad_sch"), &file).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!((fs::read_to_string(&file).unwrap(), names(&directory)), ("y".to_owned(), vec!["a.kicad_sch".to_owned(), "link.kicad_sch".to_owned()]));
+        write(&directory.join("absent"), b"new").unwrap();
         let _ = fs::remove_dir_all(&directory);
     }
 }

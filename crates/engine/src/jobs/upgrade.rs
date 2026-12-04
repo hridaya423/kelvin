@@ -255,4 +255,33 @@ mod tests {
         assert_eq!(fs::read_to_string(&broken).unwrap(), "(kicad_pcb (version 20241229) (general", "the file is not touched");
         let _ = fs::remove_dir_all(&folder);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-readonly-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("b.kicad_pcb");
+        let schematic = folder.join("s.kicad_sch");
+        let library = folder.join("l.kicad_sym");
+        fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\"))").unwrap();
+        fs::write(&schematic, "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"6f8c8a12-5c1e-4b52-9b0e-0f0f0f0f0f0f\") (paper \"A4\"))").unwrap();
+        fs::write(&library, "(kicad_symbol_lib (version 20241209) (generator \"kicad_symbol_editor\"))").unwrap();
+        let jobs = [
+            (&board, Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() })),
+            (&schematic, Job::SchUpgrade(SchUpgrade { filename: schematic.to_string_lossy().into_owned(), force: true, ..SchUpgrade::default() })),
+            (&library, Job::SymUpgrade(SymUpgrade { library_path: library.to_string_lossy().into_owned(), force: true, ..SymUpgrade::default() })),
+        ];
+        for (file, job) in jobs {
+            let before = fs::read_to_string(file).unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o444)).unwrap();
+            let inode = fs::metadata(file).unwrap().ino();
+            let outcome = run(&job).expect("the upgrade job has a handler");
+            assert_eq!(outcome.code, ERR_UNKNOWN, "{}: {:?}", file.display(), outcome.reporter.messages);
+            assert_eq!((fs::read_to_string(file).unwrap(), fs::metadata(file).unwrap().ino()), (before, inode), "{}", file.display());
+        }
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

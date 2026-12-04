@@ -1,0 +1,111 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use super::local_history::{HistoryLock, collect_project_files, is_project_directory};
+use super::{LocalHistory, SnapshotResult};
+
+const VIEW_STATE_EXTENSION: &str = ".kicad_prl";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryOffer {
+    pub head: String,
+    pub autosaved: SystemTime,
+    pub saved: SystemTime,
+    pub changed_since: Vec<(String, SystemTime)>,
+}
+
+fn at(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+fn seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+impl LocalHistory {
+    fn commit_time(&self, commit: &str) -> Option<u64> {
+        self.git.try_run(&["log", "-1", "--format=%ct", commit])?.trim().parse().ok()
+    }
+
+    fn marked_saves(&self) -> HashSet<String> {
+        let refs = self.git.try_run(&["for-each-ref", "--format=%(objectname)", "refs/tags/Last_Save_*"]).unwrap_or_default();
+        refs.lines().map(str::to_owned).collect()
+    }
+
+    fn latest_marked_ancestor(&self, head: &str) -> Option<String> {
+        let marks = self.marked_saves();
+        if marks.is_empty() {
+            return None;
+        }
+        let ancestors = self.git.try_run(&["rev-list", head])?;
+        ancestors.lines().find(|commit| marks.contains(*commit)).map(str::to_owned)
+    }
+
+    fn blobs(&self, commit: &str) -> Option<BTreeMap<String, String>> {
+        let listing = self.git.try_run(&["ls-tree", "-r", "-z", commit])?;
+        Some(listing.split('\0').filter_map(|record| record.split_once('\t')).filter_map(|(about, path)| Some((path.to_owned(), about.split(' ').nth(2)?.to_owned()))).collect())
+    }
+
+    fn blobs_on_disk<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Option<HashMap<&'a str, String>> {
+        let present: Vec<&String> = paths.filter(|path| self.project.join(path).is_file()).collect();
+        let input: String = present.iter().map(|path| format!("{}\n", self.project.join(path).display())).collect();
+        let output = self.git.run_with(&["hash-object", "--no-filters", "--stdin-paths"], &[], input.as_bytes(), None).ok()?;
+        let hashes: Vec<&str> = output.lines().collect();
+        (hashes.len() == present.len()).then(|| present.into_iter().map(String::as_str).zip(hashes.into_iter().map(str::to_owned)).collect())
+    }
+
+    fn modified_seconds(&self, path: &str) -> Option<u64> {
+        std::fs::metadata(self.project.join(path)).and_then(|meta| meta.modified()).ok().map(seconds)
+    }
+
+    pub fn recovery_offer(&self) -> Option<RecoveryOffer> {
+        let head = self.head_hash();
+        if head.is_empty() {
+            return None;
+        }
+        let mark = self.latest_marked_ancestor(&head)?;
+        if mark == head {
+            return None;
+        }
+        let autosaved = self.commit_time(&head)?;
+        let (held, saved_then) = (self.blobs(&head)?, self.blobs(&mark)?);
+        let on_disk = self.blobs_on_disk(held.keys())?;
+        let replaced: Vec<&String> = held.iter().filter(|(path, blob)| on_disk.get(path.as_str()) != Some(blob)).map(|(path, _)| path).collect();
+        let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path)).collect();
+        if unsaved.is_empty() || unsaved.iter().all(|path| self.modified_seconds(path).is_some_and(|modified| modified > autosaved)) {
+            return None;
+        }
+        let changed_since: Vec<(String, SystemTime)> = replaced
+            .iter()
+            .filter(|path| !path.ends_with(VIEW_STATE_EXTENSION))
+            .filter_map(|path| Some((path.as_str(), self.modified_seconds(path)?)))
+            .filter(|(path, modified)| *modified >= autosaved || saved_then.get(*path) == held.get(*path))
+            .map(|(path, modified)| (path.to_owned(), at(modified)))
+            .collect();
+        let saved = replaced.iter().filter_map(|path| self.modified_seconds(path)).max().or_else(|| self.commit_time(&mark))?;
+        Some(RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since })
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.history.join(".repo.lock").exists()
+    }
+
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.git.succeeds(&["rev-parse", "--verify", "-q", &format!("refs/tags/{tag}")])
+    }
+
+    pub fn tag_head(&self, tag: &str) -> bool {
+        self.git.run(&["update-ref", &format!("refs/tags/{tag}"), &self.head_hash()]).is_ok()
+    }
+
+    pub fn mark_the_files_on_disk_as_saved(&self, title: &str) -> bool {
+        if !self.config.enabled || !is_project_directory(&self.project) || !self.init() {
+            return false;
+        }
+        let Ok(_lock) = HistoryLock::acquire(&self.history) else { return false };
+        if self.commit_snapshot_locked(&collect_project_files(&self.project), title) == SnapshotResult::Error {
+            return false;
+        }
+        self.marked_saves().contains(&self.head_hash()) || self.tag_save_at_head("project")
+    }
+}

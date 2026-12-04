@@ -31,6 +31,14 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: `plugins` reported done except the ax binding (`583db4ee9..48db9031e`). Critic started (Opus, findings to `~/kelvin-build/critic/plugins.md`). The follow-up merges `lane/ax` into `lane/plugins` directly; neither goes into `v02` before its critic.
 - Disk: `lane-cargo` prunes its own target after each run (`~/kelvin-build/prune-targets <lane>`, keeps the two newest artifacts per crate); `pc-sh` does the same on the PC (`D:/kelvin/build/prune-target-dir.py`) and builds non-incremental.
 
+- 2026-12-04: `fab` reported done; critic (`~/kelvin-build/critic/fab.md`): outputs match all three houses, preflight weak (DRC errors only warn, missing edge/hole rules, wrong PCBWay ring, layer-count limits, `pcbway-6`). Follow-up fixing all 12 on Sonnet.
+- 2026-12-04: `studio3d` reported done; critic started (runs the 3D oracle gate on the PC, since the Mac has KiCad 10.0.7 only).
+- 2026-12-04: `plugins` critic (`~/kelvin-build/critic/plugins.md`): blocker, `plugin test` skipped the trust check; UI-thread engine reads; runaway writer bound by 120 s only; duplicated `plugin` tool. Follow-up on Opus fixes all and binds to `lane/ax`.
+
+- 2026-12-04 03:00: Mac disk at 7.6 GB again. Causes: `lane-cargo` assigned zsh's read-only `status`, so every run exited 1 and never pruned (fixed: `rc`; found by the ship lane); 17 GB of `instruments*.ktrace` scratch from the smooth lane's `xctrace` runs in the system temp folder (deleted; brief rule added). 29 GB free after.
+
+- 2026-12-04: `studio3d` critic (`~/kelvin-build/critic/studio3d.md`): classic invariant holds (3D gates 60/60 and 66/66 on the PC, default `pcb render` byte-identical on 9 PNGs); 8 important look defects (premultiplied alpha, dark board edge, MSAA before tonemap, no key specular, relief sawtooth, mask energy, jetson measured without models, Studio on an unmasked board). Follow-up on Opus. Decision: Studio shows the board as manufactured (mask and silkscreen on) whatever KiCad's plot preset; Classic keeps KiCad's behaviour.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

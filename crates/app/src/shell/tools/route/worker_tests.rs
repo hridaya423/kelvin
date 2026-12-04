@@ -384,3 +384,29 @@ fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
     eprintln!("x after finish (lent, job away, next route runs): {ends:?}");
     assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
 }
+
+#[test]
+fn a_view_switch_while_a_finish_is_away_still_shows_the_committed_route() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        let (mut s, from, to) = routing(&format!("view-{lent_path}"));
+        s.loads_wait = false;
+        if lent_path {
+            woken(&mut s);
+        }
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        let before = segments(&s);
+        click_at(&mut s, to, 2);
+        let away = s.engine.as_ref().unwrap().route_lent();
+        crate::shell::tools::selection_tool(&mut s);
+        settled(&mut s);
+        let _ = take_moved(&mut s);
+        let now = s.engine.as_ref().unwrap().design().board_snapshot();
+        let refreshed = matches!((&s.doc_board, &now), (Some(doc), Some(now)) if Arc::ptr_eq(doc, now));
+        ends.push((lent_path, away, segments(&s) > before, refreshed));
+    }
+    eprintln!("view switch (lent, job away, committed, document refreshed): {ends:?}");
+    assert!(ends.iter().all(|&(lent_path, away, committed, refreshed)| away == lent_path && committed && refreshed), "{ends:?}");
+}

@@ -257,6 +257,9 @@ fn came_back(s: &mut State, result: Result<RouteStep, CommandError>) {
         r.generation = Some(generation);
     }
     if route(s).is_none_or(|r| std::mem::take(&mut r.dropping)) {
+        if let Ok(RouteStep { applied: Some(applied), .. }) = &result {
+            s.refresh_after(&applied.diff);
+        }
         if started {
             step(s, "route.cancel", json!({}));
         }

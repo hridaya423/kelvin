@@ -3,6 +3,135 @@
 Scope: `docs/briefs/v02-lanes.md` section "ax" (spec `docs/plans/2026-12-03-kelvin-v02-design.md` 1.1 to 1.4).
 Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`, build dir `~/kelvin-build/target-ax`.
 
+## Critic round 2, 2026-12-04 (report `~/kelvin-build/critic/ax-2.md`)
+
+### Region DRC by construction
+
+A scoped check (`box`, `near`, `parts`) now has two classes of rules. Each class has a stated reason why the scoped answer equals the whole-board answer in the area.
+
+**Board-wide classes run on the whole board, once per revision, and are filtered.** `Scene::build` (`crates/engine/src/ax/check.rs`) runs the DRC on the whole board with KiCad's 199 cap lifted and `report_all_track_errors`, with every code ignored except these nine, and caches the result per revision (`Slots.scenes`). A scoped check filters it by `Region::keeps`. The nine and why each needs the whole board:
+
+| Codes | Why a sub-board cannot answer |
+| --- | --- |
+| `track_dangling`, `via_dangling`, `track_not_centered_on_via`, `track_on_post_machined_layer` | They read connectivity: an end dangles when nothing on the whole net meets it. A sub-board cuts the far end of a track (B3) or invents a dangling end where the cut falls. |
+| `starved_thermal`, `connection_width` | They walk zone fills and the connection graph across the board. |
+| `silk_overlap`, `silk_over_copper` | KiCad keeps one marker per item pair: the first shape pair in the order its R-tree returns candidates. A smaller tree changes that order, so the scoped marker moved out of the box (`rules_silk`: 14 missing before this rule). |
+| `solder_mask_bridge` | The first aperture net met decides the marker and the pair; it depends on the query order in the same way. |
+
+**Every other code runs on a sub-board, when the rules allow it.** `RuleReach::of` (`crates/engine/src/ax/region.rs`) reads the custom rules (comment lines skipped). A rule that calls a function whose answer needs more than the items near the area (`fromTo`, any function not in the list of 17 local ones), or a `solder_mask_expansion` constraint, makes the rules not local: then every code except the 18 board-wide skips runs on the whole board in the scene, and the scoped check is only a filter (vme-wren uses `fromTo`). Area functions (`insideArea`, `intersectsArea`, ...) and courtyard functions are local, provided the sub-board keeps what they name.
+
+The sub-board is built from the scene's board, whose nets are already propagated, so connectivity is built once with the nets kept (`ConnectivityData::build_keeping_nets`), and the project, board settings and drawing sheet come from the scene (`ScopedDrc`), not from disk. It holds:
+
+- every footprint whose whole box (fields and dimensions included) or position meets the reach, every footprint that draws on Edge.Cuts or Margin or has an NPTH slot (the outline polygon and the edge tree equal the whole board's), and every footprint a rule names by a literal (`memberOf('...')`, a reference, a footprint id, `${CLASS:...}`);
+- the boxes of the pads and vias that the reach cuts, grown by `max_error`, join the reach, so a large pad keeps its thermal spokes and partners;
+- every track by its box, every board drawing on an outline layer or meeting the reach;
+- every zone whose box meets the reach or that a rule names (rule areas, B2), **whole and unclipped**, with the whole board's fill triangulation (`ZoneTriangulations::kept`). The clip of the first round changed the triangulation and so which of several equal-distance points became the marker (jetson [62,92,68,96] lost three clearance errors when zones were clipped);
+- the board's groups and generators (B1: `memberOf` and `memberOfGroup` rules match as on the whole board).
+
+The reach is the area grown by the margin: the largest clearance the rules can ask (`board_reach`: zone clearances, pad clearance overrides, mask bound; `reach_needed`: the rules' largest clearance, silk and courtyard clearance) plus `EXACT_REACH` (1 mm). If the run finds a larger clearance than the margin assumed, it runs again with it; the margin is cached per revision. Each pairwise test of an item in the area meets every partner within the largest clearance, and each partner is in the sub-board whole. The run lifts the 199 cap and reports every track error (B4), so the order of the tests does not change the set.
+
+**Keeping.** A violation is kept when its marker lies in the area, or when one of its items crosses the area exactly (body, pad, visible field, drawing, track at distance 0, via box, zone outline point-in-polygon) and its marker lies within 1 mm outside it (`Region::keeps`). A `parts` check keeps every violation that names one of the parts' items. Nothing is invented from a clip, since nothing is clipped (issue11814).
+
+### Gate
+
+`tools/ax/region_gate.py KELVIN PROJECT MODE`: one MCP session runs the whole-board check (`per_rule: 100000`), then each box. `{"windows": 40, "seed": 7}` draws 40 random 4 to 20 mm windows; `{"around": 0.3, "max": 300}` puts a 0.6 mm box on each full-DRC marker (one per 0.1 mm spot, the 18 skipped rules left out, at most 300). A whole-board violation is wanted in a box when its marker is inside; violations compare by rule and items. **Missing** is a wanted violation the box did not report. Every extra is classified:
+
+- `capped`: the rule hit the 199 cap on the whole board, so the box counts violations the whole board never listed;
+- `band, found`: the marker lies within 1 mm outside the box and one of its items crosses the box (checked with `find` over parts, pads, tracks, vias and zones in the box);
+- `band, drawing`: the same, but the item is a drawing or field that `find` cannot list;
+- `inside, elsewhere`: the whole board marks the same items at another point;
+- `inside, further`: a further error of a track the whole board lists (the whole board names a track's first error);
+- anything else is UNEXPLAINED and printed.
+
+Boards: copies under `~/kelvin-build/tmp-ax/boards` and `boards3`: demos pic_programmer, jetson, cm5_minima, openair-max, video, vme-wren; qa severities, issue16182, issue11814; and four changed copies: `groups_tight` (severities with a 3 mm `memberOf('board_edge')` rule), `keep_pic` (pic with a rule area KEEP and a `disallow track` rule), `rules_silk` and `rules_court` (pic with silk and courtyard clearance rules). Runner: `~/kelvin-build/tmp-ax/gates3.sh BIN name=PROJECT...`.
+
+Result on the release build r6 of 995d44701 (`~/kelvin-build/tmp-ax/kelvin-r6`, summary `gate3-summary-r6.txt`, details `gate3-r6/`) and on r7, which adds the provider skip of "Speed" (`kelvin-r7`, `gate3-summary-r7.txt`, `gate3/`): r7 has the same boxes, missing and extras as r6 in all 26 runs. The region times are r7's, at load average 24 to 38 on 14 cores, with a debug build of this lane running beside the gate. **Missing is 0 on every board in both modes, and no extra is unexplained.**
+
+| Board | Whole board | Mode | Boxes | Missing | Extras by class | Region `took_ms` median, max |
+| --- | --- | --- | --- | --- | --- | --- |
+| pic_programmer | 0 E, 41 W | windows | 40 | 0 | 0 | 4, 20 |
+|  |  | around | 0 (every warning is a skipped rule) | 0 | 0 |  |
+| severities (qa) | 8 E, 1 W | windows | 40 | 0 | 8 band found | 2, 8 |
+|  |  | around | 4 | 0 | 8 band drawing | 2, 10 |
+| groups_tight (severities, 3 mm `memberOf` rule) | 231 E, 1 W | windows | 40 | 0 | 119 band found | 7, 124 |
+|  |  | around | 89 | 0 | 416 band found, 116 band drawing | 28, 134 |
+| issue16182 (qa) | 18 E, 49 W | windows | 40 | 0 | 3 band found | 9, 82 |
+|  |  | around | 18 | 0 | 1 band found | 9, 76 |
+| issue11814 (qa) | 2 E | windows | 40 | 0 | 1 band found | 68, 219 |
+|  |  | around | 2 | 0 | 0 | 141, 141 |
+| keep_pic (rule area + `disallow track`) | 2 E, 63 W | windows | 40 | 0 | 0 | 36, 159 |
+|  |  | around | 2 | 0 | 0 | 197, 197 |
+| rules_silk (silk clearance rule) | 398 E, 63 W, silk capped | windows | 40 | 0 | 644 capped | 25, 167 |
+|  |  | around | 300 | 0 | 2028 capped | 16, 203 |
+| rules_court (courtyard rule) | 72 E, 63 W | windows | 40 | 0 | 3 band found | 9, 118 |
+|  |  | around | 67 | 0 | 25 band found | 6, 43 |
+| video | 0 | windows | 40 | 0 | 0 | 48, 170 |
+|  |  | around | 0 | 0 | 0 |  |
+| openair-max | 228 E, 249 W, drill capped | windows | 40 | 0 | 195 capped, 5 band found, 5 band drawing | 27, 251 |
+|  |  | around | 266 | 0 | 1 capped, 28 band found, 41 band drawing, 4 inside elsewhere | 39, 456 |
+| cm5_minima | 2 E, 281 W | windows | 40 | 0 | 19 band found, 10 band drawing, 2 inside elsewhere | 140, 850 |
+|  |  | around | 126 | 0 | 102 band found, 11 band drawing, 2 inside elsewhere | 99, 730 |
+| vme-wren (rules use `fromTo`: every code on the whole board) | 41 E, 569 W, silk capped | windows | 40 | 0 | 39 capped, 21 band found, 1 band drawing, 4 inside elsewhere | 0, 3226 |
+|  |  | around | 300 | 0 | 1211 capped, 6 band found, 2 band drawing | 0, 5023 |
+| jetson | 360 E, 218 W | windows | 40 | 0 | 25 band found, 11 inside elsewhere | 279, 835 |
+|  |  | around | 299 | 0 | 1800 band found, 472 inside elsewhere | 303, 2162 |
+
+"Inside elsewhere" extras are further markers of a pair that the whole board marks once: the whole-board check runs with KiCad's `report_all_track_errors` off, a scoped run with it on, and items are named by net and layer, so two segments of one net against one zone read as the same pair. The region medians include each board's first box, which builds the scene (one whole-board run of the board-wide codes; the max column); vme-wren's boxes are filters of that run (0 ms). The r5 build (before the comment fix in `RuleReach::of`) gave the same missing and extras on all 26 runs; issue16182 then ran every code on the whole board because a `#` comment in its rules said "rule area(s)".
+
+### Speed (jetson, release builds, load average 24 to 38 on 14 cores)
+
+`tools/ax/region_cpu.py PROJECT 15 BIN...` reads the server's CPU time around 15 calls of each scope after a warm-up, two alternating passes per binary (the passes agree within 2 %), and since this round also the CPU of the first check after each of 15 edits (`item.move U1` by 0.01 mm, alternating). Outputs `~/kelvin-build/tmp-ax/cpu-r6.txt`, `cpu-r7.txt`. f28 is the head of the first critic round (`kelvin-f28`), r6 is 995d44701, r7 adds the provider skip below.
+
+| Scope | f28 warm | r7 warm | f28 first after an edit | r6 first after an edit | r7 first after an edit |
+| --- | --- | --- | --- | --- | --- |
+| `near U1 radius 3` | 201 to 203 ms CPU | 457 to 467 ms CPU (wall median 186 to 273) | 210 to 220 ms | 5,140 to 5,150 ms | 4,220 to 4,240 ms CPU (wall median 1,198 to 1,910) |
+| `parts U1` | 212 to 216 ms | 479 to 486 ms (189 to 267) | 220 to 230 ms | 5,110 to 5,190 ms | 4,190 to 4,210 ms (1,055 to 2,126) |
+| 10 mm box | 200 to 201 ms | 519 to 527 ms (287 to 295) | 200 to 210 ms | 5,190 to 5,220 ms | 4,250 to 4,300 ms (1,171 to 1,734) |
+
+**The honest number: a sound region check on jetson costs about 460 to 530 ms CPU per warm call, 2.3 to 2.6 times the unsound f28, and about 4.2 s CPU (1.1 to 2.1 s wall at this load) for the first scoped check after an edit, against 0.2 s. The 50 ms target is not met.** The whole-board check on jetson costs 3.5 to 4.6 s wall at the same load.
+
+The five removals and what each became:
+
+1. Second connectivity build: gone. The sub-board builds its connectivity once, with the scene's propagated nets kept (`build_keeping_nets`); the scene builds it once per revision.
+2. Project re-read: gone. `ScopedDrc` holds the project, board settings and drawing sheet, read once per revision.
+3. Skipped rules still running: setting a code's severity to Ignore stops only the providers that test their error limit before their work. `diff_pair_coupling` and `matched_length` do not, and they ran on the whole board in every scene build (1.02 and 0.67 s by `KELVIN_DRC_TRACE`). The facade's runs now leave out a provider whose codes are all ignored (`DrcEngine::skip_ignored_providers`, set only by `ScopedDrc`; KiCad's own runs, the jobs and the fab checks are unchanged). Each provider's `codes` list in `registry.rs` was checked against the codes its file reports. This took 0.9 s CPU off the first check after an edit.
+4. Sub-board build: when the rules are not local the scoped check builds no sub-board and only filters the scene (vme-wren: 0 ms per box).
+5. Region scan over every track: track boxes are cached per revision (`Names::track_boxes`).
+
+Where the time goes now (`sample` profiles of r6, `~/kelvin-build/tmp-ax/prof/`):
+
+- **Warm calls** (scene cached): building the DRC R-trees over the whole zone fills (`DrcRtree::insert` of the zones' shapes, about 2,100 of 6,350 busy samples) and the zone-to-zone test over whole outlines (`copper_clearance::test_zones_to_zones`, about 370), then copper and edge clearance proper. On jetson every plane's box meets every reach, so each sub-board holds all planes. They are whole because a clipped fill changed the triangulation and so which of several equal-distance points became the marker (three missing clearance errors in jetson [62,92,68,96]).
+- **First call after an edit:** the scene, one whole-board run of the nine board-wide codes: `silk_clearance` 1.14 s, `connection_width` 0.98 s, `solder_mask` 0.45 s, plus the whole board's connectivity and zone caches.
+
+Ways down, not taken in this round: keep the zone R-trees and zone-to-zone results per revision and reuse them in each sub-board (they do not depend on the box); split the scene so that an edit reruns only the board-wide codes of the nets and silk it touched. Both need the gate again.
+
+### setup --install (I2)
+
+`crates/cli/src/ax/install.rs`: a config or SKILL.md that is a symlink is written through the link to its target (`target_of`: canonical path, or the link's own target when it dangles). The new text goes to a temporary file beside the target, created `0600`, written and synced, given the original's owner (when it differs) and mode, then renamed over the target. The original is first copied to a free backup name (`mcp.json.bak`, `.bak2`, ...); the reply names it. A read-only file is refused before the backup is written. Test `a_linked_private_config_keeps_its_link_its_mode_and_a_backup`: a symlinked `0600` Cursor config and a symlinked SKILL.md stay links, their targets keep `0600`, the backups hold the old text, and a `0400` config is refused and left as it was (with the refusal disabled the test fails at the `unwrap_err`: the file was replaced).
+
+Merge note: `lane/ship` moved `replace` to `kelvin_engine::atomic_file::write` in `v02` while this round rewrote it. `atomic_file` ports KiCad's `AtomicWriteFile`, which keeps the mode only (`DuplicatePermissions` is a `chmod`) and replaces a dangling link with a file; the brief asks for the owner too. The merge (141f1d091) keeps this lane's writer and adds the ship lane's read-only refusal to it. A file owned by another user is refused before the rename (the `chown` of the temporary file fails), so nothing changes owner.
+
+### Test scratch paths
+
+The engine tests copied each demo to one folder per project (`kelvin-ax-jetson-agx-thor-baseboard`), so tests that ran at once wrote the same files; Windows refuses that with os error 32 (reported by the parts lane). Each test now copies into `kelvin-ax-{test}-{project}` (the test's name comes from its libtest thread, which libtest names after the test also with `--test-threads=1`), and a thread-local guard deletes the folder when the test's thread ends, also after a panic. macOS allows the concurrent writes, so the Windows failure could not be reproduced here; after a run no `kelvin-ax-*` folder is left (174 MB of old shared copies removed).
+
+### Attach
+
+- Two agents that connect with the same name get distinct names (`Agent`, `Agent 2`), so one cannot undo the other's change: `two_agents_with_one_name_cannot_undo_each_others_changes`.
+- A project switch bumps a generation counter. Queued calls are answered "the user opened another project; the call did not finish on it, so run it again", and a running check's worker sends its result only when the generation is the one it started on, under the same lock; otherwise it sends the same error. `a_project_switch_answers_the_running_check_and_the_queued_calls`.
+
+### item_bbox
+
+`crates/engine/src/pcb/item_bbox.rs`: `drawing_bbox` gives a dimension its box through `dimension_geom::dimension_bbox`, so `footprint_bbox` of a footprint with a dimension (cm5's J701) is no longer `None` for the app's selection, autoplace, the render library and the API queries. The ax facade's own `drawing_box` and `hull` are gone; it uses `drawing_bbox`.
+
+### check description and tools/list
+
+The `check` description now says exactly what the gate shows (`crates/cli/src/ax/surface.rs`):
+
+> Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).
+
+It is 438 bytes, 53 fewer than before, so no other description had to give bytes back. `tools/list` after `git merge v02` (with `lane/plugins` and `lane/parts`), measured on the debug build of the merged tree and on r6 (the same bytes): 12 tools, **9,915 bytes** on the wire (the JSON-RPC line; 9,871 bytes for the tools array), ~2,479 tokens, under the 10,000-byte limit. Per tool, bytes of the whole entry: summary 578, find 1,446, check 1,241, render 1,089, edit 825, query 469, search 517, open 275, save 157, undo 251, execute 1,432, plugin 1,578.
+
 ## Critic round, 2026-12-04 (report `~/kelvin-build/critic/ax.md`, fixes in cbb96c8ca and later)
 
 | Finding | Outcome | Test (fails on the old code's behaviour, passes now) |
@@ -111,7 +240,7 @@ Observations:
 2. **Ten default tools:** `summary`, `find`, `check`, `render`, `edit`, `query`, `search`, `open`, `save`, `undo`. `query` is extra to the brief's list: without it a query that `search` finds is callable only through the plugins lane's `execute`. `redo` is `undo {redo: true}`; the inspect view is `summary {of}` (the shell keeps `kelvin ax inspect NAME`). VCS commands, project operations and route steps stay on `kelvin mcp --full-tools`; `edit` takes every engine command.
 3. **Names everywhere.** Parts `U1`, pads `U1.3`, nets by name (escaped or as KiCad shows them), layers `F.Cu`, sheets by path, any item `id:UUID`. A reference that is both a footprint and a symbol means the footprint in `edit` unless written `sch:U1`. Lengths are mm as bare numbers, or strings with a unit. A pad without a number is `REF.#k`. Tracks, vias and zones have no other name and carry their id; other kinds show it only when `fields` asks for `id`.
 4. **Hints per surface.** The facade returns `Hint {tool, why, args}`; the CLI renders it as `find {near: U1, radius: 3}` over MCP (TOON quotes it when needed), as `kelvin ax find --near U1 --radius 3` in the shell, and as `{tool, args, why}` in JSON. A check's follow-up hints keep the scope of the check. In the shell a `render {violation: n}` hint becomes `render --box ... --annotate drc`, since violation numbers live in one process.
-5. **Region DRC** (`check {box}`, `{near, radius}`, `{parts}`): the existing DRC on a sub-board of the items within the area plus a margin. The margin is the board's largest clearance, found by the first run and cached per revision. Zone fills are cut to the window with a linear rectangle clip (Sutherland-Hodgman), so the polygon boolean that follows runs on the few hundred points inside the window and not on a whole-board plane. The boolean is a plain union (`boolean_add` of an empty set) and then `fracture(false)`, not `simplify`: `simplify` first splits a ring at collinear opposite edges as an exterior waist, and the zero-width strip that the clip leaves where it cuts a clearance hole is such a pair, so the hole came back filled (15 invented clearance errors on pic_programmer, see below). 18 board-wide codes are skipped (unconnected items, isolated copper, parity, library checks, lengths, skew, via counts, diff pairs, slivers, creepage). Since the critic round a box or `near` check keeps every violation that the whole-board check marks in the area, plus the violations of items that cross the area whose markers lie within two margins of it; a dangling end, a starved thermal and a narrow connection only inside the area. A `parts` check keeps every violation its items take part in. The reply hints the whole-board check for the skipped rules. Measured equivalence: "Gates after the critic round" below.
+5. **Region DRC** (`check {box}`, `{near, radius}`, `{parts}`): since critic round 2, nine connectivity and order-dependent codes run once per revision on the whole board and are filtered; every other code runs on a sub-board that holds whole zones, groups, named rule areas and every item within the margin, or on the whole board when the rules name items far away. Design, completeness arguments and gate: "Critic round 2" above. 18 board-wide codes are skipped (unconnected items, isolated copper, parity, library checks, lengths, skew, via counts, diff pairs, slivers, creepage), and the reply hints the whole-board check for them. The zone clip of the first rounds (Sutherland-Hodgman, then a union and `fracture`) is gone: it changed the fill triangulation and so the marker of a tie.
 6. **`Box2I::distance` is not used by the facade.** It ports KiCad's `BOX2::SquaredDistance`, which returns 0 for every point right of or below the box (KiCad's own bug, kept by the porting rule). `find {near}` put every via and track of the board at distance 0 through it. The facade has its own `point_box_distance`, pinned by a test.
 7. **Render cache.** One wgpu device per session (`kelvin_render::Headless`), one renderer per scene (two kept, so a board and a sheet do not evict each other), the board scene built once per revision from the engine's live connectivity (no board clone, no connectivity rebuild). Overlays (refs, nets, DRC rings with their numbers, ratsnest) and highlights are added for one frame and removed. Default 1024 px on the long side (was 1600): 1,398 image tokens instead of 3,413.
 8. **`--attach`:** the app answers the v2 tools itself (`crates/app/src/shell/attach.rs`): reads run on the app's engine; `check` and board renders run on a worker thread with the agent's `Views`; `edit` resolves names, becomes the usual proposal, and on acceptance replies with the named change; `undo` takes back only the agent's own changes and refreshes the app. The attached list is the v2 list without `open`. `kelvin mcp --attach --full-tools` exits 2: the app answers `save`, `undo` and `summary` with the v2 handlers, so the old attached list could not stay unchanged without a per-session flag in the app protocol.
@@ -287,18 +416,17 @@ The jetson check is larger than before (3,333 to 3,539 bytes): it now carries `c
 ## Done (brief items)
 
 1. Baseline: above, with the commands and files.
-2. Facade (`crates/engine/src/ax`, commits 333855f5f, d1850200b, 3b623c372, 03820cc16): names, summary, inspect, find, near, region DRC, ERC, typed errors with a hint, TOON encoder (test against the forms of the spec), named edits and undo. Tests: `cargo test -p kelvin-engine --lib ax::` 16 passed (debug, f28ac5042 and later).
+2. Facade (`crates/engine/src/ax`, commits 333855f5f, d1850200b, 3b623c372, 03820cc16): names, summary, inspect, find, near, region DRC, ERC, typed errors with a hint, TOON encoder (test against the forms of the spec), named edits and undo. Tests: `cargo test -p kelvin-engine --lib -- ax:: item_bbox footprint_bbox dimension pcb::drc::tests` 159 passed (debug, the provider skip on 82c48bd0a, after the merge of `v02` with `lane/parts`). The seven new region tests fail on the engine of b963f1322 (the head before this round, with the new tests apart from the two that call new functions): `a_box_keeps_a_dangling_end_whose_other_end_lies_outside`, `a_box_keeps_a_disallow_whose_rule_area_lies_far_away` (0 violations, 1 wanted), `a_box_keeps_the_rules_that_name_a_group` (the box held none of the whole board's edge clearances), `a_clipped_zone_fill_adds_no_clearance_error`, `a_box_reports_only_items_that_cross_it`, `a_box_counts_past_the_limit_of_its_neighbourhood` and `a_box_reports_no_via_centring_its_cut_makes`; the eight older tests pass there (`~/kelvin-build/tmp-ax/oldproof.log`).
 3. MCP v2 (`crates/cli/src/ax`, `session.rs`): 10 tools, ~1,739 tokens; `--full-tools` serves the old 650-tool list; the extension hook for the plugins lane.
 4. One channel: text only, TOON by default, JSON on `format: "json"`; images as image blocks (decision 1).
 5. Session cache: board scene and margin per `Engine::revision()`, one GPU device, two renderers; warm cropped render 10.6 to 24.5 ms.
-6. `--attach`: the app serves the v2 list (render included) on its live engine; tests `shell::attach` 8 passed (debug, f28ac5042 and later), including `an_attached_agent_reads_renders_and_proposes_with_names` (summary, render with a PNG, a named edit accepted, undo) and the two older proposal tests, which now open a copy of pic_programmer instead of a Windows path.
-7. `kelvin ax`: home view, summary, inspect, find, check, render `--out`, TOON or `--json`, next hints in shell syntax, exit 2 on a bad flag or verb, `setup --print` (SKILL.md and the three registrations), `setup --install claude-code|codex|cursor` run with HOME in a scratch folder and fake `claude` and `codex` on PATH (the real configs were not touched). Tests `cargo test -p kelvin-cli --lib --bins -- ax:: mcp::` 11 and 1 passed (f28ac5042 and later), `cargo xtask comments` 0 forbidden.
+6. `--attach`: the app serves the v2 list (render included) on its live engine; tests `cargo test -p kelvin-app --bin kelvin-app -- shell::attach` 10 passed (debug, 82c48bd0a), including `an_attached_agent_reads_renders_and_proposes_with_names` (summary, render with a PNG, a named edit accepted, undo) and the two older proposal tests, which now open a copy of pic_programmer instead of a Windows path.
+7. `kelvin ax`: home view, summary, inspect, find, check, render `--out`, TOON or `--json`, next hints in shell syntax, exit 2 on a bad flag or verb, `setup --print` (SKILL.md and the three registrations), `setup --install claude-code|codex|cursor` run with HOME in a scratch folder and fake `claude` and `codex` on PATH (the real configs were not touched). Tests `cargo test -p kelvin-cli --lib --bins --test mcp -- ax:: mcp:: install an_agent` 12, 1 and 2 passed (82c48bd0a), `cargo xtask comments` 0 forbidden in 0 files. Callers of `item_bbox` before the second `v02` merge (995d44701): `kelvin-render` library, `kelvin-api` geometry queries, CLI `strip` and three of the four `pcb_render` tests pass; `the_ray_tracer_draws_a_demo_board_with_copper_and_models` reads `D:/kelvin/ref/kicad/demos/pic_programmer`, a Windows path, and fails on this Mac on any branch.
 8. Real stdio sessions on pic_programmer and jetson: the tables above.
 
 ## Remaining, with reasons
 
-- **The region speed target (under 50 ms on a small jetson region) is not met** (see "Speed after the critic round"). Three costs sit in shared DRC code, outside this lane: `DrcInput::run` builds connectivity twice (`DrcBoard::new` and `rebuild_connectivity`; the first build runs `propagate_nets`, which can change item nets, so removing it needs the whole-corpus DRC oracle), every run re-reads the project for text variables, and the providers of rules that a scoped check drops still run. Each of the three is a change to `core/checks.rs` or `pcb/drc/job.rs` that the full DRC gates must cover.
-- **Surprise for the owner of `crates/engine/src/pcb/item_bbox.rs`:** `drawing_bbox` returns `None` for a dimension, so `item_bbox::footprint_bbox` returns `None` for every footprint that holds one (cm5's J701, an M.2 socket). KiCad's `FOOTPRINT::GetBoundingBox` includes dimensions (`footprint_bbox.rs` ports that and gets it right). The ax facade now uses `footprint_bbox::footprint_bbox` and its own `drawing_box` (dimension through `dimension_geom::dimension_bbox`); the other users of `item_bbox` (app selection, autoplace, render library, api queries) still see `None`. I did not change the shared file.
+- **The region speed target (under 50 ms on a small jetson region)**: see "Speed" under critic round 2 for the numbers after the five removals.
 
 - The disk fell under the floor once (7.7 GB free at 02:50 on 2026-12-04, `lane-cargo` refused to build) and recovered by 03:01; the release measurements after 03820cc16 were taken after that.
 - `lane-cargo` now keeps cargo's exit code and prunes (fixed by the orchestrator). New: the prune that ends one run of a lane deletes artifacts that a second, concurrent run of the same lane still needs (`extern location for thiserror does not exist: .../libthiserror-1a17bb1678e9c2a8.rmeta` when a CLI test run ended during an engine test build). Run one `lane-cargo` per lane at a time.
@@ -306,6 +434,6 @@ The jetson check is larger than before (3,333 to 3,539 bytes): it now carries `c
 - The shell has no `--violation` flag: violation numbers live in one process, so its render hints use `--box` with `--annotate drc`.
 - `--attach` against a running app window was not run end to end: no window on this MacBook. The in-process test drives the app's `State` with a real engine; the TCP framing has its own test.
 - The plugins lane's extension tools are served by `kelvin mcp`; the attached app does not list them (it would have to run the plugin host).
-- A region violation's marker can sit at another of several equal-distance points than the full DRC's marker, and an item that crosses the region edge is reported at its worst point inside the sub-board. The violation is the same (same rule, same items); only the position differs. A region check with exact full-DRC positions would need the whole board, which is the 1.7 s whole-board check.
+- A region check reports an error of an item that crosses the box at its marker within 1 mm outside it, and can report further errors of a track that the whole board lists once (the gate's `band` and `inside, further` classes). Both are promised by the `check` description; neither is a missing violation.
 - `summary`, `find`, `search`, `query` and edits of an attached agent still run on the app's UI thread; they take milliseconds (jetson summary 5.7 ms and find 0.3 ms in release at load 25).
 

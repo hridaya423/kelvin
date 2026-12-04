@@ -18,6 +18,7 @@ use super::units::mm_to_iu;
 
 const NET_SETTINGS_SCHEMA_VERSION: i64 = 5;
 
+#[derive(Clone)]
 pub struct NetSettings {
     pub default_net_class: NetClass,
     pub net_classes: BTreeMap<String, NetClass>,

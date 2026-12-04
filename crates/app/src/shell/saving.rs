@@ -32,12 +32,20 @@ impl State {
         }
     }
 
-    pub(super) fn after_the_backup(&mut self, then: impl FnOnce(&mut State) + 'static) -> bool {
-        if self.waker.is_none() || !self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
+    pub(super) fn waits_for_the_backup(&self) -> bool {
+        self.waker.is_some() && self.engine.as_ref().is_some_and(Engine::first_save_backup_running)
+    }
+
+    pub(super) fn after_the_backup(&mut self, title: &str, detail: &str, then: impl FnOnce(&mut State) + 'static) {
+        self.after_backup = Some(Box::new(then));
+        self.toast(title, detail, false);
+    }
+
+    fn save_after_the_backup(&mut self, then: impl FnOnce(&mut State) + 'static) -> bool {
+        if !self.waits_for_the_backup() {
             return false;
         }
-        self.after_backup = Some(Box::new(then));
-        self.toast("Saving", "Kelvin saves as soon as its backup of the project as it was is ready.", false);
+        self.after_the_backup("Saving", "Kelvin saves as soon as its backup of the project as it was is ready.", then);
         true
     }
 
@@ -51,7 +59,7 @@ impl State {
     }
 
     pub(crate) fn save(&mut self) -> bool {
-        if self.after_the_backup(|s| {
+        if self.save_after_the_backup(|s| {
             s.save();
         }) {
             return true;
@@ -148,7 +156,7 @@ impl State {
     }
 
     pub(super) fn save_all(&mut self) {
-        if self.after_the_backup(State::save_all) {
+        if self.save_after_the_backup(State::save_all) {
             return;
         }
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
@@ -209,6 +217,31 @@ mod tests {
     fn retitle(s: &mut State, title: &str) {
         let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
         s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    }
+
+    #[test]
+    fn a_quit_without_edits_waits_for_a_running_backup_in_a_live_window() {
+        let Some(directory) = copied("leaves") else { return crate::test_skip::skipped() };
+        let lock = directory.join(".history").join(".repo.lock");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "").unwrap();
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.waker = Some(Arc::new(|| {}));
+        s.start_first_save_backup();
+        assert!(crate::shell::leaving::holds(&s) && !s.unsaved_work());
+        let left = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = left.clone();
+        let asked = Instant::now();
+        s.before_leaving_the_project(move |_| seen.set(true));
+        assert!(asked.elapsed() < Duration::from_secs(2) && !left.get(), "the interface does not wait for the backup");
+        std::fs::remove_file(&lock).unwrap();
+        while !s.poll_backup() {
+            assert!(asked.elapsed() < Duration::from_secs(20), "the backup did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(left.get() && !crate::shell::leaving::holds(&s));
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

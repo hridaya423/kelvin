@@ -31,7 +31,7 @@ fn a_dialog_is_open(s: &State) -> bool {
 }
 
 pub fn holds(s: &State) -> bool {
-    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work()
+    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup()
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -65,8 +65,8 @@ impl State {
     }
 
     pub(crate) fn before_leaving_the_project(&mut self, then: impl FnOnce(&mut State) + 'static) {
-        if self.unsaved_work() && self.engine.as_ref().is_some_and(Engine::first_save_backup_running) && self.waker.is_some() {
-            self.after_the_backup(move |s| s.before_leaving_the_project(then));
+        if self.waits_for_the_backup() {
+            self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.before_leaving_the_project(then));
             return;
         }
         self.finish_saving();

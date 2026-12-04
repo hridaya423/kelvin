@@ -1,4 +1,5 @@
 mod mcp;
+mod plugin_tools;
 mod render;
 mod session;
 
@@ -25,7 +26,9 @@ fn main() {
     if argv.get(1).is_some_and(|command| command == "api") {
         std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));
     }
-    let outcome = if kelvin_cli::cli::pcb_studio::wanted(&argv) {
+    let outcome = if argv.get(1).is_some_and(|command| command == "plugin") {
+        kelvin_cli::plugin::run(&argv[2..])
+    } else if kelvin_cli::cli::pcb_studio::wanted(&argv) {
         kelvin_cli::cli::pcb_studio::run(&argv)
     } else if argv.get(1).is_some_and(|command| command == "render") {
         kelvin_cli::preview::run(&argv[2..])

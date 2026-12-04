@@ -516,6 +516,7 @@ fn pins_list(s: &State, compare: &Compare, k: &Kit) -> El {
                     .radius(radius::ROW)
                     .fill(if open { c.active } else { Color::TRANSPARENT })
                     .hover(if open { c.active } else { c.hover })
+                    .press(c.pressed)
                     .cursor(Cursor::Pointer)
                     .motion(motion::FAST)
                     .on_press(move |s: &mut State| s.compare_pin_show(id))

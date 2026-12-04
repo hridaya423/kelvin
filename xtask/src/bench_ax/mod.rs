@@ -1,0 +1,204 @@
+mod agent;
+mod board;
+mod fab_check;
+mod oracle;
+mod report;
+mod seed;
+mod tasks;
+mod tasks_held_out;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+pub use agent::Arm;
+
+const USAGE: &str = "usage: cargo xtask bench-ax tasks
+       cargo xtask bench-ax prepare <task> <arm> <dir>
+       cargo xtask bench-ax run <task> <arm> --root DIR [--kelvin BIN] [--label NAME] [--timeout SECONDS]
+       cargo xtask bench-ax check <task> <run dir>
+       cargo xtask bench-ax report --out FILE <label>=<root>...
+  <task> is 1 to 12, <arm> is kelvin or kicad.";
+
+pub struct Task {
+    pub number: u32,
+    pub title: &'static str,
+    pub project: &'static str,
+    pub prompt: &'static str,
+    pub seed: fn(&Path) -> Result<(), String>,
+    pub check: fn(&Checking) -> Vec<Verdict>,
+}
+
+pub struct Checking<'a> {
+    pub work: &'a Path,
+    pub original: PathBuf,
+    pub scratch: PathBuf,
+}
+
+pub struct Verdict {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+impl Verdict {
+    pub fn new(name: &str, ok: bool, detail: impl Into<String>) -> Verdict {
+        Verdict { name: name.to_string(), ok, detail: detail.into() }
+    }
+}
+
+pub fn run(args: &[&str]) -> ExitCode {
+    let outcome = match args {
+        ["tasks"] => {
+            for task in all_tasks() {
+                println!("{:>2} {:<22} {}", task.number, task.project, task.title);
+            }
+            Ok(())
+        }
+        ["prepare", task, arm, dir] => task_by(task).and_then(|task| prepare(&task, Arm::parse(arm)?, Path::new(dir)).map(|_| ())),
+        ["run", task, arm, rest @ ..] => run_one(task, arm, rest),
+        ["check", task, dir] => task_by(task).and_then(|task| check(&task, Path::new(dir))),
+        ["report", rest @ ..] => report::write(rest),
+        _ => Err(USAGE.to_string()),
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("bench-ax: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+pub fn all_tasks() -> Vec<Task> {
+    let mut tasks = tasks::dev();
+    tasks.extend(tasks_held_out::held_out());
+    tasks
+}
+
+fn task_by(number: &str) -> Result<Task, String> {
+    let wanted: u32 = number.parse().map_err(|_| format!("task {number:?} is not a number from 1 to 12"))?;
+    all_tasks().into_iter().find(|task| task.number == wanted).ok_or_else(|| format!("there is no task {wanted}"))
+}
+
+pub fn corpus() -> PathBuf {
+    PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set by lane-cargo or .cargo/config.toml")).join("kicad").join("demos")
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| format!("create {}: {e}", to.display()))?;
+    for entry in fs::read_dir(from).map_err(|e| format!("read {}: {e}", from.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target).map_err(|e| format!("copy {}: {e}", entry.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn prepare(task: &Task, arm: Arm, run_dir: &Path) -> Result<String, String> {
+    let work = run_dir.join("work");
+    if work.exists() {
+        fs::remove_dir_all(&work).map_err(|e| format!("clear {}: {e}", work.display()))?;
+    }
+    copy_tree(&corpus().join(task.project), &work)?;
+    (task.seed)(&work)?;
+    let prompt = format!("{}\n\n{}\n\n{}", task.prompt.trim(), arm.tools_note(), CLOSING);
+    fs::write(run_dir.join("prompt.txt"), &prompt).map_err(|e| e.to_string())?;
+    Ok(prompt)
+}
+
+const CLOSING: &str = "Work only inside the current folder. Save your changes to the project files in place, under their present names. The saved files are checked automatically when you finish. End with one short line that says what you did.";
+
+fn run_one(task: &str, arm: &str, rest: &[&str]) -> Result<(), String> {
+    let task = task_by(task)?;
+    let arm = Arm::parse(arm)?;
+    let mut root = None;
+    let mut kelvin = None;
+    let mut label = None;
+    let mut timeout = 1800;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let mut value = || words.next().copied().ok_or_else(|| format!("{word} needs a value"));
+        match *word {
+            "--root" => root = Some(PathBuf::from(value()?)),
+            "--kelvin" => kelvin = Some(PathBuf::from(value()?)),
+            "--label" => label = Some(value()?.to_string()),
+            "--timeout" => timeout = value()?.parse().map_err(|_| "--timeout takes seconds".to_string())?,
+            other => return Err(format!("unknown flag {other}\n{USAGE}")),
+        }
+    }
+    let root = root.ok_or("--root is required")?;
+    let name = label.unwrap_or_else(|| format!("t{:02}", task.number));
+    let run_dir = root.join(arm.name()).join(name);
+    fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+    if arm == Arm::Kelvin && kelvin.is_none() {
+        return Err("the kelvin arm needs --kelvin BIN".into());
+    }
+    prepare(&task, arm, &run_dir)?;
+    let record = agent::run(arm, &run_dir, kelvin.as_deref(), Duration::from_secs(timeout))?;
+    let mut record = record;
+    record["task"] = json!(task.number);
+    record["title"] = json!(task.title);
+    record["tool_version"] = json!(tool_version(arm));
+    write_json(&run_dir.join("run.json"), &record)?;
+    println!(
+        "task {} {}: {} tokens, {} tool calls, {:.0} s, {}",
+        task.number,
+        arm.name(),
+        record["tokens"]["total"],
+        record["tool_calls"]["total"],
+        record["wall_s"].as_f64().unwrap_or(0.0),
+        record["stop"].as_str().unwrap_or("")
+    );
+    Ok(())
+}
+
+fn tool_version(arm: Arm) -> String {
+    let mut command = match arm {
+        Arm::Kelvin => {
+            let mut git = std::process::Command::new("git");
+            git.args(["log", "-1", "--format=kelvin %h %cs"]);
+            git
+        }
+        Arm::Kicad => {
+            let mut cli = crate::kicad_cli::command();
+            cli.arg("version");
+            cli
+        }
+    };
+    command.output().map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default()
+}
+
+pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    fs::write(path, serde_json::to_string_pretty(value).expect("json values serialize")).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
+    let work = run_dir.join("work");
+    let scratch = run_dir.join("check-scratch");
+    if scratch.exists() {
+        fs::remove_dir_all(&scratch).map_err(|e| e.to_string())?;
+    }
+    fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+    let checking = Checking { work: &work, original: corpus().join(task.project), scratch: scratch.clone() };
+    let verdicts = (task.check)(&checking);
+    let pass = !verdicts.is_empty() && verdicts.iter().all(|verdict| verdict.ok);
+    for verdict in &verdicts {
+        println!("{} {}: {}", if verdict.ok { "ok  " } else { "FAIL" }, verdict.name, verdict.detail);
+    }
+    println!("task {}: {}", task.number, if pass { "pass" } else { "fail" });
+    let record = json!({
+        "task": task.number,
+        "pass": pass,
+        "checks": verdicts.iter().map(|v| json!({"name": v.name, "ok": v.ok, "detail": v.detail})).collect::<Vec<_>>(),
+    });
+    let _ = fs::remove_dir_all(&scratch);
+    write_json(&run_dir.join("check.json"), &record)
+}

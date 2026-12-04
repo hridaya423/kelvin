@@ -13,7 +13,16 @@ pub fn install() -> PathBuf {
     program().parent().and_then(Path::parent).expect("kicad-cli is in <install>/bin").to_path_buf()
 }
 
-fn private_environment() -> [(&'static str, PathBuf); 2] {
+pub fn agent_wrappers() -> [(&'static str, String); 2] {
+    let environment: String = private_environment().iter().map(|(name, value)| format!("{name}='{}' ", value.display())).collect();
+    let (python, _) = python();
+    [
+        ("kicad-cli", format!("#!/bin/sh\n{environment}exec '{}' \"$@\"\n", program().display())),
+        ("kipython", format!("#!/bin/sh\n{environment}exec '{}' \"$@\"\n", python.display())),
+    ]
+}
+
+pub fn private_environment() -> [(&'static str, PathBuf); 2] {
     let private = PathBuf::from(env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml"));
     let set = |name: &str| env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
     [

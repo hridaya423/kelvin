@@ -1,0 +1,273 @@
+use std::fs;
+use std::path::Path;
+
+use kelvin_engine::sexpr::{self, Atom, List, Node};
+
+pub struct Part {
+    pub reference: String,
+    pub value: String,
+    pub fpid: String,
+    pub x: f64,
+    pub y: f64,
+    pub rot: f64,
+    pub back: bool,
+    pub path: String,
+    pub pads: Vec<Pad>,
+    pub reference_text: Option<Text>,
+    pub models: Vec<String>,
+    pub smd: bool,
+    pub holes: usize,
+    pub excluded_from_pos: bool,
+    pub excluded_from_bom: bool,
+}
+
+pub struct Pad {
+    pub number: String,
+    pub net: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+pub struct Text {
+    pub layer: String,
+    pub size: (f64, f64),
+    pub thickness: f64,
+    pub hidden: bool,
+}
+
+pub struct Track {
+    pub net: String,
+    pub layer: String,
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    pub mid: Option<(f64, f64)>,
+}
+
+pub struct Via {
+    pub net: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+pub struct Pcb {
+    pub parts: Vec<Part>,
+    pub tracks: Vec<Track>,
+    pub vias: Vec<Via>,
+    pub edges: Vec<((f64, f64), (f64, f64))>,
+}
+
+pub fn text_of(list: &List, index: usize) -> String {
+    list.atom(index).map(|atom: &Atom| atom.text().into_owned()).unwrap_or_default()
+}
+
+pub fn number(list: &List, index: usize) -> f64 {
+    list.atom(index).and_then(Atom::f64).unwrap_or(0.0)
+}
+
+pub fn point(list: Option<&List>) -> (f64, f64) {
+    list.map(|at| (number(at, 0), number(at, 1))).unwrap_or((0.0, 0.0))
+}
+
+fn last_text(list: &List) -> String {
+    list.args().iter().rev().find_map(Node::as_atom).map(|atom| atom.text().into_owned()).unwrap_or_default()
+}
+
+pub fn property<'a>(list: &'a List, name: &str) -> Option<&'a List<'a>> {
+    list.children().find(|child| child.name() == "property" && text_of(child, 0) == name)
+}
+
+pub fn rotate(point: (f64, f64), degrees: f64) -> (f64, f64) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    (point.0 * cos + point.1 * sin, point.1 * cos - point.0 * sin)
+}
+
+pub fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))
+}
+
+pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
+    let source = read(path)?;
+    let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut pcb = Pcb { parts: Vec::new(), tracks: Vec::new(), vias: Vec::new(), edges: Vec::new() };
+    for item in root.children() {
+        match item.name() {
+            "footprint" => pcb.parts.push(part(item)),
+            "segment" | "arc" => pcb.tracks.push(Track {
+                net: item.child("net").map(last_text).unwrap_or_default(),
+                layer: item.child("layer").map(|l| text_of(l, 0)).unwrap_or_default(),
+                start: point(item.child("start")),
+                end: point(item.child("end")),
+                mid: item.child("mid").map(|mid| point(Some(mid))),
+            }),
+            "via" => {
+                let (x, y) = point(item.child("at"));
+                pcb.vias.push(Via { net: item.child("net").map(last_text).unwrap_or_default(), x, y });
+            }
+            "gr_line" | "gr_arc" | "gr_rect" | "gr_circle" if item.child("layer").is_some_and(|l| text_of(l, 0) == "Edge.Cuts") => {
+                pcb.edges.extend(edge_segments(item));
+            }
+            _ => {}
+        }
+    }
+    Ok(pcb)
+}
+
+fn edge_segments(item: &List) -> Vec<((f64, f64), (f64, f64))> {
+    let start = point(item.child("start"));
+    let end = point(item.child("end"));
+    match item.name() {
+        "gr_rect" => {
+            let corners = [start, (end.0, start.1), end, (start.0, end.1)];
+            (0..4).map(|i| (corners[i], corners[(i + 1) % 4])).collect()
+        }
+        "gr_arc" => polyline(&arc_points(start, point(item.child("mid")), end)),
+        "gr_circle" => {
+            let radius = ((end.0 - start.0).powi(2) + (end.1 - start.1).powi(2)).sqrt();
+            let points: Vec<_> = (0..=64).map(|i| {
+                let angle = i as f64 / 64.0 * std::f64::consts::TAU;
+                (start.0 + radius * angle.cos(), start.1 + radius * angle.sin())
+            }).collect();
+            polyline(&points)
+        }
+        _ => vec![(start, end)],
+    }
+}
+
+fn polyline(points: &[(f64, f64)]) -> Vec<((f64, f64), (f64, f64))> {
+    points.windows(2).map(|pair| (pair[0], pair[1])).collect()
+}
+
+pub fn arc_points(start: (f64, f64), mid: (f64, f64), end: (f64, f64)) -> Vec<(f64, f64)> {
+    let (ax, ay, bx, by, cx, cy) = (start.0, start.1, mid.0, mid.1, end.0, end.1);
+    let d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if d.abs() < 1e-12 {
+        return vec![start, end];
+    }
+    let ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+    let uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+    let radius = ((ax - ux).powi(2) + (ay - uy).powi(2)).sqrt();
+    let angle = |p: (f64, f64)| (p.1 - uy).atan2(p.0 - ux);
+    let (a0, am, a1) = (angle(start), angle(mid), angle(end));
+    let tau = std::f64::consts::TAU;
+    let ccw = |from: f64, to: f64| (to - from).rem_euclid(tau);
+    let sweep = if ccw(a0, am) <= ccw(a0, a1) { ccw(a0, a1) } else { ccw(a0, a1) - tau };
+    let steps = 32;
+    (0..=steps).map(|i| {
+        let a = a0 + sweep * i as f64 / steps as f64;
+        (ux + radius * a.cos(), uy + radius * a.sin())
+    }).collect()
+}
+
+pub fn track_length(track: &Track) -> f64 {
+    let points = match track.mid {
+        Some(mid) => arc_points(track.start, mid, track.end),
+        None => vec![track.start, track.end],
+    };
+    points.windows(2).map(|pair| distance(pair[0], pair[1])).sum()
+}
+
+pub fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
+}
+
+pub fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx * dx + dy * dy;
+    let t = if length == 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
+    distance(p, (a.0 + t * dx, a.1 + t * dy))
+}
+
+fn part(item: &List) -> Part {
+    let (x, y) = point(item.child("at"));
+    let rot = item.child("at").map(|at| number(at, 2)).unwrap_or(0.0);
+    let pads = item
+        .children()
+        .filter(|child| child.name() == "pad")
+        .map(|pad| {
+            let offset = rotate(point(pad.child("at")), rot);
+            Pad { number: text_of(pad, 0), net: pad.child("net").map(last_text).unwrap_or_default(), x: x + offset.0, y: y + offset.1 }
+        })
+        .collect();
+    let reference_text = property(item, "Reference").map(|field| {
+        let font = field.child("effects").and_then(|effects| effects.child("font"));
+        let size = font.and_then(|font| font.child("size")).map(|size| (number(size, 0), number(size, 1))).unwrap_or((0.0, 0.0));
+        let thickness = font.and_then(|font| font.child("thickness")).map(|t| number(t, 0)).unwrap_or(0.0);
+        let hidden = field.child("hide").is_some_and(|hide| text_of(hide, 0) != "no");
+        Text { layer: field.child("layer").map(|l| text_of(l, 0)).unwrap_or_default(), size, thickness, hidden }
+    });
+    Part {
+        reference: property(item, "Reference").map(|p| text_of(p, 1)).unwrap_or_default(),
+        value: property(item, "Value").map(|p| text_of(p, 1)).unwrap_or_default(),
+        fpid: text_of(item, 0),
+        x,
+        y,
+        rot,
+        back: item.child("layer").is_some_and(|l| text_of(l, 0) == "B.Cu"),
+        path: item.child("path").map(|p| text_of(p, 0)).unwrap_or_default(),
+        pads,
+        reference_text,
+        models: item.children().filter(|child| child.name() == "model").map(|model| text_of(model, 0)).collect(),
+        smd: attribute(item, "smd"),
+        holes: item.children().filter(|child| child.name() == "pad" && child.child("drill").is_some_and(|drill| drill.args().iter().filter_map(Node::as_atom).any(|a| a.f64().is_some_and(|v| v > 0.0)))).count(),
+        excluded_from_pos: attribute(item, "exclude_from_pos_files"),
+        excluded_from_bom: attribute(item, "exclude_from_bom"),
+    }
+}
+
+fn attribute(item: &List, word: &str) -> bool {
+    item.child("attr").is_some_and(|attr| attr.args().iter().any(|a| a.as_atom().is_some_and(|a| a.raw == word)))
+}
+
+pub struct Symbol {
+    pub lib_id: String,
+    pub reference: String,
+    pub uuid: String,
+    pub x: f64,
+    pub y: f64,
+    pub instance_references: Vec<String>,
+}
+
+pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
+    let source = read(path)?;
+    let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(root
+        .children()
+        .filter(|item| item.name() == "symbol")
+        .map(|item| {
+            let (x, y) = point(item.child("at"));
+            let instance_references = item
+                .child("instances")
+                .into_iter()
+                .flat_map(|instances| instances.children())
+                .flat_map(|project| project.children())
+                .filter_map(|path| path.child("reference").map(|r| text_of(r, 0)))
+                .collect();
+            Symbol {
+                lib_id: item.child("lib_id").map(|l| text_of(l, 0)).unwrap_or_default(),
+                reference: property(item, "Reference").map(|p| text_of(p, 1)).unwrap_or_default(),
+                uuid: item.child("uuid").map(|u| text_of(u, 0)).unwrap_or_default(),
+                x,
+                y,
+                instance_references,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{arc_points, rotate};
+
+    #[test]
+    fn a_pad_offset_turns_with_its_part_as_kicad_turns_it() {
+        let (x, y) = rotate((1.0, 0.0), 90.0);
+        assert!((x - 0.0).abs() < 1e-9 && (y + 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_arc_passes_through_its_middle_point() {
+        let points = arc_points((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0));
+        assert!(points.iter().any(|p| (p.0).abs() < 0.1 && (p.1 - 1.0).abs() < 0.01));
+        assert!(points.iter().all(|p| p.1 >= -1e-9));
+    }
+}

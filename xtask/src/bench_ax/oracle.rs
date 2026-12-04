@@ -1,0 +1,116 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use kelvin_engine::sexpr;
+use serde_json::Value;
+
+use super::board::text_of;
+use super::Verdict;
+
+const LIMIT: Duration = Duration::from_secs(900);
+
+pub struct Report {
+    pub counts: BTreeMap<String, usize>,
+    pub unconnected: usize,
+    pub violations: Vec<Value>,
+}
+
+impl Report {
+    pub fn count(&self, kind: &str) -> usize {
+        self.counts.get(kind).copied().unwrap_or(0)
+    }
+}
+
+fn copy_project(work: &Path, scratch: &Path, name: &str) -> Result<PathBuf, String> {
+    let target = scratch.join(name);
+    if target.exists() {
+        fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    super::copy_tree(work, &target)?;
+    Ok(target)
+}
+
+fn run(args: &[&str], design: &Path, out: &Path) -> Result<Value, String> {
+    let mut command = crate::kicad_cli::command();
+    command.args(args).arg("--output").arg(out).arg(design).stdout(Stdio::null()).stderr(Stdio::null());
+    let code = crate::oracle_run::run_child(&mut command, LIMIT)?;
+    let text = fs::read_to_string(out).map_err(|e| format!("kicad-cli {} ended with {code} and wrote no report: {e}", args.join(" ")))?;
+    if args.contains(&"json") { serde_json::from_str(&text).map_err(|e| e.to_string()) } else { Ok(Value::String(text)) }
+}
+
+fn report(json: Value, unconnected_key: &str) -> Report {
+    let mut counts = BTreeMap::new();
+    let mut violations = Vec::new();
+    for sheet_or_board in json["sheets"].as_array().cloned().unwrap_or_else(|| vec![json.clone()]) {
+        for violation in sheet_or_board["violations"].as_array().into_iter().flatten() {
+            if violation["excluded"].as_bool() == Some(true) {
+                continue;
+            }
+            *counts.entry(violation["type"].as_str().unwrap_or("?").to_string()).or_insert(0) += 1;
+            violations.push(violation.clone());
+        }
+    }
+    let unconnected = json[unconnected_key].as_array().map_or(0, Vec::len);
+    Report { counts, unconnected, violations }
+}
+
+pub fn drc(project: &Path, board_file: &str, scratch: &Path, label: &str) -> Result<Report, String> {
+    let copy = copy_project(project, scratch, label)?;
+    let out = scratch.join(format!("{label}-drc.json"));
+    let json = run(&["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones"], &copy.join(board_file), &out)?;
+    Ok(report(json, "unconnected_items"))
+}
+
+pub fn erc(project: &Path, schematic_file: &str, scratch: &Path, label: &str) -> Result<Report, String> {
+    let copy = copy_project(project, scratch, label)?;
+    let out = scratch.join(format!("{label}-erc.json"));
+    let json = run(&["sch", "erc", "--format", "json", "--severity-all"], &copy.join(schematic_file), &out)?;
+    Ok(report(json, "unconnected_items"))
+}
+
+pub type Nets = BTreeMap<String, BTreeSet<(String, String)>>;
+
+pub fn netlist(project: &Path, schematic_file: &str, scratch: &Path, label: &str) -> Result<Nets, String> {
+    let copy = copy_project(project, scratch, label)?;
+    let out = scratch.join(format!("{label}.net"));
+    let Value::String(text) = run(&["sch", "export", "netlist", "--format", "kicadsexpr"], &copy.join(schematic_file), &out)? else {
+        return Err("the netlist is text".into());
+    };
+    let root = sexpr::parse(&text).map_err(|e| e.to_string())?;
+    let mut nets = Nets::new();
+    for net in root.child("nets").into_iter().flat_map(|nets| nets.children()).filter(|net| net.name() == "net") {
+        let name = net.child("name").map(|n| text_of(n, 0)).unwrap_or_default();
+        let nodes = net
+            .children()
+            .filter(|node| node.name() == "node")
+            .map(|node| (node.child("ref").map(|r| text_of(r, 0)).unwrap_or_default(), node.child("pin").map(|p| text_of(p, 0)).unwrap_or_default()))
+            .collect();
+        nets.insert(name, nodes);
+    }
+    Ok(nets)
+}
+
+pub fn pin_nets(nets: &Nets) -> BTreeMap<(String, String), String> {
+    nets.iter().flat_map(|(name, nodes)| nodes.iter().map(move |node| (node.clone(), name.clone()))).collect()
+}
+
+pub fn no_new_violations(name: &str, base: &Report, now: &Report, ignored: &[&str]) -> Verdict {
+    let kinds: BTreeSet<&String> = base.counts.keys().chain(now.counts.keys()).collect();
+    let grown: Vec<String> = kinds
+        .into_iter()
+        .filter(|kind| !ignored.contains(&kind.as_str()) && now.count(kind) > base.count(kind))
+        .map(|kind| format!("{kind} {}->{}", base.count(kind), now.count(kind)))
+        .collect();
+    let unconnected_grew = now.unconnected > base.unconnected;
+    let mut detail = if grown.is_empty() { "no rule has more violations than the original".to_string() } else { format!("more violations: {}", grown.join(", ")) };
+    detail.push_str(&format!("; unconnected {}->{}", base.unconnected, now.unconnected));
+    Verdict::new(name, grown.is_empty() && !unconnected_grew, detail)
+}
+
+pub fn describe(report: &Report) -> String {
+    let rules: Vec<String> = report.counts.iter().map(|(kind, n)| format!("{kind} {n}")).collect();
+    format!("{} violations [{}], unconnected {}", report.violations.len(), rules.join(", "), report.unconnected)
+}

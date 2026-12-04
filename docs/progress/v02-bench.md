@@ -1,0 +1,57 @@
+# v0.2 lane `bench`: `cargo xtask bench-ax`
+
+Scope: spec 1.6 (`docs/plans/2026-12-03-kelvin-v02-design.md`). Branch `lane/bench`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/bench`.
+
+## What the harness is
+
+`cargo xtask bench-ax` (`xtask/src/bench_ax/`):
+
+| Command | Does |
+| --- | --- |
+| `tasks` | lists the 12 tasks |
+| `prepare <task> <arm> <dir>` | copies the corpus project to `<dir>/work`, applies the task's seed, writes `prompt.txt` |
+| `run <task> <arm> --root DIR [--kelvin BIN]` | prepare, then one headless `claude -p` run in `work/`, then `run.json` (tokens, tool calls, wall time, cost) |
+| `check <task> <run dir>` | the task's pass check on the saved files, `check.json` (runs where KiCad 10.0.8 is: the PC) |
+| `report --out FILE label=root...` | the tables of `docs/ax/scoreboard.md` (between the markers) |
+
+`tools/ax/bench-ax.sh <label> <kelvin|kicad|check-kelvin|check-kicad> <task>...` drives both machines: the Kelvin arm runs on this Mac and is checked on the PC; the KiCad arm runs and is checked on the PC.
+
+### The agent
+
+- `claude -p` (Claude Code 2.1.336) on `claude-sonnet-5-5`, `--output-format stream-json --verbose`, prompt on stdin, one run at a time.
+- Same environment on both arms: `--setting-sources ""` (no user or project settings, no CLAUDE.md or AGENTS.md), `--disable-slash-commands` (no skills), `--strict-mcp-config`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, built-in tools `Bash,Read,Write,Edit,Glob,Grep`, `--permission-mode bypassPermissions`, `--no-session-persistence`, `--max-budget-usd 15`, 30 min limit.
+- Measured empty context (one-line prompt, no tools used): Mac 7,342 tokens without MCP, 12,408 with the 12 Kelvin MCP tools; PC 7,672 without MCP.
+- Kelvin arm: MCP config `{"kelvin": {"command": BIN, "args": ["mcp"]}}` and a `kelvin` script on PATH for `kelvin ax`; `KICAD_STOCK_DATA_HOME=~/kelvin-build/stock/share/kicad` gives Kelvin KiCad's stock footprints and symbols. No KiCad on the Mac.
+- KiCad arm (PC): `kicad-cli` and `kipython` wrappers on PATH (from `xtask/src/kicad_cli.rs::agent_wrappers`) with Kelvin's private `KICAD_CONFIG_HOME`/`KICAD_CACHE_HOME`; the same two variables are set on the agent process, so a direct call to KiCad's programs cannot touch the user's settings. `claude.exe` is installed on the PC and is driven there directly (no thin tool server).
+- Tokens: the sum over every model the run billed (`modelUsage` of the final `result` event) of input, cache read, cache write and output tokens. This includes Claude Code's own system prompt and tool schemas, the prompt, every tool output and the model's output. Tool calls: `tool_use` blocks in the transcript. Wall: process start to exit.
+- No API key anywhere: the CLI's own login on each machine.
+
+### The tasks
+
+Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic edit of the copy), a fixed prompt (task text + one tools paragraph per arm + one closing paragraph), a pass check on the saved files. DRC and ERC in checks are KiCad 10.0.8 `kicad-cli` on the PC (`--severity-all`, DRC with `--refill-zones`), compared per rule against the unseeded corpus project ("no rule has more violations than the original"; the two library-table rules are ignored because they depend on the machine's library tables).
+
+| # | Board | Seed | Pass check |
+| --- | --- | --- | --- |
+| 1 | pic_programmer | none | C50 is `C_0805_2012Metric` on B.Cu, pads on VCC and GND, VCC pad within 4 mm of U2.14, no other part moved, DRC no new violation, nothing unconnected |
+| 2 | pic_programmer | R12, R13, U2 reference texts moved onto copper/silk, a `/DATA-RB7` track widened to 3.2 mm: 5 errors (2 silk_over_copper, 2 silk_overlap, 1 clearance; Kelvin's DRC) | DRC no new violation vs the corpus board, the track still exists, no part moved, the three references visible on F.SilkS, `.kicad_pro` unchanged |
+| 3 | pic_programmer | none | C6 is `C_Disc_D7.5mm_W5.0mm_P5.00mm`, value 100nF, pad 1 `/pic_sockets/VCC_PIC`, pad 2 GND, part count kept, DRC no new violation |
+| 4 | multichannel (routed board; the unrouted file removed) | none | >= 50 new vias, all on GND, each 1 to 4 mm from Edge.Cuts, none closer than 2 mm to another new via, no part moved, DRC no new violation (via_dangling included) |
+| 5 | pic_programmer | board: U2.14 to `/pic_sockets/VCC_PIC`, R20.1 to VPP; schematic: power symbol #PWR010 value VCC to +5V | `audit.json` lists exactly the (ref, pin) pairs where schematic (kicad-cli netlist of the seeded copy) and board disagree about VCC; design files unchanged |
+| 6 | stickhub | every track and via of `/D+` and `/D-` removed | track lengths of the two nets within 0.25 mm, no part moved, DRC no new violation (the corpus board has none), nothing unconnected |
+| 7 | pic_programmer | none | `fab/` has Gerbers for F/B copper, mask, silk and the outline (X2 FileFunction or name), drill hits equal the board's holes, a BOM CSV with every part, a CPL CSV with every part at its position (any offset, Y up or down, 0.05 mm), one PNG >= 200 px |
+| 8 | pic_programmer | none | a `.js` or `.py` file in a folder named `silk-normalize`, every silkscreen reference 1.2 x 1.2 mm with 0.18 mm stroke, nothing moved, references and values kept |
+| 9 | pic_programmer | none | resistors R1..R21 by (X, Y) of their symbols in schematic (property and instance) and on the board (by symbol path), no footprint or symbol moved, no other reference changed |
+| 10 | pic_programmer | two interior wire segments removed, one stray wire added | ERC no new violation vs the corpus schematic, the netlist's connections equal the corpus netlist's, symbol count and board kept |
+| 11 | multichannel (the unrouted board as `multichannel_mixer.kicad_pcb`, CH2 off the board) | none | every part where the designer's routed board has it (0.01 mm, rotation, side): CH2 placed, nothing else moved |
+| 12 | stickhub | `3dmodels/APHB1608.step` removed | `missing-3d.txt` equals the parts with no model or with a missing `${KIPRJMOD}` model; `render.png` >= 1200 px wide with > 50 colours |
+
+## Decisions
+
+1. The KiCad arm's agent runs on the PC itself (`claude.exe` 2.1.336 is installed and logged in there), not through a tool server. Its wall times are PC times, the Kelvin arm's are MacBook times.
+2. Tasks 2, 6, 10, 11 are seeded by breaking the corpus design; their hand solution is the corpus design itself.
+3. Task 12 checks the render as a PNG only; a 2D picture would pass. Task 12's "mechanical interference" half of the spec line is not in the task (no machine-independent oracle for it).
+4. Task 5's expected list is computed by the check from the seeded copy (KiCad's netlist against the board's pad nets), not written by hand.
+
+## Log
+
+- 2026-12-04 16:01: the Mac disk filled (567 MB free; `target-ax` 8.4 GB, `target-smooth` 7.2 GB, `target-flagship` 6.9 GB, `target-agentbar` 6.6 GB). My release build of `kelvin` failed with "No space left on device"; I stopped my processes. Free space recovered to 5 GB, under the 12 GB floor of `lane-cargo`, so no Mac build until it recovers.

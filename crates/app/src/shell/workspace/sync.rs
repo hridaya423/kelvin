@@ -86,7 +86,7 @@ pub fn changes_of(answer: &Value) -> Checked {
     let rows: Vec<&Value> = answer["report"].as_array().into_iter().flatten().collect();
     let references_of = |kind: &str| -> HashSet<&str> { rows.iter().filter(|row| row["kind"] == kind).filter_map(|row| row["reference"].as_str()).collect() };
     let (locked, replaced) = (references_of("footprint_locked"), references_of("change_footprint"));
-    let failed: HashSet<&str> = rows.iter().filter(|row| row["severity"] == "error").filter_map(|row| row["reference"].as_str()).collect();
+    let failed: Vec<&str> = rows.iter().filter(|row| row["severity"] == "error").filter_map(|row| row["message"].as_str()).collect();
     let moved: Vec<(&str, &str, &str)> = answer["moved"]
         .as_array()
         .into_iter()
@@ -110,7 +110,7 @@ pub fn changes_of(answer: &Value) -> Checked {
             "dnp" if message.starts_with("Add ") && locked.contains(reference) => {
                 group(&mut groups, Kind::Danger, format!("{reference} is locked: it keeps its footprint and becomes Do not place, which takes it off the BOM and the position files. Unlock it or turn on Override locks in Options…"), Some(reference));
             }
-            "dnp" if message.starts_with("Add ") && failed.contains(reference) => {
+            "dnp" if message.starts_with("Add ") && failed.iter().any(|failure| failure.contains(&format!(" {reference} "))) => {
                 group(&mut groups, Kind::Danger, format!("{reference} keeps its footprint and becomes Do not place, which takes it off the BOM and the position files."), Some(reference));
             }
             "dnp" if message.starts_with("Add ") && replaced.contains(reference) => {}

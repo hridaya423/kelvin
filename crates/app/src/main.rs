@@ -6,7 +6,6 @@ mod embedded_files;
 mod generators_dialog;
 mod syntax_help;
 mod update_notice;
-#[cfg(test)]
 mod bom_dialog;
 mod database_settings;
 mod image_converter;

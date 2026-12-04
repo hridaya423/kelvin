@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::project::env_vars::stock_data_dir;
@@ -102,6 +102,10 @@ pub fn symbol_in(dir: &Path, number: &str) -> Option<StockSymbol> {
             pins.entry(number).or_insert_with(|| StockPin { name: pin.name.clone(), kind: pin.kind });
         }
     }
+    let supplies: BTreeSet<String> = pins.values().filter(|pin| pin.kind == PinType::PowerIn).map(|pin| pin.name.clone()).collect();
+    for pin in pins.values_mut().filter(|pin| pin.kind == PinType::Passive && supplies.contains(&pin.name)) {
+        pin.kind = PinType::PowerIn;
+    }
     let nickname = path.file_stem()?.to_string_lossy().into_owned();
     (!pins.is_empty()).then(|| StockSymbol { id: format!("{nickname}:{name}"), pins })
 }
@@ -129,11 +133,12 @@ mod tests {
     fn stacked_and_derived_stock_pins_are_found_by_number() {
         let dir = std::env::temp_dir().join(format!("kelvin-stock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let text = "(kicad_symbol_lib (version 20251024) (generator \"t\")\n\t(symbol \"BASE100\"\n\t\t(symbol \"BASE100_1_1\"\n\t\t\t(pin power_in line (at 0 0 0) (length 2.54) (name \"VDD\") (number \"[1,2]\"))\n\t\t)\n\t)\n\t(symbol \"MORE200\"\n\t\t(extends \"BASE100\")\n\t)\n)\n";
+        let text = "(kicad_symbol_lib (version 20251024) (generator \"t\")\n\t(symbol \"BASE100\"\n\t\t(symbol \"BASE100_1_1\"\n\t\t\t(pin power_in line (at 0 0 0) (length 2.54) (name \"VDD\") (number \"[1,2]\"))\n\t\t\t(pin passive line (at 0 0 0) (length 2.54) (name \"VDD\") (number \"3\"))\n\t\t)\n\t)\n\t(symbol \"MORE200\"\n\t\t(extends \"BASE100\")\n\t)\n)\n";
         std::fs::write(dir.join("Test.kicad_sym"), text).unwrap();
         let found = symbol_in(&dir, "MORE200TR").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found.id, "Test:MORE200");
-        assert_eq!(found.pins.keys().collect::<Vec<_>>(), ["1", "2"]);
+        assert_eq!(found.pins.keys().collect::<Vec<_>>(), ["1", "2", "3"]);
+        assert!(found.pins.values().all(|pin| pin.kind == PinType::PowerIn), "a supply pin stacked as passive in the stock symbol stands alone here");
     }
 }

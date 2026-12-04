@@ -21,7 +21,7 @@ use super::CommandError;
 
 const NM_PER_MM: f64 = 1e6;
 
-fn infer_legacy_edge_clearance(board: &Board) -> i32 {
+pub(super) fn infer_legacy_edge_clearance(board: &Board) -> i32 {
     let edge_shapes = board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.drawings.iter()));
     let widest = edge_shapes
         .filter_map(|drawing| match drawing {

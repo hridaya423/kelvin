@@ -15,6 +15,7 @@ mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
+mod board_project;
 mod board_save_as;
 mod embedded_sheets;
 mod sch_embedded;
@@ -44,6 +45,8 @@ mod pcb_corner;
 mod pcb_embedded;
 mod pcb_marker;
 mod sch_symbol_editor;
+#[cfg(test)]
+mod board_project_tests;
 #[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
@@ -586,7 +589,9 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
-    bus_aliases_moved: bool,
+    settings_moved: bool,
+    local_settings_moved: bool,
+    board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
@@ -624,7 +629,9 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
-            bus_aliases_moved: false,
+            settings_moved: false,
+            local_settings_moved: false,
+            board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
             drc_rules_modified: false,
@@ -698,13 +705,22 @@ impl Engine {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         let (mut project, mut board) = (project, board);
+        let legacy_view = board.as_ref().is_some_and(|(_, board)| board.legacy.visible_layers.is_some() || board.legacy.visible_items.is_some());
+        let board_modified = legacy_view || board.as_ref().is_some_and(|(_, board)| board.legacy.design_settings_loaded);
+        let mut settings_moved = false;
         if let (Some(project), Some((_, board))) = (project.as_mut(), board.as_mut()) {
+            if board_project::legacy_settings_loaded(board) {
+                board_project::set_project(&mut project.file, board);
+                settings_moved = true;
+            }
             let (layers, items) = (board.legacy.visible_layers.take(), board.legacy.visible_items.take());
             if layers.is_some() || items.is_some() {
                 let name = format!("{}.kicad_prl", project.name);
                 project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&name)).set_legacy_view(layers, items.as_ref());
             }
         }
+        let local_settings_moved = legacy_view && project.is_some();
+        let board_project_pending = project.is_none() && board.is_some();
         if let Some(project) = project.as_mut() {
             embedded_sheets::sync_embedded_sheets_of(board.as_ref().map(|(_, board)| board), schematic.as_ref(), project);
             project.resolve_drawing_sheets();
@@ -733,10 +749,9 @@ impl Engine {
         }
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
-        let mut bus_aliases_moved = false;
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
-            bus_aliases_moved = update_project_bus_aliases(&design, &mut project.file);
+            settings_moved |= update_project_bus_aliases(&design, &mut project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
@@ -748,9 +763,11 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
-            modified: BTreeSet::new(),
+            modified: if board_modified { BTreeSet::from([DocId::Board]) } else { BTreeSet::new() },
             project_modified: false,
-            bus_aliases_moved,
+            settings_moved,
+            local_settings_moved,
+            board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
             drc_rules_modified: false,
@@ -1052,9 +1069,10 @@ impl Engine {
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }
-        if self.bus_aliases_moved && !self.modified.is_empty() {
+        if self.settings_moved && !self.modified.is_empty() {
             self.project_modified = true;
         }
+        let board_saved = self.modified.contains(&DocId::Board);
         let mut written = Vec::new();
         let mut later = LaterWrites::default();
         while let Some(&doc) = self.modified.first() {
@@ -1078,6 +1096,9 @@ impl Engine {
             }
             written.extend(self.write_document(doc)?);
         }
+        if board_saved {
+            written.extend(self.save_board_project()?);
+        }
         if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
             let written_rules = match &self.design.drc_rules {
                 Some(text) => write_replacing(&path, text),
@@ -1090,6 +1111,37 @@ impl Engine {
         }
         written.extend(self.save_project()?);
         Ok((written, (!later.writes.is_empty()).then_some(later)))
+    }
+
+    fn save_board_project(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        let mut written = Vec::new();
+        if self.local_settings_moved
+            && let Some(project) = &mut self.project
+            && let Some(local) = &mut project.local_settings
+        {
+            let path = project.path.with_extension("kicad_prl");
+            local.apply_defaults();
+            write_replacing(&path, &local.write()).map_err(|error| SaveError { path: path.clone(), error })?;
+            written.push(path);
+            self.local_settings_moved = false;
+        }
+        let board_file = self.design.file(DocId::Board).to_path_buf();
+        let project_file = board_file.with_extension("kicad_pro");
+        if self.board_project_pending
+            && self.project.is_none()
+            && !project_file.exists()
+            && let Some(board) = self.design.board_snapshot()
+        {
+            let stem = board_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let legacy_project = std::fs::read_to_string(board_file.with_extension("pro")).ok();
+            let (project_text, local_text) = board_project::new_project_files(&board, &stem, legacy_project.as_deref());
+            let local_file = board_file.with_extension("kicad_prl");
+            write_replacing(&project_file, &project_text).map_err(|error| SaveError { path: project_file.clone(), error })?;
+            write_replacing(&local_file, &local_text).map_err(|error| SaveError { path: local_file.clone(), error })?;
+            written.extend([project_file, local_file]);
+        }
+        self.board_project_pending = false;
+        Ok(written)
     }
 
     pub fn use_empty_drawing_sheet(&mut self) {
@@ -1120,7 +1172,7 @@ impl Engine {
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
-            self.bus_aliases_moved = false;
+            self.settings_moved = false;
         }
         self.project_modified = false;
         Ok(written)
@@ -1485,7 +1537,9 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
-        bus_aliases_moved: false,
+        settings_moved: false,
+        local_settings_moved: false,
+        board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
         drc_rules_modified: false,

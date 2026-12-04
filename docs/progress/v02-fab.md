@@ -147,7 +147,8 @@ Origin, offset, bottom-side rotation and the footprint field overrides follow it
 - iBOM: own viewer (Canvas2D, gzip data, no library), pin 1 marked on the lit parts, on every part as an
   option.
 
-- Stitching refuses a net whose zones cover fewer than two copper layers; no via goes in a pad, of any net.
+- Stitching refuses a net whose zones cover fewer than two copper layers and a spacing under the via
+  diameter; no via goes in a pad, of any net. Along the edge it follows the outer outline, not cutouts.
 - The DRC engine has an opt-in switch that lifts KiCad's per-code error limits; only stitching uses it.
 
 ## Remaining

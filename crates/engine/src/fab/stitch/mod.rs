@@ -179,8 +179,8 @@ pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Sti
     if drill <= 0 || diameter <= drill {
         return Err(FabError::Invalid(format!("a via of diameter {diameter} nm needs a smaller drill than {drill} nm")));
     }
-    if request.spacing <= 0 {
-        return Err(FabError::Invalid("the spacing must be above zero".to_string()));
+    if request.spacing < diameter {
+        return Err(FabError::Invalid(format!("the spacing of {} nm is less than the via diameter of {diameter} nm", request.spacing)));
     }
     if board.copper_layer_count < 2 {
         return Err(FabError::Invalid("a board with one copper layer takes no stitching vias".to_string()));

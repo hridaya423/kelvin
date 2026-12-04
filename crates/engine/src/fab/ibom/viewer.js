@@ -669,6 +669,7 @@
         if (found.part === null || data.parts[found.part].group === null) return select(null);
         const part = data.parts[found.part];
         if (state.search && !state.rows.some((row) => row.group.index === part.group)) {
+          if (searchedNet()) state.net = 0;
           state.search = $("#search").value = "";
           renderTable();
         }

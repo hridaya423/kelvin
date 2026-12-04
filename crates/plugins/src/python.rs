@@ -1,0 +1,252 @@
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::clock::Limits;
+use crate::error::Failure;
+use crate::guest::{Event, Guest};
+use crate::logs::LogSink;
+use crate::registry::Plugin;
+
+const WORKER: &str = include_str!("worker.py");
+const FRAME_LIMIT: usize = 64 << 20;
+const STDERR_LINES: usize = 12;
+const EXIT_GRACE: Duration = Duration::from_millis(200);
+
+pub fn limits() -> Limits {
+    Limits { cpu: Duration::from_secs(60), ..Limits::default() }
+}
+
+fn program() -> PathBuf {
+    std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
+}
+
+struct Worker {
+    child: Child,
+    input: ChildStdin,
+    frames: Receiver<(Instant, Vec<u8>)>,
+    errors: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Worker {
+    fn spawn(dir: &Path) -> Result<Worker, Failure> {
+        let program = program();
+        let failed = |error: std::io::Error| {
+            Failure::new("Python does not start", program.display().to_string(), error.to_string(), "install Python 3, or set KELVIN_PYTHON to its program")
+        };
+        let mut command = Command::new(&program);
+        if kelvin_engine::offline::network_is_forbidden() {
+            command.env("KELVIN_OFFLINE", "1");
+        }
+        let mut child = command
+            .args(["-u", "-c", WORKER])
+            .arg(dir)
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(failed)?;
+        let (input, output, errors) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (Some(input), Some(mut output), Some(stderr)) = (input, output, errors) else {
+            return Err(failed(std::io::Error::other("the process has no pipes")));
+        };
+        let (send, frames) = channel();
+        std::thread::Builder::new()
+            .name("kelvin-python-out".into())
+            .spawn(move || {
+                loop {
+                    let mut header = [0; 4];
+                    if output.read_exact(&mut header).is_err() {
+                        break;
+                    }
+                    let length = u32::from_be_bytes(header) as usize;
+                    if length > FRAME_LIMIT {
+                        break;
+                    }
+                    let mut frame = vec![0; length];
+                    if output.read_exact(&mut frame).is_err() || send.send((Instant::now(), frame)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(failed)?;
+        let errors: Arc<Mutex<VecDeque<String>>> = Arc::default();
+        let tail = errors.clone();
+        std::thread::Builder::new()
+            .name("kelvin-python-err".into())
+            .spawn(move || {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
+                    if tail.len() == STDERR_LINES {
+                        tail.pop_front();
+                    }
+                    tail.push_back(line);
+                }
+            })
+            .map_err(failed)?;
+        Ok(Worker { child, input, frames, errors })
+    }
+
+    fn send(&mut self, message: &str) -> std::io::Result<()> {
+        let length = u32::try_from(message.len()).map_err(std::io::Error::other)?;
+        self.input.write_all(&length.to_be_bytes())?;
+        self.input.write_all(message.as_bytes())?;
+        self.input.flush()
+    }
+
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn last_words(&mut self) -> String {
+        let deadline = Instant::now() + EXIT_GRACE;
+        while self.alive() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = self.child.kill();
+        let status = self.child.wait().map(|status| status.to_string()).unwrap_or_default();
+        std::thread::sleep(Duration::from_millis(20));
+        let tail = self.errors.lock().unwrap_or_else(PoisonError::into_inner);
+        let lines: Vec<&str> = tail.iter().map(String::as_str).collect();
+        match lines.is_empty() {
+            true => format!("the Python process ended ({status})"),
+            false => format!("the Python process ended ({status}):\n{}", lines.join("\n")),
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+type Pool = Arc<Mutex<HashMap<PathBuf, Worker>>>;
+
+pub(crate) struct PythonGuest {
+    worker: Option<Worker>,
+    home: Pool,
+    dir: PathBuf,
+    logs: LogSink,
+    idle: bool,
+}
+
+impl Guest for PythonGuest {
+    fn wait(&mut self, timeout: Duration) -> Event {
+        let deadline = Instant::now() + timeout;
+        let Some(worker) = self.worker.as_mut() else { return Event::Lost("the Python process was stopped".to_string()) };
+        loop {
+            let (sent, frame) = match worker.frames.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(frame) => frame,
+                Err(RecvTimeoutError::Timeout) => return Event::Quiet,
+                Err(RecvTimeoutError::Disconnected) => return Event::Lost(worker.last_words()),
+            };
+            let Ok(mut message) = serde_json::from_slice::<Value>(&frame) else {
+                return Event::Lost("the Python process sent a message that is not JSON".to_string());
+            };
+            if let Some(line) = message["log"].as_str() {
+                self.logs.push(line.to_string());
+                if Instant::now() >= deadline {
+                    return Event::Quiet;
+                }
+            } else if let Some(target) = message["refused"].as_str() {
+                kelvin_engine::offline::record_refusal(&format!("python {target}"));
+                self.logs.push(format!("network refused: {target} (KELVIN_OFFLINE=1)"));
+            } else if let Some(op) = message["call"].as_str() {
+                let op = op.to_string();
+                return Event::Call { op, args: message["args"].take().to_string(), sent };
+            } else if message.get("error").is_some() {
+                self.idle = true;
+                let failure = &message["error"];
+                let text = |key: &str| failure[key].as_str().unwrap_or_default().to_string();
+                return Event::Done(Err(Failure::new(&text("error"), text("target"), text("cause"), text("hint"))));
+            } else {
+                self.idle = true;
+                let value = message["done"].take();
+                return Event::Done(Ok(if value.is_null() { String::new() } else { value.to_string() }));
+            }
+        }
+    }
+
+    fn reply(&mut self, reply: String) {
+        if let Some(worker) = self.worker.as_mut() {
+            let _ = worker.send(&reply);
+        }
+    }
+
+    fn abandon(&mut self) {
+        self.worker = None;
+    }
+}
+
+impl Drop for PythonGuest {
+    fn drop(&mut self) {
+        if let Some(mut worker) = self.worker.take()
+            && self.idle
+            && worker.alive()
+        {
+            self.home.lock().unwrap_or_else(PoisonError::into_inner).insert(std::mem::take(&mut self.dir), worker);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Python {
+    workers: Pool,
+}
+
+impl Python {
+    pub fn stop(&mut self, dir: &Path) {
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(dir);
+    }
+
+    pub fn keep_only<'a>(&mut self, dirs: impl IntoIterator<Item = &'a Path>) {
+        let kept: Vec<&Path> = dirs.into_iter().collect();
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept.contains(&dir.as_path()));
+    }
+
+    pub(crate) fn guest(&mut self, plugin: &Plugin, params: &Value, logs: LogSink) -> Result<PythonGuest, Failure> {
+        let warm = self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(&plugin.dir).and_then(|mut worker| worker.alive().then_some(worker));
+        let mut worker = match warm {
+            Some(worker) => worker,
+            None => Worker::spawn(&plugin.dir)?,
+        };
+        let request = json!({ "run": { "entry": plugin.manifest.entry, "params": params } }).to_string();
+        if worker.send(&request).is_err() {
+            return Err(Failure::new("Python does not answer", plugin.manifest.id.clone(), worker.last_words(), ""));
+        }
+        Ok(PythonGuest { worker: Some(worker), home: self.workers.clone(), dir: plugin.dir.clone(), logs, idle: false })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workers_of_gone_plugins_stop() {
+        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join("pool");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut python = Python::default();
+        let mut worker = Worker::spawn(&dir).unwrap();
+        assert!(worker.alive());
+        let id = worker.child.id();
+        python.workers.lock().unwrap().insert(dir.clone(), worker);
+        python.keep_only([dir.as_path()]);
+        assert_eq!(python.workers.lock().unwrap().len(), 1);
+        python.keep_only([]);
+        assert!(python.workers.lock().unwrap().is_empty());
+        if cfg!(unix) {
+            let alive = std::process::Command::new("kill").args(["-0", &id.to_string()]).status().unwrap().success();
+            assert!(!alive, "worker {id} still runs");
+        }
+    }
+}

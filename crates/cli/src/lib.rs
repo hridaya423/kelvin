@@ -1,12 +1,15 @@
 pub mod ax;
 pub mod cli;
+pub mod codemode;
 pub mod diff;
 pub mod exporters;
 pub mod fab;
 pub mod ibom;
 pub mod plot;
+pub mod plugin;
 pub mod preview;
 pub mod stackup;
 pub mod stitch;
+mod strip;
 pub mod studio;
 pub mod update;

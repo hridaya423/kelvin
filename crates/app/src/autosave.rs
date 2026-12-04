@@ -191,7 +191,7 @@ impl State {
         if self.autosave.writing() {
             return false;
         }
-        let Some(engine) = self.engine.as_ref() else { return false };
+        let Some(engine) = self.engine.as_ref().filter(|engine| !engine.drafting()) else { return false };
         let revision = engine.revision();
         if engine.modified().is_empty() || self.autosave.done_at_revision == Some(revision) {
             self.autosave.due = None;

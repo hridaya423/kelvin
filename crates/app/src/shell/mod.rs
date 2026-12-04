@@ -256,6 +256,7 @@ mod web_help;
 mod language;
 mod plugin_directory;
 pub(crate) mod plugin_runner;
+mod plugins;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -551,6 +552,7 @@ pub struct State {
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
+    native: plugins::Native,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
@@ -826,6 +828,7 @@ impl State {
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
+            native: plugins::Native::default(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
@@ -979,6 +982,7 @@ impl State {
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
         self.vcs_refresh();
+        self.plugins_opened();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
     }
@@ -1364,7 +1368,7 @@ impl State {
             return None;
         }
         self.finish_board_rebuild();
-        let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
+        let board = &self.ghost_board().or_else(|| self.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board.clone()))?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
@@ -2797,6 +2801,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = modal_open(s);
+    if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.native.running() {
+        s.cancel_plugin_run();
+        return true;
+    }
     if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && tx.focused().is_some_and(|key| !key.starts_with("canvas")) && let Some(canvas) = canvas_key(s) {
         tx.focus(canvas, tx.focus_visible());
         return true;
@@ -2978,7 +2986,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
+    let called = s.agent_events() | s.plugins_poll() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
@@ -3097,13 +3105,16 @@ fn right(s: &State, room: f32) -> El {
     }
     column = column.w(inspector::WIDTH);
     let room = room - toasts::lane(s);
+    let plugin = matches!(s.opening, Opening::Ready).then(|| plugins::panel(s)).flatten().filter(|_| matches!(s.ui.view, View::Board | View::Schematic));
+    let plugged = plugin.is_some();
+    column = column.children(plugin);
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
     let violation_owns = checks_shown && violation_owns_selection(s);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if violation_owns {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector).on_press(|s: &mut State| s.ui.selected_violation = None)
-        } else if s.ui.inspector_open {
+        } else if s.ui.inspector_open && !plugged {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
                 (false, _) => 0.0,
@@ -3120,7 +3131,7 @@ fn right(s: &State, room: f32) -> El {
         });
     }
     if checks_shown {
-        column = column.child(match (s.ui.checks_open, compact_checks) {
+        column = column.child(match (s.ui.checks_open && !plugged, compact_checks) {
             (false, _) => collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks),
             (true, true) => checks::compact(s),
             (true, false) => checks::view(s),
@@ -3142,8 +3153,8 @@ pub(super) fn canvas_key(s: &State) -> Option<String> {
 }
 
 fn top_center(s: &State) -> Option<El> {
-    let session = s.doc.agent.session.as_ref()?;
-    Some(col().gap(8.0).items_center().child(agent::presence(s, session)).children(s.doc.agent.proposal.as_ref().map(|p| agent::proposal(s, p))))
+    let (session, proposal) = (s.doc.agent.session.as_ref(), s.doc.agent.proposal.as_ref());
+    (session.is_some() || proposal.is_some()).then(|| col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p))))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -3546,6 +3557,22 @@ fn close_up_3d(s: &mut State) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("plugin-palette", plugins::scenes::palette),
+    ("plugin-form", plugins::scenes::form),
+    ("plugin-suggestions", plugins::scenes::suggestions),
+    ("plugin-proposal", plugins::scenes::proposal),
+    ("plugin-aligned", plugins::scenes::aligned),
+    ("plugin-failed", plugins::scenes::failed),
+    ("plugin-proposal-sheet", plugins::scenes::sheet),
+    ("plugin-running", plugins::scenes::running),
+    ("plugin-proposal-dark", |s| {
+        plugins::scenes::proposal(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("plugin-form-dark", |s| {
+        plugins::scenes::form(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("background-jobs", background_jobs::scene),
     ("nets", |s| {
         s.set_view(View::Board);

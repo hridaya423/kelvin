@@ -72,10 +72,16 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
         .flat_map(|polygon| polygon.iter())
         .map(|chain| chain.cpoints().iter().map(|point| (f64::from(point.x) / 1000.0, f64::from(point.y) / 1000.0)).collect())
         .collect();
+    let boxes = listed.iter().filter(|part| part.has_pads).flat_map(|part| {
+        let corners = geometry::outline_box(board, &board.footprints[part.index]);
+        corners.chunks_exact(2).map(|pair| (pair[0] as f64, pair[1] as f64)).collect::<Vec<_>>()
+    });
     let bounds = rings
         .iter()
         .flatten()
-        .fold(None, |bounds: Option<[f64; 4]>, &(x, y)| {
+        .copied()
+        .chain(boxes)
+        .fold(None, |bounds: Option<[f64; 4]>, (x, y)| {
             let [a, b, c, d] = bounds.unwrap_or([x, y, x, y]);
             Some([a.min(x), b.min(y), c.max(x), d.max(y)])
         })

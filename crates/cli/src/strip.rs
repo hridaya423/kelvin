@@ -281,10 +281,9 @@ pub fn preview(engine: &Engine, shown: &Preview) -> Option<Vec<u8>> {
 
 pub fn compose(first: Option<Vec<u8>>, bands: &[(&str, Option<Vec<u8>>)]) -> Result<Option<Vec<u8>>, Failure> {
     let decode = |png: &[u8]| Image::decode(png).map_err(|cause| Failure::new("cannot compose the picture", "", cause, ""));
-    let images: Vec<(&str, Image)> = bands.iter().filter_map(|(title, png)| png.as_deref().map(|png| decode(png).map(|image| (*title, image)))).collect::<Result<_, _>>()?;
-    let Some(first) = first else {
-        return Ok(bands.iter().rev().find_map(|(_, png)| png.clone()));
-    };
+    let mut present = bands.iter().filter_map(|(title, png)| png.as_ref().map(|png| (*title, png)));
+    let Some(first) = first.or_else(|| present.next().map(|(_, png)| png.clone())) else { return Ok(None) };
+    let images: Vec<(&str, Image)> = present.map(|(title, png)| decode(png).map(|image| (title, image))).collect::<Result<_, _>>()?;
     if images.is_empty() {
         return Ok(Some(first));
     }

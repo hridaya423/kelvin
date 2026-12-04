@@ -11,7 +11,12 @@ macro_rules! files {
     };
 }
 
-const PLUGINS: &[(&str, Files)] = &[("via-stitch", files!("via-stitch": "kelvin-plugin.toml", "index.js", "preview.js"))];
+const PLUGINS: &[(&str, Files)] = &[
+    ("via-stitch", files!("via-stitch": "kelvin-plugin.toml", "index.js", "preview.js")),
+    ("fab-bundle", files!("fab-bundle": "kelvin-plugin.toml", "index.js")),
+    ("ibom", files!("ibom": "kelvin-plugin.toml", "index.js")),
+    ("blender", files!("blender": "kelvin-plugin.toml", "index.js")),
+];
 
 fn load(id: &str, files: Files) -> Plugin {
     let file = |name: &str| files.iter().find(|(own, _)| *own == name).map(|(_, text)| text.to_string()).unwrap_or_else(|| panic!("built-in plugin {id} has no {name}"));

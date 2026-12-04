@@ -1,0 +1,76 @@
+mod axial;
+mod bands;
+mod chips;
+mod classify;
+mod hardware;
+mod headers;
+mod leaded;
+mod leadless;
+mod local;
+mod marking;
+mod mesh;
+mod names;
+mod palette;
+mod radial;
+mod stand_in;
+#[cfg(test)]
+mod tests;
+mod transistors;
+
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::{Footprint, FP_BOARD_ONLY};
+use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::s3d_model::S3dModel;
+
+pub use classify::Package;
+pub use palette::Finish;
+pub use stand_in::{with_stand_ins, StandIn};
+
+use mesh::Builder;
+use names::Name;
+
+pub struct Synthesized {
+    pub package: Package,
+    pub model: S3dModel,
+}
+
+pub fn is_missing(footprint: &Footprint, base_path: &str, cache: &mut ModelCache) -> bool {
+    if !footprint.models.is_empty() && footprint.models.iter().all(|model| !model.show) {
+        return false;
+    }
+    !footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.get_model(&model.filename, base_path).is_some())
+}
+
+fn name_hints(footprint: &Footprint) -> Vec<String> {
+    let stems = footprint.models.iter().filter_map(|model| {
+        let file = model.filename.rsplit(['/', '\\', ':']).next()?;
+        let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        (!stem.is_empty()).then(|| stem.to_string())
+    });
+    std::iter::once(footprint.fpid.item.clone()).chain(stems).collect()
+}
+
+fn built(local: &local::Local, text: &str, package: Package) -> Option<S3dModel> {
+    let mut builder = Builder::default();
+    classify::build(&mut builder, local, &Name::new(text), package)?;
+    let model = builder.finish();
+    (!model.meshes.is_empty()).then_some(model)
+}
+
+pub fn synthesize(board: &Board, footprint: &Footprint) -> Option<Synthesized> {
+    let thickness = (f64::from(board.design.board_thickness) / 1e6) as f32;
+    let local = local::analyze(board, footprint, thickness);
+    if classify::is_not_a_part(&local) {
+        return None;
+    }
+    let names = name_hints(footprint);
+    let (package, text) = classify::classify(&local, &names);
+    if let Some(model) = (package != Package::Block).then(|| built(&local, text, package)).flatten() {
+        return Some(Synthesized { package, model });
+    }
+    let has_outline = local.fab.is_some() || local.courtyard.is_some();
+    if !has_outline || footprint.attributes & FP_BOARD_ONLY != 0 {
+        return None;
+    }
+    built(&local, text, Package::Block).map(|model| Synthesized { package: Package::Block, model })
+}

@@ -81,8 +81,9 @@ Commits 3ca2ecb35..HEAD on `lane/studio3d`.
 
 - Bake: pic_programmer 6144x3809 px, 25871 shapes, 64 to 157 ms; jetson 6144x3419 px, 235034 shapes, 59 to 102 ms.
   Studio scene build 8 to 15 ms (pic), 34 to 66 ms (jetson).
-- Frame time, `kelvin pcb render --studio --bench 240` at 2880x1800 (frames submitted back to back, GPU-complete):
-  jetson hero 4.8 ms (209 fps), jetson close-up zoom 3 11.3 ms (88 fps), pic_programmer hero 6.5 ms (154 fps).
+- Frame time, `kelvin pcb render --studio --bench 240` at 2880x1800 (frames submitted back to back, GPU-complete),
+  final build: jetson hero porcelain 4.9 ms (205 fps), jetson close-up zoom 3 dark 14.5 ms (69 fps), jetson
+  `-60,0,120` zoom 1.5 warm 8.3 ms (121 fps); pic_programmer hero 6.5 ms (154 fps).
   Before the face quads: jetson hero 11.7 ms, close-up 26.8 ms (37 fps).
   A frame timed alone with a sync after each frame reads 30 to 40 ms: the GPU clocks down between synced frames,
   so that number is not the frame time.
@@ -114,7 +115,22 @@ Commits 3ca2ecb35..HEAD on `lane/studio3d`.
   unrelated areas (checks, attach, datasheet); none name a 3D action.
 - `xtask comments`: 0 forbidden.
 
+- pcb2blender comparison (`ref/had-s.png`, `ref/ext-s.png`, from the Hackaday article and the Blender extension
+  page): those renders show a mask band on the cut board edge over a tan FR-4 core, which Studio now draws
+  (`shots/pic-edge.png`, `shots/sheet-edge.png`). They also have depth of field and solder fillets, which Studio
+  does not.
+- design-slop audit of the look bar (`snaps/app-studio-bar.png`, `snaps/app-3d-dark-lab-bar.png`): one quality
+  defect, the turntable glyph read as a swirl; it is a video-camera glyph now. No Floor or Reflex findings.
+- Turntable: CLI `--turntable 30` on jetson wrote 30 PNG frames and `tt/jetson.mp4` through ffmpeg. The app's
+  turntable button runs the same code path; it was not run end to end in the app.
+
 ## Remaining
 
-- pcb2blender reference comparison (in progress).
-- design-slop audit of the look bar.
+- The 3D oracle gates (`xtask render3d-compare*`) need a real `kicad-cli`; the one on this Mac is a 0-byte file.
+  Run them on the PC. The classic path is unchanged by construction (see Verification).
+- The app's frame time was measured headless (`--bench` GPU time, rune `--trace` CPU time); a windowed run at
+  2880x1800 needs the user's desktop session.
+- Depth of field and solder fillets (pcb2blender has both) are not in the spec; not done.
+- The app's default 3D preset "Follow plot settings" hides the mask on boards whose plot settings omit it, so Studio
+  shows those boards unmasked by default; that preset is the appearance lane's decision.
+- Full app test suite on macOS has failures from macOS key names and other areas; none touch the 3D view.

@@ -171,7 +171,12 @@ impl RunCaches {
         let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
         self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
-        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid), _| zone_of(board, zone).is_some_and(|data| data.uuid == uuid));
+        let live = |zone: ItemId| match zone {
+            ItemId::Zone(index) => board.zones.get(index as usize),
+            ItemId::FpZone { footprint, zone } => board.footprints.get(footprint as usize).and_then(|footprint| footprint.zones.get(zone as usize)),
+            _ => None,
+        };
+        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid), _| live(zone).is_some_and(|data| data.uuid == uuid));
     }
 
     fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {

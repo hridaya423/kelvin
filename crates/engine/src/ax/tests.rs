@@ -425,6 +425,18 @@ fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepou
 }
 
 #[test]
+fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let last = format!("id:{}", engine.ax().board().unwrap().zones.last().expect("pic_programmer has zones").uuid);
+    edited(&mut engine, serde_json::json!([{ "command": "item.delete", "args": { "ids": [last] } }]));
+    let after = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+    let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert_eq!(markers(&after), markers(&full));
+}
+
+#[test]
 fn an_updated_scene_equals_a_full_one() {
     updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
 }

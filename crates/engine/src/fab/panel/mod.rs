@@ -294,7 +294,7 @@ pub fn plan(sources: &[Source], spec: &Spec) -> Result<Plan, FabError> {
     if !vscore && pitch != spec.bite_pitch {
         problems.push(Problem { weight: Weight::Warn, text: format!("mouse bite pitch widened to {} mm to keep the board's {} mm between holes", millimetres(pitch.into()), millimetres(settings[0].hole_to_hole_min.into())), at: None });
     }
-    let tabs = if vscore { Vec::new() } else { tabs::place(&placements, &prepared, &frame, spec, pitch, clearance, &mut problems) };
+    let tabs = if vscore { Vec::new() } else { tabs::place(&placements, &prepared, &frame, spec, pitch, clearance, settings[0].hole_to_hole_min, &mut problems) };
     let material = features::material(&placements, &frame, &tabs);
     let scores = if vscore { scores(&placements, &panel)? } else { Vec::new() };
     let (fiducials, tooling) = marks(spec, &panel, &mut problems);

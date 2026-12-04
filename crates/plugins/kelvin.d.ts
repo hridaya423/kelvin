@@ -111,7 +111,8 @@ interface KelvinParts {
 
 /** A panel of boards in grid order. Sizes and places are in internal units (nm). */
 interface KelvinPanelOptions {
-  rows: number; columns: number; separation: "tabs" | "v-score"; rails: "none" | "top-bottom" | "left-right" | "frame";
+  /** Defaults: 1 row of 2 columns, "tabs", rails "top-bottom". */
+  rows?: number; columns?: number; separation?: "tabs" | "v-score"; rails?: "none" | "top-bottom" | "left-right" | "frame";
   rail?: number; gap?: number; tabs?: number; tabWidth?: number; biteDrill?: number; bitePitch?: number;
   fiducials?: boolean; tooling?: number; quarters?: number; alternate?: boolean; house?: string;
   also?: string; alsoCopies?: number; output?: string; replace?: boolean; drc?: boolean;
@@ -227,7 +228,7 @@ declare namespace kelvin {
 
   /** Panels: plan returns the geometry and the mechanical problems; write saves <board>-panel.kicad_pcb with its project, runs DRC and compares it with the boards it holds. */
   const panel: {
-    plan(options: KelvinPanelOptions): { panel: [number, number, number, number]; size: [number, number]; boards: { source: number; rings: [number, number][][]; box: [number, number, number, number] }[]; rails: [number, number, number, number][]; tabs: { box: [number, number, number, number]; bites: [number, number][] }[]; material: [number, number][][]; scores: [number, number][][]; fiducials: [number, number][]; tooling: [number, number][]; biteDrill: number; toolingDrill: number; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
+    plan(options?: KelvinPanelOptions): { panel: [number, number, number, number]; size: [number, number]; boards: { source: number; rings: [number, number][][]; box: [number, number, number, number] }[]; rails: [number, number, number, number][]; tabs: { box: [number, number, number, number]; bites: [number, number][] }[]; material: [number, number][][]; scores: [number, number][][]; fiducials: [number, number][]; tooling: [number, number][]; biteDrill: number; toolingDrill: number; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
     write(options: KelvinPanelOptions): { board: string; files: string[]; size: [number, number]; notes: string[]; dropped: string[]; drc?: { panel: number; inherited: number; new: number; added: { title: string; count: number; example: string }[] }; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
   };
 

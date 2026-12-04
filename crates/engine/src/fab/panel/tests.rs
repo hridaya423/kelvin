@@ -39,6 +39,8 @@ fn tabbed_panel_holds_every_board_and_reads_back() {
     let references: BTreeSet<&str> = back.footprints.iter().map(|footprint| footprint.reference()).collect();
     assert!(["R1_1", "R1_2", "R1_3", "R1_4", "FID1", "TH4", "KB1"].iter().all(|name| references.contains(name)), "{references:?}");
     assert!(["B1-GND", "B4-/SIG"].iter().all(|net| back.nets.iter().any(|name| name == net)), "{:?}", back.nets);
+    let part = back.footprints.iter().find(|footprint| footprint.reference() == "R1_2").expect("the second copy");
+    assert!(part.drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Text(text) if text.base.text == "R1" && text.base.visible)), "silkscreen keeps the printed designator");
     let ids: BTreeSet<_> = back.footprints.iter().map(|footprint| footprint.uuid).collect();
     assert_eq!(ids.len(), back.footprints.len());
     let (closed, outline) = board_polygon_outlines(&back, false);

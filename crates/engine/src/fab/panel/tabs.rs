@@ -41,6 +41,7 @@ struct Solid {
 struct Found {
     tab: Tab,
     blocked: Option<String>,
+    omitted: usize,
 }
 
 struct Layout<'a> {
@@ -50,6 +51,7 @@ struct Layout<'a> {
     spec: &'a Spec,
     pitch: i32,
     clearance: i32,
+    web: i32,
 }
 
 pub(super) fn bite_zone(side: Side, along: i32, edge: i32, spec: &Spec, clearance: i32) -> Box2I {
@@ -104,14 +106,25 @@ impl Layout<'_> {
         let near = if out > 0 { low } else { high };
         let rect = Box2I::by_corners(side.point(along - half, near - out * OVERLAP), side.point(along + half, far? + out * OVERLAP));
         let mut bites = self.bites(board, side, along)?;
+        let mut omitted = self.clear_of_drills(board, &mut bites);
         let mut blocked = self.blocked(board, side, along, edges[1]);
         if let Some(neighbour) = other {
             let facing = side.opposite();
-            bites.extend(self.bites(neighbour, facing, along)?);
+            let mut facing_bites = self.bites(neighbour, facing, along)?;
+            omitted += self.clear_of_drills(neighbour, &mut facing_bites);
+            bites.extend(facing_bites);
             let edge = outer_edge(&self.placements[neighbour].outline, facing, along)?;
             blocked = blocked.or_else(|| self.blocked(neighbour, facing, along, edge));
         }
-        Some(Found { tab: Tab { board, other, side, rect, bites }, blocked })
+        Some(Found { tab: Tab { board, other, side, rect, bites }, blocked, omitted })
+    }
+
+    fn clear_of_drills(&self, board: usize, bites: &mut Vec<V2>) -> usize {
+        let placement = &self.placements[board];
+        let before = bites.len();
+        let reach = self.spec.bite_drill / 2 + self.web;
+        bites.retain(|&bite| !self.prepared[placement.source].drilled_within(placement.turn, bite, reach));
+        before - bites.len()
     }
 
     fn bites(&self, board: usize, side: Side, along: i32) -> Option<Vec<V2>> {
@@ -126,14 +139,14 @@ impl Layout<'_> {
     }
 }
 
-pub(super) fn place(placements: &[Placement], prepared: &[Prepared], frame: &[Box2I], spec: &Spec, pitch: i32, clearance: i32, problems: &mut Vec<Problem>) -> Vec<Tab> {
+pub(super) fn place(placements: &[Placement], prepared: &[Prepared], frame: &[Box2I], spec: &Spec, pitch: i32, clearance: i32, web: i32, problems: &mut Vec<Problem>) -> Vec<Tab> {
     let solids = placements
         .iter()
         .enumerate()
         .map(|(index, placement)| Solid { board: Some(index), shape: placement.outline.clone() })
         .chain(frame.iter().map(|rect| Solid { board: None, shape: rectangle_set(rect) }))
         .collect();
-    let layout = Layout { placements, prepared, solids, spec, pitch, clearance };
+    let layout = Layout { placements, prepared, solids, spec, pitch, clearance, web };
     let mut tabs = Vec::new();
     for (board, placement) in placements.iter().enumerate() {
         for side in SIDES {
@@ -157,16 +170,22 @@ pub(super) fn place(placements: &[Placement], prepared: &[Prepared], frame: &[Bo
                         continue;
                     }
                     let Some(found) = layout.at(board, side, along) else { continue };
-                    if found.blocked.is_none() {
+                    if found.blocked.is_none() && found.omitted == 0 {
                         clean = Some((along, found));
                         break;
                     }
-                    fallback.get_or_insert((along, found));
+                    if fallback.as_ref().is_none_or(|(_, known)| found.omitted < known.omitted) {
+                        fallback = Some((along, found));
+                    }
                 }
                 let Some((along, found)) = clean.or(fallback) else { continue };
                 chosen.push(along);
                 if let Some(what) = &found.blocked {
                     problems.push(Problem { weight: Weight::Warn, text: format!("a tab lies against {what}"), at: Some(found.tab.rect.center()) });
+                }
+                if found.omitted > 0 {
+                    let holes = if found.omitted == 1 { "hole" } else { "holes" };
+                    problems.push(Problem { weight: Weight::Warn, text: format!("{} mouse-bite {holes} left out beside a drilled hole on board {}", found.omitted, board + 1), at: Some(found.tab.rect.center()) });
                 }
                 tabs.push(found.tab);
             }

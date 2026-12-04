@@ -105,7 +105,7 @@ pub(super) fn scores(lines: &[(V2, V2)]) -> String {
 
 fn footprint(text: &mut String, reference: &str, value: &str, position: V2, side: &str, attributes: &str, pads: &str) {
     let property = |name: &str, content: &str, layer: &str| format!("(property \"{name}\" \"{content}\" (at 0 0 0) (layer \"{side}.{layer}\") (hide yes) (uuid \"{}\") (effects (font (size 1 1) (thickness 0.15))))", Kiid::random());
-    let _ = writeln!(text, "(footprint \"\" (layer \"{side}.Cu\") (uuid \"{}\") (at {}) {} {} (attr {attributes} board_only exclude_from_pos_files exclude_from_bom) {pads})", Kiid::random(), at(position), property("Reference", reference, "SilkS"), property("Value", value, "Fab"));
+    let _ = writeln!(text, "(footprint \"\" (layer \"{side}.Cu\") (uuid \"{}\") (at {}) {} {} (attr {attributes} board_only exclude_from_pos_files exclude_from_bom allow_missing_courtyard) {pads})", Kiid::random(), at(position), property("Reference", reference, "SilkS"), property("Value", value, "Fab"));
 }
 
 fn hole(offset: V2, drill: i32) -> String {

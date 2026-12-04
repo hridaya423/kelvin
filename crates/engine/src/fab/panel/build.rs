@@ -17,7 +17,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::text::FieldId;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, track_bbox};
-use crate::pcb::layer::{CMTS_USER, EDGE_CUTS};
+use crate::pcb::layer::{B_SILKS, CMTS_USER, EDGE_CUTS, F_SILKS};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::DEFAULT;
 use crate::pcb::polyline::file_poly;
@@ -109,10 +109,23 @@ fn kept<'a>(board: &'a Board, area: &Box2I, dropped: &mut Vec<String>) -> Vec<Bo
 
 fn own_footprint(footprint: &mut Footprint, number: usize) {
     footprint.drawings.retain(|drawing: &Drawing| drawing.layer() != EDGE_CUTS);
-    if let Some(field) = footprint.fields.iter_mut().find(|field| field.id == FieldId::Reference) {
-        field.text.base.text = format!("{}_{number}", field.text.base.text);
-        field.text.base.render_cache = None;
+    let Some(field) = footprint.fields.iter_mut().find(|field| field.id == FieldId::Reference) else { return };
+    let original = field.text.base.text.clone();
+    let printed = field.text.base.visible && matches!(field.text.layer, F_SILKS | B_SILKS);
+    let silk = printed.then(|| field.text.clone());
+    field.text.base.text = format!("{original}_{number}");
+    field.text.base.render_cache = None;
+    field.text.base.visible &= !printed;
+    for drawing in &mut footprint.drawings {
+        if let Drawing::Text(text) = drawing
+            && matches!(text.layer, F_SILKS | B_SILKS)
+            && text.base.text.contains("${REFERENCE}")
+        {
+            text.base.text = text.base.text.replace("${REFERENCE}", &original);
+            text.base.render_cache = None;
+        }
     }
+    footprint.drawings.extend(silk.map(Drawing::Text));
 }
 
 fn clipped(zone: Zone, area: &ShapePolySet) -> Vec<Zone> {

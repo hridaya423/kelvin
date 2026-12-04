@@ -22,10 +22,14 @@ const PICTURE: (u32, u32) = (1600, 1100);
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct PanelArgs {
-    rows: u32,
-    columns: u32,
-    separation: String,
-    rails: String,
+    #[serde(default)]
+    rows: Option<u32>,
+    #[serde(default)]
+    columns: Option<u32>,
+    #[serde(default)]
+    separation: Option<String>,
+    #[serde(default)]
+    rails: Option<String>,
     #[serde(default)]
     rail: Option<i32>,
     #[serde(default)]
@@ -70,12 +74,12 @@ fn refused(op: &str, error: kelvin_engine::fab::FabError) -> Failure {
 
 fn spec(op: &str, args: &PanelArgs) -> Result<Spec, Failure> {
     let usual = Spec::default();
-    let separation = match args.separation.as_str() {
+    let separation = match args.separation.as_deref().unwrap_or("tabs") {
         "tabs" => Separation::Tabs,
         "v-score" => Separation::VScore,
         other => return Err(bad(op, format!("separation is \"tabs\" or \"v-score\", not {other:?}"))),
     };
-    let rails = match args.rails.as_str() {
+    let rails = match args.rails.as_deref().unwrap_or("top-bottom") {
         "none" => Rails::None,
         "top-bottom" => Rails::TopBottom,
         "left-right" => Rails::LeftRight,
@@ -89,7 +93,7 @@ fn spec(op: &str, args: &PanelArgs) -> Result<Spec, Failure> {
         other => return Err(bad(op, format!("house is JLCPCB, PCBWay or OSHPark, not {other:?}"))),
     };
     Ok(Spec {
-        columns: args.columns,
+        columns: args.columns.unwrap_or(usual.columns),
         separation,
         gap: args.gap.unwrap_or(usual.gap),
         rails,
@@ -137,7 +141,7 @@ struct Job {
 impl Job {
     fn of(engine: &Engine, reach: &Reach, op: &str, args: &PanelArgs) -> Result<Job, Failure> {
         let spec = spec(op, args)?;
-        let total = args.rows.checked_mul(args.columns).filter(|total| *total > 0).ok_or_else(|| bad(op, "rows and columns are at least 1"))?;
+        let total = args.rows.unwrap_or(1).checked_mul(spec.columns).filter(|total| *total > 0).ok_or_else(|| bad(op, "rows and columns are at least 1"))?;
         let second = match args.also.is_empty() {
             true => None,
             false => Some(other(engine, reach, op, &args.also)?),

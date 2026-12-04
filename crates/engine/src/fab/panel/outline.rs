@@ -61,6 +61,7 @@ pub(super) struct Obstacle {
     pub copper: bool,
     pub bbox: Box2I,
     segment: Option<(V2, V2, i32)>,
+    drill: Option<(V2, i32)>,
     pub label: String,
 }
 
@@ -201,11 +202,11 @@ impl Prepared {
         let mut obstacles = Vec::new();
         for track in board.tracks.iter() {
             let net = |code: i32| board.net_name(code).to_string();
-            let (segment, label) = match track {
-                BoardTrack::Track(track) => (track.mid.is_none().then_some((track.start, track.end, track.width / 2)), format!("a track of {}", net(track.net))),
-                BoardTrack::Via(via) => (None, format!("a via of {}", net(via.net))),
+            let (segment, drill, label) = match track {
+                BoardTrack::Track(track) => (track.mid.is_none().then_some((track.start, track.end, track.width / 2)), None, format!("a track of {}", net(track.net))),
+                BoardTrack::Via(via) => (None, Some((via.pos, via.drill_value(&board.legacy, board.net_name(via.net)) / 2)), format!("a via of {}", net(via.net))),
             };
-            obstacles.push(Obstacle { copper: true, bbox: track_bbox(board, track), segment, label });
+            obstacles.push(Obstacle { copper: true, bbox: track_bbox(board, track), segment, drill, label });
         }
         let mut overhangs = Vec::new();
         let mut back_parts = false;
@@ -213,11 +214,13 @@ impl Prepared {
             let reference = footprint.reference().to_string();
             back_parts |= footprint.layer == B_CU && !footprint.pads.is_empty();
             for pad in &footprint.pads {
-                obstacles.push(Obstacle { copper: true, bbox: pad_bbox(pad, max_error), segment: None, label: format!("pad {} of {reference}", pad.number) });
+                let size = pad.padstack.drill.size;
+                let drill = (size.x > 0).then(|| (pad.pos, size.x.max(size.y) / 2));
+                obstacles.push(Obstacle { copper: true, bbox: pad_bbox(pad, max_error), segment: None, drill, label: format!("pad {} of {reference}", pad.number) });
             }
             let Some(shape) = extent(footprint, max_error) else { continue };
             let reach = shape.bbox(0);
-            obstacles.push(Obstacle { copper: false, bbox: reach, segment: None, label: reference.clone() });
+            obstacles.push(Obstacle { copper: false, bbox: reach, segment: None, drill: None, label: reference.clone() });
             if !bbox.contains_box(&reach) {
                 overhangs.push(Overhang { poly: shape, label: reference });
             }
@@ -227,6 +230,11 @@ impl Prepared {
 
     pub fn turned_bbox(&self, quarters: u32) -> Box2I {
         Turn { quarters, delta: V2::ZERO }.rect(&self.bbox)
+    }
+
+    pub fn drilled_within(&self, turn: Turn, point: V2, reach: i32) -> bool {
+        let local = turn.back(point);
+        self.obstacles.iter().filter_map(|obstacle| obstacle.drill).any(|(centre, radius)| (f64::from(centre.x) - f64::from(local.x)).hypot(f64::from(centre.y) - f64::from(local.y)) < f64::from(radius) + f64::from(reach))
     }
 
     pub fn blocking(&self, turn: Turn, rect: &Box2I, copper_only: bool) -> Vec<&str> {

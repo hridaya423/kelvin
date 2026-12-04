@@ -789,3 +789,148 @@ fn the_via_type_of_the_place_via_step_is_the_type_of_the_via_that_the_route_leav
         assert_eq!(types, [expected], "{via_type}");
     }
 }
+
+fn segments(engine: &Engine) -> Vec<(V2, V2, i32)> {
+    let mut found: Vec<(V2, V2, i32)> = engine.design().pcb().tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(t) => Some((t.start, t.end, t.width)),
+        BoardTrack::Via(_) => None,
+    }).collect();
+    found.sort_by_key(|&(a, b, w)| (a.x, a.y, b.x, b.y, w));
+    found
+}
+
+fn lent_move(engine: &mut Engine, at: Value, delay: std::time::Duration) -> std::thread::JoinHandle<()> {
+    let mut loan = engine.lend_route_tool().expect("a tool that routes is lent");
+    assert!(engine.lend_route_tool().is_none(), "one loan at a time");
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        loan.run("route.move", &json!({ "at": at }));
+        loan.give_back();
+    })
+}
+
+#[test]
+fn a_move_on_a_lent_tool_answers_as_the_step_does_and_a_later_step_or_edit_waits_for_it() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let (mut direct, mut lent) = (board("route-lend-a", &layout), board("route-lend-b", &layout));
+    for engine in [&mut direct, &mut lent] {
+        step(engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    }
+    for at in [mm(20.0, 10.0), mm(25.0, 15.0)] {
+        let want = step(&mut direct, "route.move", json!({ "at": at.clone() }));
+        lent_move(&mut lent, at, std::time::Duration::ZERO).join().unwrap();
+        let got = lent.take_route_back().expect("the loan came back").unwrap();
+        assert_eq!(got, want);
+        assert_eq!(lent.route_preview(), direct.route_preview());
+        assert!(lent.take_route_back().is_none(), "a loan comes back once");
+    }
+
+    let mover = lent_move(&mut lent, mm(20.0, 10.0), std::time::Duration::from_millis(50));
+    assert!(lent.take_route_back().is_none(), "the move still runs");
+    step(&mut direct, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    let want = step(&mut direct, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    let got = step(&mut lent, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    mover.join().unwrap();
+    assert_eq!(got, want, "the fix ran after the lent move");
+    assert!(lent.take_route_back().is_none(), "the fix took the tool back");
+
+    let mover = lent_move(&mut lent, mm(25.0, 15.0), std::time::Duration::from_millis(50));
+    step(&mut direct, "route.move", json!({ "at": mm(25.0, 15.0) }));
+    let id = "dddddddd-0000-4000-8000-000000000002";
+    let edit = [call("item.move", json!({ "ids": [id], "dx": 1_000_000, "dy": 0 }))];
+    direct.apply_batch(&edit).unwrap();
+    lent.apply_batch(&edit).unwrap();
+    mover.join().unwrap();
+    assert!(!segments(&lent).is_empty(), "the edit committed the fixed part first");
+    assert_eq!(segments(&lent), segments(&direct));
+    assert!(lent.take_route_back().is_none());
+}
+
+type Session = (Vec<Value>, Option<crate::router::pns_kicad_iface::Preview>, Vec<(V2, V2, i32)>);
+
+fn without_new_ids(mut value: Value) -> Value {
+    match &mut value {
+        Value::Object(fields) => {
+            fields.remove("id");
+            fields.values_mut().for_each(|field| *field = without_new_ids(field.take()));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| *item = without_new_ids(item.take())),
+        _ => {}
+    }
+    value
+}
+
+fn session(engine: &mut Engine, end: f64, start: impl FnOnce(&mut Engine, Value) -> RouteStep) -> Session {
+    let mut answers = vec![start(engine, json!({ "at": mm(10.0, 10.0) }))];
+    answers.push(step(engine, "route.move", json!({ "at": mm(end, 20.0) })));
+    let preview = engine.route_preview();
+    answers.push(step(engine, "route.fix", json!({ "at": mm(end, 20.0) })));
+    let answers = answers.iter().map(|answer| without_new_ids(serde_json::to_value(answer).unwrap())).collect();
+    (answers, preview, segments(engine))
+}
+
+fn started(engine: &mut Engine, args: Value) -> RouteStep {
+    step(engine, "route.start", args)
+}
+
+fn started_on_a_loan(engine: &mut Engine, args: Value) -> RouteStep {
+    let mut loan = engine.lend_route_start().expect("an engine without a tool lends a start");
+    assert!(engine.lend_route_start().is_none() && engine.lend_route_tool().is_none(), "one loan at a time");
+    std::thread::spawn(move || {
+        loan.run("route.start", &args);
+        loan.give_back();
+    })
+    .join()
+    .unwrap();
+    engine.wait_route_back().expect("the start came back").unwrap()
+}
+
+#[test]
+fn a_start_on_a_warmed_or_lent_tool_answers_as_the_step_does_and_an_edit_retires_the_warmed_tool() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let want = session(&mut board("route-warm-a", &layout), 30.0, started);
+    assert!(!want.2.is_empty(), "the fix reaches the end pad and commits");
+
+    let mut warmed = board("route-warm-b", &layout);
+    warmed.warm_route_tool();
+    assert_eq!(session(&mut warmed, 30.0, started), want);
+
+    assert_eq!(session(&mut board("route-warm-c", &layout), 30.0, started_on_a_loan), want);
+
+    let mut warmed_and_lent = board("route-warm-d", &layout);
+    warmed_and_lent.warm_route_tool();
+    assert_eq!(session(&mut warmed_and_lent, 30.0, started_on_a_loan), want);
+
+    let edit = [call("item.move", json!({ "ids": ["dddddddd-0000-4000-8000-000000000002"], "dx": 1_000_000, "dy": 0 }))];
+    let mut cold = board("route-warm-e", &layout);
+    cold.apply_batch(&edit).unwrap();
+    let moved = session(&mut cold, 31.0, started);
+    assert!(!moved.2.is_empty() && moved != want, "the route ends on the moved pad");
+    let mut stale = board("route-warm-f", &layout);
+    stale.warm_route_tool();
+    stale.apply_batch(&edit).unwrap();
+    assert_eq!(session(&mut stale, 31.0, started_on_a_loan), moved);
+}
+
+#[test]
+fn a_route_commit_adopts_child_ids_prepared_at_its_revision_and_keeps_the_index_current() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let mut prepared = board("route-children-a", &layout);
+    prepared.design.pcb_mut();
+    let at = prepared.revision;
+    prepared.board_children.prepare(at, || super::design::board_child_counts(prepared.design.pcb()));
+    assert!(!prepared.design.knows_board_children());
+    let routed = session(&mut prepared, 30.0, started);
+    assert!(prepared.board_children.take(at).is_none(), "the commit took the prepared map");
+    assert!(!routed.2.is_empty());
+    assert!(prepared.design.knows_board_children() && prepared.design.uuid_index_is_current());
+
+    let mut stale = board("route-children-b", &layout);
+    stale.design.pcb_mut();
+    stale.board_children.prepare(stale.revision, || super::design::board_child_counts(stale.design.pcb()));
+    let edit = [call("item.move", json!({ "ids": ["dddddddd-0000-4000-8000-000000000002"], "dx": 1_000_000, "dy": 0 }))];
+    stale.apply_batch(&edit).unwrap();
+    session(&mut stale, 31.0, started);
+    assert!(stale.board_children.take(stale.revision).is_none());
+    assert!(stale.design.uuid_index_is_current());
+}

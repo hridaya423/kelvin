@@ -1,16 +1,16 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::impedance::{track_impedance, LineModel, NoImpedance, TrackImpedance};
 use kelvin_engine::router::pns_kicad_iface::{PreviewItem, PreviewShape};
 use kelvin_engine::router::router_tool::{RouteMeter, RouteNet};
-use kelvin_render::pcb::ItemId as Painted;
 use rune::{El, LineCap, Shape, canvas, col, el, row, text};
 
 use super::super::State;
 use super::super::chrome::surface;
 use super::super::model::LayerId;
-use super::super::sheets::box_of;
 use super::{board, editor, measure, screen, world};
 use crate::theme::{motion, radius, text as ty};
 
@@ -38,6 +38,45 @@ pub struct Hud {
     meter: Option<RouteMeter>,
     impedance: Option<Result<TrackImpedance, NoImpedance>>,
     spot: Cell<Option<Spot>>,
+    pads: RefCell<NearPads>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Neighbourhood {
+    board: usize,
+    revision: u64,
+    flipped: bool,
+    size: i64,
+    cell: (i64, i64),
+}
+
+#[derive(Default)]
+struct NearPads {
+    around: Option<Neighbourhood>,
+    pads: Vec<(usize, (V2, V2), i32)>,
+}
+
+impl NearPads {
+    fn refresh(&mut self, board: &Board, around: Neighbourhood) {
+        if self.around == Some(around) {
+            return;
+        }
+        let (lo, hi) = ((around.cell.0 - 1) * around.size, (around.cell.0 + 2) * around.size);
+        let (top, bottom) = ((around.cell.1 - 1) * around.size, (around.cell.1 + 2) * around.size);
+        let side = |p: V2| if around.flipped { V2::new(-p.x, p.y) } else { p };
+        self.pads.clear();
+        for (f, footprint) in board.footprints.iter().enumerate() {
+            for pad in &footprint.pads {
+                let b = pad_bbox(pad, board.design.max_error);
+                let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
+                let (from, to) = (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y)));
+                if i64::from(from.x) < hi && i64::from(to.x) >= lo && i64::from(from.y) < bottom && i64::from(to.y) >= top {
+                    self.pads.push((f, (from, to), pad.net));
+                }
+            }
+        }
+        self.around = Some(around);
+    }
 }
 
 impl Hud {
@@ -86,7 +125,7 @@ fn spanned(a: [f32; 2], b: [f32; 2]) -> Rect {
     [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]
 }
 
-fn around(s: &State, meter: &RouteMeter, cursor: V2, items: &[PreviewItem]) -> Around {
+fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[PreviewItem]) -> Around {
     let scale = super::canvas(s).points_per_nm as f32;
     let mut around = Around { cursor: on_screen(s, cursor), viewport: super::canvas(s).viewport().map(|v| v as f32), ..Around::default() };
     for item in items {
@@ -107,21 +146,26 @@ fn around(s: &State, meter: &RouteMeter, cursor: V2, items: &[PreviewItem]) -> A
     }
     around.panels = FLOATING.iter().chain(&FLOATING_ALSO).filter_map(|key| rune::memo::layout(key)).filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [x, y, x + w, y + h]).collect();
     let Some(host) = board::host(s) else { return around };
-    let scene = &s.canvases[host.canvas].scene;
     let [x, y] = around.cursor;
     let (a, b) = (world(s, [x - PADS_WITHIN, y - PADS_WITHIN]), world(s, [x + PADS_WITHIN, y + PADS_WITHIN]));
     let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
     let near = |(from, to): (V2, V2)| from.x <= hi.x && to.x >= lo.x && from.y <= hi.y && to.y >= lo.y;
-    for (f, footprint) in host.board.footprints.iter().enumerate().filter(|&(f, _)| board::footprint_shown(&host, f)) {
-        if !host.pcb.footprint_box(f, true).is_some_and(near) {
-            continue;
-        }
-        for (p, pad) in footprint.pads.iter().enumerate() {
-            let Some(bounds) = box_of(scene, host.pcb.handles(Painted::FpPad(f, p))).filter(|&bounds| near(bounds)) else { continue };
-            let rect = spanned(screen(s, bounds.0), screen(s, bounds.1));
-            let routed = meter.nets.iter().any(|net| net.code > 0 && net.code == pad.net);
-            if routed { around.targets.push(rect) } else { around.pads.push(rect) }
-        }
+    let size = (f64::from(PADS_WITHIN) / super::canvas(s).points_per_nm).ceil().max(1.0) as i64;
+    let middle = world(s, [x, y]);
+    let neighbourhood = Neighbourhood {
+        board: std::ptr::from_ref(host.board) as usize,
+        revision: s.engine.as_ref().map_or(0, |engine| engine.revision()),
+        flipped: editor(s).mirror(s, V2::new(1, 0)).x < 0,
+        size,
+        cell: (i64::from(middle.x).div_euclid(size), i64::from(middle.y).div_euclid(size)),
+    };
+    let mut pads = hud.pads.borrow_mut();
+    pads.refresh(host.board, neighbourhood);
+    let view = super::canvas(s);
+    for &(_, bounds, net) in pads.pads.iter().filter(|&&(f, bounds, _)| near(bounds) && board::footprint_shown(&host, f)) {
+        let rect = spanned(super::screen_on(view, bounds.0), super::screen_on(view, bounds.1));
+        let routed = meter.nets.iter().any(|routed| routed.code > 0 && routed.code == net);
+        if routed { around.targets.push(rect) } else { around.pads.push(rect) }
     }
     around
 }
@@ -243,7 +287,7 @@ pub fn card(s: &State, hud: &Hud, cursor: V2, items: &[PreviewItem]) -> Option<E
         rows.push((ROW, one_line(hint.to_string(), ty::LABEL, c.ink)));
     }
     let height = 2.0 * PAD_Y + rows.iter().map(|(h, _)| h).sum::<f32>() + GAP * rows.len().saturating_sub(1) as f32;
-    let (spot, at) = place(&around(s, meter, cursor, items), [WIDTH, height], hud.spot.get())?;
+    let (spot, at) = place(&around(s, hud, meter, cursor, items), [WIDTH, height], hud.spot.get())?;
     hud.spot.set(Some(spot));
     let body = col().gap(GAP).children(rows.into_iter().map(|(h, content)| content.h(h)));
     let placed = surface(c).key("route-hud").pin(Some(at[0]), Some(at[1]), None, None).size(WIDTH, height).px(10.0).py(PAD_Y);

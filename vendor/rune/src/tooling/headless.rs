@@ -252,6 +252,7 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
             if ahead > 0.0 { std::thread::sleep(std::time::Duration::from_secs_f64(ahead)); }
         }
         let frame_start = Instant::now();
+        let thread_start = crate::frame::profile::cpu_ms();
         #[cfg(feature = "frame-profile")]
         let events0 = next_ev;
         while next_ev < script.len() && script[next_ev].t <= real_t + 1e-9 {
@@ -419,7 +420,8 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
             gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
         }
         if let Some(tr) = trace.as_mut() {
-            tr.frame(&mut rt, real_t * 1000.0, ms);
+            let thread_cpu_ms = thread_start.zip(crate::frame::profile::cpu_ms()).map(|(start, end)| end - start);
+            tr.frame_timed(&mut rt, real_t * 1000.0, ms, crate::tooling::trace::FrameTiming { thread_cpu_ms, ..Default::default() });
         }
         if let Some(g) = gate.as_mut() { g.frame(&mut rt, animating); }
         if first_pixels {

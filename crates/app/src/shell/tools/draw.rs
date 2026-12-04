@@ -711,6 +711,7 @@ pub(super) fn via_args(s: &mut State, at: V2) -> Value {
 }
 
 fn step_via_size(s: &mut State, forward: bool) {
+    super::route::run_pending_move(s);
     let Some(engine) = s.engine.as_mut() else { return };
     let choice = if forward { "via_size_next" } else { "via_size_prev" };
     match engine.route_step("route.set_sizes", &json!({ "choice": choice })) {

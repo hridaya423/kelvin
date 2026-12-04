@@ -49,6 +49,8 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 
 - 2026-12-04: PC drive C at 1.3 GB, still falling (the user's `phonedriver` builds in `C:\pd-v2`). `pc-sh` now sets `CARGO_HOME=D:/kelvin/build/cargo-home`, so PC lanes write nothing to C; the C stop is 300 MB. The user was told.
 
+- 2026-12-04: `export3d` reported done (`5f08867eb..a5de08db7`): glb validates with 0 errors on 9 boards, pcb3d loads in pcb2blender's reader, 709 footprint kinds get a synthesized stand-in. Critic started. At merge with `studio3d`: expect a conflict in `viewer3d/mod.rs build()` (keep `StudioScene::new` after `load_3d_models`), then wire `ModelCache::with_installed_libraries()` and `synth::with_stand_ins` into `pcb render --studio`.
+
 ## Process
 
 1. A lane ends its turn with a report. The orchestrator reads the diff (`git log v02..lane/<name>`), then starts an independent critic (Opus 5.5, fresh context, given the diff range and the lane's section, not the lane's conclusions).

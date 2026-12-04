@@ -76,9 +76,7 @@ impl State {
     }
 
     fn store(&mut self, revision: u64, scene: Arc<Scene>) {
-        if self.built.as_ref().is_none_or(|(built, _)| *built < revision) {
-            self.built = Some((revision, scene));
-        }
+        self.built = Some((revision, scene));
     }
 }
 
@@ -143,7 +141,7 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
         }
         state = scenes.done.wait(state).unwrap_or_else(PoisonError::into_inner);
     }
-    let base = state.built.as_ref().filter(|(built, _)| *built < revision).map(|(_, scene)| scene.clone());
+    let base = state.built.as_ref().map(|(_, scene)| scene.clone());
     drop(state);
     let scene = Arc::new(Scene::of(input, base.as_deref()));
     scenes.state().store(revision, scene.clone());

@@ -2766,7 +2766,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.end_intro() {
         return true;
     }
-    if !modal_open(s) && s.confirm.open.is_none() && let Some(taken) = crate::vcs::compare::on_key(s, ev, tx) {
+    if !modal_open(s) && !s.confirm.is_open() && let Some(taken) = crate::vcs::compare::on_key(s, ev, tx) {
         return taken;
     }
     if palette::menu::bar_key(s, ev, tx) {
@@ -3148,7 +3148,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.help_look(tooltip(&s.theme));
     cx.web_focus();
     cx.focus_ring(2.0, 1.0, s.theme.c.accent);
-    if !modal_open(s) && s.confirm.open.is_none() && let Some(compare) = crate::vcs::compare::view(s, cx) {
+    if !modal_open(s) && !s.confirm.is_open() && let Some(compare) = crate::vcs::compare::view(s, cx) {
         return compare;
     }
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);

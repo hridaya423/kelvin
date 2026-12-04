@@ -203,7 +203,7 @@ impl State {
         let kinds: Vec<DocKind> = [DocKind::Board, DocKind::Schematic].into_iter().filter(|kind| project.dir.join(format!("{}.{}", project.name, kind.extension())).is_file()).collect();
         let wanted = if self.ui.view == View::Schematic { DocKind::Schematic } else { DocKind::Board };
         let Some(&kind) = kinds.iter().find(|&&kind| kind == wanted).or(kinds.first()) else {
-            self.toast("Nothing to compare", "Save the board or the schematic of the project first.".into(), false);
+            self.toast("Nothing to compare", "Save the board or the schematic of the project first.", false);
             return;
         };
         let mut compare = Compare {

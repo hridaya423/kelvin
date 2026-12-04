@@ -17,7 +17,7 @@ macro_rules! fixtures {
     };
 }
 
-const FIXTURES: [(&str, &[u8], &[u8]); 7] = fixtures!("C900001", "C900002", "C900003", "C900004", "C900005", "C900006", "C900007");
+const FIXTURES: [(&str, &[u8], &[u8]); 8] = fixtures!("C900001", "C900002", "C900003", "C900004", "C900005", "C900006", "C900007", "C900008");
 const SEARCH: &[u8] = include_bytes!("fixtures/search.json");
 const CUBE: &str = include_str!("../pcb/model3d/step/cube.step");
 
@@ -136,6 +136,8 @@ fn footprints_take_the_orientation_of_kicads_libraries() {
     let pads = bench.pad_centres(&mcu.footprint_id);
     assert_eq!(pads[0], centre("1", -2.79, -1.91), "{pads:?}");
     assert_eq!(pads[4], centre("5", 2.79, 1.91), "{pads:?}");
+    let header = bench.import("C900008");
+    assert_eq!(bench.pad_centres(&header.footprint_id), [centre("1", 0.0, 0.0), centre("2", 0.0, 2.54), centre("3", 0.0, 5.08), centre("4", 0.0, 7.62)]);
     let turned = bench.footprint(&mcu.footprint_id);
     assert_eq!(turned.models[0].rotation[2], 90.0);
     let exposed = turned.pads.iter().find(|pad| pad.number == "9").unwrap();

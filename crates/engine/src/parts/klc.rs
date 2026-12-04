@@ -29,12 +29,14 @@ const MOST_TRIMMED: f64 = 0.45;
 pub enum Layout {
     ByPinOne,
     Crystal,
+    Header,
     AsDrawn,
 }
 
 impl Layout {
-    pub fn of(prefix: &str) -> Layout {
+    pub fn of(prefix: &str, category: &str) -> Layout {
         match prefix {
+            "J" if category.to_ascii_lowercase().contains("header") => Layout::Header,
             "J" | "SW" => Layout::AsDrawn,
             "Y" => Layout::Crystal,
             _ => Layout::ByPinOne,
@@ -136,6 +138,11 @@ fn fits(pads: &BTreeMap<String, V2>, layout: Layout) -> bool {
         let Some(first) = pads.get("A1") else { return false };
         let next = pads.get("A2").is_none_or(|second| second.x > first.x && (second.y - first.y).abs() <= column);
         return next && first.x - low.x <= column && first.y - low.y <= column;
+    }
+    if layout == Layout::Header {
+        let (Some(one), Some(two)) = (pads.get("1"), pads.get("2")) else { return false };
+        let second = if two.x - one.x > column { (two.y - one.y).abs() <= column } else { two.y > one.y };
+        return one.x - low.x <= column && one.y - low.y <= column && high.x - low.x <= high.y - low.y + column && second;
     }
     if pads.len() == 2 {
         let mut ordered: Vec<(&String, &V2)> = pads.iter().collect();

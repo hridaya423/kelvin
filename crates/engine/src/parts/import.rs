@@ -87,7 +87,7 @@ pub fn prepare_import(fetcher: &Fetcher, number: &PartNumber) -> Result<Prepared
         }
     };
     let facts = Facts::of(&component, data.as_ref());
-    let layout = Layout::of(&reference_prefix(&component, &facts.category));
+    let layout = Layout::of(&reference_prefix(&component, &facts.category), &facts.category);
     let description = format!("Land pattern for {}, LCSC {number}", facts.mpn);
     let keywords = format!("{} {number}", component.tags.join(" "));
     let naming = Naming { number: number.as_str(), layout, description: &description, keywords: keywords.trim() };

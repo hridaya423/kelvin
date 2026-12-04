@@ -21,6 +21,8 @@ mod transistors;
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::{Footprint, FP_BOARD_ONLY};
+use kelvin_engine::pcb::layer::{B_PASTE, F_PASTE};
+use kelvin_engine::pcb::pad::PadAttrib;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::s3d_model::S3dModel;
 
@@ -70,7 +72,15 @@ fn built(local: &local::Local, text: &str, package: Package) -> Option<S3dModel>
     (!model.meshes.is_empty()).then_some(model)
 }
 
+fn is_bare_copper(footprint: &Footprint) -> bool {
+    let electrical = footprint.pads.iter().filter(|pad| pad.attribute != PadAttrib::Npth);
+    footprint.models.is_empty() && electrical.clone().next().is_some() && electrical.clone().all(|pad| pad.attribute != PadAttrib::Pth) && !electrical.into_iter().any(|pad| pad.is_on_layer(F_PASTE) || pad.is_on_layer(B_PASTE))
+}
+
 pub fn synthesize(board: &Board, footprint: &Footprint) -> Option<Synthesized> {
+    if is_bare_copper(footprint) {
+        return None;
+    }
     let thickness = (f64::from(board.design.board_thickness) / 1e6) as f32;
     let mut local = local::analyze(board, footprint, thickness);
     if classify::is_not_a_part(&local) {

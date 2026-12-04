@@ -124,6 +124,13 @@ fn an_imported_footprint_without_outlines_takes_its_dimensions_from_the_name() {
 }
 
 #[test]
+fn a_plug_etched_into_the_board_edge_gets_no_body() {
+    let text = footprint("USB_A_PCB_traces", "J1", "USB", false, 0.0, CHIP, (3.0, 2.0), "").replace(" \"F.Paste\"))", "))");
+    let board = board(&[text]);
+    assert!(synthesize(&board, &board.footprints[0]).is_none());
+}
+
+#[test]
 fn a_single_right_angle_pin_runs_where_the_fab_outline_goes() {
     let pin: Pads = &[("1", 0.0, 0.0, 1.7, 1.7, 1.0)];
     let part = only(footprint("PinHeader_1x01_P2.54mm_Horizontal", "J1", "Conn", false, 0.0, pin, (3.0, 2.54), "(fp_line (start 4 0) (end 10 0) (stroke (width 0.1) (type solid)) (layer \"F.Fab\"))\n"));

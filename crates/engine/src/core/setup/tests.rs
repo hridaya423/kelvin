@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::{Call, Engine};
 use crate::project::project_file::ProjectFile;
+use crate::sch::items::BusAlias;
 
 fn corpus(project: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -679,7 +680,8 @@ fn bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name() {
     let expected = json!({ "ADDR": ["A0", "A1"], "data": ["D0", "D1", "D2"] });
     let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
     assert_eq!(file["schematic"]["bus_aliases"], expected);
-    assert_eq!(engine.design().bus_aliases.get("data"), Some(&vec!["D0".to_string(), "D1".to_string(), "D2".to_string()]));
+    let data = BusAlias { name: "data".to_string(), members: vec!["D0".to_string(), "D1".to_string(), "D2".to_string()] };
+    assert!(engine.design().schematic().bus_aliases.contains(&data));
     let page = engine.query("setup", &json!({ "page": "bus_aliases" })).unwrap();
     assert_eq!(page["aliases"][0]["name"], "ADDR");
     assert_eq!(page["aliases"][1], json!({ "name": "data", "members": ["D0", "D1", "D2"] }));
@@ -687,7 +689,7 @@ fn bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name() {
     let error = engine.apply_batch(&[Call { command: "bus_aliases.set".into(), args: repeated }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `aliases[1].name`: Alias name 'ADDR' already in use.");
     engine.undo().unwrap();
-    assert!(engine.design().bus_aliases.is_empty());
+    assert!(engine.design().schematic().bus_aliases.is_empty());
 }
 
 #[test]

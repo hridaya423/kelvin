@@ -2877,8 +2877,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
-    fresh.highlight(schematic, project, std::mem::take(&mut old.highlighted));
-    fresh.set_operating_points(schematic, project, std::mem::take(&mut old.op_values));
+    fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
+    fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
 }
 

@@ -70,6 +70,7 @@ pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: Dr
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();
@@ -100,6 +101,7 @@ pub fn color_preview_sheet(drawing_sheet: DrawingSheet, size: (u32, u32), style:
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();
@@ -176,6 +178,7 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();

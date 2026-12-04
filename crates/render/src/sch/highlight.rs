@@ -5,7 +5,6 @@
 use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::connectivity::graph::ConnectionGraph;
 use kelvin_engine::sch::connectivity::items::ItemType;
 use kelvin_engine::sch::field::FieldId;
@@ -37,18 +36,17 @@ impl NetHighlight {
 
 pub fn net_highlights(
     schematic: &Schematic,
-    project: Option<&ProjectFile>,
     settings: &SchematicSettings,
     selected: &str,
     highlight_bus_members: bool,
 ) -> Vec<NetHighlight> {
-    with_graph(schematic, project, settings, |graph| {
+    with_graph(schematic, settings, |graph| {
         (0..graph.design.sheets.len()).map(|sheet| graph_highlight(graph, sheet, selected, highlight_bus_members)).collect()
     })
 }
 
-pub fn nets_highlights(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, selected: &[String]) -> Vec<NetHighlight> {
-    with_graph(schematic, project, settings, |graph| {
+pub fn nets_highlights(schematic: &Schematic, settings: &SchematicSettings, selected: &[String]) -> Vec<NetHighlight> {
+    with_graph(schematic, settings, |graph| {
         (0..graph.design.sheets.len())
             .map(|sheet| {
                 let mut merged = NetHighlight::default();
@@ -63,8 +61,8 @@ pub fn nets_highlights(schematic: &Schematic, project: Option<&ProjectFile>, set
     })
 }
 
-pub fn cross_probe_connection(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, net_name: &str) -> String {
-    with_graph(schematic, project, settings, |graph| {
+pub fn cross_probe_connection(schematic: &Schematic, settings: &SchematicSettings, net_name: &str) -> String {
+    with_graph(schematic, settings, |graph| {
         let first = graph.net_name_to_subgraphs.get(net_name).and_then(|subgraphs| subgraphs.first());
         first.and_then(|&sg| graph.subgraphs[sg].driver_connection).map(|conn| graph.conns.name(conn, false).to_owned()).unwrap_or_default()
     })

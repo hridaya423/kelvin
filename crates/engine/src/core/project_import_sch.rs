@@ -22,8 +22,10 @@ use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
 use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
+use crate::sch::bus_aliases::{project_bus_aliases, schematic_bus_aliases};
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::Schematic;
+use crate::sch::items::BusAlias;
 use crate::sch::screen::SchItem;
 use crate::sch::{SymbolLib, write_screen, write_symbol_lib};
 
@@ -314,10 +316,16 @@ pub(super) fn import_schematic(
         variables.extend(imported.text_variables);
         project.set_text_variables(&variables);
     }
-    if !imported.bus_aliases.is_empty() {
-        let mut aliases = project.bus_aliases();
-        aliases.extend(imported.bus_aliases);
-        project.set("schematic.bus_aliases", json!(aliases));
+    let loaded_aliases: Vec<BusAlias> = imported
+        .bus_aliases
+        .into_iter()
+        .map(|(name, members)| BusAlias { name, members })
+        .chain(schematic.bus_aliases.iter().cloned())
+        .chain(schematic.screens.iter().flat_map(|loaded| loaded.screen.bus_aliases.iter().cloned()))
+        .collect();
+    if !loaded_aliases.is_empty() {
+        let aliases = schematic_bus_aliases(&project.bus_aliases(), loaded_aliases);
+        project.set("schematic.bus_aliases", json!(project_bus_aliases(&aliases)));
     }
     if imported.default_line_widths != (None, None) {
         let mut settings = project.net_settings();

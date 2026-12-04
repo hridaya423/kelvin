@@ -268,6 +268,7 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
         embedded_fonts: false,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     normalize_repeated_sheet_instances(&mut schematic);

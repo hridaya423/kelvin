@@ -584,6 +584,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
+    bus_aliases_moved: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
@@ -621,6 +622,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            bus_aliases_moved: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
             drc_rules_modified: false,
@@ -729,8 +731,10 @@ impl Engine {
         }
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
+        let mut bus_aliases_moved = false;
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
+            bus_aliases_moved = update_project_bus_aliases(&design, &mut project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
@@ -744,6 +748,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            bus_aliases_moved,
             dirty_zones: BTreeSet::new(),
             load_errors,
             drc_rules_modified: false,
@@ -1045,6 +1050,9 @@ impl Engine {
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }
+        if self.bus_aliases_moved && !self.modified.is_empty() {
+            self.project_modified = true;
+        }
         let mut written = Vec::new();
         let mut later = LaterWrites::default();
         while let Some(&doc) = self.modified.first() {
@@ -1110,6 +1118,7 @@ impl Engine {
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
+            self.bus_aliases_moved = false;
         }
         self.project_modified = false;
         Ok(written)
@@ -1369,6 +1378,7 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            reload_bus_aliases(&mut self.design, &project.file);
             embedded_sheets::sync_embedded_sheets(&self.design, project);
             reload_drawing_sheet(&mut self.design, project);
         } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
@@ -1383,6 +1393,7 @@ impl Engine {
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
                 read_project_settings(&mut self.design, &project.file);
+                reload_bus_aliases(&mut self.design, &project.file);
             }
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
                 embedded_sheets::sync_embedded_sheets(&self.design, project);
@@ -1424,6 +1435,25 @@ fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
     }
 }
 
+fn update_project_bus_aliases(design: &Design, file: &mut crate::project::project_file::ProjectFile) -> bool {
+    let Some(schematic) = &design.schematic else { return false };
+    let aliases = json!(sch::bus_aliases::project_bus_aliases(&schematic.bus_aliases));
+    if file.get("schematic.bus_aliases").unwrap_or(&json!({})) == &aliases {
+        return false;
+    }
+    file.set("schematic.bus_aliases", aliases);
+    true
+}
+
+fn reload_bus_aliases(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
+    let project = file.bus_aliases();
+    if let Some(schematic) = &mut design.schematic
+        && sch::bus_aliases::project_bus_aliases(&schematic.bus_aliases) != project
+    {
+        schematic.bus_aliases = sch::bus_aliases::load_bus_aliases_from_project(&project);
+    }
+}
+
 fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
     design.annotation = sch::annotate::AnnotationSettings::from_project(|key| file.get(key).and_then(|value| value.as_i64()));
     let globals = std::mem::take(&mut design.drawing.global_template_fields);
@@ -1432,7 +1462,6 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
     design.drawing.template_field_names = crate::sch::field::resolve_templates(crate::sch::field::template_field_names(file.get("schematic.drawing.field_names")), &globals);
     design.drawing.global_template_fields = globals;
     design.text_vars = file.text_variables();
-    design.bus_aliases = file.bus_aliases();
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
@@ -1454,6 +1483,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
+        bus_aliases_moved: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
         drc_rules_modified: false,

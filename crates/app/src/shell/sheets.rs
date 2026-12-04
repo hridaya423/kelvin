@@ -188,8 +188,8 @@ impl Sheets {
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
     }
 
-    pub fn set_operating_points(&mut self, schematic: &Schematic, project: Option<&Project>, values: HashMap<String, f64>) {
-        self.operating = if values.is_empty() { Vec::new() } else { operating_point_overlay(schematic, project.map(|p| &p.file), &self.settings, &values) };
+    pub fn set_operating_points(&mut self, schematic: &Schematic, values: HashMap<String, f64>) {
+        self.operating = if values.is_empty() { Vec::new() } else { operating_point_overlay(schematic, &self.settings, &values) };
         self.op_values = values;
     }
 
@@ -201,8 +201,8 @@ impl Sheets {
         self.owner.get(&handle.0).copied()
     }
 
-    pub fn highlight(&mut self, schematic: &Schematic, project: Option<&Project>, connection: String) {
-        self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, self.bus_members) };
+    pub fn highlight(&mut self, schematic: &Schematic, connection: String) {
+        self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, &self.settings, &connection, self.bus_members) };
         self.highlighted = connection;
     }
 
@@ -215,8 +215,8 @@ impl Sheets {
         self.highlights.get(self.current).map_or(0, |highlight| highlight.items.len())
     }
 
-    pub fn highlight_matches(&mut self, schematic: &Schematic, project: Option<&Project>, names: &[String]) {
-        self.highlights = nets_highlights(schematic, project.map(|p| &p.file), &self.settings, names);
+    pub fn highlight_matches(&mut self, schematic: &Schematic, names: &[String]) {
+        self.highlights = nets_highlights(schematic, &self.settings, names);
     }
 
     pub fn bounds_of(&self, scene: &Scene, item: usize) -> Option<(V2, V2)> {
@@ -454,12 +454,11 @@ impl State {
     pub(super) fn highlight_schematic_net(&mut self, name: &str) {
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        let project = engine.project.as_ref();
-        let connection = if name.is_empty() { String::new() } else { cross_probe_connection(schematic, project.map(|p| &p.file), &sheets.settings, name) };
+        let connection = if name.is_empty() { String::new() } else { cross_probe_connection(schematic, &sheets.settings, name) };
         if connection == sheets.highlighted {
             return;
         }
-        sheets.highlight(schematic, project, connection);
+        sheets.highlight(schematic, connection);
         self.rebuild_sheet();
     }
 }

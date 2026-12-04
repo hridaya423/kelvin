@@ -86,6 +86,7 @@ fn empty_schematic() -> Schematic {
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     }
 }

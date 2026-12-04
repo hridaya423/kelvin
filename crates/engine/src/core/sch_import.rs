@@ -15,6 +15,7 @@ use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::annotate::{SymbolFilter, clear_annotation};
+use crate::sch::bus_aliases::{add_bus_alias, project_bus_aliases};
 use crate::sch::common::{Color, KiidPath, LibId};
 use crate::project::env_paths::make_relative_path;
 use crate::sch::field::FieldId;
@@ -248,6 +249,7 @@ fn load_sheet_from_file(
         embedded_fonts: false,
         embedded_files: Default::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     crate::sch::hierarchy::load_children(&mut loaded, 0, &mut vec![0], None);
@@ -281,7 +283,23 @@ fn take_ids(taken: &mut BTreeSet<Kiid>, items: &[SchItem]) {
     taken.extend(items.iter().flat_map(|item| Item::Sch(item.clone()).ids()));
 }
 
+fn add_loaded_bus_aliases(commit: &mut Commit, loaded: &mut Loaded) -> Result<(), CommandError> {
+    let mut aliases = commit.design().schematic().bus_aliases.clone();
+    for alias in std::mem::take(&mut loaded.screen.bus_aliases).into_iter().chain(std::mem::take(&mut loaded.nested.bus_aliases)) {
+        add_bus_alias(&mut aliases, alias);
+    }
+    if commit.project().is_none() {
+        return Ok(());
+    }
+    let project = json!(project_bus_aliases(&aliases));
+    commit.edit_project(|file| {
+        file.set("schematic.bus_aliases", project);
+        Ok(())
+    })
+}
+
 fn install_nested(commit: &mut Commit, loaded: &mut Loaded, taken: &mut BTreeSet<Kiid>) -> Result<(), CommandError> {
+    add_loaded_bus_aliases(commit, loaded)?;
     replace_duplicate_ids(&mut loaded.screen.items, taken);
     take_ids(taken, &loaded.screen.items);
     let mut added = Vec::new();

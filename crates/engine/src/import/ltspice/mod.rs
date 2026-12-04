@@ -129,6 +129,7 @@ pub fn load_with_data_dir(path: &Path, project_dir: &Path, project_name: &str, d
         embedded_fonts: false,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();

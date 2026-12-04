@@ -4,5 +4,6 @@ pub mod fab;
 pub mod ibom;
 pub mod plot;
 pub mod preview;
+pub mod stackup;
 pub mod stitch;
 pub mod update;

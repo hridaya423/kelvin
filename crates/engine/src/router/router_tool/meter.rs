@@ -74,7 +74,7 @@ impl RouterTool {
                 _ => return None,
             };
             let heads: Vec<ItemRef<'_>> = heads.items.iter().map(|entry| entry.get(world)).collect();
-            let near = near_obstacles(router, head_node, &heads, clearance);
+            let near = near_obstacles(router, head_node, &heads, &nets, clearance);
             Some(RouteMeter {
                 length,
                 skew,
@@ -115,7 +115,7 @@ fn fixed_length(world: &World<'_>, node: NodeId, net: NetHandle) -> i64 {
     total(added) - total(removed)
 }
 
-fn near_obstacles(router: &Router<'_>, node: NodeId, heads: &[ItemRef<'_>], clearance: i32) -> Vec<RouteNear> {
+fn near_obstacles(router: &Router<'_>, node: NodeId, heads: &[ItemRef<'_>], routed: &[NetHandle], clearance: i32) -> Vec<RouteNear> {
     let Some(rules) = router.get_rule_resolver() else { return Vec::new() };
     let world = router.get_world();
     let iface = router.get_interface();
@@ -133,7 +133,7 @@ fn near_obstacles(router: &Router<'_>, node: NodeId, heads: &[ItemRef<'_>], clea
                 Some(parent) => (parent.id.unwrap_or(id), parent),
                 None => (id, item),
             };
-            if !item.of_kind(SEGMENT_T | ARC_T | VIA_T | SOLID_T) || item.is_virtual() {
+            if !item.of_kind(SEGMENT_T | ARC_T | VIA_T | SOLID_T) || item.is_virtual() || routed.contains(&item.net()) {
                 continue;
             }
             let rule = rules.clearance(item, Some(*head), false).max(0);

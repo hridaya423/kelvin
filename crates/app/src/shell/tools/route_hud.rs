@@ -15,6 +15,7 @@ const WIDTH: f32 = 204.0;
 const OFFSET: f32 = 18.0;
 const EDGE: f32 = 8.0;
 const VIOLATION: i32 = -100;
+const SMALLEST_CLEARANCE: f64 = 1.0;
 const BEHIND: f32 = -0.35;
 const STAY: f32 = 0.5;
 const LOOK_BACK: f32 = 60.0;
@@ -99,7 +100,8 @@ pub fn halos(s: &State, hud: &Hud) -> Vec<El> {
     let c = &s.theme.c;
     let mut glow = Shape::new();
     let mut ring = Shape::new();
-    for near in &meter.near {
+    let readable = f64::from(meter.clearance) * super::canvas(s).points_per_nm >= SMALLEST_CLEARANCE;
+    for near in meter.near.iter().filter(|near| readable || near.gap < VIOLATION) {
         let closeness = 1.0 - (near.gap.max(0) as f32 / meter.near_reach.max(1) as f32).min(1.0);
         let (color, soft, sharp, width) = if near.gap < VIOLATION {
             (c.error, 0.28, 0.95, 1.5)
@@ -185,14 +187,13 @@ pub fn card(s: &State, hud: &Hud, cursor: V2) -> Option<El> {
         row().items_center().gap(6.0).min_w(0.0).child(swatch).child(text(lines.layer).font(ty::LABEL_STRONG).color(c.ink).truncate()),
         el().child(text(lines.length).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink)),
     );
-    let figures = between(
-        el().min_w(0.0).child(text(lines.size).font(ty::FIGURE).color(c.ink_muted).truncate()),
-        el().child(text(lines.impedance.unwrap_or_default()).font(ty::FIGURE).color(c.ink)),
-    );
-    let mut body = col().gap(2.0).child(head).child(figures);
-    if let Some(skew) = lines.skew {
-        body = body.child(text(skew).font(ty::FIGURE).color(c.ink_muted));
-    }
+    let size = el().min_w(0.0).child(text(lines.size).font(ty::FIGURE).color(c.ink_muted).truncate());
+    let impedance = el().child(text(lines.impedance.unwrap_or_default()).font(ty::FIGURE).color(c.ink));
+    let mut body = col().gap(2.0).child(head);
+    body = match lines.skew {
+        Some(skew) => body.child(size).child(between(el().child(text(skew).font(ty::FIGURE).color(c.ink_muted)), impedance)),
+        None => body.child(between(size, impedance)),
+    };
     body = body.child(text(lines.model).font(ty::MICRO).color(c.ink_muted).truncate());
     if let Some(hint) = hint {
         body = body.child(el().h(1.0).my(3.0).fill(c.rule).a11y_hidden()).child(text(hint).font(ty::LABEL).color(c.ink).truncate());

@@ -69,3 +69,14 @@ fn the_card_sits_off_the_head_and_stays_put_while_the_heading_only_wavers() {
     let smoothed = heading(&[[0.0, 0.0], [100.0, 0.0], [103.0, -3.0]]);
     assert!(smoothed[0] > 50.0 && smoothed[1] == -3.0, "a short last jog does not turn the heading: {smoothed:?}");
 }
+
+#[test]
+fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
+    let Some(mut s) = pic("route-hud-pair") else { return };
+    route::scene(&mut s, "pair");
+    let meter = hud(&s).meter().expect("routing a pair has a meter").clone();
+    assert!(meter.skew.is_some() && meter.pair_gap.is_some());
+    assert!(meter.near.is_empty(), "the pair runs over empty board, so only its partner is near: {:?}", meter.near);
+    let lines = lines(&s, hud(&s)).unwrap();
+    assert!(lines.size.ends_with("gap") && lines.impedance.as_deref().is_some_and(|z| z.ends_with("diff")), "{} {:?}", lines.size, lines.impedance);
+}

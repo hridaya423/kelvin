@@ -44,7 +44,7 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
 | Fab Bundle plugin | CLI done; app result view pending |
 | Assembly BOM plugin (HTML export and sheet) | CLI done; native app assembly view pending |
 | Open in Blender plugin | done (CLI); app run pending |
-| Part Import plugin and Datasheet-to-Part | CLI done; PC ERC/DRC check pending |
+| Part Import plugin and Datasheet-to-Part | done (CLI); app run pending |
 | Panelizer | not started |
 | App UI (overlay, results, file picking, assembly view, panel preview) | not started |
 
@@ -62,7 +62,8 @@ unchanged by every test (`shasum`).
 | ibom | StickHub | 94 parts, 31 lines, 79 912 bytes HTML; headless Chrome screenshot judged | yes |
 | blender | StickHub, render, porcelain and dark | Blender 5.0.0, background, CPU, 1600x1000 at 32 samples, 27 s, peak 1.5 GB | yes |
 | blender | pcb3d render without the add-on | fails with "the pcb2blender add-on is not installed in this Blender: export .glb instead" | |
-| part-import | NE555 (TI), MCP73831 (Microchip), AP2112 (Diodes) real PDFs | symbol and footprint checker-clean for all three; pins and pads match the datasheets | AP2112 sheet |
+| part-import | NE555 (TI), MCP73831 (Microchip), AP2112 (Diodes) real PDFs | symbol and footprint checker-clean for all three; pins and pads match the datasheets | AP2112 and NE555 sheets |
+| part-import, KiCad 10.0.8 on the PC | the three parts placed (symbols, footprint fields, no-connect flags on every pin), board updated from the schematic | ERC 0, DRC 0 violations, 0 unconnected, schematic parity 0 (`--severity-all`); user settings unchanged | |
 | engine tests | `lane-cargo flagship test -p kelvin-engine --lib -- parts::` | 31 passed, 0 failed (5 of them the datasheet reader) | |
 | plugin tests | `lane-cargo flagship test -p kelvin-plugins` | 29 passed, 0 failed (before the part host operations) | |
 

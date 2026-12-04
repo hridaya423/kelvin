@@ -7,7 +7,7 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - Integration branch `v02` (from `ui/porcelain` `f4229c6c1`). Lane branches `lane/<name>`, worktrees `/Users/hridyaagrawal/Honey/kelvin-wt/<name>`.
 - Briefs: `docs/briefs/v02.md` (machine and bar), `docs/briefs/v02-lanes.md` (scope per lane).
 - Mac builds: `~/kelvin-build/lane-cargo <lane> ...` (4 build slots, 6 jobs each, disk floor 12 GB). Targets `~/kelvin-build/target-<lane>` were APFS clones of `~/kelvin-build/target-base` (full debug build of `v02`, 6 min, 10 GB).
-- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `C:/kelvin-build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>` and scratch `D:/kelvin/build/tmp-v02-<lane>`, so a PC lane writes nothing to drive C. Floors: D 25 GB; C 10 GB as a safety stop only (2026-12-04: C fell to 19.8 GB from activity outside the lanes, the lanes held about 250 MB there; the user's 20 GB floor for C was about builds on C). `C:/kelvin-build/user-files-check` already fails on a `kicad_common.json` write of 2026-11-24, before v0.2.
+- PC builds: `~/kelvin-build/pc-sh <lane> '<cmd>'` pushes a snapshot commit of the Mac worktree to the bare repo `win-pc:/c/kelvin-build/v02.git` (remote `pcv02`, new history only) as `refs/snap/<lane>`, checks it out in `D:/kelvin/build/v02-<lane>`, runs with `CARGO_TARGET_DIR=D:/kelvin/build/target-v02-<lane>` and scratch `D:/kelvin/build/tmp-v02-<lane>`, so a PC lane writes nothing to drive C. Floors: D 25 GB; C 2 GB as a last-resort stop only (2026-12-04 01:45: the user's other project `phonedriver` builds in `C:\pd-v2` and filled C to under 10 GB; a PC lane keeps nothing on C, so the stop was lowered; never touch that project) (2026-12-04: C fell to 19.8 GB from activity outside the lanes, the lanes held about 250 MB there; the user's 20 GB floor for C was about builds on C). `C:/kelvin-build/user-files-check` already fails on a `kicad_common.json` write of 2026-11-24, before v0.2.
 - 2026-12-04 00:40: the Mac disk fell from 46 GB to 10 GB free in the first hour: each lane's incremental cache held 5 to 11 GB and the APFS clones stopped sharing as soon as a lane rebuilt. `lane-cargo` now sets `CARGO_INCREMENTAL=0` and can be paused with `~/kelvin-build/slots-paused`; every `incremental` folder, `target-base` and the old packaging stages (`pkg`, `pkg-lite`, `dmg`, `dmg-lite`, regenerable with `xtask package`; the user's `~/Downloads/Kelvin.dmg` is untouched) were deleted: 44 GB free, lane targets 3 to 8 GB each.
 - The Mac mini has 3.3 GB free: no builds there.
 
@@ -23,6 +23,13 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 | craft | Sonnet 5.5 high | Mac | smart guides, inertia/pinch, routing HUD, rubber-band move |
 | ship | Sonnet 5.5 high | Mac | 24 failing app tests, data safety, macOS accessibility, porcelain surfaces, update check |
 | fab | Sonnet 5.5 high | PC | fab bundle presets, iBOM, via stitching, stackup presets |
+| diff | Sonnet 5.5 high | PC | visual diff overlay, review mode and pins, `kelvin pcb diff` strips (started 2026-12-04) |
+| parts | Sonnet 5.5 high | PC | LCSC/MPN import, `create-part` from a spec (started 2026-12-04) |
+
+## Events
+
+- 2026-12-04: `plugins` reported done except the ax binding (`583db4ee9..48db9031e`). Critic started (Opus, findings to `~/kelvin-build/critic/plugins.md`). The follow-up merges `lane/ax` into `lane/plugins` directly; neither goes into `v02` before its critic.
+- Disk: `lane-cargo` prunes its own target after each run (`~/kelvin-build/prune-targets <lane>`, keeps the two newest artifacts per crate); `pc-sh` does the same on the PC (`D:/kelvin/build/prune-target-dir.py`) and builds non-incremental.
 
 ## Process
 

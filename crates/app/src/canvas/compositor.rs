@@ -113,7 +113,8 @@ impl<S: 'static> CanvasCompositor<S> {
         let canvases = (self.access)(&mut f.rt.state);
         let slots: Vec<Option<[f32; 4]>> = (0..canvases.len()).map(|i| slot_rect(&f.rt.instances, CANVAS_MARK + i as u32)).collect();
         gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
-        gpu.parked.retain(|parked| kept.contains(&parked.scene_id()));
+        let shown: Vec<u64> = canvases.iter().map(|canvas| canvas.scene.id()).collect();
+        gpu.parked.retain(|parked| kept.contains(&parked.scene_id()) || shown.contains(&parked.scene_id()));
         if let Some([scene, ui]) = reading {
             let shares = std::mem::take(&mut gpu.recorded_shares);
             let mut sharing = gpu.renderers.iter_mut().zip(&shares).filter(|(_, s)| **s > 0.0);

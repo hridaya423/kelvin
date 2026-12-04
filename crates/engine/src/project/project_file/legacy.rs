@@ -164,8 +164,8 @@ impl Migration<'_> {
         self.bool("OthersTextUpright", &bp("defaults.other_text_upright"));
         self.int("DimensionUnits", &bp("defaults.dimension_units"));
         self.int("DimensionPrecision", &bp("defaults.dimension_precision"));
-        self.bool("RequireCourtyardDefinitions", &bp("rule_severities.legacy_no_courtyard_defined"));
-        self.bool("ProhibitOverlappingCourtyards", &bp("rule_severities.legacy_courtyards_overlap"));
+        self.bool("RequireCourtyardDefinitions", &bp("rule_severitieslegacy_no_courtyard_defined"));
+        self.bool("ProhibitOverlappingCourtyards", &bp("rule_severitieslegacy_courtyards_overlap"));
         let mut widths = Vec::new();
         for index in 1.. {
             let Some(width) = self.cfg.read_double(&format!("TrackWidth{index}")) else { break };

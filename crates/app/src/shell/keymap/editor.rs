@@ -260,6 +260,11 @@ mod tests {
         panic!("{name} is not in the editor");
     }
 
+    const MAC: bool = cfg!(target_os = "macos");
+    const CMD: &str = if MAC { "Cmd+" } else { "Ctrl+" };
+    const ALT: &str = if MAC { "Option+" } else { "Alt+" };
+    const FIT: &str = if MAC { "Cmd+0" } else { "Home" };
+
     fn defaults() -> Editor {
         let mut editor = Editor {
             store: HotkeyStore::init(default_bindings(), true),
@@ -282,13 +287,13 @@ mod tests {
         let save = find_action("common.Control.save").unwrap().default_hotkey;
         editor.edit_item(zoom, save, false);
         let conflict = editor.conflict.clone().expect("Ctrl+S is Save's key");
-        assert!(conflict.message.starts_with("'Ctrl+S' is already assigned to 'Save' in section 'Common'."), "{}", conflict.message);
-        assert_eq!(editor.columns(zoom)[1], "Home");
+        assert!(conflict.message.starts_with(&format!("'{CMD}S' is already assigned to 'Save' in section 'Common'.")), "{}", conflict.message);
+        assert_eq!(editor.columns(zoom)[1], FIT);
         editor.accept_conflict();
-        assert_eq!(editor.columns(zoom)[1], "Ctrl+S");
+        assert_eq!(editor.columns(zoom)[1], format!("{CMD}S"));
         assert!(editor.columns(zoom)[0].ends_with(" *"));
         editor.undo_changes(zoom);
-        assert_eq!(editor.columns(zoom)[1], "Home");
+        assert_eq!(editor.columns(zoom)[1], FIT);
         editor.edit_item(zoom, key_code_from_key_name("Ctrl+Tab"), false);
         assert_eq!(editor.notice.as_deref(), Some("'Ctrl+Tab' is a reserved hotkey in KiCad and cannot be assigned."));
     }
@@ -309,7 +314,7 @@ mod tests {
         editor.update_shown_items();
         let hotkeys: Vec<&Line> = editor.shown.iter().filter(|l| matches!(l, Line::Hotkey(..))).collect();
         assert!(!hotkeys.is_empty() && hotkeys.len() < 20);
-        editor.filter = TextEdit::new("ctrl+shift+z");
+        editor.filter = TextEdit::new(&format!("{}shift+z", CMD.to_lowercase()));
         editor.update_shown_items();
         assert!(editor.shown.iter().any(|l| matches!(l, Line::Hotkey(..))));
     }
@@ -321,7 +326,8 @@ mod tests {
         let file = dir.join("user.hotkeys");
         let _ = std::fs::remove_file(&file);
         let mut editor = defaults();
-        let changes = [("pcbnew.InteractiveRouter.SingleTrack", "Shift+X", false), ("eeschema.InteractiveDrawing.placeSymbol", "Alt+F5", true), ("common.Control.zoomFitScreen", "", false)];
+        let alt_f5 = format!("{ALT}F5");
+        let changes = [("pcbnew.InteractiveRouter.SingleTrack", "Shift+X", false), ("eeschema.InteractiveDrawing.placeSymbol", alt_f5.as_str(), true), ("common.Control.zoomFitScreen", "", false)];
         for (name, key, alternate) in changes {
             let row = at(&editor, name);
             editor.edit_item(row, key_code_from_key_name(key), alternate);
@@ -342,7 +348,7 @@ mod tests {
         let mut reread = defaults();
         reread.import(&file);
         let row = at(&reread, "eeschema.InteractiveDrawing.placeSymbol");
-        assert_eq!(reread.columns(row)[2], "Alt+F5");
+        assert_eq!(reread.columns(row)[2], alt_f5);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -356,15 +362,15 @@ mod tests {
         let mut editor = defaults();
         let row = at(&editor, "pcbnew.InteractiveEdit.rotateCcw");
         assert_eq!(editor.columns(row)[1], "R", "the page shows the default key");
-        editor.edit_item(row, key_code_from_key_name("Alt+F7"), false);
+        editor.edit_item(row, key_code_from_key_name(&format!("{ALT}F7")), false);
         editor.accept_conflict();
         let sch = at(&editor, "eeschema.InteractiveEdit.autoplaceFields");
         assert_eq!(editor.columns(sch)[1], "O");
-        editor.edit_item(sch, key_code_from_key_name("Alt+F8"), false);
+        editor.edit_item(sch, key_code_from_key_name(&format!("{ALT}F8")), false);
         editor.accept_conflict();
         editor.write(&dir.join("user.hotkeys")).unwrap();
         let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-        let chord = |id: &str| keymap.binds.iter().find(|bind| bind.id == id).unwrap().keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string);
+        let chord = |id: &str| keymap.binds.iter().find(|bind| bind.id == id).unwrap().keys.chords_on(KeyPlatform::current()).first().map(ToString::to_string);
         assert_eq!(chord("pcbnew.InteractiveEdit.rotateCcw").as_deref(), Some("alt+f7"));
         assert_eq!(chord("eeschema.InteractiveEdit.autoplaceFields").as_deref(), Some("alt+f8"));
         assert_eq!(chord("pcbnew.InteractiveEdit.flip").as_deref(), Some("f"), "the other keys stay");

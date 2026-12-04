@@ -13,7 +13,7 @@ use super::{board_overlay, DiffColors, Overlay};
 use crate::pcb::layers::{is_copper_layer, BACK_TECH};
 use crate::pcb::paint::{board_outline_loops, view_scale};
 use crate::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, Palette, ViewOptions};
-use crate::{Camera, Offscreen};
+use crate::{Camera, Headless};
 
 pub fn inputs(board: &Board) -> Inputs {
     let mut connected = board.clone();
@@ -146,7 +146,7 @@ impl Document for BoardDocument<'_> {
         [before, after].map(|layer| layer.map(|layer| layer_name(self.after, layer)))
     }
 
-    fn render(&mut self, gpu: &mut Offscreen, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Headless, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
         let views = &mut self.views;
         let scene = match which {
             Which::Before => &mut views.before.scene,
@@ -157,11 +157,11 @@ impl Document for BoardDocument<'_> {
             }
         };
         scene.lod_scale = view_scale(camera.pixels_per_nm) as f32;
-        Some(gpu.rgba(scene, camera, size))
+        Some(gpu.rgba(scene, camera, size, true))
     }
 }
 
-pub fn board_strip(before: &Board, after: &Board, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
+pub fn board_strip(before: &Board, after: &Board, diff: &Diff, title: &str, options: &StripOptions) -> Result<Vec<u8>, String> {
     let view = view_options(options.dark);
     let views = BoardViews::build((before, &inputs(before)), (after, &inputs(after)), diff, &view, options.colors(), 1600.0 / 100_000_000.0);
     compose(&mut BoardDocument { after, views, view }, diff, title, options)

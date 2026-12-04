@@ -1,0 +1,185 @@
+mod check;
+mod edit;
+mod error;
+mod find;
+mod geometry;
+mod names;
+mod reference;
+mod region;
+mod summary;
+#[cfg(test)]
+mod tests;
+pub mod toon;
+mod units;
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+
+use crate::core::{Applied, Author, Call, Engine, RevisionCache};
+use crate::geom::box2::Box2I;
+use crate::pcb::board::Board;
+use crate::pcb::board_bbox::zone_bbox;
+use crate::pcb::expr::item::ItemId;
+
+pub use check::{CheckArgs, CheckJob, Checked, DEFAULT_PER_RULE, Report, RuleGroup, Scope, Spot, Spotted, Totals, Violation};
+pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, batch_error, named, undo, undone};
+pub use error::{AxError, Fault};
+pub use geometry::drawing_box;
+pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
+pub use names::{Names, SymbolAt, id_of};
+pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};
+pub use summary::{BoardFacts, Inspected, ItemFacts, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
+
+#[derive(Debug, Default)]
+pub struct Cache(Arc<Slots>);
+
+#[derive(Debug, Default)]
+struct Slots {
+    names: RevisionCache<Names>,
+    drc: RevisionCache<Totals>,
+    erc: RevisionCache<Totals>,
+    margin: RevisionCache<i32>,
+    clearances: RevisionCache<i32>,
+    last: Mutex<Option<Arc<Report>>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hint {
+    pub tool: &'static str,
+    pub why: &'static str,
+    pub args: Vec<(&'static str, Value)>,
+}
+
+impl Hint {
+    pub fn new(tool: &'static str, why: &'static str) -> Hint {
+        Hint { tool, why, args: Vec::new() }
+    }
+
+    pub fn arg(mut self, name: &'static str, value: impl Into<Value>) -> Hint {
+        self.args.push((name, value.into()));
+        self
+    }
+}
+
+pub struct Ax<'e> {
+    engine: &'e Engine,
+    names: Arc<Names>,
+}
+
+impl Engine {
+    pub fn ax(&self) -> Ax<'_> {
+        Ax { engine: self, names: self.ax_cache.0.names.get(self.revision(), || Names::build(self)) }
+    }
+
+    fn ax_cache(&self) -> &Slots {
+        &self.ax_cache.0
+    }
+}
+
+impl<'e> Ax<'e> {
+    pub fn names(&self) -> &Names {
+        &self.names
+    }
+
+    pub fn summary(&self) -> Summary {
+        summary::summary(self.engine, &self.names)
+    }
+
+    pub fn inspect(&self, name: &str) -> Result<(Inspected, Vec<Hint>), AxError> {
+        summary::inspect(self.engine, &self.names, name)
+    }
+
+    pub fn find(&self, query: &Query) -> Result<Found, AxError> {
+        find::find(self.engine, &self.names, query)
+    }
+
+    pub fn near(&self, place: &Place, radius_mm: f64, limit: usize) -> Result<Around, AxError> {
+        find::near(self.engine, &self.names, place, radius_mm, limit)
+    }
+
+    pub fn resolve(&self, calls: &[Call]) -> Result<Vec<Call>, AxError> {
+        edit::resolve(self.engine, &self.names, calls)
+    }
+
+    pub fn resolve_query(&self, name: &str, args: &Value) -> Result<Value, AxError> {
+        edit::resolve_query(self.engine, &self.names, name, args)
+    }
+
+    fn board(&self) -> Result<&'e Board, AxError> {
+        self.engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)
+    }
+
+    pub fn place_box(&self, place: &Place) -> Result<Box2I, AxError> {
+        Ok(find::target(self.engine, self.board()?, &self.names, place)?.hull())
+    }
+
+    pub fn net_box(&self, net: &str) -> Result<Box2I, AxError> {
+        find::net_box(self.board()?, &self.names, net)
+    }
+
+    pub fn item_box(&self, item: ItemId) -> Option<Box2I> {
+        let board = self.board().ok()?;
+        match item {
+            ItemId::Zone(index) => Some(zone_bbox(&board.zones[index as usize])),
+            item => self.names.item_box(board, item),
+        }
+    }
+
+    pub fn outline(&self) -> Option<Box2I> {
+        self.engine.design().board.as_ref().and_then(|(_, board)| summary::outline(board))
+    }
+
+    pub fn board_items_named(&self, name: &str) -> Result<Vec<ItemId>, AxError> {
+        let board = self.board()?;
+        if self.names.is_part(name) {
+            return Ok(vec![ItemId::Footprint(self.names.part(name)?)]);
+        }
+        if let Some(uuid) = id_of(name) {
+            return self.engine.board_item(&uuid).map(|item| vec![item]).ok_or_else(|| AxError::new(Fault::NotFound, Some(name), "no item of the board has this id", "find with fields [id] lists ids"));
+        }
+        if name.contains('.') && name.rsplit_once('.').is_some_and(|(reference, _)| self.names.is_part(reference)) {
+            let (footprint, pads) = self.names.pads(board, name)?;
+            return Ok(pads.into_iter().map(|pad| ItemId::Pad { footprint, pad }).collect());
+        }
+        Err(self.names.part(name).err().unwrap_or_else(|| self.names.unknown(name)))
+    }
+}
+
+pub fn edit(engine: &mut Engine, calls: &[Call], preview: bool, author: Author) -> Result<Edited, AxError> {
+    let names = engine.ax().names;
+    edit::edit(engine, &names, calls, preview, author)
+}
+
+pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) -> Result<(Edited, Applied), AxError> {
+    edit::apply_resolved(engine, resolved, author)
+}
+
+pub fn mm(nm: i64) -> f64 {
+    (nm as f64 / 100.0).round() / 10_000.0
+}
+
+pub fn sch_mm(iu: i64) -> f64 {
+    iu as f64 / 10_000.0
+}
+
+pub fn nm(mm: f64) -> i32 {
+    (mm * 1e6).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+pub fn nm_of(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let split = text.find(|c: char| c.is_alphabetic() && c != 'e' && c != 'E')?;
+    let (number, unit) = text.split_at(split);
+    let number: f64 = number.trim().parse().ok().filter(|n: &f64| n.is_finite())?;
+    let per_unit = match unit.trim() {
+        "nm" => 1.0,
+        "um" | "µm" => 1e3,
+        "mm" => 1e6,
+        "cm" => 1e7,
+        "mil" | "mils" | "thou" => 25_400.0,
+        "in" | "inch" => 25_400_000.0,
+        _ => return None,
+    };
+    Some((number * per_unit).round() as i64)
+}

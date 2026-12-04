@@ -7,7 +7,7 @@ use kelvin_engine::vcs::diff::{Diff, Entry};
 use super::strip::{compose, Document, StripOptions, Which};
 use super::{sheet_overlay, DiffColors, Overlay, SheetSide};
 use crate::sch::{build_sheet_scene, kelvin_sheet_theme, sheet_nets, Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene};
-use crate::{Camera, Offscreen};
+use crate::{Camera, Headless};
 
 struct Loaded<'a> {
     loaded: &'a LoadedSchematic,
@@ -105,7 +105,7 @@ impl Document for SchematicDocument {
         [None, None]
     }
 
-    fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
         let view = &mut self.views[view];
         let scene = match which {
             Which::Before => &mut view.before.as_mut()?.scene,
@@ -115,11 +115,11 @@ impl Document for SchematicDocument {
                 &mut view.changes.scene
             }
         };
-        Some(gpu.rgba(scene, camera, size))
+        Some(gpu.rgba(scene, camera, size, true))
     }
 }
 
-pub fn schematic_strip(before: &LoadedSchematic, after: &LoadedSchematic, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
+pub fn schematic_strip(before: &LoadedSchematic, after: &LoadedSchematic, diff: &Diff, title: &str, options: &StripOptions) -> Result<Vec<u8>, String> {
     let views = sheet_views(before, after, diff, options.colors(), &kelvin_sheet_theme(options.dark));
     compose(&mut SchematicDocument { views }, diff, title, options)
 }

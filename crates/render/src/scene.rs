@@ -740,6 +740,20 @@ impl Scene {
         self.free_slots.push(handle.0);
     }
 
+    pub fn serial(&self) -> u64 {
+        self.id
+    }
+
+    pub fn emphasis(&self, handle: Handle) -> Emphasis {
+        match (self.emphasis.items[handle.0 as usize / 4] >> ((handle.0 % 4) * 8)) & 0xFF & !MOVING {
+            1 => Emphasis::Highlight,
+            2 => Emphasis::Dim,
+            3 => Emphasis::Keep,
+            4 => Emphasis::Hidden,
+            _ => Emphasis::Normal,
+        }
+    }
+
     pub fn set_emphasis(&mut self, handle: Handle, emphasis: Emphasis) {
         self.write_emphasis(handle.0, emphasis);
     }

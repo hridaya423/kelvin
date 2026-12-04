@@ -5,13 +5,13 @@ use crate::scene::Scene;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-    png_of(&render_rgba(scene, camera, size), size)
+    png_of(&render_rgba(scene, camera, size), size, png::Compression::default())
 }
 
 pub type Edit<'a> = &'a mut dyn FnMut(usize, &mut Scene);
 
 pub fn render_png_moves(scene: &mut Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool, edit: Edit) -> Vec<u8> {
-    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size)
+    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size, png::Compression::default())
 }
 
 enum Frames<'a> {
@@ -19,9 +19,10 @@ enum Frames<'a> {
     Edited(&'a mut Scene, Edit<'a>),
 }
 
-fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
+fn png_of(rgba: &[u8], size: (u32, u32), compression: png::Compression) -> Vec<u8> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
+    encoder.set_compression(compression);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
@@ -51,35 +52,48 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
         Frames::Shared(scene) => renderer.upload(&device, &queue, scene),
         Frames::Edited(scene, _) => renderer.sync(&device, &queue, scene),
     }
-    read_frames(&device, &queue, &mut renderer, frames, cameras, size, redraw_all, split_ms, rest)
+    draw_frames(&device, &queue, &mut renderer, frames, cameras, size, redraw_all, split_ms, rest)
 }
 
-pub(crate) struct Offscreen {
+pub struct Headless {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    renderers: std::collections::HashMap<u64, Renderer>,
+    renderers: Vec<(u64, Renderer)>,
 }
 
-impl Offscreen {
-    pub(crate) fn new() -> Offscreen {
-        let (device, queue) = headless_device();
-        Offscreen { device, queue, renderers: std::collections::HashMap::new() }
+const KEPT_RENDERERS: usize = 3;
+
+impl Headless {
+    pub fn new() -> Result<Headless, String> {
+        let (device, queue) = request_headless_device()?;
+        Ok(Headless { device, queue, renderers: Vec::new() })
     }
 
-    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-        let renderer = self.renderers.entry(scene.id).or_insert_with(|| {
-            let mut renderer = Renderer::new(&self.device);
-            renderer.set_full_draw_ms(0.0);
-            renderer
-        });
+    pub fn png(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
+        png_of(&self.rgba(scene, camera, size, false), size, png::Compression::Fast)
+    }
+
+    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32), redraw_all: bool) -> Vec<u8> {
+        let mut renderer = match self.renderers.iter().position(|(id, _)| *id == scene.id) {
+            Some(k) => self.renderers.remove(k).1,
+            None => {
+                let mut renderer = Renderer::new(&self.device);
+                renderer.set_full_draw_ms(0.0);
+                renderer
+            }
+        };
         renderer.sync(&self.device, &self.queue, scene);
-        renderer.redraw_all();
-        read_frames(&self.device, &self.queue, renderer, Frames::Shared(scene), &[*camera], size, false, None, true)
+        let rgba = draw_frames(&self.device, &self.queue, &mut renderer, Frames::Shared(scene), &[*camera], size, redraw_all, None, true);
+        self.renderers.push((scene.id, renderer));
+        if self.renderers.len() > KEPT_RENDERERS {
+            self.renderers.remove(0);
+        }
+        rgba
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn read_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
+fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
     let mut cameras = cameras.to_vec();
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin png"),
@@ -297,10 +311,16 @@ fn adapters(instance: &wgpu::Instance, backends: wgpu::Backends) -> Vec<wgpu::Ad
 }
 
 pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
+    request_headless_device().unwrap_or_else(|failure| panic!("a GPU device for headless rendering ({failure})"))
+}
+
+fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
-    assert!(!candidates.is_empty(), "a GPU adapter for headless rendering");
+    if candidates.is_empty() {
+        return Err("no GPU adapter".to_owned());
+    }
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {
         let request = wgpu::DeviceDescriptor {
@@ -312,7 +332,7 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
             trace: Default::default(),
         };
         match pollster::block_on(adapter.request_device(&request)) {
-            Ok(pair) => return pair,
+            Ok(pair) => return Ok(pair),
             Err(error) => {
                 let name = adapter.get_info().name;
                 failure = format!("{name}: {error:?}");
@@ -322,7 +342,7 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
             }
         }
     }
-    panic!("a GPU device for headless rendering ({failure})")
+    Err(failure)
 }
 
 #[cfg(test)]

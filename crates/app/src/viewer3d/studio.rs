@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PLOT_SETTINGS, LayerFlags};
 use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
@@ -51,6 +54,28 @@ pub fn save(dir: &Path, look: Look) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let path = dir.join(FILE);
     std::fs::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes")).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub fn at_start() -> Look {
+    if crate::dialogs::session_only() {
+        return Look::default();
+    }
+    user_settings_dir().map_or_else(Look::default, |dir| load(&dir))
+}
+
+const AS_MADE: [i32; 4] = [LAYER_3D_SOLDERMASK_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SILKSCREEN_BOTTOM];
+
+pub(super) fn as_made_settings(adapter: &BoardAdapter) -> Option<(Eda3dViewerSettings, LayerFlags)> {
+    let mut visible = adapter.visible_layers();
+    if adapter.cfg.current_layer_preset != FOLLOW_PLOT_SETTINGS || AS_MADE.iter().all(|layer| visible.test(*layer)) {
+        return None;
+    }
+    for layer in AS_MADE {
+        visible.set(layer, true);
+    }
+    let mut cfg = adapter.cfg.clone();
+    cfg.current_layer_preset = String::new();
+    Some((cfg, visible))
 }
 
 pub struct StudioGpu {
@@ -196,24 +221,16 @@ enum Launch {
 }
 
 impl State {
-    pub(super) fn load_look(&mut self) {
-        if self.viewer3d.look_loaded {
-            return;
-        }
-        self.viewer3d.look_loaded = true;
-        if !crate::dialogs::session_only()
-            && let Some(dir) = user_settings_dir()
-        {
-            self.viewer3d.look = load(&dir);
-        }
-    }
-
     fn set_look(&mut self, look: Look) {
         if look.studio && self.viewer3d.cfg.render_engine != 0 {
             self.viewer3d.set_cfg(|cfg| cfg.render_engine = 0);
             self.viewer3d.tracing.invalidate();
         }
+        let before = self.viewer3d.shown_parts();
         self.viewer3d.look = look;
+        if self.viewer3d.shown_parts() != before {
+            self.refresh_model_parts();
+        }
         if !crate::dialogs::session_only()
             && let Some(dir) = user_settings_dir()
             && let Err(reason) = save(&dir, look)

@@ -82,7 +82,9 @@ fn parse(kind: DocKind, args: &[String]) -> Result<Option<Request>, String> {
     Ok(Some(request))
 }
 
-fn compare(pair: &Pair, request: &Request) -> Result<(Diff, Option<Vec<u8>>), DiffError> {
+type Picture = Option<Result<Vec<u8>, String>>;
+
+fn compare(pair: &Pair, request: &Request) -> Result<(Diff, Picture), DiffError> {
     let title = pair.title();
     match pair.kind {
         DocKind::Board => {
@@ -104,6 +106,7 @@ fn execute(kind: DocKind, request: &Request) -> Result<Outcome, String> {
     let here = std::env::current_dir().map_err(|error| format!("the current directory: {error}"))?;
     let pair = resolve_pair(kind, &request.sources, &here).map_err(|error| error.to_string())?;
     let (diff, picture) = compare(&pair, request).map_err(|error| error.to_string())?;
+    let picture = picture.transpose().map_err(|failure| format!("no GPU device for rendering: {failure}; run without -o for the summary"))?;
     let mut outcome = Outcome::default();
     if let (Some(path), Some(picture)) = (&request.output, picture) {
         std::fs::write(path, picture).map_err(|error| format!("{}: {error}", path.display()))?;

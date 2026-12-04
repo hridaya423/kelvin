@@ -6,7 +6,7 @@ use crate::dialogs::session_only;
 use crate::shell::State;
 use crate::theme::{Appearance, Theme};
 
-const FILE: &str = "kelvin.json";
+pub(super) const FILE: &str = "kelvin.json";
 
 fn setting(appearance: Appearance) -> &'static str {
     match appearance {
@@ -15,7 +15,7 @@ fn setting(appearance: Appearance) -> &'static str {
     }
 }
 
-fn read(dir: &Path) -> Value {
+pub(super) fn read(dir: &Path) -> Value {
     std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| json!({}))
 }
 

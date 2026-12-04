@@ -5,7 +5,7 @@ use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_set
 use serde_json::{Value, json};
 
 use super::super::{State, View, model::ItemAction, props};
-use super::{Modifiers, select, world};
+use super::{Modifiers, editor, select, world};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Edit {
@@ -115,7 +115,7 @@ pub fn run(s: &mut State, edit: Edit) {
         Edit::Unroute if !footprint_view => unroute(s, ids),
         Edit::AddCorner if ids.len() == 1 => {
             let Some(point) = s.ui.pointer else { return };
-            let at: V2 = world(s, point);
+            let at: V2 = editor(s).mirror(s, world(s, point));
             s.engine_call(Call { command: "board_item.add_corner".into(), args: json!({ "id": ids[0], "at": [at.x, at.y] }) });
         }
         Edit::EditInFootprintEditor if !footprint_view => edit_selection(s, &ids),

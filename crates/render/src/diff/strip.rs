@@ -5,7 +5,7 @@ use kelvin_engine::vcs::diff::{joined, Category, Diff, Entry, Status};
 use super::page::{fitted, width, Face, Page};
 use super::{shade, DiffColors};
 use crate::scene::Rgb;
-use crate::{Camera, Offscreen};
+use crate::{Camera, Headless};
 
 const WIDTH: u32 = 1800;
 const MARGIN: u32 = 30;
@@ -53,7 +53,7 @@ pub(super) trait Document {
     fn cluster_gap(&self) -> i32;
     fn depth(&self, entry: usize, diff: &Diff) -> Option<i32>;
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2];
-    fn render(&mut self, gpu: &mut Offscreen, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
+    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
 }
 
 struct Cluster {
@@ -258,8 +258,8 @@ fn overview_height(extent: (V2, V2)) -> u32 {
     ((f64::from(WIDTH - 2 * MARGIN) * h / w) as u32).clamp(480, 1300)
 }
 
-pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
-    let mut gpu = Offscreen::new();
+pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, options: &StripOptions) -> Result<Vec<u8>, String> {
+    let mut gpu = Headless::new()?;
     let (clusters, board_wide) = clusters(document, diff);
     let shown = clusters.len().min(options.crops);
     let mut overviews: Vec<usize> = (0..document.views()).filter(|&view| clusters.iter().any(|cluster| cluster.view == view)).collect();
@@ -387,5 +387,5 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         let more = format!("{} more changed areas are not pictured; --crops {} pictures all of them", clusters.len() - shown, clusters.len());
         sheet.page.text(MARGIN as f32, y as f32 + 32.0, 23.0, Face::Medium, sheet.look.muted, &more);
     }
-    sheet.page.png()
+    Ok(sheet.page.png())
 }

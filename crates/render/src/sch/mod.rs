@@ -20,6 +20,7 @@ mod nets;
 mod op;
 mod operating;
 mod painter;
+mod patch;
 mod pins;
 mod settings;
 mod shapes;
@@ -29,7 +30,8 @@ mod symbols;
 mod text;
 mod textboxes;
 
-pub use build::{build_sheet_scene, sheet_item_prims, ItemHandles, PartHandles, SheetScene, SCH_LAYER_ORDER};
+pub use build::{build_sheet_scene, sheet_item_prims, ItemHandles, PartHandles, SheetLayers, SheetScene, SCH_LAYER_ORDER};
+pub use patch::{SheetPaint, SheetPatch, paint_items, repainted};
 pub use gal::FIELD_PART_BASE;
 pub use context::SheetContext;
 pub use dangling::{Dangling, symbol_pins, transform_coordinate};

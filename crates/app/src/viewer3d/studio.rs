@@ -55,7 +55,7 @@ pub enum Shot {
 
 pub struct Capture {
     pub shot: Shot,
-    result: Receiver<Result<String, String>>,
+    result: Option<Receiver<Result<String, String>>>,
 }
 
 fn preset_of(action: Action) -> Option<Preset> {
@@ -92,8 +92,14 @@ struct Job {
     selection: [f32; 3],
 }
 
+pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (view[0].max(1) as f64, view[1].max(1) as f64);
+    let scale = (frame.0 as f64 / width).min(frame.1 as f64 / height);
+    (((width * scale).round() as u32).max(1), ((height * scale).round() as u32).max(1))
+}
+
 fn shoot(job: Job, shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
-    let size = if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE };
+    let size = fitted(job.camera.window_size, if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE });
     let mut camera = job.camera;
     camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
     let mut headless = StudioHeadless::new(&job.scene, size);
@@ -121,7 +127,7 @@ fn shoot(job: Job, shot: Shot, dir: &Path, stem: &str) -> Result<String, String>
     let encoded = std::process::Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
         .arg(&pattern)
-        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16"])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
         .arg(&mp4)
         .status()
         .is_ok_and(|status| status.success());
@@ -203,14 +209,15 @@ impl State {
             self.toast("Studio capture", "A capture is still running.", false);
             return;
         }
-        let Some((path, _)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        self.viewer3d.capture = Some(Capture { shot, result: None });
+    }
+
+    fn launch_studio_capture(&mut self, shot: Shot) -> Option<Receiver<Result<String, String>>> {
+        let (path, _) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())?;
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| "board".to_owned());
         let viewer = &self.viewer3d;
-        let Some(built) = &viewer.built else {
-            self.toast("Studio capture", "There is no 3D view to capture.", false);
-            return;
-        };
+        let built = viewer.built.as_ref()?;
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
         let (key, instances) = viewer.studio_instances(built, &highlighted);
         let job = Job { scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color() };
@@ -225,20 +232,39 @@ impl State {
                 }
             })
             .expect("the studio capture thread starts");
-        self.viewer3d.capture = Some(Capture { shot, result });
         let what = if shot == Shot::Still { "a 4K picture" } else { "a turntable of 120 frames" };
         self.toast("Studio capture", format!("Rendering {what}\u{2026}"), false);
+        Some(result)
     }
 
     pub fn take_studio_capture(&mut self) -> bool {
         let Some(capture) = &self.viewer3d.capture else { return false };
-        let received = if rune::is_headless() { capture.result.recv().map_err(|_| TryRecvError::Disconnected) } else { capture.result.try_recv() };
+        let shot = capture.shot;
+        if capture.result.is_none() {
+            let viewer = &self.viewer3d;
+            if viewer.built.is_none() || viewer.building() || viewer.camera.window_size[0] <= 0 {
+                if viewer.built.is_none() && !viewer.building() {
+                    self.viewer3d.capture = None;
+                    self.toast("Studio capture", "There is no 3D view to capture.", false);
+                    return true;
+                }
+                return false;
+            }
+            let result = self.launch_studio_capture(shot);
+            if result.is_none() {
+                self.viewer3d.capture = None;
+                return true;
+            }
+            self.viewer3d.capture = Some(Capture { shot, result });
+            return true;
+        }
+        let Some(result) = &self.viewer3d.capture.as_ref().and_then(|capture| capture.result.as_ref()) else { return false };
+        let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
         let outcome = match received {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("The capture stopped before it finished.".to_owned()),
             Ok(outcome) => outcome,
         };
-        let shot = capture.shot;
         self.viewer3d.capture = None;
         match (outcome, shot) {
             (Ok(path), Shot::Still) => self.toast("Picture saved", path, false),
@@ -251,8 +277,15 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::{Look, load, save};
+    use super::{Look, STILL_SIZE, fitted, load, save};
     use kelvin_render::model3d::pbr::Preset;
+
+    #[test]
+    fn a_capture_keeps_the_shape_of_the_view_inside_4k() {
+        assert_eq!(fitted([2380, 1800], STILL_SIZE), (2856, 2160));
+        assert_eq!(fitted([2880, 1620], STILL_SIZE), (3840, 2160));
+        assert_eq!(fitted([1000, 200], STILL_SIZE), (3840, 768));
+    }
 
     #[test]
     fn the_look_survives_a_restart_and_keeps_other_settings() {

@@ -148,7 +148,7 @@ fn finish_of(copper: Sfvec4f) -> Finish {
     }
 }
 
-pub fn classify(material: &SMaterial) -> PartMaterial {
+pub fn classify(material: &SMaterial, lamp: bool) -> PartMaterial {
     let [r, g, b] = material.diffuse;
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -160,6 +160,9 @@ pub fn classify(material: &SMaterial) -> PartMaterial {
     let grey_metal = saturation < 0.12 && (0.5..0.9).contains(&luminance);
     if material.transparency > 0.05 {
         return PartMaterial { metallic: 0.0, roughness: 0.08, clearcoat: 0.0, transparent: true };
+    }
+    if lamp && saturation > 0.5 && !gold {
+        return PartMaterial { metallic: 0.0, roughness: 0.1, clearcoat: 1.0, transparent: false };
     }
     if gold || grey_metal || shiny_grey {
         return PartMaterial { metallic: 1.0, roughness: if gold { 0.28 } else { 0.32 }, clearcoat: 0.0, transparent: false };
@@ -228,13 +231,15 @@ impl StudioScene {
     }
 
     fn add_model(&mut self, name: &str, model: &Model3d) {
+        let file = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_uppercase();
+        let lamp = file.starts_with("LED") || file.contains("_LED");
         let first_index = self.model_indices.len() as u32;
         let base_vertex = self.model_vertices.len() as i32;
         let parts = model
             .materials
             .iter()
             .filter(|material| material.render_idx_count > 0)
-            .map(|material| MeshPart { first_index: material.render_idx_buffer_offset, index_count: material.render_idx_count, material: classify(&material.material) })
+            .map(|material| MeshPart { first_index: material.render_idx_buffer_offset, index_count: material.render_idx_count, material: classify(&material.material, lamp) })
             .collect();
         self.model_vertices.extend_from_slice(&model.vertices);
         self.model_indices.extend_from_slice(&model.indices);
@@ -255,12 +260,23 @@ mod tests {
         SMaterial { ambient: diffuse, diffuse, emissive: [0.0; 3], specular: [0.6; 3], shininess: 0.05, transparency: 0.0 }
     }
 
+    fn classify_part(material: &SMaterial) -> PartMaterial {
+        classify(material, false)
+    }
+
+    #[test]
+    fn an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal() {
+        let lens = classify(&material([0.85, 0.1, 0.1]), true);
+        assert!(lens.roughness < 0.2 && lens.clearcoat > 0.5 && lens.metallic == 0.0);
+        assert_eq!(classify(&material([0.824, 0.820, 0.781]), true).metallic, 1.0);
+    }
+
     #[test]
     fn stock_model_colours_get_the_material_a_photo_shows() {
-        assert_eq!(classify(&material([0.824, 0.820, 0.781])).metallic, 1.0, "metal grey pins");
-        assert_eq!(classify(&material([0.859, 0.738, 0.496])).metallic, 1.0, "gold pins");
-        assert_eq!(classify(&material([0.148, 0.145, 0.145])).metallic, 0.0, "black epoxy body");
-        assert_eq!(classify(&material([0.98, 0.98, 0.97])).metallic, 0.0, "white plastic stays plastic");
-        assert!(classify(&SMaterial { transparency: 0.6, ..material([0.9, 0.1, 0.1]) }).transparent, "LED lens");
+        assert_eq!(classify_part(&material([0.824, 0.820, 0.781])).metallic, 1.0, "metal grey pins");
+        assert_eq!(classify_part(&material([0.859, 0.738, 0.496])).metallic, 1.0, "gold pins");
+        assert_eq!(classify_part(&material([0.148, 0.145, 0.145])).metallic, 0.0, "black epoxy body");
+        assert_eq!(classify_part(&material([0.98, 0.98, 0.97])).metallic, 0.0, "white plastic stays plastic");
+        assert!(classify_part(&SMaterial { transparency: 0.6, ..material([0.9, 0.1, 0.1]) }).transparent, "LED lens");
     }
 }

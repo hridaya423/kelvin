@@ -136,7 +136,7 @@ impl Preset {
                 Lighting {
                     env: env(
                         &[
-                            Light { toward: [-0.2, 0.25, 1.0], half_width: 0.75, half_height: 0.5, softness: 0.35, radiance: [2.6, 2.6, 2.56], falloff: 0.45 },
+                            Light { toward: [0.55, -0.1, 0.83], half_width: 0.75, half_height: 0.5, softness: 0.35, radiance: [2.6, 2.6, 2.56], falloff: 0.45 },
                             Light { toward: key_dir, half_width: 0.45, half_height: 0.6, softness: 0.3, radiance: [3.8, 3.75, 3.7], falloff: 0.4 },
                             Light { toward: [0.85, 0.45, 0.3], half_width: 0.08, half_height: 0.7, softness: 0.4, radiance: [5.0, 5.0, 5.0], falloff: 0.2 },
                             Light { toward: [0.6, -0.75, 0.35], half_width: 0.5, half_height: 0.4, softness: 0.5, radiance: [1.4, 1.4, 1.45], falloff: 0.3 },
@@ -170,7 +170,7 @@ impl Preset {
                             Light { toward: key_dir, half_width: 0.4, half_height: 0.55, softness: 0.25, radiance: [6.0, 6.1, 6.4], falloff: 0.5 },
                             Light { toward: [0.75, 0.7, 0.25], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [7.0, 7.6, 9.0], falloff: 0.2 },
                             Light { toward: [-0.45, 0.85, 0.3], half_width: 0.07, half_height: 0.8, softness: 0.4, radiance: [5.0, 5.4, 6.4], falloff: 0.2 },
-                            Light { toward: [0.1, 0.05, 1.0], half_width: 0.35, half_height: 0.35, softness: 0.5, radiance: [1.2, 1.2, 1.3], falloff: 0.5 },
+                            Light { toward: [0.3, 0.45, 0.85], half_width: 0.35, half_height: 0.35, softness: 0.5, radiance: [1.2, 1.2, 1.3], falloff: 0.5 },
                         ],
                         [0.018, 0.02, 0.026, 0.6],
                         [0.03, 0.032, 0.038],
@@ -199,7 +199,7 @@ impl Preset {
                     env: env(
                         &[
                             Light { toward: key_dir, half_width: 0.6, half_height: 0.7, softness: 0.4, radiance: scaled([1.0, 0.9, 0.76], 7.5), falloff: 0.35 },
-                            Light { toward: [0.3, 0.2, 1.0], half_width: 0.6, half_height: 0.6, softness: 0.5, radiance: scaled([1.0, 0.93, 0.84], 1.6), falloff: 0.5 },
+                            Light { toward: [0.45, 0.4, 0.8], half_width: 0.6, half_height: 0.6, softness: 0.5, radiance: scaled([1.0, 0.93, 0.84], 1.6), falloff: 0.5 },
                             Light { toward: [0.8, -0.4, 0.3], half_width: 0.15, half_height: 0.5, softness: 0.5, radiance: scaled([1.0, 0.85, 0.68], 4.5), falloff: 0.3 },
                         ],
                         [0.30, 0.27, 0.23, 0.6],

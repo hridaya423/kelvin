@@ -5011,6 +5011,10 @@ Produce PCB")),
         s.ui.query = TextEdit::new("/grid");
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-classic", |s| turned_3d(s, &[Action::V3dClassicLook])),
+    ("3d-dark-lab", |s| turned_3d(s, &[Action::V3dLightingDarkLab])),
+    ("3d-warm-desk", |s| turned_3d(s, &[Action::V3dLightingWarmDesk])),
+    ("3d-capture", |s| turned_3d(s, &[Action::V3dCaptureStill])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
     ("3d-export-dialog", |s| {
         s.run(Action::View3d);

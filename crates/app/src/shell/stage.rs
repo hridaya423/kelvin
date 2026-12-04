@@ -92,6 +92,7 @@ impl State {
 
     pub(crate) fn board_emphasis(&self) -> super::pcb::BoardEmphasis {
         let mut brightened = self.selected.clone();
+        brightened.extend(self.ghost_lit().into_iter().flatten().copied());
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());
         let nets = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();

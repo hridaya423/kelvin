@@ -3,7 +3,7 @@ use std::rc::Rc;
 use kelvin_engine::core::{DocId, Engine};
 use rune::{AppHandle, Tx};
 
-use super::{State, confirm, plot};
+use super::{State, bell, confirm, modal_open, plot};
 
 #[derive(Default)]
 pub struct Leaving {
@@ -25,12 +25,18 @@ pub fn connect(handle: &AppHandle<State>) {
     });
 }
 
+fn a_dialog_is_open(s: &State) -> bool {
+    let a_window_of_its_own_in_kicad = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.image_converter.is_some();
+    s.confirm.is_open() || (modal_open(s) && !a_window_of_its_own_in_kicad)
+}
+
 pub fn holds(s: &State) -> bool {
-    s.saving.is_some() || s.unsaved_work()
+    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work()
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
-    if s.confirm.is_open() {
+    if a_dialog_is_open(s) {
+        bell::ring();
         return;
     }
     s.manager.shown = false;
@@ -59,6 +65,10 @@ impl State {
     }
 
     pub(crate) fn before_leaving_the_project(&mut self, then: impl FnOnce(&mut State) + 'static) {
+        if self.unsaved_work() && self.engine.as_ref().is_some_and(Engine::first_save_backup_running) && self.waker.is_some() {
+            self.after_the_backup(move |s| s.before_leaving_the_project(then));
+            return;
+        }
         self.finish_saving();
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
             return self.can_close_symbol_from_schematic(move |s| s.before_leaving_the_project(then));
@@ -77,5 +87,33 @@ impl State {
             |s| s.save_now() && !s.unsaved_work(),
             leave,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn a_quit_while_a_dialog_is_open_is_refused_with_the_bell_as_kicad_does() {
+        let mut s = State::blank();
+        let quits = Rc::new(Cell::new(0));
+        let counted = quits.clone();
+        s.leaving.quit = Some(Rc::new(move || counted.set(counted.get() + 1)));
+        assert!(!holds(&s), "nothing keeps a project without edits and dialogs");
+        s.open_preferences();
+        assert!(holds(&s), "an open dialog holds the quit");
+        let rung = bell::RUNG.get();
+        asked(&mut s, &mut Tx::default());
+        assert_eq!((quits.get(), bell::RUNG.get() - rung, s.preferences.is_some()), (0, 1, true));
+        s.preferences = None;
+        confirm::display_error_message(&mut s, "A message", "");
+        asked(&mut s, &mut Tx::default());
+        assert_eq!((quits.get(), bell::RUNG.get() - rung), (0, 2));
+        s.confirm = Default::default();
+        asked(&mut s, &mut Tx::default());
+        assert_eq!((quits.get(), bell::RUNG.get() - rung), (1, 2));
     }
 }

@@ -103,6 +103,12 @@ impl State {
         }
     }
 
+    pub(crate) fn take_the_theme_of_a_snapshot(&mut self, theme: Option<&str>) {
+        if theme == Some("dark") {
+            self.show_appearance_of_app(Appearance::Cold);
+        }
+    }
+
     pub fn set_appearance_of_app(&mut self, appearance: Appearance) {
         self.show_appearance_of_app(appearance);
         if !session_only()
@@ -152,6 +158,17 @@ mod tests {
         assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Kelvin);
         s.show_appearance_of_app(Appearance::Porcelain);
         assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Porcelain);
+    }
+
+    #[test]
+    fn the_theme_argument_of_a_snapshot_turns_the_dark_theme_on_and_nothing_else_does() {
+        let mut s = State::blank();
+        for theme in [None, Some("light")] {
+            s.take_the_theme_of_a_snapshot(theme);
+            assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
+        }
+        s.take_the_theme_of_a_snapshot(Some("dark"));
+        assert_eq!(s.theme.c.appearance, Appearance::Cold);
     }
 
     #[test]

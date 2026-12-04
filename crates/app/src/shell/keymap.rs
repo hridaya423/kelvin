@@ -1,3 +1,4 @@
+mod dispatch;
 pub mod editor;
 
 use std::collections::HashMap;
@@ -5,7 +6,7 @@ use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
 use kelvin_engine::action::hotkeys_basic::*;
-use kelvin_engine::action::action_manager::{FrameType, promote_user_bound_frame_action};
+use kelvin_engine::action::action_manager::FrameType;
 use kelvin_engine::action::{BoundAction, default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
@@ -1558,55 +1559,11 @@ impl Keymap {
         let platform = KeyPlatform::current();
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
-
-    pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
-        let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
-        let mut ordered: Vec<&Binding> = hits().filter(|b| b.scope != Scope::Everywhere).collect();
-        ordered.extend(hits().filter(|b| b.scope == Scope::Everywhere));
-        let delete = ordered.iter().position(|b| b.action == Action::Delete);
-        let unroute = ordered.iter().position(|b| b.action == Action::Command("pcbnew.InteractiveSelection.unrouteSegment"));
-        if let (Some(delete), Some(unroute)) = (delete, unroute)
-            && delete > unroute
-        {
-            ordered[unroute..=delete].rotate_right(1);
-        }
-        self.promote_user_bound(&mut ordered, ev, tx, area);
-        let mut actions: Vec<Action> = ordered.into_iter().map(|b| b.action).collect();
-        actions.dedup();
-        actions
-    }
-
-    fn promote_user_bound<'a>(&self, ordered: &mut [&'a Binding], ev: &KeyEvent, tx: &Tx, area: Area) {
-        let Some(frame) = frame_of(area) else { return };
-        let slots: Vec<(usize, BoundAction<'static>)> = ordered.iter().enumerate().filter_map(|(slot, b)| Some((slot, *self.user.iter().find(|bound| bound.action.name == b.id)?))).collect();
-        let matched = slots.iter().flat_map(|(_, bound)| [bound.hot_key, bound.hot_key_alt]).find(|&code| code != 0 && kicad_chord(code).is_some_and(|chord| Keybind::new(&chord).matches_tx(ev, tx)));
-        let Some(code) = matched else { return };
-        let mut list: Vec<BoundAction<'static>> = slots.iter().map(|(_, bound)| *bound).collect();
-        promote_user_bound_frame_action(&mut list, frame, code);
-        let originals: Vec<&'a Binding> = slots.iter().map(|&(slot, _)| ordered[slot]).collect();
-        for ((slot, _), bound) in slots.iter().zip(&list) {
-            if let Some(original) = originals.iter().find(|b| b.id == bound.action.name) {
-                ordered[*slot] = original;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_key_that_both_delete_and_unroute_segment_hold_deletes_first_as_the_global_actions_of_kicad_do() {
-        for preset in [Preset::Kelvin, Preset::KiCad] {
-            let keymap = Keymap::new(preset);
-            let event = crate::shell::test_keys::event_of(if cfg!(target_os = "macos") { "backspace" } else { "delete" });
-            let found = keymap.actions(&event, &Tx::default(), Area::Board);
-            let at = |wanted: Action| found.iter().position(|&action| action == wanted);
-            let delete = at(Action::Delete).expect("the key deletes");
-            assert!(at(Action::Command("pcbnew.InteractiveSelection.unrouteSegment")).is_none_or(|unroute| delete < unroute), "{preset:?}: {found:?}");
-        }
-    }
 
     #[test]
     fn kicad_key_codes_become_chords() {

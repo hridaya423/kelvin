@@ -10,7 +10,7 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox as shown_footprint_bbox};
-use crate::pcb::item_bbox::{footprint_bbox, pad_bbox, text_bbox, track_bbox};
+use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, text_bbox, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, MARGIN, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::sch::Schematic;
@@ -19,7 +19,6 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 
 use super::Hint;
-use super::geometry::drawing_box;
 use super::error::{AxError, Fault};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +40,7 @@ pub struct Names {
     sheets: Vec<String>,
     part_boxes: OnceLock<Vec<Box2I>>,
     whole_boxes: OnceLock<Vec<Box2I>>,
+    track_boxes: OnceLock<Vec<Box2I>>,
 }
 
 pub fn id_of(text: &str) -> Option<Kiid> {
@@ -158,6 +158,10 @@ impl Names {
         self.part_boxes.get_or_init(|| board.footprints.iter().map(|footprint| footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))).collect())
     }
 
+    pub fn track_boxes(&self, board: &Board) -> &[Box2I] {
+        self.track_boxes.get_or_init(|| board.tracks.iter().map(|track| track_bbox(board, track)).collect())
+    }
+
     pub fn whole_boxes(&self, board: &Board) -> &[Box2I] {
         self.whole_boxes.get_or_init(|| {
             let visibility = BoardVisibility::default();
@@ -178,12 +182,12 @@ impl Names {
             ItemId::FpDrawing { footprint, drawing } => {
                 let footprint = &board.footprints[footprint as usize];
                 let drawing = &footprint.drawings[drawing as usize];
-                if outline(drawing) { None } else { drawing_box(board, Some(footprint), drawing) }
+                if outline(drawing) { None } else { drawing_bbox(board, Some(footprint), drawing) }
             }
             ItemId::Track(index) => Some(track_bbox(board, &board.tracks[index as usize])),
             ItemId::Drawing(index) => {
                 let drawing = &board.drawings[index as usize];
-                if outline(drawing) { None } else { drawing_box(board, None, drawing) }
+                if outline(drawing) { None } else { drawing_bbox(board, None, drawing) }
             }
             _ => None,
         }

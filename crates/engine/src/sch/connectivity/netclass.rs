@@ -54,6 +54,7 @@ impl Class {
     }
 }
 
+#[derive(Clone)]
 pub struct Matcher {
     pub pattern: String,
     regex: Option<Regex>,

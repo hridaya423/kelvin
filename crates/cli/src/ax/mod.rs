@@ -1,3 +1,4 @@
+mod diff;
 mod install;
 mod picture;
 mod reply;

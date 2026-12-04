@@ -117,6 +117,7 @@ fn shell_call(hint: &Hint) -> String {
             for (name, value) in args {
                 let flag = format!("--{}", name.replace('_', "-"));
                 match value {
+                    Value::Array(items) if *name == "versions" => words.extend(items.iter().map(shell_word)),
                     Value::Bool(true) => words.push(flag),
                     value => words.extend([flag, shell_word(value)]),
                 }

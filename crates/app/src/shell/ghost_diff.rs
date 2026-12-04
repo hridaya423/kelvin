@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{Receiver, channel};
 
-use kelvin_engine::ax::{CheckArgs, CheckJob, Report, drawing_box, mm};
+use kelvin_engine::ax::{CheckArgs, CheckJob, Report, mm};
 use kelvin_engine::core::{Call, Diff, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
+use kelvin_engine::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox};
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::track::BoardTrack;
 use rune::{El, LineCap, Shape, canvas, el, row, text};
@@ -135,7 +135,7 @@ pub fn pieces(board: &Board, ids: &HashSet<Kiid>) -> HashMap<Kiid, Piece> {
         out.insert(zone.uuid, Piece { label: board.net_name(zone.net).to_owned(), footprint: false, anchor: frame.centre(), frame, marks });
     }
     for drawing in board.drawings.iter().filter(|drawing| ids.contains(&drawing.uuid())) {
-        if let Some(frame) = drawing_box(board, None, drawing) {
+        if let Some(frame) = drawing_bbox(board, None, drawing) {
             out.insert(drawing.uuid(), Piece { label: String::new(), footprint: false, anchor: frame.centre(), frame, marks: vec![Mark::Frame(frame)] });
         }
     }

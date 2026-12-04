@@ -341,6 +341,20 @@ fn every_tab_switches_its_page_at_once() {
 }
 
 #[test]
+fn pull_request_strips_draw_sheets_in_the_app_colours() {
+    for appearance in super::Appearance::ALL {
+        let app: std::collections::HashMap<_, _> = super::schematic::sheet_colors(super::LayerPalette::Kelvin, &appearance.colors(), None).into_iter().collect();
+        let strip = kelvin_render::sch::kelvin_sheet_theme(appearance == super::Appearance::Cold);
+        assert_eq!(strip.len(), app.len());
+        for (layer, color) in strip {
+            let own = &app[&layer];
+            let apart = [own.r - color.r, own.g - color.g, own.b - color.b, own.a - color.a].into_iter().fold(0.0_f64, |most, gap| most.max(gap.abs()));
+            assert!(apart < 0.01, "layer {layer} in {appearance:?}: {own:?} and {color:?}");
+        }
+    }
+}
+
+#[test]
 fn guides_and_their_labels_read_against_their_ground_in_both_themes() {
     let luminance = |c: rune::Color| {
         let linear = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };

@@ -10,7 +10,7 @@ use kelvin_engine::pcb::connectivity::build_connectivity;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::item_bbox::{footprint_bbox, footprint_is_text_only};
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
 use kelvin_engine::sch::lib_symbol::LibItem;
@@ -213,7 +213,7 @@ fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, palette: Pale
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let mut bbox: Option<Box2I> = None;
     for footprint in &board.footprints {
-        let one = footprint_bbox(&board, footprint, true)?;
+        let one = footprint_bbox(&board, footprint, footprint_is_text_only(footprint))?;
         match bbox.as_mut() {
             Some(joined) => {
                 joined.merge(&one);

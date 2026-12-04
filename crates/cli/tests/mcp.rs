@@ -13,9 +13,14 @@ struct Client {
 
 impl Client {
     fn start(project: &Path) -> Client {
+        Client::start_with(project, &["--full-tools"], &[])
+    }
+
+    fn start_with(project: &Path, flags: &[&str], variables: &[(&str, &Path)]) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_kelvin"))
+            .envs(variables.iter().copied())
             .arg("mcp")
-            .arg("--full-tools")
+            .args(flags)
             .arg(project)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -38,11 +43,13 @@ impl Client {
     }
 
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
+        self.text(tool, arguments).map(|text| serde_json::from_str(&text).unwrap_or_else(|error| panic!("{tool} replied no JSON ({error}): {text}")))
+    }
+
+    fn text(&mut self, tool: &str, arguments: Value) -> Result<String, String> {
         let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }));
-        if result["isError"] == true {
-            return Err(result["content"][0]["text"].as_str().unwrap_or_default().to_string());
-        }
-        Ok(serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap())
+        let text = result["content"][0]["text"].as_str().unwrap_or_default().to_string();
+        if result["isError"] == true { Err(text) } else { Ok(text) }
     }
 }
 
@@ -166,4 +173,28 @@ fn reference_file(name: &str) -> PathBuf {
 fn mm(nanometres: i64) -> String {
     let text = format!("{:.6}", nanometres as f64 / 1e6);
     text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+#[test]
+fn an_agent_imports_a_part_and_the_open_project_sees_it() {
+    let dir = copy_demo("ecc83");
+    let cache = dir.parent().unwrap().join("parts-cache");
+    for (folder, bytes) in [("component", &include_bytes!("../../engine/src/parts/fixtures/component/C900001.json")[..]), ("data", &include_bytes!("../../engine/src/parts/fixtures/data/C900001.json")[..])] {
+        std::fs::create_dir_all(cache.join(folder)).unwrap();
+        std::fs::write(cache.join(folder).join("C900001.json"), bytes).unwrap();
+    }
+    let project = dir.join("ecc83-pp.kicad_pro");
+    let mut client = Client::start_with(&project, &[], &[("KELVIN_PARTS_CACHE", &cache), ("KELVIN_OFFLINE", Path::new("1"))]);
+    client.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let listed = client.text("search", json!({ "query": "LCSC part" })).unwrap();
+    assert!(listed.contains("part.import") && listed.contains("part.search"), "{listed}");
+    let import = |number: &str| json!({ "calls": [{ "command": "part.import", "args": { "number": number } }] });
+    let report = client.text("edit", import("C900001")).unwrap();
+    assert!(report.contains("kelvin-parts:R-TEST-10K"), "{report}");
+    assert!(dir.join("libs/kelvin-parts.kicad_sym").is_file());
+    let found = client.text("query", json!({ "name": "library.search", "args": { "kind": "symbol", "text": "R-TEST-10K" } })).unwrap();
+    assert!(found.contains("kelvin-parts:R-TEST-10K"), "{found}");
+    let missing = client.text("edit", import("C999999")).unwrap_err();
+    assert!(missing.contains("not in the part cache"), "{missing}");
+    std::fs::remove_dir_all(dir.parent().unwrap().join("parts-cache")).unwrap();
 }

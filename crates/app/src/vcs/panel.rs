@@ -94,6 +94,19 @@ fn section_link(key: &'static str, label: &'static str, help: &'static str, sect
         .child(text(label).font(ty::LABEL_STRONG).color(if open { c.ink } else { c.accent }))
 }
 
+fn compare_link(c: &Colors) -> El {
+    el().key("vcs-compare")
+        .px(6.0)
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .press(c.pressed)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .help("See what changed in the board or schematic since a commit, and pin review notes")
+        .on_press(|s: &mut State| s.compare_open(None, None))
+        .child(text("Review changes").font(ty::LABEL_STRONG).color(c.accent))
+}
+
 fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let idle = s.vcs.busy.is_none();
     let dirty = s.doc.dirty;
@@ -143,7 +156,9 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
             row().px(0.0)
                 .gap(4.0)
                 .child(section_link("vcs-remote-open", if info.has_remote { "Remote" } else { "Set remote" }, "Set or change the default remote address and sign-in", Section::Remote, s.vcs.section == Section::Remote, c))
-                .child(section_link("vcs-prefs-open", "Preferences", "Git tracking, update interval and commit author", Section::Preferences, s.vcs.section == Section::Preferences, c)),
+                .child(section_link("vcs-prefs-open", "Preferences", "Git tracking, update interval and commit author", Section::Preferences, s.vcs.section == Section::Preferences, c))
+                .child(spacer())
+                .child(compare_link(c)),
         )
 }
 

@@ -2,6 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
@@ -21,6 +22,7 @@ use crate::theme::schematic::sheet_colors;
 
 pub const DEFAULT_PORT: u16 = 47913;
 const SUMMARY_COMMANDS: usize = 4;
+const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
 pub struct Pending {
     pub session: u64,
@@ -44,6 +46,8 @@ pub struct Agents {
     docs: Vec<Doc>,
     running: Option<JoinHandle<Views>>,
     queued: VecDeque<Event>,
+    project: Arc<Mutex<u64>>,
+    named: Vec<String>,
 }
 
 pub enum Event {
@@ -134,7 +138,10 @@ impl State {
             let Some(event) = self.agents.queued.pop_front() else { break };
             match event {
                 Event::Connected { session, name, run } => {
-                    self.agents.sessions.push((session, name, self.ui.now));
+                    let taken = self.agents.named.iter().filter(|known| **known == name).count();
+                    self.agents.named.push(name.clone());
+                    let shown = if taken == 0 { name } else { format!("{name} {}", taken + 1) };
+                    self.agents.sessions.push((session, shown, self.ui.now));
                     super::agentbar::joined(self, session, run.as_deref());
                 }
                 Event::Disconnected { session } => self.agent_left(session),
@@ -185,9 +192,17 @@ impl State {
 
     pub(crate) fn agents_forget_project(&mut self) {
         super::agentbar::stop(self);
+        *self.agents.project.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         self.agents.running = None;
         self.agents.views = Views::default();
-        self.agents.queued.retain(|event| !matches!(event, Event::Call { .. }));
+        for event in std::mem::take(&mut self.agents.queued) {
+            match event {
+                Event::Call { reply, .. } => {
+                    let _ = reply.send(Err(OTHER_PROJECT.into()));
+                }
+                other => self.agents.queued.push_back(other),
+            }
+        }
         if let Some(pending) = self.agents.pending.take() {
             self.doc.agent.proposal = None;
             if let Some(reply) = pending.reply {
@@ -315,11 +330,15 @@ impl State {
         };
         let mut views = std::mem::take(&mut self.agents.views);
         let waker = self.waker.clone();
+        let project = self.agents.project.clone();
+        let started_on = *project.lock().unwrap_or_else(PoisonError::into_inner);
         let running = std::thread::Builder::new()
             .name("kelvin-agent-call".into())
             .spawn(move || {
-                let answer = job(&mut views);
-                let _ = reply.send(answer.map(reply_value));
+                let answer = job(&mut views).map(reply_value);
+                let open = project.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = reply.send(if *open == started_on { answer } else { Err(OTHER_PROJECT.into()) });
+                drop(open);
                 if let Some(wake) = waker {
                     wake();
                 }
@@ -613,6 +632,50 @@ mod tests {
         for project in [first, second] {
             std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
         }
+    }
+
+    #[test]
+    fn a_project_switch_answers_the_running_check_and_the_queued_calls() {
+        let (first, second) = (pic_programmer("switch-running"), demo("complex_hierarchy", "switch-running"));
+        let mut s = State::blank();
+        s.install(open::open(&first, s.look(), None).unwrap());
+        let (send, events) = channel();
+        s.agents.events = Some(events);
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
+        let (reply, checked) = channel();
+        send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
+        let (reply, summed) = channel();
+        send.send(Event::Call { session: 1, tool: "summary".into(), args: json!({}), reply }).unwrap();
+        s.agent_events();
+        assert!(s.agents.running.is_some() && s.agents.queued.len() == 1);
+        let mut switched = s.agents.project.lock().unwrap();
+        *switched += 1;
+        drop(switched);
+        s.install(open::open(&second, s.look(), None).unwrap());
+        assert_eq!(summed.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
+        assert_eq!(checked.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
+        for project in [first, second] {
+            std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn two_agents_with_one_name_cannot_undo_each_others_changes() {
+        let (mut s, symbol) = opened("twins");
+        s.agents.sessions.clear();
+        let (send, events) = channel();
+        s.agents.events = Some(events);
+        send.send(Event::Connected { session: 1, name: "Agent".into(), run: None }).unwrap();
+        send.send(Event::Connected { session: 2, name: "Agent".into(), run: None }).unwrap();
+        s.agent_events();
+        assert_eq!(s.agents.sessions.iter().map(|session| session.1.as_str()).collect::<Vec<_>>(), ["Agent", "Agent 2"]);
+        let answer = move_call(&mut s, symbol);
+        s.settle_proposal(true);
+        assert_eq!(answer.recv().unwrap().unwrap()["revision"], 1);
+        let (reply, undone) = channel();
+        s.agent_call(2, "undo", &json!({}), reply);
+        assert!(undone.recv().unwrap().is_err());
+        assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 1);
     }
 
     #[test]

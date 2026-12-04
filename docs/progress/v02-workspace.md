@@ -82,9 +82,24 @@ Scripts in `~/kelvin-build/tmp-workspace/critic/` (copied to `D:/kelvin/build/tm
 
 Judged by eye. At 960x640 the three tab chips narrow ("pic_...", "ecc8...", "CM5_..."), the view switch and the split button fit beside the compact search; in split the inspector sits on the focused schematic pane; the sync panel lists "Change C2 footprint ..." and the promise "A replaced footprint keeps its place; tracks on pads that it no longer has stay unconnected." Fault found and fixed: `workspace-circuit` showed "Not done: the board waits for 46 updates" (the scene's pre-update went through the badge press, which now waits for a check); the scene now runs the update, and the app's refusal says "Update the board first" with the recovery. The four `workspace-circuit` renders are redone in round 3.
 
+## Round 3 (PC, release `5838e9274`, `critic/round3.sh`)
+
+- `critic_circuit_paste`, 1 passed (123 s):
+  - pic_programmer U3, C4, C5, R1 into ecc83: 4 footprints with their nets (pads with a net 2/2, 2/2, 2/2, 3/4), 0 tracks; 67 tracks and vias stay behind and the copy toast says why.
+  - ecc83 U1 unit 2 into pic_programmer: U1 arrives as U7 (`Footprints:Valve_ECC-83-1`, 3 of 9 pads with a net); its 5 tracks are left out because their pads have different nets in pic_programmer, and the paste toast says so. Fixed (was: no part).
+  - video into pic_programmer: the five parts are not on video's root sheet, so only wires and labels are copied. The toasts said "no parts with 0 tracks and vias"; they now say "Wires and labels only ..." (`6efa868d7`).
+- KiCad parity (`kcli pcb drc --schematic-parity`) on the boards before and after each paste: 5 of 6 clean (parity 0). One unconnected pair C4/C5 on ecc83, from the copy without tracks (the ratsnest the user routes).
+  - Fault: video into pic_programmer had 2 `net_conflict` (Q3 pad 2 and R19 pad 2 on `/HD_PAL-`, KiCad says unconnected). Cause: KiCad's wire cleanup (`sch_wire::push_hook`, run at the end of a batch) merged the pasted wire with the sheet's two short wires, so both pins now sit mid-wire and are unconnected; `circuit.paste` had read the netlist for its board update before that cleanup. Kelvin's own netlist of the saved sheet agreed with KiCad (both unconnected). Fix `6efa868d7`: the paste runs the cleanup before it reads the netlist. Engine test `a_pasted_wire_that_merges_with_the_sheets_wires_leaves_the_board_in_step_with_the_schematic`: 3 pending updates after the paste before the fix, 0 after. Round 4 runs KiCad's parity on it again.
+- The four `workspace-circuit` renders (light, dark x 1440x900, 960x640), `~/kelvin-build/tmp-workspace/snaps-r3/`, judged: the pasted U3, C4, C5 and R5 sit beside the ecc83 board, selected ("4 objects selected"), the toasts name the copy, the update and the paste, the History pill reads "Paste a circuit with its layout". At 960 the three toasts stack over the lower inspector until they time out.
+- Mac after `6efa868d7`: `workspace::tests` 19 passed; engine `core::sync::check` 5 passed; `xtask comments` 0 forbidden.
+
+## Fault in a shared script (not this lane's file)
+
+`~/kelvin-build/lane-cargo` ends with `grep -lx "$lane" $root/slots/*/lane(N)`. When no slot is busy, the glob is empty and grep reads stdin; in a background shell with an open stdin it waits forever after cargo has finished. Workaround: run `lane-cargo ... < /dev/null`. Fix: `grep -lx "$lane" /dev/null $root/slots/*/lane(N)`.
+
 ## In work
 
-PC round 3 (`critic/round3.sh`): release build of `5838e9274`, `critic_circuit_paste`, KiCad DRC and parity on the pasted boards (`paste_parity.sh`), the four `workspace-circuit` renders.
+PC round 4 (`critic/round4.sh`, release test build of `6efa868d7`): `critic_circuit_paste` and KiCad parity again.
 
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 

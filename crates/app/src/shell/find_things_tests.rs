@@ -80,14 +80,21 @@ fn the_wheel_zooms_the_board_under_an_open_dialog_and_the_dialog_stays() {
 }
 
 #[test]
-fn the_status_bar_says_which_keys_are_on_and_a_click_switches_them() {
+fn the_status_bar_names_the_keys_only_when_they_are_not_the_default_and_a_click_switches_back() {
     let Some((mut rt, _)) = board() else { return };
-    let before = rt.state.keymap.preset;
+    assert_eq!(rt.state.keymap.preset, Preset::Kelvin);
+    assert!(!on_screen(&rt, "status-keymap"), "the default keys need no name");
+    rt.update(|s: &mut State, _| s.run(Action::SwitchKeymap));
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.keymap.preset, Preset::KiCad);
     press(&mut rt, "status-keymap");
-    assert_ne!(rt.state.keymap.preset, before);
-    assert!(matches!(rt.state.keymap.preset, Preset::Kelvin | Preset::KiCad));
-    press(&mut rt, "status-keymap");
-    assert_eq!(rt.state.keymap.preset, before);
+    assert_eq!(rt.state.keymap.preset, Preset::Kelvin);
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(!on_screen(&rt, "status-keymap"));
 }
 
 #[test]

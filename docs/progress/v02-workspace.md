@@ -51,9 +51,19 @@ Commits: `3a79417fa` (B1, B2, I1 to I8), `fd3450fd3` (I9 tab strip at 960 pt), t
 - **Edit latency with the badge on**: jetson board view, a resistor selected, 8 rotations 1.2 s apart (`edits.json`; each edit starts the board check beside the engine): engine command 1.9 to 13.1 ms, the result back on the window after 27.1 to 121.6 ms (p50 about 28 ms); frames in the 1 s after each edit p50 5.0 ms, p95 16.3 ms, worst 208.7 ms.
 - **Memory per jetson tab**: peak working set of the app with jetson open 2,059 MB, with pic_programmer 727 MB: jetson adds about 1.33 GB.
 
+## The critic's test file on the PC (release, `fa28b2839` with `critic_tests.rs`)
+
+- B2 (`critic_open_dialog_follows_the_tab_switch`): the form is gone after the switch, Update PCB in complex_hierarchy changes nothing (undo depth 0 -> 0). Fixed.
+- I1 (`critic_two_projects_of_one_folder`): passes the lane's own test; the critic's run printed the second tab.
+- I2 (`critic_shared_sheet_between_two_tabs`): A saves, B's save is held ("B saved false"), the confirm is open, A's value is still in the sheet. The critic test then fails at its own `activate(0)`, because the open question keeps the switch from running; that is the new behaviour.
+- I6 (`critic_sync_check_runs_after_board_only_edits`, `critic_jetson_timings`): the check still runs after a board edit, now beside the engine; jetson dry run 759 to 764 ms in release on the check thread, edit 22 ms.
+- B1 (`critic_attached_agent_follows_the_tab_switch`): "no answer" after the switch, because the critic's loop calls only `agent_events` and the parked tab handled its queue on the next frame poll. Fixed in `63f40611c`: a parked tab handles a routed call at once.
+- I3 (`critic_badge_ignores_remembered_update_options`): the critic polls for the first time after the edit, so no check ran, and the press used the engine's defaults and replaced R1's footprint against the saved option. Fixed in `63f40611c`: a press runs only with the options its check used; when the saved options differ or no check ran, the press waits for a check. Test `a_press_before_any_check_waits_for_a_check_with_the_saved_options`.
+- I8 (`critic_circuit_paste`): pic_programmer U3/C4/C5/R1 into ecc83: 4 footprints arrive with their nets (pads with a net 2/2, 2/2, 2/2, 3/4), 0 tracks, and the toasts say "67 more tracks and vias stay behind: they also reach parts outside the copy" (every run of those four parts goes on to other parts of pic_programmer). ecc83 U1 unit 2 into pic_programmer: no part, because the footprint links to unit 1; fixed in `63f40611c` (a copied unit takes its part's footprint; engine test `copying_one_unit_of_a_part_takes_its_footprint`). video into pic_programmer: no part, because the five references are not on video's root sheet (the critic's selection); not a fault.
+
 ## In work
 
-The critic's test file (`critic_tests.rs`) on the PC, then the 32 scene renders (`scenes.sh`).
+PC round 2 (`critic/round2.sh`): release build of `63f40611c`, engine and app tests, the critic tests again; then `paste_parity.sh` (KiCad DRC and parity on the pasted boards) and the 32 renders (`scenes.sh`).
 
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 

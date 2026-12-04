@@ -91,6 +91,14 @@ Before `v02` took `lane/diff`, a trial merge (aborted afterwards) built `kelvin`
 
 The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in three places, resolved as follows: `crates/cli/src/ax/shell.rs` takes `Operand::None` for the `review` command and counts 7 commands; the `check` description in `surface.rs` keeps `v02`'s scope sentences and adds "a design review with `review: true`"; `attach.rs` keeps `v02`'s numbered agent names and adds the `run` field and `agentbar::joined`, and `agents_forget_project` stops the bar's agent and bumps the project counter. `v02` no longer exports `ax::drawing_box`; the ghost uses the engine's `pcb::item_bbox::drawing_bbox` (the same box, dimensions included).
 
+## State after the merge of `v02` (2026-12-04, 17:30)
+
+- `lane-cargo agentbar check -p kelvin-app --tests` passes on the merged tree.
+- `cargo test -p kelvin-engine --lib ax::review` on the PC: 3 passed.
+- The app tests (`shell::agentbar`, `shell::attach`) and `cargo xtask comments` were not run after the merge: the PC's drive D is under its floor (23,084 MB of 25,000, `pc-sh` exit 75) and the Mac disk too (11,398 MB of 12,000, `lane-cargo` exit 75). Before the merge they passed on the Mac (14 tests; comments: 0 forbidden), and no file of this lane holds a comment (grep). The first command when space returns: `pc-sh agentbar 'cargo test -p kelvin-app -- shell::agentbar shell::attach; cargo xtask comments'`.
+- `tools/list` was not measured again after the merge: the `check` description now carries `v02`'s scope sentences plus "a design review with `review: true`" (9,982 B before the merge).
+- The Mac build dir was cut from 6.7 GB to 4.8 GB (stale binaries removed).
+
 ## What does not work or is not done
 
 - The ghost and the bar on the schematic: a schematic proposal keeps the existing ghost of the attach lane (lit items, sheet switch); the was/now drawing, arrows and DRC delta are board only.

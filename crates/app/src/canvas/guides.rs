@@ -61,6 +61,18 @@ impl Extent {
         .flatten()
     }
 
+    fn grown(&self, by: i64) -> Extent {
+        let shift = |v: i32, by: i64| clamp(i64::from(v) + by);
+        Extent { lo: V2::new(shift(self.lo.x, -by), shift(self.lo.y, -by)), hi: V2::new(shift(self.hi.x, by), shift(self.hi.y, by)), origin: None }
+    }
+
+    pub fn touches(&self, other: &Extent) -> bool {
+        (0..2).all(|axis| {
+            let ([a, b], [c, d]) = (self.range(axis), other.range(axis));
+            a <= d + SAME && c <= b + SAME
+        })
+    }
+
     fn overlaps(&self, other: &Extent, axis: usize) -> bool {
         let ([a, b], [c, d]) = (self.range(axis), other.range(axis));
         b.min(d) > a.max(c)
@@ -78,6 +90,20 @@ pub struct Target {
     pub extent: Extent,
     pub axes: [bool; 2],
     pub spaced: bool,
+    pub centres_only: bool,
+}
+
+impl Target {
+    fn features(&self, axis: usize) -> impl Iterator<Item = (i64, Feature)> {
+        let centres_only = self.centres_only;
+        self.extent.features(axis).filter(move |&(_, kind)| !centres_only || kind == Feature::Centre)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solid {
+    pub extent: Extent,
+    pub back: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +120,7 @@ pub struct Gap {
     pub from: i32,
     pub to: i32,
     pub cross: i32,
+    pub span: [i32; 2],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,6 +134,8 @@ pub struct Guided {
 pub struct Request<'a> {
     pub moving: Extent,
     pub targets: &'a [Target],
+    pub bodies: &'a [Solid],
+    pub obstacles: &'a [Solid],
     pub raw: V2,
     pub grid: V2,
     pub tolerance: i32,
@@ -129,11 +158,18 @@ fn clamp(v: i64) -> i32 {
 pub fn solve(request: &Request) -> Guided {
     let mut by = [along(request.grid, 0), along(request.grid, 1)];
     let mut held = [false; 2];
+    let apart = apart(request);
     for axis in 0..2 {
         if !request.magnet[axis] {
             continue;
         }
-        if let Some(offset) = snap_axis(request, axis) {
+        let free = |offset: i64| {
+            let mut moved = by;
+            moved[axis] = offset;
+            let moved = V2::new(clamp(moved[0]), clamp(moved[1]));
+            !apart.iter().any(|(body, obstacle)| body.moved(moved).touches(obstacle))
+        };
+        if let Some(offset) = snap_axis(request, axis, free) {
             held[axis] = offset != by[axis];
             by[axis] = offset;
         }
@@ -143,7 +179,23 @@ pub fn solve(request: &Request) -> Guided {
     Guided { by, lines: lines(&placed, request.targets), gaps: gaps(&placed, request.targets), held }
 }
 
-fn snap_axis(request: &Request, axis: usize) -> Option<i64> {
+fn apart(request: &Request) -> Vec<(Extent, Extent)> {
+    let slip = (0..2).map(|axis| (along(request.raw, axis) - along(request.grid, axis)).abs()).max().unwrap_or(0);
+    let reach = i64::from(request.tolerance) + slip;
+    let mut pairs = Vec::new();
+    for body in request.bodies {
+        let placed = body.extent.moved(request.grid);
+        let around = placed.grown(reach);
+        for obstacle in request.obstacles.iter().filter(|o| o.back == body.back) {
+            if around.touches(&obstacle.extent) && !placed.touches(&obstacle.extent) {
+                pairs.push((body.extent, obstacle.extent));
+            }
+        }
+    }
+    pairs
+}
+
+fn snap_axis(request: &Request, axis: usize, free: impl Fn(i64) -> bool) -> Option<i64> {
     let moving = &request.moving;
     let raw = along(request.raw, axis);
     let grid = along(request.grid, axis);
@@ -151,7 +203,7 @@ fn snap_axis(request: &Request, axis: usize) -> Option<i64> {
     let mut best: Option<(bool, i64, i64)> = None;
     let mut offer = |offset: i64| {
         let distance = (offset - raw).abs();
-        if distance > tolerance {
+        if distance > tolerance || !free(offset) {
             return;
         }
         let candidate = ((offset - grid).abs() > SAME, distance, offset);
@@ -161,7 +213,7 @@ fn snap_axis(request: &Request, axis: usize) -> Option<i64> {
     };
     for target in request.targets.iter().filter(|t| t.axes[axis]) {
         for (from, kind) in moving.features(axis) {
-            for (to, _) in target.extent.features(axis).filter(|(_, k)| *k == kind) {
+            for (to, _) in target.features(axis).filter(|(_, k)| *k == kind) {
                 offer(to - from);
             }
         }
@@ -213,7 +265,7 @@ fn lines(placed: &Extent, targets: &[Target]) -> Vec<Line> {
         let mut found: Vec<Match> = Vec::new();
         for target in targets.iter().filter(|t| t.axes[axis]) {
             for (mine, kind) in placed.features(axis) {
-                for (theirs, _) in target.extent.features(axis).filter(|(_, k)| *k == kind) {
+                for (theirs, _) in target.features(axis).filter(|(_, k)| *k == kind) {
                     if (theirs - mine).abs() > SAME {
                         continue;
                     }
@@ -276,8 +328,9 @@ fn gaps(placed: &Extent, targets: &[Target]) -> Vec<Gap> {
             for (low, high) in std::iter::once((*low, *high)).chain(matching) {
                 let across = 1 - axis;
                 let ([a, b], [c, d]) = (low.range(across), high.range(across));
-                let cross = (a.max(c) + b.min(d)) / 2;
-                let gap = Gap { axis, from: clamp(low.range(axis)[1]), to: clamp(high.range(axis)[0]), cross: clamp(cross) };
+                let span = [a.max(c), b.min(d)];
+                let cross = (span[0] + span[1]) / 2;
+                let gap = Gap { axis, from: clamp(low.range(axis)[1]), to: clamp(high.range(axis)[0]), cross: clamp(cross), span: span.map(clamp) };
                 if !found.iter().any(|g| g.from == gap.from && g.to == gap.to) {
                     found.push(gap);
                 }
@@ -301,11 +354,11 @@ mod tests {
     }
 
     fn part(x: i32, y: i32, w: i32, h: i32) -> Target {
-        Target { extent: body(x, y, w, h), axes: [true; 2], spaced: true }
+        Target { extent: body(x, y, w, h), axes: [true; 2], spaced: true, centres_only: false }
     }
 
     fn ask(moving: Extent, targets: &[Target], raw: V2, grid: V2) -> Guided {
-        solve(&Request { moving, targets, raw, grid, tolerance: MM / 2, magnet: [true; 2] })
+        solve(&Request { moving, targets, bodies: &[], obstacles: &[], raw, grid, tolerance: MM / 2, magnet: [true; 2] })
     }
 
     #[test]
@@ -361,7 +414,7 @@ mod tests {
 
     #[test]
     fn an_alignment_that_the_grid_already_meets_wins_over_a_closer_one_off_the_grid() {
-        let targets = [part(20, 30, 3, 3), Target { extent: Extent::new(V2::new(19_700_000, 40 * MM), V2::new(19_700_000, 41 * MM)), axes: [true, false], spaced: false }];
+        let targets = [part(20, 30, 3, 3), Target { extent: Extent::new(V2::new(19_700_000, 40 * MM), V2::new(19_700_000, 41 * MM)), axes: [true, false], spaced: false, centres_only: false }];
         let guided = ask(body(0, 0, 4, 2), &targets, V2::new(19_750_000, 0), V2::new(20 * MM, 0));
         assert_eq!(guided.by.x, 20 * MM);
         assert_eq!(guided.held, [false, false]);
@@ -371,9 +424,38 @@ mod tests {
     #[test]
     fn a_locked_axis_keeps_the_grid_but_still_shows_what_it_meets() {
         let targets = [part(20, 0, 3, 3)];
-        let request = Request { moving: body(0, 0, 4, 2), targets: &targets, raw: V2::new(19_800_000, 100_000), grid: V2::new(19_500_000, 0), tolerance: MM / 2, magnet: [false, false] };
+        let request = Request { moving: body(0, 0, 4, 2), targets: &targets, bodies: &[], obstacles: &[], raw: V2::new(19_800_000, 100_000), grid: V2::new(19_500_000, 0), tolerance: MM / 2, magnet: [false, false] };
         let guided = solve(&request);
         assert_eq!(guided.by, V2::new(19_500_000, 0));
         assert!(guided.lines.iter().any(|l| l.axis == 1 && l.at == 0), "the top edges meet");
+    }
+
+    #[test]
+    fn the_magnet_never_makes_two_courtyards_of_one_side_touch() {
+        let targets = [part(20, 0, 3, 3)];
+        let moving = body(0, 0, 4, 2);
+        let (raw, grid) = (V2::new(15_800_000, 0), V2::new(15_500_000, 0));
+        let on = |back: bool| Solid { extent: targets[0].extent, back };
+        let mine = [Solid { extent: moving, back: false }];
+        let ask = |obstacles: &[Solid], raw: V2, grid: V2| solve(&Request { moving, targets: &targets, bodies: &mine, obstacles, raw, grid, tolerance: MM / 2, magnet: [true; 2] });
+        assert_eq!(ask(&[], raw, grid).by.x, 16 * MM, "nothing in the way: the part abuts");
+        assert_eq!(ask(&[on(false)], raw, grid).by.x, grid.x, "abutting courtyards count as a clash, so the grid keeps the part");
+        assert_eq!(ask(&[on(true)], raw, grid).by.x, 16 * MM, "a courtyard on the other side is no clash");
+        let inside = V2::new(18_800_000, 5 * MM);
+        let stacked = ask(&[on(false)], inside, V2::new(18_500_000, 5 * MM));
+        assert_eq!(stacked.by.x, 19 * MM, "clear of it on the other axis, the edges still line up");
+        let dragged_across = ask(&[on(false)], V2::new(19_800_000, 0), V2::new(19_400_000, 0));
+        assert_eq!(dragged_across.by.x, 20 * MM, "where the grid already overlaps, the magnet adds no new clash");
+    }
+
+    #[test]
+    fn a_part_of_the_other_side_offers_its_centre_and_not_its_edges() {
+        let targets = [Target { spaced: false, centres_only: true, ..part(20, 20, 4, 4) }];
+        let moving = body(0, 0, 2, 2);
+        let centred = ask(moving, &targets, V2::new(20_700_000, 0), V2::new(20_700_000, 0));
+        assert_eq!(centred.by.x, 21 * MM);
+        let edge = ask(moving, &targets, V2::new(19_800_000, 0), V2::new(19_800_000, 0));
+        assert_eq!(edge.by.x, 19_800_000);
+        assert!(edge.lines.is_empty());
     }
 }

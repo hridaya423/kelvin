@@ -1,4 +1,4 @@
-use kelvin_app::canvas::guides::{self, Extent, Gap, Guided, Line, Target};
+use kelvin_app::canvas::guides::{self, Extent, Gap, Guided, Line, Solid, Target};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
@@ -10,6 +10,7 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
 use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, EDGE_CUTS, F_CRTYD, F_FAB, Lset, PcbLayerId};
 use kelvin_engine::pcb::shape::ShapeType;
+use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_engine::pcb::text::Text;
 use rune::{El, LineCap, Shape, canvas, el, text};
 
@@ -23,28 +24,34 @@ const REACH_POINTS: f64 = 6.0;
 const SMALLEST_REACH_POINTS: f64 = 2.0;
 const NEARBY_POINTS: f64 = 360.0;
 const VISIBLE_POINTS: f64 = 5.0;
-const CANDIDATES: usize = 32;
 const SEGMENT_NM: i64 = 2_000_000;
 const MARK: f32 = 3.0;
-const TICK: f32 = 4.0;
+const TICK: f32 = 5.0;
 const SMALLEST_GAP: f32 = 3.0;
-const HALO: f32 = 3.0;
+const LINE: f32 = 1.5;
+const CASING: f32 = 4.5;
+const BAND: f32 = 0.24;
 
 pub struct Smart {
-    revision: u64,
+    made_for: Seen,
     moving: Extent,
-    parts: Vec<Target>,
+    bodies: Vec<Solid>,
+    parts: Vec<Part>,
     outline: Vec<Target>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Side {
-    Front,
-    Back,
+struct Seen {
+    revision: u64,
+    layers: Lset,
+    footprints: [bool; 2],
+    flipped: bool,
 }
 
-fn side_of(layer: PcbLayerId) -> Side {
-    if layer.is_back() { Side::Back } else { Side::Front }
+#[derive(Clone, Copy)]
+struct Part {
+    target: Target,
+    back: bool,
 }
 
 fn extent(b: Box2I) -> Extent {
@@ -83,7 +90,7 @@ fn text_extent(board: &Board, fp: Option<&Footprint>, text: &Text) -> Extent {
 }
 
 enum Carried {
-    Part(Extent, Side),
+    Part(Extent, bool),
     Words(Extent, PcbLayerId, Option<usize>),
 }
 
@@ -91,7 +98,7 @@ fn carried(board: &Board, item: ItemId) -> Option<Carried> {
     match item {
         ItemId::Footprint(f) => {
             let fp = board.footprints.get(f as usize)?;
-            Some(Carried::Part(body(board, fp)?, side_of(fp.layer)))
+            Some(Carried::Part(body(board, fp)?, fp.layer.is_back()))
         }
         ItemId::Field { footprint, field } => {
             let fp = board.footprints.get(footprint as usize)?;
@@ -115,23 +122,28 @@ pub fn prepare(s: &State, ids: &[Kiid], kept: Option<Box<Smart>>) -> Option<Box<
     if s.ui.view != View::Board {
         return None;
     }
-    let revision = s.engine.as_ref()?.revision();
-    if let Some(kept) = kept.filter(|kept| kept.revision == revision) {
+    let host = board::host(s)?;
+    let made_for = Seen {
+        revision: s.engine.as_ref()?.revision(),
+        layers: visible_layers(&s.doc.layers),
+        footprints: [host.pcb.element_visible(LAYER_FOOTPRINTS_FR), host.pcb.element_visible(LAYER_FOOTPRINTS_BK)],
+        flipped: s.appearance.flipped,
+    };
+    if let Some(kept) = kept.filter(|kept| kept.made_for == made_for) {
         return Some(kept);
     }
-    let host = board::host(s)?;
     let b = host.board;
     let mut moving: Option<Extent> = None;
     let mut origin = None;
     let mut count = 0;
-    let mut sides = Vec::new();
+    let mut bodies = Vec::new();
     let mut word_layers = Vec::new();
     let mut owners = Vec::new();
     for id in ids {
         let Some(item) = board::item_by_uuid(s, &host, id) else { continue };
         let found = match carried(b, item) {
-            Some(Carried::Part(extent, side)) => {
-                sides.push(side);
+            Some(Carried::Part(extent, back)) => {
+                bodies.push(Solid { extent, back });
                 extent
             }
             Some(Carried::Words(extent, layer, owner)) => {
@@ -148,30 +160,31 @@ pub fn prepare(s: &State, ids: &[Kiid], kept: Option<Box<Smart>>) -> Option<Box<
     let mut moving = moving?;
     moving.origin = origin.filter(|_| count == 1);
     let skip: std::collections::HashSet<&Kiid> = ids.iter().collect();
-    let shown = visible_layers(&s.doc.layers);
-    let only_words = sides.is_empty();
+    let only_words = bodies.is_empty();
     let mut parts = Vec::new();
     for (f, fp) in b.footprints.iter().enumerate() {
-        let wanted = if only_words { owners.contains(&f) } else { sides.contains(&side_of(fp.layer)) };
-        if !wanted || !board::footprint_shown(&host, f) || skip.contains(&fp.uuid) {
+        if (only_words && !owners.contains(&f)) || !board::footprint_shown(&host, f) || skip.contains(&fp.uuid) {
             continue;
         }
+        let back = fp.layer.is_back();
+        let under = !only_words && !bodies.iter().any(|body| body.back == back);
         if let Some(extent) = body(b, fp) {
             let extent = if only_words { Extent { origin: None, ..extent } } else { extent };
-            parts.push(Target { extent, axes: [true; 2], spaced: !only_words });
+            parts.push(Part { target: Target { extent, axes: [true; 2], spaced: !only_words && !under, centres_only: under }, back });
         }
     }
     if only_words {
-        parts.extend(words(b, &word_layers, shown, &skip).map(|extent| Target { extent, axes: [true; 2], spaced: false }));
+        parts.extend(words(b, &word_layers, made_for.layers, &skip).map(|extent| Part { target: Target { extent, axes: [true; 2], spaced: false, centres_only: false }, back: false }));
     }
-    let mut outline = if shown.contains(EDGE_CUTS) && !only_words { outline(b) } else { Vec::new() };
-    if s.appearance.flipped {
+    let mut outline = if made_for.layers.contains(EDGE_CUTS) && !only_words { outline(b) } else { Vec::new() };
+    if made_for.flipped {
         moving = moving.mirrored_x();
-        for target in parts.iter_mut().chain(&mut outline) {
-            target.extent = target.extent.mirrored_x();
+        let extents = bodies.iter_mut().map(|body| &mut body.extent).chain(parts.iter_mut().map(|part| &mut part.target.extent)).chain(outline.iter_mut().map(|target| &mut target.extent));
+        for extent in extents {
+            *extent = extent.mirrored_x();
         }
     }
-    Some(Box::new(Smart { revision, moving, parts, outline }))
+    Some(Box::new(Smart { made_for, moving, bodies, parts, outline }))
 }
 
 fn words<'a>(b: &'a Board, layers: &'a [PcbLayerId], shown: Lset, skip: &'a std::collections::HashSet<&Kiid>) -> impl Iterator<Item = Extent> + 'a {
@@ -199,7 +212,7 @@ fn outline(b: &Board) -> Vec<Target> {
         let upright = from.x == to.x && i64::from(to.y - from.y).abs() >= SEGMENT_NM;
         let level = from.y == to.y && i64::from(to.x - from.x).abs() >= SEGMENT_NM;
         if upright || level {
-            edges.push(Target { extent: Extent::new(from, to), axes: [upright, level], spaced: false });
+            edges.push(Target { extent: Extent::new(from, to), axes: [upright, level], spaced: false, centres_only: false });
         }
     };
     for drawing in drawings {
@@ -229,7 +242,7 @@ fn outline(b: &Board) -> Vec<Target> {
             ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier => {}
         }
     }
-    edges.extend(whole.map(|extent| Target { extent, axes: [true; 2], spaced: false }));
+    edges.extend(whole.map(|extent| Target { extent, axes: [true; 2], spaced: false, centres_only: false }));
     edges
 }
 
@@ -253,20 +266,28 @@ pub fn solve(s: &State, smart: &Smart, raw: V2, grid: V2, magnet: [bool; 2]) -> 
     let reach = (wide.min(tall) / 2.0).clamp(SMALLEST_REACH_POINTS, REACH_POINTS);
     let [width, height] = view_of(s).viewport();
     let window = Extent::new(world(s, [0.0, 0.0]), world(s, [width as f32, height as f32]));
-    let placed = smart.moving.moved(grid);
-    let mut near: Vec<(f64, &Target)> = smart
-        .parts
-        .iter()
-        .filter(|t| on_screen(&t.extent, &window) && f64::from((t.extent.hi.x - t.extent.lo.x).max(t.extent.hi.y - t.extent.lo.y)) * ppn >= VISIBLE_POINTS)
-        .map(|t| (distance(&placed, &t.extent) * ppn, t))
-        .filter(|(points, _)| *points <= NEARBY_POINTS)
-        .collect();
-    if near.len() > CANDIDATES {
-        near.select_nth_unstable_by(CANDIDATES, |a, b| a.0.total_cmp(&b.0));
-        near.truncate(CANDIDATES);
+    let (targets, obstacles) = near(smart, smart.moving.moved(grid), window, ppn);
+    guides::solve(&guides::Request { moving: smart.moving, targets: &targets, bodies: &smart.bodies, obstacles: &obstacles, raw, grid, tolerance: (reach / ppn).round() as i32, magnet })
+}
+
+fn near(smart: &Smart, placed: Extent, window: Extent, ppn: f64) -> (Vec<Target>, Vec<Solid>) {
+    let mut targets = Vec::new();
+    let mut obstacles = Vec::new();
+    for &Part { target, back } in &smart.parts {
+        let extent = target.extent;
+        if distance(&placed, &extent) * ppn > NEARBY_POINTS {
+            continue;
+        }
+        if target.spaced {
+            obstacles.push(Solid { extent, back });
+        }
+        let size = f64::from((extent.hi.x - extent.lo.x).max(extent.hi.y - extent.lo.y)) * ppn;
+        if on_screen(&extent, &window) && size >= VISIBLE_POINTS && (!target.centres_only || placed.touches(&extent)) {
+            targets.push(target);
+        }
     }
-    let targets: Vec<Target> = near.into_iter().map(|(_, t)| *t).chain(smart.outline.iter().filter(|t| on_screen(&t.extent, &window)).copied()).collect();
-    guides::solve(&guides::Request { moving: smart.moving, targets: &targets, raw, grid, tolerance: (reach / ppn).round() as i32, magnet })
+    targets.extend(smart.outline.iter().filter(|t| on_screen(&t.extent, &window)).copied());
+    (targets, obstacles)
 }
 
 pub fn scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
@@ -278,7 +299,8 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     if guided.lines.is_empty() && guided.gaps.is_empty() {
         return Vec::new();
     }
-    let color = s.theme.c.accent;
+    let color = s.theme.c.guide;
+    let mut bands = Shape::new();
     let mut strokes: Vec<([f32; 2], [f32; 2])> = Vec::new();
     for line in &guided.lines {
         line_strokes(s, line, &mut strokes);
@@ -289,6 +311,9 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         if (to[0] - from[0]).hypot(to[1] - from[1]) < SMALLEST_GAP {
             continue;
         }
+        let corner = |along: i32, across: i32| screen(s, if gap.axis == 0 { V2::new(along, across) } else { V2::new(across, along) });
+        let [low, high] = gap.span;
+        bands = bands.fill(vec![corner(gap.from, low), corner(gap.to, low), corner(gap.to, high), corner(gap.from, high)], color.alpha(BAND));
         strokes.push((from, to));
         let side = if gap.axis == 0 { [0.0, TICK] } else { [TICK, 0.0] };
         for end in [from, to] {
@@ -303,16 +328,16 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
                     .pin(Some(at[0].round()), Some(at[1].round()), None, None)
                     .px(4.0)
                     .radius(radius::KEYCAP)
-                    .fill(s.theme.c.primary)
+                    .fill(color)
                     .transition(motion::at_once())
                     .instant_changes()
-                    .child(text(said).font(ty::MICRO).color(s.theme.c.primary_ink)),
+                    .child(text(said).font(ty::MICRO).color(s.theme.c.guide_ink)),
             );
         }
     }
-    let halo = s.theme.c.ground.alpha(0.85);
-    let under = strokes.iter().fold(Shape::new(), |shape, &(a, b)| shape.line(a, b, HALO, LineCap::Butt, halo));
-    let shape = strokes.iter().fold(under, |shape, &(a, b)| shape.line(a, b, 1.0, LineCap::Butt, color));
+    let casing = s.theme.c.ground;
+    let under = strokes.iter().fold(bands, |shape, &(a, b)| shape.line(a, b, CASING, LineCap::Round, casing));
+    let shape = strokes.iter().fold(under, |shape, &(a, b)| shape.line(a, b, LINE, LineCap::Butt, color));
     let mut out = vec![canvas(shape).key("smart-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())];
     out.extend(labels);
     out

@@ -69,6 +69,8 @@ mod measure;
 mod probe;
 mod route;
 mod route_hud;
+#[cfg(test)]
+mod rubber_tests;
 pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
@@ -824,22 +826,25 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
-fn restart_move(s: &mut State, keep_connections: bool) {
-    if s.ui.view == View::Schematic
-        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
-    {
+fn restart_move(s: &mut State, keep_connections: bool) -> bool {
+    let restarts = s.ui.view == View::Schematic && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections));
+    if restarts {
         edit::cancel(s);
     }
+    restarts
 }
 
 pub fn start_move(s: &mut State) {
-    restart_move(s, false);
+    let detaching = restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
     {
         s.tools.select.cancel();
         edit::start(s, point, false);
+        if !detaching && s.ui.view == View::Schematic && s.ui.move_keeps_wires {
+            edit::move_with_wires(s);
+        }
     }
 }
 
@@ -1569,6 +1574,11 @@ pub fn guides_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     smart_guides::scene(s, at, points_per_mm);
 }
 
+pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].jump_to(([at[0] * 1e4, at[1] * 1e4], points_per_mm * 1e-4));
+}
+
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
 }
@@ -1622,6 +1632,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Move(m)) if m.pin_wiring() => return Some("Wire Pins · click to place the wire ends · Esc removes the wires".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
+        Some(Active::Move(m)) if m.moves_with_wires() => {
+            let again = s.keymap.caps(Action::Move).join("+");
+            return Some(format!("{} \u{b7} wires follow; {again} again leaves them behind", s.action_name(Action::Move)));
+        }
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,

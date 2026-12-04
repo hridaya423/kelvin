@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::super::engine_away::Preview;
 use super::super::palette::form::sheet_of;
-use super::super::{State, View};
+use super::super::{SHEET, State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
 use super::smart_guides;
@@ -38,6 +38,7 @@ pub struct Move {
     pub(super) snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
+    wired_move: bool,
     placing: Option<Placing>,
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
@@ -210,6 +211,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
+        wired_move: false,
         placing: None,
         drop: None,
         individually: None,
@@ -258,6 +260,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
+        wired_move: false,
         placing: Some(Placing::Footprint(lib_id)),
         drop: None,
         individually: None,
@@ -339,6 +342,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
+        wired_move: false,
         placing: Some(placing),
         drop: None,
         individually: None,
@@ -389,6 +393,10 @@ impl Move {
 
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
+    }
+
+    pub fn moves_with_wires(&self) -> bool {
+        self.wired_move
     }
 
     pub fn restarts_as(&self, keep_connections: bool) -> bool {
@@ -443,6 +451,7 @@ fn next_item(s: &mut State, m: Move) {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
+        wired_move: false,
         placing: None,
         drop: None,
         individually: Some(each),
@@ -489,6 +498,14 @@ pub fn keeps_connections(s: &State) -> Option<bool> {
 pub fn keep_connections(s: &mut State) {
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.keep_connections = true;
+        m.wired_move = false;
+    }
+}
+
+pub fn move_with_wires(s: &mut State) {
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.keep_connections = true;
+        m.wired_move = true;
     }
 }
 
@@ -673,13 +690,21 @@ fn preview_drag(s: &mut State) {
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let (dx, dy) = offset(s, m);
     let kiids = m.ids.clone();
-    let ids: Vec<String> = kiids.iter().map(Kiid::to_string).collect();
-    let end_only: Vec<String> = if m.pin_wiring() { ids.clone() } else { Vec::new() };
-    super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy, "end_only": end_only }) });
+    super::sheet_draw::show_preview(s, drag_call(&kiids, dx, dy, m.pin_wiring()));
+    s.canvases[SHEET].scene.dim_normal = !s.selected.is_empty();
     let found = super::net_collision::find(s, &kiids, dx, dy);
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.net_collision = found;
     }
+}
+
+pub fn drag_call(ids: &[Kiid], dx: i64, dy: i64, ends_only: bool) -> Call {
+    let ids: Vec<String> = ids.iter().map(Kiid::to_string).collect();
+    let mut args = json!({ "ids": ids, "dx": dx, "dy": dy });
+    if ends_only {
+        args["end_only"] = args["ids"].clone();
+    }
+    Call { command: "item.drag".into(), args }
 }
 
 pub fn warns(s: &State) -> bool {

@@ -478,6 +478,7 @@ pub struct Ui {
     pub common: Box<CommonSettings>,
     pub toolbars: Box<toolbar_config::Toolbars>,
     pub eeschema: Box<EeschemaSettings>,
+    pub move_keeps_wires: bool,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
@@ -757,6 +758,7 @@ impl State {
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
+                move_keeps_wires: crate::preferences::wires::at_start(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
@@ -4051,6 +4053,7 @@ Produce PCB")),
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
     ("craft-guides", |s| tools::guides_scene(s, [95.0, 115.0], 18.0)),
+    ("craft-rubber", |s| tools::sheet_scene_at(s, [129.54, 129.54], 12.0)),
     ("move-ratsnest", |s| {
         s.ui.view = View::Board;
         s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });

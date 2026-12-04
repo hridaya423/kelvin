@@ -6,6 +6,8 @@ pub const MODERATE: Spring = Spring::new(0.16, 0.0);
 pub const SLOW: Spring = Spring::new(0.17, 0.0);
 
 pub const BUSY_AFTER: f64 = 0.1;
+pub const PRESS_SCALE: f32 = 0.97;
+pub const DISABLED_OPACITY: f32 = 0.4;
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;
 pub const HAND_OVER: f32 = 0.32;

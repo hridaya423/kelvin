@@ -8,7 +8,7 @@ mod tests;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, mm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, ReviewArgs, mm, sch_mm};
 use kelvin_engine::core::{Author, Call, CommandError, Engine};
 use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,8 @@ pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool:
         (_, None) => Err(no_design(syntax)),
         ("summary", Some(engine)) => summary(engine, args, out).map(Started::done),
         ("find", Some(engine)) => find(engine, args, out).map(Started::done),
+        ("check", Some(engine)) if args.get("review").is_some() => review(engine, args, out).map(Started::done),
+        ("review", Some(engine)) => review(engine, args, out).map(Started::done),
         ("check", Some(engine)) => check(engine, args, out),
         ("render", Some(engine)) => render(engine, views, args, out),
         ("edit", Some(engine)) => edit(engine, args, out).map(Started::done),
@@ -71,9 +73,9 @@ pub fn start(engine: Option<&mut Engine>, views: &mut Views, docs: &[Doc], tool:
     answer.unwrap_or_else(|error| Started::Done(Err(out.error(&with_choices(tool, &given, error)))))
 }
 
-const ARG_NAMES: [&str; 27] = [
+const ARG_NAMES: [&str; 30] = [
     "of", "kind", "ref", "value", "net", "layer", "near", "radius", "box", "fields", "limit", "erc", "parts", "per_rule", "view", "focus", "violation", "sheet", "annotate", "size", "calls", "preview", "name", "args",
-    "query", "detail", "redo",
+    "query", "detail", "redo", "review", "checks", "per_check",
 ];
 const LISTED_CHOICES: usize = 4;
 
@@ -182,6 +184,18 @@ fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
         }
         Ok(Reply::text(out.text(&report, &report.next)))
     })))
+}
+
+fn review(engine: &Engine, mut args: Value, out: Out) -> Result<Reply, AxError> {
+    if let Some(map) = args.as_object_mut() {
+        match map.remove("review") {
+            None | Some(Value::Bool(true)) => {}
+            Some(other) => return Err(AxError::argument("review", format!("review is {other}; it takes true"), "pass review: true, or leave it out for DRC")),
+        }
+    }
+    let args: ReviewArgs = parse("check", args)?;
+    let review = engine.ax().review(&args)?;
+    Ok(Reply::text(out.text(&review, &review.next)))
 }
 
 fn shell_render_hints(pages: &[String], report: &mut Report) {

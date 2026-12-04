@@ -33,7 +33,7 @@ pub(super) struct Command {
     what: &'static str,
 }
 
-pub(super) const COMMANDS: [Command; 5] = [
+pub(super) const COMMANDS: [Command; 6] = [
     Command { name: "summary", tool: "summary", operand: None, flags: &[], what: "board size, layers, counts, unrouted connections, DRC and ERC totals, sheets" },
     Command { name: "inspect", tool: "summary", operand: Some("of"), flags: &[], what: "one part (U1), pad (U1.3), net (GND) or symbol in detail" },
     Command {
@@ -60,6 +60,13 @@ pub(super) const COMMANDS: [Command; 5] = [
         operand: None,
         flags: &[("erc", Flag::Switch), ("box", Flag::Box), ("near", Flag::Place), ("radius", Flag::Number), ("parts", Flag::List), ("per-rule", Flag::Integer)],
         what: "DRC on the board, a box, an area around a target or named parts; ERC with --erc",
+    },
+    Command {
+        name: "review",
+        tool: "review",
+        operand: None,
+        flags: &[("checks", Flag::List), ("per-check", Flag::Integer)],
+        what: "design review: power rails, decoupling, crystals, diff pairs, thermal reliefs, silkscreen",
     },
     Command {
         name: "render",

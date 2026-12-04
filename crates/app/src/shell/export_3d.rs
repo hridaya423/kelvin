@@ -13,6 +13,7 @@ use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
 use serde_json::{Value, json};
 
+use super::export_studio::{self, PCB3D, STUDIO_GLB, Studio};
 use super::keymap::Action;
 use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, no_preview};
 use super::State;
@@ -93,7 +94,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Writes the board and its 3D models as a STEP, glTF, XAO, BREP, PLY, STL, STPZ, U3D or PDF file.",
+    about: "Writes the board and its 3D models as a STEP, glTF, XAO, BREP, PLY, STL, STPZ, U3D, PDF or pcb2blender file.",
     labels: &[
         ("format", "Format"),
         ("variant", "Variant"),
@@ -125,6 +126,9 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
 };
 
 fn shown(values: &Value, name: &str) -> bool {
+    if let Some(studio) = Studio::chosen(values) {
+        return studio.shows(name);
+    }
     let components = values["export_components"].as_bool().unwrap_or(true);
     match name {
         "component_mode" => components,
@@ -139,7 +143,7 @@ fn format_of(args: &Value) -> (&'static str, Export3dFormat) {
 }
 
 fn suffix(values: &Value) -> Option<&'static str> {
-    Some(format_of(values).0)
+    Some(Studio::chosen(values).map_or_else(|| format_of(values).0, Studio::extension))
 }
 
 fn board_file(engine: &Engine) -> Option<PathBuf> {
@@ -190,7 +194,7 @@ fn choice(arg: &'static str, values: &[&str], chosen: usize) -> JobOption {
 }
 
 fn options(engine: &Engine) -> Vec<JobOption> {
-    let formats: Vec<&str> = FORMATS.iter().map(|(label, ..)| *label).collect();
+    let formats: Vec<&str> = FORMATS.iter().map(|(label, ..)| *label).chain([STUDIO_GLB, PCB3D]).collect();
     let tolerances: Vec<&str> = TOLERANCES.iter().map(|(label, _)| *label).collect();
     let variants = engine.design().board.as_ref().map(|_| engine.design().pcb().get_variant_names_for_ui()).unwrap_or_default();
     vec![
@@ -264,6 +268,9 @@ fn origin(engine: &Engine, job: &mut ExportPcb3d, args: &Value) {
 }
 
 fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    if let Some(studio) = Studio::chosen(args) {
+        return export_studio::run(engine, studio, args, file);
+    }
     let board = board_file(engine).ok_or("The project has no board.")?;
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
     let tolerance = TOLERANCES.iter().find(|(label, _)| args["tolerance"] == *label).map_or(TOLERANCES[0].1, |(_, mm)| *mm);

@@ -9,6 +9,7 @@ pub mod scene_dir;
 mod netlist;
 mod fab_board;
 mod export_3d;
+mod export_studio;
 mod bom;
 mod import;
 mod import_board;

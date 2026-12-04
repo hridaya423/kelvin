@@ -122,10 +122,6 @@ impl Compare {
         }
     }
 
-    pub fn page_title(&self, page: usize) -> Option<&str> {
-        self.loaded.as_ref().and_then(|loaded| loaded.pages.get(page)).map(|page| page.title.as_str())
-    }
-
     pub fn pages(&self) -> usize {
         self.loaded.as_ref().map_or(0, |loaded| loaded.pages.len())
     }

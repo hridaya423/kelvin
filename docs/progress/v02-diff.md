@@ -3,23 +3,25 @@
 Branch `lane/diff`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/diff`. Builds run on the Windows PC:
 `~/kelvin-build/pc-sh diff '<cmd>'`.
 
-## Done
+## Done, with evidence
 
-Nothing is verified yet.
+- Engine diff, reports and review pins compile. `~/kelvin-build/pc-sh diff 'cargo te -q diff::'`:
+  `test result: ok. 11 passed; 0 failed; ... 2839 filtered out`.
+- `kelvin` builds with `kelvin pcb diff` and `kelvin sch diff`.
+  `kelvin pcb diff RoyalBlue54L-Feather.kicad_pcb` on an untouched copy of the corpus board: "No differences
+  between the two versions."
 
 ## In work
 
-- Engine: item-level diff of boards and schematics in `crates/engine/src/vcs/diff/`, version resolution
-  (working tree, revisions, files), text, Markdown and JSON reports. Review pins in `vcs/review.rs`.
-  Queries `vcs.compare`, `vcs.review`; commands `vcs.pin_add`, `vcs.pin_resolve`, `vcs.pin_remove` in
-  `core/compare.rs`. First compile pending.
+- The strip renderer reuses one headless device (a device per crop cost 1.3 s on the PC).
+- App compare view `crates/app/src/vcs/compare/`: first compile.
 
 ## Remaining
 
-- Engine tests (moved and rotated part, deleted net, inner-layer change, no change, schematic connectivity).
-- `kelvin pcb diff` and `kelvin sch diff`: PNG strip and text summary.
-- Canvas overlay in `crates/render`, compare view and review mode in `crates/app`, snapshots in both themes.
-- Proof on a corpus board with real edits; switch time; harsh pass.
+- Proof on the corpus board with real edits: strips in both themes judged by eye, summary read, timing.
+- Schematic strip proof.
+- App snapshots in both themes; version switch time on jetson (under 30 ms).
+- Harsh pass: huge board, inner layer, moved and rotated part, deleted net, no changes, both themes.
 
 ## Decisions
 
@@ -31,3 +33,6 @@ Nothing is verified yet.
   does not read it and no KiCad file changes.
 - Agents reach the diff and the pins through the engine registry (`vcs.*`), so the MCP server exposes them
   without a change in `crates/cli`.
+- The compare view takes over the window and is read-only: editing keys and actions do nothing while it is
+  open. Dialogs (quit, save) still show over it.
+- The compare view reads the saved files for "Working copy" and says so when the document has unsaved edits.

@@ -32,7 +32,7 @@ mod worker_tests;
 
 pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
 pub use loan::{keep_warm, run_pending_move, take_moved};
-use loan::{Waiting, cancel_lent, deferred, forget_ended, lent, send_move, start_lent, wait};
+use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
 pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};
 pub use worker::Worker;
 use crate::shell::palette::form::Creating;
@@ -112,6 +112,7 @@ pub struct Route {
     waiting: VecDeque<Waiting>,
     replay_at: Option<usize>,
     dropping: bool,
+    closing: Option<&'static str>,
     generation: Option<u64>,
     bridge: Option<Preview>,
 }
@@ -675,7 +676,7 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
             if let Some(applied) = &step.applied {
                 s.refresh_after(&applied.diff);
                 if !s.rebuilding_board() {
-                    board_installed(s);
+                    board_installed(s, true);
                 }
             }
             if let Some(note) = step.note {
@@ -749,7 +750,11 @@ fn begin(s: &mut State) {
 }
 
 pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
-    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) || lent(s) {
+    if lent(s) {
+        wait(s, Waiting::Prime(point, mods));
+        return;
+    }
+    if route(s).is_some_and(|r| r.routing || r.starting.is_some()) {
         return;
     }
     moved(s, point, mods);
@@ -760,15 +765,21 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     moved_to(s, point, mods, true)
 }
 
-fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
-    forget_ended(s);
+fn snapped(s: &mut State, point: [f32; 2], mods: Mods) -> Option<V2> {
     let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
     let kind = if route(s).is_some_and(|r| r.placing_via) { GridHelperGrids::Vias } else { GridHelperGrids::Wires };
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, kind);
-    let Some(r) = route(s) else { return false };
+    let r = route(s)?;
     r.snapper = snapper;
     r.cursor = Some((cursor, anchor));
     r.moved = r.dragging;
+    Some(cursor)
+}
+
+fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
+    forget_ended(s);
+    let Some(cursor) = snapped(s, point, mods) else { return false };
+    let Some(r) = route(s) else { return false };
     let (routing, lent) = (r.routing || r.starting.is_some(), !r.dragging && !r.looping);
     if routing {
         let args = json!({ "at": at(s, cursor) });
@@ -803,6 +814,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         }
         Phase::Up if d.cancelled() => {}
         Phase::Up if lent(s) => wait(s, Waiting::Release(*d, mods)),
+        Phase::Up if fix_lent(s, [d.x, d.y], mods, d.clicks) => {}
         Phase::Up => {
             moved_to(s, [d.x, d.y], mods, false);
             let Some(r) = route(s) else { return };
@@ -872,10 +884,12 @@ pub fn rebuilds_beside(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if !r.dragging && !r.looping)
 }
 
-pub fn board_installed(s: &mut State) {
+pub fn board_installed(s: &mut State, settled: bool) {
     let Some(r) = route(s) else { return };
-    r.bridge = None;
-    let hidden = r.preview.hidden.clone();
+    if settled {
+        r.bridge = None;
+    }
+    let hidden: Vec<Kiid> = r.bridge.iter().flat_map(|bridge| &bridge.hidden).chain(&r.preview.hidden).copied().collect();
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.hide(&mut s.canvases[BOARD].scene, &hidden);
     }

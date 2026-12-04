@@ -409,6 +409,7 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, width: f32) -> El {
     let now = compare.focus.and_then(|focus| placed.iter().position(|&at| at == focus));
     let counter = match now {
         Some(at) => format!("{} of {}", at + 1, placed.len()),
+        None if placed.len() == 1 => "1 place".to_string(),
         None => format!("{} places", placed.len()),
     };
     let steps = (!placed.is_empty()).then(|| pill(c)

@@ -98,11 +98,11 @@ fn allowed(around: &Around, r: Rect) -> bool {
         })
 }
 
-fn cost(around: &Around, r: Rect, spot: Spot) -> f32 {
+fn cost(around: &Around, r: Rect, spot: Spot, held: bool) -> f32 {
     let cursor = around.cursor;
     let away = (r[0] - cursor[0]).max(cursor[0] - r[2]).max(0.0).hypot((r[1] - cursor[1]).max(cursor[1] - r[3]).max(0.0));
     let targets = around.targets.iter().filter(|&&pad| overlaps(r, grown(pad, TARGET_CLEAR))).count() as f32;
-    let pads: f32 = around.pads.iter().map(|&pad| (shared(r, pad) * PAD_COST_PER_AREA).min(PAD_COST_CAP)).sum();
+    let pads: f32 = if held { 0.0 } else { around.pads.iter().map(|&pad| (shared(r, pad) * PAD_COST_PER_AREA).min(PAD_COST_CAP)).sum() };
     let length = around.heading[0].hypot(around.heading[1]);
     let ahead = if length <= f32::EPSILON {
         0.0
@@ -115,7 +115,7 @@ fn cost(around: &Around, r: Rect, spot: Spot) -> f32 {
         AHEAD_COST * ((facing - 0.2) / 0.8).max(0.0) + if blocks { AHEAD_COST } else { 0.0 }
     };
     let loose = if matches!(spot, Spot::Fixed(_)) { OFF_THE_CURSOR_COST } else { 0.0 };
-    away + targets * TARGET_COST + pads + ahead + loose
+    away + targets * TARGET_COST + pads + ahead + loose - if held { HOLD } else { 0.0 }
 }
 
 pub fn place(around: &Around, size: [f32; 2], held: Option<Spot>) -> Option<(Spot, Rect)> {
@@ -123,7 +123,7 @@ pub fn place(around: &Around, size: [f32; 2], held: Option<Spot>) -> Option<(Spo
     let mut consider = |spot: Spot| {
         let r = rect_at(around, spot, size);
         if allowed(around, r) {
-            let price = cost(around, r, spot) - if held == Some(spot) { HOLD } else { 0.0 };
+            let price = cost(around, r, spot, held == Some(spot));
             if best.is_none_or(|(least, ..)| price < least) {
                 best = Some((price, spot, r));
             }

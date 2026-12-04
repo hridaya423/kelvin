@@ -64,6 +64,15 @@ fn it_keeps_its_place_while_the_cursor_wavers_and_leaves_it_when_it_must() {
 }
 
 #[test]
+fn pads_sliding_under_a_held_card_do_not_move_it() {
+    let mut around = open();
+    let (held, first) = placed(&around, None);
+    around.pads = vec![grown(first, -8.0)];
+    assert_eq!(placed(&around, Some(held)).0, held);
+    assert_ne!(placed(&around, None).0, held, "a card with no place yet keeps off pads");
+}
+
+#[test]
 fn with_every_place_taken_there_is_no_card_rather_than_one_over_the_head() {
     let mut around = open();
     around.panels = vec![[0.0, 0.0, 1440.0, 872.0]];

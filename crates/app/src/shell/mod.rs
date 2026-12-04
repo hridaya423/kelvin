@@ -926,6 +926,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        self.agents_forget_project();
         self.finish_saving();
         self.rebuilding = None;
         self.board_waiting = None;
@@ -3501,7 +3502,7 @@ fn propose_move(s: &mut State) {
     let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
     s.agents.sessions.push((1, "Agent".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], reply);
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, reply);
     s.agent_status("item move".into());
 }
 

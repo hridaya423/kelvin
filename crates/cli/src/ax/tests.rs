@@ -1,0 +1,342 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use kelvin_engine::ax::{Doc, Hint, engine_docs, mm};
+use kelvin_engine::core::Engine;
+use serde_json::{Map, Value, json};
+
+use super::shell::{COMMANDS, parse_flags};
+use super::{Format, Out, Syntax, Views, call};
+
+fn copied(project: &str, test: &str, board: impl Fn(String) -> String) -> PathBuf {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
+    let dir = std::env::temp_dir().join(format!("kelvin-ax-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        let path = entry.path();
+        let target = dir.join(entry.file_name());
+        if path.extension().is_some_and(|ext| ext == "kicad_pcb") {
+            std::fs::write(&target, board(std::fs::read_to_string(&path).unwrap())).unwrap();
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
+    dir.join(format!("{project}.kicad_pro"))
+}
+
+struct Crawl {
+    engine: Engine,
+    views: Views,
+    docs: Vec<Doc>,
+    syntax: Syntax,
+    ran: HashSet<(u64, String)>,
+    followed: usize,
+    failures: Vec<String>,
+}
+
+impl Crawl {
+    fn new(project: &PathBuf, syntax: Syntax) -> Crawl {
+        Crawl { engine: Engine::open(project).unwrap(), views: Views::default(), docs: engine_docs(), syntax, ran: HashSet::new(), followed: 0, failures: Vec::new() }
+    }
+
+    fn ask(&mut self, tool: &str, args: &Value) -> Result<Value, Value> {
+        let mut args = args.clone();
+        args.as_object_mut().expect("arguments are a map").insert("format".into(), json!("json"));
+        match call(Some(&mut self.engine), &mut self.views, &self.docs, tool, args, self.syntax) {
+            Ok(reply) => Ok(serde_json::from_str(&reply.text).unwrap_or_else(|_| panic!("{tool} replies in JSON: {}", reply.text))),
+            Err(error) => Err(serde_json::from_str(&error).unwrap_or_else(|_| panic!("{tool} fails in JSON: {error}"))),
+        }
+    }
+
+    fn seed(&mut self, tool: &str, args: Value) {
+        self.visit("seed", tool, &args, 2, false);
+    }
+
+    fn visit(&mut self, origin: &str, tool: &str, args: &Value, depth: usize, from_hint: bool) {
+        let label = format!("{tool} {args}");
+        let reads = !matches!(tool, "edit" | "undo" | "save");
+        if from_hint && reads && !self.ran.insert((self.engine.revision(), label.clone())) {
+            return;
+        }
+        let (next, failed) = match self.ask(tool, args) {
+            Ok(reply) => (reply["next"].clone(), None),
+            Err(error) => (error["next"].clone(), Some(error)),
+        };
+        if let Some(error) = &failed {
+            let hint = error["hint"].as_str().unwrap_or_default();
+            if hint.contains('{') {
+                self.failures.push(format!("{label}\n  the error hint holds a call in prose: {hint}"));
+            }
+            if from_hint {
+                self.failures.push(format!("{origin}\n  -> {label}\n  -> {error}"));
+            }
+        }
+        if depth == 0 {
+            return;
+        }
+        for hint in next.as_array().into_iter().flatten() {
+            self.followed += 1;
+            let (tool, args) = (hint["tool"].as_str().expect("a hint names its tool"), &hint["args"]);
+            match self.printed(tool, args) {
+                Ok((tool, args)) => self.visit(&label, &tool, &args, depth - 1, true),
+                Err(problem) => self.failures.push(format!("{label}\n  -> {problem}")),
+            }
+        }
+    }
+
+    fn printed(&self, tool: &str, args: &Value) -> Result<(String, Value), String> {
+        let leak = |text: &str| -> &'static str { Box::leak(text.to_owned().into_boxed_str()) };
+        let hint = Hint { tool: leak(tool), why: "", args: args.as_object().expect("hint arguments are a map").iter().map(|(name, value)| (leak(name), value.clone())).collect() };
+        let text = Out { format: Format::Toon, syntax: self.syntax }.call(&hint);
+        let read = match self.syntax {
+            Syntax::Mcp => mcp_call(&text)?,
+            Syntax::Shell => shell_call(&text)?,
+        };
+        if read.0 != tool || !same(&read.1, args) {
+            return Err(format!("the hint {text:?} reads back as {read:?}, not {tool} {args}"));
+        }
+        Ok(read)
+    }
+}
+
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(key, value)| y.get(key).is_some_and(|other| same(value, other))),
+        _ => a == b,
+    }
+}
+
+fn mcp_call(text: &str) -> Result<(String, Value), String> {
+    let (tool, rest) = text.split_once(' ').unwrap_or((text, ""));
+    if rest.is_empty() {
+        return Ok((tool.to_owned(), json!({})));
+    }
+    let mut flow = Flow { text: rest, at: 0 };
+    let args = flow.value()?;
+    if flow.at != rest.len() || !args.is_object() {
+        return Err(format!("{text:?} is not one call"));
+    }
+    Ok((tool.to_owned(), args))
+}
+
+struct Flow<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl Flow<'_> {
+    fn rest(&self) -> &str {
+        &self.text[self.at..]
+    }
+
+    fn eat(&mut self, c: char) -> bool {
+        self.at += self.rest().len() - self.rest().trim_start().len();
+        let found = self.rest().starts_with(c);
+        if found {
+            self.at += 1;
+        }
+        found
+    }
+
+    fn value(&mut self) -> Result<Value, String> {
+        let text = self.text;
+        let unclosed = move || format!("an unclosed list in {text:?}");
+        if self.eat('{') {
+            let mut map = Map::new();
+            if self.eat('}') {
+                return Ok(Value::Object(map));
+            }
+            loop {
+                let key = self.word();
+                if !self.eat(':') {
+                    return Err(format!("no colon after {key:?} in {:?}", self.text));
+                }
+                map.insert(key, self.value()?);
+                if self.eat(',') {
+                    continue;
+                }
+                return if self.eat('}') { Ok(Value::Object(map)) } else { Err(unclosed()) };
+            }
+        }
+        if self.eat('[') {
+            let mut items = Vec::new();
+            if self.eat(']') {
+                return Ok(Value::Array(items));
+            }
+            loop {
+                items.push(self.value()?);
+                if self.eat(',') {
+                    continue;
+                }
+                return if self.eat(']') { Ok(Value::Array(items)) } else { Err(unclosed()) };
+            }
+        }
+        if self.rest().starts_with('"') {
+            let mut stream = serde_json::Deserializer::from_str(self.rest()).into_iter::<Value>();
+            let value = stream.next().ok_or("an empty string")?.map_err(|error| error.to_string())?;
+            self.at += stream.byte_offset();
+            return Ok(value);
+        }
+        let word = self.word();
+        if word.is_empty() {
+            return Err(format!("no value at byte {} of {:?}", self.at, self.text));
+        }
+        Ok(serde_json::from_str(&word).unwrap_or(Value::String(word)))
+    }
+
+    fn word(&mut self) -> String {
+        self.at += self.rest().len() - self.rest().trim_start().len();
+        let end = self.rest().find([',', ':', ']', '}', ' ']).unwrap_or(self.rest().len());
+        let word = self.rest()[..end].to_owned();
+        self.at += end;
+        word
+    }
+}
+
+fn shell_words(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut quoted, mut escaped, mut any) = (Vec::new(), String::new(), false, false, false);
+    for c in line.chars() {
+        match c {
+            _ if escaped => {
+                word.push(c);
+                escaped = false;
+            }
+            '\\' if !quoted => escaped = true,
+            '\'' => {
+                quoted = !quoted;
+                any = true;
+            }
+            ' ' if !quoted => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            c => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+fn shell_call(text: &str) -> Result<(String, Value), String> {
+    let words = shell_words(text);
+    let [kelvin, ax, verb, rest @ ..] = words.as_slice() else { return Err(format!("{text:?} is not a kelvin ax line")) };
+    if (kelvin.as_str(), ax.as_str()) != ("kelvin", "ax") {
+        return Err(format!("{text:?} is not a kelvin ax line"));
+    }
+    let command = COMMANDS.iter().find(|command| command.name == verb).ok_or_else(|| format!("{text:?}: the shell has no command {verb}"))?;
+    let parsed = parse_flags(Some(command), rest).map_err(|error| format!("{text:?}: {error}"))?;
+    Ok((command.tool.to_owned(), Value::Object(parsed.args)))
+}
+
+fn reads_back(syntax: Syntax, hint: Hint) -> (String, Value) {
+    let text = Out { format: Format::Toon, syntax }.call(&hint);
+    match syntax {
+        Syntax::Mcp => mcp_call(&text),
+        Syntax::Shell => shell_call(&text),
+    }
+    .unwrap()
+}
+
+#[test]
+fn printed_calls_read_back_as_the_same_call() {
+    let tricky = ["/VPP{slash}MCLR", "-12V", "a b, c: d", "05", "true", "U1.8", "\"quoted\"", "it's"];
+    for name in tricky {
+        let hint = Hint::new("find", "").arg("near", name).arg("radius", 0.5).arg("fields", json!(["net", "id"])).arg("box", json!([1.5, -2, 3e-3, 4]));
+        let args = json!({ "near": name, "radius": 0.5, "fields": ["net", "id"], "box": [1.5, -2, 3e-3, 4] });
+        for syntax in [Syntax::Mcp, Syntax::Shell] {
+            let (tool, read) = reads_back(syntax, hint.clone());
+            assert!(tool == "find" && same(&read, &args), "{syntax:?} {name}: {read}");
+        }
+    }
+    let (tool, read) = reads_back(Syntax::Mcp, Hint::new("edit", "").arg("calls", json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }])));
+    assert_eq!((tool.as_str(), read), ("edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }] })));
+}
+
+#[test]
+fn every_hint_runs_as_written() {
+    let project = copied("pic_programmer", "hints", |board| board);
+    let mut mcp = Crawl::new(&project, Syntax::Mcp);
+    let (x, y) = {
+        let board = &mcp.engine.design().board.as_ref().unwrap().1;
+        let u1 = board.footprints.iter().find(|footprint| footprint.reference() == "U1").unwrap();
+        (mm(u1.pos.x.into()), mm(u1.pos.y.into()))
+    };
+    let moved = json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }]);
+    let seeds = [
+        ("summary", json!({})),
+        ("summary", json!({ "of": "U1" })),
+        ("summary", json!({ "of": "U1.8" })),
+        ("summary", json!({ "of": "GND" })),
+        ("find", json!({})),
+        ("find", json!({ "kind": "net" })),
+        ("find", json!({ "kind": "track", "ref": "U1" })),
+        ("find", json!({ "kind": "via" })),
+        ("find", json!({ "kind": "symbol", "ref": "R*" })),
+        ("find", json!({ "ref": "C*", "net": "/pic_sockets/VCC_PIC", "near": "U1.8" })),
+        ("find", json!({ "near": [x, y] })),
+        ("find", json!({ "near": "U1" })),
+        ("find", json!({ "near": "GND", "radius": 1 })),
+        ("find", json!({ "kind": "pad", "ref": "ZZ*" })),
+        ("check", json!({ "parts": ["U1"] })),
+        ("check", json!({ "near": "U1", "radius": 3 })),
+        ("check", json!({ "erc": true, "per_rule": 1 })),
+        ("check", json!({ "per_rule": 1 })),
+        ("render", json!({ "focus": "U1" })),
+        ("edit", json!({ "preview": true, "calls": moved })),
+        ("edit", json!({ "calls": moved })),
+        ("search", json!({ "query": "move item" })),
+        ("query", json!({ "name": "item.properties", "args": { "id": "U1" } })),
+        ("summary", json!({ "of": "NOPE" })),
+        ("summary", json!({ "of": "U1.99" })),
+        ("find", json!({ "kind": "zone", "ref": "U1" })),
+        ("find", json!({ "kind": "symbol", "layer": "F.Cu" })),
+        ("find", json!({ "near": "/NOT_A_NET" })),
+        ("check", json!({ "radius": 2 })),
+        ("render", json!({ "violation": 999 })),
+        ("render", json!({ "focus": "NOPE" })),
+        ("edit", json!({ "calls": [{ "command": "item.nope", "args": {} }] })),
+        ("edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": "3 parsecs" } }] })),
+        ("edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["GND"], "dx": 1 } }] })),
+        ("query", json!({ "name": "nope" })),
+        ("query", json!({ "name": "item.properties", "args": { "nope": 1 } })),
+    ];
+    for (tool, args) in seeds {
+        mcp.seed(tool, args);
+    }
+    let twin = copied("pic_programmer", "hints-twin", |board| board.replacen("(property \"Reference\" \"R2\"", "(property \"Reference\" \"R1\"", 1));
+    let mut twins = Crawl::new(&twin, Syntax::Mcp);
+    for (tool, args) in [
+        ("summary", json!({ "of": "R1" })),
+        ("find", json!({ "near": "R1" })),
+        ("check", json!({ "parts": ["R1"] })),
+        ("render", json!({ "focus": "R1" })),
+        ("edit", json!({ "preview": true, "calls": [{ "command": "item.move", "args": { "ids": ["R1"], "dx": 1 } }] })),
+    ] {
+        twins.seed(tool, args);
+    }
+    let mut shell = Crawl::new(&project, Syntax::Shell);
+    for (tool, args) in [
+        ("summary", json!({})),
+        ("summary", json!({ "of": "U1" })),
+        ("summary", json!({ "of": "NOPE" })),
+        ("find", json!({ "near": "U1" })),
+        ("find", json!({ "ref": "C*", "net": "/pic_sockets/VCC_PIC", "near": "U1.8" })),
+        ("check", json!({ "parts": ["U1"] })),
+        ("check", json!({ "erc": true, "per_rule": 1 })),
+    ] {
+        shell.seed(tool, args);
+    }
+    let failures: Vec<String> = [&mcp, &twins, &shell].iter().flat_map(|crawl| crawl.failures.clone()).collect();
+    assert!(failures.is_empty(), "{} hints failed:\n{}", failures.len(), failures.join("\n"));
+    assert!(mcp.followed > 50 && twins.followed >= 10 && shell.followed > 20, "followed {} {} {}", mcp.followed, twins.followed, shell.followed);
+    for path in [project, twin] {
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+}

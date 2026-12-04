@@ -55,6 +55,7 @@ pub fn open_new(s: &mut State) {
 }
 
 fn install(s: &mut State, engine: Engine, path: &Path) {
+    s.agents_forget_project();
     s.doc.project = engine.design().drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     s.engine = Some(engine);
     s.ds = Some(Box::new(Editor {

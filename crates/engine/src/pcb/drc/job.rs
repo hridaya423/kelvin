@@ -127,7 +127,8 @@ fn visible_layers(board: &Board, prl: &Path) -> Lset {
     Lset(bits.unwrap_or(u128::MAX))
 }
 
-struct BoardSettings {
+#[derive(Clone)]
+pub struct BoardSettings {
     design: BoardDesignSettings,
     net_settings: NetSettings,
     visible_layers: Lset,
@@ -142,6 +143,10 @@ impl BoardSettings {
             visible_layers: visible_layers(board, &full.with_extension("kicad_prl")),
             footprint_libraries: FootprintLibraries::load(full.parent().unwrap_or(Path::new(""))),
         }
+    }
+
+    pub fn for_board(path: &Path, board: &Board, project: Option<&ProjectFile>) -> BoardSettings {
+        BoardSettings::load(project, board, &absolute(path))
     }
 }
 
@@ -168,18 +173,23 @@ impl DrcBoard {
             },
             || cache_zone_triangulations(&board),
         );
-        Ok(DrcBoard::with_settings(path, board, project, settings))
+        Ok(DrcBoard::with_settings(path, board, project, settings, false))
     }
 
     pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
         let (settings, ()) = rayon::join(|| BoardSettings::load(project.as_ref(), &board, &full), || cache_zone_triangulations(&board));
-        DrcBoard::with_settings(path, board, project, settings)
+        DrcBoard::with_settings(path, board, project, settings, false)
     }
 
-    fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings) -> DrcBoard {
+    pub fn with_loaded_settings(path: &Path, board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool) -> DrcBoard {
+        cache_zone_triangulations(&board);
+        DrcBoard::with_settings(path, board, project, settings, keep_nets)
+    }
+
+    fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool) -> DrcBoard {
         let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
-        let connectivity = build_connectivity(&mut board);
+        let connectivity = if keep_nets { ConnectivityData::build_keeping_nets(&mut board) } else { build_connectivity(&mut board) };
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);
@@ -218,10 +228,14 @@ impl DrcBoard {
 
     pub fn rebuild_connectivity(&mut self) {
         self.connectivity = ConnectivityData::default();
-        let board = &mut self.board;
-        let mut connectivity = ConnectivityData::build(board);
+        self.connectivity = ConnectivityData::build(&mut self.board);
+        self.find_isolated_islands();
+        self.state.unconnected = self.connectivity.unconnected_edges();
+    }
+
+    pub fn find_isolated_islands(&mut self) {
         let mut map = BTreeMap::new();
-        for (index, zone) in board.zones.iter().enumerate() {
+        for (index, zone) in self.board.zones.iter().enumerate() {
             if !zone.is_rule_area && zone.teardrop_type == TeardropType::None {
                 let layers: &mut BTreeMap<_, _> = map.entry(index as u32).or_default();
                 for layer in zone.layers.seq() {
@@ -229,10 +243,8 @@ impl DrcBoard {
                 }
             }
         }
-        connectivity.fill_isolated_islands_map(board, &mut map);
-        self.state.unconnected = connectivity.unconnected_edges();
+        self.connectivity.fill_isolated_islands_map(&mut self.board, &mut map);
         self.state.isolated_islands = map;
-        self.connectivity = connectivity;
     }
 
     pub fn expr_board(&self) -> ExprBoard<'_> {

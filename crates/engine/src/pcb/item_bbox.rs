@@ -9,6 +9,7 @@ use crate::geom::V2;
 
 use super::board::Board;
 use super::connectivity::items::zone_bbox;
+use super::dimension_geom::dimension_bbox;
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::item_polygons::geom_angle;
@@ -96,7 +97,8 @@ pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Draw
         Drawing::Table(table) => table_bbox(table, max_error),
         Drawing::Target(target) => target_bbox(target),
         Drawing::Barcode(barcode) => barcode.bounding_box(board, footprint),
-        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Dimension(dimension) => dimension_bbox(board, footprint, dimension),
+        Drawing::ReferenceImage(_) => return None,
     })
 }
 

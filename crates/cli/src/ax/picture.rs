@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use kelvin_engine::ax::{AxError, CheckArgs, CheckJob, Checked, Fault, Hint, Report, Violation, drawing_box, mm, sch_mm};
+use kelvin_engine::ax::{AxError, CheckArgs, CheckJob, Checked, Fault, Hint, Report, Violation, mm, sch_mm};
 use kelvin_engine::core::Engine;
 use kelvin_engine::font::{Glyph, Metrics, TextAttributes, get_font};
 use kelvin_engine::geom::V2;
@@ -10,7 +10,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::item_bbox::track_bbox;
+use kelvin_engine::pcb::item_bbox::{drawing_bbox, track_bbox};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
@@ -357,7 +357,7 @@ fn unknown(name: &str, symbol: bool) -> AxError {
 }
 
 fn content_box(board: &Board, names: &kelvin_engine::ax::Names) -> Option<Box2I> {
-    let boxes = names.whole_boxes(board).iter().copied().chain(board.tracks.iter().map(|track| track_bbox(board, track))).chain(board.drawings.iter().filter_map(|drawing| drawing_box(board, None, drawing)));
+    let boxes = names.whole_boxes(board).iter().copied().chain(board.tracks.iter().map(|track| track_bbox(board, track))).chain(board.drawings.iter().filter_map(|drawing| drawing_bbox(board, None, drawing)));
     boxes.reduce(|mut hull, bbox| *hull.merge(&bbox))
 }
 

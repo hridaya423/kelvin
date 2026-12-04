@@ -19,7 +19,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check lists every violation that the whole-board check marks inside the area, and the violations of items that cross the area next to it; a `parts` check lists every violation its items take part in. KiCad stops a rule at 199 violations on the whole board (`capped`); a scoped check counts past it.",
+        description: "Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).",
         schema: check_schema,
     },
     ToolDef {

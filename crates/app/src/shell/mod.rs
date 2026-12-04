@@ -922,6 +922,13 @@ pub fn setup(s: &mut State, waker: Waker) {
 
 impl State {
     #[cfg(test)]
+    pub(crate) fn save_in_background_for_test(&mut self) -> bool {
+        self.waker = Some(std::sync::Arc::new(|| {}));
+        self.first_frame = true;
+        self.save() && self.saving.is_some()
+    }
+
+    #[cfg(test)]
     pub(crate) fn open_for_test(&mut self, path: &std::path::Path) {
         self.install(open::open(path, self.look(), None).unwrap());
     }

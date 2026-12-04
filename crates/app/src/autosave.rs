@@ -269,6 +269,9 @@ impl State {
         let manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
         manager.remove_autosave_files_of(&sources);
         self.autosave.due = None;
+        if !engine.modified().is_empty() {
+            self.autosave.done_at_revision = None;
+        }
         let tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
             .into_iter()
             .filter(|(extension, ..)| saved.iter().any(|file| file.extension().is_some_and(|ext| ext == *extension)))
@@ -519,6 +522,33 @@ mod tests {
         let (again, _) = asked_on_open(&directory);
         assert!(!again.confirm.is_open(), "a restore is not offered twice");
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn an_edit_made_while_a_save_is_still_writing_is_autosaved_again_and_offered_after_a_kill() {
+        let Some(directory) = copied_pic("history-during-save") else { return };
+        let mut s = opened(&directory);
+        retitle(&mut s, "Being saved");
+        assert!(s.save_in_background_for_test(), "the write is still in the background");
+        retitle(&mut s, "Edited during the save");
+        autosave_now(&mut s, 0.0);
+        s.finish_saving();
+        s.finish_autosave_for_test();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        autosave_now(&mut s, 10_000.0);
+        std::mem::forget(s);
+
+        let (mut s, _) = asked_on_open(&directory);
+        assert!(s.confirm.is_open(), "the edit that the save did not hold is offered");
+        answer(&mut s, Reply::Yes);
+        assert!(schematic(&directory).contains("Edited during the save"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn autosave_now(s: &mut State, now: f64) {
+        s.autosave_tick(now);
+        s.autosave_tick(now + 5_000.0);
+        s.finish_autosave_for_test();
     }
 
     #[test]

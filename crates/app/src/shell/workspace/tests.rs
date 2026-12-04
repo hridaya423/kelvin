@@ -213,3 +213,36 @@ fn a_pasted_circuit_is_linked_to_its_new_symbols_with_nets_and_one_undo_step() {
     s.run(super::super::keymap::Action::Undo);
     assert_eq!(footprint_count(&s), before.0);
 }
+
+#[test]
+fn with_a_window_the_board_update_check_runs_on_the_engine_thread() {
+    let file = demo_copy("pic_programmer", "away");
+    let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(&file, s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Board);
+    });
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.state.first_frame = true;
+    rt.update(|s: &mut State, _| s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) }));
+    let mut edited = false;
+    let mut checked_away = false;
+    for _ in 0..20_000 {
+        rt.frame(if rt.state.away.is_some() { 1.0e-6 } else { 1.0 / 60.0 });
+        if rt.state.away.is_some() {
+            checked_away |= edited;
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        edited |= rt.state.sync.stale;
+        if sync::pending(&rt.state) > 0 {
+            break;
+        }
+    }
+    assert!(edited, "the edit marks the board update stale");
+    assert!(checked_away, "the dry run leaves the window thread");
+    assert!(rt.state.sync.changes.iter().any(|change| change.shown().contains("4k7")), "{:?}", rt.state.sync.changes);
+}

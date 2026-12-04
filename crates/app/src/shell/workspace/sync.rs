@@ -1,9 +1,10 @@
 use std::time::Instant;
 
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{BatchError, Call};
 use rune::{Cursor, El, col, el, row, text};
 use serde_json::{Value, json};
 
+use super::super::engine_away::{Preview, Returned};
 use super::super::keymap::Action;
 use super::super::open::Opening;
 use super::super::{State, View, chrome};
@@ -15,7 +16,7 @@ pub const COMMAND: &str = "board.update_from_schematic";
 
 pub struct Sync {
     checked: bool,
-    stale: bool,
+    pub(in super::super) stale: bool,
     stale_at: Option<f64>,
     pub changes: Vec<Change>,
     pub problem: Option<String>,
@@ -91,14 +92,26 @@ pub fn poll(s: &mut State, now: f64) -> bool {
 }
 
 fn check(s: &mut State) {
-    let started = Instant::now();
     let call = Call { command: COMMAND.into(), args: json!({ "dry_run": true }) };
-    let Some(engine) = s.engine.as_mut() else { return };
-    let result = engine.preview_batch_output(&[call]);
-    s.sync.check_ms = started.elapsed().as_secs_f64() * 1000.0;
     (s.sync.checked, s.sync.stale, s.sync.stale_at) = (true, false, None);
+    if s.may_go_away() {
+        s.send_away(Preview::None, None, move |engine| {
+            let started = Instant::now();
+            let result = engine.preview_batch_output(&[call]).map(|(_, output)| output);
+            Returned::SyncChecked(Box::new(result), started.elapsed().as_secs_f64() * 1000.0)
+        });
+        return;
+    }
+    let started = Instant::now();
+    let Some(engine) = s.engine.as_mut() else { return };
+    let result = engine.preview_batch_output(&[call]).map(|(_, output)| output);
+    checked(s, result, started.elapsed().as_secs_f64() * 1000.0);
+}
+
+pub(in super::super) fn checked(s: &mut State, result: Result<Vec<Value>, BatchError>, ms: f64) {
+    s.sync.check_ms = ms;
     match result {
-        Ok((_, output)) => {
+        Ok(output) => {
             let (actions, problems) = changes_of(output.first().unwrap_or(&Value::Null));
             s.sync.problem = problems.iter().find(|row| row.severity == "error").map(|row| row.message.clone());
             s.sync.changes = actions;

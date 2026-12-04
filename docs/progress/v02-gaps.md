@@ -27,6 +27,8 @@ Done:
 3. Phase 3: checked which items were done (incremental propagation, zero-JSON courtyard query, edit spikes off the UI thread); measured chunked tracks (not the cost, not built) and traced `virtual-fill` (not reproduced in jetson gestures, two older frames found, not fixed).
 4. Turntable from the app's button: runs end to end headless, 120 frames and an MP4; framing fixed so the board stays in every frame.
 
+Checks after `git merge v02` (PC, drive C, 2026-12-04 ~22:00): `cargo check --workspace --all-targets` exit 0; `cargo xtask comments` 0 forbidden; `kelvin-engine` `stock:: impedance_targets` 8 passed; `kelvin-cli` `stackup::tests` 1 passed; `kelvin-app` `viewer3d::studio` 4 passed. Not run: the whole app and engine suites (the orchestrator's slot). `v02`'s `Cargo.lock` lacks a `skrifa` line that cargo adds on build; left to the orchestrator.
+
 Remaining (with reasons):
 
 - `virtual-fill`: a fix needs a profile of the 52.8 ms inspector fill frame (pic_programmer selection) and a change in Rune's fill or the inspector's row build; not started.

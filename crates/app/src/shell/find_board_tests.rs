@@ -13,7 +13,7 @@ fn words(s: &State) -> String {
 
 #[test]
 fn common_interactive_findnext_and_findprevious_walk_the_hits_of_the_board_find_bar_and_wrap() {
-    let Some((directory, mut s)) = board_copy("find-next") else { return crate::test_skip::skipped() };
+    let (directory, mut s) = board_copy("find-next");
     for (action, id) in [(Action::FindNext, "common.Interactive.findNext"), (Action::FindPrevious, "common.Interactive.findPrevious")] {
         let binding = s.keymap.binding(action);
         assert_eq!((binding.id, binding.scope), (id, Scope::Everywhere));

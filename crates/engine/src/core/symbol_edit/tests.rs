@@ -64,7 +64,7 @@ fn a_new_symbol_with_pins_saves_and_undo_gives_back_the_file() {
     assert!(text.contains("(symbol \"R_1_1_1\""), "{text}");
     assert!(text.contains("(symbol \"R_1_0_1\""), "{text}");
     let reread = Engine::open(&path).unwrap();
-    assert_eq!(crate::sch::write_symbol_lib(&reread.design().library_view("Lib").unwrap()), text);
+    assert_eq!(crate::richio::text_mode(&crate::sch::write_symbol_lib(&reread.design().library_view("Lib").unwrap())), text);
     while engine.undo().is_some() {}
     assert_eq!(lib_text(&engine), before);
 }

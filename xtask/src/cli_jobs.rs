@@ -703,7 +703,6 @@ fn without_clock(text: &str) -> String {
 #[derive(Default)]
 struct Masks {
     counts: BTreeMap<String, usize>,
-    crlf_as_lf: bool,
 }
 
 fn le(bytes: &[u8], at: usize, width: usize) -> Option<usize> {
@@ -757,8 +756,7 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         bytes
     };
     let Ok(text) = std::str::from_utf8(bytes) else { return bytes.to_vec() };
-    let text = if masks.crlf_as_lf { text.replace("\r\n", "\n") } else { text.to_string() };
-    let text = crate::fab_export::canonical_fab_output(text);
+    let text = crate::fab_export::canonical_fab_output(text.to_string());
     let mut lines: Vec<String> = Vec::new();
     for line in same_run_directory(&text).split('\n') {
         let line = line.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);
@@ -961,7 +959,6 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
             continue;
         };
         let _ = fs::remove_dir_all(&work);
-        masks.crlf_as_lf = !case.job.ends_with("upgrade");
         let mut reordered = Vec::new();
         let in_jobset = case.job == "jobset run";
         let reorderable = |path: &str| case.job == "pcb drc" || case.job == "sch erc" || in_jobset && (path.starts_with("out/drc/") || path == "out/erc.rpt");

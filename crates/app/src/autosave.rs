@@ -475,7 +475,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    fn pic_path() -> &'static str {
+        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+    }
 
     fn opened(directory: &Path) -> State {
         let mut s = State::blank();
@@ -486,7 +488,7 @@ mod tests {
 
     #[test]
     fn an_edit_is_written_as_an_autosave_file_and_the_next_open_offers_it_and_restore_brings_it_back() {
-        let Some(source) = Path::new(PIC).parent().filter(|source| source.is_dir()) else { return crate::test_skip::skipped() };
+        let source = Path::new(pic_path()).parent().unwrap();
         let directory = scratch("recovery");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
@@ -513,13 +515,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    fn copied_pic(name: &str) -> Option<PathBuf> {
-        let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+    fn copied_pic(name: &str) -> PathBuf {
+        let source = Path::new(pic_path()).parent().unwrap();
         let directory = scratch(name);
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
         }
-        Some(directory)
+        directory
     }
 
     fn retitle(s: &mut State, title: &str) {
@@ -542,7 +544,7 @@ mod tests {
 
     #[test]
     fn with_the_local_history_of_kicad_unsaved_work_of_a_killed_session_is_offered_and_comes_back() {
-        let Some(directory) = copied_pic("history") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("history");
         let config = HistoryConfig::load();
         assert!(config.enabled, "the default of KiCad is the local history");
         let mut s = opened(&directory);
@@ -570,7 +572,7 @@ mod tests {
 
     #[test]
     fn an_edit_made_while_a_save_is_still_writing_is_autosaved_again_and_offered_after_a_kill() {
-        let Some(directory) = copied_pic("history-during-save") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("history-during-save");
         let mut s = opened(&directory);
         retitle(&mut s, "Being saved");
         assert!(s.save_in_background_for_test(), "the write is still in the background");
@@ -597,7 +599,7 @@ mod tests {
 
     #[test]
     fn discard_keeps_the_saved_files_and_the_offer_does_not_come_back() {
-        let Some(directory) = copied_pic("history-discard") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("history-discard");
         let mut s = opened(&directory);
         let saved = schematic(&directory);
         retitle(&mut s, "Not wanted");
@@ -614,7 +616,7 @@ mod tests {
     #[test]
     fn a_close_with_unsaved_work_asks_first_and_each_answer_leaves_nothing_to_recover() {
         for (reply, written) in [(Reply::Yes, true), (Reply::No, false)] {
-            let Some(directory) = copied_pic(&format!("close-{written}")) else { return crate::test_skip::skipped() };
+            let directory = copied_pic(&format!("close-{written}"));
             let mut s = opened(&directory);
             assert!(!crate::shell::leaving::holds(&s), "an unchanged project closes at once");
             retitle(&mut s, "Edited before the close");
@@ -641,7 +643,7 @@ mod tests {
 
     #[test]
     fn a_session_that_ends_without_asking_leaves_the_unsaved_work_to_be_offered() {
-        let Some(directory) = copied_pic("session-end") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("session-end");
         let mut s = opened(&directory);
         retitle(&mut s, "Edited before the logoff");
         s.close_autosave(true);
@@ -679,7 +681,7 @@ mod tests {
 
     #[test]
     fn a_history_of_version_01_that_never_marked_a_save_is_not_offered_over_the_work_saved_since() {
-        let Some(directory) = copied_pic("upgrade") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("upgrade");
         as_v01_autosaved(&directory, format!("{}\n; autosaved by 0.1", schematic(&directory)));
         let saved_by_hand = written_outside(&directory, SCHEMATIC, "saved by hand after that");
         let (mut s, ended) = asked_on_open(&directory);
@@ -691,7 +693,7 @@ mod tests {
 
     #[test]
     fn a_history_without_save_marks_is_not_offered_even_when_it_is_newer_than_the_files() {
-        let Some(directory) = copied_pic("unmarked") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("unmarked");
         let files = schematic(&directory);
         std::thread::sleep(std::time::Duration::from_millis(1100));
         as_v01_autosaved(&directory, format!("{files}\n; autosaved by 0.1"));
@@ -703,7 +705,7 @@ mod tests {
 
     #[test]
     fn after_the_upgrade_a_killed_session_offers_its_own_work_over_the_files_as_it_found_them() {
-        let Some(directory) = copied_pic("upgrade-then-kill") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("upgrade-then-kill");
         as_v01_autosaved(&directory, format!("{}\n; autosaved by 0.1", schematic(&directory)));
         let board_before = written_outside(&directory, "pic_programmer.kicad_pcb", "saved by hand after the autosave of 0.1");
         let mut s = opened(&directory);
@@ -721,7 +723,7 @@ mod tests {
 
     #[test]
     fn a_file_changed_outside_after_the_autosave_makes_keeping_the_default_and_both_times_are_named() {
-        let Some(directory) = copied_pic("changed-since") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("changed-since");
         let mut s = opened(&directory);
         retitle(&mut s, "Edited before the kill");
         assert!(s.run_autosave(&HistoryConfig::load()));
@@ -743,7 +745,7 @@ mod tests {
 
     #[test]
     fn an_autosave_that_every_file_has_passed_is_not_offered_and_the_next_session_starts_from_the_files() {
-        let Some(directory) = copied_pic("superseded") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("superseded");
         let mut s = opened(&directory);
         retitle(&mut s, "Superseded");
         assert!(s.run_autosave(&HistoryConfig::load()));
@@ -769,7 +771,7 @@ mod tests {
 
     #[test]
     fn a_kill_in_the_same_second_as_the_save_still_offers_the_edit() {
-        let Some(directory) = copied_pic("same-second") else { return crate::test_skip::skipped() };
+        let directory = copied_pic("same-second");
         let mut s = opened(&directory);
         retitle(&mut s, "Saved by hand");
         assert!(s.save_now());
@@ -787,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy() {
-        let Some(source) = Path::new(PIC).parent().filter(|source| source.is_dir()) else { return crate::test_skip::skipped() };
+        let source = Path::new(pic_path()).parent().unwrap();
         let directory = scratch("unchecked");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();

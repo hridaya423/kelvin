@@ -329,8 +329,8 @@ pub fn scene(s: &mut State, name: &str) {
     let f = &mut s.manager.cloning;
     let (address, user) = match name {
         "clone-ssh" => ("ssh://git@git.example.com/studio/pic-programmer.git", "git"),
-        "clone-local" => ("D:/kelvin/shell/projects/pic-programmer-remote", ""),
-        "clone-error" => ("D:/kelvin/shell/projects/no-such-repository", ""),
+        "clone-local" => ("/projects/pic-programmer-remote", ""),
+        "clone-error" => ("/projects/no-such-repository", ""),
         _ => ("https://git.example.com/studio/pic-programmer.git", "jlee"),
     };
     f.url = TextEdit::new(address);
@@ -340,6 +340,6 @@ pub fn scene(s: &mut State, name: &str) {
         f.password = TextEdit::new("secret");
     }
     if name == "clone-error" {
-        f.error = Some("fatal: repository 'D:/kelvin/shell/projects/no-such-repository' does not exist".to_owned());
+        f.error = Some("fatal: repository '/projects/no-such-repository' does not exist".to_owned());
     }
 }

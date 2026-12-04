@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::richio::text_mode;
 use kelvin_engine::sch::{self, SchError};
 use kelvin_engine::sexpr;
 
@@ -126,10 +127,10 @@ fn check_library(path: &Path, source: &str) -> Outcome {
         Err(SchError::FutureFormat { .. }) => return Outcome::Rejected,
         Err(error) => return Outcome::Error(error.to_string()),
     };
-    let written = sch::write_symbol_lib(&lib);
+    let written = text_mode(&sch::write_symbol_lib(&lib)).into_owned();
     let stock = !path.starts_with(ref_root());
     let expected = if lib.version == sch::SEXPR_SYMBOL_LIB_FILE_VERSION && !stock {
-        source.to_string()
+        text_mode(source).into_owned()
     } else {
         match upgraded(path, &["sym", "upgrade"]) {
             Ok(expected) => expected,
@@ -158,7 +159,7 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &m
     }
     let editor_outcome = if version == sch::SEXPR_SCHEMATIC_FILE_VERSION {
         match editor_written(path, projects) {
-            Ok(written) => compare(&written, source),
+            Ok(written) => compare(&text_mode(&written), &text_mode(source)),
             Err(error) => return Outcome::Error(error),
         }
     } else {
@@ -172,7 +173,7 @@ fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &m
         Err(error) => return Outcome::Error(error),
     };
     let written = match upgrade_written(path, source) {
-        Ok(written) => written,
+        Ok(written) => text_mode(&written).into_owned(),
         Err(error) => return Outcome::Error(error),
     };
     match compare_upgraded(&written, &expected, source, tally) {
@@ -265,9 +266,22 @@ pub(crate) fn upgrade_written(path: &Path, source: &str) -> Result<String, Strin
     Ok(sch::write_screen(&screen, &context))
 }
 
+pub(crate) fn matches_upgraded(written: &str, expected: &str, source: &str) -> Result<(), String> {
+    match compare_upgraded(written, expected, source, &mut Tally::default()) {
+        Outcome::Identical => Ok(()),
+        Outcome::Different(reason) | Outcome::Error(reason) => Err(reason),
+        Outcome::Rejected => Err("rejected as newer than KiCad 10".to_string()),
+    }
+}
+
 fn compare_upgraded(written: &str, expected: &str, source: &str, tally: &mut Tally) -> Outcome {
     if written == expected {
         return Outcome::Identical;
+    }
+    let crlf = |text: &str| text.matches("\r\n").count() == text.matches('\n').count();
+    if crlf(written) != crlf(expected) {
+        let style = |text: &str| if crlf(text) { "CR LF" } else { "not all CR LF" };
+        return Outcome::Different(format!("line ends: wrote {}, expected {}", style(written), style(expected)));
     }
     let (written_masked, written_count) = mask_generated_uuids(written, source);
     let (expected_masked, expected_count) = mask_generated_uuids(expected, source);
@@ -408,7 +422,7 @@ fn project_sheet_count(text: &str) -> Option<usize> {
     None
 }
 
-fn file_version(source: &str) -> Result<i32, String> {
+pub(crate) fn file_version(source: &str) -> Result<i32, String> {
     let root = sexpr::parse(source).map_err(|e| e.to_string())?;
     let version = root.child("version").and_then(|v| v.atom(0)).and_then(|a| a.i64()).unwrap_or(20200310);
     Ok(version as i32)
@@ -418,8 +432,8 @@ fn compare(written: &str, expected: &str) -> Outcome {
     if written == expected {
         return Outcome::Identical;
     }
-    let mut written_lines = written.lines();
-    let mut expected_lines = expected.lines();
+    let mut written_lines = written.split('\n');
+    let mut expected_lines = expected.split('\n');
     let mut line = 1;
     loop {
         match (written_lines.next(), expected_lines.next()) {
@@ -464,11 +478,10 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
         fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         fs::rename(&work, &expected).map_err(|e| e.to_string())?;
     }
-    let text = fs::read_to_string(&expected).map_err(|e| e.to_string())?;
-    Ok(text.replace("\r\n", "\n"))
+    fs::read_to_string(&expected).map_err(|e| e.to_string())
 }
 
-fn upgraded_schematic(path: &Path) -> Result<String, String> {
+pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
     let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");
@@ -495,8 +508,7 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
         make_writable(&work)?;
         result?;
     }
-    let text = fs::read_to_string(&expected).map_err(|e| e.to_string())?;
-    Ok(text.replace("\r\n", "\n"))
+    fs::read_to_string(&expected).map_err(|e| e.to_string())
 }
 
 pub(crate) fn make_writable(path: &Path) -> Result<(), String> {

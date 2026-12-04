@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 include/plotters/plotter.h (the PLOTTER methods that the SWIG layer of pcbnew exposes).
 
-use std::fs;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -298,7 +297,7 @@ pub fn run_script(loaded: &LoadedBoard, variant: &str, opts: &PlotParams, reques
         results.push(result);
     }
     if closed {
-        fs::write(path, out.take_output()).map_err(|_| format!("Failed to create file '{}'.", path.display()))?;
+        out.write_output(path.as_ref()).map_err(|_| format!("Failed to create file '{}'.", path.display()))?;
     }
     Ok(results)
 }

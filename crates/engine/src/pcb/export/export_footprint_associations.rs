@@ -8,7 +8,7 @@ use crate::pcb::board::Board;
 use super::DateTime;
 
 pub fn recreate_cmp_file(board: &Board, full_cmp_file_name: &Path) -> std::io::Result<()> {
-    std::fs::write(full_cmp_file_name, cmp_file_text(board, &DateTime::now()))
+    crate::richio::write_text(full_cmp_file_name, cmp_file_text(board, &DateTime::now()).as_bytes())
 }
 
 fn cmp_file_text(board: &Board, date: &DateTime) -> String {

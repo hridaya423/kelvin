@@ -159,7 +159,7 @@ fn teardrop_parameters() -> Value {
     json!([target("td_round_shape"), target("td_rect_shape"), target("td_track_end")])
 }
 
-fn board_design_settings() -> Value {
+pub(crate) fn board_design_settings() -> Value {
     json!({
         "meta": { "version": 2 },
         "rules": {

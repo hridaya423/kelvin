@@ -83,7 +83,7 @@ impl<'a> ExcellonWriter<'a> {
                     TypeFile::PthFile
                 };
                 self.create_drill_file(span, file_type, false);
-                if fs::write(&full_filename, &self.out).is_err() {
+                if crate::richio::write_text(&full_filename, self.out.as_bytes()).is_err() {
                     reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                     break;
@@ -317,7 +317,7 @@ impl<'a> ExcellonWriter<'a> {
         let name = format!("{}-{}-backdrill.{}", self.base.board_file.name(), self.base.layer_pair_name(span.pair()), self.base.drill_file_extension);
         let full_filename = plot_directory.join(name);
         self.create_drill_file(span, TypeFile::NpthFile, true);
-        if fs::write(&full_filename, &self.out).is_err() {
+        if crate::richio::write_text(&full_filename, self.out.as_bytes()).is_err() {
             reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
             return false;
         }

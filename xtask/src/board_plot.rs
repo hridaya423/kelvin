@@ -146,8 +146,7 @@ fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     if name.ends_with(".pdf") {
         crate::plot::pdf_text(&bytes).into_bytes()
     } else if name.ends_with(".ps") {
-        let text = String::from_utf8_lossy(&bytes).replace('\r', "");
-        text.lines().filter(|line| !line.starts_with("%%CreationDate: ")).map(|line| format!("{line}\n")).collect::<String>().into_bytes()
+        String::from_utf8_lossy(&bytes).split_inclusive('\n').filter(|line| !line.starts_with("%%CreationDate: ")).collect::<String>().into_bytes()
     } else {
         bytes
     }

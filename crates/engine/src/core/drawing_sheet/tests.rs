@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::json;
 
@@ -127,8 +127,8 @@ fn the_tree_query_starts_with_the_layout_row() {
     assert_eq!(rows["properties"][0]["name"], "type");
 }
 
-fn corpus(relative: &str) -> Option<String> {
-    std::fs::read_to_string(Path::new("D:/kelvin/ref/kicad").join(relative)).ok()
+fn corpus(relative: &str) -> String {
+    std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{relative}"))).expect("the sheet is read")
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes()
         "qa/data/eeschema/netlists/issue24220/cartiglio_IPSES.kicad_wks",
     ];
     for relative in files {
-        let Some(text) = corpus(relative) else { continue };
+        let text = corpus(relative);
         let mut engine = Engine::open(&scratch("corpus", &text)).unwrap();
         let expected = DrawingSheet::parse(&text).unwrap().write();
         let margin = engine.design().drawing_sheet_doc().state.sheet.left_margin;
@@ -166,7 +166,7 @@ fn every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back
         "qa/data/eeschema/netlists/issue24220/cartiglio_IPSES.kicad_wks",
     ]
     .iter()
-    .filter_map(|relative| corpus(relative))
+    .map(|relative| corpus(relative))
     .collect();
     sheets.extend(template_sheets());
     sheets.push(DEFAULT_DRAWING_SHEET.to_string());

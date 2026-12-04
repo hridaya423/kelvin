@@ -1,4 +1,3 @@
-use std::path::Path;
 
 use super::parse_footprint_text;
 use super::properties::{orphaned_footprint_layers, used_footprint_layers};
@@ -44,20 +43,18 @@ fn a_user_layer_beyond_the_first_four_is_orphaned_only_by_the_truncated_set() {
     assert_eq!(orphaned_footprint_layers(&user_9, full), Lset::EMPTY);
 }
 
-fn corpus_footprint(relative: &str) -> Option<crate::pcb::footprint::Footprint> {
-    let text = std::fs::read_to_string(Path::new("D:/kelvin/ref/kicad").join(relative)).ok()?;
-    Some(parse_footprint_text(&text).unwrap())
+fn corpus_footprint(relative: &str) -> crate::pcb::footprint::Footprint {
+    let text = std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{relative}"))).expect("the footprint is read");
+    parse_footprint_text(&text).unwrap()
 }
 
 #[test]
 fn the_footprints_of_issue_24045_and_issue_25608_pass_the_orphan_check() {
-    if let Some(footprint) = corpus_footprint("qa/data/pcbnew/issue24045/QFN-24_L4.0-W4.0-P0.50-BL-EP2.6.kicad_mod") {
-        assert!(used_footprint_layers(&footprint).contains(RESCUE));
-        assert_eq!(orphaned_footprint_layers(&footprint, defaults()), Lset::EMPTY);
-    }
-    if let Some(footprint) = corpus_footprint("qa/data/pcbnew/prettifier/Reverb_BTDR-1V.kicad_mod") {
-        let through_hole = footprint.pads.iter().fold(Lset::EMPTY, |layers, pad| layers.or(pad.padstack.layer_set));
-        assert_eq!(through_hole.and(Lset::all_cu()), Lset::all_cu());
-        assert_eq!(orphaned_footprint_layers(&footprint, Lset::all_cu_mask(2).or(Lset::of(&[USER_1]))), Lset::EMPTY);
-    }
+    let footprint = corpus_footprint("qa/data/pcbnew/issue24045/QFN-24_L4.0-W4.0-P0.50-BL-EP2.6.kicad_mod");
+    assert!(used_footprint_layers(&footprint).contains(RESCUE));
+    assert_eq!(orphaned_footprint_layers(&footprint, defaults()), Lset::EMPTY);
+    let footprint = corpus_footprint("qa/data/pcbnew/prettifier/Reverb_BTDR-1V.kicad_mod");
+    let through_hole = footprint.pads.iter().fold(Lset::EMPTY, |layers, pad| layers.or(pad.padstack.layer_set));
+    assert_eq!(through_hole.and(Lset::all_cu()), Lset::all_cu());
+    assert_eq!(orphaned_footprint_layers(&footprint, Lset::all_cu_mask(2).or(Lset::of(&[USER_1]))), Lset::EMPTY);
 }

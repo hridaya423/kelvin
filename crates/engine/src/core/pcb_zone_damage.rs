@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::commit::Picker;
-use super::design::{Design, DocId, Held};
+use super::design::{Design, DocId, Held, Slot};
 use super::pcb_item::BoardRef;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
@@ -97,21 +97,21 @@ fn stale_zones(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], item: B
 pub(super) fn mark_dirty(design: &Design, pickers: &[Picker], dirty: &mut BTreeSet<Kiid>) {
     let Some((_, board)) = &design.board else { return };
     let zones: Vec<(&Zone, Box2I)> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone))).collect();
-    let after = |id: Kiid| design.locate(DocId::Board, id).map(|slot| design.board_ref(slot));
+    let after = |id: Kiid, at: Slot| design.locate_near(DocId::Board, id, at).map(|slot| design.board_ref(slot));
     for picker in pickers {
         if let Picker::Deleted { doc: DocId::Board, item: Held::Footprint(footprint), .. } | Picker::Changed { doc: DocId::Board, item: Held::Footprint(footprint), .. } = picker {
             design.held_pad_boxes(footprint, board.design.max_error);
         }
         match picker {
-            Picker::New { doc: DocId::Board, id, .. } => {
-                if let Some(item) = after(*id) {
+            Picker::New { doc: DocId::Board, id, slot, .. } => {
+                if let Some(item) = after(*id, *slot) {
                     stale_zones(design, board, &zones, item, dirty);
                 }
             }
             Picker::Deleted { doc: DocId::Board, item, .. } => stale_zones(design, board, &zones, item.board_ref().expect("a board picker holds a board item"), dirty),
-            Picker::Changed { doc: DocId::Board, item: before, .. } => {
+            Picker::Changed { doc: DocId::Board, item: before, slot } => {
                 stale_zones(design, board, &zones, before.board_ref().expect("a board picker holds a board item"), dirty);
-                if let Some(item) = after(before.uuid()) {
+                if let Some(item) = after(before.uuid(), *slot) {
                     stale_zones(design, board, &zones, item, dirty);
                 }
             }

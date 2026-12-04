@@ -376,7 +376,7 @@ impl State {
         if sheets.op_values.is_empty() && values.is_empty() {
             return;
         }
-        sheets.set_operating_points(schematic, engine.project.as_ref(), values.into_iter().collect());
+        sheets.set_operating_points(schematic, values.into_iter().collect());
         self.rebuild_sheet();
     }
 

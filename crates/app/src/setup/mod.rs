@@ -503,9 +503,9 @@ pub fn scene_tuning_profiles(s: &mut State) {
 pub fn scene_import(s: &mut State) {
     s.open_setup(Kind::Board);
     import::open(s);
-    let path = std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()) + "/demos/video/video.kicad_pcb";
+    let path = crate::test_ref::demo("video/video.kicad_pcb");
     if let Some(import) = dialog(s).import.as_mut() {
-        import.path = rune::TextEdit::new(&path);
+        import.path = rune::TextEdit::new(path);
         import.chosen[0] = true;
         import.chosen[2] = true;
     }

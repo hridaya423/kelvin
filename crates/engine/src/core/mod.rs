@@ -17,9 +17,11 @@ mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
+mod board_project;
 mod board_save_as;
 mod embedded_sheets;
 mod sch_embedded;
+mod sch_project;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
@@ -47,6 +49,10 @@ mod pcb_corner;
 mod pcb_embedded;
 mod pcb_marker;
 mod sch_symbol_editor;
+#[cfg(test)]
+mod board_project_tests;
+#[cfg(test)]
+mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
 mod pcb_origin;
@@ -347,6 +353,8 @@ mod pcb_append_tests;
 #[cfg(test)]
 mod pcb_repair_tests;
 #[cfg(test)]
+mod pcb_zone_merge_tests;
+#[cfg(test)]
 mod pcb_microwave_tests;
 #[cfg(test)]
 mod pcb_increment_tests;
@@ -413,6 +421,7 @@ pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
 pub use draft::{Draft, DraftMark, Parked, Stale};
+pub use sch_project::CREATE_PROJECT_CALL;
 pub use pcb_property::completed as board_property_completed;
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
@@ -594,6 +603,9 @@ pub struct Engine {
     newest_revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
+    settings_moved: bool,
+    local_settings_moved: bool,
+    board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
@@ -635,6 +647,9 @@ impl Engine {
             newest_revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            settings_moved: false,
+            local_settings_moved: false,
+            board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
             drc_rules_modified: false,
@@ -711,13 +726,22 @@ impl Engine {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
         let (mut project, mut board) = (project, board);
+        let legacy_view = board.as_ref().is_some_and(|(_, board)| board.legacy.visible_layers.is_some() || board.legacy.visible_items.is_some());
+        let board_modified = legacy_view || board.as_ref().is_some_and(|(_, board)| board.legacy.design_settings_loaded);
+        let mut settings_moved = false;
         if let (Some(project), Some((_, board))) = (project.as_mut(), board.as_mut()) {
+            if board_project::legacy_settings_loaded(board) {
+                board_project::set_project(&mut project.file, board);
+                settings_moved = true;
+            }
             let (layers, items) = (board.legacy.visible_layers.take(), board.legacy.visible_items.take());
             if layers.is_some() || items.is_some() {
                 let name = format!("{}.kicad_prl", project.name);
                 project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&name)).set_legacy_view(layers, items.as_ref());
             }
         }
+        let local_settings_moved = legacy_view && project.is_some();
+        let board_project_pending = project.is_none() && board.is_some();
         if let Some(project) = project.as_mut() {
             embedded_sheets::sync_embedded_sheets_of(board.as_ref().map(|(_, board)| board), schematic.as_ref(), project);
             project.resolve_drawing_sheets();
@@ -748,6 +772,7 @@ impl Engine {
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
+            settings_moved |= sch_project::update_project_bus_aliases(&design, &mut project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
@@ -760,8 +785,11 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             newest_revision: 0,
-            modified: BTreeSet::new(),
+            modified: if board_modified { BTreeSet::from([DocId::Board]) } else { BTreeSet::new() },
             project_modified: false,
+            settings_moved,
+            local_settings_moved,
+            board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
             drc_rules_modified: false,
@@ -980,8 +1008,11 @@ impl Engine {
             self.put_back(pickers);
             return Err(refuse(error.0));
         }
+        if let Some(project_file) = self.created_project(&files) {
+            self.adopt_created_project(&project_file).map_err(|error| refuse(error.to_string()))?;
+        }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();
@@ -1298,6 +1329,7 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            sch_project::reload_bus_aliases(&mut self.design, &project.file);
             embedded_sheets::sync_embedded_sheets(&self.design, project);
             reload_drawing_sheet(&mut self.design, project);
         } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
@@ -1312,6 +1344,7 @@ impl Engine {
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
                 read_project_settings(&mut self.design, &project.file);
+                sch_project::reload_bus_aliases(&mut self.design, &project.file);
             }
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
                 embedded_sheets::sync_embedded_sheets(&self.design, project);
@@ -1383,7 +1416,6 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
     design.drawing.template_field_names = crate::sch::field::resolve_templates(crate::sch::field::template_field_names(file.get("schematic.drawing.field_names")), &globals);
     design.drawing.global_template_fields = globals;
     design.text_vars = file.text_variables();
-    design.bus_aliases = file.bus_aliases();
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
@@ -1406,6 +1438,9 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         newest_revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
+        settings_moved: false,
+        local_settings_moved: false,
+        board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
         drc_rules_modified: false,

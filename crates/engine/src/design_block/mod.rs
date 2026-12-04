@@ -83,6 +83,7 @@ pub enum FileOp {
     CreateLibrary(PathBuf),
     CreateDir(PathBuf),
     Write { path: PathBuf, text: String },
+    WriteText { path: PathBuf, text: String },
     RemoveDir(PathBuf),
     Parts(Vec<crate::parts::FileWrite>),
 }
@@ -155,20 +156,21 @@ pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, boar
     let sources = [(schematic, &block.schematic_file, "kicad_sch", "Schematic"), (board, &block.board_file, "kicad_pcb", "Board")];
     for (text, source, extension, kind) in sources {
         let destination = block_file(library, name, extension);
-        let text = match (text, source) {
-            (Some(text), _) => Some(text),
+        let op = match (text, source) {
+            (Some(text), _) => Some(FileOp::WriteText { path: destination.clone(), text }),
             (None, Some(source)) if !source.is_file() => {
                 return Err(error(format!("{kind} source file '{}' does not exist.", source.display())));
             }
             (None, Some(source)) if *source == destination => None,
-            (None, Some(source)) => Some(std::fs::read_to_string(source).map_err(|_| {
-                error(format!("{kind} file '{}' could not be saved as design block at '{}'.", source.display(), destination.display()))
-            })?),
+            (None, Some(source)) => Some(FileOp::Write {
+                path: destination.clone(),
+                text: std::fs::read_to_string(source).map_err(|_| {
+                    error(format!("{kind} file '{}' could not be saved as design block at '{}'.", source.display(), destination.display()))
+                })?,
+            }),
             (None, None) => None,
         };
-        if let Some(text) = text {
-            ops.push(FileOp::Write { path: destination, text });
-        }
+        ops.extend(op);
     }
     ops.push(FileOp::Write { path: block_file(library, name, "json"), text: metadata_json(block) });
     Ok(ops)
@@ -234,6 +236,9 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
             }
             FileOp::Parts(writes) => {
                 crate::parts::write_all(writes).map_err(|write| error(write.to_string()))?;
+            }
+            FileOp::WriteText { path, text } => {
+                crate::atomic_file::write_text(path, text).map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::RemoveDir(dir) => {
                 std::fs::remove_dir_all(dir).map_err(|_| error(format!("Design block folder '{}' could not be deleted.", dir.display())))?;

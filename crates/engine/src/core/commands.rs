@@ -7,7 +7,7 @@ use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{DocId, Item, List, Slot};
 use super::pcb_item::BoardItem;
 use super::pcb_transform::FlipContext;
 use super::{
@@ -29,6 +29,17 @@ pub struct CommandDef {
 }
 
 pub static COMMANDS: &[CommandDef] = &[
+    CommandDef {
+        name: super::CREATE_PROJECT_CALL,
+        title: "Create project file",
+        description: "Writes <name>.kicad_pro and <name>.kicad_prl beside a schematic that was opened without a project file, as KiCad's \
+                      Save As with \"Create a new project for this schematic\" writes them, holding the schematic's bus aliases and \
+                      sheet names, and opens the project, so the next save keeps the bus aliases. Refuses when a project is open \
+                      or the project file exists. Not undoable.",
+        args: &[],
+        kicad_actions: &[],
+        run: super::sch_project::create,
+    },
     CommandDef {
         name: "item.add",
         title: "Add items",
@@ -827,40 +838,45 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
     let Some((_, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
-    let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
-    let old_pours = board.zones.iter().filter(|zone| !zone.is_teardrop_area());
+    let mut changes: Vec<(Slot, BoardItem)> = Vec::new();
+    let old_pours = board.zones.iter().enumerate().filter(|(_, zone)| !zone.is_teardrop_area());
     let new_pours = filled.zones.iter().filter(|zone| !zone.is_teardrop_area());
-    for (old, new) in old_pours.zip(new_pours) {
+    for ((index, old), new) in old_pours.zip(new_pours) {
         if old != new {
-            changes.push((new.uuid, BoardItem::Zone(new.clone())));
+            changes.push((Slot { list: List::Zones, index }, BoardItem::Zone(new.clone())));
         }
     }
-    let old_teardrops: Vec<_> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    let old_teardrops: Vec<_> = board.zones.iter().enumerate().filter(|(_, zone)| zone.is_teardrop_area()).collect();
     let rebuilt_teardrops: Vec<_> = filled.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
-    let teardrops_changed = old_teardrops != rebuilt_teardrops;
-    let stale_teardrops: Vec<Kiid> = if teardrops_changed { old_teardrops.iter().map(|zone| zone.uuid).collect() } else { Vec::new() };
+    let teardrops_changed = old_teardrops.iter().map(|(_, zone)| *zone).ne(rebuilt_teardrops.iter().copied());
+    let stale_teardrops: Vec<(Slot, Kiid)> =
+        if teardrops_changed { old_teardrops.iter().rev().map(|&(index, zone)| (Slot { list: List::Zones, index }, zone.uuid)).collect() } else { Vec::new() };
     let new_teardrops: Vec<BoardItem> =
         if teardrops_changed { rebuilt_teardrops.iter().map(|zone| BoardItem::Zone((*zone).clone())).collect() } else { Vec::new() };
-    for (old, new) in board.tracks.iter().zip(&filled.tracks) {
-        if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
+    for (index, (old, new)) in board.tracks.iter().zip(&filled.tracks).enumerate() {
+        if let (BoardTrack::Via(_), BoardTrack::Via(_)) = (old, new)
             && old != new
         {
-            changes.push((via.uuid, BoardItem::Track(new.clone())));
+            changes.push((Slot { list: List::Tracks, index }, BoardItem::Track(new.clone())));
         }
     }
-    for (old, new) in board.footprints.iter().zip(&filled.footprints) {
+    for (index, (old, new)) in board.footprints.iter().zip(&filled.footprints).enumerate() {
         if old != new {
-            changes.push((new.uuid, BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(new))));
+            changes.push((Slot { list: List::Footprints, index }, BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(new))));
         }
     }
-    for (id, item) in changes {
-        commit.replace(DocId::Board, id, Item::Board(item))?;
+    for (slot, item) in changes {
+        commit.replace_slot(DocId::Board, slot, Item::Board(item));
     }
-    for id in stale_teardrops {
-        commit.remove(DocId::Board, id)?;
+    for (slot, id) in stale_teardrops {
+        if commit.design().find(id).len() == 1 {
+            commit.remove(DocId::Board, id)?;
+        } else {
+            commit.remove_slot(DocId::Board, slot)?;
+        }
     }
     for item in new_teardrops {
-        commit.add(DocId::Board, Item::Board(item))?;
+        commit.append(DocId::Board, Item::Board(item))?;
     }
     Ok(())
 }

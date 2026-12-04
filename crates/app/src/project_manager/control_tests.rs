@@ -9,7 +9,9 @@ use super::{Ask, Pane, Prompt, browse_directory, jobset, open, open_directory};
 use crate::shell::keymap::{Action, Scope};
 use crate::shell::{State, View};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 struct Scratch(PathBuf);
 
@@ -137,10 +139,7 @@ fn kicad_control_editsymbols_and_editfootprints_need_a_project_and_show_their_ed
     assert_eq!(s.ui.toasts.last().map(|toast| toast.detail.as_str()), Some("Create (or open) a project to edit a footprint."));
     assert!(s.manager.shown && s.ui.view != View::Symbol && s.ui.view != View::Footprint);
 
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.manager.files = Some(Files::load(path));
     s.manager.shown = true;

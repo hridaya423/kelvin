@@ -3,7 +3,10 @@
 use crate::geom::V2;
 
 use super::layer::*;
-use super::legacy_settings::{MIN_VISIBILITY_MASK, legacy_visible_items};
+use super::legacy_settings::{
+    LAYER_CLASS_COPPER, LAYER_CLASS_COURTYARD, LAYER_CLASS_EDGES, LAYER_CLASS_FAB, LAYER_CLASS_OTHERS, LAYER_CLASS_SILK, MIN_VISIBILITY_MASK,
+    class_text_defaults, legacy_visible_items,
+};
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, Out};
 use super::parser::Parser;
@@ -225,6 +228,7 @@ impl Parser<'_> {
                     legacy.design_settings_loaded = true;
                     let slot = match key.as_str() {
                         "trace_clearance" => Some(&mut legacy.default_net_class.clearance),
+                        "zone_clearance" => Some(&mut legacy.zone_clearance),
                         "clearance_min" => Some(&mut legacy.min_clearance),
                         "trace_min" => Some(&mut legacy.track_min_width),
                         "via_size" => Some(&mut legacy.default_net_class.via_diameter),
@@ -237,24 +241,50 @@ impl Parser<'_> {
                         "uvia_drill" => Some(&mut legacy.default_net_class.uvia_drill),
                         "uvia_min_size" => Some(&mut legacy.micro_vias_min_size),
                         "uvia_min_drill" => Some(&mut legacy.micro_vias_min_drill),
+                        "segment_width" => Some(&mut legacy.line_thickness[LAYER_CLASS_COPPER]),
+                        "edge_width" => Some(&mut legacy.line_thickness[LAYER_CLASS_EDGES]),
+                        "mod_edge_width" => Some(&mut legacy.line_thickness[LAYER_CLASS_SILK]),
+                        "pcb_text_width" => Some(&mut legacy.text_thickness[LAYER_CLASS_COPPER]),
+                        "mod_text_width" => Some(&mut legacy.text_thickness[LAYER_CLASS_SILK]),
+                        "pad_drill" => Some(&mut legacy.pad_drill),
                         _ => None,
                     };
                     if let Some(slot) = slot {
                         *slot = Some(value);
                     }
+                    if key == "user_trace_width" {
+                        if legacy.track_widths.is_empty() {
+                            legacy.track_widths.push(0);
+                        }
+                        legacy.track_widths.push(value);
+                    }
                     self.need_right()?;
                 }
                 "user_via" | "pcb_text_size" | "mod_text_size" | "pad_size" => {
-                    self.parse_board_units(&key)?;
-                    self.parse_board_units(&key)?;
-                    self.board_mut().legacy.design_settings_loaded = true;
+                    let first = self.parse_board_units(&key)?;
+                    let second = self.parse_board_units(&key)?;
+                    let legacy = &mut self.board_mut().legacy;
+                    legacy.design_settings_loaded = true;
+                    match key.as_str() {
+                        "user_via" => {
+                            if legacy.via_dimensions.is_empty() {
+                                legacy.via_dimensions.push((0, 0));
+                            }
+                            legacy.via_dimensions.push((first, second));
+                        }
+                        "pcb_text_size" => legacy.text_size[LAYER_CLASS_COPPER] = Some((first, second)),
+                        "mod_text_size" => legacy.text_size[LAYER_CLASS_SILK] = Some((first, second)),
+                        _ => legacy.pad_size = Some((first, second)),
+                    }
                     self.need_right()?;
                 }
                 "user_diff_pair" => {
-                    for _ in 0..3 {
-                        self.parse_board_units(&key)?;
-                    }
-                    self.board_mut().legacy.design_settings_loaded = true;
+                    let width = self.parse_board_units(&key)?;
+                    let gap = self.parse_board_units(&key)?;
+                    let via_gap = self.parse_board_units(&key)?;
+                    let legacy = &mut self.board_mut().legacy;
+                    legacy.diff_pair_dimensions.push((width, gap, via_gap));
+                    legacy.design_settings_loaded = true;
                     self.need_right()?;
                 }
                 "zone_45_only" | "uvias_allowed" | "blind_buried_vias_allowed" => {
@@ -351,24 +381,65 @@ impl Parser<'_> {
             }
             self.next()?;
             let key = self.text();
+            let line_class = match key.as_str() {
+                "copper_line_width" => Some(LAYER_CLASS_COPPER),
+                "courtyard_line_width" => Some(LAYER_CLASS_COURTYARD),
+                "edge_cuts_line_width" => Some(LAYER_CLASS_EDGES),
+                "silk_line_width" => Some(LAYER_CLASS_SILK),
+                "fab_layers_line_width" => Some(LAYER_CLASS_FAB),
+                "other_layers_line_width" => Some(LAYER_CLASS_OTHERS),
+                _ => None,
+            };
+            let text_class = match key.as_str() {
+                "copper_text_dims" => Some(LAYER_CLASS_COPPER),
+                "silk_text_dims" => Some(LAYER_CLASS_SILK),
+                "fab_layers_text_dims" => Some(LAYER_CLASS_FAB),
+                "other_layers_text_dims" => Some(LAYER_CLASS_OTHERS),
+                _ => None,
+            };
+            if let Some(class) = line_class {
+                let value = self.parse_board_units(&key)?;
+                self.board_mut().legacy.line_thickness[class] = Some(value);
+                self.need_right()?;
+                continue;
+            }
+            if let Some(class) = text_class {
+                let legacy = &self.board_mut().legacy;
+                let (size, thickness) = class_text_defaults(class);
+                let mut dims = TextDefaults {
+                    size: legacy.text_size[class].map_or(size, |(x, y)| V2 { x, y }),
+                    thickness: legacy.text_thickness[class].unwrap_or(thickness),
+                    italic: legacy.text_italic[class],
+                    upright: legacy.text_upright[class],
+                };
+                if class == LAYER_CLASS_FAB {
+                    dims = design.fab_text;
+                }
+                self.parse_default_text_dims(&mut dims)?;
+                if class == LAYER_CLASS_FAB {
+                    design.fab_text = dims;
+                }
+                let legacy = &mut self.board_mut().legacy;
+                legacy.text_size[class] = Some((dims.size.x, dims.size.y));
+                legacy.text_thickness[class] = Some(dims.thickness);
+                legacy.text_italic[class] = dims.italic;
+                legacy.text_upright[class] = dims.upright;
+                continue;
+            }
             match key.as_str() {
                 "edge_clearance" => {
                     let value = self.parse_board_units(&key)?;
                     self.board_mut().legacy.copper_edge_clearance = Some(value);
                     self.need_right()?;
                 }
-                "copper_line_width" | "courtyard_line_width" | "edge_cuts_line_width" | "silk_line_width"
-                | "fab_layers_line_width" | "other_layers_line_width" => {
-                    self.parse_board_units(&key)?;
+                "dimension_units" => {
+                    let value = self.parse_int(&key)?;
+                    self.board_mut().legacy.dimension_units = Some(value);
                     self.need_right()?;
                 }
-                "copper_text_dims" | "silk_text_dims" | "other_layers_text_dims" => {
-                    let mut ignored = design.fab_text;
-                    self.parse_default_text_dims(&mut ignored)?;
-                }
-                "fab_layers_text_dims" => self.parse_default_text_dims(&mut design.fab_text)?,
-                "dimension_units" | "dimension_precision" => {
-                    self.parse_int(&key)?;
+                "dimension_precision" => {
+                    let value = self.parse_int(&key)?;
+                    self.board_mut().legacy.dimension_precision = Some(value);
                     self.need_right()?;
                 }
                 _ => return Err(self.lx.unexpected()),

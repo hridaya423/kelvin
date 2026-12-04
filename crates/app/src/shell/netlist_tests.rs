@@ -5,7 +5,9 @@ use serde_json::json;
 use super::palette::form::{self, Outcome};
 use super::{State, View, open};
 
-const SUBSHEETS: &str = "D:/kelvin/ref/kicad/demos/simulation/subsheets";
+fn subsheets_path() -> &'static str {
+    crate::test_ref::demo("simulation/subsheets")
+}
 
 fn components(text: &str) -> usize {
     text.lines().filter(|line| !line.is_empty() && !line.starts_with(['*', '.'])).count()
@@ -27,10 +29,7 @@ fn export(s: &mut State, directory: &Path, current_sheet_as_root: bool) -> Strin
 
 #[test]
 fn use_current_sheet_as_root_is_a_spice_option_that_lists_the_sheet_on_view_and_the_sheets_below_it() {
-    let source = Path::new(SUBSHEETS);
-    if !source.is_dir() {
-        return crate::test_skip::skipped();
-    }
+    let source = Path::new(subsheets_path());
     let work = std::env::temp_dir().join(format!("kelvin-netlist-form-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
@@ -60,10 +59,7 @@ fn plugin_form(s: &mut State, directory: &Path) {
 
 #[test]
 fn a_plugin_exporter_is_added_removed_kept_and_runs_its_command_line_on_the_intermediate_netlist() {
-    let source = Path::new(SUBSHEETS);
-    if !source.is_dir() {
-        return crate::test_skip::skipped();
-    }
+    let source = Path::new(subsheets_path());
     let work = std::env::temp_dir().join(format!("kelvin-netlist-plugin-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();

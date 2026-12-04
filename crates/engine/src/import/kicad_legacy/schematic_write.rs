@@ -4,7 +4,6 @@
 
 use std::cmp::Ordering;
 use std::fmt::Write;
-use std::fs;
 use std::path::Path;
 
 use crate::drawing_sheet::{PageInfo, PageSizeType};
@@ -147,7 +146,7 @@ pub fn write_schematic(screen: &Screen, virtual_page_number: i32, page_count: i3
 }
 
 pub fn save_schematic_file(path: &Path, screen: &Screen) -> Result<(), IoError> {
-    fs::write(path, write_schematic(screen, 1, 1)).map_err(|error| IoError(format!("{}: {error}", path.display())))
+    crate::atomic_file::write_text(path, &write_schematic(screen, 1, 1)).map_err(|error| IoError(format!("{}: {error}", path.display())))
 }
 
 fn save_symbol(out: &mut String, symbol: &Symbol) {

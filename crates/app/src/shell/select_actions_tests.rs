@@ -3,22 +3,21 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board_state() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board_state() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    Some(s)
+    s
 }
 
 #[test]
 fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unselect_all_clears_the_selection() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let (footprints, tracks, zones) = {
         let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
         (board.footprints.iter().map(|f| f.uuid).collect::<Vec<_>>(), board.tracks.iter().map(|t| t.uuid()).collect::<Vec<_>>(), board.zones.iter().map(|z| z.uuid).collect::<Vec<_>>())
@@ -36,7 +35,7 @@ fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unsele
 
 #[test]
 fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin;
     s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
     assert_eq!((origin(&s).x, origin(&s).y), (1_000_000, 2_000_000));
@@ -46,12 +45,10 @@ fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
 
 #[test]
 fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
-    if s.footprint_editor.board.is_none() {
-        return crate::test_skip::skipped();
-    }
+    assert!(s.footprint_editor.board.is_some(), "the footprint editor opens the footprint of the stock library");
     let origin = |s: &State| s.footprint_editor.board.as_ref().unwrap().design.grid_origin;
     super::tools::start_grid_origin(&mut s);
     assert!(s.tools.active.is_some(), "the set tool starts in the footprint editor");
@@ -64,7 +61,7 @@ fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
 
 #[test]
 fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
     s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [3_000_000, 0] }) });
     assert_eq!(origin(&s), 3_000_000);
@@ -76,7 +73,7 @@ fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
 
 #[test]
 fn the_view_switch_actions_show_the_schematic_and_the_board() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.run(Action::ViewSchematic);
     assert_eq!(s.ui.view, View::Schematic);
     s.run(Action::ViewBoard);
@@ -85,7 +82,7 @@ fn the_view_switch_actions_show_the_schematic_and_the_board() {
 
 #[test]
 fn select_all_in_the_schematic_selects_the_items_of_the_sheet() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     s.run(Action::SelectAll);
     let shown = s.sheets.as_ref().unwrap().items.len();
@@ -96,7 +93,7 @@ fn select_all_in_the_schematic_selects_the_items_of_the_sheet() {
 
 #[test]
 fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Symbol);
     s.run(Action::Find);
     assert!(s.ui.palette_open && s.ui.query.text == "@", "the palette opens with the search scope");
@@ -105,7 +102,7 @@ fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
 #[test]
 fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothing_outside_it() {
     use kelvin_engine::geom::V2;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.run(Action::SelectLasso);
     assert_eq!(s.tools.select.mode, super::tools::Mode::Lasso, "the action sets the lasso mode");
     let (lo, hi) = s.pcb.as_ref().unwrap().extent;
@@ -143,7 +140,7 @@ fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_
 
 #[test]
 fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_pointer() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     for (view, canvas) in [(View::Board, super::BOARD), (View::Schematic, super::SHEET)] {
         s.set_view(view);
         s.canvases[canvas].set_viewport([1200.0, 800.0]);
@@ -163,7 +160,7 @@ fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_point
 
 #[test]
 fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.run(Action::SelectAll);
     assert!(!s.selected.is_empty());
     s.run(Action::SelectLasso);
@@ -177,7 +174,7 @@ fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
 
 #[test]
 fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let file = &std::env::temp_dir().join(format!("kelvin-dropped-logo-{}.svg", std::process::id()));
     std::fs::write(file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="none" stroke="#000000" stroke-width="0.2"/></svg>"##).unwrap();
     let form_file = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
@@ -196,7 +193,7 @@ fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
 
 #[test]
 fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_command_cancels_it() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
     s.run(Action::Revert);
     assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Nothing to revert"));
@@ -222,7 +219,7 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     use kelvin_engine::sch::field::FieldId;
     use kelvin_engine::sch::screen::SchItem;
     use serde_json::json;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -287,8 +284,8 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
 
 #[test]
 fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_ignore_it() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
-    let file = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pcb");
+    let mut s = board_state();
+    let file = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pcb"));
     let footprints = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
     let before = footprints(&s);
     s.set_view(View::Schematic);
@@ -304,7 +301,7 @@ fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_
 
 #[test]
 fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_flips_it() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     assert!(!s.ui.pcbnew.editing_magnetic_all_layers, "KiCad snaps to the active layer by default");
     s.run(Action::MagneticSnapAllLayers);
     assert!(s.ui.pcbnew.editing_magnetic_all_layers);
@@ -325,7 +322,7 @@ fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_fl
 
 #[test]
 fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footprint_and_their_connections() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let (first, sheet_count) = {
         let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
         let sheet = |path: &str| path.rfind('/').filter(|&end| end > 0).map_or("/", |end| &path[..end]).to_owned();
@@ -346,7 +343,7 @@ fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footpri
 
 #[test]
 fn the_sheet_menu_of_the_hierarchy_selects_the_footprints_of_that_sheet_on_the_board() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let path = s.sheets.as_ref().unwrap().entries[0].path.clone();
     super::hierarchy::row_menu(&mut s, &path, [10.0, 10.0]);
@@ -364,7 +361,7 @@ fn the_sheet_menu_of_the_hierarchy_selects_the_footprints_of_that_sheet_on_the_b
 
 #[test]
 fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let (footprint, symbol) = {
         let component = s.doc.components.iter().find(|c| c.footprint_id.is_some() && !c.symbols.is_empty()).expect("a symbol with a footprint");
         (component.footprint_id.unwrap(), component.symbols[0].id)
@@ -383,7 +380,7 @@ fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair()
 fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_press_goes_further() {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let wire = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -405,7 +402,7 @@ fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_pres
 #[test]
 fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_commands_leave_them_alone() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let (wires, pins): (Vec<_>, std::collections::HashSet<_>) = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -439,7 +436,7 @@ fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind()
     use kelvin_engine::geom::V2;
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     let (wire, middle) = {
@@ -466,7 +463,7 @@ fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind()
 #[test]
 fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor() {
     use crate::shell::footprint_editor::TreeRow;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.show_footprint_editor();
     let libraries = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
     assert!(libraries > 1);
@@ -482,7 +479,7 @@ fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor()
 
 #[test]
 fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.run(Action::ShowSymbolBrowser);
     assert!(s.symbol_viewer.is_some(), "the symbol browser opens the viewer frame");
     s.run(Action::ShowSymbolBrowser);
@@ -497,7 +494,7 @@ fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open
 
 #[test]
 fn a_press_on_a_sheet_row_of_the_hierarchy_shows_that_sheet_and_back_returns() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let (count, first) = {
         let sheets = s.sheets.as_ref().unwrap();
@@ -517,7 +514,7 @@ fn a_press_on_a_sheet_row_of_the_hierarchy_shows_that_sheet_and_back_returns() {
 #[test]
 fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selection() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     s.set_view(View::Schematic);
     let rows = crate::shell::tools::filter_rows_of_view(&s);
     let labels: Vec<&str> = rows.iter().map(|row| row.label()).collect();
@@ -539,7 +536,7 @@ fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selectio
 
 #[test]
 fn a_dropped_footprint_file_opens_the_import_form_in_the_footprint_editor_and_the_other_editors_ignore_it() {
-    let Some(mut s) = board_state() else { return crate::test_skip::skipped() };
+    let mut s = board_state();
     let file = std::path::Path::new("C:/kelvin-build/tmp-output/dropped.kicad_mod");
     let form = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
     for view in [View::Board, View::Schematic, View::Symbol] {

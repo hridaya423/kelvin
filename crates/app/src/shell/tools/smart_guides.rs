@@ -303,10 +303,10 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
                     .pin(Some(at[0].round()), Some(at[1].round()), None, None)
                     .px(4.0)
                     .radius(radius::KEYCAP)
-                    .fill(color)
+                    .fill(s.theme.c.primary)
                     .transition(motion::at_once())
                     .instant_changes()
-                    .child(text(said).font(ty::MICRO).color(s.theme.c.accent_ink)),
+                    .child(text(said).font(ty::MICRO).color(s.theme.c.primary_ink)),
             );
         }
     }

@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use super::create::{create_part, parse_spec};
 use super::import::ImportOptions;
 use super::{Fetcher, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, import_part, search};
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::F_SILKS;
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::lib_symbol::{LibItem, PinType};
 use crate::sch::shape::ShapeKind;
@@ -121,6 +123,8 @@ fn recorded_parts_import_with_the_datasheet_pinout_and_pass_both_checkers() {
     let drawing = bench.library.symbols().unwrap();
     let marks = drawing.symbol(mcu_name).unwrap().items.iter().filter(|item| matches!(item, LibItem::Shape(shape) if shape.kind == ShapeKind::Circle)).count();
     assert_eq!(marks, 0, "the source's pin 1 dot is not part of a KiCad symbol");
+    let written = std::fs::read_to_string(bench.library.symbol_file()).unwrap();
+    assert!(!written.contains('\u{2103}'), "KiCad's stroke font has no degree Celsius sign");
     let supplies = bench.pins(&format!("{LIBRARY_NICKNAME}:{mcu_name}"));
     for number in ["1", "21", "23", "35", "48", "49"] {
         let pin = supplies.iter().find(|(found, ..)| found == number).unwrap();
@@ -147,6 +151,10 @@ fn imported_pads_sit_where_the_datasheets_put_them() {
     let bench = Bench::new("pads");
     let led = bench.import("C2286");
     assert_eq!(bench.pad_centres(&led.footprint_id), [("1".to_string(), 0.75, 0.0), ("2".to_string(), -0.75, 0.0)]);
+    let drawn = bench.library.footprint("LED-SMD_L1.6-W0.8-R-RD").unwrap();
+    let under = |x: i32| x.abs() < 750_000;
+    let hidden = drawn.drawings.iter().filter(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == F_SILKS && under(shape.base.start.x) && under(shape.base.end.x))).count();
+    assert_eq!(hidden, 0, "silk between the two pads is covered by the part");
     let usb = bench.import("C165948");
     let row: Vec<(String, f64)> = bench.pad_centres(&usb.footprint_id).into_iter().filter(|(number, ..)| number.starts_with(['A', 'B'])).map(|(number, x, _)| (number, x)).collect();
     let datasheet = [("A1B12", -3.2), ("A4B9", -2.4), ("B8", -1.75), ("A5", -1.25), ("B7", -0.75), ("A6", -0.25), ("A7", 0.25), ("B6", 0.75), ("A8", 1.25), ("B5", 1.75), ("B4A9", 2.4), ("B1A12", 3.2)];

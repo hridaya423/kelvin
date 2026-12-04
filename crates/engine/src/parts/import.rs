@@ -175,11 +175,15 @@ impl Facts {
             mpn: first([data.map(|data| &data.mpn), param("Manufacturer Part"), Some(&component.title)]),
             manufacturer: first([data.map(|data| &data.manufacturer), param("Manufacturer"), None]),
             package: first([data.map(|data| &data.package), param("package"), Some(&component.package)]),
-            description: first([data.map(|data| &data.description), Some(&component.description), Some(&component.title)]),
+            description: stroke_font_text(&first([data.map(|data| &data.description), Some(&component.description), Some(&component.title)])),
             datasheet: first([data.map(|data| &data.datasheet), component.package_params.get("link"), None]),
             category: first([data.map(|data| &data.category), None, None]),
         }
     }
+}
+
+fn stroke_font_text(text: &str) -> String {
+    text.replace('\u{2103}', "\u{b0}C").replace('\u{2109}', "\u{b0}F").replace('\u{2126}', "\u{3a9}").replace(['\u{3001}', '\u{ff0c}'], ", ").replace('\u{ff08}', " (").replace('\u{ff09}', ")")
 }
 
 fn pad_extent_mm(footprint: &Footprint) -> ([f64; 2], [f64; 2]) {

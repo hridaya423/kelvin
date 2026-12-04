@@ -53,6 +53,7 @@ pub fn build(component: &Component, description: &str, keywords: &str, notes: &m
     }
     tidy_pads(&mut footprint);
     clip_silk(&mut footprint, notes);
+    drop_silk_between_two_pads(&mut footprint);
     mark_first_pad(&mut footprint, notes);
     finish(&mut footprint, &name, description, keywords, COURTYARD_MARGIN_MM, notes);
     Ok(footprint)
@@ -256,14 +257,17 @@ fn place_texts(footprint: &mut Footprint, name: &str) {
         }
     }
     let (body_low, body_high) = body_box(footprint).unwrap_or((low, high));
-    let narrow = (body_high.x - body_low.x).min(body_high.y - body_low.y);
-    let fab_size = (narrow * 2 / 5).clamp(mm_to_iu(0.25), mm_to_iu(1.0));
+    let (across, down) = (body_high.x - body_low.x, body_high.y - body_low.y);
+    let fab_size = (across.min(down) * 2 / 5).min(across.max(down) * 2 / 11).clamp(mm_to_iu(0.25), mm_to_iu(1.0));
     let centre = V2::new((body_low.x + body_high.x) / 2, (body_low.y + body_high.y) / 2);
     let reference = |drawing: &Drawing| matches!(drawing, Drawing::Text(text) if text.base.text == "${REFERENCE}");
     footprint.drawings.retain(|drawing| !reference(drawing));
     let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
     text.base.text = "${REFERENCE}".to_string();
     place_text(&mut text, centre, fab_size, F_FAB);
+    if down > across {
+        text.base.set_text_angle(EdaAngle(90.0));
+    }
     footprint.drawings.push(Drawing::Text(text));
 }
 
@@ -384,6 +388,25 @@ pub fn clip_silk(footprint: &mut Footprint, notes: &mut Vec<String>) {
     if removed > 0 {
         notes.push(format!("{removed} silkscreen shapes over pads are removed"));
     }
+}
+
+fn drop_silk_between_two_pads(footprint: &mut Footprint) {
+    let pads: Vec<&Pad> = numbered_pads(footprint).collect();
+    let [first, second] = pads[..] else { return };
+    if first.attribute != PadAttrib::Smd || second.attribute != PadAttrib::Smd {
+        return;
+    }
+    let (a, b) = (pad_bounds(first), pad_bounds(second));
+    let middle = |pad: &Box2I| V2::new((pad.left() + pad.right()) / 2, (pad.top() + pad.bottom()) / 2);
+    let (from, to) = (middle(&a), middle(&b));
+    let (mut low, mut high) = (V2::new(a.left().min(b.left()), a.top().min(b.top())), V2::new(a.right().max(b.right()), a.bottom().max(b.bottom())));
+    if (to.x - from.x).abs() >= (to.y - from.y).abs() {
+        (low.x, high.x) = (from.x.min(to.x), from.x.max(to.x));
+    } else {
+        (low.y, high.y) = (from.y.min(to.y), from.y.max(to.y));
+    }
+    let under = |point: V2| point.x > low.x && point.x < high.x && point.y >= low.y && point.y <= high.y;
+    footprint.drawings.retain(|drawing| !matches!(drawing, Drawing::Shape(shape) if shape.layer == F_SILKS && shape.base.shape == ShapeType::Segment && under(shape.base.start) && under(shape.base.end)));
 }
 
 fn mark_first_pad(footprint: &mut Footprint, notes: &mut Vec<String>) {

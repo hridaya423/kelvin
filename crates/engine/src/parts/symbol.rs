@@ -322,6 +322,14 @@ fn add_user_field(symbol: &mut LibSymbol, name: &str, value: &str) {
     symbol.fields.push(field);
 }
 
+fn stack_hidden_fields(symbol: &mut LibSymbol, middle: i32, below: i32) {
+    let step = mils_to_iu(100.0);
+    for (row, field) in symbol.fields.iter_mut().filter(|field| !field.text.visible).enumerate() {
+        field.text.pos = V2::new(middle, below + step * (row as i32 + 1));
+        field.text.h_align = HAlign::Center;
+    }
+}
+
 pub struct Dress<'a> {
     pub prefix: &'a str,
     pub value: String,
@@ -352,7 +360,7 @@ pub fn set_fields(symbol: &mut LibSymbol, fields: &SymbolFields, dress: &Dress) 
     ] {
         let Some(field) = symbol.field_mut(id) else { continue };
         field.set_text(&text);
-        field.text.pos = place.unwrap_or(V2::new(middle, bottom));
+        field.text.pos = place.unwrap_or_default();
         field.text.visible = place.is_some();
         field.text.angle = 0.0;
         field.text.h_align = if place.is_some() { justify } else { HAlign::Center };
@@ -365,6 +373,7 @@ pub fn set_fields(symbol: &mut LibSymbol, fields: &SymbolFields, dress: &Dress) 
     add_user_field(symbol, "Manufacturer", fields.manufacturer);
     add_user_field(symbol, "Package", fields.package);
     add_user_field(symbol, "Source", dress.source);
+    stack_hidden_fields(symbol, middle, bottom);
     let mut keywords: Vec<String> = dress.keywords.to_vec();
     keywords.extend([fields.number, fields.package, fields.manufacturer].iter().filter(|text| !text.is_empty()).map(|text| text.to_string()));
     symbol.keywords = keywords.join(" ");

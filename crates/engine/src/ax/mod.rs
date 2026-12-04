@@ -17,7 +17,7 @@ use crate::pcb::board::Board;
 use crate::pcb::item_bbox::footprint_bbox;
 
 pub use check::{Checked, Report, RuleGroup, Scope, Spot, Totals};
-pub use edit::{Changed, Edited, LISTED_CHANGES};
+pub use edit::{Changed, Edited, LISTED_CHANGES, named, undone};
 pub use error::{AxError, Fault};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
 pub use names::{Names, SymbolAt};

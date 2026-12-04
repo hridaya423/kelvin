@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::core::{ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command};
+use crate::core::{Applied, ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command};
 use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 
@@ -213,6 +213,18 @@ pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, a
         None => id.to_owned(),
     };
     Ok(edited(applied.revision, true, applied.description, &applied.diff, applied.output, name))
+}
+
+pub fn named(engine: &Engine, applied: &Applied) -> Edited {
+    let name = |id: &str| Kiid::parse(id).map_or_else(|| id.to_owned(), |uuid| uuid_name(engine, uuid));
+    edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name)
+}
+
+pub fn undone(engine: &Engine, applied: &Applied, redo: bool) -> Edited {
+    let mut edited = named(engine, applied);
+    edited.next.retain(|hint| hint.tool != "undo");
+    edited.next.push(if redo { Hint::new("undo", "take it back again") } else { Hint::new("undo", "make the change again").arg("redo", true) });
+    edited
 }
 
 fn mentioned(calls: &[Call]) -> Vec<Kiid> {

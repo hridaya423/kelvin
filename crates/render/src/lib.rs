@@ -11,7 +11,7 @@ mod scene;
 pub mod sch;
 
 pub use camera::Camera;
-pub use headless::{adapter_names, render_png, render_png_moves, render_rgba, render_timings, Edit, FrameTiming};
+pub use headless::{adapter_names, render_png, render_png_moves, render_rgba, render_timings, Edit, FrameTiming, Headless};
 pub use renderer::{CompositeTarget, Overflow, Renderer, Staged, Stager};
 pub use scene::{Corners, Emphasis, Encoded, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape, SlotsStamp};
 

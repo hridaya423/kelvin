@@ -80,8 +80,10 @@ fn snap_shape(shape: &mut Shape) {
 pub fn snap(footprint: &mut Footprint) {
     for pad in &mut footprint.pads {
         pad.pos = snapped_point(pad.pos);
-        let size = pad.size(F_CU);
-        pad.padstack.set_size(snapped_point(size), F_CU);
+        if pad.shape(F_CU) != PadShape::Custom {
+            let size = pad.size(F_CU);
+            pad.padstack.set_size(snapped_point(size), F_CU);
+        }
         pad.padstack.drill.size = snapped_point(pad.padstack.drill.size);
     }
     for drawing in &mut footprint.drawings {

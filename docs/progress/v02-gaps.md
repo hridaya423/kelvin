@@ -26,6 +26,19 @@ Scope: the spec items no lane covered: (1) on-demand 3D model cache (spec 3.3), 
 - Three references are refused with "not in KiCad's model library 10.0.8": `Package_TO_SOT_SMD.3dshapes/SOT-523.step`, `Package_SO.3dshapes/Vishay_PowerPAK_1212-8_Single.step`, `Package_DFN_QFN.3dshapes/VQFN-16-1EP_3x3mm_P0.5mm_EP1.68x1.68mm.step`. Checked by hand: GitLab answers 404 for them (and for `SOT-523.wrl`) at tag 10.0.8, and the Mac's full KiCad 10 install has no `SOT-523` model either, although KiCad's stock `SOT-523.kicad_mod` names it. A KiCad library gap, not a Kelvin fault.
 - Studio render, jetson, porcelain, `--rotate -50,0,25 --zoom 4`, 1600x1000, PC RTX: before the fetch 1,002 synthesized parts, after 209. Judged: after the fetch the 0805 and 0402 capacitors and resistors are KiCad's models (ceramic body with nickel end caps, the copper pads visible around them) where the stand-ins were boxes over the pads; U22, U60, U66 are SOT-23-8 with gull-wing leads. ICs without a stock model (U71, U80, U1) keep their stand-ins. Files: `~/kelvin-build/tmp-gaps/evidence/studio-{before,after}-{close,top}.png`.
 
+- App, pic_programmer, Studio, 2880x1800, headless on the PC's RTX 4070 Ti (`WGPU_POWER_PREF=high`; the default picks the Intel iGPU), KiCad's 3D pack hidden. Snapshots opened and judged:
+  - `offer.png`: "56 synthesized 3D parts" pill and beside it the button "Get 17 models" with the download glyph; same pill height, fill and type as the status pill.
+  - `offline.png`: after a click on the button in a `--scene` run (network refused): the button reads "Offline. Try again", the stand-ins stay.
+  - Real fetch for pic_programmer (CLI, same cache the app reads): 17 models, 2.8 MB, 2.4 s.
+  - `fetched.png`: after it, the pill reads "2 synthesized 3D parts" (RV1 and the textool socket, whose private `.wrl` files are not in KiCad's library), the button is gone, and the DB9, terminal block, TO-220, DIP parts, axial parts and LEDs are KiCad's models (they carry no printed values, as KiCad's models do not).
+  - `prefs.png`: Preferences > Maintenance: "Downloaded 3D models: 2.8 MB from KiCad's library, used by the 3D view and the studio exports." with the chip "Delete downloaded 3D models".
+  - Files: `~/kelvin-build/tmp-gaps/evidence/`.
+
+## Item 4: turntable from the app's button
+
+- Run: pic_programmer, `--scene 3d --script turntable.json` (a click on the look bar's video button, key `viewer3d-kelvin.3DViewer.captureTurntable`), headless on the PC (RTX): exit 0, 87 s wall. It wrote `pic_programmer-turntable.frames/` next to the board with 120 PNG frames and `pic_programmer.mp4`: `ffprobe` h264, 1458x1080 (the view's 1440x900 shape fitted into 1920x1080), yuv420p, 30 fps, 120 frames, 4.000 s, 7.1 MB.
+- Frames judged (contact sheet of frames 1, 16, 31 ... 106, `tt-sheet.png`): one full turn, board centred, real models. Defect found: at 90 and 270 degrees the board leaves the frame at top and bottom (DB9 and terminal block cut), and the 45-degree frames clip corners, because the camera is the user's view at 0 degrees. Fix: `turntable_camera` projects the board's bounds at each of the 120 angles and zooms out until the widest frame reaches no further than the first frame did (the user's own margin); a view that shows only part of the board at 0 degrees is left as the user framed it. Test `a_turntable_keeps_a_board_that_fits_the_first_frame_inside_every_frame`. The CLI's `--turntable` keeps the camera that its flags give (not changed).
+
 ## Item 3: what was already done, and by whom
 
 Checked against the code of `v02` at this lane's base and against `lane/smooth` (`docs/progress/v02-smooth.md` there; not merged into `v02` when this lane started).
@@ -50,5 +63,7 @@ A frame whose cause (`quality.why` in a `--trace` file) is `virtual-fill` is a f
 Both are frames in which a list mounts rows for the first time. What the 52.8 ms is spent on (row build, text shaping, the fill itself) is not profiled. Not fixed in this lane: a fix belongs in Rune's fill (mount a bounded number of rows per frame) or in the inspector's row build, and it needs app builds on a machine above its disk floor to measure before and after (see Blockers met).
 
 ## Blockers met
+
+- 2026-12-04 ~20:00: on the PC, drive D (hard disk, every lane's `pc-sh` build dir) was saturated: `kelvin version` took 10.6 s to start from D and 34 ms from C, a `df` of D hung for minutes, and D sat at 23 to 25 GB free (pc-sh floor 25 GB). Decision: this lane's later builds and runs use drive C (NVMe): checkout `C:/kelvin-build/v02-gaps-src`, build dir `C:/kelvin-build/target-v02-gaps`, scratch `C:/kelvin-build/tmp-v02-gaps`, through `~/kelvin-build/tmp-gaps/pc-c.sh` (pc-sh's snapshot push, AGENTS.md's start floor of 21 GB free on C; C had 34.6 GB free). Delete both folders when the lane ends.
 
 - 2026-12-04 ~16:30: the Mac disk reached 3.3 to 3.8 GB free (floor 12 GB); this lane held 170 MB. A first `lane-cargo` build died with "No space left on device". Engine and CLI builds and tests moved to the PC (`pc-sh gaps`) until the floor is back.

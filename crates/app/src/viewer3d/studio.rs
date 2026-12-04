@@ -7,7 +7,7 @@ use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
-use kelvin_render::model3d::encode_png;
+use kelvin_render::model3d::{encode_png, glm};
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
 use serde_json::{Value, json};
 
@@ -151,6 +151,47 @@ pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
     (((width * scale).round() as u32).max(1), ((height * scale).round() as u32).max(1))
 }
 
+fn reach(camera: &TrackBall, low: [f32; 3], high: [f32; 3]) -> f32 {
+    let view_proj = glm::mul(&camera.projection_matrix, &camera.view_matrix);
+    (0..8)
+        .map(|corner| {
+            let pick = |axis: usize| if corner & (1 << axis) == 0 { low[axis] } else { high[axis] };
+            let clip = glm::mul_vec4(&view_proj, [pick(0), pick(1), pick(2), 1.0]);
+            if clip[3] > 0.0 { clip[0].abs().max(clip[1].abs()) / clip[3] } else { f32::INFINITY }
+        })
+        .fold(0.0, f32::max)
+}
+
+fn widest_turn(camera: &TrackBall, low: [f32; 3], high: [f32; 3]) -> f32 {
+    let mut turned = camera.clone();
+    (0..TURNTABLE_FRAMES)
+        .map(|_| {
+            let reached = reach(&turned, low, high);
+            turned.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);
+            reached
+        })
+        .fold(0.0, f32::max)
+}
+
+fn turntable_camera(mut camera: TrackBall, low: [f32; 3], high: [f32; 3]) -> TrackBall {
+    let start = reach(&camera, low, high);
+    if !(start > 0.0 && start <= 1.0) {
+        return camera;
+    }
+    for _ in 0..4 {
+        let widest = widest_turn(&camera, low, high);
+        if widest <= start * 1.01 {
+            break;
+        }
+        let mut out = camera.clone();
+        out.zoom(widest / start);
+        let mut other = camera.clone();
+        other.zoom(start / widest);
+        camera = if widest_turn(&out, low, high) <= widest_turn(&other, low, high) { out } else { other };
+    }
+    camera
+}
+
 fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
     let mut camera = job.camera;
     camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
@@ -162,6 +203,7 @@ fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, d
         std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
         return Ok(path.display().to_string());
     }
+    camera = turntable_camera(camera, job.scene.bounds_min, job.scene.bounds_max);
     let folder = free_path(dir, &format!("{stem}-turntable"), "frames");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     for frame in 0..TURNTABLE_FRAMES {
@@ -344,7 +386,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::{Look, STILL_SIZE, fitted, load, save};
+    use super::{Look, STILL_SIZE, fitted, load, reach, save, turntable_camera, widest_turn};
+    use kelvin_render::model3d::camera::TrackBall;
     use kelvin_render::model3d::pbr::Preset;
 
     #[test]
@@ -375,5 +418,21 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("kelvin.json")).unwrap();
         assert!(text.contains("\"adapter\": \"high\""));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_turntable_keeps_a_board_that_fits_the_first_frame_inside_every_frame() {
+        let mut camera = TrackBall::new(2.0);
+        camera.set_cur_window_size([1920, 1080]);
+        let (low, high) = ([-0.9, -0.55, -0.02], [0.9, 0.55, 0.02]);
+        let start = reach(&camera, low, high);
+        assert!(start > 0.0 && start <= 1.0 && widest_turn(&camera, low, high) > 1.0, "the board fits the first frame and leaves the turned ones: {start}");
+        let turned = turntable_camera(camera.clone(), low, high);
+        assert!(widest_turn(&turned, low, high) <= start * 1.01, "{} > {start}", widest_turn(&turned, low, high));
+
+        camera.zoom(0.25);
+        let close = reach(&camera, low, high);
+        assert!(close > 1.0);
+        assert_eq!(turntable_camera(camera.clone(), low, high).zoom, camera.zoom, "a view on part of the board is the user's framing");
     }
 }

@@ -237,14 +237,85 @@ No change from this round: the graphics part is fixed by design, malloc varies b
 
 The frame targets of the brief (every gesture's frame p95 under 8.33 ms, no frame over 16.7 ms) remain unmet in wall time: every gesture has a few frames over 16.7 ms of wall, mostly frames whose main-thread CPU is small (the thread waited for the GPU or was not scheduled at load 20+), and the route's start and commit frames. On main-thread CPU, every gesture but the scripted route stays at p95 under 8.33 ms.
 
+## Round 3 (2026-12-04)
+
+The orchestrator's order: (1) take the coverage-channel merge only if 22 snapshots plus jetson at 4 zooms differ by at most 3/255 and nothing is visible in a 4x crop of the worst region; do not take the per-change-class buffer; then cut the Rune and headless targets that are allocated at full size and unused at rest, and report the footprint as the median of 3 runs. (2) Remove the route start (128 to 209 ms) and route commit (184 to 264 ms) costs from the UI thread, measured with a real clock on jetson; command and MCP results stay byte-identical. (3) Skip the split cost model: 12/16 ms stays.
+
+Binaries (perf builds in `~/kelvin-build/tmp-smooth/`): `kelvin-app-k4a` is the round-2 head after the v02 merge (`5956b14c3`), the "before" of every table here. `-k4b` is k4a plus the coverage merge. `-k9` is the final code of this round. All binaries were deleted at the end of the round to bring the shared disk back over the 12 GB floor; rebuild k4a from `5956b14c3` and k9 from this round's code commits.
+
+### 1. Coverage-channel merge: not taken
+
+Built as k4b (adjacent visible layers with the same colour, opacity and hidden state, and no knockout, painter or diff mode, share one coverage channel; 100 → 55 channels on jetson). Compared with k4a by `critic/cmp0.py` on the 22 snapshots of `critic/ab.sh` plus jetson at four zoom levels (`critic/zooms.sh`: 0, 1, 2 and 5 wheel notches, snapshot at 3.0 s):
+
+| Snapshots | differing pixels | max channel delta |
+| --- | --- | --- |
+| 22 settled and moving frames (route, router drag, pan, layer toggles, part drag) | 147,680 to 470,586 each | 49 to 52 / 255 |
+| jetson at zoom 0, 1, 2 | 275,441 / 265,301 / 184,503 | 50 / 255 |
+| jetson at zoom 5 (5136 %) | 912 | 32 / 255 |
+
+Worst-region crops at 4x (`critic/crop.py a b out`: the 96-pixel window with the largest summed difference, before, after, difference x5) opened and judged: `critic/keep-crop-zoom2.png` and `critic/crop-ru44.png`. The difference is visible at a glance: where two same-tone translucent layers overlap (the grey fabrication and courtyard shapes of a part, two silkscreen layers), the stacked darker shade is gone and the overlap is drawn as one layer. This is the exact behaviour of `mix(under, colour, cover·α)` applied once per layer against once per merged channel, not a rounding effect. Max delta 50/255 is far over the bar of 3/255, so the merge is not taken; the code is kept as a patch in `~/kelvin-build/tmp-smooth/coverage-merge.patch` and nothing is committed. The per-change-class buffer is not built, as ordered.
+
+### 2. Memory: the Rune and headless targets
+
+What each of the 187 MB does at rest (attribution of round 2, section Memory at rest):
+
+| Target | MB | At rest |
+| --- | ---: | --- |
+| Rune `readback` ring (3) and `Offscreen` readback buffer (headless only) | 79.1 | Never written without `--snap` or `--record`, so never resident. Tried: allocated on first use (k6). Footprint graphics stayed 1,031 MB in all six runs: `footprint` counts touched pages only. Reverted, no gain. |
+| `offscreen` 2880x1800 (headless only) | 20.6 | The headless window's render target, drawn every frame. A window has drawables instead. |
+| `kept instances` 2880x702 RGBA32F | 31.1 | The packed, byte-exact colours of the shadows and rectangles that the window pass draws from it every frame. Its 2880x1800 RGBA32F fill scratch (83 MB) is already freed when the fill is done (`replay.rs`, `find_replay`). |
+| `kept regions` 2880x1800 | 20.6 | Copied into every frame. Its rectangles (the panels and bars) cover about 1 of 5.2 Mpx; packing them would save about 16 MB but needs the regions drawn at an offset, which wgpu's viewport cannot do (negative origin); not done. |
+| `isolated group` targets RGBA16F | about 25 | Live layer targets, pooled with LRU trimming by Rune already. |
+| second board texture (spare) 2880x1744 | 20 | Idle at rest. Kept: freeing it would put a 20 MB texture allocation and its first-touch page faults on the first frame of every pan and every split redraw. |
+
+At-rest footprint, median of 3 (`rest.sh`, 40 s, `--realtime`):
+
+| Binary | runs (MB) | median | graphics |
+| --- | --- | ---: | ---: |
+| k4a | 2,075 / 2,094 / 2,077 | 2,077 | 1,031 |
+| k6 (lazy readback) | 2,115 / 2,088 / 1,938 | 2,088 | 1,031 |
+| k9 (final) | 2,106 / 2,059 / 1,956 | 2,059 | 1,031 |
+
+No full-size target that is unused at rest is left in the Rune and headless part; the footprint is unchanged by this round (medians 2,077 → 2,059 MB, inside the 100 MB spread of malloc between runs of one binary). The remaining big items are the coverage array (498 MB, the merge failed the bar) and the engine model.
+
+### 3. Route start off the UI thread
+
+- Engine (`core/route_steps.rs`, `core/pcb_route.rs`, `core/mod.rs`): `RouterInputs` holds everything `RouterTool::new` reads besides the board (the project file, automatic track width, the custom rules path with its modification time and length, size choice, layer pairs); `build(board)` is the old `router_tool`. `Engine::warm_route_tool` builds a tool on a thread (`kelvin-router-warm`) from the board's `Arc` and the inputs; `route_tool()` takes it only if the board is the same `Arc` (pointer) and the inputs are equal, otherwise drops it on a thread and builds as before. `Engine::lend_route_start` lends a loan without a tool: `RouteLoan::run` builds it (or joins the warm one) on the router thread, applies pending settings as `route_tool()` does, then runs the steps. `Engine::wait_route_back` takes a loan back, blocking. `Engine::cool_route_tool` drops the warm tool.
+- App (`tools/route.rs`, `tools/route/worker.rs`): in a window or `--realtime` run (the same condition as round 2's moves), `begin` sends `route.set_magnetic` and `route.start` to the router thread as one job and returns; the result is shown when it comes back (`kelvin: route start shown N ms after the input`). Moves during the start are coalesced into `pending` as during a route. Every other input that reads the routing state (click, key action, cancel, tool start, session step, any engine step) first waits for the start (`settle_start`), so order is kept; `prime` (the X key with the pointer on the board) treats a start in flight as routing, as the synchronous path does after its start. `keep_warm` (each poll) warms the tool while the route tool is idle and the engine revision changed, and cools it when the route tool is not active, so no tool is held at rest. Scripted runs and the command and MCP API run `route.start` synchronously as before.
+- Test: `route_tests::a_start_on_a_warmed_or_lent_tool_answers_as_the_step_does_and_an_edit_retires_the_warmed_tool` (start, move, fix to the end pad: the answers without the new uuids, the preview and the committed segments equal those of a plain session, for a warmed tool, a lent start, and a lent start on a warmed tool; a tool warmed before an edit that moves the end pad is not used: the session on the edited board equals a cold one).
+
+### 4. Route commit
+
+Profile of the commit frame (samply, realtime, `prof5/`): k5 had `commit_route` 75 ms (`Commit::add` 73: the first build of the board's child-id index in `reader_ids_among`, 30 ms of it a `Vec` allocated per board item by `pcb_item::ids`, the rest SipHash inserts), `BoardScene::patched` 89 ms (`pair_footprints` 37: SipHash of every part uuid of every footprint, old and new, against the changed set).
+
+- `pcb_item::each_child_id` walks the child ids without allocating (`ids` uses it); the child-id map is an `FxHashMap` and is built from footprints and drawings only (the only items with children).
+- The child-id map is prepared on the board lookup thread (`prepare_board_lookups_later`, beside the item map and snap index, only when the design has none) in a `RevisionCache`; `commit_route` adopts it when its revision is the engine's revision and the design has none. Test: `route_tests::a_route_commit_adopts_child_ids_prepared_at_its_revision_and_keeps_the_index_current` (adopted at its revision; a map prepared before an edit is not used; `uuid_index_is_current` after both).
+- `BoardScene::plan`/`pair`/`pair_footprints` (`render/src/pcb/rebuild.rs`): the lookup-only sets and maps (`wanted`, `found`, the uuid-to-index maps, `painted`, `again`) are Fx. `released` stays a std `HashSet` because `patched` iterates it to free shapes; `painted` and `again` are only looked up (`again` is iterated once to build its inverse, which is only looked up). `rustc-hash` 2 was already in the lock file.
+- Tried and dropped: scanning the board's child ids for the few new ids instead of building the map (44 ms: a route commit calls `add` once per segment, so it scanned the board several times); building the scene hit index (24 ms) on a thread and adopting it (no gain: `set_selection` → `select_footprints` builds it on the UI thread right after the rebuild).
+
+### Numbers (route2 gesture: route, commit, start from the new track end, route, commit; jetson, `--realtime`, `SHIFT=8`, 3 runs each, alternating; UI-thread CPU / frame wall in ms)
+
+`KELVIN_APP=<bin> OUT=<dir> SHIFT=8 EXTRA=--realtime python3 xtask/fixtures/smooth/run.py route2`, frames read by `~/kelvin-build/tmp-smooth/frameat.py <dir>/route2.jsonl 8700 10316.7 10583.3`:
+
+| Frame | k4a | k9 |
+| --- | --- | --- |
+| first start (X key, 8.7 s) | 140.7 / 180.8, 139.5 / 175.2, 212.2 / 287.0 | 3.4 / 3.3, 2.3 / 2.3, 3.1 / 3.0 |
+| commit (10.32 s) | 156.8 / 269.9, 130.8 / 194.3, 155.4 / 270.0 | 87.9 / 187.9, 63.4 / 110.5, 80.1 / 174.9 |
+| second start (10.58 s) | 187.3 / 266.0, 163.0 / 223.5, 183.8 / 263.6 | 3.5 / 3.4, 2.0 / 2.0, 2.9 / 2.9 |
+| max UI-thread CPU of the run | 187.3, 163.0, 212.2 | 87.9, 63.4, 80.1 |
+| loads | 33.8, 23.7, 18.7 | 28.6, 22.0, 15.6 |
+
+The route appears after the start comes back from the router thread: 169 to 258 ms after the first X key (the build of the router world, 128 to 209 ms of round 2's UI-thread time, now on the router thread at load 15 to 29), and 34 to 78 ms after the second start (the tool was warmed after the first commit). Before, the same delay was a frozen frame.
+
+Settled frames: 26 snapshots (`critic/ab.sh k9` plus `critic/zooms.sh k9`) against k4a: 26 of 26 identical, 0 differing pixels.
+
 ## Remaining
 
-1. Route start (128 to 209 ms main thread: `route.start` builds the `RouterTool`, `sync_world`). It could be built on a thread when the route tool is chosen (the X key comes about 0.2 s before the click), from an `Arc<Board>` snapshot; needs an engine call that makes the tool off the session and hands it in.
-2. Route commit frame (184 to 264 ms main thread): `Commit::add` (63 ms, hashing in `reader_ids_among`), `BoardScene::patched` (103 ms, SipHash in `part_uuids` and `pair_footprints`: a faster hasher needs an order check, since `patched` builds scene order), and a GPU wait in `device.poll` (73 to 79 ms).
-3. Split part cost model with a pixel term (item 1 above): the method is written there; the budget stays at 12/16 ms until it is done.
-4. Memory under 1,000 MB: needs the coverage merge (orchestrator's decision on pixel differences) or the accumulator redesign; see item 4.
-5. Drag: three frames of 10 to 16 ms main-thread CPU (`grid::snap` twice per frame; lane craft). Unchanged.
-6. GPU time of Rune's own passes is invisible to the part plan on Metal (no `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
+1. Route commit frame, 63 to 88 ms of UI-thread CPU (k9): `BoardScene::patched` about 54 ms (the `items` map rebuild, 22 ms, and its SipHash order is kept on purpose; `pair_footprints` 18 ms walking every part of every footprint), the scene hit index 24 ms (`select_footprints` builds it eagerly after every rebuild; it could be patched instead of rebuilt), and `device.poll` waits in the wall time. Moving the whole route-commit rebuild to the background path (as edits with no tool active do) would remove it from the frame but shows the old scene for a few frames; that is the orchestrator's call.
+2. Memory under 1,000 MB: the coverage merge failed the pixel bar (section Round 3, item 1); the remaining options are the accumulator redesign (ruled out) or a smaller engine model.
+3. Split part cost model: skipped by the orchestrator's order; the budget stays at 12/16 ms.
+4. Drag: three frames of 10 to 16 ms main-thread CPU (`grid::snap` twice per frame; lane craft). Unchanged.
+5. GPU time of Rune's own passes is invisible to the part plan on Metal (no `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
 
 ## Memory at rest: where 2.2 GB goes, and the floor
 

@@ -1,11 +1,12 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::sch::eeschema_helpers::LoadedSchematic;
 use kelvin_engine::vcs::diff::{Diff, Entry};
 
 use super::strip::{compose, Document, StripOptions, Which};
 use super::{sheet_overlay, DiffColors, Overlay, SheetSide};
-use crate::sch::{build_sheet_scene, sheet_nets, Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene};
+use crate::sch::{build_sheet_scene, kelvin_sheet_theme, sheet_nets, Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene};
 use crate::{Camera, Offscreen};
 
 struct Loaded<'a> {
@@ -15,9 +16,10 @@ struct Loaded<'a> {
 }
 
 impl<'a> Loaded<'a> {
-    fn new(loaded: &'a LoadedSchematic) -> Loaded<'a> {
+    fn new(loaded: &'a LoadedSchematic, palette: &[(i32, Color4d)]) -> Loaded<'a> {
         let settings = loaded.project.as_ref().map_or_else(SchematicSettings::default, SchematicSettings::from_project);
-        let render = SchRenderSettings::editor(&settings);
+        let mut render = SchRenderSettings::editor(&settings);
+        render.layer_colors = palette.iter().cloned().collect();
         Loaded { loaded, settings, render }
     }
 
@@ -49,8 +51,8 @@ pub struct SheetView {
     pub overlay: Overlay,
 }
 
-pub fn sheet_views(before: &LoadedSchematic, after: &LoadedSchematic, diff: &Diff, colors: DiffColors) -> Vec<SheetView> {
-    let (old, new) = (Loaded::new(before), Loaded::new(after));
+pub fn sheet_views(before: &LoadedSchematic, after: &LoadedSchematic, diff: &Diff, colors: DiffColors, palette: &[(i32, Color4d)]) -> Vec<SheetView> {
+    let (old, new) = (Loaded::new(before, palette), Loaded::new(after, palette));
     let mut wanted: Vec<usize> = (0..diff.sheets.len()).filter(|&sheet| diff.entries.iter().any(|entry| entry.sheet == sheet && entry.area.is_some())).collect();
     if wanted.is_empty() && !diff.sheets.is_empty() {
         wanted.push(0);
@@ -118,5 +120,6 @@ impl Document for SchematicDocument {
 }
 
 pub fn schematic_strip(before: &LoadedSchematic, after: &LoadedSchematic, diff: &Diff, title: &str, options: &StripOptions) -> Vec<u8> {
-    compose(&mut SchematicDocument { views: sheet_views(before, after, diff, options.colors()) }, diff, title, options)
+    let views = sheet_views(before, after, diff, options.colors(), &kelvin_sheet_theme(options.dark));
+    compose(&mut SchematicDocument { views }, diff, title, options)
 }

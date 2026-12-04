@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use kelvin_engine::core::{VcsProject, vcs_call};
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::vcs::diff::{Diff, DocKind, Pair, resolve_pair};
 use kelvin_render::Scene;
 use kelvin_render::diff::{BoardViews, DiffColors, Overlay, buried_layer, inputs, sheet_views, view_options};
@@ -21,6 +22,7 @@ pub struct Request {
     pub to: Option<String>,
     pub colors: DiffColors,
     pub dark: bool,
+    pub sheet_palette: Vec<(i32, Color4d)>,
     pub gpu: [Option<GpuParts>; 3],
 }
 
@@ -135,7 +137,7 @@ fn schematic(request: &Request, pair: &Pair) -> Result<(Diff, Vec<Page>, Option<
     let before = pair.before.schematic().map_err(|error| error.to_string())?;
     let after = pair.after.schematic().map_err(|error| error.to_string())?;
     let diff = kelvin_engine::vcs::diff::diff_schematics(&before, &after).map_err(|error| error.to_string())?;
-    let pages = sheet_views(&before, &after, &diff, request.colors)
+    let pages = sheet_views(&before, &after, &diff, request.colors, &request.sheet_palette)
         .into_iter()
         .map(|view| {
             let size = view.changes.page_size;

@@ -67,7 +67,12 @@ fn size_of(area: &Box2I) -> f64 {
 fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) {
     let mut clusters: Vec<Cluster> = Vec::new();
     let mut board_wide = Vec::new();
+    let mut nets = Vec::new();
     for (at, entry) in diff.entries.iter().enumerate() {
+        if entry.category == Category::Net {
+            nets.push(at);
+            continue;
+        }
         let placed = entry.area.zip(document.view_of(entry));
         let Some((area, view)) = placed else {
             board_wide.push(at);
@@ -76,10 +81,6 @@ fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) 
         let (lo, hi) = document.extent(view);
         let whole = size_of(&Box2I::by_corners(lo, hi));
         let large = size_of(&area) > whole / 5.0;
-        if large && entry.category == Category::Net {
-            board_wide.push(at);
-            continue;
-        }
         let near = area.inflated_by(document.cluster_gap());
         let depth = document.depth(at, diff);
         let mut joined = Cluster { view, depth, area, entries: vec![at] };
@@ -101,6 +102,18 @@ fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) 
         joined.entries.sort_unstable();
         clusters.push(joined);
     }
+    for at in nets {
+        let entry = &diff.entries[at];
+        let home = entry.area.zip(document.view_of(entry)).and_then(|(area, view)| clusters.iter().position(|cluster| cluster.view == view && cluster.area.intersects(&area)));
+        match home {
+            Some(home) => {
+                clusters[home].entries.push(at);
+                clusters[home].entries.sort_unstable();
+            }
+            None => board_wide.push(at),
+        }
+    }
+    board_wide.sort_unstable();
     clusters.sort_by_key(|cluster| cluster.entries[0]);
     (clusters, board_wide)
 }

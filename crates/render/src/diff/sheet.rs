@@ -28,7 +28,7 @@ fn draw(overlay: &Overlay, scene: &mut SheetScene, side: &SheetSide, wanted: &Ha
 }
 
 pub fn sheet_overlay(scene: &mut SheetScene, before: Option<&SheetSide>, after: Option<&SheetSide>, diff: &Diff, sheet: usize, colors: DiffColors) -> Overlay {
-    ghost(&mut scene.scene, |_| 0.38);
+    ghost(&mut scene.scene, |_| 0.55);
     let mut overlay = Overlay::new(&mut scene.scene, colors, false);
     let mut old: HashMap<Kiid, Status> = HashMap::new();
     let mut new: HashMap<Kiid, Status> = HashMap::new();

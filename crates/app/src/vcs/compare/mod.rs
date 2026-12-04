@@ -251,10 +251,11 @@ impl State {
         let dark = self.theme.c.appearance != Appearance::Porcelain;
         let colors = colors(self.theme.c.appearance);
         let gpu = SLOTS.map(|slot| self.canvases[slot].gpu.clone());
+        let sheet_palette = crate::theme::schematic::sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let waits = rune::is_headless() && self.waits_for_loads();
         let waker = self.waker.clone();
         let Some(compare) = self.vcs.compare.as_mut() else { return };
-        let request = load::Request { kind: compare.kind, dir: compare.dir.clone(), name: compare.name.clone(), from: compare.from.clone(), to: compare.to.clone(), colors, dark, gpu };
+        let request = load::Request { kind: compare.kind, dir: compare.dir.clone(), name: compare.name.clone(), from: compare.from.clone(), to: compare.to.clone(), colors, dark, sheet_palette, gpu };
         compare.error = None;
         compare.menu = None;
         let (send, receive) = channel();

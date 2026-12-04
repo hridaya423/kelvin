@@ -69,7 +69,7 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
         }
         return;
     }
-    let found = if pick.item { item_position(s, at) } else { Some(snapped(s, at, mods)) };
+    let found = if pick.item { item_position(s, at) } else { Some(editor(s).mirror(s, snapped(s, at, mods))) };
     if found.is_some() {
         finish(s, found);
     }

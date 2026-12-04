@@ -166,6 +166,10 @@ fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El 
         Row::FieldNames => super::field_names::view(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::Hotkeys => p.hotkeys.as_ref().map_or_else(el, |editor| crate::shell::palette::hotkeys::page(editor, t)),
+        Row::MoveKeepsWires => {
+            let check = Checkbox::new(p.move_keeps_wires).on_toggle(|s: &mut State| s.preferences_toggle_move_keeps_wires()).build(&p.kit).key("preferences-move-keeps-wires").label(super::wires::LABEL);
+            row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(super::wires::LABEL).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
+        }
         Row::Appearance => {
             let chips = crate::theme::Appearance::ALL.into_iter().map(|appearance| chip(format!("preferences-appearance-{}", appearance.name()), appearance.name().to_owned(), c.appearance == appearance, c).on_press(move |s: &mut State| s.show_appearance_of_app(appearance)));
             labelled(c, "Appearance", row().role("radiogroup").label("Appearance").gap(6.0).grow(1.0).min_w(0.0).children(chips))

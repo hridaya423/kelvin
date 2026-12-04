@@ -9,6 +9,7 @@ pub mod scene_dir;
 mod netlist;
 mod fab_board;
 mod export_3d;
+mod export_studio;
 mod bom;
 mod import;
 mod import_board;
@@ -481,6 +482,7 @@ pub struct Ui {
     pub common: Box<CommonSettings>,
     pub toolbars: Box<toolbar_config::Toolbars>,
     pub eeschema: Box<EeschemaSettings>,
+    pub move_keeps_wires: bool,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
@@ -761,6 +763,7 @@ impl State {
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
+                move_keeps_wires: crate::preferences::wires::at_start(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
@@ -928,6 +931,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        self.agents_forget_project();
         self.finish_saving();
         self.rebuilding = None;
         self.board_waiting = None;
@@ -2409,6 +2413,7 @@ impl State {
                     at = tools::screen(self, to);
                 }
                 self.warp_pointer(at);
+                self.tools.keyed = Some(at);
                 tools::moved(self, at, &mut Tx::default());
             }
             Action::CursorClick | Action::CursorDblClick if self.ui.view != View::Board3d => tools::click_at_cursor(self, a == Action::CursorDblClick),
@@ -3502,7 +3507,7 @@ fn propose_move(s: &mut State) {
     let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
     s.agents.sessions.push((1, "Agent".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], reply);
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, reply);
     s.agent_status("item move".into());
 }
 
@@ -4076,6 +4081,8 @@ Produce PCB")),
         s.canvases[BOARD].fit(V2::ZERO, corner, insets);
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
+    ("craft-guides", |s| tools::guides_scene(s, [95.0, 115.0], 18.0)),
+    ("craft-rubber", |s| tools::sheet_scene_at(s, [129.54, 129.54], 12.0)),
     ("move-ratsnest", |s| {
         s.ui.view = View::Board;
         s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
@@ -5007,6 +5014,15 @@ Produce PCB")),
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
     ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-filled", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dClassicLook);
+        s.show_synthesized_parts();
+    }),
+    ("3d-parts-hidden", |s| {
+        s.run(Action::View3d);
+        s.set_missing_model_parts(crate::shell::viewer3d::Parts { hide_synthesized: true, ..Default::default() });
+    }),
     ("3d-switcher", |s| {
         s.run(Action::View3d);
         s.use_preset_3d("legacy colors");

@@ -172,6 +172,7 @@ impl State {
         }
         let pointer = tools::pointer_snapped(self);
         if let Some(at) = pointer {
+            let at = tools::board::mirror(self, at);
             let nm_per_iu = if self.ui.view == View::Schematic { 100 } else { 1 };
             args["at"] = json!([i64::from(at.x) * nm_per_iu, i64::from(at.y) * nm_per_iu]);
         }

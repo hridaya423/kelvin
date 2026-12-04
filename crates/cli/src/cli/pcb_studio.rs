@@ -10,7 +10,7 @@ use kelvin_render::model3d::pbr::{instances, place_key, Backdrop, ModelArrays, P
 use kelvin_render::model3d::encode_png;
 
 use super::common::ERR_ARGS;
-use super::pcb_render::with_scene;
+use super::pcb_render::{with_scene, MissingModels};
 use super::{execute_to_job, Outcome};
 
 pub fn wanted(argv: &[String]) -> bool {
@@ -54,6 +54,13 @@ pub fn run(argv: &[String]) -> Outcome {
         Ok(preset) => preset,
         Err(message) => return failure(ERR_ARGS, message),
     };
+    let missing = match argv.iter().position(|word| word == "--no-synth") {
+        Some(at) => {
+            argv.remove(at);
+            MissingModels::Installed
+        }
+        None => MissingModels::Synthesized,
+    };
     let ignored: Vec<&str> = CLASSIC_ONLY.into_iter().filter(|flag| argv.iter().any(|word| word == flag)).collect();
     let turntable = match take_value(&mut argv, "--turntable") {
         Ok(None) => None,
@@ -77,7 +84,7 @@ pub fn run(argv: &[String]) -> Outcome {
     let (outcome, job) = execute_to_job(&argv);
     let Some(Job::PcbRender(job)) = job else { return outcome };
     let mut reporter = Reporter::default();
-    let code = render(&job, preset, turntable, bench, &mut reporter);
+    let code = render(&job, preset, missing, turntable, bench, &mut reporter);
     let mut out = Outcome { code, ..Outcome::default() };
     if !ignored.is_empty() {
         out.stderr.push_str(&format!("Ignored with --studio, which has its own lighting and quality: {}\n", ignored.join(", ")));
@@ -95,7 +102,7 @@ fn frame_path(path: &Path, frame: u32) -> PathBuf {
     path.with_file_name(format!("{stem}-{frame:04}.png"))
 }
 
-fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option<u32>, reporter: &mut Reporter) -> i32 {
+fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Option<u32>, bench: Option<u32>, reporter: &mut Reporter) -> i32 {
     if job.width <= 0 || job.height <= 0 || job.width > 7680 || job.height > 4320 {
         reporter.report("Image size must be from 1x1 to 7680x4320", Severity::Error);
         return ERR_ARGS;
@@ -104,7 +111,7 @@ fn render(job: &PcbRender, preset: Preset, turntable: Option<u32>, bench: Option
     let out_path = PathBuf::from(full_output_path(&job.base));
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return 3 };
     let backdrop = if job.bg_style == RenderBackground::Transparent { Backdrop::Clear } else { Backdrop::Studio };
-    let written = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
+    let written = with_scene(job, &board, &board_file, missing, reporter, |adapter, scene, camera| {
         let started = Instant::now();
         let studio_scene = StudioScene::new(adapter, scene, None);
         let scene_seconds = started.elapsed().as_secs_f64();

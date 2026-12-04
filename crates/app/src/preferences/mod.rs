@@ -5,6 +5,7 @@ mod data_sources;
 mod field_names;
 pub(crate) mod adapter;
 pub(crate) mod appearance;
+pub(crate) mod wires;
 mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
@@ -81,6 +82,7 @@ pub struct Preferences {
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
     pub appearance_before: crate::theme::Appearance,
+    pub move_keeps_wires: bool,
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, String, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
@@ -471,6 +473,7 @@ impl State {
             adapter: adapter.clone(),
             adapter_before: adapter,
             appearance_before: self.theme.c.appearance,
+            move_keeps_wires: self.ui.move_keeps_wires,
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme_file.clone(), self.ui.user_theme.clone()),
             grid_selected: 0,
@@ -547,6 +550,11 @@ impl State {
             self.refresh_theme_files();
             self.show_layers();
         }
+    }
+
+    pub fn preferences_toggle_move_keeps_wires(&mut self) {
+        let preferences = panel(self);
+        preferences.move_keeps_wires = !preferences.move_keeps_wires;
     }
 
     pub fn preferences_page(&mut self, page: usize) {
@@ -730,6 +738,9 @@ impl State {
             if self.theme.c.appearance != preferences.appearance_before {
                 let _ = appearance::save(&dir, self.theme.c.appearance);
             }
+            if self.ui.move_keeps_wires != preferences.move_keeps_wires && wires::save(&dir, preferences.move_keeps_wires).is_err() {
+                self.toast("Schematic", "The move setting could not be saved to kelvin.json.", false);
+            }
         }
         if hotkeys_written {
             self.keymap = crate::shell::keymap::Keymap::new(self.keymap.preset);
@@ -738,6 +749,7 @@ impl State {
     }
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
+        self.ui.move_keeps_wires = preferences.move_keeps_wires;
         self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);

@@ -47,11 +47,44 @@ Fixed:
 
 Judged: `snap/jet-light.png`, `snap/jet-dark.png` (dense board, guides, equal spacing), `snap/text.png`, `snap/edge.png` (board outline), `snap/r6-flip.png`, `snap/keys.png` (keyboard-only move), `snap/route-dark.png`, `snap/route-far.png`, `snap/route-near.png`, `snap/route-pair-light.png`, `snap/route-highlight-dark.png`, `snap/rubber-dark.png`. Reduced motion: the overlays have no motion left; pan coast and flights are covered by `canvas/physics_tests.rs`.
 
+The dark, flipped and re-zoomed renders used a temporary environment hook in `shell/tools/mod.rs` that is not committed; `craft-guides`, `craft-rubber` and `route-pair` render light and unflipped as committed.
+
+## Remaining
+
+- Frame numbers in a release or perf build at low load: not measured.
+- Schematic drag preview cost (see Measured limits) belongs to KiCad's drag, the sheet scene rebuild and the net-collision query; making it cheaper is frame-time work.
+- Guides have no persistent off switch; Shift or Cmd turns them off while held.
+- Smart guides are board only (not the footprint editor or the schematic).
+- Flipped view: only click picking was fixed and tested. Other places that mix mirrored and board coordinates were not audited.
+
+## Design-slop audit (2026-12-04)
+
+Checked: guides, spacing label, routing card, halos, schematic carry, preference row, in both themes on pic_programmer and jetson.
+
+| Finding | Action |
+| --- | --- |
+| Spacing label, light theme: white on accent, 3.72:1 at 11 pt (floor 4.5:1) | fixed, primary fill (`snap/jet-label-crop.png`) |
+| Pair readout overflowed its card (floor: overflow) | fixed |
+| Overlays faded in (motion theatre on a direct-manipulation surface) | fixed |
+| Halos use a soft wide stroke (the glow reflex) | kept: the brief asks for it, it encodes the keep-out distance, and it is absent when nothing is near or the clearance is under one point |
+| Card repeats the router mode that the status bar shows | kept: it is the existing first-use hint, moved so that it does not cover the track |
+
+Other contrast, measured: card muted text 5.43:1 light and 6.33:1 dark, dark spacing label 10.3:1, guide lines on ground 3.53:1 light and 11.3:1 dark (non-text, floor 3:1).
+
+## Frame time
+
+- jetson, guides: solve p50 0.35 ms, p95 0.52 ms, max 0.69 ms per pointer move (debug, load 24 to 33). Preparation once per move: 66 to 92 ms. In the same moves KiCad's courtyard shades took p50 0.9 ms, p95 18 ms and the move ratsnest p50 1.8 ms, p95 14 ms.
+- pic_programmer, frame CPU while animating: flipped move p50 6.0 ms, p95 6.7 ms; dark routing p50 6.8 ms, p95 18 ms (load about 30).
+- Not measured: release or perf profile, and a run at low load. The machine stayed between load 14 and 54.
+
 ## Measured limits
 
 - The schematic drag preview is KiCad-drag work per grid step (engine apply, full sheet scene rebuild, net-collision query). Debug build on pic_programmer at load 28 to 54: apply p50 120 ms, scene p50 309 ms, collision p50 140 ms. At load 28 to 42 the whole frame was p50 11 ms (steps without a grid change) and p95 219 ms. Before the fix the preview did nothing, so this cost is now visible.
 
 ## Tests that fail on this Mac and not because of this lane
+
+Full `kelvin-app` binary run after merging v02: 1620 passed, 47 failed, 18 ignored. Each failure is a fixed `D:/kelvin` path (`shell::checks`) or a name in the earlier Mac failure lists under `~/kelvin-build/*failed*.txt`.
+
 
 - `shell::tools::route::action_tests::the_nine_router_actions_have_the_keys_of_kicad` and `preferences::eeschema_tests::the_fast_grid_labels_...`: macOS key symbols against "Alt+...".
 - `shell::checks::run::*`, `shell::checks::inspect::*`: fixed `D:/kelvin` paths.

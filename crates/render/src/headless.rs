@@ -5,13 +5,13 @@ use crate::scene::Scene;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-    png_of(&render_rgba(scene, camera, size), size)
+    png_of(&render_rgba(scene, camera, size), size, png::Compression::default())
 }
 
 pub type Edit<'a> = &'a mut dyn FnMut(usize, &mut Scene);
 
 pub fn render_png_moves(scene: &mut Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool, edit: Edit) -> Vec<u8> {
-    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size)
+    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size, png::Compression::default())
 }
 
 enum Frames<'a> {
@@ -19,9 +19,10 @@ enum Frames<'a> {
     Edited(&'a mut Scene, Edit<'a>),
 }
 
-fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
+fn png_of(rgba: &[u8], size: (u32, u32), compression: png::Compression) -> Vec<u8> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
+    encoder.set_compression(compression);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
@@ -63,9 +64,9 @@ pub struct Headless {
 const KEPT_RENDERERS: usize = 2;
 
 impl Headless {
-    pub fn new() -> Headless {
-        let (device, queue) = headless_device();
-        Headless { device, queue, renderers: Vec::new() }
+    pub fn new() -> Result<Headless, String> {
+        let (device, queue) = request_headless_device()?;
+        Ok(Headless { device, queue, renderers: Vec::new() })
     }
 
     pub fn png(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
@@ -83,7 +84,7 @@ impl Headless {
         if self.renderers.len() > KEPT_RENDERERS {
             self.renderers.remove(0);
         }
-        png_of(&rgba, size)
+        png_of(&rgba, size, png::Compression::Fast)
     }
 }
 
@@ -306,10 +307,16 @@ fn adapters(instance: &wgpu::Instance, backends: wgpu::Backends) -> Vec<wgpu::Ad
 }
 
 pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
+    request_headless_device().unwrap_or_else(|failure| panic!("a GPU device for headless rendering ({failure})"))
+}
+
+fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
-    assert!(!candidates.is_empty(), "a GPU adapter for headless rendering");
+    if candidates.is_empty() {
+        return Err("no GPU adapter".to_owned());
+    }
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {
         let request = wgpu::DeviceDescriptor {
@@ -321,7 +328,7 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
             trace: Default::default(),
         };
         match pollster::block_on(adapter.request_device(&request)) {
-            Ok(pair) => return pair,
+            Ok(pair) => return Ok(pair),
             Err(error) => {
                 let name = adapter.get_info().name;
                 failure = format!("{name}: {error:?}");
@@ -331,7 +338,7 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
             }
         }
     }
-    panic!("a GPU device for headless rendering ({failure})")
+    Err(failure)
 }
 
 #[cfg(test)]

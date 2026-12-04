@@ -46,3 +46,27 @@ fn apply(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::pcb::board_stackup::board_stackup;
+
+    use super::super::pcb_tests::{board, call};
+    use super::super::DocId;
+
+    #[test]
+    fn a_preset_sets_layers_materials_and_thickness_in_one_undo_step() {
+        let mut engine = board("preset", "");
+        let before = engine.design().render(DocId::Board);
+        engine.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "oshpark-4" }))]).unwrap();
+        let pcb = engine.design().pcb();
+        let stackup = board_stackup(pcb);
+        assert_eq!((pcb.copper_layer_count, pcb.design.board_thickness, stackup.finish_type.as_str()), (4, 1_542_200, "ENIG"));
+        let dielectrics: Vec<_> = stackup.items.iter().filter(|item| item.type_name == "prepreg" || item.type_name == "core").map(|item| (item.type_name.as_str(), item.sublayers[0].thickness, item.sublayers[0].epsilon_r)).collect();
+        assert_eq!(dielectrics, [("prepreg", 199_900, 3.61), ("core", 990_600, 3.61), ("prepreg", 199_900, 3.61)]);
+        engine.undo().unwrap();
+        assert_eq!(engine.design().render(DocId::Board), before);
+    }
+}

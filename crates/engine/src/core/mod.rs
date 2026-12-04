@@ -45,6 +45,8 @@ mod pcb_embedded;
 mod pcb_marker;
 mod sch_symbol_editor;
 #[cfg(test)]
+mod bus_aliases_tests;
+#[cfg(test)]
 mod sch_symbol_editor_tests;
 mod pcb_origin;
 mod pcb_properties;

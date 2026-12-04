@@ -39,6 +39,7 @@ pub enum Kind {
     Danger,
     Notice,
     Action,
+    Refused,
     Warning,
 }
 
@@ -85,6 +86,7 @@ pub fn changes_of(answer: &Value) -> Checked {
     let rows: Vec<&Value> = answer["report"].as_array().into_iter().flatten().collect();
     let references_of = |kind: &str| -> HashSet<&str> { rows.iter().filter(|row| row["kind"] == kind).filter_map(|row| row["reference"].as_str()).collect() };
     let (locked, replaced) = (references_of("footprint_locked"), references_of("change_footprint"));
+    let failed: HashSet<&str> = rows.iter().filter(|row| row["severity"] == "error").filter_map(|row| row["reference"].as_str()).collect();
     let moved: Vec<(&str, &str, &str)> = answer["moved"]
         .as_array()
         .into_iter()
@@ -101,12 +103,15 @@ pub fn changes_of(answer: &Value) -> Checked {
             continue;
         }
         if severity == "error" {
-            checked.problem.get_or_insert_with(|| message.to_owned());
+            group(&mut groups, Kind::Refused, message.to_owned(), Some(reference));
             continue;
         }
         match kind {
             "dnp" if message.starts_with("Add ") && locked.contains(reference) => {
                 group(&mut groups, Kind::Danger, format!("{reference} is locked: it keeps its footprint and becomes Do not place, which takes it off the BOM and the position files. Unlock it or turn on Override locks in Options…"), Some(reference));
+            }
+            "dnp" if message.starts_with("Add ") && failed.contains(reference) => {
+                group(&mut groups, Kind::Danger, format!("{reference} keeps its footprint and becomes Do not place, which takes it off the BOM and the position files."), Some(reference));
             }
             "dnp" if message.starts_with("Add ") && replaced.contains(reference) => {}
             "dnp" if message.starts_with("Add ") => group(&mut groups, Kind::Notice, format!("{reference} becomes Do not place."), Some(reference)),
@@ -237,7 +242,7 @@ pub fn apply(s: &mut State) {
 }
 
 pub fn pending(s: &State) -> usize {
-    s.sync.changes.iter().filter(|change| change.kind != Kind::Warning).map(Change::count).sum()
+    s.sync.changes.iter().filter(|change| !matches!(change.kind, Kind::Refused | Kind::Warning)).map(Change::count).sum()
 }
 
 pub(super) fn promise(s: &State) -> String {
@@ -262,7 +267,7 @@ pub(super) fn promise(s: &State) -> String {
 
 fn dot_of(c: &Colors, kind: Kind) -> rune::Color {
     match kind {
-        Kind::Danger => c.error,
+        Kind::Danger | Kind::Refused => c.error,
         Kind::Notice => c.accent,
         Kind::Action => c.ink_muted,
         Kind::Warning => c.warning,
@@ -328,10 +333,11 @@ pub fn view(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let k = &s.theme.kit;
     let busy = s.sync.running.as_ref().is_some_and(|running| s.ui.now - running.since >= PROGRESS_AFTER);
+    let refused = s.sync.changes.iter().find(|change| change.kind == Kind::Refused).map(Change::shown);
     if count == 0 {
-        return match (&s.sync.problem, busy) {
+        return match (s.sync.problem.clone().or(refused), busy) {
             (_, true) => Some(quiet_pill(c, "Checking the board against the schematic…".to_owned(), c.ink_muted)),
-            (Some(problem), false) => Some(quiet_pill(c, problem.clone(), c.warning)),
+            (Some(problem), false) => Some(quiet_pill(c, problem, c.warning)),
             (None, false) => None,
         };
     }

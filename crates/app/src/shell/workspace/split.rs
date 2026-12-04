@@ -63,7 +63,11 @@ pub fn full_width(s: &mut State) {
 }
 
 pub fn beside_focused(s: &State) -> f32 {
-    if showing_both(s) && s.ui.view == View::Schematic { s.canvases[BOARD].viewport()[0] as f32 + DIVIDER } else { 0.0 }
+    let board = rune::memo::layout_size(&format!("pane-{}", View::Board.name()));
+    match board {
+        Some([width, _]) if showing_both(s) && s.ui.view == View::Schematic => width + DIVIDER,
+        _ => 0.0,
+    }
 }
 
 pub fn focus(s: &mut State, view: View) {

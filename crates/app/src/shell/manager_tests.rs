@@ -20,7 +20,7 @@ fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_scre
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Create (or open) a project to edit a pcb."));
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.install(open::open(path, s.look(), None).unwrap());
     s.manager.files = Some(Files::load(path));
@@ -60,9 +60,9 @@ fn labels(rows: &[Row]) -> Vec<String> {
 
 #[test]
 fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
-    let path = Path::new(PIC);
+    let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
@@ -120,7 +120,7 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
 fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
@@ -136,9 +136,9 @@ fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
 
 #[test]
 fn the_version_control_menu_follows_the_git_settings() {
-    let path = Path::new(PIC);
+    let path = &std::path::absolute(PIC).unwrap();
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.manager.files = Some(Files::load(path));
@@ -217,7 +217,7 @@ fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_
     s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
     let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
     let none = rune::Mods::default();
-    let ctrl = rune::Mods { cmd: true, ctrl: true, ..none };
+    let ctrl = super::test_keys::primary();
     let shift = rune::Mods { shift: true, ..none };
     let path = |name: &str| directory.join(name);
     let selected = |s: &State| -> Vec<String> { s.manager.files.as_ref().unwrap().selected.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };

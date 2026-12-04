@@ -341,7 +341,7 @@ impl State {
             if let Ok(Some(path)) = result {
                 let path = if path.extension().is_none_or(|extension| extension != "kicad_mod") { path.with_extension("kicad_mod") } else { path };
                 s.remember_footprint_export_directory(&path);
-                match std::fs::write(&path, &text) {
+                match kelvin_engine::atomic_file::write(&path, text.as_bytes()) {
                     Ok(()) => s.toast("Export Footprint", format!("The footprint is saved as {}.", path.display()), false),
                     Err(error) => s.toast("Export Footprint", format!("Insufficient permissions to write file '{}': {error}", path.display()), false),
                 }

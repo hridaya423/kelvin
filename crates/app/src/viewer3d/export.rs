@@ -190,7 +190,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -222,7 +222,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());
@@ -273,7 +273,7 @@ mod tests {
         use crate::shell::{View, open};
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(open::open(path, s.look(), None).unwrap());

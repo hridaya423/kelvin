@@ -535,7 +535,7 @@ impl State {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            if let Err(error) = std::fs::write(path, table.write()) {
+            if let Err(error) = kelvin_engine::atomic_file::write(path.as_ref(), table.write().as_bytes()) {
                 failed.push(format!("{}: {error}", path.display()));
             }
         }

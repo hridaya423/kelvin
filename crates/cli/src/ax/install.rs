@@ -112,6 +112,9 @@ fn write_like(temporary: &Path, text: &str, original: Option<&std::fs::Metadata>
 fn backed_up(path: &Path, text: &str) -> Result<PathBuf, AxError> {
     let backup = free_name(path);
     let original = target_of(path).ok().and_then(|target| std::fs::metadata(target).ok());
+    if original.as_ref().is_some_and(|meta| meta.permissions().readonly()) {
+        return Err(AxError::new(Fault::Refused, Some(&path.to_string_lossy()), "the file is read-only; nothing was written", "make the file writable, or add the entry by hand"));
+    }
     write_like(&backup, text, original.as_ref()).map_err(|error| {
         let _ = std::fs::remove_file(&backup);
         io_error(&backup, &error, "nothing was written")
@@ -400,6 +403,12 @@ mod tests {
         write_skill(&skill, "generated", Skill::Theirs("mine".to_owned())).unwrap();
         assert!(std::fs::symlink_metadata(&skill).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(dir.join("dotfiles/SKILL.md")).unwrap(), "generated");
+        std::fs::write(&dotfiles, before).unwrap();
+        std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let refused = cursor(&link, "/k").unwrap_err();
+        assert!(refused.cause.contains("read-only"), "{}", refused.cause);
+        assert_eq!((std::fs::read_to_string(&dotfiles).unwrap().as_str(), mode(&dotfiles)), (before, 0o400));
+        assert!(!link.with_extension("json.bak2").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

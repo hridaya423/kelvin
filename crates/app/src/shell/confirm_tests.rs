@@ -191,7 +191,7 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
     let path = std::path::Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let open = || {
         let mut s = State::blank();

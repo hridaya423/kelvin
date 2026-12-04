@@ -169,7 +169,7 @@ fn rule_text(s: &State) -> String {
 
 #[test]
 fn every_panel_kind_saves_the_values_that_were_typed_and_reads_them_back_from_the_rules_file() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let cases = cases();
     let mut faults = Vec::new();
@@ -207,7 +207,7 @@ fn every_panel_kind_saves_the_values_that_were_typed_and_reads_them_back_from_th
 
 #[test]
 fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_condition() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let node = editor(&mut s).tree.node_of(ConstraintName::CustomRule).unwrap();
     s.select_rule_target(Some(Target::Node(node)));
@@ -241,7 +241,7 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
 #[test]
 fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_areas_of_the_board() {
     use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let choices = &editor(&mut s).choices;
     assert!(choices.nets.iter().any(|net| net == "GND") && choices.nets.len() > 10, "the nets of the board: {:?}", choices.nets.len());
@@ -264,7 +264,7 @@ fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_a
 
 #[test]
 fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
     s.select_rule_target(Some(Target::Node(node)));
@@ -282,7 +282,7 @@ fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written
 
 #[test]
 fn the_tree_adds_copies_removes_and_filters_rules_and_close_asks_about_unsaved_edits() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let start = editor(&mut s).tree.rules.len();
     let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
@@ -333,7 +333,7 @@ fn the_tree_adds_copies_removes_and_filters_rules_and_close_asks_about_unsaved_e
 
 #[test]
 fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
     s.select_rule_target(Some(Target::Node(node)));
@@ -353,7 +353,7 @@ fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
 #[test]
 fn the_syntax_help_of_the_rule_editor_lists_the_clause_the_items_the_functions_and_the_examples() {
     use crate::syntax_help::{Document, Line};
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.open_rule_editor();
     s.open_syntax_help(Document::DrcRules);
     let help = s.syntax_help.as_ref().expect("the window opens");
@@ -434,7 +434,7 @@ fn every_other_panel_has_its_bitmap_with_its_fields_at_the_positions_of_kicad() 
 
 #[test]
 fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focus_clears_them() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::scenes::matches(&mut s);
     let count = s.focus_items.len();
     assert!(count > 0, "the pads of the board match");
@@ -450,7 +450,7 @@ fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focu
 fn the_area_selector_lists_the_named_rule_areas_of_the_board_and_a_pick_writes_the_area_condition() {
     use kelvin_engine::core::Call;
     use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
     for name in ["Keepout B", "Keepout A"] {
         s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": square, "name": name }) });

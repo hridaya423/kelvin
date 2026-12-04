@@ -223,6 +223,7 @@ fn preset_row(s: &State, layers: &[(PcbLayerId, String)], index: usize, info: &L
         .on_press(move |s: &mut State| pick(s, &top, &bottom, true))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate());
     let name_edit = text_input(s.tools.pair_names.get(index).unwrap_or(&s.palette.spare), ty::BODY)
+        .color(c.ink)
         .key(format!("pair-name-{index}"))
         .label("Preset name")
         .single_line()
@@ -300,7 +301,7 @@ mod tests {
 
     #[test]
     fn presets_are_added_renamed_disabled_and_removed_in_the_card_and_the_project_keeps_the_list() {
-        let Some(mut s) = board() else { return };
+        let Some(mut s) = board() else { return crate::test_skip::skipped() };
         open(&mut s);
         assert!(stored(&s).is_empty() && !s.engine.as_ref().unwrap().project_modified());
         pick(&mut s, "F.Cu", "B.Cu", false);

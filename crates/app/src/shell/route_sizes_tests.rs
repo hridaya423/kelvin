@@ -9,7 +9,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 fn the_auto_track_width_action_switches_the_width_of_the_starting_track_on_and_off() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());

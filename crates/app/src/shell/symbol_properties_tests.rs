@@ -9,7 +9,7 @@ const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_
 fn the_symbol_dialogs_edit_library_symbol_button_opens_the_library_symbol_in_the_symbol_editor() {
     use kelvin_engine::sch::screen::SchItem;
     if !Path::new(PIC).is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());

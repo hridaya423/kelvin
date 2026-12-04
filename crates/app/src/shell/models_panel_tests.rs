@@ -18,7 +18,7 @@ fn board() -> Option<State> {
 #[test]
 fn the_3d_models_panel_edits_the_models_of_the_footprint_and_ok_replaces_them_in_one_step() {
     use crate::shell::viewer3d::models_panel::Browse;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "footprint", false);
     s.item_action(super::model::ItemAction::FootprintProperties);
     let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
@@ -55,7 +55,7 @@ fn wait_for_preview(s: &mut State) {
 #[test]
 fn the_3d_models_panel_previews_the_footprint_with_the_models_of_its_rows_and_follows_each_edit() {
     use crate::shell::viewer3d::models_panel::Browse;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "footprint", false);
     s.item_action(super::model::ItemAction::FootprintProperties);
     let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
@@ -80,22 +80,24 @@ fn the_3d_models_panel_previews_the_footprint_with_the_models_of_its_rows_and_fo
 
 #[test]
 fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as_the_dialog_does() {
-    let Some(s) = board() else { return };
-    let project_dir = Path::new(PIC).parent().unwrap();
+    let Some(s) = board() else { return crate::test_skip::skipped() };
+    let project = std::path::absolute(PIC).unwrap();
+    let project_dir = project.parent().unwrap();
     assert_eq!(s.shorten_model_path(&project_dir.join("shapes").join("r.step").to_string_lossy()), "${KIPRJMOD}/shapes/r.step", "a file below the project folder takes the project variable");
-    assert_eq!(s.shorten_model_path(r"Z:\elsewhere\part.wrl"), "Z:/elsewhere/part.wrl", "a file outside every search path stays as it is, with forward slashes");
+    let (outside, shortened) = if cfg!(windows) { (r"Z:\elsewhere\part.wrl", "Z:/elsewhere/part.wrl") } else { ("/Volumes/elsewhere/part.wrl", "/Volumes/elsewhere/part.wrl") };
+    assert_eq!(s.shorten_model_path(outside), shortened, "a file outside every search path stays as it is, with forward slashes");
     assert_eq!(s.shorten_model_path("${KICAD10_3DMODEL_DIR}/a.wrl"), "${KICAD10_3DMODEL_DIR}/a.wrl");
 }
 
 #[test]
 fn the_available_paths_list_the_project_folder_first_and_choosing_one_sets_the_folder_of_the_chooser() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "footprint", false);
     s.item_action(super::model::ItemAction::FootprintProperties);
     let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
     s.open_footprint_models(&ids);
     let directories = s.available_model_directories();
-    let project_dir = Path::new(PIC).parent().unwrap().to_string_lossy().replace('\\', "/");
+    let project_dir = std::path::absolute(PIC).unwrap().parent().unwrap().to_string_lossy().replace('\\', "/");
     assert_eq!(directories.first().map(|directory| directory.replace('\\', "/")), Some(project_dir), "the project folder comes first");
     assert!(directories.len() > 1, "the stock model folder follows: {directories:?}");
     let mut sorted = directories[1..].to_vec();
@@ -111,7 +113,7 @@ fn the_available_paths_list_the_project_folder_first_and_choosing_one_sets_the_f
 #[test]
 fn the_select_3d_model_dialog_lists_the_model_files_of_a_folder_tree_filters_them_and_returns_the_shortened_name() {
     use crate::shell::viewer3d::models_panel::Browse;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let dir = std::env::temp_dir().join(format!("kelvin-select-model-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
@@ -151,7 +153,7 @@ fn the_select_3d_model_dialog_lists_the_model_files_of_a_folder_tree_filters_the
 #[test]
 fn the_select_3d_model_dialog_embeds_the_model_in_the_footprint_when_embed_model_is_checked_and_ok_writes_it() {
     use crate::shell::viewer3d::models_panel::Browse;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let dir = std::env::temp_dir().join(format!("kelvin-embed-model-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

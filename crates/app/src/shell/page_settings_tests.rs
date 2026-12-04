@@ -42,7 +42,7 @@ fn screen_titles(s: &State) -> Vec<String> {
 
 #[test]
 fn the_schematic_page_settings_open_with_the_sheet_and_ok_sets_the_paper_the_title_block_and_the_other_sheets() {
-    let Some(mut s) = project(View::Schematic) else { return };
+    let Some(mut s) = project(View::Schematic) else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &SCHEMATIC);
     let opened = s.palette.form.as_ref().unwrap().values();
     let (kind, portrait) = {
@@ -74,7 +74,7 @@ fn the_schematic_page_settings_show_the_number_of_sheets_and_the_number_of_the_s
     const HIERARCHY: &str = "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro";
     let path = Path::new(HIERARCHY);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -93,7 +93,7 @@ fn the_schematic_page_settings_show_the_number_of_sheets_and_the_number_of_the_s
 
 #[test]
 fn the_board_page_settings_take_a_custom_size_and_the_date_button_writes_today() {
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &BOARD);
     assert_eq!(s.palette.form.as_ref().unwrap().values()["paper"], json!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.page.type_name()));
     choose(&mut s, "paper", "User");
@@ -112,7 +112,7 @@ fn the_board_page_settings_take_a_custom_size_and_the_date_button_writes_today()
 #[test]
 fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
     use super::PREVIEW;
-    let Some(mut s) = project(View::Schematic) else { return };
+    let Some(mut s) = project(View::Schematic) else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &SCHEMATIC);
     choose(&mut s, "paper", "A4");
     choose(&mut s, "orientation", "landscape");
@@ -127,7 +127,7 @@ fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
 #[test]
 fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_when_the_dialog_opens() {
     use super::PREVIEW;
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     let file = std::env::temp_dir().join(format!("kelvin-preview-sheet-{}.kicad_wks", std::process::id()));
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     crate::dialogs::open(&mut s, &BOARD);
@@ -143,10 +143,10 @@ fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_wh
 
 #[test]
 fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_file_is_refused() {
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     let outside = std::env::temp_dir().join(format!("kelvin-browse-sheet-{}.kicad_wks", std::process::id()));
     std::fs::write(&outside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let inside = Path::new(PIC).parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
+    let inside = std::path::absolute(PIC).unwrap().parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
     std::fs::write(&inside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let broken = std::env::temp_dir().join(format!("kelvin-browse-broken-{}.kicad_wks", std::process::id()));
     std::fs::write(&broken, "(kicad_wks (version").unwrap();
@@ -167,7 +167,7 @@ fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_f
 
 #[test]
 fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project_after_ok_and_the_empty_choice_resets_it() {
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     let file = std::env::temp_dir().join(format!("kelvin-own-sheet-{}.kicad_wks", std::process::id()));
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let name = file.to_string_lossy().replace('\\', "/");
@@ -188,7 +188,7 @@ fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project
 
 #[test]
 fn a_drawing_sheet_file_chosen_in_the_schematic_dialog_draws_the_sheet_of_the_editor() {
-    let Some(mut s) = project(View::Schematic) else { return };
+    let Some(mut s) = project(View::Schematic) else { return crate::test_skip::skipped() };
     let file = std::env::temp_dir().join(format!("kelvin-own-sch-sheet-{}.kicad_wks", std::process::id()));
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let before = s.sheets.as_ref().unwrap().drawing_sheet.items.len();
@@ -206,7 +206,7 @@ fn a_drawing_sheet_file_chosen_in_the_schematic_dialog_draws_the_sheet_of_the_ed
 #[test]
 fn embed_file_keeps_the_chosen_drawing_sheet_in_the_board_and_links_it_and_the_preview_and_undo_follow() {
     use super::PREVIEW;
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     let file = std::env::temp_dir().join(format!("kelvin-embed-choice-{}.kicad_wks", std::process::id()));
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
@@ -247,7 +247,7 @@ fn embed_file_keeps_the_chosen_drawing_sheet_in_the_board_and_links_it_and_the_p
 
 #[test]
 fn a_drawing_sheet_chosen_without_embed_file_clears_the_embedded_source() {
-    let Some(mut s) = project(View::Board) else { return };
+    let Some(mut s) = project(View::Board) else { return crate::test_skip::skipped() };
     let file = std::env::temp_dir().join(format!("kelvin-embed-off-{}.kicad_wks", std::process::id()));
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     crate::dialogs::open(&mut s, &BOARD);

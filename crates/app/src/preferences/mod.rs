@@ -81,6 +81,8 @@ pub struct Preferences {
     pub interpreter_before: String,
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
+    pub updates: bool,
+    pub updates_before: bool,
     pub appearance_before: crate::theme::Appearance,
     pub move_keeps_wires: bool,
     pub adapters: Vec<String>,
@@ -455,6 +457,7 @@ impl State {
     pub fn open_preferences(&mut self) {
         self.refresh_theme_files();
         let (adapter, adapters) = adapter::open_state();
+        let updates = !session_only() && user_settings_dir().is_some_and(|dir| crate::update_notice::answer(&dir) == Some(true));
         let mut preferences = Preferences {
             page: 0,
             reveal: false,
@@ -472,6 +475,8 @@ impl State {
             interpreter_before: String::new(),
             adapter: adapter.clone(),
             adapter_before: adapter,
+            updates,
+            updates_before: updates,
             appearance_before: self.theme.c.appearance,
             move_keeps_wires: self.ui.move_keeps_wires,
             adapters,
@@ -603,6 +608,7 @@ impl State {
                 preferences.sketch[*index] = !preferences.sketch[*index];
                 preferences.sketch_changed = true;
             }
+            Row::KelvinUpdates => preferences.updates = !preferences.updates,
             Row::Flag(_, path, on) => {
                 let now = preferences.number_of(file, path) != 0;
                 preferences.put(file, path, Value::from(if now { 0 } else { *on }));
@@ -735,6 +741,9 @@ impl State {
                 save_viewer3d_options(&preferences, &dir);
             }
             preferences.save_adapter(&dir);
+            if preferences.updates != preferences.updates_before {
+                crate::update_notice::set_answer(&dir, preferences.updates);
+            }
             if self.theme.c.appearance != preferences.appearance_before {
                 let _ = appearance::save(&dir, self.theme.c.appearance);
             }

@@ -23,7 +23,7 @@ fn gap_form(s: &mut State, size: &str) {
 fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_browse_panel_that_lists_the_files_that_fit() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -43,7 +43,7 @@ fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_bro
 fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cursor_and_a_click_places_it() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -77,7 +77,7 @@ fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cur
 fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_again_until_escape() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
@@ -107,7 +107,7 @@ fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_
 fn draw_microwave_lines_takes_two_clicks_and_asks_for_the_inductor_between_them_then_starts_again() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());

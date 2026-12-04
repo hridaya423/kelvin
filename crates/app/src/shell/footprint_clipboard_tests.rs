@@ -13,7 +13,7 @@ fn pads(s: &State) -> usize {
 fn copy_cut_and_paste_work_on_the_items_of_the_open_footprint() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
@@ -37,7 +37,7 @@ fn copy_cut_and_paste_work_on_the_items_of_the_open_footprint() {
 fn copy_as_text_in_the_footprint_editor_takes_the_shown_text_of_the_selected_fields() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());

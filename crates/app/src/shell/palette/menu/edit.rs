@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn the_context_menu_of_the_board_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
         if !Path::new(PIC).is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let checked = check_kinds_of(Path::new(PIC));
         assert_eq!(checked, ["track", "via", "pad", "footprint", "zone", "text", "shape", "two texts", "three texts", "nothing selected"]);
@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn the_context_menu_of_the_board_shows_the_entries_of_kicad_on_each_board_of_the_corpus() {
-        let Ok(projects) = std::fs::read_dir(CORPUS) else { return };
+        let Ok(projects) = std::fs::read_dir(CORPUS) else { return crate::test_skip::skipped() };
         let mut boards = 0;
         let mut kinds = std::collections::BTreeSet::new();
         for project in projects.flatten() {

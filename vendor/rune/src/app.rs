@@ -28,6 +28,9 @@ use std::sync::{Arc, Mutex};
 use crate::el::Tx;
 use crate::tooling::{AppSpec, Args};
 
+#[path = "app/leaving.rs"]
+mod leaving;
+pub(crate) use leaving::CloseGuard;
 #[path = "app/web.rs"]
 mod web;
 #[cfg(target_arch = "wasm32")]
@@ -66,6 +69,7 @@ pub struct App<S: 'static> {
     pub(crate) keep_running: bool,
     pub(crate) on_close: Option<fn(&mut S, &mut Tx)>,
     pub(crate) on_quit: Option<fn(&mut S, &mut Tx)>,
+    pub(crate) guard_close: Option<CloseGuard<S>>,
     pub(crate) turn_scope: Option<TurnScope<S>>,
     pub(crate) on_focus: Option<fn(&mut S, bool, &mut Tx)>,
     pub(crate) on_mods: Option<fn(&mut S, crate::Mods, &mut Tx)>,
@@ -129,6 +133,7 @@ impl<S: 'static> App<S> {
             keep_running: false,
             on_close: None,
             on_quit: None,
+            guard_close: None,
             turn_scope: None,
             on_focus: None,
             on_mods: None,
@@ -437,29 +442,6 @@ impl<S: 'static> App<S> {
     /// asking. No effect on other platforms.
     pub fn standard_menus(mut self) -> Self {
         self.standard_menus = true;
-        self
-    }
-
-    /// Runs whenever the window closes (close button, `Tx::close_window`, `AppHandle::close`,
-    /// macOS Quit from the menu, Cmd-Q or the Dock), before it goes: flush drafts, stop previews.
-    /// Its `Tx::quit` quits.
-    pub fn on_close(mut self, f: fn(&mut S, &mut Tx)) -> Self {
-        self.on_close = Some(f);
-        self
-    }
-
-    /// Runs once in every open window when the app starts to quit, before any window closes
-    /// for it: `Tx::quit` or `AppHandle::quit` from any window, the last window closing (in the
-    /// windows still open), macOS Quit (⌘Q, the Dock, logout, restart and shutdown), and a
-    /// Windows logoff or shutdown (`WM_QUERYENDSESSION`, or `WM_ENDSESSION` when no query came
-    /// first), as Electron's `before-quit` and `session-end` do between them. Save what must
-    /// survive the quit here, synchronously: a Windows session may end the process once the
-    /// hooks returned. From then on [`crate::quitting`] holds, so an `on_close` that follows
-    /// (macOS, the end of a Windows session) can tell the app ending from its window closing
-    /// alone. A Windows shutdown another app refuses clears it, and a later quit runs this again.
-    /// What it asks of its `Tx` beyond state is moot once the loop ends. Native windows only.
-    pub fn on_quit(mut self, f: fn(&mut S, &mut Tx)) -> Self {
-        self.on_quit = Some(f);
         self
     }
 

@@ -192,7 +192,7 @@ Choose which one should be imported to KiCad.");
     fn the_whole_path_of_a_project_with_several_schematics_refuses_lists_and_imports_the_chosen_one() {
         let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip");
         if !source.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let dir = std::env::temp_dir().join(format!("kelvin-import-choose-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

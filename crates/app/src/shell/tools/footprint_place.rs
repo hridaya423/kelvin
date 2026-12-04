@@ -105,7 +105,7 @@ mod tests {
     fn a_click_places_the_chosen_footprint_in_one_undo_step_and_escape_puts_one_back() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {
-            return;
+            return crate::test_skip::skipped();
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());

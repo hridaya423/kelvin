@@ -217,6 +217,6 @@ pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerR
     }
     local.set_board(&saved);
     let path = project.path.with_extension("kicad_prl");
-    std::fs::write(&path, local.write()).map_err(|error| format!("{}: {error}", path.display()))?;
+    kelvin_engine::atomic_file::write(&path, local.write().as_bytes()).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(Some(path))
 }

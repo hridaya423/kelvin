@@ -19,7 +19,7 @@ fn track_layer(s: &State, id: Kiid) -> i32 {
 fn switch_track_to_next_and_previous_layer_moves_the_selected_tracks_to_the_new_active_layer() {
     let path = Path::new(PIC);
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());

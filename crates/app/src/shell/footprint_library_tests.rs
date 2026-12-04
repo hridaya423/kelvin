@@ -24,7 +24,7 @@ fn libraries(s: &State) -> Vec<String> {
 #[test]
 fn a_new_footprint_library_and_a_dropped_pretty_folder_join_the_project_table_and_the_tree() {
     if !Path::new(PIC).is_dir() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-fp-libraries-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -61,7 +61,7 @@ fn a_pinned_footprint_library_moves_to_the_top_of_the_tree_until_it_is_unpinned_
     use super::palette::{Target, disabled};
     use kelvin_engine::library::LibraryKind;
     if !Path::new(PIC).is_dir() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-fp-pin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

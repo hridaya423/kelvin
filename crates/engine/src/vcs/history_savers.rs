@@ -310,7 +310,7 @@ impl HistoryManager {
                 continue;
             }
             let Some(bytes) = payload(&entry) else { continue };
-            if std::fs::write(&destination, bytes).is_ok() {
+            if crate::atomic_file::write(&destination, bytes.as_ref()).is_ok() {
                 any_written = true;
             }
         }

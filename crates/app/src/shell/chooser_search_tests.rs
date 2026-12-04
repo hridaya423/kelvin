@@ -52,7 +52,7 @@ fn report(name: &str, rounds: Vec<(f64, Vec<f64>)>) {
 #[test]
 #[ignore = "a measurement: run with --ignored --nocapture"]
 fn the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list() {
-    let Some((mut rt, at)) = board() else { return };
+    let Some((mut rt, at)) = board() else { return crate::test_skip::skipped() };
     rt.pointer_move(at.0, at.1);
     rt.update(|s: &mut State, _| s.set_view(View::Schematic));
     for _ in 0..30 {
@@ -108,7 +108,7 @@ pub(super) fn state() -> Option<State> {
 #[test]
 #[ignore = "a listing: run with --ignored --nocapture"]
 fn list_the_first_rows_of_the_chooser_for_each_ranking_query() {
-    let Some(mut s) = state() else { return };
+    let Some(mut s) = state() else { return crate::test_skip::skipped() };
     for (footprints, queries) in [(false, &SYMBOL_QUERIES[..]), (true, &FOOTPRINT_QUERIES[..])] {
         for query in queries {
             println!("RANK {} {query:?}: {:?}", if footprints { "footprint" } else { "symbol" }, top(&mut s, footprints, query, 6));
@@ -122,7 +122,7 @@ fn name_of(lib_id: &str) -> &str {
 
 #[test]
 fn the_choosers_put_the_exact_and_the_whole_word_match_first_and_the_basic_part_for_a_plain_query() {
-    let Some(mut s) = state() else { return };
+    let Some(mut s) = state() else { return crate::test_skip::skipped() };
     let metric = |size: &'static str| move |id: &str| ["R", "C", "L", "D", "LED"].iter().any(|kind| name_of(id) == format!("{kind}_{size}"));
     let checks: Vec<(bool, &str, Box<dyn Fn(&str) -> bool>)> = vec![
         (false, "r", Box::new(|id| id == "Device:R")),

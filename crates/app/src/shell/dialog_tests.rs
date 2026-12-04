@@ -49,7 +49,7 @@ fn error(s: &State, name: &str) -> Option<String> {
 
 #[test]
 fn move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &MOVE_EXACT);
     assert!(s.palette.form.is_none(), "without a selection the dialog does not open");
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Select the items first."));
@@ -90,7 +90,7 @@ fn move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values() 
 
 #[test]
 fn create_array_sends_the_open_tab_and_a_full_circle_sends_the_angle_zero() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &CREATE_ARRAY);
     let grid = args(&s);
@@ -112,7 +112,7 @@ fn create_array_sends_the_open_tab_and_a_full_circle_sends_the_angle_zero() {
 
 #[test]
 fn outset_refuses_a_line_width_that_is_not_positive_and_rounds_only_when_asked() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &OUTSET);
     assert!(args(&s).get("grid_rounding").is_none() && args(&s).get("width").is_none());
@@ -124,7 +124,7 @@ fn outset_refuses_a_line_width_that_is_not_positive_and_rounds_only_when_asked()
 
 #[test]
 fn outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen_layer() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &OUTSET);
     toggle(&mut s, "copy_layers", false);
@@ -145,7 +145,7 @@ fn select_first_pad(s: &mut State) {
 
 #[test]
 fn outset_lists_the_presets_of_kicad_and_adds_the_values_of_an_applied_dialog_to_each_list() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_first_pad(&mut s);
     let picks = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).unwrap().picks.iter().map(|pick| pick.value.clone()).collect::<Vec<_>>();
     crate::dialogs::open(&mut s, &OUTSET);
@@ -210,7 +210,7 @@ fn footer(s: &State) -> String {
 
 #[test]
 fn annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &ANNOTATE);
     assert_eq!(
         args(&s),
@@ -251,7 +251,7 @@ fn annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_
 
 #[test]
 fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &INCREMENT);
     assert_eq!(footer(&s), "missing Start reference designator");
     fill(&mut s, "first", "U");
@@ -269,7 +269,7 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
 
 #[test]
 fn import_vector_graphics_in_the_schematic_names_the_file_error_and_places_the_items_in_one_step() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let dir = std::env::temp_dir().join(format!("kelvin-import-sheet-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let svg = dir.join("box.svg");
@@ -300,7 +300,7 @@ fn import_vector_graphics_in_the_schematic_names_the_file_error_and_places_the_i
 
 #[test]
 fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     assert!(s.find_bar.is_some() && s.palette.form.is_none() && !s.ui.palette_open, "Ctrl+F opens the bar on a schematic");
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT43");
@@ -332,7 +332,7 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
 
 #[test]
 fn the_schematic_find_bar_searches_with_a_regular_expression_and_keeps_the_mode_in_the_settings() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT[0-9]+");
     super::find_bar::search(&mut s, true);
@@ -352,7 +352,7 @@ fn the_schematic_find_bar_searches_with_a_regular_expression_and_keeps_the_mode_
 
 #[test]
 fn find_and_replace_opens_the_bar_with_the_replace_row_and_no_dialog() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::FindAndReplace);
     assert!(s.palette.form.is_none() && s.find_bar.as_ref().is_some_and(|bar| bar.replacing));
     s.run(Action::Find);
@@ -361,7 +361,7 @@ fn find_and_replace_opens_the_bar_with_the_replace_row_and_no_dialog() {
 
 #[test]
 fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_leaves_the_bar_open() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     crate::dialogs::sch::find::next(&mut s, false);
     assert!(s.find_bar.is_some() && s.palette.form.is_none(), "no text opens the bar");
     s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
@@ -396,7 +396,7 @@ fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_leaves_th
 
 #[test]
 fn the_replace_all_action_replaces_every_match_with_the_stored_strings_and_says_how_many() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::ReplaceAll);
     assert!(s.find_bar.is_some(), "no find text opens the bar");
     s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
@@ -421,7 +421,7 @@ fn a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_c
 #[test]
 fn properties_opens_the_inspector_and_a_field_row_of_a_symbol_sets_the_field_as_kicads_panel_does() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
@@ -447,7 +447,7 @@ fn properties_opens_the_inspector_and_a_field_row_of_a_symbol_sets_the_field_as_
 fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog() {
     use kelvin_engine::sch::screen::SchItem;
     use super::model::ItemAction;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
@@ -476,7 +476,7 @@ fn fields_column(s: &mut State, name: &str) -> usize {
 #[test]
 fn the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row() {
     use crate::fields_table::{Scope, table};
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.open_fields_table();
     let (reference, value, quantity) = (fields_column(&mut s, "Reference"), fields_column(&mut s, "Value"), fields_column(&mut s, "${QUANTITY}"));
     assert_eq!(table(&mut s).rows.len(), 56, "the preset of the project groups the symbols");
@@ -515,7 +515,7 @@ fn the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row() {
 #[test]
 fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_view_it_closed_with() {
     use crate::fields_table::table;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.open_fields_table();
     let names = |s: &mut State| table(s).presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&mut s), ["Attributes", "Default Editing", "Grouped By Value", "Grouped By Value and Footprint"], "the built-in presets, sorted as KiCad's map lists them");
@@ -559,11 +559,11 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
 
 #[test]
 fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selected_pad() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     if s.footprint_editor.board.is_none() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.run(Action::PushPadSettings);
     assert!(s.palette.form.is_none(), "no pad is selected");
@@ -589,7 +589,7 @@ fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selec
 #[test]
 fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with() {
     use crate::fields_table::{Tab, table};
-    let Some((directory, mut s)) = project_copy("export") else { return };
+    let Some((directory, mut s)) = project_copy("export") else { return crate::test_skip::skipped() };
     s.open_fields_table();
     s.fields_table_tab(Tab::Export);
     let names = |s: &mut State| table(s).export.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
@@ -638,7 +638,7 @@ fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_f
 #[test]
 fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
     use crate::fields_table::{Step, table};
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.open_fields_table();
     let value = fields_column(&mut s, "Value");
     let mut tx = rune::Tx::default();
@@ -692,7 +692,7 @@ fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes
 #[test]
 fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_failure() {
     use super::keymap::Action;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.export_board(Action::ExportIdf);
     let form = s.palette.form.as_ref().expect("the export opens its form");
     assert!(form.export.is_some() && matches!(form.outcome, Outcome::Ready(_)), "the first values of KiCad's dialog are ready to write");
@@ -719,7 +719,7 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
 #[test]
 fn the_vrml_export_form_opens_with_the_values_of_kicads_dialog_and_writes_a_wrl_file_that_follows_the_units() {
     use super::keymap::Action;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.export_board(Action::ExportVrml);
     let form = s.palette.form.as_ref().expect("the export opens its form");
     let path = form.export.as_ref().expect("the form is an export form").path.text.clone();
@@ -746,7 +746,7 @@ fn the_vrml_export_form_opens_with_the_values_of_kicads_dialog_and_writes_a_wrl_
 
 #[test]
 fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_keeps_its_log() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.export_3d_model();
     assert_eq!(s.palette.form.as_ref().expect("File > Export opens the 3D export form").name, "pcb.export_3d");
     let directory = std::env::temp_dir().join(format!("kelvin-export-3d-test-{}", std::process::id()));
@@ -779,7 +779,7 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
 #[test]
 fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
     let _one = super::plot_tests::ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.plot();
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
     assert_eq!(form.name, "sch.plot");
@@ -857,7 +857,7 @@ fn import_file(s: &mut State, file: &Path) -> String {
 
 #[test]
 fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
-    let Some((directory, mut s)) = project_copy("formats") else { return };
+    let Some((directory, mut s)) = project_copy("formats") else { return crate::test_skip::skipped() };
     s.import_non_kicad_schematic();
     assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import_schematic");
     assert_eq!(footer(&s), "missing Schematic to import");
@@ -905,7 +905,7 @@ fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_th
 #[test]
 fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice() {
     let logic = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/pads/simple_schematic.txt");
-    let Some((directory, mut s)) = project_copy("pads-asc").filter(|_| logic.is_file()) else { return };
+    let Some((directory, mut s)) = project_copy("pads-asc").filter(|_| logic.is_file()) else { return crate::test_skip::skipped() };
     let asc = directory.join("logic.asc");
     std::fs::copy(logic, &asc).unwrap();
     assert_eq!(guess_schematic_file_type(&asc), Some(SchematicFileType::Ltspice), "KiCad's order sends the .asc file to LTspice");
@@ -922,7 +922,7 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
 
 #[test]
 fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let mut saved = kelvin_engine::settings::bom_settings::BomPreset::attributes();
     saved.name = "Attributes only".into();
     s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
@@ -960,7 +960,7 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
 
 #[test]
 fn replace_changes_the_current_match_then_finds_the_next_one() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
     s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
     let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
@@ -980,7 +980,7 @@ fn replace_changes_the_current_match_then_finds_the_next_one() {
 
 #[test]
 fn board_statistics_shows_the_report_follows_its_options_and_writes_the_file() {
-    let Some((directory, mut s)) = project_copy("statistics") else { return };
+    let Some((directory, mut s)) = project_copy("statistics") else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     s.open_board_statistics();
     let panel = s.board_statistics.as_ref().expect("the board opens the panel");
@@ -1001,7 +1001,7 @@ fn board_statistics_shows_the_report_follows_its_options_and_writes_the_file() {
 
 #[test]
 fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_open() {
-    let Some((directory, mut s)) = project_copy("update-pcb") else { return };
+    let Some((directory, mut s)) = project_copy("update-pcb") else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
     let form = s.palette.form.as_ref().expect("the dialog opens");
@@ -1023,7 +1023,7 @@ fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_
 
 #[test]
 fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the_update_changes_the_symbols_it_names() {
-    let Some((directory, mut s)) = project_copy("update-sch") else { return };
+    let Some((directory, mut s)) = project_copy("update-sch") else { return crate::test_skip::skipped() };
     s.run(Action::UpdateSchematicFromPcb);
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "schematic.update_from_board");
@@ -1073,7 +1073,7 @@ fn symbol_ids(s: &State) -> Vec<String> {
 
 #[test]
 fn rescue_symbols_says_when_the_project_has_nothing_to_rescue_and_otherwise_lists_the_candidates_and_rescues_the_ticked_ones() {
-    let Some((directory, mut s)) = project_copy("rescue") else { return };
+    let Some((directory, mut s)) = project_copy("rescue") else { return crate::test_skip::skipped() };
     s.run(Action::RescueSymbols);
     assert!(s.palette.form.is_none(), "no candidate, no dialog");
     let toast = s.ui.toasts.last().expect("KiCad's message box becomes a toast");
@@ -1094,7 +1094,7 @@ fn rescue_symbols_says_when_the_project_has_nothing_to_rescue_and_otherwise_list
 
 #[test]
 fn skipping_the_rescue_tells_that_no_symbols_were_rescued() {
-    let Some((directory, mut s)) = project_copy("rescue-skip") else { return };
+    let Some((directory, mut s)) = project_copy("rescue-skip") else { return crate::test_skip::skipped() };
     std::fs::write(directory.join("pic_programmer-cache.lib"), CACHE_LIB).unwrap();
     s.run(Action::RescueSymbols);
     s.palette.form.as_mut().unwrap().tick_all("symbols", false);
@@ -1106,7 +1106,7 @@ fn skipping_the_rescue_tells_that_no_symbols_were_rescued() {
 
 #[test]
 fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
-    let Some((directory, mut s)) = project_copy("remap") else { return };
+    let Some((directory, mut s)) = project_copy("remap") else { return crate::test_skip::skipped() };
     s.run(Action::RemapSymbols);
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!((form.name, form.dialog.unwrap().title), ("project.remap_symbols", "Remap Symbols"));
@@ -1246,7 +1246,7 @@ fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
 
 #[test]
 fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
-    let Some((directory, mut s)) = project_copy("bom-dialog") else { return };
+    let Some((directory, mut s)) = project_copy("bom-dialog") else { return crate::test_skip::skipped() };
     s.open_bom_dialog();
     let dialog = s.bom_dialog.as_ref().expect("Tools > Generate Legacy Bill of Materials opens the dialog");
     assert_eq!(dialog.entries.len(), 3, "the three generators that KiCad ships are listed");
@@ -1287,7 +1287,7 @@ Command error. Return code 3.
 
 #[test]
 fn the_bom_dialog_adds_a_generator_with_a_nickname_and_shows_a_missing_script() {
-    let Some((directory, mut s)) = project_copy("bom-add") else { return };
+    let Some((directory, mut s)) = project_copy("bom-add") else { return crate::test_skip::skipped() };
     let script = directory.join("shop.py");
     std::fs::write(&script, "\"\"\"
 @package
@@ -1421,7 +1421,7 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
 fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
-    let Some((directory, mut s)) = project_copy("library-tables") else { return };
+    let Some((directory, mut s)) = project_copy("library-tables") else { return crate::test_skip::skipped() };
     s.open_library_tables(LibraryKind::Symbol);
     s.library_tables_tab(1);
     let rows = |s: &State| s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
@@ -1463,7 +1463,7 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
 #[test]
 fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
-    let Some((directory, mut s)) = project_copy("design-block-tables") else { return };
+    let Some((directory, mut s)) = project_copy("design-block-tables") else { return crate::test_skip::skipped() };
     std::fs::write(directory.join("design-block-lib-table"), "(design_block_lib_table
 	(version 7)
 	(lib (name \"Blocks\") (type \"KiCad\") (uri \"${KIPRJMOD}/Blocks.kicad_blocks\") (options \"\") (descr \"\"))
@@ -1493,7 +1493,7 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 #[test]
 fn migrate_libraries_of_a_design_block_row_asks_names_a_missing_library_and_a_type_that_no_plugin_reads() {
     use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
-    let Some((directory, mut s)) = project_copy("design-block-migrate") else { return };
+    let Some((directory, mut s)) = project_copy("design-block-migrate") else { return crate::test_skip::skipped() };
     std::fs::create_dir_all(directory.join("old.blocks")).unwrap();
     s.run(Action::ManageDesignBlockLibraries);
     s.library_tables_tab(1);
@@ -1518,7 +1518,7 @@ fn migrate_libraries_of_a_design_block_row_asks_names_a_missing_library_and_a_ty
 
 #[test]
 fn configure_paths_lists_the_variables_that_the_library_tables_use() {
-    let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return };
+    let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return crate::test_skip::skipped() };
     std::fs::write(directory.join("fp-lib-table"), "(fp_lib_table
 	(version 7)
 	(lib (name \"Found\") (type \"KiCad\") (uri \"${KELVIN_FOUND_LIBS}/found.pretty\") (options \"\") (descr \"\"))
@@ -1556,7 +1556,7 @@ fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaul
 
 #[test]
 fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
     let all = args(&s);
     let listed = s.palette.form.as_ref().unwrap().ticks("user_field_names").into_iter().map(|(name, on)| (name.to_owned(), on)).collect::<Vec<_>>();
@@ -1592,7 +1592,7 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
 
 #[test]
 fn update_symbols_lists_the_user_fields_of_the_matches_keeps_the_ticks_and_sends_the_ticked_names() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let symbol = {
         use kelvin_engine::sch::screen::SchItem;
         let design = s.engine.as_ref().unwrap().design();
@@ -1632,7 +1632,7 @@ fn update_symbols_lists_the_user_fields_of_the_matches_keeps_the_ticks_and_sends
 
 #[test]
 fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
     assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
     choose(&mut s, "scope", "reference");
@@ -1649,7 +1649,7 @@ fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
 #[test]
 fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
     use kelvin_engine::library::LibraryKind;
-    let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
+    let Some((directory, mut s)) = project_copy("library-tables-add") else { return crate::test_skip::skipped() };
     s.open_library_tables(LibraryKind::Symbol);
     s.library_tables_tab(1);
     let tables = |s: &State| s.library_tables.as_ref().unwrap().shown();
@@ -1675,13 +1675,13 @@ fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_er
 
 #[test]
 fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_holds() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::FootprintProperties);
     assert!(s.palette.form.is_none(), "the footprint editor is not open");
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     if s.footprint_editor.board.is_none() {
-        return;
+        return crate::test_skip::skipped();
     }
     s.run(Action::FootprintProperties);
     let held = args(&s);
@@ -1710,7 +1710,7 @@ fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_hol
 #[test]
 fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file() {
     use super::layers_panel::{Appearance, nets, save_local};
-    let Some((directory, mut s)) = project_copy("nets-tab") else { return };
+    let Some((directory, mut s)) = project_copy("nets-tab") else { return crate::test_skip::skipped() };
     let named: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).collect();
     assert!(named.len() > 3, "the demo board has nets");
     assert_eq!(nets::shown(&s).len(), named.len());
@@ -1747,7 +1747,7 @@ fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
     use super::layers_panel::layer_menu::{LayerPick, pick};
     use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_SILKS};
     use kelvin_engine::settings::layer_id::is_copper_layer;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| i32::from(l.id.0)).collect::<Vec<_>>();
     pick(&mut s, LayerPick::HideAll);
     assert!(visible(&s).is_empty());
@@ -1775,7 +1775,7 @@ fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
 #[test]
 fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
     use super::layers_panel::nets::shown;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let at = s.doc.nets.iter().position(|net| !net.name.is_empty()).expect("a named net");
     s.doc.nets[at].name = "/VPP{slash}MCLR".to_owned();
     assert_eq!(s.doc.nets[at].label(), "/VPP/MCLR");
@@ -1789,7 +1789,7 @@ fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
 #[test]
 fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_text() {
     use super::palette::form::Form;
-    let Some(s) = board() else { return };
+    let Some(s) = board() else { return crate::test_skip::skipped() };
     let form = Form::of_dialog(&s, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS).expect("the form");
     let field = |name: &str| form.fields.iter().find(|f| f.def.name == name).unwrap();
     for name in ["filter_layer", "layer"] {
@@ -1805,7 +1805,7 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
 #[test]
 fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
     use super::palette::form::Form;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
     s.set_selection(Default::default());
     s.run(Action::EditTextAndGraphics);
@@ -1825,7 +1825,7 @@ fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
 #[test]
 fn the_track_dialog_offers_the_via_protection_presets_and_sends_the_chosen_one_for_specified_values_only() {
     use super::palette::form::Form;
-    let Some(s) = board() else { return };
+    let Some(s) = board() else { return crate::test_skip::skipped() };
     let dialog = &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS;
     let mut form = Form::of_dialog(&s, dialog).expect("the form");
     let field = form.fields.iter().find(|f| f.def.name == "protection").expect("the protection control");
@@ -1841,7 +1841,7 @@ fn the_track_dialog_offers_the_via_protection_presets_and_sends_the_chosen_one_f
 #[test]
 fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board() {
     use super::palette::form::Form;
-    let Some(s) = board() else { return };
+    let Some(s) = board() else { return crate::test_skip::skipped() };
     let mut form = Form::of_dialog(&s, &crate::dialogs::pcb::SWAP_LAYERS).expect("the form");
     (crate::dialogs::pcb::SWAP_LAYERS.load)(&s, &mut form);
     let source = |name: &str| form.fields.iter().find(|f| f.def.name == name).and_then(|f| f.source.as_ref()).map(|pick| (pick.label.clone(), pick.color.is_some()));
@@ -1853,7 +1853,7 @@ fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_boar
 fn the_dimension_inspector_holds_every_function_of_kicads_dimension_properties_dialog() {
     let path = Path::new("D:/kelvin/shell/projects/video/video.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -1875,7 +1875,7 @@ fn the_dimension_inspector_holds_every_function_of_kicads_dimension_properties_d
 #[test]
 fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one_step() {
     use super::model::ItemAction;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "zone", false);
     let selection = s.doc.selection.clone().expect("the zone is described");
     assert_eq!(selection.actions, [ItemAction::ZoneProperties], "the inspector offers the complete form");
@@ -1916,7 +1916,7 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
 #[test]
 fn a_teardrop_zone_gets_the_legacy_teardrop_title_and_the_fields_of_the_copper_zone() {
     use kelvin_engine::pcb::zone::TeardropType;
-    let Some(s) = board() else { return };
+    let Some(s) = board() else { return crate::test_skip::skipped() };
     let mut zone = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones[0].clone()).expect("the board has a zone");
     assert_eq!(crate::dialogs::pcb::properties_of(&zone).title, "Copper Zone Properties");
     zone.teardrop_type = TeardropType::ViaPad;
@@ -1927,7 +1927,7 @@ fn a_teardrop_zone_gets_the_legacy_teardrop_title_and_the_fields_of_the_copper_z
 
 #[test]
 fn create_zone_from_selection_asks_for_the_conversion_settings_and_ok_converts_in_one_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "zone", false);
     let zones_before = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones.len()).unwrap();
     s.run(Action::ConvertToZone);
@@ -1958,7 +1958,7 @@ fn create_zone_from_selection_asks_for_the_conversion_settings_and_ok_converts_i
 fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() {
     use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
     use kelvin_engine::library::LibraryKind;
-    let Some((directory, mut s)) = project_copy("library-migrate") else { return };
+    let Some((directory, mut s)) = project_copy("library-migrate") else { return crate::test_skip::skipped() };
     let legacy = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# R\n#\nDEF R R 0 0 N Y 1 F N\nF0 \"R\" 0 0 50 H V C CNN\nF1 \"R\" 0 0 50 H V C CNN\nDRAW\nS -50 -50 50 50 0 1 0 N\nENDDRAW\nENDDEF\n#\n#End Library\n";
     std::fs::write(directory.join("old.lib"), legacy).unwrap();
     s.open_library_tables(LibraryKind::Symbol);
@@ -2032,7 +2032,7 @@ fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
     use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
-    let Some((directory, mut s)) = project_copy("library-nested") else { return };
+    let Some((directory, mut s)) = project_copy("library-nested") else { return crate::test_skip::skipped() };
     let inner = LibraryTableRow { nickname: "inner".into(), library_type: "KiCad".into(), uri: "${KIPRJMOD}/inner.kicad_sym".into(), ..LibraryTableRow::default() };
     let table = LibraryTable { table_type: LibraryTableType::Symbol, version: Some(7), rows: vec![inner] };
     std::fs::write(directory.join("nested-sym-table"), table.write()).unwrap();
@@ -2068,7 +2068,7 @@ fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
 
 #[test]
 fn filter_selected_items_trims_the_selection_to_the_kinds_that_stay_checked() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let (footprint, track, zone) = {
         let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
         let track = board.tracks.iter().find_map(|item| match item {
@@ -2099,7 +2099,7 @@ fn filter_selected_items_trims_the_selection_to_the_kinds_that_stay_checked() {
 #[test]
 fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_step() {
     use super::model::ItemAction;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "footprint", false);
     let selection = s.doc.selection.clone().expect("the footprint is described");
     assert_eq!(selection.actions, [ItemAction::FootprintProperties], "the inspector offers the complete form");
@@ -2125,7 +2125,7 @@ fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_
 #[test]
 fn the_board_footprint_dialog_sets_dnp_for_the_current_variant_and_leaves_the_base_flag() {
     use kelvin_engine::core::Call;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.engine_call(Call { command: "variant.add".into(), args: json!({ "editor": "board", "name": "Fresh" }) });
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
@@ -2144,7 +2144,7 @@ fn the_board_footprint_dialog_sets_dnp_for_the_current_variant_and_leaves_the_ba
 
 #[test]
 fn the_board_footprint_dialog_shows_the_jumper_groups_of_the_footprint_as_kicad_words_them() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
     assert_eq!(s.palette.form.as_ref().unwrap().details.as_ref().expect("the dialog lists the jumper groups").members(), ("none".to_owned(), 0));
@@ -2159,7 +2159,7 @@ fn the_board_footprint_dialog_shows_the_jumper_groups_of_the_footprint_as_kicad_
 
 #[test]
 fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_folder() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::Migrate3DModels);
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
@@ -2195,7 +2195,7 @@ fn the_load_notice_says_how_many_models_stay_unresolved_and_the_migration_on_loa
     use crate::dialogs::pcb::migrate_3d_models::unresolved_notice;
     assert!(unresolved_notice(1).starts_with("1 WRL 3D model could not be matched to an equivalent STEP model."), "{}", unresolved_notice(1));
     assert!(unresolved_notice(3).starts_with("3 WRL 3D models could not be matched to equivalent STEP models."), "{}", unresolved_notice(3));
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let before = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
     let undo_before = s.engine.as_ref().unwrap().can_undo();
     s.migrate_3d_models_on_load();
@@ -2207,7 +2207,7 @@ fn the_load_notice_says_how_many_models_stay_unresolved_and_the_migration_on_loa
 
 #[test]
 fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
-    let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
+    let Some((directory, mut s)) = project_copy("empty-sheet") else { return crate::test_skip::skipped() };
     let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();
     assert!(full > 0 && !s.engine.as_ref().unwrap().project_modified());
     s.empty_drawing_sheet_pending = true;
@@ -2222,7 +2222,7 @@ fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawin
 
 #[test]
 fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified_and_turns_teardrops_on() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     s.run(Action::EditTeardrops);
     let form = s.palette.form.as_ref().expect("the dialog opens");
@@ -2254,7 +2254,7 @@ fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified
 #[test]
 fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
     use super::model::ItemAction;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "pad", false);
     let selection = s.doc.selection.clone().expect("the pad is described");
     assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"), "a pad has an inspector");
@@ -2273,7 +2273,7 @@ fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
 #[test]
 fn the_pad_dialog_shows_a_pad_of_a_back_footprint_as_seen_from_the_front() {
     use super::model::ItemAction;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "pad", false);
     s.item_action(ItemAction::PadProperties);
     let id = args(&s)["selection"][0].as_str().unwrap().to_owned();
@@ -2302,7 +2302,7 @@ fn the_pad_dialog_edits_the_inner_layers_of_a_front_inner_back_padstack_and_keep
     use super::model::ItemAction;
     use kelvin_engine::pcb::layer::{F_CU, B_CU};
     use kelvin_engine::pcb::padstack::{INNER_LAYERS, PadstackMode};
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "pad", false);
     s.item_action(ItemAction::PadProperties);
     let notify = |s: &mut State, name: &str| {
@@ -2337,7 +2337,7 @@ fn the_pad_dialog_sets_the_backdrill_and_the_post_machining_of_a_round_hole() {
     use super::model::ItemAction;
     use kelvin_engine::pcb::padstack::PostMachiningMode;
     use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "pad", false);
     s.item_action(ItemAction::PadProperties);
     let visible = |s: &State, name: &str| {
@@ -2369,7 +2369,7 @@ fn the_pad_dialog_edits_the_primitives_of_a_custom_pad_as_a_line_of_text() {
     use super::model::ItemAction;
     use kelvin_engine::pcb::layer::F_CU;
     use kelvin_engine::pcb::shape::ShapeType;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::inspector::scene(&mut s, "pad", false);
     s.item_action(ItemAction::PadProperties);
     let visible = |s: &State, name: &str| {
@@ -2402,7 +2402,7 @@ fn the_pad_dialog_edits_the_primitives_of_a_custom_pad_as_a_line_of_text() {
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {
-        let Some(mut s) = board() else { return };
+        let Some(mut s) = board() else { return crate::test_skip::skipped() };
         super::inspector::scene(&mut s, kind, false);
         s.item_action(action);
         s.engine_call(kelvin_engine::core::Call { command: command.into(), args: args(&s) });
@@ -2414,7 +2414,7 @@ fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_st
 fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step() {
     use super::model::ItemAction;
     use kelvin_engine::pcb::zone::PlacementSource;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::rule_area_scene(&mut s, false);
     let form = s.palette.form.as_ref().expect("the rule area dialog is open");
     assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Rule Area Properties"));
@@ -2445,7 +2445,7 @@ fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_la
 
 #[test]
 fn the_rule_area_dialog_offers_the_component_classes_of_the_board_as_the_placement_source() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.engine_call(kelvin_engine::core::Call {
         command: "component_classes.set".into(),
         args: json!({ "assignments": [{ "component_class": "Power", "conditions": [{ "type": "REFERENCE", "primary": "U1" }] }] }),
@@ -2458,7 +2458,7 @@ fn the_rule_area_dialog_offers_the_component_classes_of_the_board_as_the_placeme
 
 #[test]
 fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::UpdateFootprints);
     let loaded = args(&s);
     assert_eq!((loaded["match"].as_str(), loaded["mode"].as_str(), loaded["pattern"].as_str()), (Some("all"), Some("update"), Some("")), "nothing is selected: all footprints");
@@ -2487,7 +2487,7 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 
 #[test]
 fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::ChangeFootprints);
     let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
     let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
@@ -2497,7 +2497,7 @@ fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fiel
         assert_eq!(chooser.for_field, Some(field));
         chooser.filter = rune::TextEdit::new("R_0603");
         super::chooser::search_again(&mut s);
-        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return crate::test_skip::skipped() };
         super::chooser::pick(&mut s, Some(0));
         assert!(s.chooser.is_none(), "the choice closes the chooser");
         assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
@@ -2509,7 +2509,7 @@ fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fiel
 
 #[test]
 fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::ZoneManager);
     let form = s.palette.form.as_ref().expect("the zone manager opens without a selection");
     assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Zone Manager"));
@@ -2536,7 +2536,7 @@ fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_prioritie
 
 #[test]
 fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_one_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let line = |at: i32| json!({ "start": [at * 1_000_000, 90_000_000], "end": [at * 1_000_000 + 5_000_000, 90_000_000], "layer": "F.Silkscreen" });
     for _ in 0..2 {
         s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: line(1) });
@@ -2556,7 +2556,7 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
 
 #[test]
 fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let svg = dir.join("box.svg");
@@ -2591,7 +2591,7 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
 
 #[test]
 fn table_properties_edit_the_cell_texts_and_the_border() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
@@ -2620,7 +2620,7 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 
 #[test]
 fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new_line() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
@@ -2637,7 +2637,7 @@ fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new
 
 #[test]
 fn edit_table_with_cells_selected_opens_the_properties_of_their_table() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::tools::table_cells_scene(&mut s);
     assert_eq!(s.selected.len(), 4);
     assert!(super::kicad_action::disabled(&s, "pcbnew.TableEditor.editTable").is_none());
@@ -2651,7 +2651,7 @@ fn edit_table_with_cells_selected_opens_the_properties_of_their_table() {
 
 #[test]
 fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
@@ -2667,7 +2667,7 @@ fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_ke
 
 #[test]
 fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let mut ids = Vec::new();
     for y in [90_000_000, 95_000_000] {
         s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
@@ -2693,7 +2693,7 @@ fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
 
 #[test]
 fn the_group_dialog_removes_the_chosen_member_and_adds_the_item_that_a_click_picks_and_refuses_a_group_inside_itself() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let mut ids = Vec::new();
     for y in [90_000_000, 95_000_000, 100_000_000] {
         s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
@@ -2725,7 +2725,7 @@ fn the_group_dialog_removes_the_chosen_member_and_adds_the_item_that_a_click_pic
 
 #[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
     for _ in 0..2 {
         s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: track.clone() });
@@ -2767,7 +2767,7 @@ fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_an
 fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it_and_select_the_zone() {
     let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -2808,7 +2808,7 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
 fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draws_the_chosen_zone() {
     let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -2856,7 +2856,7 @@ fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draw
 fn cancel_in_the_zone_manager_undoes_the_properties_edited_while_it_was_open_and_ok_keeps_them() {
     let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
     if !path.is_file() {
-        return;
+        return crate::test_skip::skipped();
     }
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
@@ -2877,7 +2877,7 @@ fn cancel_in_the_zone_manager_undoes_the_properties_edited_while_it_was_open_and
 
 #[test]
 fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_use_it() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let position = |s: &State, reference: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.pos).unwrap();
     let (u1, u2) = (position(&s, "U1"), position(&s, "U2"));
     s.focus_on_selection();
@@ -2905,7 +2905,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
 
 #[test]
 fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_loads_the_current_offset() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1", "U2"]);
     s.run(Action::PositionRelative);
     let sent = args(&s);
@@ -2947,7 +2947,7 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 #[test]
 fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_errors_before_the_write() {
     use super::keymap::Action;
-    let Some((directory, mut s)) = project_copy("fab") else { return };
+    let Some((directory, mut s)) = project_copy("fab") else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     let out = directory.join("fab-out");
     let set = |s: &mut State| {
@@ -3012,7 +3012,7 @@ fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
 
 #[test]
 fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_class() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::AssignNetclass);
     assert!(s.palette.form.is_none());
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
@@ -3061,7 +3061,7 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
 #[test]
 fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and_assigns_the_class() {
     use kelvin_engine::pcb::track::BoardTrack;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::BoardAssignNetclass);
     assert!(s.palette.form.is_none());
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
@@ -3102,7 +3102,7 @@ fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and
 
 #[test]
 fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
     let before = references(&s);
     s.run(Action::Reannotate);
@@ -3122,7 +3122,7 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
 
 #[test]
 fn the_footprint_associations_dialog_shows_the_library_link_and_the_schematic_link_of_the_selected_footprint() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     s.run(Action::FootprintAssociations);
     let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
@@ -3144,7 +3144,7 @@ fn the_footprint_associations_dialog_shows_the_library_link_and_the_schematic_li
 
 #[test]
 fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_changes_nothing() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::FootprintChecker);
     assert!(s.palette.form.is_none(), "the footprint editor is not open");
     s.show_footprint_editor();
@@ -3177,7 +3177,7 @@ fn press_find(s: &mut State, index: usize) {
 
 #[test]
 fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     assert!(s.find_bar.is_some() && s.palette.form.is_none(), "Ctrl+F opens the Find bar on a board, not a form over the canvas");
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
@@ -3206,7 +3206,7 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 
 #[test]
 fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     for text in ["R1", "R2", "C1", "R1"] {
         s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
@@ -3235,7 +3235,7 @@ fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_
 
 #[test]
 fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
     let bar = s.find_bar.as_mut().unwrap();
@@ -3246,7 +3246,7 @@ fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
 
 #[test]
 fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     let value = s.selected_footprint().expect("U1 is selected").value().to_owned();
     s.run(Action::Find);
@@ -3259,7 +3259,7 @@ fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
 
 #[test]
 fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.ui.pointer = Some([700.0, 400.0]);
     s.run(Action::GetAndMoveFootprint);
     assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.title), Some("Get and Move Footprint"));
@@ -3278,7 +3278,7 @@ fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and
 
 #[test]
 fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_into_view() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
@@ -3299,7 +3299,7 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
 
 #[test]
 fn the_footprint_checker_excludes_and_deletes_markers_and_lists_the_items_of_each() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
     let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
@@ -3345,7 +3345,7 @@ fn the_footprint_checker_excludes_and_deletes_markers_and_lists_the_items_of_eac
 
 #[test]
 fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follows_the_netlist() {
-    let Some((directory, mut s)) = project_copy("import-netlist") else { return };
+    let Some((directory, mut s)) = project_copy("import-netlist") else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     let netlist = directory.join("only-r1.net");
     std::fs::write(&netlist, r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#).unwrap();
@@ -3370,7 +3370,7 @@ fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follow
 
 #[test]
 fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &CREATE_ARRAY);
     s.palette.form.as_mut().unwrap().choose("kind", "circular");
@@ -3398,7 +3398,7 @@ fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
 fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols_only() {
     use kelvin_engine::sch::annotate::symbol_ref;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::SchEditTextAndGraphics);
     let form = s.palette.form.as_mut().expect("the form opens");
     form.fill("filter_reference", "R*");
@@ -3430,7 +3430,7 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 #[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::footprint_editor::scene(&mut s, "pad-selected");
     let selection = s.doc.selection.clone().expect("the pad of the open footprint is described");
     assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"));
@@ -3450,10 +3450,10 @@ fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_p
 
 #[test]
 fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::footprint_editor::scene(&mut s, "edited");
     assert!(s.doc.dirty, "the status bar shows Edited after a footprint edit");
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     super::footprint_editor::scene(&mut s, "open");
     let document = s.footprint_editor.open.clone().unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
@@ -3462,7 +3462,7 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
 
 #[test]
 fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::About);
     let about = s.palette.about.as_ref().expect("the action opens the dialog");
     assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
@@ -3478,7 +3478,7 @@ fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
 
 #[test]
 fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::CollectModels);
     let board = s.engine.as_ref().expect("the board is open").design().pcb();
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
@@ -3488,7 +3488,7 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
 
 #[test]
 fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
-    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return crate::test_skip::skipped() };
     crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
     let form = s.palette.form.as_ref().expect("the dialog is open");
     assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
@@ -3516,7 +3516,7 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
 
 #[test]
 fn search_the_current_selection_only_limits_find_next_to_the_selected_items_and_the_bar_keeps_the_option() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.ui.eeschema.base.params.find_replace_find_string = "BAT".into();
     let total = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT" })).unwrap()["matches"].as_array().unwrap().len();
     assert!(total > 2);
@@ -3535,7 +3535,7 @@ fn search_the_current_selection_only_limits_find_next_to_the_selected_items_and_
 
 #[test]
 fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.run(Action::FindNext);
     assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
@@ -3555,7 +3555,7 @@ fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hi
 #[test]
 fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_number() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let sheet = s
         .engine
         .as_ref()
@@ -3584,7 +3584,7 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
 
 #[test]
 fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_one_undo_step() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     s.set_view(View::Board);
     s.run(Action::GridOrigin);
     assert_eq!(s.palette.form.as_ref().map(|f| f.dialog.unwrap().title), Some("Grid Origin"));
@@ -3608,7 +3608,7 @@ fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_on
 #[test]
 fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footprint_in_one_undo_step_and_brings_the_dialog_back() {
     use rune::Tx;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
     fill(&mut s, "x", "100");
@@ -3641,7 +3641,7 @@ fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footp
 
 #[test]
 fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint_editor() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     let (name, id) = {
         let footprint = s.selected_footprint().expect("U1 is selected");
@@ -3658,7 +3658,7 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
 
 #[test]
 fn the_single_footprint_update_and_change_actions_open_the_exchange_dialogs_on_the_selection() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     for (action, title) in [("pcbnew.GlobalEdit.updateFootprint", "Update Footprints from Library"), ("pcbnew.GlobalEdit.changeFootprint", "Change Footprints")] {
         s.run(Action::Command(action));
@@ -3671,7 +3671,7 @@ fn the_single_footprint_update_and_change_actions_open_the_exchange_dialogs_on_t
 
 #[test]
 fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     for (label, title) in [("Update Footprint from Library…", "Update Footprints from Library"), ("Change Footprint…", "Change Footprints")] {
         select_footprints(&mut s, &["U1"]);
         let id = s.selected_footprint().expect("U1 is selected").uuid.to_string();
@@ -3691,7 +3691,7 @@ fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_i
 fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats_the_layout_of_the_selected_area() {
     let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
     if !source.is_dir() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -3734,7 +3734,7 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
 fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones() {
     let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
     if !source.is_dir() {
-        return;
+        return crate::test_skip::skipped();
     }
     let dir = std::env::temp_dir().join(format!("kelvin-generate-rule-areas-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -3764,7 +3764,7 @@ fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones
 
 #[test]
 fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_through_them_with_the_arrow_keys() {
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     s.run(Action::Find);
     for text in ["BAT43", "R1", "GND", "R1"] {
         s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
@@ -3792,7 +3792,7 @@ fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_
 
 #[test]
 fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_grey_on_ok_and_a_scale_that_is_too_small_is_refused() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let directory = std::env::temp_dir().join(format!("kelvin-image-dialog-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("ref.png");
@@ -3840,7 +3840,7 @@ fn produce_pcb_shows_the_six_labels_of_its_base_class_and_no_other_control() {
 #[test]
 fn the_pin_numbers_and_pin_names_of_a_placed_symbol_are_rows_of_its_inspector_and_change_only_that_symbol() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = schematic() else { return };
+    let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
@@ -3860,7 +3860,7 @@ fn the_pin_numbers_and_pin_names_of_a_placed_symbol_are_rows_of_its_inspector_an
 
 #[test]
 fn dogbone_corner_settings_start_at_one_millimetre_with_slots_and_keep_the_last_values_of_the_session() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     select_footprints(&mut s, &["U1"]);
     s.run(Action::Command("pcbnew.InteractiveEdit.dogboneCorners"));
     let form = s.palette.form.as_ref().expect("the action opens the dialog");

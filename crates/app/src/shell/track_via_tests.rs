@@ -29,7 +29,7 @@ fn fill(s: &mut State, name: &str, text: &str) {
 
 #[test]
 fn a_blank_net_or_expansion_clears_what_the_items_share_and_a_preset_sets_the_protection_of_a_via() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     scene(&mut s, 1, 0);
     fill(&mut s, "net", "");
     assert_eq!(args(&s)["net"], json!(""), "a blank net on items that share it clears the net");
@@ -53,7 +53,7 @@ fn a_blank_net_or_expansion_clears_what_the_items_share_and_a_preset_sets_the_pr
 #[test]
 fn the_properties_key_opens_the_dialog_of_a_track_or_via_selection() {
     use super::keymap::Action;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     scene(&mut s, 1, 1);
     s.palette.form = None;
     s.ui.palette_open = false;
@@ -65,7 +65,7 @@ fn the_properties_key_opens_the_dialog_of_a_track_or_via_selection() {
 fn the_padstack_mode_and_edit_layer_move_the_diameter_between_layers_and_ok_writes_the_stack() {
     use kelvin_engine::pcb::layer::{B_CU, F_CU};
     use kelvin_engine::pcb::padstack::PadstackMode;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     scene(&mut s, 0, 1);
     let changed = |s: &mut State, name: &str| {
         let form = s.palette.form.as_mut().unwrap();
@@ -97,7 +97,7 @@ fn the_padstack_mode_and_edit_layer_move_the_diameter_between_layers_and_ok_writ
 fn a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through() {
     use crate::shell::palette::form::Outcome;
     use kelvin_engine::pcb::track::BoardTrack;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     scene(&mut s, 1, 0);
     let id = s.shown_selection()[0];
     let net_of = |s: &State| {
@@ -127,7 +127,7 @@ fn a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through() {
 fn the_edit_layer_choice_shows_the_names_of_the_boards_own_layers() {
     use kelvin_engine::core::Call;
     use kelvin_engine::pcb::layer::B_CU;
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     let rename = Call { command: "board_layers.set".into(), args: json!({ "layers": [{ "id": "B.Cu", "name": "Underside" }] }) };
     s.engine.as_mut().unwrap().apply_batch(&[rename]).unwrap();
     scene(&mut s, 0, 1);
@@ -174,7 +174,7 @@ fn modified(s: &State) -> Vec<String> {
 
 #[test]
 fn the_footer_says_no_changes_until_a_field_differs_and_then_counts_only_the_items_ok_changes() {
-    let Some(mut s) = board() else { return };
+    let Some(mut s) = board() else { return crate::test_skip::skipped() };
     for (tracks, vias) in [(1, 0), (0, 1), (2, 1)] {
         scene(&mut s, tracks, vias);
         assert!(modified(&s).is_empty(), "{tracks} tracks and {vias} vias: nothing edited, nothing changes");

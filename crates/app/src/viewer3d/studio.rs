@@ -53,7 +53,7 @@ pub fn save(dir: &Path, look: Look) -> Result<(), String> {
     settings["viewer3d"] = json!({ "look": if look.studio { "studio" } else { "classic" }, "lighting": look.preset.key() });
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let path = dir.join(FILE);
-    std::fs::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes")).map_err(|error| format!("{}: {error}", path.display()))
+    kelvin_engine::atomic_file::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub fn at_start() -> Look {

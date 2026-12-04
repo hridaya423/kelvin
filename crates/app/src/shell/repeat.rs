@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn repeat_copies_the_last_placed_item_with_the_offset_and_the_next_number_and_the_copy_is_the_next_source() {
-        let Some(mut s) = schematic() else { return };
+        let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
         let document = sheet_of(&s).0.unwrap();
         s.run(Action::RepeatItem);
         assert!(!has_items(&s), "nothing has been placed");
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_paste_of_one_item_is_the_next_source_and_the_paste_of_two_is_not() {
-        let Some(mut s) = schematic() else { return };
+        let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
         let document = sheet_of(&s).0.unwrap();
         s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
         let first = s.last_added.iter().next().copied().unwrap();
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn the_saved_copy_repeats_after_the_source_is_deleted_and_undo_brings_back_the_list_of_before() {
-        let Some(mut s) = schematic() else { return };
+        let Some(mut s) = schematic() else { return crate::test_skip::skipped() };
         let document = sheet_of(&s).0.unwrap();
         s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
         let source = s.last_added.iter().next().copied().unwrap();

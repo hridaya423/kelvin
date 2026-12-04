@@ -7,7 +7,7 @@ use super::ratsnest::NetColorMode;
 
 #[test]
 fn the_net_colour_mode_cycles_and_the_ratsnest_of_a_net_with_a_colour_is_drawn_in_it_until_the_mode_is_off() {
-    let Some(mut s) = unrouted() else { return };
+    let Some(mut s) = unrouted() else { return crate::test_skip::skipped() };
     assert_eq!(s.appearance.net_color_mode, NetColorMode::Ratsnest);
     let colored = |s: &super::State| s.pcb.as_ref().unwrap().ratsnest_colors();
     assert!(colored(&s).is_empty(), "no net has a colour yet");
@@ -34,7 +34,7 @@ fn the_net_colour_mode_cycles_and_the_ratsnest_of_a_net_with_a_colour_is_drawn_i
 
 #[test]
 fn the_net_colour_mode_is_kept_in_the_local_settings_of_the_project() {
-    let Some((directory, mut s)) = project_copy("net-color-mode") else { return };
+    let Some((directory, mut s)) = project_copy("net-color-mode") else { return crate::test_skip::skipped() };
     s.appearance.net_color_mode = NetColorMode::Off;
     let layers = s.doc.layers.clone();
     let active = i32::from(s.doc.active_layer.0);
@@ -45,7 +45,7 @@ fn the_net_colour_mode_is_kept_in_the_local_settings_of_the_project() {
 
 #[test]
 fn in_the_mode_all_the_copper_of_a_net_with_a_colour_is_drawn_in_it_and_the_other_modes_draw_the_layer_colour() {
-    let Some((directory, mut s)) = project_copy("net-color-all-copper") else { return };
+    let Some((directory, mut s)) = project_copy("net-color-all-copper") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     let name = {
         let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
@@ -71,7 +71,7 @@ fn in_the_mode_all_the_copper_of_a_net_with_a_colour_is_drawn_in_it_and_the_othe
 
 #[test]
 fn while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every_other_net_has_half_its_opacity() {
-    let Some(mut s) = unrouted() else { return };
+    let Some(mut s) = unrouted() else { return crate::test_skip::skipped() };
     let colored = |s: &super::State| s.pcb.as_ref().unwrap().ratsnest_colors();
     let (net, code) = {
         let pcb = s.pcb.as_ref().unwrap();
@@ -105,7 +105,7 @@ fn while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every
 #[test]
 fn in_the_mode_all_a_board_level_copper_shape_with_a_net_is_drawn_in_the_colour_of_that_net() {
     use kelvin_engine::core::Call;
-    let Some((directory, mut s)) = project_copy("net-color-shape") else { return };
+    let Some((directory, mut s)) = project_copy("net-color-shape") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "all": true }) });
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
@@ -130,7 +130,7 @@ fn the_net_colour_picker_stores_the_colour_of_the_net_in_the_project_and_the_men
     use super::inspector::color::{Host, Picker};
     use super::layers_panel::nets::{NetPick, pick};
     use kelvin_engine::settings::color4d::Color4d;
-    let Some((directory, mut s)) = project_copy("net-color-picker") else { return };
+    let Some((directory, mut s)) = project_copy("net-color-picker") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     let (name, code) = s.doc.nets.iter().find(|net| net.code > 0 && !net.name.is_empty()).map(|net| (net.name.clone(), net.code)).expect("the board lists nets");
     let colors = |s: &super::State| s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().net_colors;
@@ -161,7 +161,7 @@ fn the_net_colour_picker_stores_the_colour_of_the_net_in_the_project_and_the_men
 fn the_net_display_options_set_the_net_colour_mode_and_the_ratsnest_display_as_kicads_radio_buttons_do() {
     use super::layers_panel::nets::{pick_net_colors, pick_ratsnest};
     use super::ratsnest::Mode;
-    let Some((directory, mut s)) = project_copy("net-display-options") else { return };
+    let Some((directory, mut s)) = project_copy("net-display-options") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     pick_net_colors(&mut s, 0);
     assert_eq!(s.appearance.net_color_mode, NetColorMode::All);
@@ -187,7 +187,7 @@ fn the_colour_of_a_net_class_from_the_nets_tab_is_stored_in_the_class_and_colour
     use super::inspector::color::{Host, Picker};
     use super::layers_panel::nets::class_names;
     use kelvin_engine::settings::color4d::Color4d;
-    let Some((directory, mut s)) = project_copy("net-class-color") else { return };
+    let Some((directory, mut s)) = project_copy("net-class-color") else { return crate::test_skip::skipped() };
     s.set_view(super::View::Board);
     let at = class_names(&s).iter().position(|name| name == "Default").expect("the Default class is listed");
     s.press_class_color(at);

@@ -39,7 +39,7 @@ fn pct(mut v: Vec<f64>, q: f64) -> f64 {
 #[test]
 #[ignore = "opens the jetson project; prints the parts of a drag frame"]
 fn the_parts_of_a_drag_frame_on_jetson() {
-    let Some(mut s) = dragging(JETSON) else { return };
+    let Some(mut s) = dragging(JETSON) else { return crate::test_skip::skipped() };
     let n = 240;
     let (mut moved, mut cursor, mut anchors, mut hover) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut split: Vec<(&str, Vec<f64>)> = ["query", "items", "footprints", "item anchors", "count"].map(|name| (name, Vec::new())).to_vec();

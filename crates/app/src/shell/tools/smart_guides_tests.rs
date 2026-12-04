@@ -50,7 +50,7 @@ fn drag_to(s: &mut State, at: V2, mods: Mods) {
 
 #[test]
 fn a_move_near_the_pad_column_lands_on_it_and_shift_leaves_kicads_snap() {
-    let Some(mut s) = pic("column") else { return };
+    let Some(mut s) = pic("column") else { return crate::test_skip::skipped() };
     let column = part(&s, "R1").pos.x;
     let from = carry(&mut s, "R6");
     assert_ne!(from.x, column, "R6 starts beside the column");
@@ -67,7 +67,7 @@ fn a_move_near_the_pad_column_lands_on_it_and_shift_leaves_kicads_snap() {
 
 #[test]
 fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
-    let Some(mut s) = pic("nudge") else { return };
+    let Some(mut s) = pic("nudge") else { return crate::test_skip::skipped() };
     let column = part(&s, "R1").pos.x;
     let from = carry(&mut s, "R6");
     drag_to(&mut s, V2::new(column + 60_000, from.y - 500_000), Mods::default());
@@ -79,7 +79,7 @@ fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
 
 #[test]
 fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_board_outline() {
-    let Some(s) = pic("outline") else { return };
+    let Some(s) = pic("outline") else { return crate::test_skip::skipped() };
     let b = s.engine.as_ref().unwrap().design().pcb();
     let found: Vec<(Extent, [bool; 2])> = outline(b).into_iter().map(|t| (t.extent, t.axes)).collect();
     let mut all: Option<Extent> = None;
@@ -103,7 +103,7 @@ fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_boa
 
 #[test]
 fn a_swept_part_never_gains_a_courtyard_clash_from_the_magnet() {
-    let Some(mut s) = pic("courtyard") else { return };
+    let Some(mut s) = pic("courtyard") else { return crate::test_skip::skipped() };
     let moving = part(&s, "R6").uuid;
     let from = carry(&mut s, "R6");
     let smart = prepare(&s, &[moving], None).expect("targets for R6");
@@ -128,7 +128,7 @@ fn a_swept_part_never_gains_a_courtyard_clash_from_the_magnet() {
 
 #[test]
 fn flipping_the_view_or_hiding_a_layer_in_a_move_makes_new_targets() {
-    let Some(mut s) = pic("stale") else { return };
+    let Some(mut s) = pic("stale") else { return crate::test_skip::skipped() };
     let moving = part(&s, "R6").uuid;
     carry(&mut s, "R6");
     let first = prepare(&s, &[moving], None).expect("targets");

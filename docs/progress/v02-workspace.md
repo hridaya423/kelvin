@@ -11,7 +11,7 @@ Branch `lane/workspace` from `v02`. Scope: multi-project tabs, split view with l
 
 ## Done (evidence below each)
 
-Commits on `lane/workspace`: `5c26c9d73` (the four features), `566558c07` (oracle `xtask sync-edit`), `63ae8454e` (paste count, BOM columns), `87de30bb5` (renderer parking fix), `844feb3ed` (check on the engine thread).
+Commits on `lane/workspace`: `5c26c9d73` (the four features), `566558c07` (oracle `xtask sync-edit`), `63ae8454e` (paste count, BOM columns), `87de30bb5` (renderer parking fix), `844feb3ed` (check on the engine thread), undo-toast fix, `e7fe19734` (merge of `v02`, one conflict in `crates/render/src/scene.rs`: both `Scene::id` and `v02`'s `renew_id` kept), `80b8b02fe` (tab chips press at once, divider press overlay, `workspace` and `sync` boxed in `State`).
 
 - **Project tabs.** Each tab is a parked whole `State`: engine, undo, autosave, canvases, selection, view. `⌘⌥T` new tab, `⌘⇧]`/`⌘⇧[` next/previous, a click on a chip switches, `×` closes. Opening a project that is already open shows its tab. A dirty tab asks before it closes (KiCad's close question); quit asks for each dirty tab in turn. The tooltip of a chip names the memory the project added. Tests: `each_tab_keeps_its_own_engine_undo_and_dirty_state`, `opening_a_project_that_is_already_open_shows_its_tab`, `closing_a_tab_with_unsaved_work_asks_and_a_clean_tab_closes_at_once`, `app_wide_state_follows_the_window_and_project_state_stays_in_its_tab`. Snapshot `workspace-tabs` (light, dark).
 - **Tab switch speed on jetson** (debug build, headless 1440x900 at 60 fps, `--trace`; tabs jetson + ecc83 + cm5_minima, 11 warm switches between jetson and ecc83): switch frame CPU p50 33.7 ms, p95 103.7 ms; all frames in the 0.3 s after each switch p50 5.7 ms, p95 29.5 ms. Before the fix in `87de30bb5` every switch back to jetson re-uploaded its scene: 2.1 to 2.5 s per switch. The first switch to a tab whose board was never drawn uploads it once (4.5 s for jetson in debug). No release build was measured (disk).
@@ -23,12 +23,20 @@ Commits on `lane/workspace`: `5c26c9d73` (the four features), `566558c07` (oracl
 - **BOM drawer.** `⌥B`: KiCad's fields table with the preset "Grouped By Value and Footprint"; a click selects the parts on both canvases; stock and price come only from the parts cache (`<cache>/data/<LCSC>.json`); each line without data says why ("No part number", "Not fetched", "No price"); the price columns appear only when something is cached. Test `the_bom_groups_parts_and_reads_stock_and_price_only_from_the_cache` (cache written by the test, no network). Snapshot `workspace-bom`.
 - **Circuit paste across projects.** `⌘⌥C` in the schematic copies the selected circuit with the footprints of its symbols and the routing between them; `⌘⌥V` in another tab pastes it as one undo step: new unique references, footprints linked to the new symbols with their own geometry and library ids, relative placement kept, beside the board, then KiCad's Update PCB, then the tracks and vias on the new nets. Refused while the target board waits for other schematic updates. Test `a_pasted_circuit_is_linked_to_its_new_symbols_with_nets_and_one_undo_step` (the board matches its schematic after the paste: no pending update). Snapshot `workspace-circuit`.
 - `xtask comments`: 0 forbidden.
+- **Undo toasts stay with their project.** A toast with Undo moves back into its tab when the window switches; other toasts (Circuit copied) follow the window. Before, the Undo of a toast from tab A undid the last step of tab B. Assertions in `app_wide_state_follows_the_window_and_project_state_stays_in_its_tab`.
+- `shell::stack_tests::state_stays_small_...` fails at 34,144 bytes with this lane; `v02` alone gives 34,160 (`docs/progress/v02-diff.md`), so the failure is older than this lane; this lane boxes its two fields.
 
 Snapshots judged (light and dark, `~/kelvin-build/tmp-workspace/snaps/`): workspace-tabs, -split, -split-full, -sync, -sync-open, -sync-split, -bom, -circuit. Fixed after judging: the sync badge overlapped the identity pill (moved below the tool strip); update rows and warnings had the same dot (rows neutral now); the BOM header sat 4 pt left of its cells; empty price columns took width.
 
 ## In work
 
-- Full `kelvin-app` test run after the lane's changes.
+Nothing; the lane waits for the critic.
+
+## Test runs on the merged tree (`80b8b02fe`, this Mac)
+
+- `lane-cargo workspace test -p kelvin-app`: 1,735 passed, 1 failed (`stack_tests::state_stays_small_...`, older than this lane, see above), 18 ignored.
+- `lane-cargo workspace te`: 2,936 passed, 4 failed, 17 ignored. The four are machine faults outside this lane's files: `drawing_sheet::tests::every_scripted_change_...` ("1 sheets"), `ltspice::tests::the_library_folder_is_found_in_the_order_of_kicad` (the Mac has LTspice installed), `sim::simulator::tests::a_multi_run_...` (no ngspice), `vcs::tests_remote::the_clone_command_...` (git refuses the `ssh` transport).
+- `lane-cargo workspace xtask comments`: 0 forbidden.
 
 ## Remaining
 

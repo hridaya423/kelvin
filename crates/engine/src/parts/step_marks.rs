@@ -244,8 +244,8 @@ fn removed(model: &Model, marked: &BTreeSet<u64>) -> Option<(BTreeSet<u64>, BTre
 }
 
 pub fn without_source_mark(bytes: Vec<u8>, notes: &mut Vec<String>) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(&bytes) else { return bytes };
-    let Some(model) = split(text) else { return bytes };
+    let text: String = bytes.iter().map(|&byte| char::from(byte)).collect();
+    let Some(model) = split(&text) else { return bytes };
     let (marked, solids) = mark_solids(&model);
     if marked.is_empty() || marked.len() == solids {
         return bytes;
@@ -263,7 +263,7 @@ pub fn without_source_mark(bytes: Vec<u8>, notes: &mut Vec<String>) -> Vec<u8> {
     }
     out.push_str(model.tail);
     notes.push(format!("the source's logo ({} thin solids) is left out of the 3D model", marked.len()));
-    out.into_bytes()
+    out.chars().map(|byte| byte as u8).collect()
 }
 
 #[cfg(test)]
@@ -303,6 +303,16 @@ mod tests {
             }
         }
         assert!(notes[0].contains("9 thin solids"), "{notes:?}");
+    }
+
+    #[test]
+    fn names_in_another_encoding_keep_their_bytes() {
+        let mut bytes = step(2, 9).into_bytes();
+        let at = bytes.windows(6).position(|window| window == b"'part'").unwrap();
+        bytes.splice(at + 1..at + 5, [0xba, 0xda, 0xc9, 0xab]);
+        let out = without_source_mark(bytes, &mut Vec::new());
+        assert!(out.windows(6).any(|window| window == b"'\xba\xda\xc9\xab'"));
+        assert!(!out.windows(4).any(|window| window == b"S;10"));
     }
 
     #[test]

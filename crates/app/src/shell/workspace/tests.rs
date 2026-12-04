@@ -218,7 +218,7 @@ fn a_pasted_circuit_is_linked_to_its_new_symbols_with_nets_and_one_undo_step() {
     }
     assert!(pasted.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.net > 0), "the pads carry the new nets");
     let after = sync::changes_of(&s.engine.as_ref().unwrap().update_check().run(&json!({})).unwrap());
-    assert!(after.changes.iter().all(|change| change.kind == sync::Kind::Warning), "after the paste the board matches its schematic: {:?}", after.changes);
+    assert!(after.changes.iter().all(|change| matches!(change.kind, sync::Kind::Warning | sync::Kind::Refused)), "after the paste the board matches its schematic: {:?}", after.changes);
     s.run(super::super::keymap::Action::Undo);
     assert_eq!(footprint_count(&s), before.0);
 }

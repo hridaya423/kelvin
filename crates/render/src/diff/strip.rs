@@ -118,9 +118,9 @@ fn clusters(document: &dyn Document, diff: &Diff) -> (Vec<Cluster>, Vec<usize>) 
     (clusters, board_wide)
 }
 
-fn status_of(cluster: &Cluster, diff: &Diff) -> Status {
+fn shared_status(cluster: &Cluster, diff: &Diff) -> Option<Status> {
     let first = diff.entries[cluster.entries[0]].status;
-    if cluster.entries.iter().all(|&at| diff.entries[at].status == first) { first } else { Status::Changed }
+    cluster.entries.iter().all(|&at| diff.entries[at].status == first).then_some(first)
 }
 
 fn camera(area: &Box2I, smallest: i32, size: (u32, u32), room: f64) -> Camera {
@@ -169,9 +169,9 @@ impl Sheet<'_> {
         self.colors.of(status)
     }
 
-    fn badge(&mut self, x: f32, y: f32, number: usize, status: Status) {
+    fn badge(&mut self, x: f32, y: f32, number: usize, status: Option<Status>) {
         let label = number.to_string();
-        let color = self.status(status);
+        let color = status.map_or(self.look.ink, |status| self.status(status));
         self.page.disc(x, y, 20.0, self.look.card);
         self.page.disc(x, y, 17.0, color);
         let wide = width(22.0, Face::SemiBold, &label);
@@ -294,7 +294,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
                 bx -= 40.0;
             }
             placed.push((bx, by));
-            sheet.badge(MARGIN as f32 + bx, y as f32 + by, number + 1, status_of(cluster, diff));
+            sheet.badge(MARGIN as f32 + bx, y as f32 + by, number + 1, shared_status(cluster, diff));
         }
         y += tall + GAP;
     }
@@ -303,7 +303,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         let tall = card_height(cluster);
         sheet.page.rounded(MARGIN as f32 - 12.0, y as f32, (WIDTH - 2 * MARGIN + 24) as f32, tall as f32, 16.0, sheet.look.card);
         let mut line = y + 24;
-        sheet.badge(MARGIN as f32 + 20.0, line as f32 + 12.0, number + 1, status_of(cluster, diff));
+        sheet.badge(MARGIN as f32 + 20.0, line as f32 + 12.0, number + 1, shared_status(cluster, diff));
         let room = (WIDTH - 2 * MARGIN - 70) as f32;
         for &at in cluster.entries.iter().take(CARD_LINES) {
             sheet.entry_line(MARGIN as f32 + 56.0, line as f32 + 21.0, room, at);

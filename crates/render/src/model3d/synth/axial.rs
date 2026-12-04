@@ -182,7 +182,8 @@ pub fn axial(builder: &mut Builder, local: &Local, name: &Name<'_>, kind: Axial)
         let text = shown(&local.value);
         let angle = direction[1].atan2(direction[0]);
         let flat = Frame::rotated([middle[0], middle[1], 0.0], angle);
-        print(builder, palette::BAND_BLACK, &flat, [0.0, 0.0, height + diameter / 2.0 + 0.02], &text, diameter * 0.2, [length * 0.55, diameter * 0.32]);
+        let ink = if matches!(kind, Axial::Electrolytic) { palette::SLEEVE_STRIPE } else { palette::BAND_BLACK };
+        print(builder, ink, &flat, [0.0, 0.0, height + diameter / 2.0 + 0.02], &text, diameter * 0.2, [length * 0.55, diameter * 0.32]);
     }
     Some(())
 }

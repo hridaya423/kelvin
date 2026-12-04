@@ -14,14 +14,14 @@ Scope: spec 1.6 (`docs/plans/2026-12-03-kelvin-v02-design.md`). Branch `lane/ben
 | `check <task> <run dir>` | the task's pass check on the saved files, `check.json` (runs where KiCad 10.0.8 is: the PC) |
 | `report --out FILE label=root...` | the tables of `docs/ax/scoreboard.md` (between the markers) |
 
-`tools/ax/bench-ax.sh <label> <kelvin|kicad|check-kelvin|check-kicad> <task>...` drives both machines: the Kelvin arm runs on this Mac and is checked on the PC; the KiCad arm runs and is checked on the PC.
+`tools/ax/bench-ax.sh <label> <kelvin|kicad|both|check-kelvin|check-kicad> <task>...` runs from the Mac and drives the PC over `ssh win-pc`: both arms run and are checked there (runs, boards and binaries on drive C), one agent run at a time, each check in the background beside the next run; the records come back to `~/kelvin-build/tmp-bench/runs/<label>`.
 
 ### The agent
 
 - `claude -p` (Claude Code 2.1.336) on `claude-sonnet-5-5`, `--output-format stream-json --verbose`, prompt on stdin, one run at a time.
 - Same environment on both arms: `--setting-sources ""` (no user or project settings, no CLAUDE.md or AGENTS.md), `--disable-slash-commands` (no skills), `--strict-mcp-config`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, built-in tools `Bash,Read,Write,Edit,Glob,Grep`, `--permission-mode bypassPermissions`, `--no-session-persistence`, `--max-budget-usd 15`, 30 min limit.
 - Measured empty context (one-line prompt, no tools used): Mac 7,342 tokens without MCP, 12,408 with the 12 Kelvin MCP tools; PC 7,672 without MCP.
-- Kelvin arm: MCP config `{"kelvin": {"command": BIN, "args": ["mcp"]}}` and a `kelvin` script on PATH for `kelvin ax`; `KICAD_STOCK_DATA_HOME=~/kelvin-build/stock/share/kicad` gives Kelvin KiCad's stock footprints and symbols. No KiCad on the Mac.
+- Kelvin arm: MCP config `{"kelvin": {"command": BIN, "args": ["mcp"]}}` (BIN: `C:/kelvin-build/target-v02-bench/release/kelvin.exe`) and a `kelvin` script on PATH for `kelvin ax`. Kelvin finds KiCad's stock libraries through the PC's KiCad install; the tools note names their folder and tells the agent not to run KiCad's programs.
 - KiCad arm (PC): `kicad-cli` and `kipython` wrappers on PATH (from `xtask/src/kicad_cli.rs::agent_wrappers`) with Kelvin's private `KICAD_CONFIG_HOME`/`KICAD_CACHE_HOME`; the same two variables are set on the agent process, so a direct call to KiCad's programs cannot touch the user's settings. `claude.exe` is installed on the PC and is driven there directly (no thin tool server).
 - Tokens: the sum over every model the run billed (`modelUsage` of the final `result` event) of input, cache read, cache write and output tokens. This includes Claude Code's own system prompt and tool schemas, the prompt, every tool output and the model's output. Tool calls: `tool_use` blocks in the transcript. Wall: process start to exit.
 - No API key anywhere: the CLI's own login on each machine.
@@ -47,27 +47,27 @@ Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic ed
 
 ## Check validation (PC, KiCad 10.0.8 `kicad-cli`)
 
-`tools/ax/bench-ax-validate.sh <task>...` (run through `pc-sh`): each task's check on the seeded copy (must fail) and on a hand-solved copy (must pass). Hand solutions: `xtask/fixtures/bench_ax/solve.py` (pcbnew Python) for 1, 3, 4, 8, 9 (8 runs the fixture plugin `silk_normalize`); the corpus design for 2, 6, 10, 11; `kicad-cli` exports for 7 and 12; the check's own expected list for 5.
+`tools/ax/bench-ax-validate.sh <task>...` (run through `pc-sh`): all 12 checks fail on the seeded copy and pass on a hand-solved copy (last run 2026-12-04, log `C:/kelvin-build/tmp-v02-bench/validate.log`). Each task's check on the seeded copy (must fail) and on a hand-solved copy (must pass). Hand solutions: `xtask/fixtures/bench_ax/solve.py` (pcbnew Python) for 1, 3, 4, 8, 9 (8 runs the fixture plugin `silk_normalize`); the corpus design for 2, 6, 10, 11; `kicad-cli` exports for 7 and 12; the check's own expected list for 5.
 
 | # | Seeded | Hand-solved | Evidence |
 | --- | --- | --- | --- |
 | 1 | fail (no C50) | pass | C50 VCC pad 3.32 mm from U2.14; DRC 41 lib_footprint_issues warnings before and after, unconnected 0 |
 | 2 | fail: clearance 0->1, silk_over_copper 0->2, silk_overlap 0->2 (the oracle confirms Kelvin's count of 5) | pass | |
 | 3 | fail (old footprint) | pass | lib_footprint_issues 41 -> 40 (the new C6 matches the stock library) |
-| 4 | fail (0 vias) | first solve: 17 vias with annular_width/via_diameter errors (wrong via size), then 47 vias DRC-clean but under 50 | solve now tries other insets and 1 to 2 mm shifts at blocked spots; to re-run |
+| 4 | fail (0 new vias) | pass | solve placed 79 of 84 ring spots (the via size of the board's own vias, obstacles by HitTest, other insets and 1 to 2 mm shifts at blocked spots); DRC 103 violations before and after (the routed corpus board has 12 clearance, 4 connection_width, 81 lib_footprint_mismatch ...) |
 | 5 | fail (no audit.json) | pass | expected: L1.2 (+5V vs VCC), R20.1 (VCC vs VPP), U2.14 (VCC vs /pic_sockets/VCC_PIC) |
-| 6 | prepare failed: stickhub writes `(net 5)` with a net table; fixed (`board::net_name`) | | to re-run |
+| 6 | fail: lengths 0, unconnected 0->4 | pass | corpus board: /D+ 18.752 mm, /D- 18.655 mm, difference 0.097 mm; DRC 0 before and after (the first prepare failed: stickhub writes `(net 5)` with a net table; fixed in `board::net_name`) |
 | 7 | fail (no fab/) | pass | 7 Gerbers by X2 FileFunction, 251 drill hits = 251 holes, BOM 56 of 56, CPL 63 of 63 |
 | 8 | fail (63 references 1.0/0.15) | pass | the plugin's `ActionPlugin.register()` asserts `PgmOrNull()` in headless Python and hung the process; the fixture registers only inside pcbnew now |
 | 9 | fail (19 of 21 resistors change) | pass | |
-| 10 | oracle timed out at 900 s | | one `kicad-cli sch erc` of pic_programmer takes 2 min 33 s on the PC (netlist 13 s); under the load of other lanes it took over 10 min. Base reports are now kept per run root (`oracle-reports/`), the limit is 1800 s; to re-run |
+| 10 | fail: isolated_pin_label 0->1, pin_not_connected 0->3, pin_not_driven 0->1, unconnected_wire_endpoint 0->6, wire_dangling 0->1; 2 connections missing | pass | ERC 44 footprint_link_issues before and after. One `kicad-cli sch erc` of pic_programmer takes 2 min 33 s on the idle PC and over 10 min under load, so base reports are kept per run root (`oracle-reports/`) and the limit is 1800 s |
 | 11 | fail (19 CH2 parts off) | pass | |
-| 12 | | | to run |
+| 12 | fail (no missing-3d.txt, no render.png) | pass | 15 parts expected (no model or the removed `${KIPRJMOD}` model); `kicad-cli pcb render` 1568x1176, 461 colours |
 
 ## Decisions
 
 0. Both arms run on the Windows PC since 2026-12-04 16:10 (orchestrator's note: the Mac disk is at its floor). Same host, so wall times compare. The Kelvin arm uses `kelvin.exe` (release) built there; its tools note tells the agent not to use KiCad's programs, which are installed on that machine.
-1. The KiCad arm's agent runs on the PC itself (`claude.exe` 2.1.336 is installed and logged in there), not through a tool server. Its wall times are PC times, the Kelvin arm's are MacBook times.
+1. The agent runs on the PC itself (`claude.exe` 2.1.336 is installed and logged in there), not through a tool server.
 2. Tasks 2, 6, 10, 11 are seeded by breaking the corpus design; their hand solution is the corpus design itself.
 3. Task 12 checks the render as a PNG only; a 2D picture would pass. Task 12's "mechanical interference" half of the spec line is not in the task (no machine-independent oracle for it).
 4. Task 5's expected list is computed by the check from the seeded copy (KiCad's netlist against the board's pad nets), not written by hand.

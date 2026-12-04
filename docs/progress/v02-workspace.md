@@ -69,9 +69,22 @@ Scripts in `~/kelvin-build/tmp-workspace/critic/` (copied to `D:/kelvin/build/tm
 - I3 (`critic_badge_ignores_remembered_update_options`): the critic polls for the first time after the edit, so no check ran, and the press used the engine's defaults and replaced R1's footprint against the saved option. Fixed in `63f40611c`: a press runs only with the options its check used; when the saved options differ or no check ran, the press waits for a check. Test `a_press_before_any_check_waits_for_a_check_with_the_saved_options`.
 - I8 (`critic_circuit_paste`): pic_programmer U3/C4/C5/R1 into ecc83: 4 footprints arrive with their nets (pads with a net 2/2, 2/2, 2/2, 3/4), 0 tracks, and the toasts say "67 more tracks and vias stay behind: they also reach parts outside the copy" (every run of those four parts goes on to other parts of pic_programmer). ecc83 U1 unit 2 into pic_programmer: no part, because the footprint links to unit 1; fixed in `63f40611c` (a copied unit takes its part's footprint; engine test `copying_one_unit_of_a_part_takes_its_footprint`). video into pic_programmer: no part, because the five references are not on video's root sheet (the critic's selection); not a fault.
 
+## The critic's test file again (PC, release, merged tree `2eb7d3af5`)
+
+- B1: after the switch the same session's `summary` reads pic_programmer. Fixed.
+- I3: with "Replace footprints" off in the dialog, one press keeps R1's footprint. Fixed.
+- B2: unchanged, fixed. I2: B's save is held and asks; the critic test stops at its own `activate(0)` because the question is open (the intended behaviour).
+- I8 unit copy: ecc83 U1 unit 2 now copies U1 with 5 tracks and vias; the paste dropped the footprint because it linked to unit 1. Fixed in `5838e9274` (the copy relinks the footprint to the copied unit); round 3 checks it on the PC.
+- `critic_circuit_paste` pic_programmer into ecc83: 4 parts with their nets, 0 tracks, 67 left behind and named in the toast.
+- PC release `workspace::tests` and `split`: 23 passed.
+
+## The 32 renders (PC, release `2eb7d3af5`, `critic/scenes.sh`, 8 scenes x light, dark x 1440x900, 960x640; copied to `~/kelvin-build/tmp-workspace/snaps-final/`, contact sheets `~/kelvin-build/tmp-workspace/contact-*.png`)
+
+Judged by eye. At 960x640 the three tab chips narrow ("pic_...", "ecc8...", "CM5_..."), the view switch and the split button fit beside the compact search; in split the inspector sits on the focused schematic pane; the sync panel lists "Change C2 footprint ..." and the promise "A replaced footprint keeps its place; tracks on pads that it no longer has stay unconnected." Fault found and fixed: `workspace-circuit` showed "Not done: the board waits for 46 updates" (the scene's pre-update went through the badge press, which now waits for a check); the scene now runs the update, and the app's refusal says "Update the board first" with the recovery. The four `workspace-circuit` renders are redone in round 3.
+
 ## In work
 
-PC round 2 (`critic/round2.sh`): release build of `63f40611c`, engine and app tests, the critic tests again; then `paste_parity.sh` (KiCad DRC and parity on the pasted boards) and the 32 renders (`scenes.sh`).
+PC round 3 (`critic/round3.sh`): release build of `5838e9274`, `critic_circuit_paste`, KiCad DRC and parity on the pasted boards (`paste_parity.sh`), the four `workspace-circuit` renders.
 
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 

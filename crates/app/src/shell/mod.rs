@@ -52,6 +52,7 @@ mod hud;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
+pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
@@ -534,6 +535,7 @@ pub struct State {
     saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
+    pub(crate) leaving: leaving::Leaving,
     pub(crate) updates: crate::update_notice::Updates,
     pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
@@ -887,6 +889,7 @@ impl State {
             last_changed: 0,
             vcs: Box::default(),
             autosave: Default::default(),
+            leaving: Default::default(),
             find_bar: None,
             console: None,
             auto_repeat: Default::default(),
@@ -1901,7 +1904,7 @@ impl State {
         let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
         self.toast("Saved", names.join(", "), false);
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
-        self.autosave_saved();
+        self.autosave_saved(files);
         self.vcs_refresh();
         crate::project_manager::saved(self);
     }
@@ -3714,8 +3717,8 @@ Produce PCB")),
     ("bench-drag", tools::bench_drag_scene),
     ("move-free-pad", tools::free_pad_scene),
     ("move-reference", |s| tools::reference_scene(s)),
-    ("update-notice", |s| crate::update_notice::scene(&mut s.updates)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
+    ("update-notice", |s| crate::update_notice::scene(&mut s.updates)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("layer-viewports", |s| layers_panel::viewports::scene(s, false)),
     ("layer-viewport-switcher", |s| layers_panel::viewports::scene(s, true)),
@@ -5693,6 +5696,7 @@ impl State {
         std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
         std::mem::swap(&mut fresh.palette, &mut self.palette);
         std::mem::swap(&mut fresh.updates, &mut self.updates);
+        self.leaving.hand_to(&mut fresh.leaving);
         fresh.waker = self.waker.take();
         fresh.ui.layer_colors = self.ui.layer_colors;
         fresh.ui.toasts = std::mem::take(&mut self.ui.toasts);

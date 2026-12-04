@@ -49,6 +49,19 @@ impl<S> Clone for TurnScope<S> {
 
 impl<S> Copy for TurnScope<S> {}
 
+pub(crate) struct CloseGuard<S> {
+    pub(crate) holds: fn(&S) -> bool,
+    pub(crate) asked: fn(&mut S, &mut Tx),
+}
+
+impl<S> Clone for CloseGuard<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for CloseGuard<S> {}
+
 /// An `AppSpec` with its lifetime: by default it opens one window and quits when it closes,
 /// like `rune::run`.
 pub struct App<S: 'static> {
@@ -66,6 +79,7 @@ pub struct App<S: 'static> {
     pub(crate) keep_running: bool,
     pub(crate) on_close: Option<fn(&mut S, &mut Tx)>,
     pub(crate) on_quit: Option<fn(&mut S, &mut Tx)>,
+    pub(crate) guard_close: Option<CloseGuard<S>>,
     pub(crate) turn_scope: Option<TurnScope<S>>,
     pub(crate) on_focus: Option<fn(&mut S, bool, &mut Tx)>,
     pub(crate) on_mods: Option<fn(&mut S, crate::Mods, &mut Tx)>,
@@ -129,6 +143,7 @@ impl<S: 'static> App<S> {
             keep_running: false,
             on_close: None,
             on_quit: None,
+            guard_close: None,
             turn_scope: None,
             on_focus: None,
             on_mods: None,
@@ -445,6 +460,15 @@ impl<S: 'static> App<S> {
     /// Its `Tx::quit` quits.
     pub fn on_close(mut self, f: fn(&mut S, &mut Tx)) -> Self {
         self.on_close = Some(f);
+        self
+    }
+
+    /// While `holds` returns true, the close button and the system's quit (macOS ⌘Q, the Dock,
+    /// logout and shutdown) don't close this window: `asked` runs instead, so the app can ask the
+    /// user about unsaved work, and ends later with `Tx::quit` or `AppHandle::quit`. `Tx::quit`,
+    /// `Tx::close_window` and a Windows session end are not held. Native windows only.
+    pub fn guard_close(mut self, holds: fn(&S) -> bool, asked: fn(&mut S, &mut Tx)) -> Self {
+        self.guard_close = Some(CloseGuard { holds, asked });
         self
     }
 

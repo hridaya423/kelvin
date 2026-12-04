@@ -356,3 +356,53 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `checks::run_tests::a_jump_to_a_violation_started_by_a_key_jumps_and_one_started_by_the_pointer_glides`.
 - Outputs: none.
 - Decided: 2026-12-01, the orchestrator's polish brief.
+
+## Lane ship (v0.2)
+
+### Restoring an auto-save copy is atomic
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/eda_base_frame.cpp` (`doAutoSaveRecovery`, `wxCopyFile` onto the user's file).
+- KiCad does: copies the auto-save file over the board or schematic in place. A process that dies during the copy leaves a truncated file with a newer time than the copy, so the recovery is not offered again.
+- Kelvin does: writes the copy to a sibling temporary file, flushes it and renames it over the file (`crates/app/src/autosave.rs` `restore` and `keep_both`, `kelvin_engine::atomic_file::copy`).
+- Why: the truncated file is the user's only board.
+- Test: `kill_mid_save::a_process_killed_during_autosave_save_or_restore_leaves_whole_files`.
+- Outputs: the restored bytes equal the auto-save file.
+- Decided: 2026-12-04, the v0.2 ship brief.
+
+### Every write of a user file is atomic
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: the writers that call `wxFFile`, `std::ofstream` or `FILE_OUTPUTFORMATTER` on the target (the upgrade jobs, the rule editor, the hotkeys file, the project archive, the legacy library writers, auto-save files, the regulator and simulator files).
+- KiCad does: truncates the file and writes it in place in several of these places.
+- Kelvin does: routes them through the port of `KIPLATFORM::IO::AtomicWriteFile` (`crates/engine/src/atomic_file.rs`), which also keeps symbolic links and permissions.
+- Why: `kill -9` during `kelvin pcb upgrade --force` of `jetson-agx-thor-baseboard` left an empty board in 4 of 8 trials before the change.
+- Test: `atomic_file::tests`, `kill_mid_save`.
+- Outputs: the same bytes as before.
+- Decided: 2026-12-04, the v0.2 ship brief.
+
+### The first save of a project backs it up
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/project/project_archiver.cpp`, `common/settings/common_settings.cpp` (`auto_backup`).
+- KiCad does: makes no copy of the files as they were before this program first changed them; with the default incremental format the history starts at the first save.
+- Kelvin does: before the first save of an existing project, zips the project folder to `<name>-before-kelvin-<time>.zip` in the backup folder of KiCad's setting, once per project, off when `auto_backup.enabled` is off (`crates/engine/src/project/first_save.rs`).
+- Why: an engineer who opens an only copy in a new program can return to it.
+- Test: `first_save::tests::the_files_as_they_were_are_zipped_once_and_the_setting_of_kicad_turns_it_off`.
+- Outputs: no file that KiCad writes changes; one new zip that KiCad's retention does not count.
+- Decided: 2026-12-04, the v0.2 spec, Pillar 5.
+
+### A history restore refuses a lock file of another user
+
+- Lane: ship
+- Reason class: loses or corrupts work.
+- KiCad source: `common/local_history.cpp` (`checkForLockedFiles`, lines 2126 to 2171; `RestoreCommit`).
+- KiCad does: counts a lock file only when `LOCKFILE( originalFile ).Valid()` holds, and `Valid()` is false for a lock file that exists already, so a restore writes over files that another user holds open.
+- Kelvin does: refuses the restore for a lock file of another user or of an unknown owner, and ignores the locks of this user on this host, which Kelvin holds while it offers the recovery (`crates/engine/src/vcs/local_history.rs` `locked_files`).
+- Why: the other user's open files change under them and their next save loses the restore or the restore loses their work.
+- Test: `vcs::tests_history::a_restore_refuses_a_lock_file_and_an_unknown_commit`.
+- Outputs: none.
+- Decided: 2026-12-04, the v0.2 ship brief.

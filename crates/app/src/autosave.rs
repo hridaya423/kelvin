@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::write_board;
+use kelvin_engine::project::backup::AutoBackup;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory};
@@ -106,6 +107,51 @@ fn write(snapshot: Snapshot, config: &HistoryConfig) -> bool {
 
 pub fn run_autosave(engine: &Engine, config: &HistoryConfig) -> bool {
     write(snapshot(engine), config)
+}
+
+fn documents(engine: &Engine) -> Vec<PathBuf> {
+    let design = engine.design();
+    let screens = design.schematic.iter().flat_map(|_| (0..design.schematic().screens.len()).map(DocId::Screen));
+    screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf()).collect()
+}
+
+fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, tags: &[(&str, &str)]) -> bool {
+    let mut manager = HistoryManager::new(LocalHistory::with_config(dir, config.clone()));
+    let root = dir.to_path_buf();
+    let saver = move |_: &Path, data: &mut Vec<HistoryFileData>| {
+        data.extend(sources.iter().filter_map(|source| {
+            let relative_path = source.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
+            Some(HistoryFileData { relative_path, content: std::fs::read(source).ok()?, source_path: Some(source.clone()), prettify: None })
+        }));
+    };
+    manager.register_saver(1, Box::new(saver), Default::default());
+    let Some(((title, tag), more)) = tags.split_first().map(|(first, more)| (*first, more)) else { return false };
+    let committed = manager.run_registered_savers_and_commit(title, tag);
+    let history = LocalHistory::with_config(dir, config);
+    committed && more.iter().all(|(_, tag)| history.tag_save(tag))
+}
+
+fn after_crash(s: &mut State, history: LocalHistory, head: &str, then: impl FnOnce(&mut State) + 'static) {
+    let head = head.to_owned();
+    let dialog = Dialog::new("Recover Unsaved Changes", "Kelvin found unsaved changes from your last session that are newer than the saved project files.", move |s, answer| {
+        match answer.reply {
+            Reply::Yes => {
+                if let Err(error) = history.restore_commit(&head) {
+                    s.toast("Restore Failed", error, false);
+                }
+            }
+            Reply::No => {
+                history.commit_full_project_snapshot("Declined restore");
+                history.tag_save("project");
+            }
+            Reply::Ok | Reply::Cancel => {}
+        }
+        then(s);
+    })
+    .extra("This can happen if your previous session ended unexpectedly.\n\nChoose 'Restore' to recover those changes, or 'Discard' to keep the currently saved files.")
+    .icon(Icon::Question)
+    .buttons(&[(Reply::Yes, "Restore"), (Reply::No, "Discard")], Some(Reply::Yes));
+    show(s, dialog);
 }
 
 fn stamp(time: Option<SystemTime>) -> String {
@@ -214,13 +260,42 @@ impl State {
         }
     }
 
-    pub fn autosave_saved(&mut self) {
+    pub fn autosave_saved(&mut self, saved: &[PathBuf]) {
         self.autosave.finish();
         let Some(engine) = self.engine.as_ref() else { return };
-        let sources: Vec<PathBuf> = engine.design().schematic.iter().flat_map(|_| (0..engine.design().schematic().screens.len()).map(DocId::Screen)).chain(engine.design().board.iter().map(|_| DocId::Board)).map(|doc| engine.design().file(doc).to_path_buf()).collect();
-        let manager = HistoryManager::new(LocalHistory::with_config(&engine.design().dir, HistoryConfig::load()));
+        let sources = documents(engine);
+        let dir = engine.design().dir.clone();
+        let config = HistoryConfig::load();
+        let manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
         manager.remove_autosave_files_of(&sources);
         self.autosave.due = None;
+        let tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
+            .into_iter()
+            .filter(|(extension, ..)| saved.iter().any(|file| file.extension().is_some_and(|ext| ext == *extension)))
+            .map(|(_, title, tag)| (title, tag))
+            .collect();
+        if config.enabled && !tags.is_empty() {
+            self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(move || commit_save(&dir, config, sources, &tags)).ok();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish_autosave_for_test(&mut self) {
+        self.autosave.finish();
+    }
+
+    pub fn close_autosave(&mut self, keep_unsaved: bool) {
+        self.autosave.finish();
+        let Some(engine) = self.engine.as_ref() else { return };
+        let config = HistoryConfig::load();
+        if keep_unsaved {
+            run_autosave(engine, &config);
+            return;
+        }
+        let history = LocalHistory::with_config(&engine.design().dir, config);
+        let discarded: Vec<PathBuf> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect();
+        HistoryManager::new(history.clone()).remove_autosave_files_of(&discarded);
+        history.close_project(AutoBackup::load().limit_total_size);
     }
 
     pub fn open_project(&mut self, path: PathBuf, waker: Waker) {
@@ -234,6 +309,18 @@ impl State {
     }
 
     pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
+        self.autosave.finish();
+        let config = HistoryConfig::load();
+        let history = LocalHistory::with_config(directory, config.clone());
+        if config.enabled && history.head_newer_than_last_save() {
+            let head = history.head_hash();
+            let directory = directory.to_path_buf();
+            return after_crash(self, history, &head, move |s| s.check_autosave_files(&directory, then));
+        }
+        self.check_autosave_files(directory, then);
+    }
+
+    fn check_autosave_files(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
         let manager = HistoryManager::new(LocalHistory::with_config(directory, HistoryConfig::load()));
         let stale = manager.find_stale_autosave_files(&RECOVERED_EXTENSIONS);
         if stale.is_empty() {
@@ -371,6 +458,119 @@ mod tests {
         assert!(!autosave.exists());
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap().contains("Edited before the crash"));
         assert_eq!(ended.get(), Some(false), "the open goes on after the restore");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn copied_pic(name: &str) -> Option<PathBuf> {
+        let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+        let directory = scratch(name);
+        for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+        }
+        Some(directory)
+    }
+
+    fn retitle(s: &mut State, title: &str) {
+        let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+
+    fn schematic(directory: &Path) -> String {
+        std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap()
+    }
+
+    fn asked_on_open(directory: &Path) -> (State, Rc<Cell<Option<bool>>>) {
+        let mut s = State::blank();
+        let ended = Rc::new(Cell::new(None));
+        let seen = ended.clone();
+        s.check_autosave(directory, move |_, cancelled| seen.set(Some(cancelled)));
+        (s, ended)
+    }
+
+    #[test]
+    fn with_the_local_history_of_kicad_unsaved_work_of_a_killed_session_is_offered_and_comes_back() {
+        let Some(directory) = copied_pic("history") else { return };
+        let config = HistoryConfig::load();
+        assert!(config.enabled, "the default of KiCad is the local history");
+        let mut s = opened(&directory);
+        retitle(&mut s, "Saved by hand");
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        let (second, ended) = asked_on_open(&directory);
+        assert!(!second.confirm.is_open(), "right after a save there is nothing to recover");
+        assert_eq!(ended.get(), Some(false));
+
+        retitle(&mut s, "Edited before the kill");
+        assert!(run_autosave(s.engine.as_ref().unwrap(), &config));
+        std::mem::forget(s);
+        assert!(!schematic(&directory).contains("Edited before the kill"));
+
+        let (mut s, ended) = asked_on_open(&directory);
+        assert!(s.confirm.is_open() && ended.get().is_none(), "the next open offers the work before the editor loads the files");
+        answer(&mut s, Reply::Yes);
+        assert!(schematic(&directory).contains("Edited before the kill"));
+        assert_eq!(ended.get(), Some(false));
+        let (again, _) = asked_on_open(&directory);
+        assert!(!again.confirm.is_open(), "a restore is not offered twice");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn discard_keeps_the_saved_files_and_the_offer_does_not_come_back() {
+        let Some(directory) = copied_pic("history-discard") else { return };
+        let mut s = opened(&directory);
+        let saved = schematic(&directory);
+        retitle(&mut s, "Not wanted");
+        assert!(run_autosave(s.engine.as_ref().unwrap(), &HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, ended) = asked_on_open(&directory);
+        answer(&mut s, Reply::No);
+        assert_eq!((schematic(&directory), ended.get()), (saved, Some(false)));
+        let (again, _) = asked_on_open(&directory);
+        assert!(!again.confirm.is_open());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_close_with_unsaved_work_asks_first_and_each_answer_leaves_nothing_to_recover() {
+        for (reply, written) in [(Reply::Yes, true), (Reply::No, false)] {
+            let Some(directory) = copied_pic(&format!("close-{written}")) else { return };
+            let mut s = opened(&directory);
+            assert!(!crate::shell::leaving::holds(&s), "an unchanged project closes at once");
+            retitle(&mut s, "Edited before the close");
+            assert!(run_autosave(s.engine.as_ref().unwrap(), &HistoryConfig::load()));
+            assert!(crate::shell::leaving::holds(&s));
+            let left = Rc::new(Cell::new(false));
+            let seen = left.clone();
+            s.before_leaving_the_project(move |_| seen.set(true));
+            assert!(s.confirm.is_open() && !left.get());
+            answer(&mut s, Reply::Cancel);
+            assert!(!left.get() && crate::shell::leaving::holds(&s), "Cancel keeps the project and the edit");
+            let seen = left.clone();
+            s.before_leaving_the_project(move |_| seen.set(true));
+            answer(&mut s, reply);
+            assert!(left.get());
+            s.finish_autosave_for_test();
+            assert_eq!(schematic(&directory).contains("Edited before the close"), written);
+            let (again, _) = asked_on_open(&directory);
+            assert!(!again.confirm.is_open(), "a close that was answered is not a crash");
+            drop(s);
+            let _ = std::fs::remove_dir_all(&directory);
+        }
+    }
+
+    #[test]
+    fn a_session_that_ends_without_asking_leaves_the_unsaved_work_to_be_offered() {
+        let Some(directory) = copied_pic("session-end") else { return };
+        let mut s = opened(&directory);
+        retitle(&mut s, "Edited before the logoff");
+        s.close_autosave(true);
+        drop(s);
+        let (mut s, _) = asked_on_open(&directory);
+        assert!(s.confirm.is_open());
+        answer(&mut s, Reply::Yes);
+        assert!(schematic(&directory).contains("Edited before the logoff"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

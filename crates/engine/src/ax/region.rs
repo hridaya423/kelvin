@@ -212,6 +212,7 @@ impl Region {
                 || reach.iter().any(|rect| rect.contains(footprint.pos))
                 || footprint.drawings.iter().any(|drawing| outline_layer(drawing.layer()))
                 || footprint.pads.iter().any(slot)
+                || footprint.zones.iter().any(|zone| zone.is_rule_area)
         };
         let mut cut = Vec::new();
         let mut cuts = |bbox: Box2I| {

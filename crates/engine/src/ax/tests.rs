@@ -412,6 +412,19 @@ fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
 }
 
 #[test]
+fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();
+    let anchor = [118.06, 91.53];
+    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": -1.239, "dy": -1.032 } }]));
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert!(marks(&base, "items_not_allowed", anchor), "U1's keepout forbids the GND and VDD planes, marked at their anchor: {:#?}", markers(&base));
+    let moved = serde_json::json!([{ "command": "item.move", "args": { "ids": ["J3"], "dx": -1.014, "dy": -1.596 } }]);
+    let after = step_equals_full(&mut engine, &base, "J3 moved near the planes' anchor", Some(moved));
+    assert!(marks(&after, "items_not_allowed", anchor));
+}
+
+#[test]
 fn an_updated_scene_equals_a_full_one() {
     updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
 }

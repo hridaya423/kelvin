@@ -259,7 +259,7 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
         "SyntaxError" if request.source.contains("import ") => "scripts have no imports: kelvin and params are globals",
         "SyntaxError" => "the script is the body of an async function; return the result",
         "ReferenceError" => "only kelvin, params, mm, mil, toMm, toMil, console and standard JavaScript exist",
-        "TypeError" => "kelvin.help(name) and the search tool describe the API and its results",
+        "TypeError" => "kelvin.help(name) and kelvin.commands(words) describe the API and its results",
         _ => "",
     };
     Failure::new(&name, place, format!("{message}{line}"), hint)

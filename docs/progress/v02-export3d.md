@@ -41,7 +41,9 @@ Release-profile (`perf`) CLI, load average 20 to 33, memory sampled by `~/kelvin
 | vme-wren pcb3d | 23.54 MB | 52.1 s | 1.27 GB | |
 | VCU118 pcb3d | 45.47 MB | 152.7 s | 1.43 GB | killed, 75 GB footprint |
 
-- VCU118 glb, debug build: 20.74 MB, 743,766 triangles, 1884 synthesized, 45.3 s, 860 MB.
+- VCU118 glb, debug build, final exporter: 20.74 MB, 743,766 triangles, 1884 synthesized, 45.3 s, 860 MB.
+- VCU118 pcb3d, debug build, final exporter: 45.18 MB, 186 component files, 1884 synthesized, 10375 pads, 256.3 s, 1.44 GB. The perf row above was measured before drill-less pads became surface pads in the stand-ins.
+- The first glb run of VCU118 panicked in `synth/mesh.rs` on a power inductor with a 0.5 mm courtyard. Fixed, with two tests.
 - Khronos validator: 0 errors, 0 warnings on jetson (both), vme-wren and VCU118.
 - The 55 boards that pcb3d refused in the critic's sweep (and could read) all export now (debug build).
 - Corpus synthesis sweep: 710 parts, 247 footprints without a body, no panic, no non-finite vertex, 334 with an estimated height, one stray (StickHub C38, a can that lies off the board edge).
@@ -85,7 +87,7 @@ With names kept no stand-in is more than 0.02 mm low. With names removed 40 of t
 - `test -p kelvin-cli --lib -- studio`: 1 passed.
 - `xtask comments`: 0 forbidden.
 - `check --workspace --all-targets`: finished.
-- All of these ran after the `craft` merge. The measurements and the corpus sweep above ran before the `studio3d` merge, except the VCU118 glb and the footprint table; the exporters did not change after them.
+- The render and app tests, the comment check and the type check ran after the `craft` merge; the command line test ran before it. The perf rows, the corpus sweep and the 55 boards ran before the `craft` merge, which changes no 3D exporter; the perf rows and the sweep also ran before the `studio3d` merge.
 - App tests need `crates/app/D:/kelvin/ref -> ~/kelvin-ref` in the worktree (listed in `.git/info/exclude`).
 
 ### Snapshots judged (`~/kelvin-build/tmp-export3d/out/app/`)

@@ -4,6 +4,7 @@ use super::{LIBRARY_NICKNAME, PartError};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::{parse_footprint, write_footprint};
+use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib, write_symbol_lib};
 use crate::settings::json_settings::atomic_write;
@@ -99,7 +100,14 @@ impl PartLibrary {
         parse_footprint(&text).ok()
     }
 
-    pub fn free_footprint_name(&self, footprint: &Footprint, suffix: &str, replace: bool) -> (String, Written) {
+    fn used_by_another(&self, footprint_name: &str, owner: &str) -> bool {
+        let wanted = format!("{LIBRARY_NICKNAME}:{footprint_name}");
+        self.symbols().is_ok_and(|library| {
+            library.symbols.iter().any(|symbol| identity(symbol) != owner && symbol.field(FieldId::Footprint).is_some_and(|field| field.text.text == wanted))
+        })
+    }
+
+    pub fn free_footprint_name(&self, footprint: &Footprint, suffix: &str, owner: &str, replace: bool) -> (String, Written) {
         let wanted = footprint.fpid.item.clone();
         let candidates = std::iter::once(wanted.clone())
             .chain(std::iter::once(format!("{wanted}_{suffix}")))
@@ -108,11 +116,11 @@ impl PartLibrary {
             if !self.footprint_dir().join(format!("{name}.kicad_mod")).exists() {
                 return (name, Written::Added);
             }
-            match self.footprint(&name) {
-                Some(existing) if land_pattern(&existing) == land_pattern(footprint) => {
-                    return (name, if replace { Written::Replaced } else { Written::Kept });
-                }
-                _ => {}
+            if replace && !self.used_by_another(&name, owner) {
+                return (name, Written::Replaced);
+            }
+            if self.footprint(&name).is_some_and(|existing| land_pattern(&existing) == land_pattern(footprint)) {
+                return (name, if replace { Written::Replaced } else { Written::Kept });
             }
         }
         (format!("{wanted}_{suffix}_new"), Written::Added)

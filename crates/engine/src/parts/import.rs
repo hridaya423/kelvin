@@ -56,7 +56,7 @@ pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber
     let facts = Facts::of(&component, data.as_ref());
 
     let mut drawn = footprint::build(&component, &format!("{} land pattern from LCSC {number}", component.package), &component.tags.join(" "), &mut notes)?;
-    let (footprint_name, footprint_state) = library.free_footprint_name(&drawn, number.as_str(), options.replace);
+    let (footprint_name, footprint_state) = library.free_footprint_name(&drawn, number.as_str(), number.as_str(), options.replace);
     if let Some(value) = drawn.fields.iter_mut().find(|field| field.id == FieldId::Value) {
         value.text.base.text = footprint_name.clone();
     }

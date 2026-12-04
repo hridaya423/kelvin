@@ -1,4 +1,5 @@
 pub mod check;
+pub mod create;
 pub mod easyeda;
 pub mod fetch;
 mod footprint;
@@ -8,10 +9,13 @@ pub mod library;
 mod model;
 mod pin_types;
 mod symbol;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::path::PathBuf;
 
+pub use create::{CreateReport, create_part, parse_spec};
 pub use fetch::Fetcher;
 pub use import::{ImportReport, import_part};
 pub use jlc::{PartData, search};

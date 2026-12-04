@@ -66,7 +66,10 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
         fill_body(&mut symbol);
     }
     centre_on_grid(&mut symbol, notes);
-    set_fields(&mut symbol, component, fields, &prefix, class);
+    let valued = matches!(class, PartClass::Passive) && matches!(prefix.as_str(), "R" | "C" | "L" | "FB");
+    let value = valued.then(|| passive_value(&component.params)).flatten().unwrap_or_else(|| symbol.name.clone());
+    let corners = matches!(class, PartClass::Integrated | PartClass::Regulator);
+    set_fields(&mut symbol, fields, &Dress { prefix: &prefix, value, keywords: &component.tags, corners, source: SOURCE });
     symbol.sort_items();
     Ok(symbol)
 }
@@ -264,7 +267,7 @@ pub fn extent(symbol: &LibSymbol) -> (V2, V2) {
 }
 
 fn corner_places(symbol: &LibSymbol) -> Option<(V2, V2)> {
-    let vertical: Vec<V2> = pins(symbol).filter(|pin| matches!(pin.orientation, PinOrientation::Up | PinOrientation::Down)).map(|pin| pin.position).collect();
+    let vertical: Vec<V2> = pins(symbol).filter(|pin| pin.visible && matches!(pin.orientation, PinOrientation::Up | PinOrientation::Down)).map(|pin| pin.position).collect();
     if vertical.is_empty() {
         return None;
     }
@@ -274,9 +277,12 @@ fn corner_places(symbol: &LibSymbol) -> Option<(V2, V2)> {
     });
     let (low, high) = bounds(body.flat_map(|shape| [shape.start, shape.end]))?;
     let room = low.x + mils_to_iu(250.0);
-    let clear = |above: bool| vertical.iter().all(|pin| pin.x > room || (pin.y < low.y) != above);
+    if vertical.iter().any(|pin| pin.y < low.y && pin.x <= room) {
+        return None;
+    }
     let gap = mils_to_iu(50.0);
-    (clear(true) && clear(false)).then(|| (V2::new(low.x, low.y - gap), V2::new(low.x, high.y + gap)))
+    let after_bottom_pins = vertical.iter().filter(|pin| pin.y > high.y).map(|pin| pin.x + mils_to_iu(100.0)).max().unwrap_or(low.x);
+    Some((V2::new(low.x, low.y - gap), V2::new(after_bottom_pins, high.y + gap)))
 }
 
 fn passive_value(params: &BTreeMap<String, String>) -> Option<String> {
@@ -284,7 +290,7 @@ fn passive_value(params: &BTreeMap<String, String>) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-pub fn add_user_field(symbol: &mut LibSymbol, name: &str, value: &str) {
+fn add_user_field(symbol: &mut LibSymbol, name: &str, value: &str) {
     if value.is_empty() {
         return;
     }
@@ -295,24 +301,30 @@ pub fn add_user_field(symbol: &mut LibSymbol, name: &str, value: &str) {
     symbol.fields.push(field);
 }
 
-fn set_fields(symbol: &mut LibSymbol, component: &Component, fields: &SymbolFields, prefix: &str, class: PartClass) {
+pub struct Dress<'a> {
+    pub prefix: &'a str,
+    pub value: String,
+    pub keywords: &'a [String],
+    pub corners: bool,
+    pub source: &'a str,
+}
+
+pub fn set_fields(symbol: &mut LibSymbol, fields: &SymbolFields, dress: &Dress) {
     symbol.fields.retain(|field| MANDATORY_FIELDS.contains(&field.id));
-    let valued = matches!(class, PartClass::Passive) && matches!(prefix, "R" | "C" | "L" | "FB");
-    let value = valued.then(|| passive_value(&component.params)).flatten().unwrap_or_else(|| symbol.name.clone());
     let (low, high) = extent(symbol);
     let gap = mils_to_iu(100.0);
     let middle = snap(low.x / 2 + high.x / 2, mils_to_iu(50.0));
     let top = snap(low.y - gap, mils_to_iu(50.0));
     let bottom = snap(high.y + gap, mils_to_iu(50.0));
     let footprint = fields.footprint.to_string();
-    let corners = matches!(class, PartClass::Integrated | PartClass::Regulator).then(|| corner_places(symbol)).flatten();
+    let corners = dress.corners.then(|| corner_places(symbol)).flatten();
     let (reference_at, value_at, justify) = match corners {
         Some((reference, value)) => (reference, value, HAlign::Left),
         None => (V2::new(middle, top), V2::new(middle, bottom), HAlign::Center),
     };
     for (id, text, place) in [
-        (FieldId::Reference, prefix.to_string(), Some(reference_at)),
-        (FieldId::Value, value, Some(value_at)),
+        (FieldId::Reference, dress.prefix.to_string(), Some(reference_at)),
+        (FieldId::Value, dress.value.clone(), Some(value_at)),
         (FieldId::Footprint, footprint, None),
         (FieldId::Datasheet, fields.datasheet.to_string(), None),
         (FieldId::Description, fields.description.to_string(), None),
@@ -331,8 +343,8 @@ fn set_fields(symbol: &mut LibSymbol, component: &Component, fields: &SymbolFiel
     add_user_field(symbol, "MPN", fields.mpn);
     add_user_field(symbol, "Manufacturer", fields.manufacturer);
     add_user_field(symbol, "Package", fields.package);
-    add_user_field(symbol, "Source", SOURCE);
-    let mut keywords: Vec<String> = component.tags.clone();
+    add_user_field(symbol, "Source", dress.source);
+    let mut keywords: Vec<String> = dress.keywords.to_vec();
     keywords.extend([fields.number, fields.package, fields.manufacturer].iter().filter(|text| !text.is_empty()).map(|text| text.to_string()));
     symbol.keywords = keywords.join(" ");
     if let Some((_, item)) = fields.footprint.split_once(':') {

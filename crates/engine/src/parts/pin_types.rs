@@ -30,6 +30,15 @@ fn plain_name(name: &str) -> String {
     name.replace("~{", "").replace(['{', '}', '#', '~'], "").trim().to_ascii_uppercase()
 }
 
+pub fn is_exposed_pad(name: &str) -> bool {
+    matches!(plain_name(name).as_str(), "EP" | "EPAD" | "PAD" | "THERMAL" | "THERMALPAD")
+}
+
+pub fn is_ground(name: &str) -> bool {
+    let name = plain_name(name);
+    GROUND.is_match(name.split('/').next().unwrap_or(&name).trim())
+}
+
 pub fn electrical_type(class: PartClass, name: &str, source_code: &str) -> PinType {
     let name = plain_name(name);
     match class {
@@ -60,7 +69,7 @@ pub fn electrical_type(class: PartClass, name: &str, source_code: &str) -> PinTy
         PinType::Input
     } else if AMPLIFIER_OUTPUT.is_match(&name) {
         PinType::Output
-    } else if matches!(name.as_str(), "EP" | "EPAD" | "PAD" | "THERMAL" | "THERMALPAD") {
+    } else if is_exposed_pad(&name) {
         PinType::Passive
     } else {
         PinType::Unspecified

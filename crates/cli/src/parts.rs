@@ -2,17 +2,20 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::parts::import::ImportOptions;
-use kelvin_engine::parts::{Fetcher, ImportReport, PartData, PartError, PartLibrary, PartNumber, import_part, search};
+use kelvin_engine::parts::check::Verification;
+use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartData, PartError, PartLibrary, PartNumber, create_part, import_part, parse_spec, search};
 
 use crate::cli::Outcome;
 use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN};
 
 const USAGE: &str = "usage: kelvin lib import <C-number>... [--project DIR] [--replace] [--refresh] [--json]
-       kelvin lib search <part number or keywords> [--limit N] [--refresh] [--json]";
+       kelvin lib search <part number or keywords> [--limit N] [--refresh] [--json]
+       kelvin lib create-part --spec part.json [--project DIR] [--replace] [--json]";
 
 struct Args {
     words: Vec<String>,
     project: PathBuf,
+    spec: Option<PathBuf>,
     limit: usize,
     replace: bool,
     refresh: bool,
@@ -32,12 +35,13 @@ fn exit_code(error: &PartError) -> i32 {
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut parsed = Args { words: Vec::new(), project: PathBuf::from("."), limit: 10, replace: false, refresh: false, json: false };
+    let mut parsed = Args { words: Vec::new(), project: PathBuf::from("."), spec: None, limit: 10, replace: false, refresh: false, json: false };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--project" => parsed.project = PathBuf::from(value()?),
+            "--spec" => parsed.spec = Some(PathBuf::from(value()?)),
             "--limit" => parsed.limit = value()?.parse().map_err(|_| "--limit needs a number".to_string())?,
             "--replace" => parsed.replace = true,
             "--refresh" => parsed.refresh = true,
@@ -60,6 +64,7 @@ pub fn run(args: &[String]) -> Outcome {
     match command.as_str() {
         "import" => run_import(&fetcher, &parsed),
         "search" => run_search(&fetcher, &parsed),
+        "create-part" => run_create(&parsed),
         "--help" | "-h" => Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() },
         other => failure(ERR_ARGS, format!("unknown lib command {other}\n{USAGE}")),
     }
@@ -120,8 +125,12 @@ fn describe(report: &ImportReport, project: &Path) -> String {
     if !report.datasheet.is_empty() {
         let _ = writeln!(text, "  datasheet  {}", report.datasheet);
     }
-    let checks = &report.verification;
-    let units = if report.units > 1 { format!(", {} units", report.units) } else { String::new() };
+    describe_checks(&mut text, &report.verification, report.units, &report.notes, &report.written, project);
+    text
+}
+
+fn describe_checks(text: &mut String, checks: &Verification, units: i32, notes: &[String], written: &[PathBuf], project: &Path) {
+    let units = if units > 1 { format!(", {units} units") } else { String::new() };
     let _ = writeln!(text, "  {} pins{units}, {} numbered pads", checks.pins, checks.pads);
     for (label, list) in [("pins without a pad", &checks.pins_without_pad), ("pads without a pin", &checks.pads_without_pin)] {
         if !list.is_empty() {
@@ -132,14 +141,41 @@ fn describe(report: &ImportReport, project: &Path) -> String {
     for message in checks.symbol_messages.iter().chain(&checks.footprint_messages).take(12) {
         let _ = writeln!(text, "    {message}");
     }
-    for note in &report.notes {
+    for note in notes {
         let _ = writeln!(text, "  note: {note}");
     }
-    for path in &report.written {
+    for path in written {
         let shown = path.strip_prefix(project).unwrap_or(path);
         let _ = writeln!(text, "  wrote {}", shown.display());
     }
+}
+
+fn describe_created(report: &CreateReport, project: &Path) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "{}", report.name);
+    let _ = writeln!(text, "  symbol     {}", report.symbol_id);
+    let _ = writeln!(text, "  footprint  {}", report.footprint_id);
+    describe_checks(&mut text, &report.verification, report.units, &report.notes, &report.written, project);
     text
+}
+
+fn run_create(args: &Args) -> Outcome {
+    let Some(path) = &args.spec else { return failure(ERR_ARGS, format!("name the part spec with --spec\n{USAGE}")) };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return failure(ERR_INVALID_INPUT_FILE, format!("{} could not be read: {error}", path.display())),
+    };
+    let created = PartLibrary::open(&args.project).and_then(|library| {
+        let report = create_part(&library, &parse_spec(&text)?, args.replace)?;
+        Ok((library, report))
+    });
+    match created {
+        Ok((library, report)) => {
+            let stdout = if args.json { serde_json::to_string_pretty(&report).expect("a report is plain data") + "\n" } else { describe_created(&report, &library.project_dir) };
+            Outcome { stdout, ..Outcome::default() }
+        }
+        Err(error) => failure(exit_code(&error), error.to_string()),
+    }
 }
 
 fn run_search(fetcher: &Fetcher, args: &Args) -> Outcome {

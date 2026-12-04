@@ -1,0 +1,512 @@
+use serde::Deserialize;
+
+use super::super::footprint::{FAB_WIDTH_MM, clip_silk, finish, segment, shape};
+use super::super::{LIBRARY_NICKNAME, PartError, file_safe_name};
+use super::ipc::{Density, Fillets, LeadKind, Range, Row, bga_pad, fillets, round_to, row};
+use crate::geom::V2;
+use crate::import::easyeda::pcb_parser::smd_mask;
+use crate::pcb::footprint::{Footprint, LibId};
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::{F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset};
+use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::padstack::PadShape;
+use crate::pcb::shape::{FillType, ShapeType};
+use crate::pcb::units::mm_to_iu;
+
+const SILK_WIDTH_MM: f64 = 0.12;
+const SILK_OFFSET_MM: f64 = 0.11;
+const EXPOSED_CLEARANCE_MM: f64 = 0.2;
+const PASTE_CELL_MM: f64 = 1.5;
+const PASTE_FILL: f64 = 0.806;
+const MOST_PADS: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Package {
+    Chip {
+        length: Range,
+        width: Range,
+        terminal: Range,
+        code: Option<String>,
+        #[serde(default)]
+        density: Density,
+    },
+    Soic {
+        family: Option<String>,
+        pins: usize,
+        pitch: f64,
+        span: Range,
+        body: [f64; 2],
+        lead_length: Range,
+        lead_width: Range,
+        exposed_pad: Option<[f64; 2]>,
+        #[serde(default)]
+        density: Density,
+    },
+    Sot {
+        family: Option<String>,
+        pins: usize,
+        pitch: f64,
+        span: Range,
+        body: [f64; 2],
+        lead_length: Range,
+        lead_width: Range,
+        #[serde(default)]
+        density: Density,
+    },
+    Qfp {
+        family: Option<String>,
+        pins: usize,
+        pins_x: Option<usize>,
+        pitch: f64,
+        span: Range,
+        span_y: Option<Range>,
+        body: [f64; 2],
+        lead_length: Range,
+        lead_width: Range,
+        exposed_pad: Option<[f64; 2]>,
+        #[serde(default)]
+        density: Density,
+    },
+    Qfn {
+        family: Option<String>,
+        pins: usize,
+        pins_x: Option<usize>,
+        pitch: f64,
+        span: Range,
+        span_y: Option<Range>,
+        lead_length: Range,
+        lead_width: Range,
+        exposed_pad: Option<[f64; 2]>,
+        #[serde(default)]
+        density: Density,
+    },
+    Bga {
+        rows: usize,
+        columns: usize,
+        pitch: f64,
+        body: [f64; 2],
+        ball: f64,
+        pad: Option<f64>,
+        #[serde(default)]
+        depopulated: Vec<String>,
+        #[serde(default)]
+        density: Density,
+    },
+}
+
+fn bad(message: impl Into<String>) -> PartError {
+    PartError::Spec(message.into())
+}
+
+fn number(value: f64) -> String {
+    let text = format!("{:.3}", value);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn checked(name: &str, range: Range) -> Result<Range, PartError> {
+    if range.valid() { Ok(range) } else { Err(bad(format!("package.{name} must be a positive size or [min, max]"))) }
+}
+
+fn positive(name: &str, value: f64) -> Result<f64, PartError> {
+    if value > 0.0 && value.is_finite() { Ok(value) } else { Err(bad(format!("package.{name} must be a positive size"))) }
+}
+
+fn point(x: f64, y: f64) -> V2 {
+    V2::new(mm_to_iu(x), mm_to_iu(y))
+}
+
+fn pad(number: &str, at: (f64, f64), size: (f64, f64), kind: PadShape, layers: Lset) -> Pad {
+    let mut pad = Pad::new(V2::default(), 2);
+    pad.number = number.to_string();
+    pad.pos = point(at.0, at.1);
+    pad.set_attribute(PadAttrib::Smd);
+    pad.padstack.layer_set = layers;
+    pad.padstack.drill.size = V2::default();
+    let props = &mut pad.padstack.copper_layer_mut(F_CU).shape;
+    props.shape = kind;
+    props.round_rect_radius_ratio = (0.25 / size.0.min(size.1)).min(0.25);
+    pad.padstack.set_size(point(size.0, size.1), F_CU);
+    pad
+}
+
+fn lead_pad(number: usize, at: (f64, f64), size: (f64, f64)) -> Pad {
+    pad(&number.to_string(), at, size, PadShape::RoundRect, smd_mask())
+}
+
+fn line(footprint: &mut Footprint, from: (f64, f64), to: (f64, f64), layer: crate::pcb::layer::PcbLayerId, width: f64) {
+    footprint.drawings.push(Drawing::Shape(segment(point(from.0, from.1), point(to.0, to.1), layer, mm_to_iu(width))));
+}
+
+fn dot(footprint: &mut Footprint, at: (f64, f64), radius: f64) {
+    let mut circle = shape(ShapeType::Circle, F_SILKS, mm_to_iu(SILK_WIDTH_MM));
+    circle.base.start = point(at.0, at.1);
+    circle.base.end = point(at.0 + radius, at.1);
+    circle.base.fill = FillType::FilledShape;
+    footprint.drawings.push(Drawing::Shape(circle));
+}
+
+fn fab_body(footprint: &mut Footprint, width: f64, height: f64, pin_one: bool) {
+    let (x, y) = (width / 2.0, height / 2.0);
+    let cut = if pin_one { (width.min(height) / 4.0).min(1.0) } else { 0.0 };
+    let corners = [(-x + cut, -y), (x, -y), (x, y), (-x, y), (-x, -y + cut)];
+    for index in 0..corners.len() {
+        let (from, to) = (corners[index], corners[(index + 1) % corners.len()]);
+        if from != to {
+            line(footprint, from, to, F_FAB, FAB_WIDTH_MM);
+        }
+    }
+}
+
+fn corner_silk(footprint: &mut Footprint, width: f64, height: f64, reach: f64) {
+    let (x, y) = (width / 2.0 + SILK_OFFSET_MM, height / 2.0 + SILK_OFFSET_MM);
+    let arm = reach.min(x).min(y);
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        line(footprint, (sx * x, sy * y), (sx * (x - arm), sy * y), F_SILKS, SILK_WIDTH_MM);
+        line(footprint, (sx * x, sy * y), (sx * x, sy * (y - arm)), F_SILKS, SILK_WIDTH_MM);
+    }
+}
+
+fn offsets(count: usize, pitch: f64) -> impl DoubleEndedIterator<Item = f64> + ExactSizeIterator {
+    (0..count).map(move |index| (index as f64 - (count as f64 - 1.0) / 2.0) * pitch)
+}
+
+fn exposed(footprint: &mut Footprint, number_of: usize, size: [f64; 2]) {
+    let copper = Lset::of(&[F_CU, F_MASK]);
+    footprint.pads.push(pad(&number_of.to_string(), (0.0, 0.0), (size[0], size[1]), PadShape::Rectangle, copper));
+    let cells = size.map(|side| (side / PASTE_CELL_MM).ceil().max(1.0) as usize);
+    let cell = [size[0] / cells[0] as f64, size[1] / cells[1] as f64];
+    let window = (round_to(cell[0] * PASTE_FILL, 0.01), round_to(cell[1] * PASTE_FILL, 0.01));
+    for x in offsets(cells[0], cell[0]) {
+        for y in offsets(cells[1], cell[1]) {
+            footprint.pads.push(pad("", (round_to(x, 0.001), round_to(y, 0.001)), window, PadShape::RoundRect, Lset::of(&[F_PASTE])));
+        }
+    }
+}
+
+fn clear_of_exposed(found: Row, exposed_side: Option<f64>, notes: &mut Vec<String>) -> Result<Row, PartError> {
+    let Some(side) = exposed_side else { return Ok(found) };
+    let least = side + 2.0 * EXPOSED_CLEARANCE_MM;
+    if found.inner >= least {
+        return Ok(found);
+    }
+    if found.outer - least < 0.2 {
+        return Err(bad(format!("package.exposed_pad of {} mm leaves no room for the lead pads", number(side))));
+    }
+    notes.push(format!("the lead pads are shortened to keep {EXPOSED_CLEARANCE_MM} mm from the exposed pad"));
+    Ok(Row { inner: least, ..found })
+}
+
+fn sizes_ok(found: Row, pitch: f64) -> Result<Row, PartError> {
+    if found.length() <= 0.0 || found.width <= 0.0 {
+        return Err(bad("the lead sizes give a pad with no area; check span, lead_length and lead_width"));
+    }
+    if found.inner <= 0.0 {
+        return Err(bad("the lead sizes make opposite pads overlap; check span and lead_length"));
+    }
+    if pitch > 0.0 && found.width >= pitch {
+        return Err(bad(format!("pads {} mm wide do not fit a {} mm pitch; check lead_width", number(found.width), number(pitch))));
+    }
+    Ok(found)
+}
+
+fn dual(footprint: &mut Footprint, pins: usize, pitch: f64, found: Row) {
+    let side = pins / 2;
+    let size = (found.length(), found.width);
+    for (index, y) in offsets(side, pitch).enumerate() {
+        footprint.pads.push(lead_pad(index + 1, (-found.centre(), y), size));
+    }
+    for (index, y) in offsets(side, pitch).rev().enumerate() {
+        footprint.pads.push(lead_pad(side + index + 1, (found.centre(), y), size));
+    }
+}
+
+fn quad(footprint: &mut Footprint, counts: (usize, usize), pitch: f64, across: Row, down: Row) {
+    let (nx, ny) = counts;
+    let mut next = 0;
+    let mut push = |footprint: &mut Footprint, at: (f64, f64), size: (f64, f64)| {
+        next += 1;
+        footprint.pads.push(lead_pad(next, at, size));
+    };
+    for y in offsets(ny, pitch) {
+        push(footprint, (-across.centre(), y), (across.length(), across.width));
+    }
+    for x in offsets(nx, pitch) {
+        push(footprint, (x, down.centre()), (down.width, down.length()));
+    }
+    for y in offsets(ny, pitch).rev() {
+        push(footprint, (across.centre(), y), (across.length(), across.width));
+    }
+    for x in offsets(nx, pitch).rev() {
+        push(footprint, (x, -down.centre()), (down.width, down.length()));
+    }
+}
+
+fn per_side(pins: usize, pins_x: Option<usize>) -> Result<(usize, usize), PartError> {
+    let nx = match pins_x {
+        Some(nx) => nx,
+        None if pins % 4 == 0 => pins / 4,
+        None => return Err(bad("package.pins does not divide into four equal sides; set package.pins_x")),
+    };
+    if nx == 0 || pins % 2 != 0 || nx * 2 >= pins {
+        return Err(bad("package.pins_x does not fit package.pins"));
+    }
+    Ok((nx, pins / 2 - nx))
+}
+
+fn corners_clear(counts: (usize, usize), pitch: f64, across: Row, down: Row) -> Result<(), PartError> {
+    let half = |count: usize, width: f64| (count as f64 - 1.0) / 2.0 * pitch + width / 2.0;
+    let side_reaches = half(counts.1, across.width);
+    let end_reaches = half(counts.0, down.width);
+    if side_reaches >= down.inner / 2.0 && end_reaches >= across.inner / 2.0 {
+        return Err(bad("the pads of two sides overlap at the corners; check span, pitch and lead_length"));
+    }
+    Ok(())
+}
+
+fn row_letters(index: usize) -> String {
+    const LETTERS: &[u8] = b"ABCDEFGHJKLMNPRTUVWY";
+    if index < LETTERS.len() {
+        char::from(LETTERS[index]).to_string()
+    } else {
+        let high = index / LETTERS.len() - 1;
+        format!("{}{}", char::from(LETTERS[high]), char::from(LETTERS[index % LETTERS.len()]))
+    }
+}
+
+struct Drawn {
+    name: String,
+    courtyard: f64,
+}
+
+fn chip_name(reference: &str, length: Range, width: Range, code: Option<&str>) -> String {
+    let prefix = match reference {
+        "R" | "C" | "L" | "D" | "FB" | "F" => reference,
+        "LED" => "LED",
+        _ => "Chip",
+    };
+    let metric = format!("{:02}{:02}", (length.nominal() * 10.0).round() as i64, (width.nominal() * 10.0).round() as i64);
+    match code {
+        Some(code) => format!("{prefix}_{code}_{metric}Metric"),
+        None => format!("{prefix}_{metric}Metric"),
+    }
+}
+
+fn gull(density: Density, pitch: f64) -> Fillets {
+    fillets(LeadKind::GullWing, density, pitch)
+}
+
+fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &mut Vec<String>) -> Result<Drawn, PartError> {
+    match package {
+        Package::Chip { length, width, terminal, code, density } => {
+            let (length, width, terminal) = (checked("length", *length)?, checked("width", *width)?, checked("terminal", *terminal)?);
+            let limits = fillets(LeadKind::Chip, *density, length.nominal());
+            let found = sizes_ok(row(length, terminal, width, limits), 0.0)?;
+            for (index, x) in [-found.centre(), found.centre()].into_iter().enumerate() {
+                footprint.pads.push(lead_pad(index + 1, (x, 0.0), (found.length(), found.width)));
+            }
+            let polar = matches!(reference, "D" | "LED");
+            fab_body(footprint, length.nominal(), width.nominal(), polar);
+            let edge = (width.nominal() / 2.0).max(found.width / 2.0) + SILK_OFFSET_MM;
+            if found.inner > 0.4 {
+                let reach = found.inner / 2.0 - 0.1;
+                line(footprint, (-reach, -edge), (reach, -edge), F_SILKS, SILK_WIDTH_MM);
+                line(footprint, (-reach, edge), (reach, edge), F_SILKS, SILK_WIDTH_MM);
+            }
+            if polar {
+                let end = -(found.outer / 2.0 + 0.25);
+                line(footprint, (end, -edge), (end, edge), F_SILKS, SILK_WIDTH_MM);
+            }
+            Ok(Drawn { name: chip_name(reference, length, width, code.as_deref()), courtyard: limits.courtyard })
+        }
+        Package::Soic { family, pins, pitch, span, body, lead_length, lead_width, exposed_pad, density } => {
+            if *pins < 4 || pins % 2 != 0 || *pins > MOST_PADS {
+                return Err(bad("package.pins of a two-sided package must be an even number of 4 or more"));
+            }
+            let pitch = positive("pitch", *pitch)?;
+            let limits = gull(*density, pitch);
+            let found = row(checked("span", *span)?, checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?, limits);
+            let found = sizes_ok(clear_of_exposed(found, exposed_pad.map(|size| size[0]), notes)?, pitch)?;
+            dual(footprint, *pins, pitch, found);
+            let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
+            fab_body(footprint, bw, bl, true);
+            let rows_reach = ((*pins / 2) as f64 - 1.0) / 2.0 * pitch + found.width / 2.0;
+            let edge = (bl / 2.0 + SILK_OFFSET_MM).max(rows_reach + 0.2);
+            for y in [-edge, edge] {
+                line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
+            }
+            dot(footprint, (-found.centre(), -(rows_reach + 0.35)), 0.12);
+            let family = family.clone().unwrap_or_else(|| "SOIC".to_string());
+            let mut name = format!("{family}-{pins}");
+            if let Some(size) = exposed_pad {
+                exposed(footprint, pins + 1, *size);
+                name.push_str("-1EP");
+            }
+            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
+            if let Some(size) = exposed_pad {
+                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
+            }
+            Ok(Drawn { name, courtyard: limits.courtyard })
+        }
+        Package::Sot { family, pins, pitch, span, body, lead_length, lead_width, density } => {
+            let pitch = positive("pitch", *pitch)?;
+            let limits = gull(*density, pitch);
+            let found = sizes_ok(row(checked("span", *span)?, checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?, limits), pitch)?;
+            let x = found.centre();
+            let places: &[(f64, f64)] = match pins {
+                3 => &[(-1.0, -1.0), (-1.0, 1.0), (1.0, 0.0)],
+                5 => &[(-1.0, -1.0), (-1.0, 0.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)],
+                6 => &[(-1.0, -1.0), (-1.0, 0.0), (-1.0, 1.0), (1.0, 1.0), (1.0, 0.0), (1.0, -1.0)],
+                _ => return Err(bad("package type sot has 3, 5 or 6 pins; use soic for other two-sided packages")),
+            };
+            for (index, (side, step)) in places.iter().enumerate() {
+                footprint.pads.push(lead_pad(index + 1, (side * x, step * pitch), (found.length(), found.width)));
+            }
+            let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
+            fab_body(footprint, bw, bl, true);
+            let edge = (bl / 2.0 + SILK_OFFSET_MM).max(pitch + found.width / 2.0 + 0.2);
+            for y in [-edge, edge] {
+                line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
+            }
+            dot(footprint, (-x, -(pitch + found.width / 2.0 + 0.35)), 0.12);
+            let family = family.clone().unwrap_or_else(|| "SOT-23".to_string());
+            let name = if *pins == 3 { family } else { format!("{family}-{pins}") };
+            Ok(Drawn { name, courtyard: limits.courtyard })
+        }
+        Package::Qfp { family, pins, pins_x, pitch, span, span_y, body, lead_length, lead_width, exposed_pad, density } => {
+            let pitch = positive("pitch", *pitch)?;
+            let limits = gull(*density, pitch);
+            let counts = per_side(*pins, *pins_x)?;
+            let (terminal, width) = (checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?);
+            let across = row(checked("span", *span)?, terminal, width, limits);
+            let across = sizes_ok(clear_of_exposed(across, exposed_pad.map(|size| size[0]), notes)?, pitch)?;
+            let down = row(checked("span_y", span_y.unwrap_or(*span))?, terminal, width, limits);
+            let down = sizes_ok(clear_of_exposed(down, exposed_pad.map(|size| size[1]), notes)?, pitch)?;
+            corners_clear(counts, pitch, across, down)?;
+            quad(footprint, counts, pitch, across, down);
+            let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
+            fab_body(footprint, bw, bl, true);
+            corner_silk(footprint, bw, bl, 0.6);
+            let first = -((counts.1 as f64 - 1.0) / 2.0 * pitch) - across.width / 2.0;
+            dot(footprint, (-(across.outer / 2.0 + 0.3), first), 0.12);
+            let family = family.clone().unwrap_or_else(|| "LQFP".to_string());
+            let mut name = format!("{family}-{pins}");
+            if let Some(size) = exposed_pad {
+                exposed(footprint, pins + 1, *size);
+                name.push_str("-1EP");
+            }
+            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
+            if let Some(size) = exposed_pad {
+                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
+            }
+            Ok(Drawn { name, courtyard: limits.courtyard })
+        }
+        Package::Qfn { family, pins, pins_x, pitch, span, span_y, lead_length, lead_width, exposed_pad, density } => {
+            let pitch = positive("pitch", *pitch)?;
+            let limits = fillets(LeadKind::NoLead, *density, pitch);
+            let two_sided = *pins_x == Some(0);
+            let (sx, sy) = (checked("span", *span)?, checked("span_y", span_y.unwrap_or(*span))?);
+            let (terminal, width) = (checked("lead_length", *lead_length)?, checked("lead_width", *lead_width)?);
+            let across = row(sx, terminal, width, limits);
+            let across = sizes_ok(clear_of_exposed(across, exposed_pad.map(|size| size[0]), notes)?, pitch)?;
+            let rows_reach = if two_sided {
+                if *pins < 4 || pins % 2 != 0 || *pins > MOST_PADS {
+                    return Err(bad("package.pins of a two-sided package must be an even number of 4 or more"));
+                }
+                dual(footprint, *pins, pitch, across);
+                ((*pins / 2) as f64 - 1.0) / 2.0 * pitch + across.width / 2.0
+            } else {
+                let counts = per_side(*pins, *pins_x)?;
+                let down = row(sy, terminal, width, limits);
+                let down = sizes_ok(clear_of_exposed(down, exposed_pad.map(|size| size[1]), notes)?, pitch)?;
+                corners_clear(counts, pitch, across, down)?;
+                quad(footprint, counts, pitch, across, down);
+                (counts.1 as f64 - 1.0) / 2.0 * pitch + across.width / 2.0
+            };
+            let (bw, bl) = (sx.nominal(), sy.nominal());
+            fab_body(footprint, bw, bl, true);
+            if two_sided {
+                let edge = (bl / 2.0 + SILK_OFFSET_MM).max(rows_reach + 0.2);
+                for y in [-edge, edge] {
+                    line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
+                }
+            } else {
+                corner_silk(footprint, bw, bl, 0.5);
+            }
+            dot(footprint, (-(across.outer / 2.0 + 0.3), -(rows_reach - across.width / 2.0)), 0.12);
+            let family = family.clone().unwrap_or_else(|| if two_sided { "DFN".to_string() } else { "QFN".to_string() });
+            let mut name = format!("{family}-{pins}");
+            if let Some(size) = exposed_pad {
+                exposed(footprint, pins + 1, *size);
+                name.push_str("-1EP");
+            }
+            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
+            if let Some(size) = exposed_pad {
+                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
+            }
+            Ok(Drawn { name, courtyard: limits.courtyard })
+        }
+        Package::Bga { rows, columns, pitch, body, ball, pad: pad_size, depopulated, density } => {
+            let pitch = positive("pitch", *pitch)?;
+            let ball = positive("ball", *ball)?;
+            if *rows == 0 || *columns == 0 || *rows > 400 || rows.saturating_mul(*columns) > MOST_PADS {
+                return Err(bad(format!("package.rows times package.columns must be 1 to {MOST_PADS}")));
+            }
+            let land = positive("pad", pad_size.unwrap_or_else(|| bga_pad(ball)))?;
+            if land >= pitch {
+                return Err(bad("package.pad is not smaller than the pitch"));
+            }
+            let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
+            let mut unknown = depopulated.clone();
+            let mut count = 0;
+            for (r, y) in offsets(*rows, pitch).enumerate() {
+                for (c, x) in offsets(*columns, pitch).enumerate() {
+                    let name = format!("{}{}", row_letters(r), c + 1);
+                    if depopulated.contains(&name) {
+                        unknown.retain(|other| *other != name);
+                        continue;
+                    }
+                    count += 1;
+                    footprint.pads.push(pad(&name, (round_to(x, 0.001), round_to(y, 0.001)), (land, land), PadShape::Circle, smd_mask()));
+                }
+            }
+            if let Some(first) = unknown.first() {
+                return Err(bad(format!("package.depopulated names {first}, which is not a ball of this array")));
+            }
+            fab_body(footprint, bw, bl, true);
+            let (x, y) = (bw / 2.0 + SILK_OFFSET_MM, bl / 2.0 + SILK_OFFSET_MM);
+            let cut = (bw.min(bl) / 8.0).min(1.0);
+            let outline = [(-x + cut, -y), (x, -y), (x, y), (-x, y), (-x, -y + cut), (-x + cut, -y)];
+            for pair in outline.windows(2) {
+                line(footprint, pair[0], pair[1], F_SILKS, SILK_WIDTH_MM);
+            }
+            dot(footprint, (-x - 0.25, -y - 0.25), 0.15);
+            let name = format!(
+                "BGA-{count}_{}x{}mm_Layout{columns}x{rows}_P{}mm_Ball{}mm_Pad{}mm_NSMD",
+                number(bw),
+                number(bl),
+                number(pitch),
+                number(ball),
+                number(land)
+            );
+            let courtyard = match density {
+                Density::Most => 2.0,
+                Density::Nominal => 1.0,
+                Density::Least => 0.5,
+            };
+            Ok(Drawn { name, courtyard })
+        }
+    }
+}
+
+pub fn land_pattern(package: &Package, reference: &str, notes: &mut Vec<String>) -> Result<Footprint, PartError> {
+    let mut footprint = Footprint::new();
+    let drawn = draw(package, reference, &mut footprint, notes)?;
+    let name = file_safe_name(&drawn.name);
+    footprint.fpid = LibId { library: LIBRARY_NICKNAME.to_string(), item: name.clone() };
+    let mut quiet = Vec::new();
+    clip_silk(&mut footprint, &mut quiet);
+    let description = format!("{name}, IPC-7351 land pattern made from package dimensions");
+    finish(&mut footprint, &name, &description, "", drawn.courtyard, notes);
+    Ok(footprint)
+}

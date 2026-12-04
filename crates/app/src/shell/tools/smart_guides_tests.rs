@@ -9,7 +9,7 @@ use crate::shell::keymap::Action;
 use crate::shell::open;
 use crate::shell::tools::commit_move;
 
-fn pic(name: &str) -> Option<State> {
+pub(in crate::shell::tools) fn pic(name: &str) -> Option<State> {
     let source = PathBuf::from(std::env::var("KELVIN_REF").ok()?).join("kicad/demos/pic_programmer");
     if !source.is_dir() {
         return None;

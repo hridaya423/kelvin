@@ -8,7 +8,7 @@ use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::footprint_bbox::pcb_text_bbox;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
-use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, EDGE_CUTS, F_CRTYD, F_CU, F_FAB, Lset, PcbLayerId};
+use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, EDGE_CUTS, F_CRTYD, F_FAB, Lset, PcbLayerId};
 use kelvin_engine::pcb::text::Text;
 use kelvin_render::pcb::paint::board_outline_loops;
 use rune::{El, LineCap, Shape, canvas, el, text};
@@ -319,4 +319,4 @@ fn line_strokes(s: &State, line: &Line, out: &mut Vec<([f32; 2], [f32; 2])>) {
 
 #[cfg(test)]
 #[path = "smart_guides_tests.rs"]
-mod tests;
+pub(super) mod tests;

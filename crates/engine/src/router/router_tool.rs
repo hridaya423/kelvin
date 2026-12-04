@@ -33,6 +33,10 @@ use super::pns_segment::Segment;
 use super::pns_tool_base::{pick_single_item, snap_to_item, ToolBase};
 use super::pns_via::ViaType;
 
+mod meter;
+
+pub use meter::{RouteMeter, RouteNear};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteFailure {
     pub reason: String,

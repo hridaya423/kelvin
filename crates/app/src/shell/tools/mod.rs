@@ -68,6 +68,7 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
+mod route_hud;
 pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;

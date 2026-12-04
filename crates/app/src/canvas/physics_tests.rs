@@ -1,7 +1,6 @@
 use kelvin_render::Scene;
 use rune::{Drag, Phase};
 
-use super::*;
 use crate::canvas::Canvas;
 
 fn canvas() -> Canvas {

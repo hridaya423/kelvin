@@ -19,7 +19,7 @@ use super::super::keymap::Action;
 use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
-use super::{Active, editor, screen, world};
+use super::{Active, editor, route_hud, screen, world};
 
 mod autoroute;
 #[cfg(test)]
@@ -90,6 +90,7 @@ pub struct Route {
     autoroute: Option<Box<autoroute::AutorouteRun>>,
     original_layer: Option<LayerId>,
     preview: Preview,
+    pub(super) hud: route_hud::Hud,
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
     drag_origin: V2,
@@ -117,6 +118,15 @@ impl Route {
 
     pub fn start_point(&self) -> Option<V2> {
         self.start
+    }
+
+    pub fn hud_shown(&self) -> bool {
+        self.routing && !self.dragging && self.hud.shown()
+    }
+
+    #[cfg(test)]
+    pub fn cursor_point(&self) -> Option<V2> {
+        self.cursor.map(|(cursor, _)| cursor)
     }
 
     pub fn dragging(&self) -> bool {
@@ -413,6 +423,7 @@ pub fn scene(s: &mut State, kind: &str) {
                     step(s, "route.move", json!({ "at": [head.x, head.y] }));
                     if let Some(r) = route(s) {
                         r.cursor = Some((head, None));
+                        r.start = Some(start);
                     }
                 }
             }
@@ -725,6 +736,7 @@ pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Resu
             r.preview = preview;
         }
     }
+    refresh_hud(s);
     let shown_in_card = s.tools.pair_card && name == "route.set_layer_pair";
     if let Some(note) = step.note.filter(|_| !shown_in_card) {
         s.toast(title.to_owned(), note, false);
@@ -779,16 +791,41 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             if !step.routing && route(s).is_some_and(|r| r.looping) {
                 advance(s);
             }
+            refresh_hud(s);
             true
         }
         Err(error) => {
             if let Some(r) = route(s) {
                 r.preview = preview;
             }
+            refresh_hud(s);
             let words = s.command_error_words(name, &error);
             s.toast("Not routed", words, false);
             false
         }
+    }
+}
+
+fn head_points(preview: &Preview) -> Vec<V2> {
+    preview
+        .items
+        .iter()
+        .rev()
+        .filter(|item| item.head)
+        .find_map(|item| match &item.shape {
+            PreviewShape::Chain { points, .. } => Some(points.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn refresh_hud(s: &mut State) {
+    let Some(r) = route(s) else { return };
+    let head = head_points(&r.preview);
+    let mut hud = std::mem::take(&mut r.hud);
+    hud.refresh(s, &head);
+    if let Some(r) = route(s) {
+        r.hud = hud;
     }
 }
 
@@ -941,6 +978,10 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     if let Some(start) = r.start.filter(|_| r.routing && !r.dragging) {
         out.push(super::draw_marks::start_mark(s, to_screen(start)));
     }
+    let routing = r.routing && !r.dragging;
+    if routing {
+        out.extend(route_hud::halos(s, &r.hud));
+    }
     for (k, item) in r.preview.items.iter().enumerate() {
         let shows_clearance = item.clearance > 0;
         match &item.shape {
@@ -971,6 +1012,9 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
                 out.push(canvas(shape).key(format!("route{k}")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
             }
         }
+    }
+    if let Some((cursor, _)) = r.cursor.filter(|_| routing) {
+        out.extend(route_hud::card(s, &r.hud, cursor));
     }
     out
 }

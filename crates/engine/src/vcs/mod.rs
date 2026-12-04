@@ -1,4 +1,5 @@
 mod branch;
+pub mod diff;
 mod history;
 mod history_config;
 mod history_limit;
@@ -11,6 +12,7 @@ mod pcb_merge;
 mod preferences;
 mod recovery_offer;
 mod remote;
+pub mod review;
 mod secrets;
 pub mod sha256;
 mod ssh;

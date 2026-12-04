@@ -133,6 +133,15 @@ impl ConnectivityData {
         data
     }
 
+    pub fn build_keeping_nets(board: &mut impl NetTarget) -> ConnectivityData {
+        let mut data = ConnectivityData::default();
+        data.algo.build(board.board());
+        data.algo.keep_nets = true;
+        data.propagate_nets(board);
+        data.algo.keep_nets = false;
+        data
+    }
+
     pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {
         let mut data = ConnectivityData::default();
         data.algo.build(board.board());

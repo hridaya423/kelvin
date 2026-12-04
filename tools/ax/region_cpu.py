@@ -25,4 +25,12 @@ for kelvin in binaries:
         walls = [call("check", {**args, "format": "json"})["took_ms"] for _ in range(calls)]
         after = cpu_seconds(server.pid)
         print(f"{kelvin:28} {label:18} cpu {1000 * (after - before) / calls:7.1f} ms/call  wall median {statistics.median(walls):5.0f} min {min(walls):4d} ms")
+    for label, args in scopes:
+        cpus, walls = [], []
+        for k in range(calls):
+            call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["U1"], "dx": 0.01 if k % 2 == 0 else -0.01}}], "format": "json"})
+            before = cpu_seconds(server.pid)
+            walls.append(call("check", {**args, "format": "json"})["took_ms"])
+            cpus.append(1000 * (cpu_seconds(server.pid) - before))
+        print(f"{kelvin:28} {label:18} first after an edit: cpu median {statistics.median(cpus):7.1f} ms  wall median {statistics.median(walls):5.0f} ms")
     server.stdin.close(); server.wait()

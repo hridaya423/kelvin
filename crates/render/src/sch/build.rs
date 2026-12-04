@@ -209,6 +209,20 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
     SheetScene { scene, items, markers, parts, drawing_sheet, page_size, backgrounds, bounds, layers }
 }
 
+pub fn sheet_item_prims(sheet: &SheetContext, settings: &SchRenderSettings, schematic: &SchematicSettings, conn: &Connectivity, indices: &[usize]) -> Vec<(usize, bool, Shape)> {
+    let dangling = Dangling::compute(sheet);
+    let painter = Painter { settings, schematic, conn, sheet, dangling: &dangling };
+    let mut prims: Vec<Prim> = Vec::new();
+    for &index in indices {
+        paint_item(&painter, &mut prims, index, &sheet.items()[index]);
+    }
+    prims.into_iter().filter(|prim| !is_decoration_layer(prim.layer)).map(|prim| (prim.item, is_background_layer(prim.layer), prim.shape)).collect()
+}
+
+fn is_decoration_layer(layer: i32) -> bool {
+    matches!(layer, LAYER_DANGLING | LAYER_SELECTION_SHADOWS | LAYER_OP_VOLTAGES | LAYER_NET_COLOR_HIGHLIGHT)
+}
+
 impl Painter<'_> {
     pub fn view_layers(&self, item: &SchItem) -> Vec<i32> {
         match item {

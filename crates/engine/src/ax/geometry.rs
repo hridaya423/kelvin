@@ -2,6 +2,7 @@ use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_arc::ShapeArc;
 use crate::pcb::board::Board;
+use crate::pcb::dimension_geom::dimension_bbox;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
@@ -51,8 +52,15 @@ pub fn track_box_distance(track: &Track, target: &Box2I) -> i64 {
     (centre - i64::from(track.width / 2)).max(0)
 }
 
+pub fn drawing_box(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Box2I> {
+    match drawing {
+        Drawing::Dimension(dimension) => Some(dimension_bbox(board, footprint, dimension)),
+        _ => drawing_bbox(board, footprint, drawing),
+    }
+}
+
 pub fn drawing_meets(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, area: &Box2I) -> Option<Box2I> {
-    let bbox = drawing_bbox(board, footprint, drawing)?;
+    let bbox = drawing_box(board, footprint, drawing)?;
     if !bbox.intersects(area) {
         return None;
     }

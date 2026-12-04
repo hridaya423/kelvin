@@ -25,6 +25,7 @@ use crate::pcb::expr::item::ItemId;
 pub use check::{CheckArgs, CheckJob, Checked, DEFAULT_PER_RULE, Report, RuleGroup, Scope, Spot, Spotted, Totals, Violation};
 pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, batch_error, named, undo, undone};
 pub use error::{AxError, Fault};
+pub use geometry::drawing_box;
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
 pub use names::{Names, SymbolAt, id_of};
 pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};

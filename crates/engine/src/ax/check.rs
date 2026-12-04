@@ -284,7 +284,7 @@ impl CheckJob {
                 let mut margin = slots.margin.peek(revision).map_or(clearances, |known| (*known).max(clearances));
                 loop {
                     let input = template.with_other_board(region.sub_board(&board, &names, margin));
-                    let (found, capped, needed) = drc_run(input, &board, &names, &items, Some(&region));
+                    let (found, capped, needed) = drc_run(input, &board, &names, &items, Some(&region.widened(&board, &names, margin)));
                     slots.margin.put(revision, needed.max(margin));
                     if needed > margin {
                         margin = needed;
@@ -300,6 +300,9 @@ impl CheckJob {
             let mut args = scope_args.clone();
             args.append(&mut hint.args);
             hint.args = args;
+        }
+        if !scope_args.is_empty() && check == Checked::Drc {
+            report.next.push(Hint::new("check", "a scoped check leaves out unconnected items, isolated copper, creepage, slivers, lengths, skew, via counts, diff pairs and parity with the schematic and the libraries; the whole-board check runs them"));
         }
         if scope_args.is_empty() || check == Checked::Erc {
             let capped = report.rules.iter().filter(|group| group.capped).map(|group| group.rule).collect();
@@ -331,7 +334,7 @@ fn drc_run(input: DrcInput, board: &Board, names: &Names, items: &HashMap<Kiid, 
             .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
             .filter(|marker| {
                 let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
-                region.is_none_or(|region| !skipped.contains(marker.code.settings_key()) && region.keeps(marker.position, &uuids))
+                region.is_none_or(|region| !skipped.contains(marker.code.settings_key()) && region.keeps(marker.code.settings_key(), marker.position, &uuids))
             })
             .map(|marker| {
                 let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();

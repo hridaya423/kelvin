@@ -10,23 +10,25 @@ use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::item_props::clearance_overrides;
 use crate::pcb::expr::item::ItemId;
-use crate::pcb::item_bbox::{drawing_bbox, pad_bbox, text_bbox, track_bbox};
+use crate::pcb::item_bbox::{pad_bbox, text_bbox, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, MARGIN, PcbLayerId};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shared::Shared;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 
-use super::geometry::{drawing_meets, hull, track_box_distance};
+use super::geometry::{drawing_box, drawing_meets, hull, track_box_distance};
 use super::names::Names;
 
 pub const START_MARGIN: i32 = 1_000_000;
+const CUT_SENSITIVE: [&str; 4] = ["track_dangling", "via_dangling", "starved_thermal", "connection_width"];
 
 #[derive(Debug, Clone)]
 pub struct Region {
     pub area: Option<Box2I>,
     pub seeds: HashSet<Kiid>,
     reach: Vec<Box2I>,
+    window: Option<Box2I>,
 }
 
 fn outline_layer(layer: PcbLayerId) -> bool {
@@ -36,11 +38,13 @@ fn outline_layer(layer: PcbLayerId) -> bool {
 impl Region {
     fn seed(&mut self, uuid: Kiid, bbox: Box2I) {
         self.seeds.insert(uuid);
-        self.reach.push(bbox);
+        if self.area.is_none() {
+            self.reach.push(bbox);
+        }
     }
 
     pub fn around(board: &Board, names: &Names, area: Box2I) -> Region {
-        let mut region = Region { area: Some(area), seeds: HashSet::new(), reach: vec![area] };
+        let mut region = Region { area: Some(area), seeds: HashSet::new(), reach: vec![area], window: None };
         let max_error = board.design.max_error;
         let (bodies, wholes) = (names.part_boxes(board), names.whole_boxes(board));
         for (index, footprint) in board.footprints.iter().enumerate() {
@@ -54,6 +58,7 @@ impl Region {
                 let bbox = pad_bbox(pad, max_error);
                 if bbox.intersects(&area) {
                     region.seed(pad.uuid, bbox);
+                    region.reach.push(bbox);
                 }
             }
             for field in footprint.fields.iter().filter(|field| field.text.base.visible) {
@@ -86,7 +91,7 @@ impl Region {
     }
 
     pub fn of_items(board: &Board, names: &Names, items: &[ItemId]) -> Region {
-        let mut region = Region { area: None, seeds: HashSet::new(), reach: Vec::new() };
+        let mut region = Region { area: None, seeds: HashSet::new(), reach: Vec::new(), window: None };
         let max_error = board.design.max_error;
         for &item in items {
             match item {
@@ -104,7 +109,7 @@ impl Region {
                 }
                 ItemId::Zone(index) => region.seed(item.uuid(board), zone_bbox(&board.zones[index as usize])),
                 ItemId::Drawing(index) => {
-                    if let Some(bbox) = drawing_bbox(board, None, &board.drawings[index as usize]) {
+                    if let Some(bbox) = drawing_box(board, None, &board.drawings[index as usize]) {
                         region.seed(item.uuid(board), bbox);
                     }
                 }
@@ -118,8 +123,18 @@ impl Region {
         region
     }
 
-    pub fn keeps(&self, position: V2, items: &[Kiid]) -> bool {
-        self.area.is_some_and(|area| area.contains(position)) || items.iter().any(|uuid| self.seeds.contains(uuid))
+    pub fn widened(&self, board: &Board, names: &Names, margin: i32) -> Region {
+        let Some(area) = self.area else { return self.clone() };
+        let near = Region::around(board, names, area.inflated_by(margin));
+        Region { area: self.area, seeds: &self.seeds | &near.seeds, reach: self.reach.clone(), window: Some(area.inflated_by(margin.saturating_mul(2))) }
+    }
+
+    pub fn keeps(&self, code: &str, position: V2, items: &[Kiid]) -> bool {
+        let window = match self.area {
+            Some(area) if CUT_SENSITIVE.contains(&code) => Some(area),
+            _ => self.window,
+        };
+        self.area.is_some_and(|area| area.contains(position)) || (items.iter().any(|uuid| self.seeds.contains(uuid)) && window.is_none_or(|window| window.contains(position)))
     }
 
     pub fn sub_board(&self, board: &Board, names: &Names, margin: i32) -> Board {
@@ -128,13 +143,19 @@ impl Region {
         let touches = |bbox: &Box2I| bbox.intersects(&hull) && reach.iter().any(|r| r.intersects(bbox));
         let wholes = names.whole_boxes(board);
         let mut sub = empty_copy(board);
-        sub.footprints = board.footprints.iter().enumerate().filter(|(index, _)| touches(&wholes[*index])).map(|(_, footprint)| footprint.clone()).collect();
+        sub.footprints = board
+            .footprints
+            .iter()
+            .enumerate()
+            .filter(|(index, footprint)| touches(&wholes[*index]) || footprint.drawings.iter().any(|drawing| outline_layer(drawing.layer())))
+            .map(|(_, footprint)| footprint.clone())
+            .collect();
         sub.tracks = Shared::new(board.tracks.iter().filter(|track| touches(&track_bbox(board, track))).cloned().collect());
         sub.drawings = Shared::new(
             board
                 .drawings
                 .iter()
-                .filter(|drawing| outline_layer(drawing.layer()) || drawing_bbox(board, None, drawing).is_some_and(|bbox| touches(&bbox)))
+                .filter(|drawing| outline_layer(drawing.layer()) || drawing_box(board, None, drawing).is_some_and(|bbox| touches(&bbox)))
                 .cloned()
                 .collect(),
         );

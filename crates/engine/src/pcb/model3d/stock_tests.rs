@@ -106,6 +106,7 @@ fn a_fetch_keeps_only_verified_readable_models_and_the_board_then_finds_them() {
     assert_eq!(cache.resolve_loadable("${KICAD10_3DMODEL_DIR}/Lib.3dshapes/Twin.wrl", ""), Some(dir.join("Lib.3dshapes/Twin.step")));
     assert_eq!(cache.resolve_loadable("${ANT3DMDL}/Twin.step", ""), None, "only names that the plan matched are taken");
     assert_eq!(ModelCache::new(None, &dir).resolve_loadable("${ANT3DMDL}/Cube.step", ""), None, "KiCad's own resolution is unchanged");
+    assert!(cache.absent_from_stock_library("Lib.3dshapes/Gone.step") && !cache.absent_from_stock_library("Lib.3dshapes/Junk.step"), "only a model the library lacks is kept out of the next plan");
 
     let again = fetch(&plan, &source, &dir, &[], &AtomicBool::new(false), &|_, _| {});
     assert_eq!((again.fetched.len(), again.present), (0, 2), "what is cached is not fetched again");

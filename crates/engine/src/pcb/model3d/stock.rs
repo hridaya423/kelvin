@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -52,6 +52,7 @@ impl Plan {
 pub struct Manifest {
     pub files: BTreeMap<String, (String, u64)>,
     pub names: BTreeMap<String, String>,
+    pub absent: BTreeSet<String>,
 }
 
 pub fn read_manifest(dir: &Path) -> Manifest {
@@ -68,6 +69,9 @@ pub fn read_manifest(dir: &Path) -> Manifest {
             ["name", name, relative] => {
                 manifest.names.insert((*name).to_owned(), (*relative).to_owned());
             }
+            ["absent", tag, relative] if *tag == LIBRARY_TAG => {
+                manifest.absent.insert((*relative).to_owned());
+            }
             _ => {}
         }
     }
@@ -81,6 +85,9 @@ fn write_manifest(dir: &Path, manifest: &Manifest) -> std::io::Result<()> {
     }
     for (name, relative) in &manifest.names {
         text.push_str(&format!("name\t{name}\t{relative}\n"));
+    }
+    for relative in &manifest.absent {
+        text.push_str(&format!("absent\t{LIBRARY_TAG}\t{relative}\n"));
     }
     atomic_write(&dir.join(MANIFEST), text.as_bytes())
 }
@@ -158,7 +165,7 @@ pub fn plan(board: &Board, cache: &ModelCache, stock_footprints: Option<&Path>) 
                     (found, Some(name))
                 }
             };
-            let Some(relative) = relative else {
+            let Some(relative) = relative.filter(|relative| !cache.absent_from_stock_library(relative)) else {
                 unmatched.push((reference, model.filename.clone()));
                 continue;
             };
@@ -233,10 +240,14 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }
 
+fn not_in_library(tag: &str) -> String {
+    format!("not in KiCad's model library {tag}")
+}
+
 fn verified(status: u16, headers: &[(String, String)], body: &[u8], tag: &str) -> Result<String, String> {
     match status {
         200 => {}
-        404 => return Err(format!("not in KiCad's model library {tag}")),
+        404 => return Err(not_in_library(tag)),
         status => return Err(format!("the server answered HTTP {status}")),
     }
     let sha256 = sha256_hex(body);
@@ -354,6 +365,9 @@ pub fn fetch(plan: &Plan, source: &Source, dir: &Path, installed: &[PathBuf], ca
                 wanted.relative.clone()
             }
             Err(reason) => {
+                if source.tag == LIBRARY_TAG && reason == not_in_library(&source.tag) {
+                    manifest.absent.insert(wanted.relative.clone());
+                }
                 outcome.failed.push((wanted.relative.clone(), reason));
                 continue;
             }
@@ -362,7 +376,7 @@ pub fn fetch(plan: &Plan, source: &Source, dir: &Path, installed: &[PathBuf], ca
             manifest.names.insert(name.clone(), relative.clone());
         }
     }
-    if (!outcome.fetched.is_empty() || outcome.present > 0)
+    if (!outcome.fetched.is_empty() || outcome.present > 0 || manifest.absent != read_manifest(dir).absent)
         && let Err(error) = fs::create_dir_all(dir).and_then(|_| write_manifest(dir, &manifest))
     {
         outcome.failed.push((MANIFEST.to_owned(), format!("the cache list cannot be written: {error}")));

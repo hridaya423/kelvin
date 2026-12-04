@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_cache/3d_cache.cpp (S3D_CACHE::load, S3D_CACHE::GetModel, checkCache, getHash,
 // loadCacheData and saveCacheData) and 3d-viewer/3d_canvas/board_adapter.cpp (BOARD_ADAPTER::GetFootprintLibraryPath).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,7 @@ pub struct ModelCache {
     cache_dir: Option<PathBuf>,
     installed_dirs: Vec<PathBuf>,
     stock_names: BTreeMap<String, String>,
+    stock_absent: BTreeSet<String>,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -63,6 +64,7 @@ impl ModelCache {
             cache_dir: model_cache_dir(),
             installed_dirs: Vec::new(),
             stock_names: BTreeMap::new(),
+            stock_absent: BTreeSet::new(),
         }
     }
 
@@ -83,8 +85,14 @@ impl ModelCache {
         if dir.is_dir() && !self.installed_dirs.iter().any(|known| known == dir) {
             self.installed_dirs.push(dir.to_path_buf());
         }
-        self.stock_names = stock::read_manifest(dir).names;
+        let manifest = stock::read_manifest(dir);
+        self.stock_names = manifest.names;
+        self.stock_absent = manifest.absent;
         self
+    }
+
+    pub fn absent_from_stock_library(&self, relative: &str) -> bool {
+        self.stock_absent.contains(relative)
     }
 
     pub fn installed_dirs(&self) -> &[PathBuf] {

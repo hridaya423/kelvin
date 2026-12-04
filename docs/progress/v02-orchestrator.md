@@ -106,6 +106,7 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-04: PC drive D at 23.1 GB (floor 25 GB) after the lanes moved heavy builds there; deleting finished lanes' PC checkouts and build dirs.
 - 2026-12-04: `agentbar` reported done (`59ba697a2..b13f1c7cb`): `Cmd+J` bar detecting `claude`/`codex`/`droid`/`agents.json`, live steps, Stop, per-project conversation; ghost diffs with a DRC-near-the-change badge, accept, single undo, never over the user's edit; `kelvin ax review` / `check {review: true}` with six checks (coldfire crystal loop, pic_programmer decoupling, cm5 USB skew); stand-in agent only, no real agent run; `tools/list` 9,982 B before the merge. Critic started. Disks: Mac 16 GB free after deleting `bugs` and `agentbar` Mac build dirs; PC drive D cleanup rerun (the first ssh never ran: a stale control socket).
 - 2026-12-04: both disks at their floors; PC drive D kept refilling from outside Kelvin while finished lanes' dirs were deleted. The user's call: "lower D floor + build on C too". `pc-sh` and the PC build guard now: D floor 15 GB; `smooth` and `workspace` build on drive C (`C:/kelvin-build/target-v02-<lane>`) with a C floor of 20 GB (guard backup `build-guard.py.bak-2026-12-04`). Lanes told through `~/kelvin-build/disk-note.txt`.
+- 2026-12-04: drive C had only 20.2 GB free, so a cold build there would fall under its 20 GB floor at once: every lane builds on drive D again (floor 15 GB); `workspace` and `smooth` told to stop and delete any C build dir.
 
 ## Process
 

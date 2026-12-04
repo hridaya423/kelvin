@@ -21,6 +21,7 @@ fn metal_tabs(builder: &mut Builder, local: &Local, body: Rect) -> Option<()> {
 }
 
 pub fn holder(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
+    builder.estimate();
     let body = local.body()?;
     let cell = CYLINDERS.iter().find(|(code, _, _)| name.has(code));
     if cell.is_none() && COINS.iter().any(|code| name.has(code)) {

@@ -70,7 +70,10 @@ pub fn ball_grid(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Optio
     let radius = (pad_size * 0.6).clamp(0.07, 0.4);
     let ball = radius * 1.4;
     let wafer = name.has("wlcsp") || name.has("wlp");
-    let total = name.height().filter(|value| *value > 0.3 && *value < 5.0).unwrap_or(if wafer { ball + 0.35 } else { (ball + 1.05).min(2.6) });
+    let total = name.height().filter(|value| *value > 0.3 && *value < 5.0).unwrap_or_else(|| {
+        builder.estimate();
+        if wafer { ball + 0.35 } else { (ball + 1.05).min(2.6) }
+    });
     let segments = if pads.len() > 900 { 6 } else { 10 };
     for pad in &pads {
         let [x, y] = pad.center();

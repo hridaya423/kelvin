@@ -7,6 +7,7 @@ mod mesh;
 mod pcb3d;
 mod quat;
 mod raster;
+mod sanitize;
 #[cfg(test)]
 mod tests;
 mod textures;
@@ -28,7 +29,7 @@ use materials::Materials;
 pub struct Options {
     pub components: bool,
     pub synthesize: bool,
-    pub paste: bool,
+    pub paste: Option<bool>,
     pub include_dnp: bool,
     pub pixels_per_mm: f64,
     pub longest_texture: usize,
@@ -36,7 +37,13 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { components: true, synthesize: true, paste: true, include_dnp: false, pixels_per_mm: 32.0, longest_texture: 8192 }
+        Options { components: true, synthesize: true, paste: None, include_dnp: false, pixels_per_mm: 32.0, longest_texture: 4096 }
+    }
+}
+
+impl Options {
+    pub fn shows_paste(&self) -> bool {
+        self.paste.unwrap_or(!self.components)
     }
 }
 
@@ -87,7 +94,7 @@ pub fn model_cache(input: &Input) -> ModelCache {
 }
 
 pub fn glb(input: &Input, options: &Options, reporter: &mut Reporter) -> Result<(Vec<u8>, Summary), ExportError> {
-    let adapter = board3d::adapter(input.board, input.project, options.include_dnp, reporter)?;
+    let adapter = board3d::adapter(&sanitize::without_placeholder_drills(input.board), input.project, options.include_dnp, reporter)?;
     let shape = board3d::shape(&adapter, reporter)?;
     let mut summary = Summary {
         size_mm: [(shape.max[0] - shape.min[0]) / 1e6, (shape.max[1] - shape.min[1]) / 1e6, f64::from(shape.front.z - shape.back.z)],

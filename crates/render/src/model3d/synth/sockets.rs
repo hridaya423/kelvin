@@ -71,6 +71,7 @@ const ZIF_MARGIN: f32 = 2.8;
 const ZIF_TOP: f32 = 7.3;
 
 pub fn zif_socket(builder: &mut Builder, local: &Local) -> Option<()> {
+    builder.estimate();
     let rows = two_rows(local)?;
     let frame = &rows.frame;
     let (start, end) = (-rows.along / 2.0 - ZIF_BEFORE, rows.along / 2.0 + ZIF_AFTER);

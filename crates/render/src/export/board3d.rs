@@ -80,6 +80,7 @@ pub fn adapter(board: &Board, project: Option<&Project>, include_dnp: bool, repo
         ..Eda3dViewerSettings::default()
     };
     let mut adapter = BoardAdapter::new(Arc::new(board), Arc::new(connectivity), dimension_shapes, cfg);
+    adapter.outer_polygons_only = true;
     let mut visible = adapter.visible_layers();
     for layer in [LAYER_3D_BOARD, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERPASTE] {
         visible.set(layer, true);

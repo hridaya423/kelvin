@@ -60,6 +60,13 @@ impl Preview3d {
         self.running.is_some()
     }
 
+    pub(super) fn forget_models(&mut self) {
+        self.cache = None;
+        self.running = None;
+        self.built = None;
+        self.lib_id.clear();
+    }
+
     pub(super) fn covers(&self, key: &str) -> bool {
         self.lib_id == key && (self.built.is_some() || self.running.is_some() || self.failed.is_some())
     }
@@ -144,17 +151,18 @@ impl State {
         board.footprints.push(footprint.into());
         let board_dir = engine.design().board.as_ref().and_then(|(path, _)| path.parent().map(Path::to_path_buf)).unwrap_or_default();
         if viewer.preview.cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir).with_installed_libraries();
+            let cache = viewer.parts.model_cache(engine.project.as_ref(), &board_dir);
             viewer.preview.cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
+        let synthesized = viewer.parts.synthesized();
         let (send, result) = channel();
         let waker = self.waker.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-3d".into())
             .spawn(move || {
-                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, &AtomicU8::new(0)));
+                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, synthesized, &AtomicU8::new(0)));
                 if let Some(waker) = waker {
                     waker();
                 }

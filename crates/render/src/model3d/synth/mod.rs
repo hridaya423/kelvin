@@ -4,6 +4,7 @@ mod batteries;
 mod chips;
 mod classify;
 mod edge;
+mod geometry;
 mod hardware;
 mod headers;
 mod leaded;
@@ -36,6 +37,7 @@ use names::Name;
 
 pub struct Synthesized {
     pub package: Package,
+    pub height_estimated: bool,
     pub model: S3dModel,
 }
 
@@ -46,7 +48,7 @@ pub fn is_missing(footprint: &Footprint, base_path: &str, cache: &mut ModelCache
     !footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.get_model(&model.filename, base_path).is_some())
 }
 
-pub fn unresolved(board: &Board, footprint: &Footprint, cache: &ModelCache) -> Option<Package> {
+pub fn unresolved(board: &Board, footprint: &Footprint, cache: &ModelCache) -> Option<Synthesized> {
     if !footprint.models.is_empty() && footprint.models.iter().all(|model| !model.show) {
         return None;
     }
@@ -54,7 +56,7 @@ pub fn unresolved(board: &Board, footprint: &Footprint, cache: &ModelCache) -> O
     if footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.not_found(&model.filename, &base_path).is_none()) {
         return None;
     }
-    synthesize(board, footprint).map(|part| part.package)
+    synthesize(board, footprint)
 }
 
 fn name_hints(footprint: &Footprint) -> Vec<String> {
@@ -66,11 +68,12 @@ fn name_hints(footprint: &Footprint) -> Vec<String> {
     std::iter::once(footprint.fpid.item.clone()).chain(stems).collect()
 }
 
-fn built(local: &local::Local, text: &str, package: Package) -> Option<S3dModel> {
+fn built(local: &local::Local, text: &str, package: Package) -> Option<Synthesized> {
     let mut builder = Builder::default();
     classify::build(&mut builder, local, &Name::new(text), package)?;
+    let height_estimated = builder.estimated();
     let model = builder.finish();
-    (!model.meshes.is_empty()).then_some(model)
+    (!model.meshes.is_empty()).then_some(Synthesized { package, height_estimated, model })
 }
 
 fn is_bare_copper(footprint: &Footprint) -> bool {
@@ -93,13 +96,14 @@ pub fn synthesize(board: &Board, footprint: &Footprint) -> Option<Synthesized> {
             local.outline_from_dimensions(length, width, span);
         }
     }
-    let (package, text) = classify::classify(&local, &names);
-    if let Some(model) = (package != Package::Block).then(|| built(&local, text, package)).flatten() {
-        return Some(Synthesized { package, model });
+    let classify::Class { package, text, basis } = classify::classify(&local, &names);
+    if let Some(mut part) = (package != Package::Block).then(|| built(&local, text, package)).flatten() {
+        part.height_estimated |= basis == classify::Basis::Geometry && !package.has_standard_height();
+        return Some(part);
     }
     let has_outline = local.fab.is_some() || local.courtyard.is_some();
     if !has_outline && footprint.models.is_empty() || footprint.attributes & FP_BOARD_ONLY != 0 {
         return None;
     }
-    built(&local, text, Package::Block).map(|model| Synthesized { package: Package::Block, model })
+    built(&local, text, Package::Block)
 }

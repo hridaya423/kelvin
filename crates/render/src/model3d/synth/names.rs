@@ -31,6 +31,26 @@ impl<'a> Name<'a> {
         self.lower.starts_with(part)
     }
 
+    pub fn leading_millimetres(&self) -> Option<f32> {
+        self.tokens().find_map(millimetres)
+    }
+
+    pub fn tall_code(&self) -> Option<f32> {
+        self.tokens().find_map(|token| {
+            let digits: String = token.split_once("Sx")?.1.chars().take_while(char::is_ascii_digit).collect();
+            let value: f32 = digits.parse().ok()?;
+            (digits.len() >= 2).then_some(value / 10.0)
+        })
+    }
+
+    pub fn disc(&self) -> Option<(f32, f32)> {
+        self.tokens().find_map(|token| {
+            let (diameter, rest) = token.split_once('x')?;
+            let (height, _) = number_prefix(rest)?;
+            Some((diameter.parse().ok()?, height))
+        })
+    }
+
     pub fn labelled(&self, label: &str) -> Option<f32> {
         self.tokens().find_map(|token| millimetres(token.strip_prefix(label)?)).or_else(|| self.dashed(label))
     }

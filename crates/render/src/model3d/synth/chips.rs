@@ -49,12 +49,16 @@ pub enum Chip {
     Led,
 }
 
-fn default_height(chip: Chip, length: f32) -> f32 {
+fn default_height(chip: Chip, length: f32, width: f32) -> f32 {
     let resistor = [(0.5, 0.13), (0.7, 0.23), (1.1, 0.35), (1.7, 0.45), (2.1, 0.5), (3.3, 0.55), (4.6, 0.6), (9.0, 0.6)];
-    let ceramic = [(0.5, 0.2), (0.7, 0.3), (1.1, 0.5), (1.7, 0.8), (2.1, 1.0), (3.3, 1.35), (4.6, 1.8), (9.0, 2.2)];
-    let table = if chip == Chip::Resistor { &resistor } else { &ceramic };
-    let height: f32 = table.iter().find(|(limit, _)| length <= *limit).map_or(2.2, |(_, height)| *height);
-    if chip == Chip::Led { height.clamp(0.4, 0.75) } else { height }
+    let ceramic = [(0.5, 0.2), (0.7, 0.3), (1.1, 0.5), (1.7, 0.8), (2.1, 1.25), (3.3, if width > 2.0 { 2.5 } else { 1.6 }), (4.6, 2.5), (9.0, 2.9)];
+    let lamp = [(0.7, 0.2), (1.1, 0.5), (9.0, 1.1)];
+    let table: &[(f32, f32)] = match chip {
+        Chip::Resistor => &resistor,
+        Chip::Led => &lamp,
+        _ => &ceramic,
+    };
+    table.iter().find(|(limit, _)| length <= *limit).or(table.last()).map_or(1.0, |(_, height)| *height)
 }
 
 pub fn lens_for(name: &Name<'_>, value: &str) -> Finish {
@@ -79,7 +83,10 @@ pub fn lens_for(name: &Name<'_>, value: &str) -> Finish {
 pub fn chip(builder: &mut Builder, local: &Local, name: &Name<'_>, chip: Chip) -> Option<()> {
     let axis = two_pin_axis(local, name)?;
     let (length, width, frame) = (axis.length, axis.width, axis.frame);
-    let height = name.height().unwrap_or_else(|| default_height(chip, length.max(width)));
+    if name.height().is_none() && name.metric_chip().or_else(|| name.imperial_chip()).is_none() {
+        builder.estimate();
+    }
+    let height = name.height().unwrap_or_else(|| default_height(chip, length.max(width), length.min(width)));
     let (hl, hw) = (length / 2.0, width / 2.0);
     let cap = (length * if chip == Chip::Resistor { 0.18 } else { 0.22 }).clamp(0.08, 0.7);
     let proud = 0.012;
@@ -134,10 +141,10 @@ pub fn tantalum(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option
         let (l, w) = token.strip_prefix("EIA-")?.split_once('-')?;
         Some((l.get(..2)?.parse::<f32>().ok()? / 10.0, l.get(2..)?.parse::<f32>().ok()? / 10.0, w.parse::<f32>().ok()? / 10.0))
     });
-    let (length, width, height) = match eia {
-        Some((length, width, height)) => (length, width, height),
-        None => (axis.length, axis.width, (axis.width * 0.65).clamp(1.0, 3.0)),
-    };
+    let (length, width, height) = eia.unwrap_or_else(|| {
+        builder.estimate();
+        (axis.length, axis.width, (axis.width * 0.65).clamp(1.0, 3.0))
+    });
     let frame = axis.frame;
     let (hl, hw) = (length / 2.0, width / 2.0);
     builder.body(palette::TANTALUM, &frame, [0.0, 0.0], [length - 0.16, width], [0.1, height], 0.12, 0.16);
@@ -154,22 +161,11 @@ pub fn tantalum(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option
 pub fn diode(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let axis = two_pin_axis(local, name)?;
     let (length, width, frame) = (axis.length, axis.width, axis.frame);
-    let height = name.height().unwrap_or_else(|| {
-        if name.has("smc") {
-            2.4
-        } else if name.has("smb") {
-            2.3
-        } else if name.has("sma") {
-            2.2
-        } else if name.has("523") || name.has("723") {
-            0.62
-        } else if name.has("923") {
-            0.4
-        } else if name.has("323") {
-            0.95
-        } else {
-            (width * 0.65).clamp(0.5, 2.3)
-        }
+    let standard = [("smc", 2.35), ("smb", 2.3), ("sma", 2.25), ("sod-123", 1.25), ("sod123", 1.25), ("sod-128", 1.05), ("523", 0.65), ("723", 0.65), ("923", 0.4), ("323", 1.1)];
+    let known = name.height().or_else(|| standard.iter().find(|(code, _)| name.has(code)).map(|(_, height)| *height));
+    let height = known.unwrap_or_else(|| {
+        builder.estimate();
+        (width * 0.7).clamp(0.65, 2.5)
     });
     let flat = height <= 0.65;
     let standoff = if flat { 0.02 } else { 0.08 };
@@ -213,7 +209,10 @@ pub fn power_inductor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> 
     let [w, h] = body.size();
     let [cx, cy] = body.center();
     let coded = coded_height(name, w.max(h));
-    let height = name.height().or(coded).filter(|value| *value > 0.4 && *value < 12.0).unwrap_or_else(|| (w.min(h) * 0.55).clamp(0.8, 5.0));
+    let height = name.height().or(coded).filter(|value| *value > 0.4 && *value < 12.0).unwrap_or_else(|| {
+        builder.estimate();
+        (w.min(h) * 0.7).clamp(1.0, 7.0)
+    });
     builder.body(palette::INDUCTOR, &Frame::IDENTITY, [cx, cy], [w, h], [0.08, height], w.min(h) * 0.2, height * 0.12);
     for pad in local.electrical() {
         let area = pad.area;

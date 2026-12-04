@@ -91,7 +91,7 @@ fn instances(
     document: &mut Document,
     options: &Options,
     summary: &mut Summary,
-) -> (Vec<Instance>, Option<synth::Package>) {
+) -> (Vec<Instance>, Option<(synth::Package, bool)>) {
     let footprint: &Footprint = &adapter.board.footprints[index];
     let base_path = cache.footprint_library_path(footprint);
     let mut out = Vec::new();
@@ -122,7 +122,7 @@ fn instances(
             let name = format!("{} (synthesized)", footprint.fpid.item);
             if let Some(mesh) = library.mesh(document, key, &name, &part.model, 1.0) {
                 out.push(Instance { mesh, label: name, translation: [0.0; 3], rotation: quat::IDENTITY, scale: [1.0; 3] });
-                package = Some(part.package);
+                package = Some((part.package, part.height_estimated));
                 summary.synthesized += 1;
             }
         }
@@ -162,8 +162,11 @@ pub fn add(adapter: &BoardAdapter, shape: &BoardShape, cache: &mut ModelCache, o
         node.extras.insert("value".into(), json!(footprint.value()));
         node.extras.insert("footprint".into(), json!(footprint.fpid.item));
         node.extras.insert("side".into(), json!(if flipped { "back" } else { "front" }));
-        if let Some(package) = package {
+        if let Some((package, height_estimated)) = package {
             node.extras.insert("synthesized".into(), json!(package.label()));
+            if height_estimated {
+                node.extras.insert("height_estimated".into(), json!(true));
+            }
         }
         if footprint.is_dnp() {
             node.extras.insert("dnp".into(), json!(true));

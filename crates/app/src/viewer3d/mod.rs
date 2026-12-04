@@ -16,6 +16,8 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
+mod parts;
+pub use parts::Parts;
 mod stand_ins;
 pub mod strip;
 mod viewports;
@@ -118,6 +120,7 @@ pub struct Viewer3d {
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
     pub mark_synthesized: bool,
+    pub parts: Parts,
     moving: Option<Moving>,
 }
 
@@ -164,6 +167,7 @@ impl Default for Viewer3d {
             scene_aim: None,
             scene_viewports: false,
             mark_synthesized: false,
+            parts: parts::at_start(),
             moving: None,
         }
     }
@@ -173,7 +177,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, synthesized: bool, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -193,10 +197,14 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     stage.store(2, Ordering::Relaxed);
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let stand_ins = stand_ins::apply(&mut adapter, &mut cache).unwrap_or_else(|error| {
-        warning.get_or_insert(format!("The synthesized 3D parts could not be written: {error}"));
-        Vec::new()
-    });
+    let stand_ins = match synthesized.then(|| stand_ins::apply(&mut adapter, &mut cache)) {
+        Some(Ok(made)) => made,
+        Some(Err(error)) => {
+            warning.get_or_insert(format!("The synthesized 3D parts could not be written: {error}"));
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&board, &cache);
     stage.store(3, Ordering::Relaxed);
@@ -242,6 +250,13 @@ impl Viewer3d {
 
     pub fn board_changed(&mut self) {
         self.stale = true;
+    }
+
+    fn forget_models(&mut self) {
+        self.model_cache = None;
+        self.running = None;
+        self.stale = true;
+        self.preview.forget_models();
     }
 
     fn delta_move(&self) -> f32 {
@@ -442,19 +457,20 @@ impl State {
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
-            let cache = ModelCache::new(engine.project.as_ref(), &board_dir).with_installed_libraries();
+            let cache = viewer.parts.model_cache(engine.project.as_ref(), &board_dir);
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
         let (send, result) = channel();
+        let synthesized = viewer.parts.synthesized();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
         let reported = stage.clone();
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, colors, chrome, &cache, synthesized, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -894,7 +910,7 @@ mod tests {
         let mut board = Board::default();
         board.footprints.push(footprint.into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
-        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
+        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, false, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 

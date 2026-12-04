@@ -209,6 +209,72 @@ fn degenerate_geometry_of_every_package_name_builds_or_stays_empty() {
     }
 }
 
+const SOT23_6: Pads = &[("1", -1.1375, -0.95, 1.325, 0.6, 0.0), ("2", -1.1375, 0.0, 1.325, 0.6, 0.0), ("3", -1.1375, 0.95, 1.325, 0.6, 0.0), ("4", 1.1375, 0.95, 1.325, 0.6, 0.0), ("5", 1.1375, 0.0, 1.325, 0.6, 0.0), ("6", 1.1375, -0.95, 1.325, 0.6, 0.0)];
+const TRANSFORMER: Pads = &[("1", -7.5, -5.0, 2.0, 2.0, 1.0), ("2", -7.5, 5.0, 2.0, 2.0, 1.0), ("3", 7.5, -5.0, 2.0, 2.0, 1.0), ("4", 7.5, 5.0, 2.0, 2.0, 1.0)];
+const CAN: Pads = &[("1", -2.7, 0.0, 3.5, 1.6, 0.0), ("2", 2.7, 0.0, 3.5, 1.6, 0.0)];
+const LED5: Pads = &[("1", -1.27, 0.0, 1.8, 1.8, 0.9), ("2", 1.27, 0.0, 1.8, 1.8, 0.9)];
+const HEADER4: Pads = &[("1", 0.0, -3.81, 1.7, 1.7, 1.0), ("2", 0.0, -1.27, 1.7, 1.7, 1.0), ("3", 0.0, 1.27, 1.7, 1.7, 1.0), ("4", 0.0, 3.81, 1.7, 1.7, 1.0)];
+
+fn top(part: &Synthesized) -> f32 {
+    bounds(&part.model).1[2]
+}
+
+#[test]
+fn a_name_that_only_mentions_a_class_does_not_pick_it() {
+    let protection = only(footprint("USBLC6-2SC6", "U1", "USBLC6-2SC6", false, 0.0, SOT23_6, (1.6, 2.9), ""));
+    assert_ne!(protection.package, Package::Usb);
+    assert!(top(&protection) < 1.8, "{} {}", protection.package.label(), top(&protection));
+    let charger = only(footprint("Mini_USB_Charger_Module", "U2", "charger", false, 0.0, TRANSFORMER, (18.0, 14.0), ""));
+    assert_eq!(charger.package, Package::Module);
+    assert!(charger.height_estimated);
+}
+
+#[test]
+fn a_can_a_lamp_and_a_header_keep_their_height_under_a_vendor_name() {
+    let can = only(footprint("CAP_ELEC_6.3x7.7", "C1", "100u", false, 0.0, CAN, (6.6, 6.6), ""));
+    assert_eq!(can.package, Package::SurfaceElectrolytic);
+    assert!((top(&can) - 7.7).abs() < 0.4, "{}", top(&can));
+    let lamp = only(footprint("LED_5mm_Red", "D1", "red", false, 0.0, LED5, (5.8, 5.8), ""));
+    assert_eq!(lamp.package, Package::ThroughLed);
+    assert!(top(&lamp) > 11.0 && lamp.height_estimated, "{}", top(&lamp));
+    let header = only(footprint("Header_1x04_P2.54mm", "J1", "io", false, 0.0, HEADER4, (2.54, 10.16), ""));
+    assert_eq!(header.package, Package::PinHeader);
+    assert!((top(&header) - 8.54).abs() < 0.3 && !header.height_estimated, "{}", top(&header));
+}
+
+#[test]
+fn a_nameless_diode_wider_than_its_pitch_stands_as_a_lamp() {
+    let lamp = only(footprint("PART1", "D1", "x", false, 0.0, LED5, (5.0, 5.0), ""));
+    assert_eq!(lamp.package, Package::ThroughLed);
+    assert!(top(&lamp) > 8.0 && lamp.height_estimated, "{}", top(&lamp));
+    let lying = only(footprint("PART2", "D2", "x", false, 0.0, AXIAL, (10.0, 2.7), ""));
+    assert_eq!(lying.package.label(), "axial diode");
+}
+
+#[test]
+fn a_height_nothing_states_is_marked_as_an_estimate() {
+    let chip = only(footprint("C_0805_2012Metric", "C1", "1u", false, 0.0, CHIP, (2.0, 1.25), ""));
+    assert!((top(&chip) - 1.25).abs() < 0.05 && !chip.height_estimated, "{}", top(&chip));
+    let unknown = only(footprint("Unknown_Widget", "U1", "x", false, 0.0, TRANSFORMER, (18.0, 14.0), ""));
+    assert_eq!(unknown.package, Package::Block);
+    assert!(unknown.height_estimated);
+}
+
+#[test]
+fn the_oldest_stand_ins_leave_a_full_cache_and_the_current_ones_stay() {
+    let dir = std::env::temp_dir().join(format!("kelvin-synth-prune-{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("a scratch folder");
+    let files: Vec<std::path::PathBuf> = ["synth_a.wrl", "synth_b.wrl", "synth_c.wrl", "notes.txt"].iter().map(|name| dir.join(name)).collect();
+    for (age, file) in files.iter().enumerate() {
+        fs::write(file, [0u8; 10]).expect("a file");
+        let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000 + age as u64);
+        fs::File::options().append(true).open(file).and_then(|file| file.set_modified(time)).expect("a time");
+    }
+    stand_in::prune(&dir, &[&files[0]].into_iter().collect(), 20).expect("the cache is pruned");
+    assert_eq!(files.iter().map(|file| file.exists()).collect::<Vec<_>>(), [true, false, true, true]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn corpus_boards(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.filter_map(Result::ok) {
@@ -234,6 +300,8 @@ fn every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint() {
     let mut failures = Vec::new();
     let mut strays = Vec::new();
     let mut packages: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut guessed: std::collections::BTreeMap<&str, Vec<String>> = std::collections::BTreeMap::new();
+    let mut estimated = 0usize;
     for path in boards {
         let Ok(text) = fs::read_to_string(&path) else { continue };
         let Ok(Ok(board)) = std::panic::catch_unwind(|| parse_board(&text)) else { continue };
@@ -252,11 +320,15 @@ fn every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint() {
             };
             parts += 1;
             *packages.entry(part.package.label()).or_default() += 1;
+            estimated += usize::from(part.height_estimated);
             if !part.model.meshes.iter().all(|mesh| mesh.positions.iter().chain(&mesh.normals).flatten().all(|value| value.is_finite())) {
                 failures.push(format!("not finite: {who}"));
                 continue;
             }
             let local = super::local::analyze(&board, footprint, 1.6);
+            if part.package == Package::Block || super::classify::classify(&local, &super::name_hints(footprint)).basis == super::classify::Basis::Geometry {
+                guessed.entry(part.package.label()).or_default().push(format!("{} {}", footprint.reference(), footprint.fpid.item));
+            }
             let (low, high) = bounds(&part.model);
             let outline = local.pads.iter().map(|pad| pad.area).chain(local.fab).chain(local.courtyard).reduce(super::local::Rect::union);
             let Some(outline) = outline else { continue };
@@ -269,6 +341,10 @@ fn every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint() {
     }
     println!("{parts} parts, {empty} footprints without a body, {} strays", strays.len());
     println!("{packages:?}");
+    println!("{estimated} with an estimated height");
+    for (label, names) in &guessed {
+        println!("guessed {label}: {} such as {}", names.len(), names.iter().step_by(names.len().div_ceil(8)).cloned().collect::<Vec<_>>().join("; "));
+    }
     for line in strays.iter().take(60) {
         println!("stray: {line}");
     }

@@ -154,7 +154,7 @@ fn face_material(name: &str, first: usize) -> Material {
 fn images(shape: &BoardShape, grid: &Grid, document: &mut Document) {
     let sides = [("top", &shape.front), ("bottom", &shape.back)];
     let encoded: Vec<[Image; 3]> = sides
-        .par_iter()
+        .iter()
         .map(|(side, face)| {
             let images = textures::face(shape, face, grid);
             let (width, height) = textures::normal_size(grid);
@@ -232,7 +232,7 @@ pub fn add(shape: &BoardShape, options: &Options, materials: &mut Materials, doc
     let mut node = Node::named("PCB");
     node.mesh = Some(document.mesh(mesh));
     let mut nodes = vec![document.node(node)];
-    if let Some(mesh) = options.paste.then(|| paste(shape, materials)).flatten() {
+    if let Some(mesh) = options.shows_paste().then(|| paste(shape, materials)).flatten() {
         let mut node = Node::named("Solder paste");
         node.mesh = Some(document.mesh(mesh));
         nodes.push(document.node(node));

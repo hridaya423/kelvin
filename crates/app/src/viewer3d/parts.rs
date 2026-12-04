@@ -1,0 +1,100 @@
+use std::path::Path;
+
+use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::project::{user_settings_dir, Project};
+use serde_json::{Value, json};
+
+use crate::dialogs::session_only;
+use crate::shell::State;
+
+const FILE: &str = "kelvin.json";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parts {
+    pub fill_missing: bool,
+    pub hide_synthesized: bool,
+}
+
+impl Parts {
+    pub fn synthesized(self) -> bool {
+        self.fill_missing && !self.hide_synthesized
+    }
+
+    pub fn showing_synthesized() -> Parts {
+        Parts { fill_missing: true, hide_synthesized: false }
+    }
+
+    pub fn model_cache(self, project: Option<&Project>, board_dir: &Path) -> ModelCache {
+        let cache = ModelCache::new(project, board_dir);
+        if self.fill_missing { cache.with_installed_libraries() } else { cache }
+    }
+}
+
+fn read(dir: &Path) -> Result<Value, String> {
+    let path = dir.join(FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON ({error}); fix or delete it", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+pub fn load(dir: &Path) -> Parts {
+    let settings = read(dir).unwrap_or_else(|_| json!({}));
+    let flag = |pointer: &str| settings.pointer(pointer).and_then(Value::as_bool).unwrap_or(false);
+    Parts { fill_missing: flag("/missing_models/fill"), hide_synthesized: flag("/missing_models/hide_synthesized") }
+}
+
+pub fn save(dir: &Path, parts: Parts) -> Result<(), String> {
+    let mut settings = read(dir)?;
+    settings["missing_models"] = json!({ "fill": parts.fill_missing, "hide_synthesized": parts.hide_synthesized });
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = dir.join(FILE);
+    std::fs::write(&path, serde_json::to_string_pretty(&settings).expect("a JSON value serializes")).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub fn at_start() -> Parts {
+    if session_only() {
+        return Parts::default();
+    }
+    user_settings_dir().map_or_else(Parts::default, |dir| load(&dir))
+}
+
+impl State {
+    pub fn set_missing_model_parts(&mut self, parts: Parts) {
+        if self.viewer3d.parts == parts {
+            return;
+        }
+        self.viewer3d.parts = parts;
+        self.viewer3d.forget_models();
+        self.set_selection(self.selected.clone());
+        if !session_only()
+            && let Some(dir) = user_settings_dir()
+            && let Err(error) = save(&dir, parts)
+        {
+            self.toast("3D view", format!("The choice could not be saved: {error}"), false);
+        }
+        self.start_3d_build(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kicad_behaviour_is_the_default_and_the_choice_keeps_other_settings() {
+        let dir = std::env::temp_dir().join(format!("kelvin-parts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(load(&dir), Parts::default());
+        assert!(!load(&dir).synthesized());
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        std::fs::write(dir.join(FILE), r#"{"appearance":{"theme":"dark"}}"#).expect("settings");
+        let chosen = Parts { fill_missing: true, hide_synthesized: true };
+        save(&dir, chosen).expect("saved");
+        assert_eq!(load(&dir), chosen);
+        assert!(!chosen.synthesized());
+        assert_eq!(read(&dir).expect("json")["appearance"]["theme"], "dark");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

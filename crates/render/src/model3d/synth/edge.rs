@@ -91,6 +91,7 @@ pub fn d_sub(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()
 }
 
 pub fn coax(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
+    builder.estimate();
     let body = local.body()?;
     let [w, h] = body.size();
     let finish = if name.has("bnc") || local.value.to_ascii_lowercase().contains("bnc") { palette::STEEL } else { palette::GOLD };
@@ -123,7 +124,10 @@ pub fn coax(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
 
 pub fn cage(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let facing = facing(local)?;
-    let tall = name.labelled("H").unwrap_or(if name.has("qsfp") { 9.5 } else { 9.8 });
+    let tall = name.labelled("H").unwrap_or_else(|| {
+        builder.estimate();
+        if name.has("qsfp") { 9.5 } else { 9.8 }
+    });
     let width = facing.width;
     let depth = facing.far - facing.near;
     slab(builder, palette::STEEL, &facing, [facing.near, facing.far], width, [0.05, tall], 0.35);
@@ -150,6 +154,7 @@ pub fn resistor_network(builder: &mut Builder, local: &Local, name: &Name<'_>) -
     let row = Rect::around(pads.iter().map(|pad| pad.at))?;
     let along_x = row.width() >= row.height();
     let length = if along_x { row.width() } else { row.height() } + 2.2;
+    builder.estimate();
     let thick = name.labelled("W").unwrap_or(2.3);
     let centre = row.center();
     let size = if along_x { [length, thick] } else { [thick, length] };

@@ -38,7 +38,7 @@ fn post(builder: &mut Builder, frame: &Frame, at: V2f, side: f32, z0: f32, z1: f
 }
 
 pub fn pin_header(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
-    let surface = name.has("_smd");
+    let surface = name.has("_smd") || local.electrical().all(|pad| !pad.through_hole);
     let pads: Vec<&LocalPad> = local.electrical().filter(|pad| surface != pad.through_hole).collect();
     if pads.is_empty() {
         return None;

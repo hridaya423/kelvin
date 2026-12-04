@@ -1,11 +1,17 @@
 use std::path::Path;
 
+use kelvin_engine::geom::shape_poly_set::ShapePolySet;
+use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::export::archive::unzip;
 use kelvin_engine::pcb::export::Reporter;
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::layer::{B_CU, B_MASK, B_PASTE, B_SILKS, F_CU, F_MASK, F_PASTE, F_SILKS};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::parse_board;
 use serde_json::Value;
 
-use super::{glb, Input, Options, Summary};
+use super::{board3d, glb, pcb3d, Input, Options, Summary};
 
 const LAYERS: &str = "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (15 \"B.Paste\" user) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user) (33 \"B.Fab\" user))";
 
@@ -127,4 +133,82 @@ fn a_board_without_an_outline_still_exports_and_says_so() {
     let (_, summary) = glb(&input, &Options::default(), &mut reporter).expect("a fallback slab");
     assert_eq!(summary.parts, 1);
     assert!(reporter.messages.iter().any(|(_, message)| message.contains("outline")));
+}
+
+fn archive(board: &Board, file: &Path) -> Vec<(String, Vec<u8>)> {
+    let input = Input { board, project: None, file, name: "test" };
+    let options = Options { synthesize: false, ..Options::default() };
+    let (bytes, _) = pcb3d(&input, &options, &mut Reporter::default()).expect("the archive is written");
+    unzip(&bytes).expect("a zip")
+}
+
+fn entry<'a>(entries: &'a [(String, Vec<u8>)], name: &str) -> &'a str {
+    let (_, data) = entries.iter().find(|(entry, _)| entry == name).unwrap_or_else(|| panic!("no entry {name}"));
+    std::str::from_utf8(data).expect("text")
+}
+
+#[test]
+fn the_plotted_layers_follow_the_board_in_memory_and_not_the_saved_file() {
+    let dir = std::env::temp_dir().join(format!("kelvin-pcb3d-live-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let file = dir.join("test.kicad_pcb");
+    let saved = board(&resistor("R1", "F", 110.0, 0.0));
+    std::fs::write(&file, kelvin_engine::pcb::write_board(&saved)).expect("the board is saved");
+    let edited = board(&format!("{}(gr_line (start 105 105) (end 125 105) (stroke (width 0.5) (type solid)) (layer \"F.SilkS\"))\n", resistor("R1", "F", 110.0, 0.0)));
+    let (before, after) = (archive(&saved, &file), archive(&edited, &file));
+    assert_eq!(entry(&before, "layers/F_Cu.svg").matches("<path").count(), entry(&after, "layers/F_Cu.svg").matches("<path").count());
+    assert!(entry(&after, "layers/F_SilkS.svg").len() > entry(&before, "layers/F_SilkS.svg").len(), "the unsaved silk line is plotted");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_archive_takes_an_open_board_text_boxes_and_pads_without_a_drill() {
+    let hole = "(footprint \"lib:pins\" (layer \"F.Cu\") (at 110 110)\n(property \"Reference\" \"J1\" (at 0 0 0) (layer \"F.Fab\") (effects (font (size 1 1) (thickness 0.15))))\n(pad \"1\" thru_hole rect (at 0 0) (size 0.5 0.5) (layers \"*.Cu\" \"*.Mask\")))\n";
+    let words = "(gr_text_box \"note\" (start 115 105) (end 125 112) (margins 0.5 0.5 0.5 0.5) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))) (border yes) (stroke (width 0.1) (type solid)))\n";
+    let text = format!("(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n(general (thickness 1.6))\n{LAYERS}\n{hole}{words})\n");
+    let board = parse_board(&text).expect("the board parses");
+    let entries = archive(&board, Path::new("open.kicad_pcb"));
+    let scene = entry(&entries, "pcb.wrl");
+    assert!(scene.len() < 200_000, "a 1 nm placeholder drill is no circle: {} bytes", scene.len());
+    assert!(entry(&entries, "layers/F_SilkS.svg").contains("<path"), "the text box is still plotted");
+    assert!(entry(&entries, "layers/bounds.toml").contains("size"));
+}
+
+fn exported_polygons(adapter: &BoardAdapter) -> Vec<(String, Vec<Vec<Vec<V2>>>)> {
+    let points = |set: &ShapePolySet| set.cpolygons().iter().map(|polygon| polygon.iter().map(|ring| ring.cpoints().to_vec()).collect()).collect();
+    let layers = [F_CU, B_CU, F_MASK, B_MASK, F_SILKS, B_SILKS, F_PASTE, B_PASTE].into_iter().map(|layer| (layer.name(), adapter.layers.layers_poly.get(&layer).map(points).unwrap_or_default()));
+    let plated = [("front plated", &adapter.layers.front_plated_copper_polys), ("back plated", &adapter.layers.back_plated_copper_polys)];
+    layers.chain(plated.map(|(name, set)| (name.to_string(), set.as_ref().map(points).unwrap_or_default()))).collect()
+}
+
+fn assert_both_paths_agree(board: &Board) {
+    let mut reporter = Reporter::default();
+    let mut adapter = board3d::adapter(board, None, false, &mut reporter).expect("the outer polygons");
+    let short = exported_polygons(&adapter);
+    adapter.outer_polygons_only = false;
+    let held = adapter.board.clone();
+    adapter.init_settings(&|index| footprint_bbox(&held, &held.footprints[index], true).unwrap_or_default(), &mut reporter).expect("the viewer layers");
+    for ((name, short), (_, full)) in short.iter().zip(&exported_polygons(&adapter)) {
+        assert!(short == full, "{name}: {} polygons against {}", short.len(), full.len());
+    }
+}
+
+#[test]
+fn the_short_layer_path_gives_the_polygons_of_the_3d_viewer() {
+    let copper = "(via (at 115 110) (size 2) (drill 1) (layers \"F.Cu\" \"B.Cu\"))\n(segment (start 110 110) (end 115 110) (width 0.4) (layer \"F.Cu\"))\n\
+        (gr_text \"K1\" (at 120 115) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n\
+        (gr_rect (start 104 104) (end 108 106) (stroke (width 0.2) (type solid)) (fill yes) (layer \"F.Mask\"))\n\
+        (gr_line (start 105 105) (end 107 105) (stroke (width 0.5) (type solid)) (layer \"F.Cu\"))\n";
+    assert_both_paths_agree(&board(&format!("{copper}{}{}", resistor("R1", "F", 110.0, 30.0), resistor("R2", "B", 120.0, 0.0))));
+}
+
+#[test]
+#[ignore = "builds the 3D layers of corpus boards under KELVIN_REF twice"]
+fn the_short_layer_path_agrees_on_corpus_boards() {
+    let root = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the corpus")).join("kicad/demos");
+    for file in ["pic_programmer/pic_programmer.kicad_pcb", "video/video.kicad_pcb", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"] {
+        let text = std::fs::read_to_string(root.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"));
+        assert_both_paths_agree(&parse_board(&text).expect("a corpus board"));
+        println!("{file}: the same polygons");
+    }
 }

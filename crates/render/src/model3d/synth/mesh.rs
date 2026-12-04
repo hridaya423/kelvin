@@ -76,6 +76,7 @@ impl Frame {
 #[derive(Default)]
 pub struct Builder {
     groups: Vec<(Finish, Vec<[V3; 3]>)>,
+    estimated: bool,
 }
 
 impl Builder {
@@ -88,6 +89,14 @@ impl Builder {
             }
         };
         &mut self.groups[index].1
+    }
+
+    pub fn estimate(&mut self) {
+        self.estimated = true;
+    }
+
+    pub fn estimated(&self) -> bool {
+        self.estimated
     }
 
     pub fn triangle(&mut self, finish: Finish, a: V3, b: V3, c: V3) {

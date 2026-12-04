@@ -4981,6 +4981,10 @@ Produce PCB")),
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
     ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-filled", |s| {
+        s.run(Action::View3d);
+        s.set_missing_model_parts(crate::shell::viewer3d::Parts::showing_synthesized());
+    }),
     ("3d-switcher", |s| {
         s.run(Action::View3d);
         s.use_preset_3d("legacy colors");

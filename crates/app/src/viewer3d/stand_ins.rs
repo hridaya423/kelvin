@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_render::model3d::synth::{self, StandIn};
@@ -10,19 +10,25 @@ use crate::shell::State;
 use crate::shell::model::StandInNote;
 use super::models_panel::ModelsPanel;
 
+pub(super) struct PanelStandIn {
+    key: (Vec<Model3d>, Vec<Option<String>>),
+    pub(super) found: Option<(&'static str, bool)>,
+}
+
 pub(super) fn apply(adapter: &mut BoardAdapter, cache: &mut ModelCache) -> std::io::Result<Vec<StandIn>> {
     let (display, made) = synth::with_stand_ins(&adapter.board, cache)?;
     adapter.board = std::sync::Arc::new(display);
     Ok(made)
 }
 
-pub(super) fn summary(stand_ins: &[StandIn], missing: &[(String, String)]) -> Option<(String, Vec<String>)> {
+pub(super) fn summary(stand_ins: &[&StandIn], missing: &[(String, String)]) -> Option<(String, Vec<String>)> {
     let tried = |reference: &str| missing.iter().find(|(owner, _)| owner == reference).map(|(_, path)| path.as_str());
     let mut lines: Vec<String> = stand_ins
         .iter()
-        .map(|part| match tried(&part.reference) {
-            Some(path) => format!("{}: synthesized {}, not found: {path}", part.reference, part.package.label()),
-            None => format!("{}: synthesized {}", part.reference, part.package.label()),
+        .map(|part| {
+            let height = if part.height_estimated { ", estimated height" } else { "" };
+            let lost = tried(&part.reference).map(|path| format!(", not found: {path}")).unwrap_or_default();
+            format!("{}: synthesized {}{height}{lost}", part.reference, part.package.label())
         })
         .collect();
     let lost: Vec<String> = missing.iter().filter(|(owner, _)| !stand_ins.iter().any(|part| part.reference == *owner)).map(|(owner, path)| format!("{owner}: {path}")).collect();
@@ -46,7 +52,21 @@ impl State {
         self.viewer3d.mark_synthesized = !self.viewer3d.mark_synthesized;
     }
 
-    pub(crate) fn panel_stand_in(&self, panel: &ModelsPanel) -> Option<&'static str> {
+    pub(super) fn refresh_panel_stand_in(&mut self) {
+        let Some(panel) = self.viewer3d.models_panel.as_deref() else { return };
+        let Some(models) = panel.models() else { return };
+        let lost: Vec<Option<String>> = models.iter().map(|model| self.model_not_found(&model.filename)).collect();
+        let key = (models, lost);
+        if panel.stand_in.as_ref().is_some_and(|known| known.key == key) {
+            return;
+        }
+        let found = self.find_panel_stand_in(panel, &key.0);
+        if let Some(panel) = self.viewer3d.models_panel.as_deref_mut() {
+            panel.stand_in = Some(PanelStandIn { key, found });
+        }
+    }
+
+    fn find_panel_stand_in(&self, panel: &ModelsPanel, models: &[Model3d]) -> Option<(&'static str, bool)> {
         let engine = self.engine.as_ref()?;
         let (path, board) = match &panel.document {
             Some(_) => (None, self.footprint_editor.board.as_ref()?),
@@ -57,9 +77,9 @@ impl State {
             None => board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint),
         };
         let mut footprint = Footprint::clone(found?);
-        footprint.models = panel.models()?;
+        footprint.models = models.to_vec();
         let cache = self.model_resolution(path.unwrap_or(Path::new("")));
-        synth::unresolved(board, &footprint, &cache?).map(|package| package.label())
+        synth::unresolved(board, &footprint, &cache?).map(|part| (part.package.label(), part.height_estimated))
     }
 
     fn model_resolution(&self, board_dir: &Path) -> Option<ModelCache> {
@@ -72,10 +92,11 @@ impl State {
         let (path, board) = engine.design().board.as_ref()?;
         let footprint = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
         let cache = self.model_resolution(path.parent().unwrap_or(Path::new("")))?;
-        let package = synth::unresolved(board, footprint, &cache)?;
+        let part = synth::unresolved(board, footprint, &cache)?;
+        let in_view = self.viewer3d.parts.synthesized();
         let base_path = cache.footprint_library_path(footprint);
         let tried = footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).find_map(|model| cache.not_found(&model.filename, &base_path));
-        Some(StandInNote { package: package.label(), tried })
+        Some(StandInNote { package: part.package.label(), height_estimated: part.height_estimated, in_view, tried })
     }
 }
 
@@ -87,11 +108,13 @@ mod tests {
 
     #[test]
     fn the_pill_counts_synthesized_parts_apart_from_models_nothing_replaced() {
-        let part = StandIn { footprint: 0, reference: "R1".into(), package: Package::PinHeader, file: "r.wrl".into() };
+        let part = StandIn { footprint: 0, reference: "R1".into(), package: Package::PinHeader, height_estimated: false, file: "r.wrl".into() };
         let missing = vec![("R1".to_owned(), "a.step".to_owned()), ("H1".to_owned(), "b.step".to_owned())];
-        let (title, lines) = summary(std::slice::from_ref(&part), &missing).expect("a pill");
+        let (title, lines) = summary(&[&part], &missing).expect("a pill");
         assert_eq!(title, "1 synthesized 3D part, 1 3D model not found");
         assert_eq!(lines, ["R1: synthesized pin header, not found: a.step", "H1: b.step"]);
+        let guessed = StandIn { package: Package::Relay, height_estimated: true, ..part };
+        assert_eq!(summary(&[&guessed], &[]).expect("a pill").1, ["R1: synthesized relay, estimated height"]);
         assert!(summary(&[], &[]).is_none());
     }
 }

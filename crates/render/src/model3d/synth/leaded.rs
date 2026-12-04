@@ -1,5 +1,5 @@
 use super::local::{Local, LocalPad, Rect};
-use super::marking::{print, shown};
+use super::marking::{print, reading, shown, Reading};
 use super::mesh::{circle, shift, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette;
@@ -9,42 +9,61 @@ pub struct Outline {
     pub height: f32,
     pub lead: f32,
     pub flat_leads: bool,
+    pub estimated: bool,
 }
 
-pub fn outline_of(name: &Name<'_>) -> Outline {
+fn sized(name: &Name<'_>, codes: &[&str]) -> bool {
+    codes.iter().any(|code| name.has(code))
+}
+
+pub fn outline_of(name: &Name<'_>, body: Rect, pins: usize) -> Outline {
+    let narrow = body.width().min(body.height());
+    let mut estimated = false;
     let (standoff, height, lead, flat_leads) = if name.has("tqfp") {
         (0.1, 1.1, 0.15, false)
     } else if name.has("lqfp") {
-        (0.1, 1.5, 0.15, false)
+        (0.1, 1.6, 0.15, false)
     } else if name.has("qfp") {
         (0.15, 2.1, 0.17, false)
-    } else if name.has("tssop") || name.has("htssop") {
-        (0.1, 1.1, 0.14, false)
-    } else if name.has("vssop") || name.has("msop") {
-        (0.1, 0.95, 0.13, false)
+    } else if name.has("tssop") {
+        (0.1, 1.2, 0.14, false)
+    } else if name.has("vssop") {
+        (0.1, 0.9, 0.13, false)
+    } else if name.has("msop") {
+        (0.1, 1.1, 0.13, false)
     } else if name.has("ssop") || name.has("qsop") {
-        (0.15, 1.65, 0.18, false)
-    } else if name.has("soij") || name.has("sow") || name.has("soic-16w") {
+        (0.15, if narrow >= 5.0 { 2.1 } else { 1.75 }, 0.18, false)
+    } else if name.has("soij") {
         (0.18, 2.35, 0.25, false)
-    } else if name.has("soic") || name.starts("so-") || name.starts("sop") || name.has("sop-") {
-        (0.15, 1.6, 0.22, false)
-    } else if name.has("sot-223") || name.has("sot223") {
-        (0.06, 1.7, 0.28, false)
-    } else if name.has("sot-89") || name.has("sot89") {
-        (0.02, 1.5, 0.35, true)
-    } else if name.has("tsot") || name.has("tsop6") {
+    } else if name.has("soic") || name.has("sow") || name.starts("so-") || name.starts("sop") || name.has("sop-") {
+        (0.15, if narrow >= 6.8 { 2.75 } else if narrow >= 5.0 { 2.2 } else { 1.75 }, 0.22, false)
+    } else if sized(name, &["sot-223", "sot223"]) {
+        (0.06, 1.8, 0.28, false)
+    } else if sized(name, &["sot-89", "sot89"]) {
+        (0.02, 1.55, 0.35, true)
+    } else if sized(name, &["tsot", "tsop6"]) {
         (0.06, 0.95, 0.13, false)
-    } else if name.has("sot-563") || name.has("sot-666") || name.has("sot563") || name.has("sot666") {
-        (0.02, 0.56, 0.1, true)
-    } else if name.has("sot-523") || name.has("sot-416") || name.has("sot-723") || name.has("sot-883") {
-        (0.03, 0.75, 0.1, false)
-    } else if name.has("sot-323") || name.has("sot-353") || name.has("sot-363") || name.has("sc-70") || name.has("sc70") {
-        (0.05, 0.95, 0.12, false)
+    } else if sized(name, &["sot-563", "sot-666", "sot563", "sot666"]) {
+        (0.02, 0.6, 0.1, true)
+    } else if sized(name, &["sot-523", "sot-416", "sot-723", "sot-883"]) {
+        (0.03, 0.8, 0.1, false)
+    } else if sized(name, &["sot-323", "sot-353", "sot-363", "sc-70", "sc70"]) {
+        (0.05, 1.1, 0.12, false)
+    } else if sized(name, &["sot-23w", "sot23w"]) {
+        (0.07, 1.0, 0.13, false)
+    } else if sized(name, &["sot-23-8", "sot23-8"]) {
+        (0.07, 1.2, 0.13, false)
+    } else if sized(name, &["sot-23-5", "sot-23-6", "sot23-5", "sot23-6"]) {
+        (0.1, 1.55, 0.13, false)
+    } else if sized(name, &["sot-23", "sot23"]) {
+        (0.07, 1.2, 0.13, false)
     } else {
-        (0.07, 1.1, 0.13, false)
+        estimated = true;
+        let height = if narrow >= 6.8 { 2.75 } else if narrow >= 3.4 { 1.75 } else if pins >= 5 { 1.55 } else { 1.2 };
+        (0.1, height, 0.15, false)
     };
-    let height = name.height().filter(|value| *value > 0.3 && *value < 6.0).unwrap_or(height);
-    Outline { standoff, height, lead, flat_leads }
+    let named = name.height().filter(|value| *value > 0.3 && *value < 6.0);
+    Outline { standoff, height: named.unwrap_or(height), lead, flat_leads, estimated: estimated && named.is_none() }
 }
 
 #[derive(Clone, Copy)]
@@ -110,6 +129,12 @@ pub fn dimple(builder: &mut Builder, local: &Local, body: Rect, z: f32) {
     builder.flat(palette::EPOXY_DIMPLE, &Frame::IDENTITY, &disc, z + 0.007);
 }
 
+fn rows_axis(local: &Local, body: Rect) -> Option<usize> {
+    let mut sides = local.electrical().filter_map(|pad| side_of(pad, body)).map(|side| usize::from(side.outward[0] != 0.0));
+    let first = sides.next()?;
+    sides.all(|side| side == first).then_some(first)
+}
+
 pub fn label(builder: &mut Builder, local: &Local, body: Rect, z: f32) {
     let [w, h] = body.size();
     if w.min(h) < 1.15 {
@@ -119,11 +144,8 @@ pub fn label(builder: &mut Builder, local: &Local, body: Rect, z: f32) {
     if text.is_empty() {
         return;
     }
-    let [cx, cy] = body.center();
-    let upright = h > w * 1.2;
-    let (long, short) = if upright { (h, w) } else { (w, h) };
+    let Reading { frame, long, short } = reading(local, body, rows_axis(local, body));
     let height = (short * 0.2).min(long * 1.35 / text.len() as f32).clamp(0.2, 1.4);
-    let frame = Frame::rotated([cx, cy, 0.0], if upright { std::f32::consts::FRAC_PI_2 } else { 0.0 });
     print(builder, palette::MARKING, &frame, [0.0, 0.0, z + 0.009], &text, height, [long * 0.78, short * 0.4]);
 }
 
@@ -169,7 +191,10 @@ fn lead_body(local: &Local) -> Option<Rect> {
 
 pub fn small_outline(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let body = lead_body(local)?;
-    let outline = outline_of(name);
+    let outline = outline_of(name, body, local.electrical().count());
+    if outline.estimated {
+        builder.estimate();
+    }
     if !leads_for(builder, local, body, &outline) {
         return None;
     }
@@ -244,8 +269,10 @@ pub fn dual_inline(builder: &mut Builder, local: &Local) -> Option<()> {
     let dot: Vec<[V2f; 3]> = super::mesh::triangulate(&shift(&circle(0.42, 20), [start[0].signum() * (width / 2.0 - 1.05), end * (length / 2.0 - 1.9)]));
     builder.flat(palette::EPOXY_DIMPLE, &frame, &dot, top + 0.008);
     let text = shown(&local.value);
-    let turned = Frame { origin: frame.origin, x: frame.y, y: frame.x.map(|v| -v), z: frame.z };
-    print(builder, palette::MARKING, &turned, [0.0, 0.0, top + 0.009], &text, (width * 0.24).min(1.6), [length * 0.66, width * 0.34]);
+    let size: V2f = if vertical { [width, length] } else { [length, width] };
+    let moulded = Rect { min: [centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0], max: [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0] };
+    let marked = reading(local, moulded, Some(usize::from(vertical)));
+    print(builder, palette::MARKING, &marked.frame, [0.0, 0.0, top + 0.009], &text, (width * 0.24).min(1.6), [length * 0.66, width * 0.34]);
     let shoulder = base + 1.55;
     for pad in &pads {
         let at = to_local(pad.at);

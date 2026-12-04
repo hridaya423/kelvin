@@ -151,6 +151,8 @@ pub struct Selection {
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct StandInNote {
     pub package: &'static str,
+    pub height_estimated: bool,
+    pub in_view: bool,
     pub tried: Option<String>,
 }
 

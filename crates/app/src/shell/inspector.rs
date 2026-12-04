@@ -320,10 +320,8 @@ impl State {
     }
 }
 
-const STAND_IN_H: f32 = space::ROW_H * 2.0 + 4.0;
-
 fn stand_in_height(sel: &Selection) -> f32 {
-    if sel.stand_in.is_some() { STAND_IN_H } else { 0.0 }
+    sel.stand_in.as_ref().map_or(0.0, |note| space::ROW_H * if note.height_estimated { 3.0 } else { 2.0 } + 4.0)
 }
 
 fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
@@ -331,20 +329,24 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
         Some(path) => format!("The 3D model was not found: {path}."),
         None => "The footprint names no 3D model.".to_owned(),
     };
-    let help = format!("{missing} Kelvin built this {} from the pads, the outlines, the footprint name and the value. Check its height before a mechanical fit. Press to highlight every synthesized part in the 3D view.", note.package);
-    let marked = s.viewer3d.mark_synthesized;
+    let height = if note.height_estimated { "Its height is an estimate: nothing in the footprint gives it." } else { "Its height follows the package standard or the footprint name." };
+    let press = if note.in_view { "Press to highlight every synthesized part in the 3D view." } else { "The KiCad view leaves it out. Studio exports include it. Press to show it in the 3D view." };
+    let help = format!("{missing} Kelvin builds this {} from the pads, the outlines, the footprint name and the value. {height} {press}", note.package);
+    let in_view = note.in_view;
+    let marked = in_view && s.viewer3d.mark_synthesized;
     let name = row()
         .h(space::ROW_H)
         .gap(8.0)
         .items_center()
         .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.warning))
-        .child(text(format!("Synthesized 3D: {}", note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0));
+        .child(text(format!("{}: {}", if note.in_view { "Synthesized 3D" } else { "No 3D model" }, note.package)).font(ty::LABEL).color(c.ink).truncate().shrink().min_w(0.0));
+    let estimated = note.height_estimated.then(|| row().h(space::ROW_H).pl(16.0).items_center().child(text("Estimated height").font(ty::LABEL).color(c.ink)));
     let highlight = row()
         .h(space::ROW_H)
         .pl(16.0)
         .gap(8.0)
         .items_center()
-        .child(text("Highlight in the 3D view").font(ty::LABEL).color(c.ink_muted))
+        .child(text(if note.in_view { "Highlight in the 3D view" } else { "Show in the 3D view" }).font(ty::LABEL).color(c.ink_muted))
         .child(spacer())
         .child(switch(Some(marked), c));
     col()
@@ -360,8 +362,12 @@ fn stand_in_row(s: &State, note: &StandInNote, c: &Colors) -> El {
         .role("button")
         .label("Synthesized 3D part")
         .help(help)
-        .on_press(|s: &mut State| s.toggle_synthesized_marks())
+        .on_press(move |s: &mut State| match in_view {
+            true => s.toggle_synthesized_marks(),
+            false => s.set_missing_model_parts(crate::shell::viewer3d::Parts::showing_synthesized()),
+        })
         .child(name)
+        .children(estimated)
         .child(highlight)
 }
 

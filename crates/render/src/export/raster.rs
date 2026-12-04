@@ -87,7 +87,7 @@ fn deposit(row: &mut [f32], x0: f32, x1: f32, area: f32) {
     }
 }
 
-pub fn coverage(set: &ShapePolySet, grid: &Grid) -> Vec<f32> {
+pub fn coverage(set: &ShapePolySet, grid: &Grid) -> Vec<u8> {
     let edges = edges(set, grid);
     let bands = grid.height.div_ceil(BAND_ROWS);
     let mut in_band: Vec<Vec<Edge>> = vec![Vec::new(); bands];
@@ -101,7 +101,7 @@ pub fn coverage(set: &ShapePolySet, grid: &Grid) -> Vec<f32> {
             band.push(edge);
         }
     }
-    let mut out = vec![0.0f32; grid.width * grid.height];
+    let mut out = vec![0u8; grid.width * grid.height];
     out.par_chunks_mut(grid.width * BAND_ROWS).zip(in_band).enumerate().for_each(|(band, (pixels, edges))| {
         let rows = pixels.len() / grid.width;
         let mut accumulated = vec![0.0f32; (grid.width + 1) * rows];
@@ -126,7 +126,7 @@ pub fn coverage(set: &ShapePolySet, grid: &Grid) -> Vec<f32> {
             let mut sum = 0.0;
             for (pixel, value) in line.iter_mut().zip(&accumulated[row * (grid.width + 1)..]) {
                 sum += value;
-                *pixel = sum.abs().min(1.0);
+                *pixel = (sum.abs().min(1.0) * 255.0 + 0.5) as u8;
             }
         }
     });
@@ -137,6 +137,10 @@ pub fn coverage(set: &ShapePolySet, grid: &Grid) -> Vec<f32> {
 mod tests {
     use super::*;
     use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
+
+    fn area(pixels: &[u8]) -> f32 {
+        pixels.iter().map(|&value| f32::from(value) / 255.0).sum()
+    }
 
     fn ring(points: &[(i32, i32)]) -> ShapeLineChain {
         let mut chain = ShapeLineChain::new();
@@ -154,7 +158,7 @@ mod tests {
         let mut set = ShapePolySet::new();
         set.add_outline(&ring(&[(10, 10), (10, 70), (90, 70), (90, 10)]));
         set.add_hole(&ring(&[(20, 20), (30, 20), (30, 30), (20, 30)]), 0);
-        let total: f32 = coverage(&set, &grid).iter().sum();
+        let total = area(&coverage(&set, &grid));
         assert!((total - 4_700.0).abs() < 0.5, "{total}");
     }
 
@@ -164,8 +168,8 @@ mod tests {
         let mut set = ShapePolySet::new();
         set.add_outline(&ring(&[(-5, -5), (15, -5), (-5, 15)]));
         let pixels = coverage(&set, &grid);
-        let total: f32 = pixels.iter().sum();
+        let total = area(&pixels);
         assert!((total - 50.0).abs() < 0.5, "{total}");
-        assert!((pixels[9] - 0.5).abs() < 0.01);
+        assert!(pixels[9].abs_diff(128) <= 1);
     }
 }

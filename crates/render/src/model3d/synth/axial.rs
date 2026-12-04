@@ -130,6 +130,9 @@ pub fn axial(builder: &mut Builder, local: &Local, name: &Name<'_>, kind: Axial)
     if span < 0.5 || !first.through_hole {
         return None;
     }
+    if name.labelled("D").is_none() {
+        builder.estimate();
+    }
     let default_diameter = match kind {
         Axial::GlassDiode => 2.0,
         Axial::PlasticDiode => 2.7,

@@ -174,7 +174,9 @@ const MISSING_LISTED: usize = 12;
 
 fn missing_models(s: &State) -> Option<El> {
     let built = s.viewer3d.built.as_ref()?;
-    let (title, mut lines) = super::stand_ins::summary(&built.stand_ins, &built.missing)?;
+    let board = &built.adapter.board;
+    let shown: Vec<_> = built.stand_ins.iter().filter(|part| built.adapter.is_footprint_shown(&board.footprints[part.footprint])).collect();
+    let (title, mut lines) = super::stand_ins::summary(&shown, &built.missing)?;
     if lines.len() > MISSING_LISTED {
         let more = lines.len() - MISSING_LISTED;
         lines.truncate(MISSING_LISTED);
@@ -190,7 +192,7 @@ fn missing_models(s: &State) -> Option<El> {
         .label(title.clone())
         .child(el().size(8.0, 8.0).radius(crate::theme::radius::FULL).fill(c.warning))
         .child(text(title).font(ty::LABEL).color(c.ink));
-    if !built.stand_ins.is_empty() {
+    if !shown.is_empty() {
         let action = if marked { "Press to stop highlighting the synthesized parts." } else { "Press to highlight the synthesized parts." };
         lines.push(action.to_owned());
         pill = pill

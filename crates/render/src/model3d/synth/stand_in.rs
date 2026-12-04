@@ -1,8 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use kelvin_engine::geom::mmh3_hash::Mmh3Hash;
 use kelvin_engine::pcb::board::Board;
@@ -15,12 +16,14 @@ use super::{is_missing, synthesize, Package};
 
 const WRL_UNIT_MM: f32 = 2.54;
 const CREASE_ANGLE: f32 = 0.698;
+const CACHE_LIMIT_BYTES: u64 = 64 << 20;
 
 #[derive(Clone, Debug)]
 pub struct StandIn {
     pub footprint: usize,
     pub reference: String,
     pub package: Package,
+    pub height_estimated: bool,
     pub file: PathBuf,
 }
 
@@ -34,6 +37,7 @@ pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) ->
     let mut display = board.clone();
     let mut made = Vec::new();
     let mut written: HashMap<String, PathBuf> = HashMap::new();
+    let mut grew = false;
     for (index, footprint) in board.footprints.iter().enumerate() {
         let base_path = cache.footprint_library_path(footprint);
         let installed: Vec<(usize, String)> = footprint
@@ -54,29 +58,56 @@ pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) ->
         let file = match written.get(&text) {
             Some(file) => file.clone(),
             None => {
-                let file = store(dir, &text)?;
+                let (file, new) = store(dir, &text)?;
+                grew |= new;
                 written.insert(text, file.clone());
                 file
             }
         };
         display.footprints[index].models.push(Model3d { filename: file.to_string_lossy().into_owned(), offset: [0.0; 3], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true });
-        made.push(StandIn { footprint: index, reference: footprint.reference().to_string(), package: part.package, file });
+        made.push(StandIn { footprint: index, reference: footprint.reference().to_string(), package: part.package, height_estimated: part.height_estimated, file });
+    }
+    if grew {
+        prune(dir, &written.values().collect(), CACHE_LIMIT_BYTES)?;
     }
     Ok((display, made))
 }
 
-fn store(dir: &Path, text: &str) -> io::Result<PathBuf> {
+fn store(dir: &Path, text: &str) -> io::Result<(PathBuf, bool)> {
     let mut hash = Mmh3Hash::new(0xA1B2_C3D4);
     hash.add_data(text.as_bytes());
     let file = dir.join(format!("synth_{}.wrl", hash.digest().to_string_hex()));
     if fs::read(&file).is_ok_and(|bytes| bytes == text.as_bytes()) {
-        return Ok(file);
+        fs::File::options().append(true).open(&file)?.set_modified(SystemTime::now())?;
+        return Ok((file, false));
     }
     fs::create_dir_all(dir)?;
     let partial = file.with_extension(format!("wrl.{}.part", std::process::id()));
     fs::write(&partial, text)?;
     fs::rename(&partial, &file)?;
-    Ok(file)
+    Ok((file, true))
+}
+
+pub(super) fn prune(dir: &Path, keep: &HashSet<&PathBuf>, limit: u64) -> io::Result<()> {
+    let mut stored: Vec<(SystemTime, u64, PathBuf)> = fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with("synth_") && name.ends_with(".wrl")))
+        .filter_map(|entry| {
+            let data = entry.metadata().ok()?;
+            Some((data.modified().ok()?, data.len(), entry.path()))
+        })
+        .collect();
+    let mut total: u64 = stored.iter().map(|(_, size, _)| size).sum();
+    stored.sort();
+    for (_, size, path) in stored {
+        if total <= limit {
+            break;
+        }
+        if !keep.contains(&path) && fs::remove_file(&path).is_ok() {
+            total -= size;
+        }
+    }
+    Ok(())
 }
 
 fn welded(mesh: &SMesh) -> (Vec<[f32; 3]>, Vec<u32>) {

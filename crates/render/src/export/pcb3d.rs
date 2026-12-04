@@ -4,21 +4,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kelvin_engine::jobs::{DrillMarks, ExportPcb3d, ExportPcbSvg, Job, LayerRef, MillimetresInFile, SvgGenMode, VrmlUnits};
+use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::jobs::{DrillMarks, ExportPcb3d, ExportPcbSvg, LayerRef, MillimetresInFile, SvgGenMode, VrmlUnits};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_bbox::board_edges_bbox;
 use kelvin_engine::pcb::export::archive::zip;
 use kelvin_engine::pcb::export::vrml::board_vrml_text;
 use kelvin_engine::pcb::export::{DateTime, Reporter};
 use kelvin_engine::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE};
+use kelvin_engine::pcb::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, B_MASK, B_PASTE, B_SILKS, F_CU, F_MASK, F_PASTE, F_SILKS};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp};
 use kelvin_engine::pcb::padstack::{DrillShape, PadShape};
+use kelvin_engine::pcb::plot::jobs;
 use kelvin_engine::pcb::plot::pcbplot::build_plot_file_name;
 use kelvin_engine::pcb::setup::StackupItemType;
+use kelvin_engine::pcb::units::mm_to_iu;
 
-use super::{model_cache, ExportError, Input, Options};
+use super::{model_cache, sanitize, ExportError, Input, Options};
 use crate::model3d::synth;
 
 const SVG_MARGIN_MM: f64 = 1.0;
@@ -93,7 +97,7 @@ fn framed(svg: &str, top_left: [f64; 2], size: [f64; 2]) -> Option<String> {
     Some(format!("{}{tag}{}", &svg[..start], &svg[end..]))
 }
 
-fn plot(input: &Input, board: &Board, directory: &Path) -> Result<Vec<(&'static str, String)>, ExportError> {
+fn plot(input: &Input, directory: &Path) -> Result<Vec<(&'static str, String)>, ExportError> {
     let mut job = ExportPcbSvg::default();
     job.plot.filename = input.file.to_string_lossy().into_owned();
     job.plot.plot_layer_sequence = LAYERS.iter().map(|(_, layer)| LayerRef::Id(i64::from(layer.0))).collect();
@@ -102,14 +106,16 @@ fn plot(input: &Input, board: &Board, directory: &Path) -> Result<Vec<(&'static 
     job.plot.black_and_white = true;
     job.gen_mode = SvgGenMode::Multi;
     job.base.output_path = format!("{}{}", directory.to_string_lossy(), std::path::MAIN_SEPARATOR);
-    let outcome = kelvin_engine::pcb::plot::jobs::run(&Job::ExportPcbSvg(job)).ok_or_else(|| ExportError::Files("no SVG plotter".into()))?;
+    let loaded = jobs::loaded_from(input.board.clone(), input.file, input.project.map(|project| project.file.clone()));
+    let stem = loaded.file.name();
+    let outcome = jobs::export_svg_of(&job, loaded);
     if outcome.code != 0 {
         return Err(ExportError::Files(format!("the layers could not be plotted: {}", outcome.reporter.messages.iter().map(|(_, message)| message.trim()).collect::<Vec<_>>().join("; "))));
     }
     LAYERS
         .iter()
         .map(|&(name, layer)| {
-            let path = build_plot_file_name(input.name, directory, &board.layer_name(layer), "svg");
+            let path = build_plot_file_name(&stem, directory, &input.board.layer_name(layer), "svg");
             let svg = fs::read_to_string(&path).map_err(|error| ExportError::Files(format!("{}: {error}", path.display())))?;
             Ok((name, svg))
         })
@@ -264,6 +270,18 @@ fn marked_boards(board: &Board) -> Vec<(String, String)> {
     out
 }
 
+fn frame(board: &Board) -> Box2I {
+    let edges = board_edges_bbox(board);
+    if edges.width() > 0 && edges.height() > 0 {
+        return edges;
+    }
+    let mut bounds = compute_bounding_box(board, &BoardVisibility::default(), false, true);
+    if bounds.width() <= 0 || bounds.height() <= 0 {
+        bounds.inflate(mm_to_iu(10.0), mm_to_iu(10.0));
+    }
+    bounds
+}
+
 pub fn pcb3d(input: &Input, options: &Options, reporter: &mut Reporter) -> Result<(Vec<u8>, Pcb3dSummary), ExportError> {
     let mut summary = Pcb3dSummary::default();
     let mut cache = model_cache(input);
@@ -274,15 +292,12 @@ pub fn pcb3d(input: &Input, options: &Options, reporter: &mut Reporter) -> Resul
     } else {
         input.board.clone()
     };
-    let bounds = board_edges_bbox(&board);
-    if bounds.width() <= 0 || bounds.height() <= 0 {
-        return Err(ExportError::NoOutline);
-    }
+    let bounds = frame(&board);
     let top_left = [f64::from(bounds.left()) / 1e6 - SVG_MARGIN_MM, f64::from(bounds.top()) / 1e6 - SVG_MARGIN_MM];
     let size = [bounds.width() as f64 / 1e6 + 2.0 * SVG_MARGIN_MM, bounds.height() as f64 / 1e6 + 2.0 * SVG_MARGIN_MM];
     summary.size_mm = size;
     let staging = Staging::new().map_err(written)?;
-    let mut scene = vrml(input, &board, options, &staging.0.join("pcb.wrl"), reporter)?;
+    let mut scene = vrml(input, &sanitize::for_vrml(&board), options, &staging.0.join("pcb.wrl"), reporter)?;
     let mut entries: Vec<(String, Vec<u8>)> = ["components/", "layers/", "boards/"].map(|name| (name.to_string(), Vec::new())).into();
     let components = staging.0.join("components");
     if components.is_dir() {
@@ -299,7 +314,7 @@ pub fn pcb3d(input: &Input, options: &Options, reporter: &mut Reporter) -> Resul
         }
     }
     entries.push(("pcb.wrl".into(), scene.into_bytes()));
-    for (name, svg) in plot(input, input.board, &staging.0.join("plots"))? {
+    for (name, svg) in plot(input, &staging.0.join("plots"))? {
         let svg = framed(&svg, top_left, size).ok_or_else(|| ExportError::Files(format!("{name}.svg has no svg element")))?;
         entries.push((format!("layers/{name}.svg"), svg.into_bytes()));
     }

@@ -24,6 +24,9 @@ pub fn electrolytic_can(builder: &mut Builder, local: &Local, name: &Name<'_>) -
     let (positive, negative) = pair(local)?;
     let centre = centre_of(local)?;
     let diameter = name.labelled("D").or_else(|| local.fab.map(|fab| fab.width().max(fab.height()))).unwrap_or(6.3).clamp(3.0, 40.0);
+    if name.labelled("H").is_none() {
+        builder.estimate();
+    }
     let tall = name.labelled("H").unwrap_or_else(|| match diameter {
         d if d <= 4.2 => 7.0,
         d if d <= 6.6 => 11.0,
@@ -79,7 +82,10 @@ pub fn surface_electrolytic(builder: &mut Builder, local: &Local, name: &Name<'_
         Some((d.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
     });
     let side = body.width().min(body.height());
-    let (diameter, tall) = measured.unwrap_or((side * 0.95, side * 0.9));
+    let (diameter, tall) = measured.unwrap_or_else(|| {
+        builder.estimate();
+        (side * 0.95, side * 1.25)
+    });
     let centre = body.center();
     let angle = (negative.at[1] - positive.at[1]).atan2(negative.at[0] - positive.at[0]);
     let frame = Frame::rotated([centre[0], centre[1], 0.0], angle);
@@ -109,6 +115,9 @@ pub fn surface_electrolytic(builder: &mut Builder, local: &Local, name: &Name<'_
 
 pub fn disc_capacitor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let (first, second) = pair(local)?;
+    if name.labelled("D").is_none() {
+        builder.estimate();
+    }
     let diameter = name.labelled("D").or_else(|| local.fab.map(|fab| fab.width().max(fab.height()))).unwrap_or(5.0).clamp(2.0, 30.0);
     let thickness = name.labelled("W").unwrap_or(diameter * 0.45).clamp(1.0, 12.0);
     let centre = centre_of(local)?;
@@ -133,7 +142,10 @@ pub fn disc_capacitor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> 
 
 pub fn box_capacitor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let body = local.body()?;
-    let height = name.labelled("H").unwrap_or((body.width().min(body.height()) * 1.8).clamp(3.0, 20.0));
+    let height = name.labelled("H").unwrap_or_else(|| {
+        builder.estimate();
+        (body.width().min(body.height()) * 1.8).clamp(3.0, 20.0)
+    });
     builder.body(palette::FILM_YELLOW, &Frame::IDENTITY, body.center(), body.size(), [0.25, height], 0.45, 0.35);
     let [cx, cy] = body.center();
     let upright = body.height() > body.width();
@@ -149,9 +161,18 @@ pub fn box_capacitor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> O
 pub fn through_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let (cathode, anode) = pair(local)?;
     let centre = [(cathode.at[0] + anode.at[0]) / 2.0, (cathode.at[1] + anode.at[1]) / 2.0];
-    let diameter = name.labelled("D").unwrap_or(5.0).clamp(1.5, 20.0);
+    let diameter = name.labelled("D").or_else(|| name.leading_millimetres()).unwrap_or(5.0).clamp(1.5, 20.0);
     let radius = diameter / 2.0;
-    let tall = name.labelled("H").unwrap_or(if diameter >= 4.5 { diameter + 3.6 } else { diameter + 2.2 });
+    let body_height = if diameter >= 4.5 { diameter + 3.6 } else { diameter + 2.2 };
+    let (tall, lift) = match name.labelled("H") {
+        Some(height) => (height, 0.0),
+        None => {
+            builder.estimate();
+            let stock = [(3.5, 8.3), (5.5, 11.6), (8.5, 14.0), (30.0, 16.5)];
+            let mounted = stock.iter().find(|(limit, _)| diameter <= *limit).map_or(body_height, |(_, top)| *top);
+            (body_height, (mounted - body_height).max(0.0))
+        }
+    };
     let lens = lens_for(name, &local.value);
     let toward = (cathode.at[1] - anode.at[1]).atan2(cathode.at[0] - anode.at[0]);
     let flange = radius + 0.42;
@@ -160,7 +181,7 @@ pub fn through_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opt
         .into_iter()
         .map(|p| [p[0].min(flat), p[1]])
         .collect();
-    let frame = Frame::rotated([centre[0], centre[1], 0.0], toward);
+    let frame = Frame::rotated([centre[0], centre[1], lift], toward);
     builder.loft(lens, &frame, &[(outline.clone(), 0.05), (outline, 1.0)], true, true);
     let shoulder = tall - radius;
     let mut profile = vec![[radius, 0.98], [radius, shoulder]];
@@ -168,18 +189,21 @@ pub fn through_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opt
         let a = std::f32::consts::FRAC_PI_2 * step as f32 / 9.0;
         profile.push([radius * a.cos(), shoulder + radius * a.sin()]);
     }
-    builder.revolve(lens, &Frame::at([centre[0], centre[1], 0.0]), &profile, 36);
-    builder.boxed(palette::STEEL, &Frame::rotated([centre[0], centre[1], 0.0], toward), [-0.15, -0.22, 1.2], [radius * 0.55, 0.22, shoulder * 0.62]);
+    builder.revolve(lens, &Frame::at([centre[0], centre[1], lift]), &profile, 36);
+    builder.boxed(palette::STEEL, &Frame::rotated([centre[0], centre[1], lift], toward), [-0.15, -0.22, 1.2], [radius * 0.55, 0.22, shoulder * 0.62]);
     let wire = 0.25;
     for pad in [cathode, anode] {
-        leg(builder, local, [pad.at[0], pad.at[1], 0.5], pad.at, wire);
+        leg(builder, local, [pad.at[0], pad.at[1], lift + 0.5], pad.at, wire);
     }
     Some(())
 }
 
 pub fn rectangular_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let body: Rect = local.body()?;
-    let height = name.labelled("H").unwrap_or(6.0);
+    let height = name.labelled("H").unwrap_or_else(|| {
+        builder.estimate();
+        7.0
+    });
     builder.body(lens_for(name, &local.value), &Frame::IDENTITY, body.center(), body.size(), [0.1, height], 0.35, 0.3);
     for pad in local.electrical().filter(|pad| pad.through_hole) {
         leg(builder, local, [pad.at[0], pad.at[1], 0.4], pad.at, 0.25);
@@ -189,7 +213,10 @@ pub fn rectangular_led(builder: &mut Builder, local: &Local, name: &Name<'_>) ->
 
 pub fn chip_axis_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let axis = two_pin_axis(local, name)?;
-    let height = name.height().unwrap_or_else(|| (axis.width * 0.7).clamp(0.4, 1.6));
+    let height = name.height().unwrap_or_else(|| {
+        builder.estimate();
+        (axis.width * 0.7).clamp(0.6, 2.0)
+    });
     builder.body(palette::LED_BASE, &axis.frame, [0.0, 0.0], [axis.length, axis.width], [0.0, height * 0.6], 0.15, 0.08);
     builder.body(lens_for(name, &local.value), &axis.frame, [0.0, 0.0], [axis.length * 0.62, axis.width * 0.78], [height * 0.6, height], 0.2, 0.12);
     for pad in local.electrical().filter(|pad| !pad.through_hole) {
@@ -202,7 +229,10 @@ pub fn chip_axis_led(builder: &mut Builder, local: &Local, name: &Name<'_>) -> O
 pub fn drum_inductor(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let centre = centre_of(local)?;
     let diameter = name.labelled("D").or_else(|| local.fab.map(|fab| fab.width().min(fab.height()))).unwrap_or(7.0).clamp(2.0, 30.0);
-    let tall = name.labelled("H").unwrap_or(diameter * 0.9);
+    let tall = name.labelled("H").unwrap_or_else(|| {
+        builder.estimate();
+        diameter * 1.1
+    });
     let radius = diameter / 2.0;
     let frame = Frame::at([centre[0], centre[1], 0.0]);
     let flange = (tall * 0.18).max(0.4);

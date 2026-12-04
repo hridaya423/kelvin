@@ -8,7 +8,7 @@ use kelvin_render::export::{self, Input, Options, Pcb3dSummary, Summary};
 
 use crate::cli::Outcome;
 
-const GLB_USAGE: &str = "usage: kelvin pcb export glb --studio [-o FILE] [-f] [--no-components] [--no-synth] [--no-paste] [--include-dnp] [--px-per-mm N] BOARD";
+const GLB_USAGE: &str = "usage: kelvin pcb export glb --studio [-o FILE] [-f] [--no-components] [--no-synth] [--paste | --no-paste] [--include-dnp] [--px-per-mm N] BOARD";
 const PCB3D_USAGE: &str = "usage: kelvin pcb export pcb3d [-o FILE] [-f] [--no-synth] [--include-dnp] BOARD";
 const LISTED_MISSING: usize = 20;
 
@@ -33,7 +33,8 @@ fn parse(args: &[String], extension: &str, usage: &str) -> Result<Request, Strin
             "-f" | "--force" => force = true,
             "--no-components" => options.components = false,
             "--no-synth" => options.synthesize = false,
-            "--no-paste" => options.paste = false,
+            "--paste" => options.paste = Some(true),
+            "--no-paste" => options.paste = Some(false),
             "--include-dnp" => options.include_dnp = true,
             "--px-per-mm" => {
                 let value: f64 = rest.next().and_then(|text| text.parse().ok()).ok_or(usage)?;
@@ -131,7 +132,7 @@ pub fn run_pcb3d(args: &[String]) -> Outcome {
         Ok(request) => request,
         Err(message) => return failure(message),
     };
-    if !request.options.components || !request.options.paste || request.options.pixels_per_mm != Options::default().pixels_per_mm {
+    if !request.options.components || request.options.paste.is_some() || request.options.pixels_per_mm != Options::default().pixels_per_mm {
         return failure(PCB3D_USAGE.into());
     }
     let started = Instant::now();

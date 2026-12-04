@@ -2,6 +2,7 @@ use super::axial::{self, Axial};
 use super::batteries;
 use super::chips::{self, Chip};
 use super::edge;
+use super::geometry;
 use super::hardware;
 use super::headers;
 use super::leaded;
@@ -53,7 +54,24 @@ pub enum Package {
     ResistorNetwork,
     Cage,
     BatteryHolder,
+    Relay,
+    PowerModule,
+    Buzzer,
     Block,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Basis {
+    Library,
+    Name,
+    Geometry,
+    Unknown,
+}
+
+pub struct Class<'a> {
+    pub package: Package,
+    pub text: &'a str,
+    pub basis: Basis,
 }
 
 impl Package {
@@ -106,8 +124,15 @@ impl Package {
             Package::ResistorNetwork => "resistor network",
             Package::Cage => "module cage",
             Package::BatteryHolder => "battery holder",
+            Package::Relay => "relay",
+            Package::PowerModule => "power converter",
+            Package::Buzzer => "buzzer",
             Package::Block => "generic body",
         }
+    }
+
+    pub fn has_standard_height(self) -> bool {
+        matches!(self, Package::PinHeader | Package::PinSocket | Package::DualInline | Package::To92 | Package::To220 { .. })
     }
 }
 
@@ -132,6 +157,44 @@ pub fn is_not_a_part(local: &Local) -> bool {
         || local.pads.iter().all(|pad| !pad.plated) && !name.starts_with("spacer")
 }
 
+fn by_library(local: &Local, name: &Name<'_>) -> Option<Package> {
+    let library = local.library.to_ascii_lowercase();
+    let starts = |prefix: &str| library.starts_with(prefix);
+    let through = local.electrical().any(|pad| pad.through_hole);
+    let package = if starts("connector_usb") && geometry::has_shell(local) {
+        Package::Usb
+    } else if starts("connector_pinheader") {
+        Package::PinHeader
+    } else if starts("connector_pinsocket") {
+        Package::PinSocket
+    } else if starts("relay_") {
+        Package::Relay
+    } else if starts("converter_") {
+        Package::PowerModule
+    } else if starts("buzzer_beeper") {
+        Package::Buzzer
+    } else if starts("button_switch") {
+        Package::Switch
+    } else if starts("terminalblock") && through {
+        Package::TerminalBlock
+    } else if starts("led_tht") && through && !name.has("rect") && !name.has("side") && !name.has("oval") {
+        Package::ThroughLed
+    } else {
+        return None;
+    };
+    Some(package)
+}
+
+fn is_receptacle(local: &Local, name: &Name<'_>) -> bool {
+    const SAID: [&str; 12] = ["receptacle", "usb_a", "usb_b", "usb_c", "usb-a_", "usb-b_", "usb-c_", "microusb", "micro_usb", "typec", "type-c", "conn"];
+    local.electrical().count() >= 4 && (geometry::has_shell(local) || SAID.iter().any(|word| name.has(word)))
+}
+
+fn is_electrolytic(local: &Local, name: &Name<'_>) -> bool {
+    const SAID: [&str; 6] = ["cap_elec", "capacitor_elec", "elec_cap", "ecap", "e-cap", "electrolytic"];
+    name.starts("cp_elec") || name.starts("c_elec") || SAID.iter().any(|word| name.has(word)) || name.has("elec") && local.reference.starts_with('C')
+}
+
 fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
     let has = |words: &[&str]| words.iter().any(|word| name.has(word));
     let starts = |words: &[&str]| words.iter().any(|word| name.starts(word));
@@ -142,7 +205,7 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::Spacer
     } else if starts(&["hdr-", "hdr_"]) && (name.lower.ends_with("-f") || name.has("-f-") || name.has("-f_")) {
         Package::PinSocket
-    } else if has(&["pinheader", "pin_header", "pinhdr"]) || starts(&["hdr-", "hdr_"]) {
+    } else if has(&["pinheader", "pin_header", "pinhdr"]) || starts(&["hdr-", "hdr_"]) || has(&["header"]) && !has(&["socket", "female"]) && geometry::header_pitch(local).is_some() {
         Package::PinHeader
     } else if has(&["pinsocket", "pin_socket"]) {
         Package::PinSocket
@@ -176,8 +239,10 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::Axial(Axial::PlasticDiode)
     } else if starts(&["cp_radial", "c_radial"]) && !name.has("tantal") {
         Package::Electrolytic
-    } else if starts(&["cp_elec", "c_elec"]) {
+    } else if is_electrolytic(local, name) && surface && !through {
         Package::SurfaceElectrolytic
+    } else if is_electrolytic(local, name) && through && !has(&["axial"]) {
+        Package::Electrolytic
     } else if starts(&["c_disc"]) {
         Package::DiscCapacitor
     } else if starts(&["c_rect", "cp_radial_tantal", "c_radial_tantal"]) && through {
@@ -188,8 +253,10 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::RectangularLed
     } else if starts(&["led"]) && chip_sized && surface {
         Package::Chip(Chip::Led)
-    } else if starts(&["led"]) && surface {
+    } else if starts(&["led"]) && surface && !through {
         Package::SurfaceLed
+    } else if starts(&["led"]) && through && local.electrical().count() <= 4 {
+        Package::ThroughLed
     } else if has(&["to-92", "to92"]) && through {
         Package::To92
     } else if has(&["to-220", "to220"]) && through {
@@ -230,10 +297,18 @@ fn by_name(local: &Local, name: &Name<'_>) -> Option<Package> {
         Package::CanCrystal
     } else if has(&["terminalblock", "terminal_block", "terminal block", "altech", "screwterm"]) && through {
         Package::TerminalBlock
-    } else if has(&["usb"]) && !has(&["hole"]) {
+    } else if has(&["charger", "breakout", "_module", "module_"]) {
+        Package::Module
+    } else if has(&["usb"]) && !has(&["hole"]) && is_receptacle(local, name) {
         Package::Usb
     } else if starts(&["sw_", "sw-", "key-", "switch", "button"]) {
         Package::Switch
+    } else if starts(&["relay"]) {
+        Package::Relay
+    } else if starts(&["converter_dcdc", "converter_acdc", "dcdc", "dc-dc", "dc_dc"]) {
+        Package::PowerModule
+    } else if starts(&["buzzer"]) {
+        Package::Buzzer
     } else if starts(&["potentiometer", "trimmer", "trimpot"]) || has(&["_pot_", "bourns_3296"]) {
         Package::Trimmer
     } else if starts(&["module"]) {
@@ -257,35 +332,18 @@ fn chip_of(prefix: &str) -> Option<Chip> {
     }
 }
 
-fn by_reference(local: &Local) -> Option<Package> {
-    let prefix: String = local.reference.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_ascii_uppercase();
-    let electrical: Vec<_> = local.electrical().collect();
-    let through = electrical.iter().all(|pad| pad.through_hole);
-    if matches!(prefix.as_str(), "RV" | "VR" | "POT") && through && electrical.len() >= 3 {
-        return Some(Package::Trimmer);
-    }
-    if electrical.len() != 2 {
-        return None;
-    }
-    match (prefix.as_str(), through) {
-        ("R", false) => Some(Package::Chip(Chip::Resistor)),
-        ("C", false) => Some(Package::Chip(Chip::Capacitor)),
-        ("L", false) => Some(Package::PowerInductor),
-        ("FB", false) => Some(Package::Chip(Chip::Bead)),
-        ("D", false) => Some(Package::Diode),
-        ("R", true) => Some(Package::Axial(Axial::Resistor)),
-        ("C", true) => Some(Package::DiscCapacitor),
-        ("D", true) => Some(Package::Axial(Axial::PlasticDiode)),
-        _ => None,
-    }
-}
-
-pub fn classify<'a>(local: &Local, names: &'a [String]) -> (Package, &'a str) {
+pub fn classify<'a>(local: &Local, names: &'a [String]) -> Class<'a> {
     let first = names.first().map_or("", String::as_str);
-    names
-        .iter()
-        .find_map(|text| by_name(local, &Name::new(text)).map(|package| (package, text.as_str())))
-        .unwrap_or_else(|| (by_reference(local).unwrap_or(Package::Block), first))
+    if let Some(package) = by_library(local, &Name::new(first)) {
+        return Class { package, text: first, basis: Basis::Library };
+    }
+    if let Some(class) = names.iter().find_map(|text| by_name(local, &Name::new(text)).map(|package| Class { package, text, basis: Basis::Name })) {
+        return class;
+    }
+    match geometry::guess(local) {
+        Some(package) => Class { package, text: first, basis: Basis::Geometry },
+        None => Class { package: Package::Block, text: first, basis: Basis::Unknown },
+    }
 }
 
 pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Package) -> Option<()> {
@@ -328,6 +386,9 @@ pub fn build(builder: &mut Builder, local: &Local, name: &Name<'_>, package: Pac
         Package::ResistorNetwork => edge::resistor_network(builder, local, name),
         Package::Cage => edge::cage(builder, local, name),
         Package::BatteryHolder => batteries::holder(builder, local, name),
+        Package::Relay => hardware::relay(builder, local, name),
+        Package::PowerModule => hardware::power_module(builder, local, name),
+        Package::Buzzer => hardware::buzzer(builder, local, name),
         Package::Block => hardware::block(builder, local, name),
     }
 }

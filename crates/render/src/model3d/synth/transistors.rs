@@ -29,7 +29,7 @@ pub fn to92(builder: &mut Builder, local: &Local) -> Option<()> {
         outline.push([angle.cos() * radius, angle.sin() * radius]);
     }
     let oriented: Vec<V2f> = outline.iter().map(|p| [p[0] + body.center()[0], middle[1] + p[1] * flat_sign]).collect();
-    let (bottom, top) = (2.2, 6.9);
+    let (bottom, top) = (2.6, 7.3);
     builder.extrude(palette::EPOXY, &Frame::IDENTITY, &oriented, bottom, top);
     let face = Frame { origin: [body.center()[0], middle[1] + flat_sign * (chord + 0.012), (bottom + top) / 2.0], x: [-flat_sign, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, flat_sign, 0.0] };
     print(builder, palette::MARKING, &face, [0.0, 0.5, 0.0], &shown(&local.value), 0.85, [radius * 1.5, 1.4]);
@@ -81,7 +81,7 @@ pub fn to220(builder: &mut Builder, local: &Local, horizontal: bool) -> Option<(
     let (tab_low, tab_high) = block(split, far);
     let bottom = 3.4;
     builder.body(palette::EPOXY, &Frame::IDENTITY, [cx, (front_low + front_high) / 2.0], [width, front_high - front_low], [bottom, bottom + 9.2], 0.25, 0.35);
-    builder.body(palette::TIN, &Frame::IDENTITY, [cx, (tab_low + tab_high) / 2.0], [width, tab_high - tab_low], [bottom + 0.4, bottom + 15.9], 0.2, 0.12);
+    builder.body(palette::TIN, &Frame::IDENTITY, [cx, (tab_low + tab_high) / 2.0], [width, tab_high - tab_low], [bottom + 0.4, bottom + 15.4], 0.2, 0.12);
     let rear = Frame { origin: [cx, far + back * 0.012, bottom + 13.2], x: [-back, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, back, 0.0] };
     hole(builder, &rear, [0.0, 0.0], 1.8, 0.0);
     let front = Frame { origin: [cx, split - back * 0.012, bottom + 13.2], x: [back, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, -back, 0.0] };

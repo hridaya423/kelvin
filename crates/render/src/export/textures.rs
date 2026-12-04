@@ -36,20 +36,45 @@ pub fn encode(rgb: &[u8], width: usize, height: usize) -> Vec<u8> {
     out
 }
 
+struct Layers {
+    copper: Vec<u8>,
+    exposed: Vec<u8>,
+    openings: Vec<u8>,
+    silk: Vec<u8>,
+}
+
+struct Pixel {
+    metal: f32,
+    open: f32,
+    ink: f32,
+}
+
+impl Layers {
+    fn of(face: &Face, grid: &Grid) -> Layers {
+        Layers { copper: coverage(&face.copper, grid), exposed: coverage(&face.exposed, grid), openings: coverage(&face.openings, grid), silk: coverage(&face.silk, grid) }
+    }
+
+    fn at(&self, i: usize) -> Pixel {
+        let share = |layer: &[u8]| f32::from(layer[i]) / 255.0;
+        let open = share(&self.openings);
+        Pixel { metal: (share(&self.copper) + share(&self.exposed)).min(1.0), open, ink: share(&self.silk) * (1.0 - open) }
+    }
+
+    fn relief(&self, i: usize) -> f32 {
+        let Pixel { metal, open, ink } = self.at(i);
+        COPPER_RELIEF_UM * metal + MASK_RELIEF_UM * (1.0 - open) + SILK_RELIEF_UM * ink
+    }
+}
+
 pub fn face(shape: &BoardShape, face: &Face, grid: &Grid) -> FaceImages {
-    let sets = [&face.copper, &face.exposed, &face.openings, &face.silk];
-    let layers: Vec<Vec<f32>> = sets.par_iter().map(|set| coverage(set, grid)).collect();
-    let [copper, exposed, openings, silk] = <[Vec<f32>; 4]>::try_from(layers).expect("four layers");
+    let layers = Layers::of(face, grid);
     let pixels = grid.width * grid.height;
     let mask_rgb = [face.mask_colour[0], face.mask_colour[1], face.mask_colour[2]];
     let mask_alpha = face.mask_colour[3];
     let mut base_colour = vec![0u8; pixels * 3];
     let mut material = vec![0u8; pixels * 3];
-    let mut height = vec![0.0f32; pixels];
-    base_colour.par_chunks_mut(3).zip(material.par_chunks_mut(3)).zip(height.par_iter_mut()).enumerate().for_each(|(i, ((colour, surface), relief))| {
-        let metal = (copper[i] + exposed[i]).min(1.0);
-        let open = openings[i];
-        let ink = silk[i] * (1.0 - open);
+    base_colour.par_chunks_mut(3).zip(material.par_chunks_mut(3)).enumerate().for_each(|(i, (colour, surface))| {
+        let Pixel { metal, open, ink } = layers.at(i);
         let covered = mix(mix(SUBSTRATE, COVERED_COPPER, metal), mask_rgb, mask_alpha * (1.0 - COPPER_SHOWS_THROUGH * metal));
         let bare = mix(SUBSTRATE, shape.finish_colour, metal);
         let mixed = mix(mix(covered, bare, open), face.silk_colour, ink);
@@ -61,18 +86,17 @@ pub fn face(shape: &BoardShape, face: &Face, grid: &Grid) -> FaceImages {
         let metallic = open * metal * (1.0 - ink);
         let coat = (1.0 - open) * (1.0 - ink);
         surface.copy_from_slice(&[byte(coat), byte(roughness), byte(metallic)]);
-        *relief = COPPER_RELIEF_UM * metal + MASK_RELIEF_UM * (1.0 - open) + SILK_RELIEF_UM * ink;
     });
-    FaceImages { base_colour, material, normal: normals(&height, grid) }
+    FaceImages { base_colour, material, normal: normals(&layers, grid) }
 }
 
 pub fn normal_size(grid: &Grid) -> (usize, usize) {
     (grid.width.div_ceil(2), grid.height.div_ceil(2))
 }
 
-fn normals(height: &[f32], grid: &Grid) -> Vec<u8> {
+fn normals(layers: &Layers, grid: &Grid) -> Vec<u8> {
     let (width, tall) = normal_size(grid);
-    let at = |x: isize, y: isize| height[y.clamp(0, grid.height as isize - 1) as usize * grid.width + x.clamp(0, grid.width as isize - 1) as usize];
+    let at = |x: isize, y: isize| layers.relief(y.clamp(0, grid.height as isize - 1) as usize * grid.width + x.clamp(0, grid.width as isize - 1) as usize);
     let block = |x: isize, y: isize| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0;
     let step = 2.0 * grid.pixel_size_um();
     let mut out = vec![0u8; width * tall * 3];

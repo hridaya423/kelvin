@@ -37,6 +37,17 @@ fn split_at_char(text: &str, separator: char, last: bool, before: bool) -> Strin
     }
 }
 
+fn binary_op(left: Value, op: Op, right: Value) -> Result<Value, String> {
+    if op == Op::Add && (matches!(left, Value::Text(_)) || matches!(right, Value::Text(_))) {
+        return Ok(concat_strings(&left, &right));
+    }
+    if let (Op::Eq | Op::Ne, Value::Text(l), Value::Text(r)) = (op, &left, &right) {
+        let equal = l == r;
+        return Ok(Value::Number(if equal == (op == Op::Eq) { 1.0 } else { 0.0 }));
+    }
+    arithmetic_op(&left, &right, op)
+}
+
 impl EvalVisitor<'_> {
     pub fn evaluate(&self, node: &Node) -> Result<Value, String> {
         match node {
@@ -46,17 +57,19 @@ impl EvalVisitor<'_> {
                 Some(callback) => callback(name),
                 None => Err(format!("No variable resolver configured for: {name}")),
             },
-            Node::BinOp(left, op, right) => {
-                let left = self.evaluate(left)?;
-                let right = self.evaluate(right)?;
-                if *op == Op::Add && (matches!(left, Value::Text(_)) || matches!(right, Value::Text(_))) {
-                    return Ok(concat_strings(&left, &right));
+            Node::BinOp(..) => {
+                let mut spine = Vec::new();
+                let mut leftmost = node;
+                while let Node::BinOp(left, op, right) = leftmost {
+                    spine.push((*op, right.as_ref()));
+                    leftmost = left;
                 }
-                if let (Op::Eq | Op::Ne, Value::Text(l), Value::Text(r)) = (op, &left, &right) {
-                    let equal = l == r;
-                    return Ok(Value::Number(if equal == (*op == Op::Eq) { 1.0 } else { 0.0 }));
+                let mut value = self.evaluate(leftmost)?;
+                for (op, right) in spine.into_iter().rev() {
+                    let right = self.evaluate(right)?;
+                    value = binary_op(value, op, right)?;
                 }
-                arithmetic_op(&left, &right, *op)
+                Ok(value)
             }
             Node::Function(name, args) => self.evaluate_function(name, args),
             Node::Text(_) | Node::Calc(_) => Err("Cannot evaluate this node type".to_string()),

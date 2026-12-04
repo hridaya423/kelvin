@@ -1,8 +1,9 @@
-// Port of KiCad 10.0.8 common/libeval/numeric_evaluator.cpp and common/libeval/grammar.lemon.
+// Port of KiCad 10.0.8 common/libeval/numeric_evaluator.cpp.
 
 use std::collections::HashMap;
 
 use super::units::{EdaUnits, atof, ui_double_2_str};
+use crate::lemon::Parser;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unit {
@@ -37,20 +38,6 @@ enum Tok {
     Semcol,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Assoc {
-    Left,
-    Nonassoc,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Expr {
-    value: f64,
-    valid: bool,
-}
-
-type Context = Option<(i32, Assoc)>;
-
 const VAR_NAME_LIMIT: usize = 31;
 
 fn old_school_scaler(ch: u8) -> Option<f64> {
@@ -83,7 +70,8 @@ pub struct NumericEvaluator {
     parse_error: bool,
     original_text: String,
     vars: HashMap<String, f64>,
-    cur: Tok,
+    parser: Option<Parser<grammar::Minor>>,
+    parse_finished: bool,
 }
 
 impl NumericEvaluator {
@@ -96,7 +84,8 @@ impl NumericEvaluator {
             parse_error: false,
             original_text: String::new(),
             vars: HashMap::new(),
-            cur: Tok::Ends,
+            parser: Some(Parser::default()),
+            parse_finished: false,
         };
         evaluator.set_default_units(units);
         evaluator
@@ -166,17 +155,30 @@ impl NumericEvaluator {
         self.pos = 0;
         self.result = "0".into();
         self.parse_error = false;
+        self.parse_finished = false;
 
         if text.is_empty() {
+            self.parse_finished = true;
             return true;
         }
 
-        self.cur = self.get_token();
-        if self.parse_statements().is_err() {
-            self.parse_error = true;
+        loop {
+            let tok = self.get_token();
+            let ends = tok == Tok::Ends;
+            self.parse(grammar::major(&tok), grammar::minor(tok));
+            if self.parse_finished || ends {
+                self.parse(0, grammar::Minor::default());
+                break;
+            }
         }
 
         !self.parse_error
+    }
+
+    fn parse(&mut self, major: u8, minor: grammar::Minor) {
+        let mut parser = self.parser.take().expect("the parser is not in use");
+        parser.parse(self, major, minor);
+        self.parser = Some(parser);
     }
 
     fn at(&self, index: usize) -> u8 {
@@ -330,120 +332,7 @@ impl NumericEvaluator {
             }
         }
     }
-
-    fn advance(&mut self) {
-        self.cur = self.get_token();
-    }
-
-    fn parse_statements(&mut self) -> Result<(), ()> {
-        loop {
-            if self.cur == Tok::Ends {
-                return Ok(());
-            }
-            let expr = self.parse_expr(None)?;
-            match self.cur {
-                Tok::Semcol => {
-                    self.set_result(f64::NAN);
-                    self.advance();
-                }
-                Tok::Ends => {
-                    self.set_result(if expr.valid { expr.value } else { f64::NAN });
-                    return Ok(());
-                }
-                _ => return Err(()),
-            }
-        }
-    }
-
-    fn parse_expr(&mut self, ctx: Context) -> Result<Expr, ()> {
-        let mut left = self.parse_prefix()?;
-
-        loop {
-            let (prec, op) = match self.cur {
-                Tok::Unit(_) => (3, None),
-                Tok::Plus => (2, Some('+')),
-                Tok::Minus => (2, Some('-')),
-                Tok::Mult => (4, Some('*')),
-                Tok::Divide => (4, Some('/')),
-                _ => break,
-            };
-
-            if let Some((rule_prec, rule_assoc)) = ctx {
-                if prec < rule_prec {
-                    break;
-                }
-                if prec == rule_prec {
-                    match rule_assoc {
-                        Assoc::Left => break,
-                        Assoc::Nonassoc => return Err(()),
-                    }
-                }
-            }
-
-            let Some(op) = op else {
-                let Tok::Unit(factor) = self.cur else { unreachable!() };
-                self.advance();
-                left = Expr { value: left.value * factor, valid: left.valid };
-                continue;
-            };
-
-            self.advance();
-            let right = self.parse_expr(Some((prec, Assoc::Left)))?;
-            let value = match op {
-                '+' => left.value + right.value,
-                '-' => left.value - right.value,
-                '*' => left.value * right.value,
-                _ => {
-                    if right.value != 0.0 {
-                        left.value / right.value
-                    } else {
-                        self.parse_error = true;
-                        0.0
-                    }
-                }
-            };
-            left = Expr { value, valid: right.valid };
-        }
-
-        Ok(left)
-    }
-
-    fn parse_prefix(&mut self) -> Result<Expr, ()> {
-        match self.cur.clone() {
-            Tok::Value(value) => {
-                self.advance();
-                Ok(Expr { value, valid: true })
-            }
-            Tok::Minus => {
-                self.advance();
-                let operand = self.parse_expr(Some((2, Assoc::Left)))?;
-                Ok(Expr { value: -operand.value, valid: operand.valid })
-            }
-            Tok::Plus => {
-                self.advance();
-                self.parse_expr(Some((2, Assoc::Left)))
-            }
-            Tok::Var(name) => {
-                self.advance();
-                if self.cur == Tok::Assign {
-                    self.advance();
-                    let rhs = self.parse_expr(Some((1, Assoc::Nonassoc)))?;
-                    self.set_var(&name, rhs.value);
-                    Ok(Expr { value: rhs.value, valid: false })
-                } else {
-                    Ok(Expr { value: self.get_var(&name), valid: true })
-                }
-            }
-            Tok::ParenL => {
-                self.advance();
-                let inner = self.parse_expr(None)?;
-                if self.cur != Tok::ParenR {
-                    return Err(());
-                }
-                self.advance();
-                Ok(inner)
-            }
-            _ => Err(()),
-        }
-    }
 }
+
+#[path = "numeric_grammar.rs"]
+mod grammar;

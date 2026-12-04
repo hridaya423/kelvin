@@ -442,3 +442,17 @@ The owner lanes complete this table (source lines, the name of each proof) in th
 - Test: `vcs::tests_history::a_restore_refuses_a_lock_file_and_an_unknown_commit`.
 - Outputs: none.
 - Decided: 2026-12-04, the v0.2 ship brief.
+
+## Lane drccrash
+
+### Expression chains longer than KiCad's stack
+
+- Lane: drccrash
+- Reason class: crashes (KiCad's own process dies).
+- KiCad source: `common/text_eval/text_eval_parser.cpp` (`EVAL_VISITOR::operator()`, which calls `Accept` on both operands, and the `std::unique_ptr<NODE>` destructors), `common/libeval_compiler/libeval_compiler.cpp` (`COMPILER::prepareTree`).
+- KiCad does: walks the expression tree recursively. The Lemon parsers bound the nesting of parentheses, prefix operators and right operands, but a left-associative chain such as `1+1+…+1` in a board text or `c || c || …` in a rule condition reduces as it goes and builds a tree as deep as the chain is long. `kicad-cli` 10.0.8 dies on such input: `pcb drc` and `pcb export svg` on `pic_programmer` with a board text `@{1+1+…+1}` of 5,000 or 50,000 terms, and `pcb drc` with a rule condition of 100,000 `1 > 2 ||` terms, end with exit 127 and no output (measured on the PC on 2026-12-04).
+- Kelvin does: evaluates the left spine of a text expression in a loop (`EvalVisitor::evaluate`, `crates/engine/src/text_eval/visitor.rs`), drops it in a loop (`Drop for Node`, `crates/engine/src/text_eval/parser.rs`), and clears the rule tree's visit marks in a loop (`prepare_tree`, `crates/engine/src/libeval/codegen.rs`). The order of evaluation and of error returns is KiCad's, so the result is the one KiCad's recursion computes when its stack is large enough.
+- Why: the recursion aborted Kelvin's DRC and plots on such a board too (exit 134, "has overflowed its stack", macOS).
+- Test: `text_eval::tests::a_text_expression_chain_that_overflows_kicads_stack_evaluates`, `libeval::tests::a_condition_chain_that_overflows_kicads_stack_evaluates`.
+- Outputs: none differ on input that KiCad finishes; on the input above KiCad writes nothing.
+- Decided: proposed by lane drccrash on 2026-12-04 for the orchestrator (rule 37); listed in `docs/progress/v02-drccrash.md`.

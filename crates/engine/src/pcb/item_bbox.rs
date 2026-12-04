@@ -109,6 +109,14 @@ pub fn track_bbox(board: &Board, track: &BoardTrack) -> Box2I {
     }
 }
 
+pub fn footprint_is_text_only(footprint: &Footprint) -> bool {
+    footprint
+        .drawings
+        .iter()
+        .filter(|drawing| !(drawing.layer().0 >= 0 && footprint.private_layers.contains(drawing.layer())))
+        .all(|drawing| matches!(drawing, Drawing::Text(_)))
+}
+
 pub fn footprint_bbox(board: &Board, footprint: &Footprint, include_text: bool) -> Option<Box2I> {
     let pads: Vec<Box2I> = footprint.pads.iter().map(|pad| pad_bbox(pad, board.design.max_error)).collect();
     footprint_bbox_with_pads(board, footprint, include_text, &pads)

@@ -78,6 +78,11 @@ impl LibraryManager {
         }
     }
 
+    pub fn forget(&mut self, nickname: &str) {
+        self.symbols.get_mut().expect("a library load does not panic").remove(nickname);
+        self.footprints.get_mut().expect("a library load does not panic").remove(nickname);
+    }
+
     pub fn reload_tables(&mut self) {
         let mut problems = Vec::new();
         if let Some(dir) = &self.settings_dir {

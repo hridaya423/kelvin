@@ -381,13 +381,13 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, width: f32) -> El {
         Some(at) => format!("{} of {}", at + 1, placed.len()),
         None => format!("{} places", placed.len()),
     };
-    let steps = pill(c)
+    let steps = (!placed.is_empty()).then(|| pill(c)
         .key("compare-steps")
         .px(4.0)
         .gap(2.0)
         .child(icon_button(c, "compare-previous".into(), &icons::BACK, space::ROW_H, false).help("Previous change (K or up)").label("Previous change").on_press(|s: &mut State| s.compare_step(-1)))
         .child(row().min_w(76.0).center().child(text(counter).font(ty::FIGURE).color(c.ink_muted)))
-        .child(icon_button(c, "compare-next".into(), &icons::FORWARD, space::ROW_H, false).help("Next change (J or down)").label("Next change").on_press(|s: &mut State| s.compare_step(1)));
+        .child(icon_button(c, "compare-next".into(), &icons::FORWARD, space::ROW_H, false).help("Next change (J or down)").label("Next change").on_press(|s: &mut State| s.compare_step(1))));
     let add = (width >= SHORT_HEADER).then(|| {
         Button::new("Add pin")
             .variant(if compare.placing { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
@@ -410,7 +410,7 @@ fn header(s: &State, compare: &Compare, k: &Kit, lead: f32, width: f32) -> El {
         .child(spacer())
         .child(modes)
         .child(spacer())
-        .child(steps)
+        .children(steps)
         .child(actions)
 }
 
@@ -468,9 +468,7 @@ fn changes_list(s: &State, compare: &Compare) -> El {
     let c = &s.theme.c;
     let entries = compare.entries();
     if entries.is_empty() {
-        return col().px(PAD).pt(8.0).pb(PAD).gap(4.0)
-            .child(text("No differences").font(ty::BODY_STRONG).color(c.ink))
-            .child(text("The two versions hold the same items. Choose another version above.").font(ty::LABEL).color(c.ink_muted).wrap());
+        return col().px(PAD).pt(8.0).pb(PAD).child(text("The two versions hold the same items. Choose another version above.").font(ty::LABEL).color(c.ink_muted).wrap());
     }
     let mut list = col().pb(8.0);
     let mut shown = 0;

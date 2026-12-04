@@ -45,8 +45,28 @@ Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic ed
 | 11 | multichannel (the unrouted board as `multichannel_mixer.kicad_pcb`, CH2 off the board) | none | every part where the designer's routed board has it (0.01 mm, rotation, side): CH2 placed, nothing else moved |
 | 12 | stickhub | `3dmodels/APHB1608.step` removed | `missing-3d.txt` equals the parts with no model or with a missing `${KIPRJMOD}` model; `render.png` >= 1200 px wide with > 50 colours |
 
+## Check validation (PC, KiCad 10.0.8 `kicad-cli`)
+
+`tools/ax/bench-ax-validate.sh <task>...` (run through `pc-sh`): each task's check on the seeded copy (must fail) and on a hand-solved copy (must pass). Hand solutions: `xtask/fixtures/bench_ax/solve.py` (pcbnew Python) for 1, 3, 4, 8, 9 (8 runs the fixture plugin `silk_normalize`); the corpus design for 2, 6, 10, 11; `kicad-cli` exports for 7 and 12; the check's own expected list for 5.
+
+| # | Seeded | Hand-solved | Evidence |
+| --- | --- | --- | --- |
+| 1 | fail (no C50) | pass | C50 VCC pad 3.32 mm from U2.14; DRC 41 lib_footprint_issues warnings before and after, unconnected 0 |
+| 2 | fail: clearance 0->1, silk_over_copper 0->2, silk_overlap 0->2 (the oracle confirms Kelvin's count of 5) | pass | |
+| 3 | fail (old footprint) | pass | lib_footprint_issues 41 -> 40 (the new C6 matches the stock library) |
+| 4 | fail (0 vias) | first solve: 17 vias with annular_width/via_diameter errors (wrong via size), then 47 vias DRC-clean but under 50 | solve now tries other insets and 1 to 2 mm shifts at blocked spots; to re-run |
+| 5 | fail (no audit.json) | pass | expected: L1.2 (+5V vs VCC), R20.1 (VCC vs VPP), U2.14 (VCC vs /pic_sockets/VCC_PIC) |
+| 6 | prepare failed: stickhub writes `(net 5)` with a net table; fixed (`board::net_name`) | | to re-run |
+| 7 | fail (no fab/) | pass | 7 Gerbers by X2 FileFunction, 251 drill hits = 251 holes, BOM 56 of 56, CPL 63 of 63 |
+| 8 | fail (63 references 1.0/0.15) | pass | the plugin's `ActionPlugin.register()` asserts `PgmOrNull()` in headless Python and hung the process; the fixture registers only inside pcbnew now |
+| 9 | fail (19 of 21 resistors change) | pass | |
+| 10 | oracle timed out at 900 s | | one `kicad-cli sch erc` of pic_programmer takes 2 min 33 s on the PC (netlist 13 s); under the load of other lanes it took over 10 min. Base reports are now kept per run root (`oracle-reports/`), the limit is 1800 s; to re-run |
+| 11 | fail (19 CH2 parts off) | pass | |
+| 12 | | | to run |
+
 ## Decisions
 
+0. Both arms run on the Windows PC since 2026-12-04 16:10 (orchestrator's note: the Mac disk is at its floor). Same host, so wall times compare. The Kelvin arm uses `kelvin.exe` (release) built there; its tools note tells the agent not to use KiCad's programs, which are installed on that machine.
 1. The KiCad arm's agent runs on the PC itself (`claude.exe` 2.1.336 is installed and logged in there), not through a tool server. Its wall times are PC times, the Kelvin arm's are MacBook times.
 2. Tasks 2, 6, 10, 11 are seeded by breaking the corpus design; their hand solution is the corpus design itself.
 3. Task 12 checks the render as a PNG only; a 2D picture would pass. Task 12's "mechanical interference" half of the spec line is not in the task (no machine-independent oracle for it).

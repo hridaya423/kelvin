@@ -1,36 +1,50 @@
 #!/bin/zsh
-# Usage: tools/ax/bench-ax.sh <label> <kelvin|kicad|check-kelvin|check-kicad> <task>...
+# Usage: tools/ax/bench-ax.sh <label> <kelvin|kicad|both|check-kelvin|check-kicad> <task>...
 # Both arms run and are checked on the Windows PC (the Mac disk is at its floor, orchestrator's note of 2026-12-04 16:10).
+# Build first: pc-sh bench 'cargo build -p xtask && cargo build --release -p kelvin-cli --bin kelvin'.
+# Agent runs go one at a time; each check runs in the background beside the next agent run.
 # The PC keeps each run in D:/kelvin/build/bench-ax/runs/<label>/<arm>/tNN; records come back to ~/kelvin-build/tmp-bench/runs.
 set -u
 label=$1; mode=$2; shift 2
-lane=bench
-wt=/Users/hridyaagrawal/Honey/kelvin-wt/$lane
-root=$HOME/kelvin-build/tmp-$lane/runs/$label
+root=$HOME/kelvin-build/tmp-bench/runs/$label
 pc_root=D:/kelvin/build/bench-ax/runs/$label
-pc_root_sh=/d/kelvin/build/bench-ax/runs/$label
-kelvin=${BENCH_AX_KELVIN:-D:/kelvin/build/target-v02-$lane/release/kelvin.exe}
-pc_claude=C:/Users/mukes/bin/npm-global/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+kelvin=${BENCH_AX_KELVIN:-D:/kelvin/build/target-v02-bench/release/kelvin.exe}
 mkdir -p $root
 
-from_pc() {
-  mkdir -p $root/$1/$2
-  ssh -o BatchMode=yes win-pc "bash -c 'cd $pc_root_sh/$1/$2 && tar -cf - $3'" | tar -C $root/$1/$2 -xf -
+pc() {
+  ssh -o BatchMode=yes win-pc bash -s <<EOF 2>&1 | grep -v -E "mux_client|ControlSocket"
+cd /d/kelvin/build/v02-bench
+export CARGO_TARGET_DIR=D:/kelvin/build/target-v02-bench CARGO_HOME=D:/kelvin/build/cargo-home CARGO_INCREMENTAL=0
+export TMP=D:/kelvin/build/tmp-v02-bench TEMP=D:/kelvin/build/tmp-v02-bench
+export BENCH_AX_CLAUDE=C:/Users/mukes/bin/npm-global/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+$1
+sh C:/kelvin-build/user-files-check
+EOF
 }
 
-pc_check() {
-  ~/kelvin-build/pc-sh $lane "cargo xtask bench-ax check $2 $pc_root/$1/$3; sh C:/kelvin-build/user-files-check"
+fetch() {
+  mkdir -p $root/$1/$2
+  ssh -o BatchMode=yes win-pc "cd /d/kelvin/build/bench-ax/runs/$label/$1/$2 && tar -cf - $3" 2>/dev/null | tar -C $root/$1/$2 -xf -
+}
+
+check() {
+  pc "cargo xtask bench-ax check $2 $pc_root/$1/$3" > $root/$1-$3-check.log
+  fetch $1 $3 'run.json check.json prompt.txt transcript.jsonl stderr.txt'
+  grep -E "^task " $root/$1-$3-check.log
 }
 
 for task in "$@"; do
   dir=$(printf 't%02d' $task)
-  case $mode in
-    kelvin|kicad)
-      ~/kelvin-build/pc-sh $lane "BENCH_AX_CLAUDE=$pc_claude cargo xtask bench-ax run $task $mode --root $pc_root --kelvin $kelvin; sh C:/kelvin-build/user-files-check"
-      pc_check $mode $task $dir; from_pc $mode $dir 'run.json check.json prompt.txt transcript.jsonl stderr.txt' ;;
-    check-kelvin|check-kicad)
-      arm=${mode#check-}
-      pc_check $arm $task $dir; from_pc $arm $dir 'run.json check.json' ;;
-    *) echo "unknown mode $mode" >&2; exit 2 ;;
-  esac
+  arms=$mode
+  [[ $mode == both ]] && arms="kelvin kicad"
+  for arm in ${=arms}; do
+    case $arm in
+      kelvin|kicad)
+        pc "cargo xtask bench-ax run $task $arm --root $pc_root --kelvin $kelvin"
+        check $arm $task $dir & ;;
+      check-kelvin|check-kicad) check ${arm#check-} $task $dir ;;
+      *) echo "unknown mode $arm" >&2; exit 2 ;;
+    esac
+  done
 done
+wait

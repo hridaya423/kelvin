@@ -92,20 +92,29 @@ def stitching(work):
     copper = [item for item in list(board.GetTracks()) + [p for f in board.GetFootprints() for p in f.Pads()] if item.GetNetCode() != gnd.GetNetCode()]
     holes = [p for f in board.GetFootprints() for p in f.Pads() if p.GetNetCode() == gnd.GetNetCode()]
     keepouts = [z for z in board.Zones() if z.GetIsRuleArea()]
-    placed = 0
+    placed = []
     for x, y in ring:
-        point = at(x, y)
-        if any(item.HitTest(point, reach) for item in copper) or any(p.HitTest(point, reach) for p in holes):
-            continue
-        if any(z.GetBoundingBox().Contains(point) and z.Outline().Contains(point) for z in keepouts):
-            continue
-        via = pcbnew.PCB_VIA(board)
-        via.SetPosition(point)
-        via.SetWidth(diameter)
-        via.SetDrill(drill)
-        via.SetNet(gnd)
-        board.Add(via)
-        placed += 1
+        horizontal = abs(y - (y0 + inset)) < 1e-6 or abs(y - (y1 - inset)) < 1e-6
+        inward = (0, 1 if y < (y0 + y1) / 2 else -1) if horizontal else (1 if x < (x0 + x1) / 2 else -1, 0)
+        candidates = [(x + inward[0] * d + (0 if horizontal else 0) + (s if horizontal else 0), y + inward[1] * d + (0 if horizontal else s))
+                      for s in (0, -1.0, 1.0, -2.0, 2.0) for d in (0, -0.6, 0.8, 1.6)]
+        for cx, cy in candidates:
+            point = at(cx, cy)
+            if any(item.HitTest(point, reach) for item in copper) or any(p.HitTest(point, reach) for p in holes):
+                continue
+            if any(z.GetBoundingBox().Contains(point) and z.Outline().Contains(point) for z in keepouts):
+                continue
+            if any(math.hypot(cx - px, cy - py) < 2.2 for px, py in placed):
+                continue
+            via = pcbnew.PCB_VIA(board)
+            via.SetPosition(point)
+            via.SetWidth(diameter)
+            via.SetDrill(drill)
+            via.SetNet(gnd)
+            board.Add(via)
+            placed.append((cx, cy))
+            break
+    placed = len(placed)
     print("placed", placed, "of", len(ring))
     refill_and_save(board, path)
 

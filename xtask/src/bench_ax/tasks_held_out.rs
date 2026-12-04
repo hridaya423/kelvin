@@ -128,10 +128,10 @@ fn connections(nets: &oracle::Nets) -> BTreeSet<BTreeSet<(String, String)>> {
 
 fn check_wires(checking: &Checking) -> Vec<Verdict> {
     let run = || -> Result<_, String> {
-        let base = oracle::erc(&checking.original, PIC_SCH, &checking.scratch, "base")?;
-        let now = oracle::erc(checking.work, PIC_SCH, &checking.scratch, "now")?;
-        let base_nets = oracle::netlist(&checking.original, PIC_SCH, &checking.scratch, "base-net")?;
-        let now_nets = oracle::netlist(checking.work, PIC_SCH, &checking.scratch, "now-net")?;
+        let base = oracle::erc(&checking.original, PIC_SCH, &checking.scratch, "base", Some(&checking.kept(PIC_SCH, "erc")))?;
+        let now = oracle::erc(checking.work, PIC_SCH, &checking.scratch, "now", None)?;
+        let base_nets = oracle::netlist(&checking.original, PIC_SCH, &checking.scratch, "base-net", Some(&checking.kept(PIC_SCH, "net")))?;
+        let now_nets = oracle::netlist(checking.work, PIC_SCH, &checking.scratch, "now-net", None)?;
         Ok((base, now, base_nets, now_nets))
     };
     let (base, now, base_nets, now_nets) = match run() {

@@ -89,8 +89,8 @@ pub fn parts_by_ref(pcb: &Pcb) -> std::collections::BTreeMap<&str, &Part> {
 }
 
 pub fn board_drc(checking: &Checking, file: &str, base_dir: &Path) -> Result<(oracle::Report, oracle::Report), String> {
-    let base = oracle::drc(base_dir, file, &checking.scratch, "base")?;
-    let now = oracle::drc(checking.work, file, &checking.scratch, "now")?;
+    let base = oracle::drc(base_dir, file, &checking.scratch, "base", Some(&checking.kept(file, "drc")))?;
+    let now = oracle::drc(checking.work, file, &checking.scratch, "now", None)?;
     Ok((base, now))
 }
 
@@ -263,7 +263,7 @@ fn expected_rail_mismatches(checking: &Checking) -> Result<Vec<(String, String, 
     let seeded = checking.scratch.join("seeded");
     super::copy_tree(&checking.original, &seeded)?;
     seed_rail_mismatch(&seeded)?;
-    let nets = oracle::netlist(&seeded, "pic_programmer.kicad_sch", &checking.scratch, "seeded-netlist")?;
+    let nets = oracle::netlist(&seeded, "pic_programmer.kicad_sch", &checking.scratch, "seeded-netlist", Some(&checking.kept("pic_programmer.kicad_sch", "rail-seeded.net")))?;
     let schematic = oracle::pin_nets(&nets);
     let pcb = parse_pcb(&seeded.join(PIC))?;
     let mut out = Vec::new();

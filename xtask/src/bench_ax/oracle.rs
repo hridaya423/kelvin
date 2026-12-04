@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::board::text_of;
 use super::Verdict;
 
-const LIMIT: Duration = Duration::from_secs(900);
+const LIMIT: Duration = Duration::from_secs(1800);
 
 pub struct Report {
     pub counts: BTreeMap<String, usize>,
@@ -33,12 +33,25 @@ fn copy_project(work: &Path, scratch: &Path, name: &str) -> Result<PathBuf, Stri
     Ok(target)
 }
 
-fn run(args: &[&str], design: &Path, out: &Path) -> Result<Value, String> {
+fn run(args: &[&str], project: &Path, design_file: &str, scratch: &Path, label: &str, kept: Option<&Path>) -> Result<String, String> {
+    if let Some(text) = kept.and_then(|kept| fs::read_to_string(kept).ok()) {
+        return Ok(text);
+    }
+    let copy = copy_project(project, scratch, label)?;
+    let out = scratch.join(format!("{label}.out"));
     let mut command = crate::kicad_cli::command();
-    command.args(args).arg("--output").arg(out).arg(design).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(args).arg("--output").arg(&out).arg(copy.join(design_file)).stdout(Stdio::null()).stderr(Stdio::null());
     let code = crate::oracle_run::run_child(&mut command, LIMIT)?;
-    let text = fs::read_to_string(out).map_err(|e| format!("kicad-cli {} ended with {code} and wrote no report: {e}", args.join(" ")))?;
-    if args.contains(&"json") { serde_json::from_str(&text).map_err(|e| e.to_string()) } else { Ok(Value::String(text)) }
+    let text = fs::read_to_string(&out).map_err(|e| format!("kicad-cli {} ended with {code} and wrote no report: {e}", args.join(" ")))?;
+    if let Some(kept) = kept {
+        fs::create_dir_all(kept.parent().expect("a kept report has a folder")).map_err(|e| e.to_string())?;
+        fs::write(kept, &text).map_err(|e| e.to_string())?;
+    }
+    Ok(text)
+}
+
+fn json(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| format!("the report is not JSON: {e}"))
 }
 
 fn report(json: Value, unconnected_key: &str) -> Report {
@@ -57,28 +70,20 @@ fn report(json: Value, unconnected_key: &str) -> Report {
     Report { counts, unconnected, violations }
 }
 
-pub fn drc(project: &Path, board_file: &str, scratch: &Path, label: &str) -> Result<Report, String> {
-    let copy = copy_project(project, scratch, label)?;
-    let out = scratch.join(format!("{label}-drc.json"));
-    let json = run(&["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones"], &copy.join(board_file), &out)?;
-    Ok(report(json, "unconnected_items"))
+pub fn drc(project: &Path, board_file: &str, scratch: &Path, label: &str, kept: Option<&Path>) -> Result<Report, String> {
+    let text = run(&["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones"], project, board_file, scratch, label, kept)?;
+    Ok(report(json(&text)?, "unconnected_items"))
 }
 
-pub fn erc(project: &Path, schematic_file: &str, scratch: &Path, label: &str) -> Result<Report, String> {
-    let copy = copy_project(project, scratch, label)?;
-    let out = scratch.join(format!("{label}-erc.json"));
-    let json = run(&["sch", "erc", "--format", "json", "--severity-all"], &copy.join(schematic_file), &out)?;
-    Ok(report(json, "unconnected_items"))
+pub fn erc(project: &Path, schematic_file: &str, scratch: &Path, label: &str, kept: Option<&Path>) -> Result<Report, String> {
+    let text = run(&["sch", "erc", "--format", "json", "--severity-all"], project, schematic_file, scratch, label, kept)?;
+    Ok(report(json(&text)?, "unconnected_items"))
 }
 
 pub type Nets = BTreeMap<String, BTreeSet<(String, String)>>;
 
-pub fn netlist(project: &Path, schematic_file: &str, scratch: &Path, label: &str) -> Result<Nets, String> {
-    let copy = copy_project(project, scratch, label)?;
-    let out = scratch.join(format!("{label}.net"));
-    let Value::String(text) = run(&["sch", "export", "netlist", "--format", "kicadsexpr"], &copy.join(schematic_file), &out)? else {
-        return Err("the netlist is text".into());
-    };
+pub fn netlist(project: &Path, schematic_file: &str, scratch: &Path, label: &str, kept: Option<&Path>) -> Result<Nets, String> {
+    let text = run(&["sch", "export", "netlist", "--format", "kicadsexpr"], project, schematic_file, scratch, label, kept)?;
     let root = sexpr::parse(&text).map_err(|e| e.to_string())?;
     let mut nets = Nets::new();
     for net in root.child("nets").into_iter().flat_map(|nets| nets.children()).filter(|net| net.name() == "net") {

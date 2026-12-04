@@ -7,7 +7,6 @@ kcli=C:/kelvin-build/kcli
 demos=D:/kelvin/ref/kicad/demos
 kipython() { KICAD_CONFIG_HOME=C:/kelvin-build/kicad-config KICAD_CACHE_HOME=C:/kelvin-build/kicad-cache BENCH_AX_STOCK=D:/KiCad/share/kicad D:/KiCad/bin/python.exe "$@"; }
 xtask=D:/kelvin/build/target-v02-bench/debug/xtask.exe
-cargo build -q -p xtask 2>/dev/null
 for t in "$@"; do
   d=$v/t$t
   rm -rf $d; mkdir -p $d/seeded $d/solved

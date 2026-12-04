@@ -36,6 +36,13 @@ pub struct Checking<'a> {
     pub work: &'a Path,
     pub original: PathBuf,
     pub scratch: PathBuf,
+    pub kept: PathBuf,
+}
+
+impl Checking<'_> {
+    pub fn kept(&self, file: &str, what: &str) -> PathBuf {
+        self.kept.join(format!("{file}.{what}"))
+    }
 }
 
 pub struct Verdict {
@@ -164,7 +171,7 @@ fn tool_version(arm: Arm) -> String {
     let mut command = match arm {
         Arm::Kelvin => {
             let mut git = std::process::Command::new("git");
-            git.args(["log", "-1", "--format=kelvin %h %cs"]);
+            git.args(["log", "-1", "--format=kelvin, parent of the run snapshot: %p %cs"]);
             git
         }
         Arm::Kicad => {
@@ -187,7 +194,8 @@ fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
         fs::remove_dir_all(&scratch).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
-    let checking = Checking { work: &work, original: corpus().join(task.project), scratch: scratch.clone() };
+    let kept = run_dir.parent().and_then(Path::parent).unwrap_or(run_dir).join("oracle-reports");
+    let checking = Checking { work: &work, original: corpus().join(task.project), scratch: scratch.clone(), kept };
     let verdicts = (task.check)(&checking);
     let pass = !verdicts.is_empty() && verdicts.iter().all(|verdict| verdict.ok);
     for verdict in &verdicts {

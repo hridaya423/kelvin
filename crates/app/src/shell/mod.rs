@@ -54,7 +54,6 @@ pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
 mod bell;
-mod relief;
 pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
@@ -1295,7 +1294,6 @@ impl State {
         }
         if self.rebuilding.is_none() {
             tools::route::board_installed(self);
-            relief::return_freed_pages();
         }
     }
 

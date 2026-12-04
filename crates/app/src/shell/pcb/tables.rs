@@ -46,8 +46,6 @@ pub(super) fn spawn_pick_fill(board: &Arc<Board>, tables: &Tables, stopped: Arc<
             owners.get_or_init(|| footprint_owners(&board));
             filling.fill(&board, || Arc::strong_count(&filling) > 1 && !stopped.load(Ordering::Relaxed));
             eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
-            drop((owners, filling, board));
-            super::super::relief::return_freed_pages();
         })
         .expect("the pick fill thread starts");
 }

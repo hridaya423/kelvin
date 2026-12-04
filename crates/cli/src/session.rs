@@ -5,12 +5,14 @@ use std::path::Path;
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
+use crate::codemode;
 use crate::mcp::{self, Tool, ToolOutput};
 use crate::render;
 
 #[derive(Default)]
 pub struct Session {
-    engine: Option<Engine>,
+    pub(crate) engine: Option<Engine>,
+    pub(crate) codemode: codemode::State,
 }
 
 pub fn serve(project: Option<&str>) -> i32 {
@@ -165,6 +167,7 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
     ];
     tools.push(tool("render", render::DESCRIPTION, render::schema(), render));
+    tools.extend(codemode::tools());
     tools.extend(QUERIES.iter().chain(VCS_QUERIES).map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(VCS_COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), vcs_command)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));

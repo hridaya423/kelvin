@@ -88,6 +88,9 @@ class Board:
     def outline(self):
         return self._call("outline")
 
+    def zones_at(self, points):
+        return self._call("zones_at", {"points": points})
+
 
 class Kelvin:
     KelvinError = KelvinError
@@ -158,6 +161,9 @@ class Kelvin:
 
     def layers(self):
         return self.query("layers")
+
+    def pads(self, refs=None):
+        return self._call("pads", {"refs": refs})
 
     def properties(self, id):
         return self._call("properties", {"id": id})

@@ -2354,7 +2354,9 @@ version = "0.0.0"
 dependencies = [
  "kelvin-api",
  "kelvin-engine",
+ "kelvin-plugins",
  "kelvin-render",
+ "png 0.18.1",
  "serde",
  "serde_json",
 ]

@@ -1,4 +1,10 @@
+use std::collections::{HashMap, HashSet};
+
 use kelvin_engine::core::Engine;
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::item_bbox::pad_bbox;
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::track::BoardTrack;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -148,6 +154,79 @@ pub fn properties(engine: &Engine, id: &str) -> Result<Value, Failure> {
         out.insert(name, value);
     }
     Ok(Value::Object(out))
+}
+
+pub fn zones_at(engine: &Engine, points: &[[i64; 2]]) -> Result<Value, Failure> {
+    let Some((_, board)) = engine.design().board.as_ref() else {
+        return Err(Failure::new("no board", "kelvin.board.zonesAt", "the open design has no board", ""));
+    };
+    let coordinate = |value: i64| i32::try_from(value).map_err(|_| Failure::new("bad arguments", "kelvin.board.zonesAt", format!("{value} is out of range"), "lengths are in nanometres"));
+    let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone.layers.copper_only().seq())).collect();
+    points
+        .iter()
+        .map(|&[x, y]| {
+            let at = V2::new(coordinate(x)?, coordinate(y)?);
+            let mut covering = Vec::new();
+            for (zone, layers) in &zones {
+                for &layer in layers {
+                    if zone.hit_test_filled_area(layer, at, 0) {
+                        covering.push(json!({ "net": board.net_name(zone.net.max(0)), "layer": board.layer_name(layer) }));
+                    }
+                }
+            }
+            Ok(Value::Array(covering))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Value::Array)
+}
+
+const CELL: i32 = 2_000_000;
+
+pub fn pads(engine: &Engine, refs: Option<&[String]>) -> Result<Vec<Value>, Failure> {
+    let wanted = parts(engine, PartKind::Footprint, refs)?;
+    let Some((_, board)) = engine.design().board.as_ref() else { return Ok(Vec::new()) };
+    let mut ends: HashMap<(i32, i32), Vec<(V2, i32, Option<PcbLayerId>)>> = HashMap::new();
+    let mut end = |at: V2, net: i32, layer: Option<PcbLayerId>| ends.entry((at.x.div_euclid(CELL), at.y.div_euclid(CELL))).or_default().push((at, net, layer));
+    for track in &board.tracks {
+        match track {
+            BoardTrack::Track(track) => {
+                end(track.start, track.net, Some(track.layer));
+                end(track.end, track.net, Some(track.layer));
+            }
+            BoardTrack::Via(via) => end(via.pos, via.net, None),
+        }
+    }
+    let ids: HashSet<&str> = wanted.iter().filter_map(|part| part["id"].as_str()).collect();
+    let mut out = Vec::new();
+    for footprint in board.footprints.iter().filter(|footprint| ids.contains(footprint.uuid.to_string().as_str())) {
+        for pad in &footprint.pads {
+            let area = pad_bbox(pad, board.design.max_error);
+            let (low, high) = (area.origin(), area.end());
+            let mut connected = 0;
+            for x in low.x.div_euclid(CELL)..=high.x.div_euclid(CELL) {
+                for y in low.y.div_euclid(CELL)..=high.y.div_euclid(CELL) {
+                    for &(at, net, layer) in ends.get(&(x, y)).into_iter().flatten() {
+                        let reaches = net == pad.net && layer.is_none_or(|layer| pad.padstack.layer_set.contains(layer));
+                        if reaches && pad.hit_test(at, 0, board.design.max_error) {
+                            connected += 1;
+                        }
+                    }
+                }
+            }
+            let layers: Vec<String> = pad.padstack.layer_set.copper_only().seq().into_iter().map(|layer| board.layer_name(layer)).collect();
+            out.push(json!({
+                "id": pad.uuid.to_string(),
+                "reference": footprint.reference(),
+                "number": pad.number,
+                "net": board.net_name(pad.net.max(0)),
+                "x": pad.pos.x,
+                "y": pad.pos.y,
+                "layers": layers,
+                "tracks": connected,
+            }));
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]

@@ -37,6 +37,11 @@ struct PartsOf {
 }
 
 #[derive(Deserialize)]
+struct ZonesAt {
+    points: Vec<[i64; 2]>,
+}
+
+#[derive(Deserialize)]
 struct ReportOf {
     check: Check,
     #[serde(default)]
@@ -83,6 +88,11 @@ impl<'e> Host<'e> {
                 let refs = refs.as_ref().map(reads::wanted).transpose()?;
                 reads::parts(self.engine, kind, refs.as_deref()).map(Value::Array)
             }
+            "pads" => {
+                self.permissions.require_read("kelvin.pads")?;
+                let refs = args.get("refs").filter(|refs| !refs.is_null()).map(reads::wanted).transpose()?;
+                reads::pads(self.engine, refs.as_deref()).map(Value::Array)
+            }
             "properties" => {
                 self.permissions.require_read("kelvin.properties")?;
                 reads::properties(self.engine, args["id"].as_str().unwrap_or_default())
@@ -97,6 +107,11 @@ impl<'e> Host<'e> {
             "outline" => self.outline(),
             "selection" => Ok(json!(self.selection)),
             "plugins" => Ok(json!(self.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
+            "zones_at" => {
+                self.permissions.require_read("kelvin.board.zonesAt")?;
+                let ZonesAt { points } = parse(op, args)?;
+                reads::zones_at(self.engine, &points)
+            }
             "mark" => {
                 self.marks.push(self.draft.mark());
                 Ok(json!(self.marks.len() - 1))

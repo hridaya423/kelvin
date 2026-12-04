@@ -86,6 +86,9 @@ declare namespace kelvin {
 
   function nets(): Net[];
 
+  /** The pads of footprints, with their position, net and copper layers. tracks counts the track ends and vias on the pad. */
+  function pads(refs?: string | string[]): { id: string; reference: string; number: string; net: string; x: number; y: number; layers: string[]; tracks: number }[];
+
   function layers(): { active: number; copper_layers: number; layers: { id: number; name: string; user_name: string; copper: boolean; visible: boolean }[] };
 
   /** The properties of one item by name, as the properties panel names them, such as "Position X", "Orientation", "Net", "Diameter". */
@@ -131,6 +134,9 @@ declare namespace kelvin {
 
     /** The board outline from Edge.Cuts: polygons with their holes (cutouts). closed is false when the edges do not close. */
     function outline(): { closed: boolean; polygons: Polygon[] };
+
+    /** For each point, the filled copper zones that cover it, one entry per net and layer. */
+    function zonesAt(points: [number, number][]): { net: string; layer: string }[][];
   }
 
   function log(...values: any[]): void;

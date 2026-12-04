@@ -106,6 +106,7 @@
     return hits[0];
   };
   const properties = (id) => call("properties", { id });
+  const pads = (refs) => call("pads", { refs: refs ?? null });
   const report = (check) => (options) => call("report", { check, options: options ?? {} });
 
   const kelvin = Object.freeze({
@@ -121,9 +122,10 @@
     nets: () => query("nets").nets,
     layers: () => query("layers"),
     properties,
+    pads,
     drc: report("drc"),
     erc: report("erc"),
-    board: Object.freeze({ outline: () => call("outline") }),
+    board: Object.freeze({ outline: () => call("outline"), zonesAt: (points) => call("zones_at", { points }) }),
     selection: () => call("selection"),
     plugins: () => call("plugins"),
     plugin: (id, params) => call("plugin", { id, params: params ?? null }),

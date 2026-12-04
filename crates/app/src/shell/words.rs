@@ -247,7 +247,8 @@ mod tests {
 
     #[test]
     fn a_save_failure_names_the_file_and_the_cause_and_points_to_save_as() {
-        let words = save_failure(r"C:\work\amp\amp.kicad_pcb: Access is denied. (os error 5)", true);
+        let denied = if cfg!(windows) { r"C:\work\amp\amp.kicad_pcb: Access is denied. (os error 5)" } else { "/work/amp/amp.kicad_pcb: Permission denied (os error 13)" };
+        let words = save_failure(denied, true);
         assert_eq!(words, "amp.kicad_pcb was not saved: the file or its folder is read-only, or another program holds the file. Save it to another folder with Save As\u{2026}");
         assert_eq!(save_failure("D:/x/lib.pretty/R.kicad_mod: There is not enough space on the disk. (os error 112)", false), "R.kicad_mod was not saved: the disk is full.");
     }

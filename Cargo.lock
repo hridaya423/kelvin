@@ -2397,6 +2397,7 @@ dependencies = [
  "png 0.18.1",
  "pollster",
  "rayon",
+ "rustc-hash 2.1.3",
  "wgpu",
  "wgpu-hal",
 ]

@@ -911,3 +911,26 @@ fn a_start_on_a_warmed_or_lent_tool_answers_as_the_step_does_and_an_edit_retires
     stale.apply_batch(&edit).unwrap();
     assert_eq!(session(&mut stale, 31.0, started_on_a_loan), moved);
 }
+
+#[test]
+fn a_route_commit_adopts_child_ids_prepared_at_its_revision_and_keeps_the_index_current() {
+    let layout = format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT));
+    let mut prepared = board("route-children-a", &layout);
+    prepared.design.pcb_mut();
+    let at = prepared.revision;
+    prepared.board_children.prepare(at, || super::design::board_child_counts(prepared.design.pcb()));
+    assert!(!prepared.design.knows_board_children());
+    let routed = session(&mut prepared, 30.0, started);
+    assert!(prepared.board_children.take(at).is_none(), "the commit took the prepared map");
+    assert!(!routed.2.is_empty());
+    assert!(prepared.design.knows_board_children() && prepared.design.uuid_index_is_current());
+
+    let mut stale = board("route-children-b", &layout);
+    stale.design.pcb_mut();
+    stale.board_children.prepare(stale.revision, || super::design::board_child_counts(stale.design.pcb()));
+    let edit = [call("item.move", json!({ "ids": ["dddddddd-0000-4000-8000-000000000002"], "dx": 1_000_000, "dy": 0 }))];
+    stale.apply_batch(&edit).unwrap();
+    session(&mut stale, 31.0, started);
+    assert!(stale.board_children.take(stale.revision).is_none());
+    assert!(stale.design.uuid_index_is_current());
+}

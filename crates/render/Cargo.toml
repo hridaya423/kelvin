@@ -10,6 +10,7 @@ wgpu.workspace = true
 bytemuck.workspace = true
 earcut = "0.4"
 rayon = "1"
+rustc-hash = "2"
 png = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 pollster = "1"

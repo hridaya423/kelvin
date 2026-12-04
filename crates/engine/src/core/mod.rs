@@ -594,6 +594,7 @@ pub struct Engine {
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
+    board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
 }
@@ -631,6 +632,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
         }
@@ -754,6 +756,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
         };
@@ -832,11 +835,15 @@ impl Engine {
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
         let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
         let file = self.project.as_ref().map(|project| project.file.clone());
         let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
             .spawn(move || {
+                if let Some(children) = children {
+                    children.prepare(revision, || design::board_child_counts(&board));
+                }
                 items.prepare(revision, || board_item_map(&board));
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
                 pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
@@ -1381,6 +1388,11 @@ impl Engine {
 
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
         self.drop_route_tool();
+        if !self.design.knows_board_children()
+            && let Some(children) = self.board_children.take(self.revision)
+        {
+            self.design.adopt_board_children(std::sync::Arc::unwrap_or_clone(children));
+        }
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
@@ -1521,6 +1533,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
     }

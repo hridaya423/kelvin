@@ -5,6 +5,7 @@ pub mod board_item_ref;
 pub mod brd_items;
 pub mod layer_items;
 pub mod object_2d;
+mod outer_polygons;
 mod post_machining;
 
 #[derive(Debug, Clone, PartialEq)]

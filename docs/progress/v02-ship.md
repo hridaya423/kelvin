@@ -1,0 +1,99 @@
+# v0.2 lane `ship`
+
+Scope: `docs/briefs/v02-lanes.md`, section "ship". Branch `lane/ship`.
+
+## State
+
+| Item | State |
+| --- | --- |
+| 1. 24 failing app tests | done: 0 failing |
+| 2. Data safety | done |
+| 3. macOS accessibility | done: no Kelvin fault; a probe proves the tree |
+| 4. Porcelain surfaces and the dialog audit | done |
+| 5. Update check | done |
+
+## How to run
+
+- Engine tests: `~/kelvin-build/lane-cargo ship test -p kelvin-engine`. `cargo` stops at the first test target that fails.
+- App tests: `sh scripts/test-refs.sh` (needs `KELVIN_REF`), build with `lane-cargo ship test -p kelvin-app --bin kelvin-app --no-run`, then run the binary that cargo names in its `Executable` line from `crates/app`. Never pick the newest `deps/kelvin_app-*` file: the app program has the same name pattern and opens a window. That happened once on 2026-12-04 (a Kelvin window stood on the MacBook screen for about ten minutes) and `~/kelvin-build/tmp-ship/apptest.sh` now reads the name from the build log.
+
+## 1. The 24 tests
+
+Full run of 2026-12-04 02:07: 1662 passed, 0 failed, 18 ignored, 1073 s. Full run on `d1bafbd3b` (with the later tests): 1666 passed, 0 failed, 18 ignored, 1105 s.
+
+| Tests | Cause | Fix |
+| --- | --- | --- |
+| 7 `language_tests` | the lane's KiCad install had no translations when the list was made | environment; no code change |
+| 4 `sch_tools`, 1 `library_open` | the reference project layout (`D:/kelvin/...`) was missing | `scripts/test-refs.sh` (`20b5a15b2`) |
+| 9 hotkey page, grid labels, 4 `keymap::editor`, 2 F5, router keys | Windows key events and key names on macOS | `20b5a15b2`, `cd08afa73` |
+| 1 datasheet viewer | the test set the mode on a copy of the metadata | `20b5a15b2` |
+| 1 simulator user signals | real fault: a workbook without an analysis tab lost its signals | `cd08afa73` |
+| 1 save failure words | a Windows path in the test | `869eaf0cf` |
+
+Real faults that the full runs found beside the 24: Backspace did not delete on a Mac (`cd08afa73`); six more tests assumed Windows or the dark board (`cd08afa73`, `25548aff3`).
+
+Engine library tests (2026-12-04 02:10): 2809 passed, 4 failed. All four are the environment of the lane: the drawing sheet test needs the corpus under `crates/engine/D:` (passes with it), LTspice is installed on this Mac, `ngspice` is not, and `KELVIN_OFFLINE=1` forbids the `ssh` transport of the clone test. The integration targets of the lane pass: `kill_mid_save` (2), `undo_redo_save` (1).
+
+## 2. Data safety
+
+Reproduced before the fix:
+
+- `kill -9` during `kicad pcb upgrade --force` on a copy of `jetson-agx-thor-baseboard`: an empty board in 4 of 8 trials.
+- Cmd+Q and the close button dropped unsaved edits without a question (Mac mini, real window): exit 0, board unchanged, no history.
+- `kill -9` after an auto-save with KiCad's default local history: the next open offered nothing; the edit was lost.
+
+After:
+
+- The same upgrade, killed while the temporary file exists, 8 of 8: the board keeps its old bytes (84,806,775). A temporary file `*.kicad-save-<pid>-<n>` stays beside it, as KiCad's does.
+- `tests/kill_mid_save.rs` kills a writing process 24 times: no truncated or mixed file.
+- Quit, window close, project switch and import into another project ask "Save changes to ...?". Mac mini, real window: Cancel returns; Discard leaves the files unchanged; Save writes the edit.
+- After a kill, "Recover Unsaved Changes" offers Restore and Discard (KiCad's `kicad_manager_frame.cpp`); Restore brought the edit back on disk.
+- First save of an existing project zips it to `<name>-backups/<name>-before-kelvin-<time>.zip`. KiCad's retention does not count the file (its date part does not parse). Cost on `jetson` (92 MB folder): 7.2 s once in the debug build, 19 MB zip, 0.2 ms on later saves. Not measured in a release build. It runs on the UI thread.
+- `tests/undo_redo_save.rs`, `pic_programmer`: 116 edits, 46 undos, 9 redos, 69 saves; the disk equals the editor after each save, every eighth save reopens equal, undo all and save gives the opened files back.
+
+Found by the lane's own second reading and fixed, each with a test that failed first:
+
+- A dangling link in a project folder made every command-line save fail (`c7402126d`).
+- An edit made while a save was still writing could lie below the "last save" tag and not be offered (`8b36f4a1d`).
+- Quit did not ask about unsaved symbol library edits (`f93a2b311`).
+- A `kelvin.json` that is not an object stopped the start (`f38bc09a8`).
+
+Limits:
+
+- A project that Kelvin v0.1 auto-saved and never tagged may offer the recovery once on the first v0.2 open. Restore keeps a copy of the state before it.
+- The comparison of auto-save and save is in whole seconds, as KiCad's: an auto-save in the same second as a save is not offered.
+- A logoff or a kill cannot save symbol library edits; KiCad has no auto-save for them either.
+
+## 3. macOS accessibility
+
+The empty tree comes from the automation driver on the Mac mini: `health_report` fails `tcc_accessibility` for `~/.cua/host/bin/cua-spacesd`, and TextEdit also reads as 0 elements. From inside the process (`scripts/mac-ax-probe.sh`), Kelvin's content view answers a placeholder on the first query and the whole tree on the next (28 elements on the setup wizard; 114 and 126 on a project window). No change in `vendor/rune` for this item. To drive Kelvin by element from the mini, a person must grant Accessibility to that executable.
+
+`vendor/rune` did change for item 2: `App::guard_close`, so that an app can hold a quit or a window close and ask first.
+
+## 4. Porcelain
+
+- Tool strips: Annotate, ERC and Assign Footprints looked switched on; they now use the plain ink (`6732462ef`).
+- Search pane: columns that are empty in every row are hidden; library names truncate in the middle with the whole name on hover.
+- Collapsed layers pill keeps its own width. 3D gizmo axis colours come from the theme.
+- Sheets panel, symbol editor inspector, footprint list: judged in snapshots of both themes; no change needed.
+
+Dialog audit (2026-12-04): all 1073 scenes rendered at 1440x900 without a failure or a panic; the 551 dialog scenes stood in 46 contact sheets, all judged by eye (light). The 20 dialogs of the white-text fix were judged again in light and dark.
+
+| Finding | Where | State |
+| --- | --- | --- |
+| Typed text in form dialogs was white, so invisible on porcelain (Rune's default text colour) | every command form, clone, layer presets, size and pair cards, inspector chooser, gerber draw parameters | fixed; `theme/ink_tests.rs` fails on a `text_input` without `.color` |
+| A long path ran out of the right edge of a message dialog | `import-symbols` | fixed (`wrap_anywhere`) |
+| Selected choices drawn as black primary buttons, which competed with OK | Simulation Model Editor, netlist exporters | fixed: the shared choice chip |
+| Windows path as the ngspice example on a Mac; "KiCad" named as the program that checks for updates | simulator, setup wizard | fixed |
+| Four preference scenes opened another page than their name says (indices moved) | `preferences-packages`, `-maintenance*`, `-pcb-colors`, `-symbol-colors` | fixed, pinned by a test |
+
+Left as they are, on purpose: strings that KiCad's translation catalogues key on and that name KiCad (for example "Choose which one should be imported to KiCad.", the rescue text of Remap Symbols): a changed word loses the translation. `produce-pcb` shows `%s` placeholders: it is a scene of KiCad's unused base class and no menu opens it.
+
+## 5. Update check
+
+`engine/src/update_check.rs`, `app/src/update_notice.rs`: one request a day on a background thread to the latest release of `hridaya423/kelvin`; a chip "Kelvin x is available" in the status bar opens the release page; the preference "Check for updates" (KiCad's `system.check_for_kicad_updates`) turns it off; no request in scenes or under `KELVIN_OFFLINE=1`. Snapshot scene `update-notice`. No real request was made: no network in tests.
+
+## Decisions
+
+- Deviations are in `docs/deviations.md`, section "Lane ship (v0.2)".
+- Backspace on a Mac runs Delete before Unroute Segment, as KiCad dispatches two global actions on one key.

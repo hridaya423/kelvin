@@ -223,6 +223,7 @@ fn preset_row(s: &State, layers: &[(PcbLayerId, String)], index: usize, info: &L
         .on_press(move |s: &mut State| pick(s, &top, &bottom, true))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate());
     let name_edit = text_input(s.tools.pair_names.get(index).unwrap_or(&s.palette.spare), ty::BODY)
+        .color(c.ink)
         .key(format!("pair-name-{index}"))
         .label("Preset name")
         .single_line()

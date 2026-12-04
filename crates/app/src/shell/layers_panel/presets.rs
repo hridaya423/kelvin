@@ -327,6 +327,7 @@ pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, valu
         (false, false) => "Save".to_owned(),
     };
     let field = text_input(value, ty::LABEL)
+        .color(c.ink)
         .key(format!("{key}-name"))
         .label(placeholder.to_owned())
         .placeholder(placeholder, c.ink_muted.alpha(0.7))

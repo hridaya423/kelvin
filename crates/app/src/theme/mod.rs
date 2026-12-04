@@ -1,6 +1,8 @@
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 mod colors;
+#[cfg(test)]
+mod ink_tests;
 mod layers;
 pub mod motion;
 pub mod plot;

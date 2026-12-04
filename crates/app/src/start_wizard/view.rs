@@ -200,7 +200,7 @@ fn libraries(p: &StartWizard, c: &Colors) -> El {
 fn privacy(p: &StartWizard, c: &Colors) -> El {
     col().gap(12.0)
         .child(heading(c, "Updates"))
-        .child(paragraph(c, "Allow connections to the Internet to check for updated versions of KiCad and packages installed through the Plugin and Content Manager?"))
+        .child(paragraph(c, "Allow connections to the Internet to check for updated versions of Kelvin and of the packages installed through the Plugin and Content Manager?"))
         .child(Checkbox::new(p.kicad_updates).label("Check for Kelvin updates on startup").on_toggle(|s: &mut State| s.start_wizard_toggle_kicad_updates()).build(&p.kit).key("wizard-kicad-updates"))
         .child(Checkbox::new(p.package_updates).label("Check for package updates on startup").on_toggle(|s: &mut State| s.start_wizard_toggle_package_updates()).build(&p.kit).key("wizard-package-updates"))
 }

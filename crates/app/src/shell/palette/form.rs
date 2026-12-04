@@ -1244,6 +1244,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
     let name = field.def.name;
     let stepping = field.is_number();
     let input = text_input(edit, ty::BODY)
+        .color(c.ink)
         .key(format!("arg-{}", field.def.name))
         .label(field.label.clone())
         .description(field.def.description)

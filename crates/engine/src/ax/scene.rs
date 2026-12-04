@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::core::checks::{DrcInput, ScopedDrc};
+use crate::core::pcb_item::{BoardRef, ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -180,11 +181,12 @@ impl Scene {
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
         let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
-        let inside = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position));
+        let changed: HashSet<Kiid> = changes.iter().flat_map(|change| change.items.iter().copied()).collect();
+        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
         let (fresh, _) = scoped.run(sub, false, &ignored, |context, checker, violations| collect(context, checker, violations, board, names, items));
-        let local = base.local.iter().filter(|found| !inside(found)).cloned().chain(fresh.into_iter().filter(|found| inside(found))).collect();
+        let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
         Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()) }
     }
 
@@ -200,6 +202,7 @@ fn is_global(code: &str) -> bool {
 
 struct Change {
     boxes: Vec<Box2I>,
+    items: Vec<Kiid>,
     part_or_zone: bool,
     full: bool,
 }
@@ -224,11 +227,12 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
     let mut changes = Vec::new();
     let footprints = paired(&old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
     for (before, after) in footprints {
-        let mut change = Change { boxes: Vec::new(), part_or_zone: true, full: false };
+        let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false };
         for (board, footprint) in [(old, before), (new, after)] {
             if let Some(footprint) = footprint {
                 let (bbox, outline) = footprint_change(board, footprint);
                 change.boxes.push(bbox);
+                change.items.extend(ids(BoardRef::Footprint(footprint)));
                 change.full |= outline;
             }
         }
@@ -237,20 +241,23 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
     if !std::ptr::eq(&*old.tracks, &*new.tracks) {
         for (before, after) in paired(&old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)? {
             let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
-            changes.push(Change { boxes, part_or_zone: false, full: false });
+            let items = [before, after].into_iter().flatten().flat_map(|track| ids(BoardRef::Track(track))).collect();
+            changes.push(Change { boxes, items, part_or_zone: false, full: false });
         }
     }
     if !std::ptr::eq(&*old.zones, &*new.zones) {
         for (before, after) in paired(&old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)? {
             let full = [before, after].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
-            changes.push(Change { boxes: [before, after].into_iter().flatten().map(zone_bbox).collect(), part_or_zone: true, full });
+            let items = [before, after].into_iter().flatten().flat_map(|zone| ids(BoardRef::Zone(zone))).collect();
+            changes.push(Change { boxes: [before, after].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full });
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
         for (before, after) in paired(&old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)? {
             let full = [before, after].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
             let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
-            changes.push(Change { boxes, part_or_zone: false, full });
+            let items = [before, after].into_iter().flatten().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect();
+            changes.push(Change { boxes, items, part_or_zone: false, full });
         }
     }
     Some(changes)

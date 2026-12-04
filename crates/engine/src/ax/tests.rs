@@ -285,6 +285,24 @@ fn any_via(engine: &Engine) -> Option<String> {
     Some(format!("id:{}", via.uuid()))
 }
 
+fn step_equals_full(engine: &mut Engine, base: &super::scene::Scene, about: &str, calls: Option<serde_json::Value>) -> super::scene::Scene {
+    use super::scene::Scene;
+    match calls {
+        Some(calls) => edited(engine, calls),
+        None => {
+            engine.undo().expect("the history has an entry");
+        }
+    }
+    let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(base));
+    let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{about}: the scene was rebuilt whole: {updated:?}");
+    let (updated_markers, full_markers) = (markers(&updated), markers(&full));
+    let only_updated: Vec<_> = updated_markers.iter().filter(|marker| !full_markers.contains(marker)).collect();
+    let only_full: Vec<_> = full_markers.iter().filter(|marker| !updated_markers.contains(marker)).collect();
+    assert!(updated_markers == full_markers, "{about}: only in the update {only_updated:#?}; only in the full run {only_full:#?}");
+    updated
+}
+
 fn updated_equals_full(project: &str, stem: &str, parts: [&str; 2]) {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied(project, stem)).unwrap();
@@ -301,21 +319,79 @@ fn updated_equals_full(project: &str, stem: &str, parts: [&str; 2]) {
     ];
     let steps = steps.into_iter().chain(via.map(|via| ("move a via", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [via], "dx": 0.2, "dy": -0.2 } }])))));
     for (step, calls) in steps {
-        match calls {
-            Some(calls) => edited(&mut engine, calls),
-            None => {
-                engine.undo().expect("the history has an entry");
-            }
-        }
-        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
-        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
-        assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{project}, {step}: the scene was rebuilt whole: {updated:?}");
-        let (updated_markers, full_markers) = (markers(&updated), markers(&full));
-        let only_updated: Vec<_> = updated_markers.iter().filter(|marker| !full_markers.contains(marker)).collect();
-        let only_full: Vec<_> = full_markers.iter().filter(|marker| !updated_markers.contains(marker)).collect();
-        assert!(updated_markers == full_markers, "{project}, {step}: only in the update {only_updated:#?}; only in the full run {only_full:#?}");
-        base = updated;
+        base = step_equals_full(&mut engine, &base, &format!("{project}, {step}"), calls);
     }
+}
+
+fn nm(mm: f64) -> i32 {
+    (mm * 1e6).round() as i32
+}
+
+fn marks(scene: &super::scene::Scene, code: &str, at: [f64; 2]) -> bool {
+    markers(scene).iter().any(|marker| marker.0 == code && (marker.1, marker.2) == (nm(at[0]), nm(at[1])))
+}
+
+fn track_ending_at(engine: &Engine, at: [f64; 2]) -> crate::kiid::Kiid {
+    let ends = |track: &crate::pcb::track::BoardTrack| match track {
+        crate::pcb::track::BoardTrack::Track(track) => track.end == crate::geom::V2::new(nm(at[0]), nm(at[1])),
+        crate::pcb::track::BoardTrack::Via(via) => via.pos == crate::geom::V2::new(nm(at[0]), nm(at[1])),
+    };
+    engine.ax().board().unwrap().tracks.iter().find(|track| ends(track)).unwrap_or_else(|| panic!("a track or via at {at:?}")).uuid()
+}
+
+const P102: [f64; 2] = [158.75, 135.89];
+
+#[test]
+fn an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let at = [P102[0] + 2.5, P102[1]];
+    let add = serde_json::json!([{ "command": "board.add_via", "args": { "at": at, "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]);
+    let added = step_equals_full(&mut engine, &base, "a via 2.5 mm beside P102", Some(add));
+    assert!(marks(&added, "hole_to_hole", P102), "the whole board marks the via's hole error at P102: {:#?}", markers(&added));
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let via = format!("id:{}", track_ending_at(&engine, at));
+    let deleted = step_equals_full(&mut engine, &base, "the via deleted", Some(serde_json::json!([{ "command": "item.delete", "args": { "ids": [via] } }])));
+    assert!(!marks(&deleted, "hole_to_hole", P102));
+}
+
+#[test]
+fn an_updated_scene_follows_a_courtyard_error_marked_on_the_hole_it_covers() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let moved = serde_json::json!([{ "command": "item.move", "args": { "ids": ["P101"], "dx": 87.88, "dy": 0.0 } }]);
+    let covered = step_equals_full(&mut engine, &base, "P101's courtyard over P102's hole", Some(moved));
+    assert!(marks(&covered, "npth_inside_courtyard", P102), "the whole board marks the covered hole at P102: {:#?}", markers(&covered));
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let uncovered = step_equals_full(&mut engine, &base, "the move undone", None);
+    assert!(!marks(&uncovered, "npth_inside_courtyard", P102));
+}
+
+#[test]
+fn an_updated_scene_follows_a_net_that_reaches_along_a_netless_chain() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let (start, bend, end) = ([123.19, 131.88], [123.19, 126.0], [123.19, 120.93]);
+    let chain = serde_json::json!([
+        { "command": "board.add_track", "args": { "layer": "B.Cu", "start": start, "end": bend } },
+        { "command": "board.add_track", "args": { "layer": "B.Cu", "start": bend, "end": end } },
+    ]);
+    edited(&mut engine, chain);
+    let far = track_ending_at(&engine, end);
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let names_far = |scene: &Scene| markers(scene).iter().any(|marker| marker.3.contains(&far));
+    assert!(names_far(&base), "the netless track ends beside U2.4 (GND): {:#?}", markers(&base));
+    let onto_chain = serde_json::json!([{ "command": "item.move", "args": { "ids": ["C1"], "dx": start[0] - 85.49, "dy": start[1] - 78.867 } }]);
+    let joined = step_equals_full(&mut engine, &base, "C1's GND pad onto the chain", Some(onto_chain));
+    assert!(!names_far(&joined), "the chain took GND, so its end beside U2.4 is no error: {:#?}", markers(&joined));
+    let board = engine.ax().board().unwrap();
+    let far_net = board.tracks.iter().find(|track| track.uuid() == far).map(|track| match track {
+        crate::pcb::track::BoardTrack::Track(track) => track.net,
+        crate::pcb::track::BoardTrack::Via(via) => via.net,
+    });
+    assert_eq!(far_net.map(|net| board.net_name(net).to_owned()).as_deref(), Some("GND"), "the commit gives the far track its net, so the scene sees it as changed");
 }
 
 #[test]

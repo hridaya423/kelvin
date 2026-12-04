@@ -7,7 +7,7 @@ use super::easyeda::{Component, component, model_step};
 use super::footprint::{numbered_pads, pad_bounds};
 use super::jlc::{PartData, part_data};
 use super::library::Written;
-use super::model::{extent_of, place};
+use super::model::{Placement, extent_of, place};
 use super::symbol::SymbolFields;
 use super::{Fetcher, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, file_safe_name, footprint, symbol};
 use crate::pcb::footprint::{Footprint, Model3d};
@@ -38,8 +38,24 @@ pub struct ImportReport {
     pub written: Vec<PathBuf>,
 }
 
-pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber, options: ImportOptions) -> Result<ImportReport, PartError> {
-    library.check_tables()?;
+pub struct Prepared {
+    number: PartNumber,
+    component: Component,
+    facts: Facts,
+    data: Option<PartData>,
+    data_is_old: bool,
+    footprint: Footprint,
+    model: Option<PreparedModel>,
+    notes: Vec<String>,
+}
+
+struct PreparedModel {
+    cached: PathBuf,
+    file: String,
+    placement: Placement,
+}
+
+pub fn prepare_import(fetcher: &Fetcher, number: &PartNumber) -> Result<Prepared, PartError> {
     let component = component(fetcher, number)?;
     let mut notes = Vec::new();
     let (data, data_is_old) = match part_data(fetcher, number) {
@@ -54,8 +70,15 @@ pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber
         }
     };
     let facts = Facts::of(&component, data.as_ref());
+    let keywords = format!("{} {number}", component.tags.join(" "));
+    let drawn = footprint::build(&component, &format!("{} land pattern from LCSC {number}", component.package), keywords.trim(), &mut notes)?;
+    let model = prepare_model(fetcher, &component, &drawn, &mut notes);
+    Ok(Prepared { number: number.clone(), component, facts, data, data_is_old, footprint: drawn, model, notes })
+}
 
-    let mut drawn = footprint::build(&component, &format!("{} land pattern from LCSC {number}", component.package), &component.tags.join(" "), &mut notes)?;
+pub fn commit_import(library: &PartLibrary, prepared: Prepared, options: ImportOptions) -> Result<ImportReport, PartError> {
+    library.check_tables()?;
+    let Prepared { number, component, facts, data, data_is_old, footprint: mut drawn, model, mut notes } = prepared;
     let (footprint_name, footprint_state) = library.free_footprint_name(&drawn, number.as_str(), number.as_str(), options.replace);
     if let Some(value) = drawn.fields.iter_mut().find(|field| field.id == FieldId::Value) {
         value.text.base.text = footprint_name.clone();
@@ -82,7 +105,17 @@ pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber
 
     let mut written = Vec::new();
     if footprint_state != Written::Kept {
-        attach_model(fetcher, library, &component, &mut drawn, &mut written, &mut notes)?;
+        if let Some(model) = model {
+            written.push(library.save_model(&model.cached, &model.file)?);
+            drawn.models.push(Model3d {
+                filename: PartLibrary::model_uri(&model.file),
+                offset: model.placement.offset,
+                scale: [1.0; 3],
+                rotation: model.placement.rotation,
+                opacity: 1.0,
+                show: true,
+            });
+        }
         written.push(library.save_footprint(&drawn, &footprint_name)?);
     }
     let saved_symbol = match existing {
@@ -118,6 +151,11 @@ pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber
         notes,
         written,
     })
+}
+
+pub fn import_part(fetcher: &Fetcher, library: &PartLibrary, number: &PartNumber, options: ImportOptions) -> Result<ImportReport, PartError> {
+    library.check_tables()?;
+    commit_import(library, prepare_import(fetcher, number)?, options)
 }
 
 struct Facts {
@@ -158,39 +196,22 @@ fn pad_extent_mm(footprint: &Footprint) -> ([f64; 2], [f64; 2]) {
     if low[0] > high[0] { ([0.0; 2], [0.0; 2]) } else { (low, high) }
 }
 
-fn attach_model(
-    fetcher: &Fetcher,
-    library: &PartLibrary,
-    component: &Component,
-    footprint: &mut Footprint,
-    written: &mut Vec<PathBuf>,
-    notes: &mut Vec<String>,
-) -> Result<(), PartError> {
+fn prepare_model(fetcher: &Fetcher, component: &Component, footprint: &Footprint, notes: &mut Vec<String>) -> Option<PreparedModel> {
     let Some(model) = &component.model else {
         notes.push("the part has no 3D model in the EasyEDA library".to_string());
-        return Ok(());
+        return None;
     };
-    let step = match model_step(fetcher, model) {
+    let cached = match model_step(fetcher, model) {
         Ok(path) => path,
         Err(error) => {
             notes.push(format!("no 3D model: {error}"));
-            return Ok(());
+            return None;
         }
     };
-    let Some(extent) = extent_of(&step) else {
+    let Some(extent) = extent_of(&cached) else {
         notes.push(format!("no 3D model: the STEP file of {} holds no solid", model.title));
-        return Ok(());
+        return None;
     };
     let placement = place(model, &component.footprint, extent, pad_extent_mm(footprint), notes);
-    let file = format!("{}.step", file_safe_name(&model.title));
-    written.push(library.save_model(&step, &file)?);
-    footprint.models.push(Model3d {
-        filename: PartLibrary::model_uri(&file),
-        offset: placement.offset,
-        scale: [1.0; 3],
-        rotation: placement.rotation,
-        opacity: 1.0,
-        show: true,
-    });
-    Ok(())
+    Some(PreparedModel { cached, file: format!("{}.step", file_safe_name(&model.title)), placement })
 }

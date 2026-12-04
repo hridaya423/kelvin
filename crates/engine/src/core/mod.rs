@@ -7,6 +7,7 @@ pub mod commands;
 pub mod commit;
 pub mod typed_items;
 mod design_block;
+mod parts_library;
 pub mod design;
 pub mod drawing_sheet;
 pub mod footprint_edit;

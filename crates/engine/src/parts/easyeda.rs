@@ -41,7 +41,7 @@ pub struct Component {
 pub fn component(fetcher: &Fetcher, number: &PartNumber) -> Result<Component, PartError> {
     let key = format!("component/{number}.json");
     let url = format!("{COMPONENT_URL}/{number}/components?version=6.4.19.5");
-    let what = format!("the symbol and footprint of {number}");
+    let what = format!("the drawing of {number}");
     fetcher.fetch(&key, &what, Freshness::Forever, Request::Get(&url), |bytes| parse_component(bytes, number)).map(|(component, _)| component)
 }
 

@@ -17,8 +17,8 @@ use std::path::PathBuf;
 
 pub use create::{CreateReport, create_part, parse_spec};
 pub use fetch::Fetcher;
-pub use import::{ImportReport, import_part};
-pub use jlc::{PartData, search};
+pub use import::{ImportOptions, ImportReport, Prepared, commit_import, import_part, prepare_import};
+pub use jlc::{PartData, SearchResult, search};
 pub use library::PartLibrary;
 
 pub const LIBRARY_NICKNAME: &str = "kelvin-parts";

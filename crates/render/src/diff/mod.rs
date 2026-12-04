@@ -23,38 +23,38 @@ pub use strip_sheet::{schematic_strip, sheet_views, SheetView};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DiffColors {
-    pub added: Color4d,
-    pub removed: Color4d,
-    pub moved: Color4d,
-    pub changed: Color4d,
-    pub ground: Color4d,
-    pub ink: Color4d,
+    pub added: Rgb,
+    pub removed: Rgb,
+    pub moved: Rgb,
+    pub changed: Rgb,
+    pub ground: Rgb,
+    pub ink: Rgb,
 }
 
 impl DiffColors {
     pub fn porcelain() -> DiffColors {
         DiffColors {
-            added: oklch(0.58, 0.15, 150.0),
-            removed: oklch(0.57, 0.2, 25.0),
-            moved: oklch(0.68, 0.15, 70.0),
-            changed: oklch(0.55, 0.16, 265.0),
-            ground: porcelain_ground(),
-            ink: oklch(0.26, 0.008, 85.0),
+            added: shade(0.58, 0.15, 150.0),
+            removed: shade(0.57, 0.2, 25.0),
+            moved: shade(0.68, 0.15, 70.0),
+            changed: shade(0.55, 0.16, 265.0),
+            ground: rgb(&porcelain_ground()),
+            ink: shade(0.26, 0.008, 85.0),
         }
     }
 
     pub fn cold() -> DiffColors {
         DiffColors {
-            added: oklch(0.78, 0.17, 150.0),
-            removed: oklch(0.68, 0.2, 22.0),
-            moved: oklch(0.82, 0.15, 75.0),
-            changed: oklch(0.75, 0.13, 250.0),
-            ground: crate::pcb::kelvin::ground(),
-            ink: oklch(0.95, 0.006, 258.0),
+            added: shade(0.78, 0.17, 150.0),
+            removed: shade(0.68, 0.2, 22.0),
+            moved: shade(0.82, 0.15, 75.0),
+            changed: shade(0.75, 0.13, 250.0),
+            ground: rgb(&crate::pcb::kelvin::ground()),
+            ink: shade(0.95, 0.006, 258.0),
         }
     }
 
-    pub fn of(&self, status: Status) -> Color4d {
+    pub fn of(&self, status: Status) -> Rgb {
         match status {
             Status::Added => self.added,
             Status::Removed => self.removed,
@@ -64,8 +64,12 @@ impl DiffColors {
     }
 }
 
-fn rgb(color: Color4d) -> Rgb {
+fn rgb(color: &Color4d) -> Rgb {
     [color.r as f32, color.g as f32, color.b as f32]
+}
+
+pub(crate) fn shade(l: f64, c: f64, h: f64) -> Rgb {
+    rgb(&oklch(l, c, h))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -120,11 +124,11 @@ impl Overlay {
         for role in ROLES {
             for status in PAINT_ORDER {
                 let color = if role == Role::Hole { colors.ground } else { colors.of(status) };
-                layers.insert((role, status), scene.add_layer(LayerStyle { color: rgb(color), opacity: opacity(role, status), visible: true }));
+                layers.insert((role, status), scene.add_layer(LayerStyle { color, opacity: opacity(role, status), visible: true }));
             }
         }
-        let marks = PAINT_ORDER.iter().map(|&status| (status, scene.add_layer(LayerStyle { color: rgb(colors.of(status)), opacity: 1.0, visible: true }))).collect();
-        let focus = scene.add_layer(LayerStyle { color: rgb(colors.ink), opacity: 0.9, visible: true });
+        let marks = PAINT_ORDER.iter().map(|&status| (status, scene.add_layer(LayerStyle { color: colors.of(status), opacity: 1.0, visible: true }))).collect();
+        let focus = scene.add_layer(LayerStyle { color: colors.ink, opacity: 0.9, visible: true });
         Overlay { layers, marks, focus, colors, markers: Vec::new(), decorations: Vec::new(), flipped }
     }
 

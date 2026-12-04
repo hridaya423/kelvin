@@ -3,7 +3,7 @@ use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::vcs::diff::{Category, Diff, Entry, Status};
 
 use super::page::{fitted, width, Face, Page};
-use super::{rgb, DiffColors};
+use super::{shade, DiffColors};
 use crate::scene::Rgb;
 use crate::Camera;
 
@@ -133,11 +133,10 @@ struct Look {
 
 impl Look {
     fn new(dark: bool) -> Look {
-        let oklch = |l: f64, c: f64, h: f64| rgb(crate::pcb::kelvin::oklch(l, c, h));
         if dark {
-            Look { ground: oklch(0.2, 0.012, 258.0), card: oklch(0.25, 0.013, 258.0), ink: oklch(0.95, 0.006, 258.0), muted: oklch(0.72, 0.012, 258.0), rule: oklch(0.34, 0.014, 258.0), badge: oklch(0.18, 0.012, 258.0) }
+            Look { ground: shade(0.2, 0.012, 258.0), card: shade(0.25, 0.013, 258.0), ink: shade(0.95, 0.006, 258.0), muted: shade(0.72, 0.012, 258.0), rule: shade(0.34, 0.014, 258.0), badge: shade(0.18, 0.012, 258.0) }
         } else {
-            Look { ground: oklch(0.945, 0.005, 85.0), card: oklch(0.995, 0.002, 85.0), ink: oklch(0.24, 0.008, 85.0), muted: oklch(0.49, 0.008, 85.0), rule: oklch(0.88, 0.006, 85.0), badge: oklch(0.995, 0.002, 85.0) }
+            Look { ground: shade(0.945, 0.005, 85.0), card: shade(0.995, 0.002, 85.0), ink: shade(0.24, 0.008, 85.0), muted: shade(0.49, 0.008, 85.0), rule: shade(0.88, 0.006, 85.0), badge: shade(0.995, 0.002, 85.0) }
         }
     }
 }
@@ -151,7 +150,7 @@ struct Sheet<'a> {
 
 impl Sheet<'_> {
     fn status(&self, status: Status) -> Rgb {
-        rgb(self.colors.of(status))
+        self.colors.of(status)
     }
 
     fn badge(&mut self, x: f32, y: f32, number: usize, status: Status) {

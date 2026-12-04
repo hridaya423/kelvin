@@ -126,7 +126,7 @@ impl Document for BoardDocument<'_> {
         let mut view = self.view.clone();
         if let Some(layer) = layer {
             view.active_layer = layer.0;
-            view.high_contrast = HighContrastMode::Dim;
+            view.high_contrast = HighContrastMode::Dimmed;
         }
         for (side, scene) in [(&self.before, &mut self.views.before), (&self.after, &mut self.views.after)] {
             if scene.view() != &view {

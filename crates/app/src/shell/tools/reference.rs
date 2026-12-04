@@ -49,7 +49,7 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
     let at = pick::snapped(s, world(s, point), mods);
     match r.then {
         Then::Move => edit::start_with_reference(s, point, at, r.hover),
-        Then::Copy => s.request_clipboard(Clip::CopyAt { at, clear: r.hover }),
+        Then::Copy => s.request_clipboard(Clip::CopyAt { at: super::editor(s).mirror(s, at), clear: r.hover }),
     }
 }
 

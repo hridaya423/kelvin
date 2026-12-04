@@ -287,13 +287,11 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::Arc;
 
     use super::*;
     use crate::shell::open;
-
-    const FEATHER: &str = "D:/kelvin/ref/kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pro";
+    use crate::test_ref::reference;
 
     #[test]
     fn a_connection_sends_hello_then_one_line_per_call() {
@@ -320,7 +318,7 @@ mod tests {
 
     fn opened() -> (State, Kiid) {
         let mut s = State::blank();
-        s.install(open::open(Path::new(FEATHER), s.look(), None).unwrap());
+        s.install(open::open(&reference("kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pro"), s.look(), None).unwrap());
         let current = s.sheets.as_ref().unwrap().current;
         let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
         s.agents.sessions.push((1, "Probe".into(), 0.0));

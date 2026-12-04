@@ -84,6 +84,31 @@ fn a_footprint_value_edited_on_the_board_updates_its_row_of_the_kept_component_l
 }
 
 #[test]
+fn the_net_list_is_kept_across_a_track_edit_and_rebuilt_when_a_net_or_a_pad_net_changes() {
+    use super::model::{Document, kept_nets};
+    let mut s = board(false);
+    let paths = s.sheet_paths();
+    let engine = s.engine.as_mut().unwrap();
+    let old = engine.design().board_snapshot().unwrap();
+    let kept = Document::from_engine(engine, &paths).nets;
+    let track = engine.design().pcb().tracks[0].uuid().to_string();
+    engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }]).unwrap();
+    let new = engine.design().board_snapshot().unwrap();
+    assert_eq!(kept_nets(&old, &new, kept.clone()).as_ref(), Some(&Document::from_engine(engine, &paths).nets));
+    let mut renamed = (*new).clone();
+    renamed.nets.push("NEW_NET".into());
+    assert_eq!(kept_nets(&old, &renamed, kept.clone()), None);
+    let mut moved = (*new).clone();
+    let pad = moved.footprints.iter_mut().flat_map(|footprint| &mut footprint.pads).find(|pad| pad.net > 0).unwrap();
+    pad.net = 0;
+    assert_eq!(kept_nets(&old, &moved, kept.clone()), None);
+    let footprint = engine.design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": [footprint] }) }]).unwrap();
+    let gone = engine.design().board_snapshot().unwrap();
+    assert_eq!(kept_nets(&new, &gone, kept), None);
+}
+
+#[test]
 fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebuild() {
     let (mut shown, mut background) = (board(false), board(true));
     let footprints: Vec<String> = {

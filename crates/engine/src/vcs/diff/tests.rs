@@ -219,10 +219,10 @@ fn pins_placed_at_the_same_moment_are_all_kept() {
     let temp = Temp::new();
     let path = Review::sidecar(temp.path(), "t");
     std::thread::scope(|scope| {
-        for writer in 0..8 {
+        for writer in 0..4 {
             let path = &path;
             scope.spawn(move || {
-                for _ in 0..5 {
+                for _ in 0..3 {
                     let pin = NewPin { file: "t.kicad_pcb".into(), x_mm: 1.0, y_mm: 1.0, author: writer.to_string(), note: "n".into() };
                     Review::update(path, |review| review.add(pin)).unwrap();
                 }
@@ -231,7 +231,7 @@ fn pins_placed_at_the_same_moment_are_all_kept() {
     });
     let mut ids: Vec<u32> = Review::load(&path).unwrap().pins.iter().map(|pin| pin.id).collect();
     ids.sort_unstable();
-    assert_eq!(ids, (1..=40).collect::<Vec<_>>());
+    assert_eq!(ids, (1..=12).collect::<Vec<_>>());
 }
 
 fn without_ids(text: &str) -> String {

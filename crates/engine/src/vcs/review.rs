@@ -35,6 +35,7 @@ pub enum ReviewError {
     Io { path: PathBuf, error: std::io::Error },
     Format { path: PathBuf, message: String },
     NoPin(u32),
+    Locked(PathBuf),
     NoFile { file: String, known: Vec<String> },
     Empty,
 }
@@ -45,6 +46,7 @@ impl fmt::Display for ReviewError {
             ReviewError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             ReviewError::Format { path, message } => write!(f, "{} is not a review file of this version: {message}", path.display()),
             ReviewError::NoPin(id) => write!(f, "no review pin has id {id}; vcs.review lists the pins"),
+            ReviewError::Locked(path) => write!(f, "another writer holds {}; try again, or delete that file if no Kelvin process is saving pins", path.display()),
             ReviewError::NoFile { file, known } => write!(f, "{file} is not a board or schematic sheet of this project; give `file` as one of: {}", known.join(", ")),
             ReviewError::Empty => f.write_str("a review pin needs a note"),
         }
@@ -159,7 +161,10 @@ impl Lock {
         loop {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(_) => return Ok(Lock(path)),
-                Err(error) if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) && started.elapsed() < LOCK_WAIT => {
+                Err(error) if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) => {
+                    if started.elapsed() >= LOCK_WAIT {
+                        return Err(ReviewError::Locked(path));
+                    }
                     let abandoned = std::fs::metadata(&path).and_then(|data| data.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LOCK_ABANDONED));
                     if abandoned {
                         let _ = std::fs::remove_file(&path);

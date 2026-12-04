@@ -298,6 +298,7 @@ fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: Stri
     };
     let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
     after_change(&mut edited, &before, engine, &applied.diff);
+    engine.ax().prepare_check();
     Ok((edited, applied))
 }
 
@@ -344,6 +345,7 @@ pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(E
     let applied = if redo { engine.redo() } else { engine.undo() }.expect("the history has an entry on top");
     let mut edited = undone(engine, &applied, redo);
     after_change(&mut edited, &before, engine, &applied.diff);
+    engine.ax().prepare_check();
     Ok((edited, applied))
 }
 

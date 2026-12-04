@@ -1,11 +1,11 @@
-import json, subprocess, sys, statistics
+import json, subprocess, sys, statistics, time
 project, calls, binaries = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+pause = 8.0
 scopes = [("near U1 radius 3", {"near": "U1", "radius": 3}), ("parts U1", {"parts": ["U1"]}), ("10 mm box", {"box": [140, 105, 150, 115]})]
 def cpu_seconds(pid):
     text = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    parts = text.replace("-", ":").split(":")
     seconds = 0.0
-    for part in parts:
+    for part in text.replace("-", ":").split(":"):
         seconds = seconds * 60 + float(part)
     return seconds
 for kelvin in binaries:
@@ -13,24 +13,38 @@ for kelvin in binaries:
     sent = [0]
     def call(name, args):
         sent[0] += 1
-        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": args}}) + "\n")
+        started = time.perf_counter()
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": {**args, "format": "json"}}}) + "\n")
         server.stdin.flush()
         result = json.loads(server.stdout.readline())["result"]
-        return json.loads("".join(b["text"] for b in result["content"] if b["type"] == "text"))
-    call("open", {"path": project, "format": "json"})
+        wall = 1000 * (time.perf_counter() - started)
+        return json.loads("".join(b["text"] for b in result["content"] if b["type"] == "text")), wall
+    def move(k):
+        call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["U1"], "dx": 0.01 if k % 2 == 0 else -0.01}}]})
+    call("open", {"path": project})
     for label, args in scopes:
-        call("check", {**args, "format": "json"})
+        call("check", args)
     for label, args in scopes:
         before = cpu_seconds(server.pid)
-        walls = [call("check", {**args, "format": "json"})["took_ms"] for _ in range(calls)]
+        walls = [call("check", args)[1] for _ in range(calls)]
         after = cpu_seconds(server.pid)
-        print(f"{kelvin:28} {label:18} cpu {1000 * (after - before) / calls:7.1f} ms/call  wall median {statistics.median(walls):5.0f} min {min(walls):4d} ms")
+        print(f"{kelvin:28} {label:18} warm: cpu {1000 * (after - before) / calls:7.1f} ms/call  wall median {statistics.median(walls):6.1f} min {min(walls):6.1f} ms")
     for label, args in scopes:
-        cpus, walls = [], []
+        cpus, walls, cycles = [], [], []
         for k in range(calls):
-            call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["U1"], "dx": 0.01 if k % 2 == 0 else -0.01}}], "format": "json"})
+            start = cpu_seconds(server.pid)
+            move(k)
             before = cpu_seconds(server.pid)
-            walls.append(call("check", {**args, "format": "json"})["took_ms"])
+            walls.append(call("check", args)[1])
             cpus.append(1000 * (cpu_seconds(server.pid) - before))
-        print(f"{kelvin:28} {label:18} first after an edit: cpu median {statistics.median(cpus):7.1f} ms  wall median {statistics.median(walls):5.0f} ms")
+            time.sleep(pause)
+            cycles.append(1000 * (cpu_seconds(server.pid) - start))
+        print(f"{kelvin:28} {label:18} check at once after an edit: cpu median {statistics.median(cpus):7.1f} ms  wall median {statistics.median(walls):6.1f} ms; whole cycle cpu median {statistics.median(cycles):7.1f} ms")
+    for label, args in scopes[:1]:
+        walls = []
+        for k in range(calls):
+            move(k)
+            time.sleep(pause)
+            walls.append(call("check", args)[1])
+        print(f"{kelvin:28} {label:18} check {pause:.0f} s after an edit: wall median {statistics.median(walls):6.1f} ms")
     server.stdin.close(); server.wait()

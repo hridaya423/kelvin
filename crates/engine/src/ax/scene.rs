@@ -1,0 +1,330 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+use crate::core::checks::{DrcInput, ScopedDrc};
+use crate::geom::box2::Box2I;
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::board_bbox::zone_bbox;
+use crate::pcb::drc::code::DrcCode;
+use crate::pcb::expr::item::ItemId;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox};
+use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::{drawing_bbox, track_bbox};
+use crate::pcb::layer::{EDGE_CUTS, MARGIN, PcbLayerId};
+use crate::pcb::track::BoardTrack;
+use crate::pcb::zone::Zone;
+
+use super::Slots;
+use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
+use super::names::Names;
+use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
+
+pub struct Scene {
+    pub global: Vec<Found>,
+    pub local: Vec<Found>,
+    scoped: ScopedDrc,
+    source: Board,
+    board: Board,
+    frame: Board,
+    named: Named,
+    margin: i32,
+    dirty: Option<usize>,
+}
+
+impl std::fmt::Debug for Scene {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene").field("global", &self.global.len()).field("local", &self.local.len()).field("dirty", &self.dirty).finish()
+    }
+}
+
+pub struct Input {
+    pub revision: u64,
+    pub template: DrcInput,
+    pub board: Arc<Board>,
+    pub names: Arc<Names>,
+    pub items: Arc<HashMap<Kiid, ItemId>>,
+}
+
+#[derive(Default)]
+pub struct Scenes {
+    state: Mutex<State>,
+    done: Condvar,
+}
+
+impl std::fmt::Debug for Scenes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = self.state();
+        f.debug_struct("Scenes").field("built", &state.built.as_ref().map(|(revision, _)| *revision)).field("building", &state.building).finish()
+    }
+}
+
+#[derive(Default)]
+struct State {
+    built: Option<(u64, Arc<Scene>)>,
+    building: Option<u64>,
+    pending: Option<Input>,
+    working: bool,
+}
+
+impl State {
+    fn has(&self, revision: u64) -> bool {
+        self.built.as_ref().is_some_and(|(built, _)| *built == revision) || self.building == Some(revision) || self.pending.as_ref().is_some_and(|input| input.revision == revision)
+    }
+
+    fn store(&mut self, revision: u64, scene: Arc<Scene>) {
+        if self.built.as_ref().is_none_or(|(built, _)| *built < revision) {
+            self.built = Some((revision, scene));
+        }
+    }
+}
+
+impl Scenes {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn has(&self, revision: u64) -> bool {
+        self.state().has(revision)
+    }
+}
+
+pub fn request(slots: &Arc<Slots>, input: Input) {
+    let mut state = slots.scenes.state();
+    if state.has(input.revision) {
+        return;
+    }
+    state.pending = Some(input);
+    if !state.working {
+        state.working = true;
+        let slots = slots.clone();
+        std::thread::Builder::new().name("kelvin-drc-scene".to_owned()).spawn(move || work(&slots)).expect("the system starts a thread");
+    }
+}
+
+fn work(slots: &Slots) {
+    let scenes = &slots.scenes;
+    loop {
+        let (input, base) = {
+            let mut state = scenes.state();
+            let Some(input) = state.pending.take() else {
+                state.working = false;
+                return;
+            };
+            state.building = Some(input.revision);
+            (input, state.built.as_ref().map(|(_, scene)| scene.clone()))
+        };
+        let revision = input.revision;
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Scene::of(input, base.as_deref())));
+        let mut state = scenes.state();
+        state.building = None;
+        if let Ok(scene) = built {
+            state.store(revision, Arc::new(scene));
+        }
+        scenes.done.notify_all();
+    }
+}
+
+pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
+    let scenes = &slots.scenes;
+    let revision = input.revision;
+    let mut state = scenes.state();
+    loop {
+        if let Some((built, scene)) = &state.built
+            && *built == revision
+        {
+            return scene.clone();
+        }
+        if !state.has(revision) {
+            break;
+        }
+        state = scenes.done.wait(state).unwrap_or_else(PoisonError::into_inner);
+    }
+    let base = state.built.as_ref().filter(|(built, _)| *built < revision).map(|(_, scene)| scene.clone());
+    drop(state);
+    let scene = Arc::new(Scene::of(input, base.as_deref()));
+    scenes.state().store(revision, scene.clone());
+    scene
+}
+
+impl Scene {
+    pub fn of(input: Input, base: Option<&Scene>) -> Scene {
+        let Input { template, board, names, items, .. } = input;
+        let reach = RuleReach::of(template.rules_text());
+        let (scoped, prepared) = template.scoped();
+        let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
+        match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
+            Some((base, changes)) if changes.is_empty() => Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0) },
+            Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
+            None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
+        }
+    }
+
+    fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {
+        let frame = frame(&prepared);
+        let ((found, needed), propagated) = scoped.run(prepared.clone(), true, &REGION_SKIPS, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let (global, local) = found.into_iter().partition(|found| is_global(found.code));
+        let margin = needed.max(board_reach(&propagated));
+        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {
+        let frame = frame(&prepared);
+        let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
+        let ((global, needed), propagated) = scoped.run(prepared.clone(), true, &local_codes, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let margin = needed.max(board_reach(&propagated));
+        let named = reach.named(&propagated);
+        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
+        let inside = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position));
+        let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
+        let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
+        let (fresh, _) = scoped.run(sub, false, &ignored, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let local = base.local.iter().filter(|found| !inside(found)).cloned().chain(fresh.into_iter().filter(|found| inside(found))).collect();
+        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()) }
+    }
+
+    pub fn dirty(&self) -> Option<usize> {
+        self.dirty
+    }
+}
+
+fn is_global(code: &str) -> bool {
+    GLOBAL_CODES.iter().any(|global| global.settings_key() == code)
+}
+
+struct Change {
+    boxes: Vec<Box2I>,
+    part_or_zone: bool,
+    full: bool,
+}
+
+fn forces_full(changes: &[Change], reach: &RuleReach) -> bool {
+    changes.iter().any(|change| change.full || (change.part_or_zone && reach.reads_places()))
+}
+
+fn outline_layer(layer: PcbLayerId) -> bool {
+    layer == EDGE_CUTS || layer == MARGIN
+}
+
+fn footprint_change(board: &Board, footprint: &Footprint) -> (Box2I, bool) {
+    let outline = footprint.drawings.iter().any(|drawing| outline_layer(drawing.layer())) || footprint.zones.iter().any(|zone| zone.is_rule_area);
+    (footprint_bbox(board, &BoardVisibility::default(), footprint, true), outline)
+}
+
+fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
+    if !same_frame(old, new) {
+        return None;
+    }
+    let mut changes = Vec::new();
+    let footprints = paired(&old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
+    for (before, after) in footprints {
+        let mut change = Change { boxes: Vec::new(), part_or_zone: true, full: false };
+        for (board, footprint) in [(old, before), (new, after)] {
+            if let Some(footprint) = footprint {
+                let (bbox, outline) = footprint_change(board, footprint);
+                change.boxes.push(bbox);
+                change.full |= outline;
+            }
+        }
+        changes.push(change);
+    }
+    if !std::ptr::eq(&*old.tracks, &*new.tracks) {
+        for (before, after) in paired(&old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)? {
+            let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
+            changes.push(Change { boxes, part_or_zone: false, full: false });
+        }
+    }
+    if !std::ptr::eq(&*old.zones, &*new.zones) {
+        for (before, after) in paired(&old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)? {
+            let full = [before, after].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
+            changes.push(Change { boxes: [before, after].into_iter().flatten().map(zone_bbox).collect(), part_or_zone: true, full });
+        }
+    }
+    if !std::ptr::eq(&*old.drawings, &*new.drawings) {
+        for (before, after) in paired(&old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)? {
+            let full = [before, after].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
+            let boxes = [(old, before), (new, after)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
+            changes.push(Change { boxes, part_or_zone: false, full });
+        }
+    }
+    Some(changes)
+}
+
+type Pairs<'a, T> = Vec<(Option<&'a T>, Option<&'a T>)>;
+
+fn paired<'a, T>(old: &'a [T], new: &'a [T], uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Pairs<'a, T>> {
+    let before: HashMap<Kiid, &T> = old.iter().map(|item| (uuid(item), item)).collect();
+    let after: HashMap<Kiid, &T> = new.iter().map(|item| (uuid(item), item)).collect();
+    let kept_old: Vec<Kiid> = old.iter().map(&uuid).filter(|id| after.contains_key(id)).collect();
+    let kept_new: Vec<Kiid> = new.iter().map(&uuid).filter(|id| before.contains_key(id)).collect();
+    if kept_old != kept_new || before.len() != old.len() || after.len() != new.len() {
+        return None;
+    }
+    let mut pairs = Vec::new();
+    for item in new {
+        match before.get(&uuid(item)) {
+            Some(&was) if same(was, item) => {}
+            Some(&was) => pairs.push((Some(was), Some(item))),
+            None => pairs.push((None, Some(item))),
+        }
+    }
+    pairs.extend(old.iter().filter(|item| !after.contains_key(&uuid(item))).map(|item| (Some(item), None)));
+    Some(pairs)
+}
+
+fn same_frame(a: &Board, b: &Board) -> bool {
+    let Board {
+        file_format_version_at_load,
+        generator,
+        legacy_teardrops,
+        page,
+        title_block,
+        layers,
+        enabled_layers,
+        copper_layer_count,
+        design,
+        plot_params,
+        properties,
+        variants,
+        current_variant,
+        nets,
+        footprints: _,
+        drawings: _,
+        tracks: _,
+        embedded_fonts,
+        embedded_files,
+        points,
+        zones: _,
+        groups,
+        generators,
+        markers,
+        legacy,
+        file_name,
+        project: _,
+        zone_triangulations: _,
+    } = a;
+    *file_format_version_at_load == b.file_format_version_at_load
+        && *generator == b.generator
+        && *legacy_teardrops == b.legacy_teardrops
+        && *page == b.page
+        && *title_block == b.title_block
+        && *layers == b.layers
+        && *enabled_layers == b.enabled_layers
+        && *copper_layer_count == b.copper_layer_count
+        && *design == b.design
+        && *plot_params == b.plot_params
+        && *properties == b.properties
+        && *variants == b.variants
+        && *current_variant == b.current_variant
+        && *nets == b.nets
+        && *embedded_fonts == b.embedded_fonts
+        && *embedded_files == b.embedded_files
+        && *points == b.points
+        && *groups == b.groups
+        && *generators == b.generators
+        && *markers == b.markers
+        && *legacy == b.legacy
+        && *file_name == b.file_name
+}

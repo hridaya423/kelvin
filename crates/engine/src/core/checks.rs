@@ -351,6 +351,10 @@ impl DrcInput {
 }
 
 impl ScopedDrc {
+    pub fn same_source(&self, other: &ScopedDrc) -> bool {
+        self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
+    }
+
     pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board) {
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());

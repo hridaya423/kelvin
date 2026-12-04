@@ -61,7 +61,7 @@ pub struct RuleReach {
     literals: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Named {
     footprints: Vec<bool>,
     zones: Vec<bool>,
@@ -100,6 +100,10 @@ impl RuleReach {
         }
         reach.literals = text.split('\'').skip(1).step_by(2).map(str::to_owned).collect();
         reach
+    }
+
+    pub fn reads_places(&self) -> bool {
+        self.areas || self.courtyards
     }
 
     fn names_zone(&self, zone: &Zone) -> bool {
@@ -158,6 +162,10 @@ impl Region {
         seeds.extend(board.drawings.iter().filter(|drawing| drawing_meets(board, None, drawing, &area).is_some()).map(Drawing::uuid));
         seeds.extend(board.zones.iter().filter(|zone| outline_meets(zone, &area)).map(|zone| zone.uuid));
         Region { area: Some(area), seeds, reach: vec![area] }
+    }
+
+    pub fn of_boxes(reach: Vec<Box2I>) -> Region {
+        Region { area: None, seeds: HashSet::new(), reach }
     }
 
     pub fn of_items(board: &Board, names: &Names, items: &[ItemId]) -> Region {

@@ -250,3 +250,83 @@ fn the_rules_decide_where_a_scoped_check_runs() {
     assert!(!RuleReach::of(Some("(rule a (constraint solder_mask_expansion (opt 0.1mm)))")).local);
     assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }
+
+type Marker = (&'static str, i32, i32, Vec<crate::kiid::Kiid>, String);
+
+fn markers(scene: &super::scene::Scene) -> Vec<Marker> {
+    let mut markers: Vec<Marker> = scene.global.iter().chain(&scene.local).map(|found| (found.code, found.position.x, found.position.y, found.uuids.clone(), found.detail.clone())).collect();
+    markers.sort();
+    markers
+}
+
+fn edited(engine: &mut Engine, calls: serde_json::Value) {
+    let calls: Vec<crate::core::Call> = serde_json::from_value(calls).unwrap();
+    let resolved = engine.ax().resolve(&calls).unwrap();
+    engine.apply(crate::core::Transaction { label: "scripted".to_owned(), author: crate::core::Author::Human, calls: resolved }).unwrap();
+}
+
+fn near_track(engine: &Engine, part: &str, skip: usize) -> String {
+    let ax = engine.ax();
+    let board = ax.board().unwrap();
+    let around = ax.names().whole_boxes(board)[ax.names().part(part).unwrap() as usize].inflated_by(3_000_000);
+    let track = board
+        .tracks
+        .iter()
+        .zip(ax.names().track_boxes(board))
+        .filter(|(track, bbox)| matches!(track, crate::pcb::track::BoardTrack::Track(_)) && bbox.intersects(&around))
+        .nth(skip)
+        .unwrap_or_else(|| panic!("a track near {part}"));
+    format!("id:{}", track.0.uuid())
+}
+
+fn any_via(engine: &Engine) -> Option<String> {
+    let ax = engine.ax();
+    let via = ax.board().unwrap().tracks.iter().find(|track| matches!(track, crate::pcb::track::BoardTrack::Via(_)))?;
+    Some(format!("id:{}", via.uuid()))
+}
+
+fn updated_equals_full(project: &str, stem: &str, parts: [&str; 2]) {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied(project, stem)).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let track = near_track(&engine, parts[0], 0);
+    let deleted = near_track(&engine, parts[0], 1);
+    let via = any_via(&engine);
+    let steps: Vec<(&str, Option<serde_json::Value>)> = vec![
+        ("move a part", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [parts[0]], "dx": 0.3, "dy": 0.2 } }]))),
+        ("move another part", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [parts[1]], "dx": -0.5, "dy": 0.0 } }]))),
+        ("move a track", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [track], "dx": 0.1, "dy": 0.1 } }]))),
+        ("delete a track", Some(serde_json::json!([{ "command": "item.delete", "args": { "ids": [deleted] } }]))),
+        ("undo the delete", None),
+    ];
+    let steps = steps.into_iter().chain(via.map(|via| ("move a via", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [via], "dx": 0.2, "dy": -0.2 } }])))));
+    for (step, calls) in steps {
+        match calls {
+            Some(calls) => edited(&mut engine, calls),
+            None => {
+                engine.undo().expect("the history has an entry");
+            }
+        }
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{project}, {step}: the scene was rebuilt whole: {updated:?}");
+        let (updated_markers, full_markers) = (markers(&updated), markers(&full));
+        let only_updated: Vec<_> = updated_markers.iter().filter(|marker| !full_markers.contains(marker)).collect();
+        let only_full: Vec<_> = full_markers.iter().filter(|marker| !updated_markers.contains(marker)).collect();
+        assert!(updated_markers == full_markers, "{project}, {step}: only in the update {only_updated:#?}; only in the full run {only_full:#?}");
+        base = updated;
+    }
+}
+
+#[test]
+fn an_updated_scene_equals_a_full_one() {
+    updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
+}
+
+#[test]
+#[ignore = "three large boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored an_updated_scene"]
+fn an_updated_scene_equals_a_full_one_on_large_boards() {
+    updated_equals_full("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", ["U1", "U2"]);
+    updated_equals_full("cm5_minima", "CM5_MINIMA_3", ["U405", "R704"]);
+    updated_equals_full("openair-max", "One-Air-Max", ["C13", "NTC1"]);
+}

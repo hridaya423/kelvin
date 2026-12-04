@@ -5,7 +5,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::core::checks::{DrcInput, ScopedDrc, erc_input, run_erc};
+use crate::core::checks::{DrcInput, erc_input, run_erc};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
@@ -28,7 +28,8 @@ use crate::sch::erc::marker_list::ErcMarkers;
 use super::error::{AxError, Fault};
 use super::find::{DEFAULT_RADIUS_MM, Place};
 use super::names::{Names, item_name, sch_name};
-use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
+use super::region::Region;
+use super::scene::{self, Input};
 use super::{Ax, Hint, Slots, mm, nm, sch_mm};
 
 pub const DEFAULT_PER_RULE: usize = 3;
@@ -129,18 +130,18 @@ pub struct Violation {
 }
 
 #[derive(Clone)]
-struct Found {
-    uuids: Vec<Kiid>,
-    code: &'static str,
+pub(super) struct Found {
+    pub(super) uuids: Vec<Kiid>,
+    pub(super) code: &'static str,
     severity: i32,
-    position: V2,
+    pub(super) position: V2,
     sheet: Option<usize>,
     named: Vec<String>,
     frame: Box2I,
-    detail: String,
+    pub(super) detail: String,
 }
 
-const REGION_SKIPS: [DrcCode; 18] = [
+pub(super) const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::UnconnectedItems,
     DrcCode::IsolatedCopper,
     DrcCode::Creepage,
@@ -161,7 +162,7 @@ const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::CopperSliver,
 ];
 
-const GLOBAL_CODES: [DrcCode; 9] = [
+pub(super) const GLOBAL_CODES: [DrcCode; 9] = [
     DrcCode::DanglingTrack,
     DrcCode::DanglingVia,
     DrcCode::TrackNotCenteredOnVia,
@@ -172,35 +173,6 @@ const GLOBAL_CODES: [DrcCode; 9] = [
     DrcCode::SilkMaskClearance,
     DrcCode::SoldermaskBridge,
 ];
-
-pub struct Scene {
-    scoped: ScopedDrc,
-    board: Board,
-    frame: Board,
-    named: Named,
-    local: bool,
-    global: Vec<Found>,
-}
-
-impl std::fmt::Debug for Scene {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Scene").field("local", &self.local).field("global", &self.global.len()).finish()
-    }
-}
-
-impl Scene {
-    fn build(template: DrcInput, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {
-        let rules = RuleReach::of(template.rules_text());
-        let (scoped, prepared) = template.scoped();
-        let frame = frame(&prepared);
-        let ignored: Vec<DrcCode> = match rules.local {
-            true => DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect(),
-            false => REGION_SKIPS.to_vec(),
-        };
-        let (global, propagated) = scoped.run(prepared, true, &ignored, |context, checker, violations| collect(context, checker, violations, board, names, items));
-        Scene { named: rules.named(&propagated), scoped, board: propagated, frame, local: rules.local, global }
-    }
-}
 
 pub struct CheckJob {
     run: Run,
@@ -214,7 +186,7 @@ pub struct CheckJob {
 
 enum Run {
     Board { input: DrcInput, board: Arc<Board>, items: Arc<HashMap<Kiid, ItemId>> },
-    Region { template: Option<DrcInput>, region: Region, board: Arc<Board>, items: Arc<HashMap<Kiid, ItemId>> },
+    Region { input: Input, region: Region },
     Erc(Box<LoadedSchematic>),
 }
 
@@ -260,24 +232,41 @@ impl Ax<'_> {
             Run::Erc(Box::new(erc_input(self.engine).map_err(refused)?))
         } else {
             let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
-            let items = self.engine.board_items();
-            let template = || match self.engine.ax_cache.0.scenes.peek(self.engine.revision()) {
-                Some(_) => Ok(None),
-                None => DrcInput::new(self.engine).map(Some).map_err(refused),
-            };
-            match &scope {
-                Scope::Board => Run::Board { input: DrcInput::new(self.engine).map_err(refused)?, board, items },
-                Scope::Area(area) => Run::Region { template: template()?, region: Region::around(&board, &self.names, *area), board, items },
+            let region = match &scope {
+                Scope::Board => None,
+                Scope::Area(area) => Some(Region::around(&board, &self.names, *area)),
                 Scope::Parts(parts) => {
                     let mut targets = Vec::new();
                     for name in parts {
                         targets.extend(self.board_items_named(name)?);
                     }
-                    Run::Region { template: template()?, region: Region::of_items(&board, &self.names, &targets), board, items }
+                    Some(Region::of_items(&board, &self.names, &targets))
+                }
+            };
+            match region {
+                None => Run::Board { input: DrcInput::new(self.engine).map_err(refused)?, board, items: self.engine.board_items() },
+                Some(region) => {
+                    self.prepare_check();
+                    Run::Region { input: self.scene_input()?, region }
                 }
             }
         };
         Ok(CheckJob { run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone() })
+    }
+
+    pub(super) fn scene_input(&self) -> Result<Input, AxError> {
+        let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
+        let template = DrcInput::new(self.engine).map_err(refused)?;
+        Ok(Input { revision: self.engine.revision(), template, board, names: self.names.clone(), items: self.engine.board_items() })
+    }
+
+    pub fn prepare_check(&self) {
+        if self.engine.design().board.is_none() || self.engine.ax_cache.0.scenes.has(self.engine.revision()) {
+            return;
+        }
+        if let Ok(input) = self.scene_input() {
+            scene::request(&self.engine.ax_cache.0, input);
+        }
     }
 
     pub fn drc(&self, scope: &Scope, per_rule: usize) -> Result<Report, AxError> {
@@ -331,32 +320,9 @@ impl CheckJob {
                 });
                 (Checked::Drc, found, capped)
             }
-            Run::Region { template, region, board, items } => {
-                let scene = match (slots.scenes.peek(revision), template) {
-                    (Some(scene), _) => scene,
-                    (None, Some(template)) => slots.scenes.get(revision, || Scene::build(template, &board, &names, &items)),
-                    (None, None) => unreachable!("a region check without a scene carries its template"),
-                };
-                let mut found: Vec<Found> = scene.global.iter().filter(|f| region.keeps(f.position, &f.uuids)).cloned().collect();
-                if scene.local {
-                    let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
-                    let reach = *slots.clearances.get(revision, || board_reach(&scene.board));
-                    let mut needed = slots.margin.peek(revision).map_or(reach, |known| (*known).max(reach));
-                    loop {
-                        let sub = region.sub_board(&scene.board, &scene.frame, &scene.named, &names, needed.saturating_add(EXACT_REACH));
-                        let ((local, wanted), _) = scene.scoped.run(sub, false, &ignored, |context, checker, violations| {
-                            let local: Vec<Found> = collect(context, checker, violations, &board, &names, &items).into_iter().filter(|f| region.keeps(f.position, &f.uuids)).collect();
-                            (local, reach_needed(checker, context.board))
-                        });
-                        slots.margin.put(revision, wanted.max(needed));
-                        if wanted > needed {
-                            needed = wanted;
-                            continue;
-                        }
-                        found.extend(local);
-                        break;
-                    }
-                }
+            Run::Region { input, region } => {
+                let scene = scene::scene(&slots, input);
+                let found = scene.global.iter().chain(&scene.local).filter(|f| region.keeps(f.position, &f.uuids)).cloned().collect();
                 (Checked::Drc, found, HashSet::new())
             }
             Run::Erc(loaded) => (Checked::Erc, erc_run(&loaded), HashSet::new()),
@@ -390,7 +356,7 @@ fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
-fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Vec<Found> {
+pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Vec<Found> {
     found(&DrcMarkers::new(context, checker, violations, false), board, names, items)
 }
 
@@ -416,7 +382,7 @@ fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &HashMap<Kii
         .collect()
 }
 
-fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBoard) -> i32 {
+pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBoard) -> i32 {
     let worst = |ty| checker.query_worst_constraint(ty, false).map_or(0, |constraint| constraint.value.min());
     max_clearance_value(checker, board).max(worst(DrcConstraintType::SilkClearance)).max(worst(DrcConstraintType::CourtyardClearance)).max(board.design.silk_clearance)
 }

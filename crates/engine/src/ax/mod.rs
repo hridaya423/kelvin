@@ -2,34 +2,45 @@ mod check;
 mod edit;
 mod error;
 mod find;
+mod geometry;
 mod names;
 mod reference;
+mod region;
 mod summary;
+#[cfg(test)]
+mod tests;
 pub mod toon;
+mod units;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::core::{Author, Call, Engine, RevisionCache};
+use crate::core::{Applied, Author, Call, Engine, RevisionCache};
 use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
-use crate::pcb::item_bbox::footprint_bbox;
+use crate::pcb::board_bbox::zone_bbox;
+use crate::pcb::expr::item::ItemId;
 
-pub use check::{Checked, Report, RuleGroup, Scope, Spot, Totals};
-pub use edit::{Changed, Edited, LISTED_CHANGES, named, undone};
+pub use check::{CheckArgs, CheckJob, Checked, DEFAULT_PER_RULE, Report, RuleGroup, Scope, Spot, Spotted, Totals, Violation};
+pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, batch_error, named, undo, undone};
 pub use error::{AxError, Fault};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
-pub use names::{Names, SymbolAt};
-pub use reference::{Doc, DocArg, engine_docs, search};
-pub use summary::{BoardFacts, Inspected, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
+pub use names::{Names, SymbolAt, id_of};
+pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};
+pub use summary::{BoardFacts, Inspected, ItemFacts, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
 
 #[derive(Debug, Default)]
-pub struct Cache {
+pub struct Cache(Arc<Slots>);
+
+#[derive(Debug, Default)]
+struct Slots {
     names: RevisionCache<Names>,
     drc: RevisionCache<Totals>,
     erc: RevisionCache<Totals>,
     margin: RevisionCache<i32>,
+    clearances: RevisionCache<i32>,
+    last: Mutex<Option<Arc<Report>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,11 +68,11 @@ pub struct Ax<'e> {
 
 impl Engine {
     pub fn ax(&self) -> Ax<'_> {
-        Ax { engine: self, names: self.ax_cache.names.get(self.revision(), || Names::build(self)) }
+        Ax { engine: self, names: self.ax_cache.0.names.get(self.revision(), || Names::build(self)) }
     }
 
-    fn ax_cache(&self) -> &Cache {
-        &self.ax_cache
+    fn ax_cache(&self) -> &Slots {
+        &self.ax_cache.0
     }
 }
 
@@ -86,30 +97,51 @@ impl<'e> Ax<'e> {
         find::near(self.engine, &self.names, place, radius_mm, limit)
     }
 
-    pub fn drc(&self, scope: &Scope, per_rule: usize) -> Result<Report, AxError> {
-        check::drc(self.engine, &self.names, scope, per_rule)
-    }
-
-    pub fn erc(&self, per_rule: usize) -> Result<Report, AxError> {
-        check::erc(self.engine, &self.names, per_rule)
-    }
-
     pub fn resolve(&self, calls: &[Call]) -> Result<Vec<Call>, AxError> {
         edit::resolve(self.engine, &self.names, calls)
     }
 
+    pub fn resolve_query(&self, name: &str, args: &Value) -> Result<Value, AxError> {
+        edit::resolve_query(self.engine, &self.names, name, args)
+    }
+
+    fn board(&self) -> Result<&'e Board, AxError> {
+        self.engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)
+    }
+
     pub fn place_box(&self, place: &Place) -> Result<Box2I, AxError> {
-        let board = self.engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)?;
-        find::place_box(board, &self.names, place)
+        Ok(find::target(self.engine, self.board()?, &self.names, place)?.hull())
     }
 
     pub fn net_box(&self, net: &str) -> Result<Box2I, AxError> {
-        let board = self.engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)?;
-        find::net_box(board, &self.names, net)
+        find::net_box(self.board()?, &self.names, net)
+    }
+
+    pub fn item_box(&self, item: ItemId) -> Option<Box2I> {
+        let board = self.board().ok()?;
+        match item {
+            ItemId::Zone(index) => Some(zone_bbox(&board.zones[index as usize])),
+            item => self.names.item_box(board, item),
+        }
     }
 
     pub fn outline(&self) -> Option<Box2I> {
         self.engine.design().board.as_ref().and_then(|(_, board)| summary::outline(board))
+    }
+
+    pub fn board_items_named(&self, name: &str) -> Result<Vec<ItemId>, AxError> {
+        let board = self.board()?;
+        if self.names.is_part(name) {
+            return Ok(vec![ItemId::Footprint(self.names.part(name)?)]);
+        }
+        if let Some(uuid) = id_of(name) {
+            return self.engine.board_item(&uuid).map(|item| vec![item]).ok_or_else(|| AxError::new(Fault::NotFound, Some(name), "no item of the board has this id", "find with fields [id] lists ids"));
+        }
+        if name.contains('.') && name.rsplit_once('.').is_some_and(|(reference, _)| self.names.is_part(reference)) {
+            let (footprint, pads) = self.names.pads(board, name)?;
+            return Ok(pads.into_iter().map(|pad| ItemId::Pad { footprint, pad }).collect());
+        }
+        Err(self.names.part(name).err().unwrap_or_else(|| self.names.unknown(name)))
     }
 }
 
@@ -118,14 +150,9 @@ pub fn edit(engine: &mut Engine, calls: &[Call], preview: bool, author: Author) 
     edit::edit(engine, &names, calls, preview, author)
 }
 
-impl Names {
-    pub fn part_boxes(&self, board: &Board) -> &[Box2I] {
-        self.part_boxes
-            .get_or_init(|| board.footprints.iter().map(|footprint| footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))).collect())
-    }
+pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) -> Result<(Edited, Applied), AxError> {
+    edit::apply_resolved(engine, resolved, author)
 }
-
-pub(crate) type PartBoxes = OnceLock<Vec<Box2I>>;
 
 pub fn mm(nm: i64) -> f64 {
     (nm as f64 / 100.0).round() / 10_000.0
@@ -141,15 +168,16 @@ pub fn nm(mm: f64) -> i32 {
 
 pub fn nm_of(text: &str) -> Option<i64> {
     let text = text.trim();
-    let split = text.find(|c: char| c.is_ascii_alphabetic())?;
+    let split = text.find(|c: char| c.is_alphabetic() && c != 'e' && c != 'E')?;
     let (number, unit) = text.split_at(split);
     let number: f64 = number.trim().parse().ok().filter(|n: &f64| n.is_finite())?;
     let per_unit = match unit.trim() {
         "nm" => 1.0,
         "um" | "µm" => 1e3,
         "mm" => 1e6,
-        "mil" | "mils" => 25_400.0,
-        "in" => 25_400_000.0,
+        "cm" => 1e7,
+        "mil" | "mils" | "thou" => 25_400.0,
+        "in" | "inch" => 25_400_000.0,
         _ => return None,
     };
     Some((number * per_unit).round() as i64)

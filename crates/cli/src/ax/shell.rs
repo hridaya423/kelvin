@@ -25,15 +25,15 @@ enum Flag {
     Switch,
 }
 
-struct Command {
-    name: &'static str,
-    tool: &'static str,
+pub(super) struct Command {
+    pub(super) name: &'static str,
+    pub(super) tool: &'static str,
     operand: Option<&'static str>,
     flags: &'static [(&'static str, Flag)],
     what: &'static str,
 }
 
-const COMMANDS: [Command; 5] = [
+pub(super) const COMMANDS: [Command; 5] = [
     Command { name: "summary", tool: "summary", operand: None, flags: &[], what: "board size, layers, counts, unrouted connections, DRC and ERC totals, sheets" },
     Command { name: "inspect", tool: "summary", operand: Some("of"), flags: &[], what: "one part (U1), pad (U1.3), net (GND) or symbol in detail" },
     Command {
@@ -158,13 +158,13 @@ fn write_picture(reply: Reply, path: Option<PathBuf>, out: Out) -> Result<String
     })
 }
 
-struct Parsed {
+pub(super) struct Parsed {
     project: Option<String>,
     json: bool,
-    args: Map<String, Value>,
+    pub(super) args: Map<String, Value>,
 }
 
-fn parse_flags(command: Option<&Command>, words: &[String]) -> Result<Parsed, String> {
+pub(super) fn parse_flags(command: Option<&Command>, words: &[String]) -> Result<Parsed, String> {
     let mut parsed = Parsed { project: None, json: false, args: Map::new() };
     let mut words = words.iter();
     while let Some(word) = words.next() {
@@ -337,7 +337,7 @@ fn setup(argv: &[String]) -> i32 {
             say!("---\n\n# MCP registration\n\n{}", registration(&exe));
             0
         }
-        [flag, client] if flag == "--install" => match install(client, &exe) {
+        [flag, client, rest @ ..] if flag == "--install" && (rest.is_empty() || rest == ["--force"]) => match super::install::install(client, &exe, &skill(), !rest.is_empty()) {
             Ok(done) => {
                 say!("{}", toon::to_string(&json!({ "installed": client, "done": done })));
                 0
@@ -348,7 +348,7 @@ fn setup(argv: &[String]) -> i32 {
             }
         },
         _ => {
-            say!("error: setup takes --print or --install claude-code|codex|cursor\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|cursor");
+            say!("error: setup takes --print or --install claude-code|codex|cursor [--force]\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|cursor [--force]\n--force replaces a SKILL.md that differs from kelvin's and keeps the old one as SKILL.md.bak");
             2
         }
     }
@@ -359,48 +359,6 @@ fn registration(exe: &str) -> String {
         "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {exe} mcp\n\nCursor (~/.cursor/mcp.json):\n  {}\n",
         json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } })
     )
-}
-
-fn install(client: &str, exe: &str) -> Result<Vec<String>, AxError> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
-    match client {
-        "claude-code" => Ok(vec![write_skill(&home.join(".claude/skills/kelvin/SKILL.md"))?, register(&["claude", "mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"])?]),
-        "codex" => Ok(vec![write_skill(&home.join(".agents/skills/kelvin/SKILL.md"))?, register(&["codex", "mcp", "add", "kelvin", "--", exe, "mcp"])?]),
-        "cursor" => Ok(vec![cursor(&home.join(".cursor/mcp.json"), exe)?]),
-        other => Err(AxError::argument("--install", format!("no client is named {other}"), "pass claude-code, codex or cursor")),
-    }
-}
-
-fn write_skill(path: &Path) -> Result<String, AxError> {
-    let failed = |error: std::io::Error| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), error.to_string(), "check that the folder can be written");
-    std::fs::create_dir_all(path.parent().expect("a skill path has a folder")).map_err(failed)?;
-    std::fs::write(path, skill()).map_err(failed)?;
-    Ok(format!("wrote {}", path.display()))
-}
-
-fn register(command: &[&str]) -> Result<String, AxError> {
-    let line = command.join(" ");
-    let status = std::process::Command::new(command[0]).args(&command[1..]).status();
-    match status {
-        Ok(status) if status.success() => Ok(format!("ran {line}")),
-        Ok(status) => Err(AxError::new(Fault::Refused, Some(command[0]), format!("`{line}` ended with {status}"), "run the line by hand to see its message")),
-        Err(error) => Err(AxError::new(Fault::Refused, Some(command[0]), format!("could not run {}: {error}", command[0]), format!("install the client, or run `{line}` where it is"))),
-    }
-}
-
-fn cursor(path: &Path, exe: &str) -> Result<String, AxError> {
-    let failed = |error: String| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), error, "fix or move the file, then run again");
-    let mut config: Value = match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|error| failed(format!("the file is not JSON: {error}")))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(error) => return Err(failed(error.to_string())),
-    };
-    let servers = config.as_object_mut().ok_or_else(|| failed("the file is not a JSON object".to_owned()))?.entry("mcpServers").or_insert_with(|| json!({}));
-    let servers = servers.as_object_mut().ok_or_else(|| failed("mcpServers is not an object".to_owned()))?;
-    servers.insert("kelvin".to_owned(), json!({ "command": exe, "args": ["mcp"] }));
-    std::fs::create_dir_all(path.parent().expect("a config path has a folder")).map_err(|error| failed(error.to_string()))?;
-    std::fs::write(path, serde_json::to_string_pretty(&config).expect("JSON serializes")).map_err(|error| failed(error.to_string()))?;
-    Ok(format!("wrote {}", path.display()))
 }
 
 #[cfg(test)]

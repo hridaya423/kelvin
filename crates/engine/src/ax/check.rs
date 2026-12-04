@@ -1,35 +1,54 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
-use crate::core::Engine;
 use crate::core::checks::{DrcInput, erc_input, run_erc};
-use crate::core::pcb_item::{BoardRef, ids};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
-use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
-use crate::pcb::board_bbox::zone_bbox;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::max_clearance_value;
 use crate::pcb::drc::code::DrcCode;
+use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use crate::pcb::drc::provider::RunOptions;
-use crate::pcb::item_bbox::drawing_bbox;
-use crate::pcb::layer::EDGE_CUTS;
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
-use crate::pcb::shared::Shared;
-use crate::pcb::zone::Zone;
+use crate::pcb::expr::item::ItemId;
+use crate::sch::eeschema_helpers::LoadedSchematic;
 use crate::sch::erc::describe::Units;
 use crate::sch::erc::marker_list::ErcMarkers;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, uuid_name};
-use super::{Hint, mm, sch_mm};
+use super::find::{DEFAULT_RADIUS_MM, Place};
+use super::names::{Names, item_name, sch_name};
+use super::region::{Region, board_clearances};
+use super::{Ax, Hint, Slots, mm, nm, sch_mm};
+
+pub const DEFAULT_PER_RULE: usize = 3;
+const CAPPED_SPAN_MM: f64 = 10.0;
+const FRAME_REACH_NM: i32 = 10_000_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckArgs {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub erc: bool,
+    #[serde(default, rename = "box", skip_serializing_if = "Option::is_none")]
+    pub area: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_rule: Option<usize>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scope {
@@ -53,12 +72,18 @@ pub struct Report {
     pub errors: usize,
     pub warnings: usize,
     pub took_ms: u64,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleGroup>,
     #[serde(skip)]
-    pub spots: Vec<(Option<usize>, V2)>,
+    pub spots: Vec<Spotted>,
     #[serde(skip)]
     pub next: Vec<Hint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spotted {
+    pub sheet: Option<usize>,
+    pub at: V2,
+    pub frame: Box2I,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +91,8 @@ pub struct RuleGroup {
     pub rule: &'static str,
     pub severity: &'static str,
     pub count: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub capped: bool,
     pub hint: &'static str,
     pub violations: Vec<Spot>,
 }
@@ -81,11 +108,22 @@ pub struct Spot {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Totals {
     pub revision: u64,
     pub errors: usize,
     pub warnings: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capped: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Violation {
+    pub check: Checked,
+    pub n: usize,
+    pub sheet: Option<usize>,
+    pub at: V2,
+    pub frame: Box2I,
 }
 
 struct Found {
@@ -93,11 +131,10 @@ struct Found {
     severity: i32,
     position: V2,
     sheet: Option<usize>,
-    items: Vec<Kiid>,
+    named: Vec<String>,
+    frame: Box2I,
     detail: String,
 }
-
-const START_MARGIN: i32 = 1_000_000;
 
 const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::UnconnectedItems,
@@ -120,158 +157,256 @@ const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::CopperSliver,
 ];
 
-pub fn drc(engine: &Engine, names: &Names, scope: &Scope, per_rule: usize) -> Result<Report, AxError> {
-    let started = Instant::now();
-    let board = engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
-    let found = match scope {
-        Scope::Board => {
-            let input = DrcInput::new(engine).map_err(refused)?;
-            input.run(drc_options(), None, |context, checker, violations, parity| drc_found(&DrcMarkers::new(context, checker, violations, parity)))
-        }
-        _ => region(engine, &board, names, scope)?,
-    };
-    let report = report(engine, names, Checked::Drc, scope_text(scope), found, per_rule, started);
-    if *scope == Scope::Board {
-        engine.ax_cache().drc.put(engine.revision(), Totals { revision: engine.revision(), errors: report.errors, warnings: report.warnings });
-    }
-    Ok(report)
+pub struct CheckJob {
+    run: Run,
+    per_rule: usize,
+    scope: String,
+    scope_args: Vec<(&'static str, Value)>,
+    revision: u64,
+    names: Arc<Names>,
+    slots: Arc<Slots>,
 }
 
-pub fn erc(engine: &Engine, names: &Names, per_rule: usize) -> Result<Report, AxError> {
-    let started = Instant::now();
-    if engine.design().schematic.is_none() {
-        return Err(AxError::no_schematic());
+enum Run {
+    Board { input: DrcInput, board: Arc<Board>, items: Arc<HashMap<Kiid, ItemId>> },
+    Region { template: DrcInput, region: Region, board: Arc<Board>, items: Arc<HashMap<Kiid, ItemId>> },
+    Erc(Box<LoadedSchematic>),
+}
+
+impl Ax<'_> {
+    pub fn scope(&self, args: &CheckArgs) -> Result<Scope, AxError> {
+        if args.radius.is_some() && args.near.is_none() {
+            return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it"));
+        }
+        if args.radius.is_some_and(|radius| !(radius >= 0.0)) {
+            return Err(AxError::argument("radius", "the radius is a distance in mm, 0 or more", "pass radius: 5 for 5 mm"));
+        }
+        if args.erc {
+            if args.area.is_some() || args.near.is_some() || !args.parts.is_empty() {
+                return Err(AxError::argument("erc", "ERC runs on the whole schematic", "leave box, near and parts out, or erc out for a DRC"));
+            }
+            return Ok(Scope::Board);
+        }
+        match (args.area, &args.near, args.parts.is_empty()) {
+            (None, None, true) => Ok(Scope::Board),
+            (Some(area), None, true) => Ok(Scope::Area(mm_area(area))),
+            (None, Some(place), true) => {
+                let mut area = self.place_box(place)?;
+                let radius = nm(args.radius.unwrap_or(DEFAULT_RADIUS_MM));
+                area.inflate(radius, radius);
+                Ok(Scope::Area(area))
+            }
+            (None, None, false) => Ok(Scope::Parts(args.parts.clone())),
+            _ => Err(AxError::argument("box", "box, near and parts each pick the area", "pass one of them")),
+        }
     }
-    let loaded = erc_input(engine).map_err(refused)?;
-    let found = run_erc(&loaded, None, false, |netlist, settings, markers| {
-        let listed = ErcMarkers::new(netlist, settings, markers, Units::Mm);
-        let sheet_of = |path: &str| netlist.loaded.schematic.hierarchy.iter().position(|sheet| sheet.path.as_string() == path);
-        listed
-            .markers
-            .iter()
-            .filter(|marker| marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
-            .map(|marker| Found {
-                code: marker.code.key(),
-                severity: marker.node.severity,
-                position: marker.position,
-                sheet: sheet_of(&marker.sheet),
-                items: marker.node.items.iter().map(|(uuid, _)| *uuid).collect(),
-                detail: marker.node.text.clone(),
-            })
-            .collect::<Vec<_>>()
-    })
-    .map_err(refused)?;
-    let report = report(engine, names, Checked::Erc, "schematic".to_owned(), found, per_rule, started);
-    engine.ax_cache().erc.put(engine.revision(), Totals { revision: engine.revision(), errors: report.errors, warnings: report.warnings });
-    Ok(report)
+
+    pub fn check(&self, args: &CheckArgs) -> Result<CheckJob, AxError> {
+        let scope = self.scope(args)?;
+        let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_RULE);
+        let scope_args: Vec<(&'static str, Value)> = match serde_json::to_value(CheckArgs { per_rule: None, ..args.clone() }) {
+            Ok(Value::Object(map)) => map.into_iter().filter_map(|(key, value)| ["erc", "box", "near", "radius", "parts"].into_iter().find(|name| *name == key).map(|name| (name, value))).collect(),
+            _ => Vec::new(),
+        };
+        let run = if args.erc {
+            if self.engine.design().schematic.is_none() {
+                return Err(AxError::no_schematic());
+            }
+            Run::Erc(Box::new(erc_input(self.engine).map_err(refused)?))
+        } else {
+            let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
+            let items = self.engine.board_items();
+            match &scope {
+                Scope::Board => Run::Board { input: DrcInput::new(self.engine).map_err(refused)?, board, items },
+                Scope::Area(area) => Run::Region { template: DrcInput::new(self.engine).map_err(refused)?, region: Region::around(&board, &self.names, *area), board, items },
+                Scope::Parts(parts) => {
+                    let mut targets = Vec::new();
+                    for name in parts {
+                        targets.extend(self.board_items_named(name)?);
+                    }
+                    Run::Region { template: DrcInput::new(self.engine).map_err(refused)?, region: Region::of_items(&board, &self.names, &targets), board, items }
+                }
+            }
+        };
+        Ok(CheckJob { run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone() })
+    }
+
+    pub fn drc(&self, scope: &Scope, per_rule: usize) -> Result<Report, AxError> {
+        let args = match scope {
+            Scope::Board => CheckArgs::default(),
+            Scope::Area(area) => CheckArgs { area: Some([mm(area.left().into()), mm(area.top().into()), mm(area.right().into()), mm(area.bottom().into())]), ..CheckArgs::default() },
+            Scope::Parts(parts) => CheckArgs { parts: parts.clone(), ..CheckArgs::default() },
+        };
+        Ok(self.check(&CheckArgs { per_rule: Some(per_rule), ..args })?.run())
+    }
+
+    pub fn erc(&self, per_rule: usize) -> Result<Report, AxError> {
+        Ok(self.check(&CheckArgs { erc: true, per_rule: Some(per_rule), ..CheckArgs::default() })?.run())
+    }
+
+    pub fn last_check(&self) -> Option<Arc<Report>> {
+        self.engine.ax_cache.0.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|report| report.revision == self.engine.revision())
+    }
+
+    pub fn violation(&self, n: usize) -> Result<Violation, AxError> {
+        let Some(report) = self.last_check() else {
+            return Err(AxError::new(Fault::NotFound, Some("violation"), format!("no check ran on revision {} of the design", self.engine.revision()), "check numbers the violations; run it first"));
+        };
+        match report.spots.get(n.wrapping_sub(1)) {
+            Some(spot) => Ok(Violation { check: report.check, n, sheet: spot.sheet, at: spot.at, frame: spot.frame }),
+            None => Err(AxError::argument("violation", format!("the last check found {} violations", report.spots.len()), "pass a number from its list")),
+        }
+    }
+}
+
+fn mm_area([x1, y1, x2, y2]: [f64; 4]) -> Box2I {
+    Box2I::by_corners(V2::new(nm(x1.min(x2)), nm(y1.min(y2))), V2::new(nm(x1.max(x2)), nm(y1.max(y2))))
+}
+
+impl CheckJob {
+    pub fn run(self) -> Report {
+        let slots = self.slots.clone();
+        let report = self.run_aside();
+        *slots.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(report.clone()));
+        report
+    }
+
+    pub fn run_aside(self) -> Report {
+        let started = Instant::now();
+        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots } = self;
+        let (check, found, capped) = match run {
+            Run::Board { input, board, items } => {
+                let (found, capped, _) = drc_run(input, &board, &names, &items, None);
+                (Checked::Drc, found, capped)
+            }
+            Run::Region { template, region, board, items } => {
+                let clearances = *slots.clearances.get(revision, || board_clearances(&board));
+                let mut margin = slots.margin.peek(revision).map_or(clearances, |known| (*known).max(clearances));
+                loop {
+                    let input = template.with_other_board(region.sub_board(&board, &names, margin));
+                    let (found, capped, needed) = drc_run(input, &board, &names, &items, Some(&region));
+                    slots.margin.put(revision, needed.max(margin));
+                    if needed > margin {
+                        margin = needed;
+                        continue;
+                    }
+                    break (Checked::Drc, found, capped);
+                }
+            }
+            Run::Erc(loaded) => (Checked::Erc, erc_run(&loaded), HashSet::new()),
+        };
+        let mut report = report(check, scope, revision, found, &capped, per_rule, &names, started);
+        for hint in report.next.iter_mut().filter(|hint| hint.tool == "check" && !hint.args.iter().any(|(name, _)| *name == "box")) {
+            let mut args = scope_args.clone();
+            args.append(&mut hint.args);
+            hint.args = args;
+        }
+        if scope_args.is_empty() || check == Checked::Erc {
+            let capped = report.rules.iter().filter(|group| group.capped).map(|group| group.rule).collect();
+            let totals = Totals { revision, errors: report.errors, warnings: report.warnings, capped };
+            match check {
+                Checked::Drc => slots.drc.put(revision, totals),
+                Checked::Erc => slots.erc.put(revision, totals),
+            }
+        }
+        report
+    }
 }
 
 fn refused(error: crate::core::CommandError) -> AxError {
     AxError::new(Fault::Refused, None, error.to_string(), "summary shows what the open design holds")
 }
 
-fn clipped(zone: &Zone, hull: &Box2I) -> Zone {
-    let mut zone = zone.clone();
-    for fill in zone.fills.values_mut() {
-        let mut kept = Vec::new();
-        let mut cut = ShapePolySet::new();
-        for outline in &fill.outlines {
-            let mut bbox = Box2I::default();
-            bbox.compute(&outline.points);
-            if !bbox.intersects(hull) {
-                continue;
-            }
-            if hull.contains_box(&bbox) {
-                kept.push(outline.clone());
-                continue;
-            }
-            let points = clip_ring(&outline.points, hull);
-            if points.len() >= 3 {
-                cut.add_outline(&ShapeLineChain::from_points(&points, true));
-            }
-        }
-        cut.boolean_add(&ShapePolySet::new());
-        cut.fracture(false);
-        kept.extend((0..cut.outline_count()).map(|index| {
-            let points = cut.coutline(index).cpoints().to_vec();
-            LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
-        }));
-        fill.outlines = kept;
-        fill.islands.clear();
-    }
-    zone
-}
-
-fn clip_ring(points: &[V2], window: &Box2I) -> Vec<V2> {
-    let mut ring = points.to_vec();
-    for side in 0..4 {
-        let input = std::mem::take(&mut ring);
-        let Some(&last) = input.last() else { break };
-        let inside = |p: V2| match side {
-            0 => p.x >= window.left(),
-            1 => p.x <= window.right(),
-            2 => p.y >= window.top(),
-            _ => p.y <= window.bottom(),
-        };
-        let crossing = |a: V2, b: V2| {
-            let (ax, ay, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(b.x), f64::from(b.y));
-            match side {
-                0 | 1 => {
-                    let x = if side == 0 { window.left() } else { window.right() };
-                    V2::new(x, (ay + (f64::from(x) - ax) * (by - ay) / (bx - ax)).round() as i32)
-                }
-                _ => {
-                    let y = if side == 2 { window.top() } else { window.bottom() };
-                    V2::new((ax + (f64::from(y) - ay) * (bx - ax) / (by - ay)).round() as i32, y)
-                }
-            }
-        };
-        let mut previous = last;
-        for &point in &input {
-            match (inside(previous), inside(point)) {
-                (true, true) => ring.push(point),
-                (true, false) => ring.push(crossing(previous, point)),
-                (false, true) => {
-                    ring.push(crossing(previous, point));
-                    ring.push(point);
-                }
-                (false, false) => {}
-            }
-            previous = point;
-        }
-    }
-    ring
-}
-
 fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
-fn drc_found(markers: &DrcMarkers) -> Vec<Found> {
-    markers
-        .markers
-        .iter()
-        .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
-        .map(|marker| Found {
-            code: marker.code.settings_key(),
-            severity: marker.node.severity,
-            position: marker.position,
-            sheet: None,
-            items: marker.node.items.iter().map(|(uuid, _)| *uuid).collect(),
-            detail: marker.node.text.clone(),
-        })
+fn drc_run(input: DrcInput, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>, region: Option<&Region>) -> (Vec<Found>, HashSet<&'static str>, i32) {
+    input.run(drc_options(), None, |context, checker, violations, parity| {
+        let markers = DrcMarkers::new(context, checker, violations, parity);
+        let skipped: HashSet<&str> = REGION_SKIPS.iter().map(|code| code.settings_key()).collect();
+        let found: Vec<Found> = markers
+            .markers
+            .iter()
+            .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
+            .filter(|marker| {
+                let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
+                region.is_none_or(|region| !skipped.contains(marker.code.settings_key()) && region.keeps(marker.position, &uuids))
+            })
+            .map(|marker| {
+                let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
+                let located: Vec<ItemId> = uuids.iter().filter_map(|uuid| items.get(uuid).copied()).collect();
+                Found {
+                    code: marker.code.settings_key(),
+                    severity: marker.node.severity,
+                    position: marker.position,
+                    sheet: None,
+                    named: uuids.iter().map(|uuid| items.get(uuid).map_or_else(|| uuid.to_string(), |&item| item_name(board, item))).collect(),
+                    frame: spot_frame(board, names, marker.position, &located),
+                    detail: marker.node.text.clone(),
+                }
+            })
+            .collect();
+        let design = context.board.design;
+        (found, capped_codes(checker, design, &markers), max_clearance_value(checker, context.board).max(design.silk_clearance))
+    })
+}
+
+fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
+    DrcCode::ALL
+        .into_iter()
+        .filter(|&code| !design.ignore(code) && checker.is_error_limit_exceeded(code) && markers.markers.iter().any(|marker| marker.code == code))
+        .map(DrcCode::settings_key)
         .collect()
 }
 
-fn scope_text(scope: &Scope) -> String {
+fn spot_frame(board: &Board, names: &Names, at: V2, items: &[ItemId]) -> Box2I {
+    let mut frame = Box2I::by_corners(at, at);
+    for &item in items {
+        if let Some(bbox) = names.item_box(board, item) {
+            frame.merge(&bbox);
+        }
+    }
+    frame.intersect(&Box2I::by_corners(V2::new(at.x - FRAME_REACH_NM, at.y - FRAME_REACH_NM), V2::new(at.x + FRAME_REACH_NM, at.y + FRAME_REACH_NM)))
+}
+
+fn erc_run(loaded: &LoadedSchematic) -> Vec<Found> {
+    let found = run_erc(loaded, None, false, |netlist, settings, markers| {
+        let listed = ErcMarkers::new(netlist, settings, markers, Units::Mm);
+        let schematic = &netlist.loaded.schematic;
+        let sheet_of = |path: &str| schematic.hierarchy.iter().position(|sheet| sheet.path.as_string() == path);
+        listed
+            .markers
+            .iter()
+            .filter(|marker| marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
+            .map(|marker| {
+                let items: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
+                Found {
+                    code: marker.code.key(),
+                    severity: marker.node.severity,
+                    position: marker.position,
+                    sheet: sheet_of(&marker.sheet),
+                    named: items.iter().map(|&uuid| sch_name(schematic, uuid)).collect(),
+                    frame: Box2I::by_corners(marker.position, marker.position),
+                    detail: marker.node.text.clone(),
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    found.unwrap_or_default()
+}
+
+fn scope_text(scope: &Scope, erc: bool) -> String {
     match scope {
+        _ if erc => "schematic".to_owned(),
         Scope::Board => "board".to_owned(),
         Scope::Area(area) => format!("box {},{},{},{} mm", mm(area.left().into()), mm(area.top().into()), mm(area.right().into()), mm(area.bottom().into())),
         Scope::Parts(parts) => format!("parts {}", parts.join(",")),
     }
 }
 
-fn report(engine: &Engine, names: &Names, check: Checked, scope: String, mut found: Vec<Found>, per_rule: usize, started: Instant) -> Report {
+#[allow(clippy::too_many_arguments)]
+fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, capped: &HashSet<&'static str>, per_rule: usize, names: &Names, started: Instant) -> Report {
     let count = |severity: i32| found.iter().filter(|f| f.severity & severity != 0).count();
     let (errors, warnings) = (count(RPT_SEVERITY_ERROR), count(RPT_SEVERITY_WARNING));
     let mut codes: Vec<(&'static str, i32, usize)> = Vec::new();
@@ -291,33 +426,42 @@ fn report(engine: &Engine, names: &Names, check: Checked, scope: String, mut fou
             rule: code,
             severity: if severity == RPT_SEVERITY_ERROR { "error" } else { "warning" },
             count,
+            capped: capped.contains(code),
             hint: rule_hint(check, code),
             violations: Vec::new(),
         })
         .collect();
-    for f in &found {
-        spots.push((f.sheet, f.position));
+    let mut first_capped = None;
+    for f in found {
+        if capped.contains(f.code) && first_capped.is_none() {
+            first_capped = Some(f.position);
+        }
+        spots.push(Spotted { sheet: f.sheet, at: f.position, frame: f.frame });
         let group = rules.iter_mut().find(|group| group.rule == f.code && (group.severity == "error") == (f.severity & RPT_SEVERITY_ERROR != 0)).expect("every finding has its rule");
         if group.violations.len() >= per_rule {
             continue;
         }
-        let named: Vec<String> = f.items.iter().map(|&uuid| uuid_name(engine, uuid)).collect();
         let (x, y) = match check {
             Checked::Drc => (mm(f.position.x.into()), mm(f.position.y.into())),
             Checked::Erc => (sch_mm(f.position.x.into()), sch_mm(f.position.y.into())),
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
         let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: named.join(", "), detail });
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), detail });
     }
     let mut next = Vec::new();
     if let Some(first) = rules.first().and_then(|group| group.violations.first()) {
         next.push(Hint::new("render", "look at the first violation").arg("violation", first.n));
     }
     if rules.iter().any(|group| group.count > group.violations.len()) {
-        next.push(Hint::new("check", "list more of each rule").arg("per_rule", per_rule.max(5) * 4));
+        next.push(Hint::new("check", "list more of each rule").arg("per_rule", json!(per_rule.max(5) * 4)));
     }
-    Report { check, scope, revision: engine.revision(), errors, warnings, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
+    if let Some(at) = first_capped {
+        let (x, y) = (mm(at.x.into()), mm(at.y.into()));
+        let span = CAPPED_SPAN_MM;
+        next.push(Hint::new("check", "KiCad stops a rule at 199 (499 for clearance and unconnected items); a box check counts past the limit, here around the first capped violation").arg("box", json!([x - span, y - span, x + span, y + span])));
+    }
+    Report { check, scope, revision, errors, warnings, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
 }
 
 fn rule_hint(check: Checked, code: &str) -> &'static str {
@@ -329,119 +473,11 @@ fn rule_hint(check: Checked, code: &str) -> &'static str {
         (Checked::Drc, "silk_overlap" | "silk_over_copper" | "text_height" | "text_thickness") => "move or resize the silkscreen text, or lower the rule to a warning",
         (Checked::Drc, "track_width" | "annular_width" | "via_diameter" | "drill_out_of_range" | "connection_width") => "change the size with the item.set command, or in the net class",
         (Checked::Drc, "starved_thermal") => "add copper to the thermal spokes or connect the pad solidly",
-        (Checked::Drc, "dangling_track" | "dangling_via") => "delete the stub or finish the connection",
+        (Checked::Drc, "track_dangling" | "via_dangling") => "delete the stub or finish the connection",
         (Checked::Drc, "lib_footprint_mismatch" | "lib_footprint_issues") => "update the footprint from its library, or exclude the marker",
         (Checked::Erc, "pin_not_connected") => "wire the pin or place a no-connect flag on it",
         (Checked::Erc, "power_pin_not_driven" | "pin_not_driven") => "drive the net (a power flag or a source pin)",
         (Checked::Erc, "pin_to_pin" | "label_dangling" | "wire_dangling") => "inspect the items; fix the wiring or the pin types",
         _ => "inspect the items named; render the violation to see it",
-    }
-}
-
-fn region(engine: &Engine, board: &Board, names: &Names, scope: &Scope) -> Result<Vec<Found>, AxError> {
-    let revision = engine.revision();
-    let mut margin = engine.ax_cache().margin.peek(revision).map_or(START_MARGIN, |margin| *margin);
-    loop {
-        let (sub, seeds, area) = sub_board(board, names, scope, margin)?;
-        let input = DrcInput::with_board(engine, sub).map_err(refused)?;
-        let (found, needed) = input.run(drc_options(), None, |context, checker, violations, parity| {
-            (drc_found(&DrcMarkers::new(context, checker, violations, parity)), max_clearance_value(checker, context.board))
-        });
-        engine.ax_cache().margin.put(revision, needed.max(margin));
-        if needed > margin {
-            margin = needed;
-            continue;
-        }
-        let skipped: HashSet<&str> = REGION_SKIPS.iter().map(|code| code.settings_key()).collect();
-        let kept = |f: &Found| {
-            !skipped.contains(f.code)
-                && match area {
-                    Some(area) => area.contains(f.position),
-                    None => f.items.iter().any(|uuid| seeds.contains(uuid)),
-                }
-        };
-        return Ok(found.into_iter().filter(kept).collect());
-    }
-}
-
-fn sub_board(board: &Board, names: &Names, scope: &Scope, margin: i32) -> Result<(Board, HashSet<Kiid>, Option<Box2I>), AxError> {
-    let boxes = names.part_boxes(board);
-    let track_boxes: Vec<Box2I> = board.tracks.iter().map(|track| crate::pcb::item_bbox::track_bbox(board, track)).collect();
-    let drawing_boxes: Vec<Option<Box2I>> = board.drawings.iter().map(|drawing| drawing_bbox(board, None, drawing)).collect();
-    let mut seeds = HashSet::new();
-    let mut reach: Vec<Box2I> = Vec::new();
-    let area = match scope {
-        Scope::Area(area) => {
-            reach.push(*area);
-            Some(*area)
-        }
-        Scope::Parts(parts) => {
-            for reference in parts {
-                let index = names.part(reference)? as usize;
-                seeds.extend(ids(BoardRef::Footprint(&board.footprints[index])));
-                reach.push(boxes[index]);
-            }
-            None
-        }
-        Scope::Board => unreachable!("a board check runs on the whole board"),
-    };
-    let reach: Vec<Box2I> = reach.into_iter().map(|bbox| bbox.inflated_by(margin)).collect();
-    let mut hull = reach[0];
-    for bbox in &reach[1..] {
-        hull.merge(bbox);
-    }
-    let touches = |bbox: &Box2I| bbox.intersects(&hull) && reach.iter().any(|r| r.intersects(bbox));
-    let mut sub = board.clone();
-    sub.footprints = board.footprints.iter().enumerate().filter(|(index, _)| touches(&boxes[*index])).map(|(_, footprint)| footprint.clone()).collect();
-    sub.tracks = Shared::new(board.tracks.iter().enumerate().filter(|(index, _)| touches(&track_boxes[*index])).map(|(_, track)| track.clone()).collect());
-    sub.drawings = Shared::new(
-        board
-            .drawings
-            .iter()
-            .enumerate()
-            .filter(|(index, drawing)| drawing.layer() == EDGE_CUTS || drawing_boxes[*index].is_some_and(|bbox| touches(&bbox)))
-            .map(|(_, drawing)| drawing.clone())
-            .collect(),
-    );
-    sub.zones = Shared::new(board.zones.iter().filter(|zone| zone_bbox(zone).intersects(&hull)).map(|zone| clipped(zone, &hull)).collect());
-    sub.groups.clear();
-    sub.generators.clear();
-    sub.markers.clear();
-    sub.zone_triangulations = Default::default();
-    Ok((sub, seeds, area))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ax::nm;
-
-    #[test]
-    fn a_ring_is_cut_to_the_window() {
-        let window = Box2I::by_corners(V2::new(0, 0), V2::new(10, 10));
-        let mut square = clip_ring(&[V2::new(-10, -10), V2::new(20, -10), V2::new(20, 20), V2::new(-10, 20)], &window);
-        square.sort_by_key(|p| (p.x, p.y));
-        square.dedup();
-        assert_eq!(square, [V2::new(0, 0), V2::new(0, 10), V2::new(10, 0), V2::new(10, 10)]);
-        let triangle = clip_ring(&[V2::new(5, 5), V2::new(15, 5), V2::new(5, 15)], &window);
-        assert_eq!(triangle, [V2::new(5, 10), V2::new(5, 5), V2::new(10, 5), V2::new(10, 10), V2::new(10, 10)]);
-        assert!(clip_ring(&[V2::new(20, 20), V2::new(30, 20), V2::new(30, 30)], &window).is_empty());
-    }
-
-    #[test]
-    fn a_window_through_a_zone_fill_adds_no_violation() {
-        let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
-        let dir = std::env::temp_dir().join("kelvin-ax-region-window");
-        std::fs::create_dir_all(&dir).unwrap();
-        for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        }
-        let engine = Engine::open(&dir.join("pic_programmer.kicad_pcb")).unwrap();
-        let whole = engine.ax().drc(&Scope::Board, 0).unwrap();
-        for [x1, y1, x2, y2] in [[175.0, 105.0, 191.0, 121.0], [176.0, 106.0, 190.0, 120.0], [177.0, 107.0, 189.0, 119.0]] {
-            let area = Box2I::by_corners(V2::new(nm(x1), nm(y1)), V2::new(nm(x2), nm(y2)));
-            let region = engine.ax().drc(&Scope::Area(area), 0).unwrap();
-            assert_eq!((region.errors, whole.errors), (0, 0), "{}", region.scope);
-        }
     }
 }

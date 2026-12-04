@@ -71,10 +71,7 @@ impl Out {
     }
 
     pub fn error(&self, error: &AxError) -> String {
-        match self.format {
-            Format::Toon => toon::to_string(error),
-            Format::Json => serde_json::to_string(error).expect("errors serialize"),
-        }
+        self.text(error, &error.next)
     }
 
     pub fn call(&self, hint: &Hint) -> String {

@@ -819,7 +819,7 @@ impl Engine {
         self.board_items().get(uuid).copied()
     }
 
-    fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+    pub(crate) fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
         let board = self.design.pcb();
         self.board_items.get(self.revision, || board_item_map(board))
     }
@@ -877,6 +877,11 @@ impl Engine {
 
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
+        let entry = if redo { self.redo.last() } else { self.undo.last() }?;
+        Some((&entry.label, &entry.author))
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {

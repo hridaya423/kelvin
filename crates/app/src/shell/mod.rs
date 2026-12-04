@@ -923,6 +923,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        self.agents_forget_project();
         self.finish_saving();
         self.rebuilding = None;
         self.board_waiting = None;

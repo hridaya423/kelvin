@@ -301,6 +301,10 @@ impl DrcInput {
         Some(self.board.clone())
     }
 
+    pub fn with_other_board(&self, board: Board) -> DrcInput {
+        DrcInput { path: self.path.clone(), board, project: self.project.clone(), rules: self.rules.clone(), rules_file: self.rules_file.clone() }
+    }
+
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);

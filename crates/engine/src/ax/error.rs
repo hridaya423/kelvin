@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::Serialize;
 
+use super::Hint;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
@@ -21,11 +23,25 @@ pub struct AxError {
     pub target: Option<String>,
     pub cause: String,
     pub hint: String,
+    #[serde(skip)]
+    pub next: Vec<Hint>,
+    #[serde(skip)]
+    pub choices: Vec<String>,
 }
 
 impl AxError {
     pub fn new(error: Fault, target: Option<&str>, cause: impl Into<String>, hint: impl Into<String>) -> AxError {
-        AxError { error, target: target.map(str::to_owned), cause: cause.into(), hint: hint.into() }
+        AxError { error, target: target.map(str::to_owned), cause: cause.into(), hint: hint.into(), next: Vec::new(), choices: Vec::new() }
+    }
+
+    pub fn choices(mut self, choices: Vec<String>) -> AxError {
+        self.choices = choices;
+        self
+    }
+
+    pub fn then(mut self, hint: Hint) -> AxError {
+        self.next.push(hint);
+        self
     }
 
     pub fn argument(name: &str, cause: impl Into<String>, hint: impl Into<String>) -> AxError {

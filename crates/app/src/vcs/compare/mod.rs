@@ -415,18 +415,26 @@ impl State {
                 master.jump_to(target);
             }
         }
-        self.compare_context(entry);
+        self.compare_context();
     }
 
-    fn compare_context(&mut self, entry: usize) {
+    pub fn compare_unfocus(&mut self) {
+        if let Some(compare) = self.vcs.compare.as_mut() {
+            compare.focus = None;
+        }
+        self.compare_context();
+    }
+
+    fn compare_context(&mut self) {
         let Some(compare) = self.vcs.compare.as_mut() else { return };
+        let entries: Vec<usize> = compare.focus.into_iter().collect();
         let Some(loaded) = compare.loaded.as_mut() else { return };
         let Some(detail) = loaded.detail.as_ref() else { return };
         let Some(page) = loaded.pages.get_mut(compare.page) else { return };
         for (side, slot) in [(0, BEFORE), (1, AFTER)] {
             let load::Drawing::Board(board) = &mut page.drawings[slot - CHANGES] else { continue };
             std::mem::swap(&mut self.canvases[slot].scene, &mut board.scene);
-            detail.show(board, side, &[entry], &loaded.diff);
+            detail.show(board, side, &entries, &loaded.diff);
             std::mem::swap(&mut self.canvases[slot].scene, &mut board.scene);
         }
     }
@@ -529,9 +537,9 @@ impl State {
     pub fn compare_pin_show(&mut self, id: u32) {
         let Some(compare) = self.vcs.compare.as_mut() else { return };
         let Some(pin) = compare.pins().find(|pin| pin.id == id).cloned() else { return };
-        compare.pin = Some(id);
         compare.draft = None;
-        compare.focus = None;
+        self.compare_unfocus();
+        let Some(compare) = self.vcs.compare.as_mut() else { return };
         if let Some(index) = compare.loaded.as_ref().and_then(|loaded| loaded.pages.iter().position(|page| page.file == pin.file)) {
             self.compare_show_page(index);
         }
@@ -587,10 +595,12 @@ impl State {
                     self.compare_draft_at(point, tx);
                 } else if let Some(entry) = self.compare_hit(point) {
                     self.compare_focus(entry, true);
-                } else if let Some(compare) = self.vcs.compare.as_mut() {
-                    compare.focus = None;
-                    compare.pin = None;
-                    compare.menu = None;
+                } else {
+                    if let Some(compare) = self.vcs.compare.as_mut() {
+                        compare.pin = None;
+                        compare.menu = None;
+                    }
+                    self.compare_unfocus();
                 }
             }
         }
@@ -682,7 +692,9 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> Option<bool> {
     let taken = match &event.key {
         Key::Escape => {
             if compare.draft.take().is_some() || std::mem::take(&mut compare.placing) || compare.menu.take().is_some() || compare.pin.take().is_some() {
-            } else if compare.focus.take().is_none() {
+            } else if compare.focus.is_some() {
+                s.compare_unfocus();
+            } else {
                 s.compare_close();
             }
             true

@@ -5,6 +5,7 @@ pub mod diff;
 pub mod exporters;
 pub mod fab;
 pub mod ibom;
+pub mod parts;
 pub mod plot;
 pub mod plugin;
 pub mod preview;

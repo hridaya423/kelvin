@@ -26,7 +26,9 @@ fn main() {
     if argv.get(1).is_some_and(|command| command == "api") {
         std::process::exit(kelvin_cli::cli::api::run(&argv[2..]));
     }
-    let outcome = if argv.get(1).is_some_and(|command| command == "plugin") {
+    let outcome = if argv.get(1).is_some_and(|command| command == "lib") {
+        kelvin_cli::parts::run(&argv[2..])
+    } else if argv.get(1).is_some_and(|command| command == "plugin") {
         kelvin_cli::plugin::run(&argv[2..])
     } else if kelvin_cli::cli::pcb_studio::wanted(&argv) {
         kelvin_cli::cli::pcb_studio::run(&argv)

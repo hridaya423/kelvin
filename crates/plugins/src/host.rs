@@ -11,8 +11,7 @@ use crate::reads::{self, Check, PartKind};
 use crate::reference;
 use crate::registry::Plugin;
 
-pub struct Host<'e> {
-    pub(crate) engine: &'e mut Engine,
+pub(crate) struct HostState {
     pub(crate) draft: Draft,
     pub(crate) permissions: Permissions,
     pub(crate) selection: Vec<String>,
@@ -20,6 +19,18 @@ pub struct Host<'e> {
     pub(crate) callable: Vec<Plugin>,
     pub(crate) logs: LogSink,
     pub(crate) depth: u32,
+}
+
+impl HostState {
+    pub(crate) fn new(engine: &mut Engine, permissions: Permissions, selection: Vec<String>, callable: Vec<Plugin>, logs: LogSink) -> HostState {
+        let draft = engine.begin_draft();
+        HostState { draft, permissions, selection, marks: Vec::new(), callable, logs, depth: 0 }
+    }
+}
+
+pub(crate) struct Host<'a> {
+    pub(crate) engine: &'a mut Engine,
+    pub(crate) state: &'a mut HostState,
 }
 
 #[derive(Deserialize)]
@@ -68,64 +79,59 @@ fn unknown(name: &str, kind: &str) -> Failure {
     Failure::new(&format!("unknown {kind}"), name, format!("no {kind} has this name"), hint)
 }
 
-impl<'e> Host<'e> {
-    pub fn new(engine: &'e mut Engine, permissions: Permissions, selection: Vec<String>, callable: Vec<Plugin>, logs: LogSink) -> Host<'e> {
-        let draft = engine.begin_draft();
-        Host { engine, draft, permissions, selection, marks: Vec::new(), callable, logs, depth: 0 }
-    }
-
+impl Host<'_> {
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         match op {
             "query" => self.query(parse(op, args)?),
             "apply" => self.apply(parse(op, args)?),
             "items" => {
-                self.permissions.require_read("kelvin.items")?;
+                self.state.permissions.require_read("kelvin.items")?;
                 reads::items(self.engine, parse(op, args)?).map(Value::Array)
             }
             "parts" => {
-                self.permissions.require_read("kelvin.footprints")?;
+                self.state.permissions.require_read("kelvin.footprints")?;
                 let PartsOf { kind, refs } = parse(op, args)?;
                 let refs = refs.as_ref().map(reads::wanted).transpose()?;
                 reads::parts(self.engine, kind, refs.as_deref()).map(Value::Array)
             }
             "pads" => {
-                self.permissions.require_read("kelvin.pads")?;
+                self.state.permissions.require_read("kelvin.pads")?;
                 let refs = args.get("refs").filter(|refs| !refs.is_null()).map(reads::wanted).transpose()?;
                 reads::pads(self.engine, refs.as_deref()).map(Value::Array)
             }
             "properties" => {
-                self.permissions.require_read("kelvin.properties")?;
+                self.state.permissions.require_read("kelvin.properties")?;
                 reads::properties(self.engine, args["id"].as_str().unwrap_or_default())
             }
             "report" => {
-                self.permissions.require_read("kelvin.drc")?;
+                self.state.permissions.require_read("kelvin.drc")?;
                 let ReportOf { check, options } = parse(op, args)?;
                 reads::report(self.engine, check, options)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),
             "outline" => self.outline(),
-            "selection" => Ok(json!(self.selection)),
-            "plugins" => Ok(json!(self.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
+            "selection" => Ok(json!(self.state.selection)),
+            "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {
-                self.permissions.require_read("kelvin.board.zonesAt")?;
+                self.state.permissions.require_read("kelvin.board.zonesAt")?;
                 let ZonesAt { points } = parse(op, args)?;
                 reads::zones_at(self.engine, &points)
             }
             "mark" => {
-                self.marks.push(self.draft.mark());
-                Ok(json!(self.marks.len() - 1))
+                self.state.marks.push(self.state.draft.mark());
+                Ok(json!(self.state.marks.len() - 1))
             }
             "release" => {
                 self.mark_index(&args)?;
-                self.marks.pop();
+                self.state.marks.pop();
                 Ok(Value::Null)
             }
             "rewind" => {
                 let index = self.mark_index(&args)?;
-                let mark = self.marks[index];
-                self.engine.rewind_draft(&mut self.draft, mark);
-                self.marks.truncate(index);
+                let mark = self.state.marks[index];
+                self.engine.rewind_draft(&mut self.state.draft, mark);
+                self.state.marks.truncate(index);
                 Ok(Value::Null)
             }
             other => Err(Failure::new("unknown operation", other, "the kelvin object has no such operation", "")),
@@ -134,7 +140,7 @@ impl<'e> Host<'e> {
 
     fn mark_index(&self, args: &Value) -> Result<usize, Failure> {
         let index = args["mark"].as_u64().unwrap_or(u64::MAX) as usize;
-        if index + 1 != self.marks.len() {
+        if index + 1 != self.state.marks.len() {
             return Err(Failure::new("bad savepoint", "kelvin.attempt", "attempts must end in the reverse order of their start", ""));
         }
         Ok(index)
@@ -145,7 +151,7 @@ impl<'e> Host<'e> {
         if op.command {
             return Err(Failure::new("not a query", op.name, "it is a command that changes the design", format!("use kelvin.apply({{command: {:?}, args: {{...}}}})", op.name)));
         }
-        self.permissions.require_read(op.name)?;
+        self.state.permissions.require_read(op.name)?;
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
         }
@@ -172,8 +178,8 @@ impl<'e> Host<'e> {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
-        let mark = self.draft.mark();
-        let applied = self.engine.extend_draft(&mut self.draft, &apply.calls).map_err(|error| {
+        let mark = self.state.draft.mark();
+        let applied = self.engine.extend_draft(&mut self.state.draft, &apply.calls).map_err(|error| {
             let hint = match &error.error {
                 kelvin_engine::core::CommandError::Argument { .. } => format!("kelvin.help({:?}) lists the arguments", error.command),
                 kelvin_engine::core::CommandError::UnknownItem(_) => "ids come from kelvin.footprints(), kelvin.items() or the diff of an earlier apply".to_string(),
@@ -182,9 +188,9 @@ impl<'e> Host<'e> {
             Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), error.error.to_string(), hint)
         })?;
         if apply.preview {
-            self.engine.rewind_draft(&mut self.draft, mark);
-        } else if let Err(denied) = self.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
-            self.engine.rewind_draft(&mut self.draft, mark);
+            self.engine.rewind_draft(&mut self.state.draft, mark);
+        } else if let Err(denied) = self.state.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
+            self.engine.rewind_draft(&mut self.state.draft, mark);
             return Err(denied);
         }
         Ok(serde_json::to_value(applied).expect("engine results serialize"))
@@ -195,7 +201,7 @@ impl<'e> Host<'e> {
     }
 
     fn outline(&mut self) -> Result<Value, Failure> {
-        self.permissions.require_read("kelvin.board.outline")?;
+        self.state.permissions.require_read("kelvin.board.outline")?;
         let Some((_, board)) = self.engine.design().board.as_ref() else {
             return Err(Failure::new("no board", "kelvin.board.outline", "the open design has no board", ""));
         };

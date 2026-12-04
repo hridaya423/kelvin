@@ -592,6 +592,7 @@ pub struct Engine {
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
     pending_fill: Option<Board>,
+    drafting: bool,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
@@ -629,6 +630,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: false,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
@@ -752,6 +754,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: false,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
@@ -924,6 +927,10 @@ impl Engine {
     }
 
     fn apply_with(&mut self, mut tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
+        if self.drafting {
+            let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
+            return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
+        }
         self.end_route();
         let fills_dirty = tx.calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !self.dirty_zones.is_empty() {
@@ -988,6 +995,9 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
+        if self.drafting {
+            return None;
+        }
         self.end_route();
         let entry = self.undo.pop()?;
         let applied = self.restore(entry, "Undo", false);
@@ -995,13 +1005,24 @@ impl Engine {
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
+        if self.drafting {
+            return None;
+        }
         self.end_route();
         let entry = self.redo.pop()?;
         let applied = self.restore(entry, "Redo", true);
         Some(applied)
     }
 
+    fn save_allowed(&self) -> Result<(), SaveError> {
+        match self.drafting {
+            true => Err(SaveError { path: self.design.dir.clone(), error: std::io::Error::other(draft::BUSY) }),
+            false => Ok(()),
+        }
+    }
+
     pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
         let path = self.design.library_footprints[index].file();
         let written = self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?;
@@ -1010,6 +1031,7 @@ impl Engine {
     }
 
     pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_allowed()?;
         if self.modified.contains(&doc) { self.write_document(doc) } else { Ok(Vec::new()) }
     }
 
@@ -1041,6 +1063,7 @@ impl Engine {
     }
 
     fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+        self.save_allowed()?;
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
         {
@@ -1090,6 +1113,7 @@ impl Engine {
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        self.save_allowed()?;
         let mut written = None;
         if self.empty_drawing_sheet_pending
             && let Some(project) = &mut self.project
@@ -1472,6 +1496,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            drafting: false,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),

@@ -2,14 +2,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kelvin_engine::core::{Author, Diff, Engine, Parked};
+use kelvin_engine::core::{Author, Diff, DraftMark, Engine, Parked};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::clock::{Clock, Limits};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
-use crate::host::Host;
+use crate::host::{Host, HostState};
 use crate::invoke;
 use crate::logs::{LogSink, Logs};
 use crate::manifest::Runtime;
@@ -19,6 +19,8 @@ use crate::sandbox;
 use crate::trust;
 
 const GRACE: Duration = Duration::from_millis(500);
+const NESTING: u32 = 3;
+const BLOCKING: Duration = Duration::from_secs(3600);
 
 pub struct Script {
     pub source: String,
@@ -72,83 +74,207 @@ pub struct Timing {
 }
 
 pub fn run(engine: &mut Engine, script: Script, mode: Mode) -> Outcome {
-    let clock = Arc::new(Clock::start(script.limits));
-    let logs = LogSink::new(script.limits.log_bytes);
-    let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone() };
-    let guest = sandbox::spawn(request, clock.clone(), logs.clone());
-    finish(engine, script, mode, &clock, &logs, guest)
+    Session::start(engine, script, mode).drive(engine)
 }
 
-pub(crate) fn finish(engine: &mut Engine, script: Script, mode: Mode, clock: &Clock, logs: &LogSink, guest: Result<impl Guest, Failure>) -> Outcome {
-    let mut host = Host::new(engine, script.permissions, script.selection, script.callable, logs.clone());
-    let result = guest.and_then(|mut guest| drive(&mut host, &mut guest, clock, &script.file));
-    let result = result.and_then(|text| match text.as_str() {
-        "" => Ok(None),
-        text => serde_json::from_str(text).map(Some).map_err(|error| Failure::new("unreadable result", &script.file, error.to_string(), "return plain data")),
-    });
-    let Host { engine, draft, .. } = host;
-    let mut diff = Diff::default();
-    let mut parked = None;
-    if result.is_ok() {
-        diff = engine.draft_diff(&draft);
-    }
-    match mode {
-        Mode::Apply if !diff.is_empty() => {
-            engine.commit_draft(draft, &script.label, script.author);
-        }
-        Mode::Park if !diff.is_empty() => parked = Some(engine.park_draft(draft)),
-        Mode::Apply | Mode::Park | Mode::Preview => engine.abort_draft(draft),
-    }
-    let timing = Timing { script: clock.script(), engine: clock.host(), total: clock.total() };
-    Outcome { result, logs: logs.take(), diff, revision: engine.revision(), parked, timing }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Waiting,
+    Heavy,
+    Done,
 }
 
-fn drive(host: &mut Host<'_>, guest: &mut impl Guest, clock: &Clock, file: &str) -> Result<String, Failure> {
-    loop {
-        match guest.wait(clock.remaining() + GRACE) {
-            Event::Call { op, args } => {
-                if clock.over().is_some() {
-                    guest.abandon();
-                    return Err(sandbox::timed_out(clock, file));
-                }
-                let started = Instant::now();
-                let reply = catch_unwind(AssertUnwindSafe(|| {
-                    let args = serde_json::from_str(&args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))?;
-                    match op.as_str() {
-                        "plugin" => nested(host, args, clock),
-                        _ => host.call(&op, args),
+struct Frame {
+    guest: Box<dyn Guest>,
+    clock: Arc<Clock>,
+    file: String,
+    outer: Option<Outer>,
+}
+
+struct Outer {
+    permissions: Permissions,
+    marks: Vec<DraftMark>,
+    mark: DraftMark,
+    asked: Instant,
+}
+
+pub struct Session {
+    state: HostState,
+    frames: Vec<Frame>,
+    clock: Arc<Clock>,
+    held: Option<(String, String, Instant)>,
+    result: Option<Result<String, Failure>>,
+    mode: Mode,
+    label: String,
+    author: Author,
+    file: String,
+}
+
+impl Session {
+    pub fn start(engine: &mut Engine, script: Script, mode: Mode) -> Session {
+        let clock = Arc::new(Clock::start(script.limits));
+        let logs = LogSink::new(script.limits.log_bytes);
+        let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone() };
+        let guest = sandbox::spawn(request, clock.clone(), logs.clone()).map(|guest| Box::new(guest) as Box<dyn Guest>);
+        Session::over(engine, script, mode, clock, logs, guest)
+    }
+
+    pub(crate) fn over(engine: &mut Engine, script: Script, mode: Mode, clock: Arc<Clock>, logs: LogSink, guest: Result<Box<dyn Guest>, Failure>) -> Session {
+        let state = HostState::new(engine, script.permissions, script.selection, script.callable, logs);
+        let (frames, result) = match guest {
+            Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
+            Err(failure) => (Vec::new(), Some(Err(failure))),
+        };
+        Session { state, frames, clock, held: None, result, mode, label: script.label, author: script.author, file: script.file }
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.clock.total()
+    }
+
+    pub fn step(&mut self, engine: &mut Engine, patience: Duration, heavy: bool) -> Progress {
+        let mut deadline = Instant::now() + patience;
+        while self.result.is_none() {
+            let frame = self.frames.last_mut().expect("a running session has a script");
+            let event = match self.held.take() {
+                Some((op, args, sent)) => Event::Call { op, args, sent },
+                None => frame.guest.wait(deadline.saturating_duration_since(Instant::now()).min(frame.clock.remaining() + GRACE)),
+            };
+            match event {
+                Event::Call { op, args, sent } => {
+                    if !heavy && matches!(op.as_str(), "apply" | "report") {
+                        self.held = Some((op, args, sent));
+                        return Progress::Heavy;
                     }
-                }));
-                clock.add_host(started.elapsed());
-                let reply = match reply {
-                    Ok(Ok(value)) => json!({ "ok": value }),
-                    Ok(Err(failure)) => json!({ "err": failure }),
-                    Err(panic) => {
-                        guest.abandon();
-                        let cause = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()));
-                        return Err(Failure::new(
-                            "engine fault",
-                            format!("kelvin.{op}"),
-                            cause.unwrap_or_else(|| "the engine panicked".to_string()),
-                            "the changes of this run were taken back; avoid this call and report it as a Kelvin bug",
-                        ));
+                    self.answer(engine, op, args, sent);
+                    if heavy {
+                        deadline = Instant::now() + patience;
                     }
-                };
-                guest.reply(reply.to_string());
-            }
-            Event::Done(result) => return result,
-            Event::Quiet => {
-                if clock.over().is_some() {
-                    guest.abandon();
-                    return Err(sandbox::timed_out(clock, file));
+                }
+                Event::Quiet => {
+                    if frame.clock.over().is_some() {
+                        frame.guest.abandon();
+                        let failure = sandbox::timed_out(&frame.clock, &frame.file);
+                        self.end(engine, Err(failure));
+                    }
+                }
+                Event::Done(result) => self.end(engine, result),
+                Event::Lost(cause) => {
+                    let failure = Failure::new("the script stopped", &frame.file, cause, "");
+                    self.end(engine, Err(failure));
                 }
             }
-            Event::Lost(cause) => return Err(Failure::new("the script stopped", file, cause, "")),
+            if self.result.is_none() && Instant::now() >= deadline {
+                return Progress::Waiting;
+            }
+        }
+        Progress::Done
+    }
+
+    pub fn drive(mut self, engine: &mut Engine) -> Outcome {
+        while self.step(engine, BLOCKING, true) != Progress::Done {}
+        self.finish(engine)
+    }
+
+    pub fn cancel(mut self, engine: &mut Engine) -> Outcome {
+        if self.result.is_none() {
+            self.abandon(Failure::new("cancelled", &self.file.clone(), "the run was stopped before it finished", ""));
+        }
+        self.finish(engine)
+    }
+
+    pub fn finish(mut self, engine: &mut Engine) -> Outcome {
+        let result = match self.result.take() {
+            Some(result) => result,
+            None => return self.cancel(engine),
+        };
+        let result = result.and_then(|text| match text.as_str() {
+            "" => Ok(None),
+            text => serde_json::from_str(text).map(Some).map_err(|error| Failure::new("unreadable result", &self.file, error.to_string(), "return plain data")),
+        });
+        let draft = self.state.draft;
+        let mut diff = Diff::default();
+        let mut parked = None;
+        if result.is_ok() {
+            diff = engine.draft_diff(&draft);
+        }
+        match self.mode {
+            Mode::Apply if !diff.is_empty() => {
+                engine.commit_draft(draft, &self.label, self.author);
+            }
+            Mode::Park if !diff.is_empty() => parked = Some(engine.park_draft(draft)),
+            Mode::Apply | Mode::Park | Mode::Preview => engine.abort_draft(draft),
+        }
+        let timing = Timing { script: self.clock.script(), engine: self.clock.host(), total: self.clock.total() };
+        Outcome { result, logs: self.state.logs.take(), diff, revision: engine.revision(), parked, timing }
+    }
+
+    fn answer(&mut self, engine: &mut Engine, op: String, args: String, sent: Instant) {
+        let frame = self.frames.last_mut().expect("a call comes from a script");
+        frame.clock.add_host(sent.elapsed());
+        if frame.clock.over().is_some() {
+            frame.guest.abandon();
+            let failure = sandbox::timed_out(&frame.clock, &frame.file);
+            return self.end(engine, Err(failure));
+        }
+        let started = Instant::now();
+        let state = &mut self.state;
+        let reply = catch_unwind(AssertUnwindSafe(|| {
+            let args = serde_json::from_str(&args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))?;
+            match op.as_str() {
+                "plugin" => nested(engine, state, args, &frame.clock).map(Err),
+                _ => Host { engine, state }.call(&op, args).map(Ok),
+            }
+        }));
+        frame.clock.add_host(started.elapsed());
+        match reply {
+            Ok(Ok(Ok(value))) => frame.guest.reply(json!({ "ok": value }).to_string()),
+            Ok(Ok(Err(child))) => self.frames.push(child),
+            Ok(Err(failure)) => frame.guest.reply(json!({ "err": failure }).to_string()),
+            Err(panic) => {
+                let cause = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()));
+                self.abandon(Failure::new(
+                    "engine fault",
+                    format!("kelvin.{op}"),
+                    cause.unwrap_or_else(|| "the engine panicked".to_string()),
+                    "the changes of this run were taken back; avoid this call and report it as a Kelvin bug",
+                ));
+            }
         }
     }
-}
 
-const NESTING: u32 = 3;
+    fn abandon(&mut self, failure: Failure) {
+        self.frames.iter_mut().for_each(|frame| frame.guest.abandon());
+        self.frames.clear();
+        self.held = None;
+        self.result = Some(Err(failure));
+    }
+
+    fn end(&mut self, engine: &mut Engine, result: Result<String, Failure>) {
+        let frame = self.frames.pop().expect("a script ends once");
+        let Some(outer) = frame.outer else {
+            self.result = Some(result);
+            return;
+        };
+        self.state.depth -= 1;
+        self.state.permissions = outer.permissions;
+        self.state.marks = outer.marks;
+        let value = result.and_then(|text| match text.as_str() {
+            "" => Ok(Value::Null),
+            text => serde_json::from_str(text).map_err(|error| Failure::new("unreadable result", &frame.file, error.to_string(), "return plain data")),
+        });
+        let reply = match value {
+            Ok(value) => json!({ "ok": value }),
+            Err(failure) => {
+                engine.rewind_draft(&mut self.state.draft, outer.mark);
+                json!({ "err": failure })
+            }
+        };
+        let parent = self.frames.last_mut().expect("a nested script has a caller");
+        parent.clock.add_host(outer.asked.elapsed().saturating_sub(frame.clock.script()));
+        parent.guest.reply(reply.to_string());
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,40 +284,33 @@ struct Nested {
     params: Option<Map<String, Value>>,
 }
 
-fn nested(host: &mut Host<'_>, args: Value, clock: &Clock) -> Result<Value, Failure> {
+fn nested(engine: &mut Engine, state: &mut HostState, args: Value, clock: &Clock) -> Result<Frame, Failure> {
+    let asked = Instant::now();
     let call: Nested = serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", "kelvin.plugin", error.to_string(), "kelvin.plugin(id, {name: value})"))?;
-    let Some(plugin) = host.callable.iter().find(|plugin| plugin.manifest.id == call.id).cloned() else {
-        let known: Vec<&str> = host.callable.iter().map(|plugin| plugin.manifest.id.as_str()).collect();
+    let Some(plugin) = state.callable.iter().find(|plugin| plugin.manifest.id == call.id).cloned() else {
+        let known: Vec<&str> = state.callable.iter().map(|plugin| plugin.manifest.id.as_str()).collect();
         return Err(Failure::new("no plugin has this id", call.id, "scripts call plugins that mount mcp", format!("callable: {}", known.join(", "))));
     };
     if plugin.manifest.runtime != Runtime::Js {
         return Err(Failure::new("a Python plugin cannot run inside a script", call.id, "only JavaScript plugins nest", "run it with the plugin tool"));
     }
-    if host.depth == NESTING {
+    if state.depth == NESTING {
         return Err(Failure::new("plugins nest too deep", call.id, format!("the limit is {NESTING}"), ""));
     }
     trust::check(&plugin)?;
-    let params = invoke::params(host.engine, &plugin.manifest, &call.params.unwrap_or_default(), &host.selection)?;
+    let params = invoke::params(engine, &plugin.manifest, &call.params.unwrap_or_default(), &state.selection)?;
     let limits = Limits { cpu: clock.limits.cpu.saturating_sub(clock.script()), wall: clock.limits.wall.saturating_sub(clock.total()), ..clock.limits };
     let inner = Arc::new(Clock::start(limits));
     let request = sandbox::JsRequest { source: plugin.source.clone(), file: format!("{}/{}", plugin.manifest.id, plugin.manifest.entry), params };
     let file = request.file.clone();
-    let mut guest = sandbox::spawn(request, inner.clone(), host.logs.clone())?;
-    let narrowed = Permissions::of(&plugin.manifest.permissions).within(&host.permissions);
-    let outer = std::mem::replace(&mut host.permissions, narrowed);
-    let outer_marks = std::mem::take(&mut host.marks);
-    let mark = host.draft.mark();
-    host.depth += 1;
-    let result = drive(host, &mut guest, &inner, &file);
-    host.depth -= 1;
-    host.permissions = outer;
-    host.marks = outer_marks;
-    match result {
-        Ok(text) if text.is_empty() => Ok(Value::Null),
-        Ok(text) => serde_json::from_str(&text).map_err(|error| Failure::new("unreadable result", file, error.to_string(), "return plain data")),
-        Err(failure) => {
-            host.engine.rewind_draft(&mut host.draft, mark);
-            Err(failure)
-        }
-    }
+    let guest = Box::new(sandbox::spawn(request, inner.clone(), state.logs.clone())?);
+    let narrowed = Permissions::of(&plugin.manifest.permissions).within(&state.permissions);
+    let outer = Outer {
+        permissions: std::mem::replace(&mut state.permissions, narrowed),
+        marks: std::mem::take(&mut state.marks),
+        mark: state.draft.mark(),
+        asked,
+    };
+    state.depth += 1;
+    Ok(Frame { guest, clock: inner, file, outer: Some(outer) })
 }

@@ -1,14 +1,18 @@
+use std::sync::Arc;
+
 use kelvin_engine::core::{Author, Engine};
 use serde_json::{Map, Value, json};
 
-use crate::clock::Limits;
+use crate::clock::{Clock, Limits};
 use crate::error::Failure;
+use crate::guest::Guest;
+use crate::logs::LogSink;
 use crate::manifest::{Manifest, Param, ParamKind, Runtime};
 use crate::policy::Permissions;
 use crate::python::{self, Python};
 use crate::reads::{self, PartKind};
 use crate::registry::Plugin;
-use crate::run::{Mode, Outcome, Script};
+use crate::run::{Mode, Outcome, Script, Session};
 use crate::trust;
 
 pub const SELECTION: &str = "@selection";
@@ -96,6 +100,10 @@ pub struct Invocation<'a> {
 
 impl Runner {
     pub fn run(&mut self, engine: &mut Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Outcome, Failure> {
+        Ok(self.start(engine, plugin, invocation)?.drive(engine))
+    }
+
+    pub fn start(&mut self, engine: &mut Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Session, Failure> {
         trust::check(plugin)?;
         let manifest = &plugin.manifest;
         let params = params(engine, manifest, invocation.params, invocation.selection)?;
@@ -115,8 +123,13 @@ impl Runner {
             callable: invocation.callable,
         };
         Ok(match manifest.runtime {
-            Runtime::Js => crate::run::run(engine, script, invocation.mode),
-            Runtime::Python => self.python.run(engine, plugin, script, invocation.mode),
+            Runtime::Js => Session::start(engine, script, invocation.mode),
+            Runtime::Python => {
+                let clock = Arc::new(Clock::start(script.limits));
+                let logs = LogSink::new(script.limits.log_bytes);
+                let guest = self.python.guest(plugin, &script.params, logs.clone()).map(|guest| Box::new(guest) as Box<dyn Guest>);
+                Session::over(engine, script, invocation.mode, clock, logs, guest)
+            }
         })
     }
 }

@@ -6,15 +6,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kelvin_engine::core::Engine;
 use serde_json::{Value, json};
 
-use crate::clock::{Clock, Limits};
+use crate::clock::Limits;
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
 use crate::logs::LogSink;
 use crate::registry::Plugin;
-use crate::run::{Mode, Outcome, Script, finish};
 
 const WORKER: &str = include_str!("worker.py");
 const FRAME_LIMIT: usize = 64 << 20;
@@ -32,7 +30,7 @@ fn program() -> PathBuf {
 struct Worker {
     child: Child,
     input: ChildStdin,
-    frames: Receiver<Vec<u8>>,
+    frames: Receiver<(Instant, Vec<u8>)>,
     errors: Arc<Mutex<VecDeque<String>>>,
 }
 
@@ -69,7 +67,7 @@ impl Worker {
                         break;
                     }
                     let mut frame = vec![0; length];
-                    if output.read_exact(&mut frame).is_err() || send.send(frame).is_err() {
+                    if output.read_exact(&mut frame).is_err() || send.send((Instant::now(), frame)).is_err() {
                         break;
                     }
                 }
@@ -127,32 +125,36 @@ impl Drop for Worker {
     }
 }
 
-struct PythonGuest<'w> {
-    worker: &'w mut Worker,
+type Pool = Arc<Mutex<HashMap<PathBuf, Worker>>>;
+
+pub(crate) struct PythonGuest {
+    worker: Option<Worker>,
+    home: Pool,
+    dir: PathBuf,
     logs: LogSink,
 }
 
-impl Guest for PythonGuest<'_> {
+impl Guest for PythonGuest {
     fn wait(&mut self, timeout: Duration) -> Event {
         let deadline = Instant::now() + timeout;
+        let Some(worker) = self.worker.as_mut() else { return Event::Lost("the Python process was stopped".to_string()) };
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Event::Quiet;
-            }
-            let frame = match self.worker.frames.recv_timeout(left) {
+            let (sent, frame) = match worker.frames.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(frame) => frame,
                 Err(RecvTimeoutError::Timeout) => return Event::Quiet,
-                Err(RecvTimeoutError::Disconnected) => return Event::Lost(self.worker.last_words()),
+                Err(RecvTimeoutError::Disconnected) => return Event::Lost(worker.last_words()),
             };
             let Ok(mut message) = serde_json::from_slice::<Value>(&frame) else {
                 return Event::Lost("the Python process sent a message that is not JSON".to_string());
             };
             if let Some(line) = message["log"].as_str() {
                 self.logs.push(line.to_string());
+                if Instant::now() >= deadline {
+                    return Event::Quiet;
+                }
             } else if let Some(op) = message["call"].as_str() {
                 let op = op.to_string();
-                return Event::Call { op, args: message["args"].take().to_string() };
+                return Event::Call { op, args: message["args"].take().to_string(), sent };
             } else if message.get("error").is_some() {
                 let failure = &message["error"];
                 let text = |key: &str| failure[key].as_str().unwrap_or_default().to_string();
@@ -165,48 +167,46 @@ impl Guest for PythonGuest<'_> {
     }
 
     fn reply(&mut self, reply: String) {
-        let _ = self.worker.send(&reply);
+        if let Some(worker) = self.worker.as_mut() {
+            let _ = worker.send(&reply);
+        }
     }
 
     fn abandon(&mut self) {
-        let _ = self.worker.child.kill();
-        let _ = self.worker.child.wait();
+        self.worker = None;
+    }
+}
+
+impl Drop for PythonGuest {
+    fn drop(&mut self) {
+        if let Some(mut worker) = self.worker.take()
+            && worker.alive()
+        {
+            self.home.lock().unwrap_or_else(PoisonError::into_inner).insert(std::mem::take(&mut self.dir), worker);
+        }
     }
 }
 
 #[derive(Default)]
 pub struct Python {
-    workers: HashMap<PathBuf, Worker>,
+    workers: Pool,
 }
 
 impl Python {
-    fn warm(&mut self, dir: &Path) -> bool {
-        self.workers.get_mut(dir).is_some_and(Worker::alive)
-    }
-
     pub fn stop(&mut self, dir: &Path) {
-        self.workers.remove(dir);
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(dir);
     }
 
-    pub(crate) fn run(&mut self, engine: &mut Engine, plugin: &Plugin, script: Script, mode: Mode) -> Outcome {
-        let clock = Clock::start(script.limits);
-        let logs = LogSink::new(script.limits.log_bytes);
-        let request = json!({ "run": { "entry": plugin.manifest.entry, "params": script.params, "stamp": format!("{:?}", plugin.stamp) } }).to_string();
-        if !self.warm(&plugin.dir) {
-            self.workers.remove(&plugin.dir);
-        }
-        let worker = match self.workers.entry(plugin.dir.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
-            std::collections::hash_map::Entry::Vacant(entry) => Worker::spawn(&plugin.dir).map(|worker| entry.insert(worker)),
+    pub(crate) fn guest(&mut self, plugin: &Plugin, params: &Value, logs: LogSink) -> Result<PythonGuest, Failure> {
+        let warm = self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(&plugin.dir).and_then(|mut worker| worker.alive().then_some(worker));
+        let mut worker = match warm {
+            Some(worker) => worker,
+            None => Worker::spawn(&plugin.dir)?,
         };
-        let guest = worker.and_then(|worker| match worker.send(&request) {
-            Ok(()) => Ok(PythonGuest { worker, logs: logs.clone() }),
-            Err(_) => Err(Failure::new("Python does not answer", plugin.manifest.id.clone(), worker.last_words(), "")),
-        });
-        let outcome = finish(engine, script, mode, &clock, &logs, guest);
-        if !self.warm(&plugin.dir) {
-            self.workers.remove(&plugin.dir);
+        let request = json!({ "run": { "entry": plugin.manifest.entry, "params": params, "stamp": format!("{:?}", plugin.stamp) } }).to_string();
+        if worker.send(&request).is_err() {
+            return Err(Failure::new("Python does not answer", plugin.manifest.id.clone(), worker.last_words(), ""));
         }
-        outcome
+        Ok(PythonGuest { worker: Some(worker), home: self.workers.clone(), dir: plugin.dir.clone(), logs })
     }
 }

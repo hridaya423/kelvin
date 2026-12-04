@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Promise, Runtime, context::EvalOptions, promise::PromiseState};
 use serde_json::Value;
@@ -21,7 +21,7 @@ pub(crate) struct JsRequest {
 }
 
 enum Message {
-    Call { op: String, args: String },
+    Call { op: String, args: String, sent: Instant },
     Done(Result<String, Failure>),
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn spawn(request: JsRequest, clock: Arc<Clock>, logs: LogSink) -> Res
 impl Guest for JsGuest {
     fn wait(&mut self, timeout: Duration) -> Event {
         match self.messages.recv_timeout(timeout) {
-            Ok(Message::Call { op, args }) => Event::Call { op, args },
+            Ok(Message::Call { op, args, sent }) => Event::Call { op, args, sent },
             Ok(Message::Done(done)) => Event::Done(done),
             Err(RecvTimeoutError::Timeout) => Event::Quiet,
             Err(RecvTimeoutError::Disconnected) => Event::Lost("the script thread stopped without a result".to_string()),
@@ -138,7 +138,7 @@ fn evaluate(request: &JsRequest, clock: &Arc<Clock>, logs: &LogSink, send: Sende
 fn install<'js>(ctx: &Ctx<'js>, request: &JsRequest, logs: LogSink, send: Sender<Message>, answers: Receiver<String>) -> rquickjs::Result<()> {
     let host = Function::new(ctx.clone(), move |op: String, args: String| -> String {
         let closed = || r#"{"err":{"error":"time limit","cause":"the run was stopped","target":"","hint":""}}"#.to_string();
-        if send.send(Message::Call { op, args }).is_err() {
+        if send.send(Message::Call { op, args, sent: Instant::now() }).is_err() {
             return closed();
         }
         answers.recv().unwrap_or_else(|_| closed())

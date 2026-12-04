@@ -4,7 +4,7 @@ use std::time::Duration;
 use kelvin_engine::core::Engine;
 use serde_json::{Value, json};
 
-use crate::{Invocation, Limits, Mode, Outcome, Permission, Permissions, Plugin, Runner, Scope, Script, run};
+use crate::{Invocation, Limits, Mode, Outcome, Permission, Permissions, Plugin, Progress, Runner, Scope, Script, Session, run};
 
 const BOARD: &str = r#"(kicad_pcb
 	(version 20260206)
@@ -228,4 +228,75 @@ fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
     }
     assert_eq!(engine.undo_depth(), 1);
     assert_eq!(value(python(&mut runner, &mut engine, &dir, "    return kelvin.footprint('R1')['x']")), json!(111_130_000));
+}
+
+#[test]
+fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
+    let mut engine = engine("stepped");
+    let endless = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); for (;;) {}";
+    let mut session = Session::start(&mut engine, Script::agent(endless), Mode::Park);
+    let mut heavy = 0;
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_millis(300) {
+        match session.step(&mut engine, Duration::from_millis(4), false) {
+            Progress::Heavy => {
+                heavy += 1;
+                assert_eq!(session.step(&mut engine, Duration::from_millis(2), true), Progress::Waiting);
+            }
+            Progress::Waiting => {}
+            Progress::Done => panic!("an endless script finished"),
+        }
+    }
+    assert_eq!(heavy, 1);
+    assert!(engine.drafting() && engine.undo().is_none() && engine.save().is_err());
+    let refused = engine.apply_batch(&[kelvin_engine::core::Call { command: "item.delete".into(), args: json!({}) }]).unwrap_err();
+    assert!(refused.error.to_string().contains("plugin run"), "{refused}");
+    let outcome = session.cancel(&mut engine);
+    assert!(outcome.parked.is_none() && error(outcome).contains("cancelled"));
+    assert!(!engine.drafting() && engine.modified().is_empty() && !engine.can_undo());
+    assert_eq!(value(go(&mut engine, "kelvin.footprint('R1').x", Mode::Apply)), json!(110_130_000));
+}
+
+#[test]
+fn parked_changes_are_seen_committed_once_and_refused_when_stale() {
+    let mut engine = engine("parked");
+    let outcome = go(&mut engine, MOVE, Mode::Park);
+    let mut parked = outcome.parked.unwrap();
+    assert!(engine.modified().is_empty() && !engine.can_undo());
+    let seen = engine.inspect_parked(&mut parked, |design, diff| (design.pcb().footprints[0].pos.x, diff.modified.len())).unwrap();
+    assert_eq!(seen, (111_130_000, 1));
+    assert_eq!(engine.design().pcb().footprints[0].pos.x, 110_130_000);
+    assert!(engine.is_current(&parked));
+    engine.commit_parked(parked, "Move", kelvin_engine::core::Author::Human).unwrap();
+    assert_eq!(engine.design().pcb().footprints[0].pos.x, 111_130_000);
+    assert_eq!(engine.undo_depth(), 1);
+    engine.undo().unwrap();
+    let mut stale = go(&mut engine, MOVE, Mode::Park).parked.unwrap();
+    value(go(&mut engine, MOVE, Mode::Apply));
+    assert!(!engine.is_current(&stale));
+    assert!(engine.inspect_parked(&mut stale, |_, _| ()).is_err());
+    assert!(engine.commit_parked(stale, "Move", kelvin_engine::core::Author::Human).is_err());
+    assert_eq!(engine.undo_depth(), 1);
+}
+
+#[test]
+fn nested_plugins_charge_their_caller_and_roll_back_alone() {
+    let (mut engine, dir) = (engine("nested"), scratch("nested-plugin"));
+    let manifest = "id = \"mover\"\nname = \"Mover\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\", \"board.write\"]\n[[params]]\nname = \"fail\"\nkind = \"bool\"\ndefault = false\n";
+    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
+    std::fs::write(dir.join("index.js"), "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); if (params.fail) throw new Error('inner'); return 'moved';").unwrap();
+    let mover = Plugin::load(&dir, Scope::User).unwrap();
+    let mut script = Script::agent("const a = kelvin.plugin('mover'); let b; try { kelvin.plugin('mover', {fail: true}) } catch (e) { b = e.message } return [a, b, kelvin.footprint('R1').x]");
+    script.callable = vec![mover.clone()];
+    let result = value(run(&mut engine, script, Mode::Apply));
+    assert_eq!((&result[0], &result[2]), (&json!("moved"), &json!(111_130_000)));
+    assert!(result[1].as_str().unwrap().contains("inner"), "{result}");
+    assert_eq!(engine.undo_depth(), 1);
+    let mut endless = Script::agent("for (;;) kelvin.plugin('mover')");
+    endless.callable = vec![mover];
+    endless.limits = Limits { cpu: Duration::from_millis(200), ..Limits::default() };
+    let started = std::time::Instant::now();
+    let outcome = run(&mut engine, endless, Mode::Apply);
+    assert!(outcome.diff.is_empty() && error(outcome).contains("time limit"));
+    assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
 }

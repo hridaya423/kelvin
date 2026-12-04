@@ -35,19 +35,26 @@ impl std::fmt::Display for Stale {
 
 impl std::error::Error for Stale {}
 
-impl Draft {
-    pub fn is_empty(&self) -> bool {
-        self.pickers.is_empty()
-    }
+pub(super) const BUSY: &str = "a plugin run is in progress; wait for it or cancel it";
 
+impl Draft {
     pub fn mark(&self) -> DraftMark {
         DraftMark(self.pickers.len())
     }
 }
 
 impl Engine {
+    pub fn drafting(&self) -> bool {
+        self.drafting
+    }
+
+    pub fn is_current(&self, parked: &Parked) -> bool {
+        parked.revision == self.revision
+    }
+
     pub fn begin_draft(&mut self) -> Draft {
         self.end_route();
+        self.drafting = true;
         Draft {
             pickers: Vec::new(),
             dirty_zones: self.dirty_zones.clone(),
@@ -105,6 +112,7 @@ impl Engine {
     }
 
     pub fn commit_draft(&mut self, draft: Draft, label: &str, author: Author) -> Applied {
+        self.drafting = false;
         let Draft { pickers, dirty_zones, .. } = draft;
         if pickers.is_empty() {
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
@@ -126,6 +134,7 @@ impl Engine {
     }
 
     fn take_back(&mut self, mut draft: Draft) -> Draft {
+        self.drafting = false;
         if draft.pickers.is_empty() {
             return draft;
         }

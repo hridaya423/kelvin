@@ -52,6 +52,8 @@ mod sch_symbol_editor;
 #[cfg(test)]
 mod board_project_tests;
 #[cfg(test)]
+mod save_tests;
+#[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;

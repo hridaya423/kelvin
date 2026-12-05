@@ -34,7 +34,7 @@ fn a_save_that_writes_the_board_later_writes_the_files_of_a_save_and_names_them_
     let writes = writes.expect("the moved footprint leaves the board to write");
     assert!(!later.modified().contains(&DocId::Board), "the board counts as saved once its write is handed out");
     assert!(writes.documents().contains(&DocId::Board));
-    assert!(writes.documents().iter().any(|doc| matches!(doc, DocId::Screen(_))), "the upgraded sheets are written later too");
+    assert!(!writes.documents().iter().any(|doc| matches!(doc, DocId::Screen(_))), "a board-only change leaves the older-format sheets as they are");
     writes.write().unwrap();
     let names = |written: &[PathBuf], dir: &Path| written.iter().map(|path| path.strip_prefix(dir).unwrap().to_path_buf()).collect::<Vec<_>>();
     assert_eq!(names(&written_later, &later_dir), names(&written_now, &now_dir));

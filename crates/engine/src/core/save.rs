@@ -70,6 +70,7 @@ impl Engine {
         self.save_allowed()?;
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
+            && (self.design.board.is_none() || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))))
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }

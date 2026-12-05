@@ -361,10 +361,11 @@ fn older_schematic_format(engine: &Engine) -> Option<i32> {
 
 fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     parse::<NoArgs>("save", args)?;
-    let upgraded = older_schematic_format(engine).map(|version| {
-        format!("the schematic was in the older file format {version}; like KiCad 10, the first save writes every sheet in format {}, also sheets that no change touched", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
-    });
+    let older = older_schematic_format(engine);
     let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let upgraded = older.filter(|_| written.iter().any(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))).map(|version| {
+        format!("the schematic was in the older file format {version}; as in KiCad 10, a changed schematic writes every sheet in format {}", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
+    });
     let warning = engine.save_warning(&written);
     let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();

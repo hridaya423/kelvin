@@ -78,7 +78,7 @@ fn waiting_row(s: &State, k: usize) -> El {
         .child(text("The proposal is on the canvas above").font(ty::LABEL_STRONG).color(c.ink).max_lines(1).truncate().shrink())
         .child(spacer())
         .child(button(s, "agent-reject", "Reject", Action::RejectProposal, false))
-        .child(button(s, "agent-accept", "Accept", Action::AcceptProposal, true))
+        .child(button(s, "agent-accept", "Accept", Action::AcceptProposal, false))
 }
 
 fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {

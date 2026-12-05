@@ -35,6 +35,7 @@ fn serve(files: HashMap<String, Served>) -> String {
             let reply = match (relative.as_str(), files.get(&relative)) {
                 ("Lib.3dshapes/Moved.step", _) => moved("/files/Lib.3dshapes%2FCube.step/raw?ref=10.0.8".to_owned()),
                 ("Lib.3dshapes/Away.step", _) => moved(format!("http://localhost:{port}/files/Lib.3dshapes%2FCube.step/raw?ref=10.0.8")),
+                ("Lib.3dshapes/PortHop.step", _) => moved(format!("http://127.0.0.1:{}/files/Lib.3dshapes%2FCube.step/raw?ref=10.0.8", port.wrapping_add(1))),
                 ("Lib.3dshapes/Sizeless.step", Some(file)) => {
                     let mut head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nx-gitlab-content-sha256: {}\r\n\r\n", file.body.len(), file.sha256).into_bytes();
                     head.extend_from_slice(&file.body);
@@ -95,8 +96,9 @@ fn a_fetch_keeps_only_verified_readable_models_and_the_board_then_finds_them() {
     let outcome = fetch(&plan, &source, &dir, &[], &AtomicBool::new(false), &|done, total| steps.lock().unwrap().push((done, total)));
 
     let fetched: Vec<&str> = outcome.fetched.iter().map(|file| file.relative.as_str()).collect();
-    assert_eq!(fetched, ["Lib.3dshapes/Cube.step", "Lib.3dshapes/Twin.step", "Lib.3dshapes/Moved.step", "Lib.3dshapes/Twin.step"], "a missing .wrl falls back to the .step of the same name, and a redirect on the same host is followed");
+    assert_eq!(fetched, ["Lib.3dshapes/Cube.step", "Lib.3dshapes/Twin.step", "Lib.3dshapes/Moved.step"], "a missing .wrl falls back to the .step of the same name, a file that two rows fetch counts once, and a redirect on the same host is followed");
     assert_eq!(outcome.fetched[0].sha256, good);
+    let away = format!("the server sent the download on to http://localhost:{}", source.base.trim_start_matches("http://127.0.0.1:").trim_end_matches("/files/"));
     let reasons: Vec<(&str, &str)> = outcome.failed.iter().map(|(relative, reason)| (relative.as_str(), reason.as_str())).collect();
     assert_eq!(
         reasons,
@@ -105,7 +107,7 @@ fn a_fetch_keeps_only_verified_readable_models_and_the_board_then_finds_them() {
             ("Lib.3dshapes/Junk.step", "the download is not a readable 3D model"),
             ("Lib.3dshapes/Gone.step", "not in KiCad's model library 10.0.8"),
             ("Lib.3dshapes/Sizeless.step", "the server sent no size"),
-            ("Lib.3dshapes/Away.step", "the server sent the download on to localhost"),
+            ("Lib.3dshapes/Away.step", away.as_str()),
         ]
     );
     assert!(!outcome.offline());
@@ -175,7 +177,43 @@ fn a_model_path_never_leaves_the_cache_folder_and_a_download_has_a_size_cap() {
     let mut files = HashMap::new();
     files.insert("Lib.3dshapes/Cube.step".to_owned(), Served { body: CUBE.to_vec(), sha256: sha256_hex(CUBE) });
     let source = Source { base: serve(files), tag: LIBRARY_TAG.to_owned() };
-    let error = crate::http_lib::transport::get_from_one_host(&source.url("Lib.3dshapes/Cube.step"), 100).expect_err("the cap holds");
+    let error = crate::http_lib::transport::get_from_one_host(&source.url("Lib.3dshapes/Cube.step"), 100, &AtomicBool::new(false)).expect_err("the cap holds");
     assert_eq!(error, "the server sent more than 100 bytes");
+    let hop = crate::http_lib::transport::get_from_one_host(&source.url("Lib.3dshapes/PortHop.step"), MAX_MODEL_BYTES, &AtomicBool::new(false)).expect_err("another port is another server");
+    assert!(hop.starts_with("the server sent the download on to http://127.0.0.1:"), "{hop}");
     assert!(!dir.exists());
+}
+
+#[test]
+fn a_cancel_stops_a_download_that_is_still_coming_in() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let base = format!("http://{}/files/", listener.local_addr().expect("an address"));
+    std::thread::spawn(move || {
+        let Some(Ok(stream)) = listener.incoming().next() else { return };
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+            line.clear();
+        }
+        let mut stream = reader.into_inner();
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+        while stream.write_all(b"x").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+    let source = Source { base, tag: LIBRARY_TAG.to_owned() };
+    let dir = scratch("cancel");
+    let cancel = AtomicBool::new(false);
+    let plan = Plan { wanted: vec![wanted("Lib.3dshapes/Trickle.step", &[])], unmatched: Vec::new() };
+    let started = std::time::Instant::now();
+    let outcome = std::thread::scope(|scope| {
+        let running = scope.spawn(|| fetch(&plan, &source, &dir, &[], &cancel, &|_, _| {}));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        running.join().expect("the fetch returns")
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(outcome.cancelled && outcome.fetched.is_empty(), "{outcome:?}");
+    assert!(outcome.failed[0].1.contains("the download was stopped"), "{outcome:?}");
+    assert!(leftovers(&dir).is_empty());
 }

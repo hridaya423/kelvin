@@ -325,10 +325,10 @@ fn alternatives(relative: &str) -> Vec<String> {
     }
 }
 
-fn fetch_one(source: &Source, dir: &Path, relative: &str) -> Result<FetchedFile, String> {
+fn fetch_one(source: &Source, dir: &Path, relative: &str, cancel: &AtomicBool) -> Result<FetchedFile, String> {
     let mut last = String::new();
     for candidate in alternatives(relative) {
-        let (status, headers, body) = get_from_one_host(&source.url(&candidate), MAX_MODEL_BYTES)?;
+        let (status, headers, body) = get_from_one_host(&source.url(&candidate), MAX_MODEL_BYTES, cancel)?;
         match verified(status, &headers, &body, &source.tag) {
             Ok(sha256) => {
                 store(dir, &candidate, &body)?;
@@ -363,7 +363,7 @@ pub fn fetch(plan: &Plan, source: &Source, dir: &Path, installed: &[PathBuf], ca
                     let Some(wanted) = plan.wanted.get(at) else { break };
                     let result = match locate(&searched, &wanted.relative) {
                         Some(_) => Ok(None),
-                        None => fetch_one(source, dir, &wanted.relative).map(Some),
+                        None => fetch_one(source, dir, &wanted.relative, cancel).map(Some),
                     };
                     results.lock().expect("no worker panics while holding the results").push((at, result));
                     progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
@@ -381,7 +381,9 @@ pub fn fetch(plan: &Plan, source: &Source, dir: &Path, installed: &[PathBuf], ca
             Ok(Some(file)) => {
                 manifest.files.insert(file.relative.clone(), (file.sha256.clone(), file.size));
                 let relative = file.relative.clone();
-                outcome.fetched.push(file);
+                if !outcome.fetched.iter().any(|fetched| fetched.relative == file.relative) {
+                    outcome.fetched.push(file);
+                }
                 relative
             }
             Ok(None) => {

@@ -36,7 +36,13 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
 - New dependency `pdf-extract` 0.12 (MIT, with `lopdf` MIT) for PDF text positions.
 - Panels are written as `<board>-panel.kicad_pcb` with its project beside the board. The first board
   keeps its place; nets get the prefix `B<n>-`, references the suffix `_<n>`; net classes follow as
-  per-net assignments. Zone outlines are cut to their own board; tab panels refill the zones around the
+  per-net assignments. Custom rules (`.kicad_dru`) are carried by `fab/panel/rules.rs`: net names,
+  diff-pair names, class names, references and from-to pads are rewritten, and a rewrite is accepted only
+  when it matches exactly the images of what the rule matched on its board. Anything else (a position,
+  a net on the right of a comparison, an unknown function) refuses the run and names the rule. A mixed
+  panel merges both files; a rule that only one board has must test a name that only that board has.
+  The DRC comparison reports violations the panel loses as well as those it adds. Edge-clearance losses
+  on a V-score panel are expected and do not clear `clean`. Zone outlines are cut to their own board; tab panels refill the zones around the
   mouse-bite holes. V-score needs rectangular outlines and a full grid; lines go on User.Comments.
 - Full builds and tests run on the PC through `pc-sh` since 2026-12-04 (orchestrator, Mac disk floor);
   the build dir is `C:/kelvin-build/target-v02-flagship` since 2026-12-04 20:40.
@@ -44,6 +50,11 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
   text `R1` stands in its place. A mouse-bite hole closer than the board's hole-to-hole minimum to a
   drilled hole is left out and named in the preview. Panel-only footprints allow a missing courtyard.
 - A headless app never opens a program.
+- An MCP `plugin run` opens Blender only with `open: true`; the app form and the CLI keep their default.
+- A parameter may say what its 0 stands for (`zero = "Board default"`); the form shows that, not "0".
+- KiCad has no check for a part that hangs over the next board or a rail, so its DRC of a V-score panel
+  of ecc83 is clean while the P4 screw terminals (body 1.2 mm past the board edge, courtyard 1.46 mm)
+  reach over the neighbour. Kelvin reports these as errors and names them in the first summary line.
 - A built-in script returns `summary`, a list of plain lines; the panel shows those instead of the raw
   result keys. The preview or the run result is pinned above the Run button.
 
@@ -85,9 +96,21 @@ Panels in `kicad-cli` (`--severity-all`), Gerbers (21 files) and drill exported 
 
 Kelvin's own panel DRC comparison matched KiCad's counts on the tab and mixed panels.
 
-Tests: engine `fab::panel parts::datasheet fab::ibom fab::stitch` 15/15; `kelvin-plugins` 28 pass,
-1 fail (below), `crowded_design_folder` skipped on the PC (5,000 files on its hard disk); app plugin
-tests 12/12; `xtask comments` 0 forbidden. MCP: `tools/list` 12 tools, 9,871 bytes, no schema added by
+Final critic fixes (`~/kelvin-build/critic/flagship-final.md`: B1, I1, M1, M3, M4, M6, M8), checked
+on the PC:
+
+- Rules on StickHub, KiCad `pcb drc --severity-all`. KiCad stops at 199 violations of one type, so each
+  copy of the 2x2 panel is counted with a rule that names only that copy: `+5V` width rule 120 per copy
+  (source 120), `inDiffPair('/U1D')` 60 per copy (source 60). With ecc83 as the fourth board: 120/120/120/0
+  and 60/60/60/0. Kelvin's comparison: 480 and 240 inherited, 0 new, 0 lost.
+- A rule only StickHub has and that names nothing, on a mix: refused, rule named, nothing written.
+- KiCad `pcb upgrade --force` on the written panel changes 0 of 189,780 lines.
+- MCP `plugin run blender` with a stand-in program: not started by default, started with `open: true`.
+- Via form snapshot shows "Automatic" and "Board default".
+
+Tests: `kelvin-plugins` 30/30 on the PC; engine `fab::panel` 6/6 on the PC; engine
+`pcb::expr libeval fab parts dp_suffix` 105/105 on the Mac; app plugin tests 12/12; `xtask comments` 0
+forbidden. MCP: `tools/list` 12 tools, 9,871 bytes, no schema added by
 this lane; `plugin list` shows the six; `execute` runs `kelvin.panel.plan`.
 
 Headless snapshots (1440x900, light and dark) judged: stitch preview, panel preview, V-score preview and
@@ -95,21 +118,29 @@ refusal, panel written, fab written, part form, assembly (list, search, no match
 
 ## What does not work
 
-- `tests::python_reloads_edits_and_a_lost_worker_changes_nothing` fails on Windows: it expects
-  `exit status: 3` and Windows says `exit code: 3`. The test came before this lane.
 - Via stitching: the diff of a run lists every footprint as modified after the zone refill; the saved
   file differs from a plain format upgrade only in the 5 zones and the new vias.
 - Live preview runs on the UI thread (after a 150 ms pause). A large panel preview would stall typing.
 - Panel of two different boards: one project, so rule severities, minimum spokes and the default net
   class (copper without a net) come from the first board. The panel DRC names what differs.
-- Panel: custom rules that name nets are not rewritten for the `B<n>-` prefix. V-score of a board with
-  overhanging connectors is written with the failures listed; nothing moves the boards apart.
+- V-score of a board with overhanging connectors is written with the failures listed; nothing moves the
+  boards apart.
 - The panel picture in the run result includes the drawing-sheet frame, so the panel looks small.
 - Datasheet reader: QFN, QFP, BGA and drawings without text are refused. The AP2112 body outline is
   estimated from the pads (its outline table uses unlabeled letters); the note says so.
 - Part import by number or part name needs the network, so no test covers it. A first import took 52 s
   on the PC (one run).
 - No interactive window run: file choosing, "Open" links and opening Blender are untested on a desktop.
+
+## Follow-up rows (from the final critic, not in this merge)
+
+| Row | What | Where |
+| --- | --- | --- |
+| I2 | Run the live preview on the plugin worker, with progress and a cancel command past 100 ms (21 ms on StickHub today) | `app/src/shell/plugins/preview.rs` |
+| I3 | `network-check` fails on `v02`: the Python socket test should use `kelvin_engine::offline::SELF_TEST_HOST` | `plugins/src/tests.rs` |
+| M2 | A via-stitch diff lists 90 footprints as modified; ignore fill-derived state | engine diff |
+| M5 | Crop the panel result picture to the board; give the fab sheet thumbnail a readable height | `plugins/src/panel.rs`, app result view |
+| M7 | Part libraries are written LF on Windows; KiCad writes CRLF | `engine/src/parts/library.rs` (v02) |
 
 ## Build notes
 

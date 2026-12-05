@@ -9,7 +9,7 @@ use crate::theme::{Colors, motion, radius, text as ty};
 
 const CARD_W: f32 = 440.0;
 
-fn presence_dot(c: &Colors, busy: bool) -> El {
+pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
     let halo = el().key("presence-halo")
         .absolute(-4.0, -4.0)
         .size(14.0, 14.0)

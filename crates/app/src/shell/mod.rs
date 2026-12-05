@@ -31,6 +31,8 @@ mod auto_repeat;
 mod console;
 mod console_syntax;
 mod find_bar;
+pub mod ghost_diff;
+pub mod agentbar;
 mod number_step;
 mod states_scene;
 mod reorderable;
@@ -506,6 +508,7 @@ pub struct State {
     doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
     net_classes: Option<model::NetClassCache>,
     pub engine: Option<Engine>,
+    pub engine_nonce: u64,
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
@@ -630,6 +633,7 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub agent_bar: agentbar::Bar,
     pub console: Option<Box<console::Console>>,
     pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     pub local_origins: [V2; 5],
@@ -793,6 +797,7 @@ impl State {
             doc_board: None,
             net_classes: None,
             engine: None,
+            engine_nonce: 0,
             sheets: None,
             net_navigator: None,
             net_inspector: None,
@@ -917,6 +922,7 @@ impl State {
             autosave: Default::default(),
             leaving: Default::default(),
             find_bar: None,
+            agent_bar: agentbar::Bar::default(),
             console: None,
             auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
@@ -933,7 +939,10 @@ pub fn setup(s: &mut State, waker: Waker) {
     crate::intro::wake(s, waker.clone());
     if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
         match attach::listen(attach::port(), waker.clone()) {
-            Ok(events) => s.agents.events = Some(events),
+            Ok(events) => {
+                s.agents.events = Some(events);
+                s.agents.port = Some(attach::port());
+            }
             Err(error) if !cfg!(test) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
             Err(_) => {}
         }
@@ -995,6 +1004,7 @@ impl State {
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
         self.engine = Some(opened.engine);
+        self.engine_nonce = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), std::time::SystemTime::now());
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
@@ -2446,6 +2456,8 @@ impl State {
                 }
             }
             Action::AcceptProposal => self.settle_proposal(true),
+            Action::AgentBar => agentbar::toggle(self),
+            Action::StopAgent => agentbar::stop(self),
             Action::RejectProposal => self.settle_proposal(false),
             Action::ProjectManager
             | Action::NewProject
@@ -2916,7 +2928,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | s.plugins_poll() | s.take_plugin_run() | s.take_api() | s.take_console_output();
+    let called = s.agent_events() | agentbar::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
@@ -3133,6 +3145,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(workspace::sync::view(s).filter(|_| !workspace::split::showing_both(s) && !s.manager.shown).map(|badge| row().key("sync-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(badge)))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+        .children(agentbar::view(s).map(|bar| row().key("agent-bar-row").pin(Some(0.0), None, Some(0.0), Some(bottom + agentbar::LIFT)).justify_center().child(bar.tab_index(2))))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .children((!welcome).then(|| chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0))))
         .children(tools::layer(s))
@@ -3463,10 +3476,11 @@ fn select_first_component(s: &mut State) {
 
 fn propose_move(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
-    let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
+    let Some((reference, id)) = s.doc.components.iter().find_map(|c| c.symbols.iter().find(|r| r.sheet == current).map(|r| (c.reference.clone(), r.id))) else { return };
     s.agents.sessions.push((1, "Agent".into(), 0.0));
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, reply);
+    let asked = Call { command: "item.move".into(), args: json!({ "ids": [reference], "dx": 2.54 }) };
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], Some(vec![asked]), None, reply);
     s.agent_status("item move".into());
 }
 
@@ -4056,6 +4070,21 @@ Produce PCB")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
     ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", propose_move),
+    ("agent-bar", agentbar::scenes::bar),
+    ("agent-bar-empty", agentbar::scenes::empty),
+    ("agent-ghost", agentbar::scenes::ghost),
+    ("agent-bar-waiting", agentbar::scenes::waiting),
+    ("agent-ghost-added", agentbar::scenes::added),
+    ("agent-ghost-removed", agentbar::scenes::removed),
+    ("agent-ghost-stale", agentbar::scenes::stale),
+    ("agent-bar-dark", |s| {
+        agentbar::scenes::bar(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("agent-ghost-dark", |s| {
+        agentbar::scenes::ghost(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
         s.ui.layers_open = false;

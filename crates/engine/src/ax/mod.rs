@@ -7,6 +7,7 @@ mod geometry;
 mod names;
 mod reference;
 mod region;
+pub mod review;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ pub use error::{AxError, Fault};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
 pub use names::{Names, SymbolAt, id_of};
 pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};
+pub use review::{Finding, Review, ReviewArgs, Severity};
 pub use summary::{BoardFacts, Inspected, ItemFacts, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
 
 #[derive(Debug, Default)]
@@ -98,6 +100,10 @@ impl<'e> Ax<'e> {
 
     pub fn near(&self, place: &Place, radius_mm: f64, limit: usize) -> Result<Around, AxError> {
         find::near(self.engine, &self.names, place, radius_mm, limit)
+    }
+
+    pub fn review(&self, args: &ReviewArgs) -> Result<Review, AxError> {
+        review::review(self.engine, &self.names, args)
     }
 
     pub fn resolve(&self, calls: &[Call]) -> Result<Vec<Call>, AxError> {

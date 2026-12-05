@@ -445,6 +445,13 @@ fn agent_ask(s: &mut State, send: &std::sync::mpsc::Sender<super::super::attach:
         s.agent_events();
         poll(s, 0.0);
     }
+    let started = std::time::Instant::now();
+    while s.agents.proposing.is_some() || s.workspace.parked().any(|parked| parked.agents.proposing.is_some()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
+        s.agent_events();
+        poll(s, 0.0);
+        std::thread::yield_now();
+    }
     answer
 }
 
@@ -454,7 +461,7 @@ fn an_attached_agent_stays_with_its_project_when_the_window_shows_another_tab() 
     assert!(activate(&mut s, 0));
     let (send, events) = std::sync::mpsc::channel();
     s.agents.events = Some(events);
-    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
     s.agent_events();
     let on_pic = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
     assert!(activate(&mut s, 1));
@@ -647,7 +654,7 @@ fn an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends() {
     }));
     let (send, events) = std::sync::mpsc::channel();
     s.agents.events = Some(events);
-    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
     s.agent_events();
     assert!(activate(&mut s, 1));
     let (reply, answer) = std::sync::mpsc::channel();

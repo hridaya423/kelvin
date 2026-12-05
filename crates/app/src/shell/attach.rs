@@ -24,13 +24,22 @@ pub const DEFAULT_PORT: u16 = 47913;
 const SUMMARY_COMMANDS: usize = 4;
 const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectKey {
+    pub dir: std::path::PathBuf,
+    pub nonce: u64,
+}
+
 pub struct Pending {
+    pub project: Option<ProjectKey>,
     pub session: u64,
+    pub asked: Vec<Call>,
     pub author: String,
     pub revision: u64,
     pub change: Change,
     pub changed: HashSet<Kiid>,
     pub bounds: Option<(V2, V2)>,
+    pub was: Option<Option<(V2, V2)>>,
     pub named: Option<Out>,
     pub reply: Option<Sender<Result<Value, String>>>,
 }
@@ -39,6 +48,11 @@ pub struct Pending {
 pub struct Agents {
     pub events: Option<Receiver<Event>>,
     pub sessions: Vec<(u64, String, f64)>,
+    pub port: Option<u16>,
+    pub ghost: Option<super::ghost_diff::Ghost>,
+    pub(super) ghost_job: Option<GhostJob>,
+    pub(super) proposing: Option<Proposing>,
+    ghost_for: Option<u64>,
     pub pending: Option<Pending>,
     views: Views,
     docs: Vec<Doc>,
@@ -47,10 +61,28 @@ pub struct Agents {
     project: Arc<Mutex<u64>>,
     named: Vec<String>,
     pub(super) wake_window: Option<Waker>,
+    denied: Vec<u64>,
+    stopped_runs: Vec<String>,
+}
+
+pub(super) struct Proposing {
+    session: u64,
+    calls: Vec<Call>,
+    asked: Option<Vec<Call>>,
+    named: Option<Out>,
+    reply: Sender<Result<Value, String>>,
+    revision: u64,
+    preview: JoinHandle<Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>>,
+}
+
+pub(super) struct GhostJob {
+    revision: u64,
+    frame: bool,
+    handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
 }
 
 pub enum Event {
-    Connected { session: u64, name: String },
+    Connected { session: u64, name: String, run: Option<String> },
     Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
     Disconnected { session: u64 },
 }
@@ -67,6 +99,29 @@ impl Event {
 impl Agents {
     pub(crate) fn serves(&self, event: &Event) -> bool {
         event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
+    }
+
+    pub(crate) fn denies(&self, event: &Event) -> bool {
+        match event {
+            Event::Connected { run: Some(run), .. } => self.stopped_runs.contains(run),
+            _ => event.session().is_some_and(|session| self.denied.contains(&session)),
+        }
+    }
+
+    pub(crate) fn deny(&mut self, run: &str, sessions: &[u64]) {
+        self.stopped_runs.push(run.to_owned());
+        self.denied.extend(sessions);
+        self.sessions.retain(|known| !sessions.contains(&known.0));
+    }
+
+    pub(crate) fn turn_away(&mut self, event: Event) {
+        match event {
+            Event::Connected { session, .. } => self.denied.push(session),
+            Event::Call { reply, .. } => {
+                let _ = reply.send(Err("the user stopped this agent in Kelvin; it can do nothing more".into()));
+            }
+            Event::Disconnected { session } => self.denied.retain(|known| *known != session),
+        }
     }
 
     pub(crate) fn queue(&mut self, event: Event) {
@@ -103,7 +158,8 @@ fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         if let Some(name) = message["hello"].as_str() {
-            connected = send.send(Event::Connected { session, name: name.to_owned() }).is_ok();
+            let run = message["run"].as_str().map(str::to_owned);
+            connected = send.send(Event::Connected { session, name: name.to_owned(), run }).is_ok();
             waker();
             continue;
         }
@@ -148,6 +204,13 @@ fn reply_value(reply: Reply) -> Value {
 }
 
 impl State {
+    pub(crate) fn owns_agent_event(&self, event: &Event) -> bool {
+        match event {
+            Event::Connected { run: Some(run), .. } => self.agent_bar.running.as_ref().is_some_and(|running| &running.run == run),
+            _ => self.agents.serves(event),
+        }
+    }
+
     pub fn agent_events(&mut self) -> bool {
         let mut changed = self.agent_joined(false);
         let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
@@ -160,11 +223,12 @@ impl State {
         while self.agents.running.is_none() {
             let Some(event) = self.agents.queued.pop_front() else { break };
             match event {
-                Event::Connected { session, name } => {
+                Event::Connected { session, name, run } => {
                     let taken = self.agents.named.iter().filter(|known| **known == name).count();
                     self.agents.named.push(name.clone());
                     let shown = if taken == 0 { name } else { format!("{name} {}", taken + 1) };
                     self.agents.sessions.push((session, shown, self.ui.now));
+                    super::agentbar::joined(self, session, run.as_deref());
                 }
                 Event::Disconnected { session } => self.agent_left(session),
                 Event::Call { session, tool, args, reply } => {
@@ -174,11 +238,13 @@ impl State {
                         self.agents.sessions.push(entry);
                     }
                     self.doc.agent.session = None;
+                    super::agentbar::called(self, session, &tool, &args);
                     self.agent_call(session, &tool, &args, reply);
                     self.agent_status(activity);
                 }
             }
         }
+        changed |= self.proposal_tick() | self.ghost_tick();
         if let Some(last) = self.agents.sessions.last() {
             if self.doc.agent.session.is_none() {
                 self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
@@ -200,6 +266,7 @@ impl State {
     fn agent_left(&mut self, session: u64) {
         self.agents.sessions.retain(|s| s.0 != session);
         self.cancel_agent_run(session);
+        self.drop_proposal_in_flight(Some(&[session]), "the agent left");
         if let Some(pending) = self.agents.pending.take_if(|pending| pending.session == session) {
             self.doc.agent.proposal = None;
             self.toast("The agent left", format!("{} disconnected; its proposal was dropped.", pending.author), false);
@@ -211,6 +278,7 @@ impl State {
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
+        super::agentbar::stop(self);
         *self.agents.project.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         self.agents.running = None;
         self.agents.views = Views::default();
@@ -222,6 +290,7 @@ impl State {
                 other => self.agents.queued.push_back(other),
             }
         }
+        self.drop_proposal_in_flight(None, "the user opened another project; the proposal was dropped");
         if let Some(pending) = self.agents.pending.take() {
             self.doc.agent.proposal = None;
             if let Some(reply) = pending.reply {
@@ -231,6 +300,9 @@ impl State {
     }
 
     pub(crate) fn hand_sessions_to(&mut self, other: &mut State) {
+        super::agentbar::stop(self);
+        other.agents.denied.extend(std::mem::take(&mut self.agents.denied));
+        other.agents.stopped_runs.extend(std::mem::take(&mut self.agents.stopped_runs));
         self.agents_forget_project();
         other.agents.sessions.extend(std::mem::take(&mut self.agents.sessions));
         other.agents.named.extend(std::mem::take(&mut self.agents.named));
@@ -289,7 +361,7 @@ impl State {
                 saved.map(|files| json!({ "written": files })).map_err(|error| error.to_string())
             }
             _ => match calls_of(tool, args) {
-                Ok(Some(calls)) => return self.propose(session, calls, None, reply),
+                Ok(Some(calls)) => return self.propose(session, calls, None, None, reply),
                 Ok(None) => Err(format!("unknown tool: {tool}")),
                 Err(message) => Err(message),
             },
@@ -312,9 +384,9 @@ impl State {
                 match tool {
                     "open" => Err(out.error(&AxError::new(Fault::Refused, None, "the app holds its own project", "open the other project in the app"))),
                     "edit" if args["preview"].as_bool() != Some(true) => {
-                        let calls = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
-                        match calls.and_then(|calls| engine.ax().resolve(&calls)) {
-                            Ok(calls) => return self.propose(session, calls, Some(out), reply),
+                        let asked = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
+                        match asked.and_then(|asked| engine.ax().resolve(&asked).map(|calls| (asked, calls))) {
+                            Ok((asked, calls)) => return self.propose(session, calls, Some(asked), Some(out), reply),
                             Err(error) => Err(out.error(&error)),
                         }
                     }
@@ -381,8 +453,8 @@ impl State {
         self.agents.running = Some(running);
     }
 
-    pub fn propose(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
-        if self.agents.pending.is_some() {
+    pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
+        if self.agents.pending.is_some() || self.agents.proposing.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
         }
@@ -390,12 +462,51 @@ impl State {
             let _ = reply.send(Err("a script runs; try again when it ends".into()));
             return;
         }
-        let engine = self.engine.as_mut().expect("calls arrive only with a project open");
+        let engine = self.engine.as_ref().expect("calls arrive only with a project open");
+        let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
+        let preview = std::thread::Builder::new()
+            .name("kelvin-proposal".into())
+            .spawn(move || {
+                let preview = aside.preview_batch_with(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
+                if let Some(wake) = waker {
+                    wake();
+                }
+                preview
+            })
+            .expect("the proposal thread starts");
+        self.agents.proposing = Some(Proposing { session, calls, asked, named, reply, revision, preview });
+    }
+
+    fn proposal_tick(&mut self) -> bool {
+        if !self.agents.proposing.as_ref().is_some_and(|proposing| proposing.preview.is_finished()) {
+            return false;
+        }
+        let Proposing { session, calls, asked, named, reply, revision, preview } = self.agents.proposing.take().expect("checked above");
+        let Ok(preview) = preview.join() else {
+            let _ = reply.send(Err("Kelvin could not preview the proposal".into()));
+            return true;
+        };
+        if self.engine.as_ref().is_none_or(|engine| engine.revision() != revision) {
+            self.propose(session, calls, asked, named, reply);
+            return true;
+        }
+        self.proposed(session, calls, asked, named, reply, preview);
+        true
+    }
+
+    pub(crate) fn drop_proposal_in_flight(&mut self, sessions: Option<&[u64]>, cause: &str) {
+        if let Some(proposing) = self.agents.proposing.take_if(|proposing| sessions.is_none_or(|sessions| sessions.contains(&proposing.session))) {
+            let _ = proposing.reply.send(Err(refused(proposing.named, cause, "ask the user what to do next")));
+        }
+    }
+
+    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>) {
+        let engine = self.engine.as_ref().expect("a proposal is made only with a project open");
         let sheets = self.sheets.as_ref();
-        let preview = engine.preview_batch_with(&calls, |design, diff| {
-            let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
-            let sheet = design.schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
-            (changed, sheet)
+        let preview = preview.map(|(diff, changed)| {
+            let sheet = engine.design().schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
+            (diff, (changed, sheet))
         });
         let (diff, (changed, sheet)) = match preview {
             Ok((diff, _)) if diff.is_empty() => {
@@ -418,10 +529,11 @@ impl State {
             }
         };
         let revision = engine.revision();
+        let asked = asked.unwrap_or_else(|| calls.clone());
         let author = self.agent_name(session);
-        let mut commands: Vec<String> = calls.iter().take(SUMMARY_COMMANDS).map(|c| format!("{} {}", c.command, c.args)).collect();
-        if calls.len() > SUMMARY_COMMANDS {
-            commands.push(format!("and {} more", calls.len() - SUMMARY_COMMANDS));
+        let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
+        if asked.len() > SUMMARY_COMMANDS {
+            commands.push(format!("and {} more", asked.len() - SUMMARY_COMMANDS));
         }
         self.doc.agent.proposal = Some(Proposal {
             title: describe(&calls),
@@ -429,7 +541,10 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        self.agents.pending = Some(Pending { session, author, revision, change: Change::Calls(calls), changed, bounds: None, named, reply: Some(reply) });
+        self.agents.ghost = None;
+        self.agents.ghost_for = None;
+        self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, was: None, named, reply: Some(reply) });
+        self.start_ghost(sheet.is_none());
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -442,7 +557,78 @@ impl State {
         }
     }
 
+    pub fn project_key(&self) -> Option<ProjectKey> {
+        self.engine.as_ref().map(|engine| ProjectKey { dir: engine.design().dir.clone(), nonce: self.engine_nonce })
+    }
+
+    fn pending_here(&self) -> bool {
+        self.agents.pending.as_ref().is_some_and(|pending| pending.project == self.project_key())
+    }
+
+    fn start_ghost(&mut self, frame: bool) {
+        let (Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (self.agents.pending.as_ref(), self.engine.as_ref()) else { return };
+        let (calls, asked, mut aside, revision) = (calls.clone(), asked.clone(), engine.aside(), engine.revision());
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
+        let handle = std::thread::Builder::new()
+            .name("kelvin-ghost".into())
+            .spawn(move || {
+                let ghost = super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker.clone());
+                if let Some(wake) = waker {
+                    wake();
+                }
+                ghost
+            })
+            .expect("the ghost thread starts");
+        self.agents.ghost_job = Some(GhostJob { revision, frame, handle });
+    }
+
+    fn take_ghost(&mut self, job: GhostJob) {
+        let fresh = job.handle.join().unwrap_or(None);
+        self.agents.ghost_for = Some(job.revision);
+        self.agents.ghost = match (fresh, self.agents.ghost.take()) {
+            (Some(mut new), Some(old)) if new.is_empty() && new.stale.is_some() => Some(old.stale_at(new.revision, new.stale.take())),
+            (fresh, _) if job.frame => fresh.filter(|ghost| !ghost.is_empty() || ghost.stale.is_some()),
+            (fresh, _) => fresh,
+        };
+        if let (true, Some(area)) = (job.frame, self.agents.ghost.as_ref().and_then(|ghost| ghost.bounds())) {
+            if self.ui.view != View::Board {
+                self.set_view(View::Board);
+            }
+            self.go_to(area.origin(), area.end(), true);
+        }
+    }
+
+    fn ghost_tick(&mut self) -> bool {
+        if !self.pending_here() {
+            self.agents.ghost_job = None;
+            self.agents.ghost_for = None;
+            return self.agents.ghost.take().is_some();
+        }
+        let mut changed = false;
+        if self.agents.ghost_job.as_ref().is_some_and(|job| job.handle.is_finished()) {
+            let job = self.agents.ghost_job.take().expect("the job is there");
+            self.take_ghost(job);
+            changed = true;
+        }
+        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
+        let computed = self.agents.ghost_job.as_ref().map(|job| job.revision).or(self.agents.ghost_for);
+        if computed != Some(revision) && self.agents.pending.as_ref().is_some_and(|pending| matches!(pending.change, Change::Calls(_))) {
+            let frame = self.agents.ghost_job.as_ref().is_some_and(|job| job.frame);
+            self.start_ghost(frame);
+        }
+        changed | self.agents.ghost.as_mut().is_some_and(|ghost| ghost.take_drc())
+    }
+
     pub fn ghost(&mut self) -> bool {
+        if !self.pending_here() {
+            return false;
+        }
+        if self.agents.pending.as_ref().is_some_and(|pending| pending.was.is_none() && matches!(pending.change, Change::Calls(_))) {
+            let was = self.sheet_box_now();
+            if let Some(pending) = self.agents.pending.as_mut() {
+                pending.was = Some(was);
+            }
+        }
         let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let eeschema = &self.ui.eeschema;
@@ -474,10 +660,25 @@ impl State {
         true
     }
 
+    fn sheet_box_now(&self) -> Option<(V2, V2)> {
+        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_ref(), self.engine.as_ref(), &self.sheets) else { return None };
+        let schematic = engine.design().schematic.as_ref()?;
+        let built = sheets.scene_of(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
+        let handles: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
+        box_of(&built.scene, &handles)
+    }
+
     pub fn settle_proposal(&mut self, accept: bool) {
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
-        let Pending { session, author, revision, change, named, reply, .. } = pending;
+        if pending.project != self.project_key() {
+            if let Some(reply) = pending.reply {
+                let _ = reply.send(Err(refused(pending.named, "the proposal was made on a project that is no longer in front; it was dropped", "summary shows the project that is open now")));
+            }
+            self.toast("Proposal dropped", format!("{}'s proposal was for another project.", pending.author), false);
+            return;
+        }
+        let Pending { session, author, revision, change, asked, named, reply, .. } = pending;
         let calls = match change {
             Change::Calls(calls) => calls,
             Change::Parked(change) => return self.settle_parked(*change, reply, named, accept),
@@ -493,7 +694,7 @@ impl State {
         let engine = self.engine.as_mut().expect("a proposal needs a project");
         if engine.revision() != revision {
             self.toast("The design changed", "The proposal now shows what it does to the current design. Review it again.", false);
-            return self.propose(session, calls, named, reply);
+            return self.propose(session, calls, Some(asked), named, reply);
         }
         let agent = Author::Agent { name: author.clone() };
         let applied = match named {
@@ -515,6 +716,18 @@ impl State {
             }
         };
         self.refresh(board);
+    }
+}
+
+fn shown_call(call: &Call) -> String {
+    let value = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(|item| item.as_str().map_or_else(|| item.to_string(), str::to_owned)).collect::<Vec<_>>().join(" "),
+        other => other.to_string(),
+    };
+    match &call.args {
+        Value::Object(map) if !map.is_empty() => format!("{}  {}", call.command, map.iter().map(|(key, given)| format!("{key} {}", value(given))).collect::<Vec<_>>().join(", ")),
+        _ => call.command.clone(),
     }
 }
 
@@ -544,7 +757,7 @@ mod tests {
         let thread = std::thread::spawn(move || serve(7, server, &send, &waker));
         writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
         writeln!(client, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
-        let Event::Connected { session: 7, name } = events.recv().unwrap() else { panic!("expected a connection") };
+        let Event::Connected { session: 7, name, .. } = events.recv().unwrap() else { panic!("expected a connection") };
         assert_eq!(name, "Probe");
         let Event::Call { session: 7, tool, reply, .. } = events.recv().unwrap() else { panic!("expected a call") };
         assert_eq!(tool, "summary");
@@ -574,7 +787,17 @@ mod tests {
     fn ask(s: &mut State, tool: &str, args: Value) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
         s.agent_call(1, tool, &args, reply);
+        previewed(s);
         answer
+    }
+
+    fn previewed(s: &mut State) {
+        let started = std::time::Instant::now();
+        while s.agents.proposing.is_some() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
+            s.agent_events();
+            std::thread::yield_now();
+        }
     }
 
     fn text(answer: &Receiver<Result<Value, String>>) -> String {
@@ -602,6 +825,7 @@ mod tests {
         let uuid = engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part("U1").unwrap() as usize].uuid;
         engine.apply(Transaction { label: "user move".into(), author: Author::Human, calls: vec![Call { command: "item.move".into(), args: json!({ "ids": [uuid.to_string()], "dx": 5_000_000 }) }] }).unwrap();
         s.settle_proposal(true);
+        previewed(&mut s);
         assert!(answer.try_recv().is_err(), "a proposal made before the user's change is not applied on the first accept");
         assert!(s.agents.pending.as_ref().is_some_and(|pending| pending.revision == s.engine.as_ref().unwrap().revision()) && s.doc.agent.proposal.is_some());
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "The design changed"));
@@ -644,7 +868,7 @@ mod tests {
         s.install(open::open(&first, s.look(), None).unwrap());
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, checked) = channel();
         send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
         let (reply, summed) = channel();
@@ -668,8 +892,8 @@ mod tests {
         s.agents.sessions.clear();
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Agent".into() }).unwrap();
-        send.send(Event::Connected { session: 2, name: "Agent".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Agent".into(), run: None }).unwrap();
+        send.send(Event::Connected { session: 2, name: "Agent".into(), run: None }).unwrap();
         s.agent_events();
         assert_eq!(s.agents.sessions.iter().map(|session| session.1.as_str()).collect::<Vec<_>>(), ["Agent", "Agent 2"]);
         let answer = move_call(&mut s, symbol);
@@ -688,16 +912,18 @@ mod tests {
         s.install(open::open(&project, s.look(), None).unwrap());
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, _answer) = channel();
         send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }), reply }).unwrap();
         s.agent_events();
+        previewed(&mut s);
         assert!(s.agents.pending.is_some() && s.doc.agent.proposal.is_some());
         send.send(Event::Disconnected { session: 1 }).unwrap();
         s.agent_events();
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "The agent left"));
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        drop(s);
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -707,7 +933,7 @@ mod tests {
         s.install(open::open(&project, s.look(), None).unwrap());
         let (send, events) = channel();
         s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, checked) = channel();
         send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
         let (reply, summed) = channel();
@@ -737,6 +963,7 @@ mod tests {
     fn move_call(s: &mut State, symbol: Kiid) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
         s.agent_call(1, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply);
+        previewed(s);
         answer
     }
 
@@ -772,11 +999,6 @@ mod tests {
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         s.agents.sessions.push((1, "Probe".into(), 0.0));
-        let ask = |s: &mut State, tool: &str, args: Value| {
-            let (reply, answer) = channel();
-            s.agent_call(1, tool, &args, reply);
-            answer
-        };
         let summary = ask(&mut s, "summary", json!({})).recv().unwrap().unwrap();
         assert!(summary["text"].as_str().unwrap().contains("parts: 63"), "{summary}");
         let picture = ask(&mut s, "render", json!({ "focus": "U1" })).recv().unwrap().unwrap();

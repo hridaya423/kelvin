@@ -79,18 +79,20 @@ enum Content {
 
 struct Snapshot {
     dir: PathBuf,
+    documents: Vec<String>,
     files: Vec<(String, PathBuf, Content)>,
 }
 
 fn snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
+    let relative_to_the_project = |file: &Path| Some(file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/"));
     let files = engine
         .modified()
         .iter()
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
         .filter_map(|&doc| {
             let file = design.file(doc).to_path_buf();
-            let relative = file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/");
+            let relative = relative_to_the_project(&file)?;
             let content = match doc {
                 DocId::Board => Content::Board(design.board_snapshot()?),
                 _ => Content::Text(design.render(doc)),
@@ -98,7 +100,8 @@ fn snapshot(engine: &Engine) -> Snapshot {
             Some((relative, file, content))
         })
         .collect();
-    Snapshot { dir: design.dir.clone(), files }
+    let documents = documents(engine).iter().filter_map(|file| relative_to_the_project(file)).collect();
+    Snapshot { dir: design.dir.clone(), documents, files }
 }
 
 fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>) -> bool {
@@ -127,7 +130,7 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>)
     }
     let written = manager.run_registered_savers_and_commit("Autosave", "");
     manager.wait_for_pending_save();
-    manager.history().note_the_files_under_the_autosave();
+    manager.history().note_the_files_under_the_autosave(&snapshot.documents);
     written
 }
 
@@ -187,7 +190,8 @@ fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then:
     };
     let autosaved = stamp(Some(offer.autosaved));
     let dialog = if replaces_newer {
-        let mut files: Vec<String> = offer.changed_since.iter().take(NAMED_FILES).map(|(file, changed)| format!("{file}\n      changed {}", stamp(Some(*changed)))).collect();
+        let what_happened = |changed: &Option<SystemTime>| changed.map_or_else(|| "deleted; restoring brings it back".to_owned(), |changed| format!("changed {}", stamp(Some(changed))));
+        let mut files: Vec<String> = offer.changed_since.iter().take(NAMED_FILES).map(|(file, changed)| format!("{file}\n      {}", what_happened(changed))).collect();
         if offer.changed_since.len() > NAMED_FILES {
             files.push(format!("and {} more", offer.changed_since.len() - NAMED_FILES));
         }
@@ -424,7 +428,7 @@ pub mod scenes {
         }
     }
 
-    fn offered(s: &mut State, changed_since: Vec<(String, SystemTime)>) {
+    fn offered(s: &mut State, changed_since: Vec<(String, Option<SystemTime>)>) {
         let Some(directory) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
         let at = |seconds: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
         let offer = RecoveryOffer { head: String::new(), autosaved: at(1_796_400_000), saved: at(1_796_398_200), changed_since };
@@ -437,7 +441,7 @@ pub mod scenes {
 
     pub fn unsaved_over_newer_files(s: &mut State) {
         let changed = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_796_403_600);
-        offered(s, ["jetson-agx-thor-baseboard.kicad_pcb", "jetson-agx-thor-baseboard.kicad_pro"].map(|file| (file.to_owned(), changed)).to_vec());
+        offered(s, ["jetson-agx-thor-baseboard.kicad_pcb", "jetson-agx-thor-baseboard.kicad_pro"].map(|file| (file.to_owned(), Some(changed))).to_vec());
     }
 
     pub fn recovery_none_checked(s: &mut State) {
@@ -850,6 +854,32 @@ mod tests {
         assert_eq!(schematic(&directory), by_another_program, "the superseded schematic does not come back");
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_pcb")).unwrap().contains("Edited in the next session"));
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_sheet_deleted_outside_is_named_and_restore_is_not_the_default_that_brings_it_back() {
+        for before_the_autosave in [false, true] {
+            let directory = copied_pic(&format!("deleted-{before_the_autosave}"));
+            let sheet = directory.join("pic_sockets.kicad_sch");
+            let mut s = opened(&directory);
+            if before_the_autosave {
+                std::fs::remove_file(&sheet).unwrap();
+            }
+            retitle(&mut s, "Edited before the kill");
+            assert!(s.run_autosave(&HistoryConfig::load()));
+            std::mem::forget(s);
+            if !before_the_autosave {
+                std::fs::remove_file(&sheet).unwrap();
+            }
+            let (mut s, _) = asked_on_open(&directory);
+            let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+            assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "deleted before the auto-save: {before_the_autosave}, {:?}", shown.extra);
+            let extra = shown.extra.unwrap();
+            assert!(extra.contains("pic_sockets.kicad_sch\n      deleted"), "{extra}");
+            press_enter(&mut s);
+            assert!(!sheet.exists());
+            let _ = std::fs::remove_dir_all(&directory);
+        }
     }
 
     #[test]

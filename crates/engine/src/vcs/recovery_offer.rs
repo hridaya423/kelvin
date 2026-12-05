@@ -12,7 +12,7 @@ pub struct RecoveryOffer {
     pub head: String,
     pub autosaved: SystemTime,
     pub saved: SystemTime,
-    pub changed_since: Vec<(String, SystemTime)>,
+    pub changed_since: Vec<(String, Option<SystemTime>)>,
 }
 
 fn at(seconds: u64) -> SystemTime {
@@ -59,11 +59,12 @@ impl LocalHistory {
         std::fs::metadata(self.project.join(path)).and_then(|meta| meta.modified()).ok().map(seconds)
     }
 
-    pub fn note_the_files_under_the_autosave(&self) {
+    pub fn note_the_files_under_the_autosave(&self, documents: &[String]) {
         let head = self.head_hash();
         let Some(held) = self.blobs(&head) else { return };
         let Some(on_disk) = self.blobs_on_disk(held.keys()) else { return };
-        let record: String = std::iter::once(format!("{head}\n")).chain(on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"))).collect();
+        let gone = documents.iter().filter(|path| !self.project.join(path).is_file()).map(|path| format!("-\t{path}\n"));
+        let record: String = std::iter::once(format!("{head}\n")).chain(on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"))).chain(gone).collect();
         let _ = crate::atomic_file::write(&self.history.join(DISK_UNDER_AUTOSAVE), record.as_bytes());
     }
 
@@ -95,10 +96,13 @@ impl LocalHistory {
         if unsaved.is_empty() || unsaved.iter().all(|path| written_over_since(path)) {
             return None;
         }
-        let changed_since: Vec<(String, SystemTime)> = replaced
+        let changed_since: Vec<(String, Option<SystemTime>)> = replaced
             .iter()
             .filter(|path| !path.ends_with(VIEW_STATE_EXTENSION) && on_disk.get(path.as_str()) != saved_then.get(path.as_str()))
-            .filter_map(|path| Some(((*path).clone(), at(self.modified_seconds(path)?))))
+            .filter_map(|path| {
+                let modified = self.modified_seconds(path).map(at);
+                (modified.is_some() || under.contains_key(*path)).then(|| ((*path).clone(), modified))
+            })
             .collect();
         let saved = replaced.iter().filter_map(|path| self.modified_seconds(path)).max().or_else(|| self.commit_time(&mark))?;
         Some(RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since })

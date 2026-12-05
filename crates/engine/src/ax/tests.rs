@@ -491,6 +491,34 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
 }
 
 #[test]
+fn an_updated_scene_carries_the_silk_pairs_of_unchanged_items_and_equals_a_full_one() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("complex_hierarchy", "complex_hierarchy")).unwrap();
+    let is_silk = |found: &&super::check::Found| found.code == "silk_overlap" || found.code == "silk_over_copper";
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let mut parts: Vec<String> = base.global.iter().filter(is_silk).flat_map(|found| found.named.iter().filter_map(|name| name.split(['.', ' ']).next().map(str::to_owned))).collect();
+    parts.dedup();
+    assert!(!parts.is_empty());
+    let others: Vec<String> = engine.ax().board().unwrap().footprints.iter().map(|footprint| footprint.reference().to_owned()).filter(|reference| !parts.contains(reference)).take(3).collect();
+    parts.extend(others);
+    for (step, part) in parts.iter().enumerate() {
+        let calls = serde_json::json!([{ "command": "item.move", "args": { "ids": [part], "dx": 0.4, "dy": -0.3 } }]);
+        base = step_equals_full(&mut engine, &base, &format!("silk, {part} moved"), Some(calls));
+        assert!(base.carried_silk(), "step {step}: the silk pass was carried");
+        assert!(base.global.iter().any(|found| is_silk(&found)), "step {step}: a silk finding is left");
+    }
+    let spot = base.global.iter().find(|found| is_silk(found)).expect("a silk finding is left").position;
+    let silk_before = base.global.iter().filter(|found| is_silk(found)).count();
+    let (x, y) = (spot.x as f64 / 1e6, spot.y as f64 / 1e6);
+    let mask = serde_json::json!([{ "command": "board.add_line", "args": { "layer": "F.Mask", "start": [x - 1.0, y], "end": [x + 1.0, y] } }]);
+    base = step_equals_full(&mut engine, &base, "silk, a mask line on a silk finding", Some(mask));
+    assert!(base.carried_silk());
+    assert!(base.global.iter().filter(|found| is_silk(found)).count() > silk_before, "the mask line meets silk that did not change");
+    base = step_equals_full(&mut engine, &base, "silk, undo", None);
+    assert!(base.carried_silk());
+}
+
+#[test]
 fn an_updated_scene_equals_a_full_one() {
     updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
 }

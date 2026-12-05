@@ -107,6 +107,8 @@ pub struct DrcEngine {
     ignored_providers_skipped: bool,
     run_caches: Option<Arc<super::cache::RunCaches>>,
     keepout_zones: HashMap<usize, ItemId>,
+    silk_carry: Option<super::silk_clearance::SilkCarry>,
+    silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
 }
 
 impl DrcEngine {
@@ -135,6 +137,8 @@ impl DrcEngine {
             ignored_providers_skipped: false,
             run_caches: None,
             keepout_zones: HashMap::new(),
+            silk_carry: None,
+            silk_hits: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -371,6 +375,29 @@ impl DrcEngine {
 
     pub fn run_caches(&self) -> Option<Arc<super::cache::RunCaches>> {
         self.run_caches.clone()
+    }
+
+    pub fn keep_silk_hits(&mut self, carry: Option<super::silk_clearance::SilkCarry>) {
+        self.silk_carry = carry;
+        self.silk_hits = Some(Mutex::new(None));
+    }
+
+    pub(crate) fn silk_carry(&self) -> Option<&super::silk_clearance::SilkCarry> {
+        self.silk_carry.as_ref()
+    }
+
+    pub(crate) fn keeps_silk_hits(&self) -> bool {
+        self.silk_hits.is_some()
+    }
+
+    pub(crate) fn store_silk_hits(&self, hits: Option<Arc<super::silk_clearance::SilkHits>>) {
+        if let Some(store) = &self.silk_hits {
+            *store.lock().expect("the lock is not poisoned") = hits;
+        }
+    }
+
+    pub fn take_silk_hits(&self) -> Option<Arc<super::silk_clearance::SilkHits>> {
+        self.silk_hits.as_ref().and_then(|store| store.lock().expect("the lock is not poisoned").take())
     }
 
     pub fn runs(&self, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {

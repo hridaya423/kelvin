@@ -27,6 +27,7 @@ use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schemat
 use crate::pcb::drc::marker_list::{DrcMarkers, drc_lists};
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
+use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::drc::show_matches::get_items_matching_rule;
 use crate::pcb::export::{BoardFile, DateTime, Reporter};
@@ -377,7 +378,8 @@ impl ScopedDrc {
         self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
     }
 
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
         drc.state.board_uuid = self.board_uuid;
@@ -393,14 +395,15 @@ impl ScopedDrc {
             checker.report_every_error();
             checker.skip_ignored_providers();
             checker.share_run_caches(self.run_caches.clone());
+            checker.keep_silk_hits(silk);
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
             let mut violations = run_tests(&checker, &expr, &drc.state, options, None);
             resolve_exclusions(&mut violations, &exclusions);
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
-            use_run(&context, &checker, &violations)
+            (use_run(&context, &checker, &violations), checker.take_silk_hits())
         };
-        (result, drc.board, drc.connectivity)
+        (result.0, drc.board, drc.connectivity, result.1)
     }
 }
 

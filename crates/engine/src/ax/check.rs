@@ -137,7 +137,7 @@ pub(super) struct Found {
     severity: i32,
     pub(super) position: V2,
     sheet: Option<usize>,
-    named: Vec<String>,
+    pub(super) named: Vec<String>,
     frame: Box2I,
     pub(super) detail: String,
 }

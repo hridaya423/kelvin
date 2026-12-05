@@ -73,6 +73,22 @@ impl ItemWithShape {
     pub fn parent_shape(&self) -> ShapeRef<'_> {
         self.parent_shape.as_ref()
     }
+
+    pub fn parent_arc(&self) -> Option<&Arc<Shape>> {
+        match &self.parent_shape {
+            ParentShape::Shape(shape) => Some(shape),
+            ParentShape::Poly(_) => None,
+        }
+    }
+
+    pub fn subshape_key(&self) -> (u8, i32, u32) {
+        match &self.subshape {
+            Subshape::Whole => (0, 0, 0),
+            Subshape::Compound(index) => (1, 0, *index),
+            Subshape::Triangle { poly, triangle } => (2, *poly, *triangle),
+            Subshape::Hole(_) => (3, 0, 0),
+        }
+    }
 }
 
 pub type LayerPair = (PcbLayerId, PcbLayerId);
@@ -460,6 +476,20 @@ impl DrcRtree {
         &self.items[index as usize]
     }
 
+    pub fn layer_order(&self, layer: PcbLayerId) -> Vec<u32> {
+        self.on_layer_indices(layer)
+    }
+
+    pub fn search_layer(&self, layer: PcbLayerId, bbox: &Box2I, mut visit: impl FnMut(u32)) {
+        if let Some(tree) = self.tree(layer) {
+            let (min, max) = rect(bbox);
+            tree.search(min, max, |index| {
+                visit(index);
+                true
+            });
+        }
+    }
+
     pub fn size(&self) -> usize {
         self.items.len()
     }
@@ -491,4 +521,9 @@ impl DrcRtree {
         bbox.inflate_by(accuracy);
         self.overlapping(layer, &bbox)
     }
+}
+
+pub fn boxes_overlap(a: &Box2I, b: &Box2I) -> bool {
+    let (a, b) = (rect(a), rect(b));
+    (0..2).all(|axis| !(a.0[axis] > b.1[axis] || b.0[axis] > a.1[axis]))
 }

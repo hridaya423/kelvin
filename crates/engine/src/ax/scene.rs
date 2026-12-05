@@ -10,6 +10,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
+use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox};
 use crate::pcb::item::Drawing;
@@ -34,6 +35,7 @@ pub struct Scene {
     margin: i32,
     dirty: Option<usize>,
     connectivity: Mutex<Option<ConnectivityData>>,
+    silk: Option<Arc<SilkHits>>,
 }
 
 impl std::fmt::Debug for Scene {
@@ -191,7 +193,7 @@ impl Scene {
         let scene = match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
-                return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity };
+                return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone() };
             }
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
@@ -202,10 +204,10 @@ impl Scene {
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
-        let ((found, needed), propagated, connectivity) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
-        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)) }
+        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -213,21 +215,27 @@ impl Scene {
         let frame = frame(&prepared);
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
         let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
-        let ((global, needed), propagated, connectivity) = scoped.run(prepared.clone(), true, &local_codes, carried, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let changed: Arc<HashSet<Kiid>> = Arc::new(changes.iter().flat_map(|change| change.items.iter().copied()).collect());
+        let silk = base.silk.clone().map(|hits| SilkCarry { hits, changed: changed.clone() });
+        let ((global, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
         let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
-        let changed: HashSet<Kiid> = changes.iter().flat_map(|change| change.items.iter().copied()).collect();
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
-        let (fresh, _, _) = scoped.run(sub, false, &ignored, None, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
-        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)) }
+        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk }
     }
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
         self.connectivity.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    #[cfg(test)]
+    pub fn carried_silk(&self) -> bool {
+        self.silk.as_ref().is_some_and(|hits| hits.carried())
     }
 
     #[cfg(test)]

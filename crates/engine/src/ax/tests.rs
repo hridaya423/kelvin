@@ -845,3 +845,32 @@ fn the_schematic_formatting_page_answers_in_nanometres() {
     engine.apply(crate::core::Transaction { label: "formatting".to_owned(), author: Author::Human, calls: resolved }).unwrap();
     assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_524_000));
 }
+
+#[test]
+fn every_argument_stored_in_millimetres_takes_nanometres() {
+    use crate::core::{COMMANDS, QUERIES};
+    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let ax = engine.ax();
+    let mut seen = Vec::new();
+    let defs = COMMANDS.iter().map(|def| (def.name, def.description, def.args, true)).chain(QUERIES.iter().map(|def| (def.name, def.description, def.args, false)));
+    for (name, about, args, command) in defs {
+        for arg in args.iter().filter(|arg| units::measure(about, arg, edit::schematic_side(name)) == units::Measure::Mm) {
+            let resolved = |given: serde_json::Value| {
+                let given = serde_json::json!({ arg.name: given });
+                match command {
+                    true => ax.resolve(&[Call { command: name.into(), args: given }]).map(|calls| calls[0].args[arg.name].clone()),
+                    false => ax.resolve_query(name, &given).map(|args| args[arg.name].clone()),
+                }
+            };
+            assert_eq!(resolved(serde_json::json!(mm_to_nm(1.27))).unwrap(), serde_json::json!(1.27), "{name}.{}: mm(1.27)", arg.name);
+            assert_eq!(resolved(serde_json::json!("2.54mm")).unwrap(), serde_json::json!(2.54), "{name}.{}: \"2.54mm\"", arg.name);
+            assert!(resolved(serde_json::json!(1.5)).is_err(), "{name}.{}: a fraction of a nanometre", arg.name);
+            seen.push(format!("{name}.{}", arg.name));
+        }
+    }
+    for known in ["ds_item.move.dx", "ds_item.move.dy", "ds_item.set_point.x", "ds_item.set_point.y", "board.set_page_settings.width", "schematic.set_page_settings.height"] {
+        assert!(seen.iter().any(|name| name == known), "{known} is stored in millimetres: {seen:?}");
+    }
+    let doc = engine_docs().into_iter().find(|doc| doc.name == "ds_item.move").unwrap();
+    assert!(doc.args.iter().filter(|arg| arg.name.starts_with('d')).all(|arg| arg.kind == "nm" && arg.about.contains("in nanometres")), "{:?}", doc.args);
+}

@@ -78,8 +78,9 @@ fn whole_lengths(about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Res
     let Value::Object(given) = given else { return Ok(given.clone()) };
     let mut args = given.clone();
     for arg in defs {
-        let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
-        if measure(about, arg, side == Side::Schematic) == Measure::Raw {
+        let unit = measure(about, arg, side == Side::Schematic);
+        let is_length = unit == Measure::Mm || matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
+        if unit == Measure::Raw {
             continue;
         }
         if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
@@ -179,6 +180,7 @@ fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], si
                 Measure::Raw => None,
                 unit => anchored_length(engine, names, side, unit, arg.name, value)?,
             },
+            ArgKind::Json | ArgKind::Number if measure(about, arg, side == Side::Schematic) == Measure::Mm => length(Measure::Mm, arg.name, value)?,
             _ => None,
         };
         if let Some(resolved) = resolved {

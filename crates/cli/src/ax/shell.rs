@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::ax::{AxError, Fault, toon};
+use kelvin_engine::ax::{AxError, Fault, nm_of, toon};
 use kelvin_engine::core::Engine;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -254,16 +254,21 @@ fn operand_word(operand: &str) -> &'static str {
 
 fn typed(flag: &str, kind: Flag, given: Option<String>) -> Result<Value, String> {
     let text = given.unwrap_or_default();
-    let numbers = || text.split(',').map(|part| part.trim().parse::<f64>().map_err(|_| format!("--{flag}: `{part}` is not a number"))).collect::<Result<Vec<f64>, String>>();
+    let length = |part: &str| match part.trim().parse::<f64>() {
+        Ok(mm) => Ok(json!(mm)),
+        Err(_) if nm_of(part.trim()).is_some() => Ok(json!(part.trim())),
+        Err(_) => Err(format!("--{flag}: `{part}` is not a number of mm or a length with its unit, such as 2.54mm")),
+    };
+    let numbers = || text.split(',').map(length).collect::<Result<Vec<Value>, String>>();
     Ok(match kind {
         Flag::Switch => json!(true),
         Flag::Text => json!(text),
-        Flag::Number => json!(text.parse::<f64>().map_err(|_| format!("--{flag}: `{text}` is not a number"))?),
+        Flag::Number => length(&text)?,
         Flag::Integer => json!(text.parse::<u64>().map_err(|_| format!("--{flag}: `{text}` is not a whole number"))?),
         Flag::List => json!(text.split(',').map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<_>>()),
         Flag::Box => match numbers()?.as_slice() {
             [x1, y1, x2, y2] => json!([x1, y1, x2, y2]),
-            _ => return Err(format!("--{flag} takes X1,Y1,X2,Y2 in mm")),
+            _ => return Err(format!("--{flag} takes X1,Y1,X2,Y2 in mm or with their unit")),
         },
         Flag::Place => match numbers() {
             Ok(point) if point.len() == 2 => json!(point),
@@ -430,6 +435,9 @@ mod tests {
         let parsed = parse_flags(find, &words("--near 10,20 --radius 2.5 --fields ref,net --limit 5 --box 0,0,1,1 --json")).unwrap();
         assert!(parsed.json);
         assert_eq!(Value::Object(parsed.args), json!({ "near": [10.0, 20.0], "radius": 2.5, "fields": ["ref", "net"], "limit": 5, "box": [0.0, 0.0, 1.0, 1.0] }));
+        let parsed = parse_flags(find, &words("--near 87.6305mm,118.11mm --radius 2mm --box 86mm,117mm,89mm,120mm")).unwrap();
+        assert_eq!(Value::Object(parsed.args), json!({ "near": ["87.6305mm", "118.11mm"], "radius": "2mm", "box": ["86mm", "117mm", "89mm", "120mm"] }));
+        assert!(parse_flags(find, &words("--radius far")).err().unwrap().contains("2.54mm"));
         let parsed = parse_flags(find, &words("--near U1 --net=GND")).unwrap();
         assert_eq!(Value::Object(parsed.args), json!({ "near": "U1", "net": "GND" }));
         assert_eq!(parse_flags(find, &words("--erc")).err().unwrap(), "unknown flag --erc");

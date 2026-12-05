@@ -166,7 +166,7 @@ The report is `~/kelvin-build/critic/agentbar-final.md`. The orchestrator's orde
 | N4 second tab's port | after the workspace merge | item 5 of "What `lane/workspace` must keep" |
 | N5 `Connected` routed to the front tab | after the workspace merge | item 6 of the same list |
 | N6 ghost on the UI thread | follow-up row | needs `Design::snapshot` from `lane/workspace`; the critic's plan: `Engine::aside`, `of_calls` on a thread, a `JoinHandle` tagged with the revision |
-| m1 stale ghost shows a UUID | fixed | "U1 no longer exists": the stale text names what the agent asked for (`ghost_diff::stale_words`); test `a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept` deletes U1 under a waiting proposal |
+| m1 stale ghost shows a UUID | fixed | "U1 no longer exists": the stale text names what the agent asked for (`ghost_diff::stale_words`); test `a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept` deletes U1 under a waiting proposal; scene `agent-ghost-stale` judged (`~/kelvin-build/tmp-agentbar/snaps3/agent-ghost-stale.png`: the pill reads "No longer applies: U2 no longer exists" above the old place, the card still lists `item.move  dx 3, ids U2`) |
 | m2 Accept and Reject twice | follow-up row | judgement: the waiting row names the keys, the card holds the buttons; left for the design pass |
 | m3 socketed ICs skipped | fixed | footprint words count only outside `Package_*` and `Housings_*`; pic_programmer now checks U1, U5, U6 (3 new warnings on VCC_PIC, nearest C6 at 10.6 to 19.6 mm, right by the rule); video's SIMM sockets and PCI edge stay connectors |
 | m4 `CR` as a capacitor | fixed | capacitor references are `C`, `CP`, `CT`, `CV` |
@@ -177,6 +177,8 @@ The report is `~/kelvin-build/critic/agentbar-final.md`. The orchestrator's orde
 | m9 pins written without a proposal | recorded | listed as an exception under Decisions |
 | m10 mechanical pads as leads | fixed | mounting holes (reference `H`, or `mountinghole` in the footprint id with separators removed) and pads `SH`, `MP*` or without a number are skipped; jetson's GND finding drops `H5.1`, `J7.SH`, and `J8.MP1`, `J19.SH` vanish |
 | m11 test point as a rail feed | fixed | `fed_by` skips test points; jetson's `+3V3` is fed by `J12`, `+1V8` by none |
+
+Tests on the PC after these fixes (`C:/kelvin-build/target-v02-agentbar`): `cargo test -p kelvin-app -- shell::agentbar shell::attach` 20 passed, 1 ignored (the interactive Codex test); `cargo test -p kelvin-engine --lib ax::review` 7 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden.
 
 Review after these fixes (PC, `kelvin ax review --per-rule 1000`, warnings/advisories, time): video 10/3 (915 ms), pic_programmer 5/0 (151 ms), sonde xilinx 1/0 (112 ms), jetson 7/39 (1,598 ms), interf_u 6/1, complex_hierarchy 1/0, vme-wren 17/46 (2,726 ms), stickhub 0/2. Outputs in `D:/kelvin/build/tmp-v02-agentbar/rev3/`.
 

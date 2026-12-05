@@ -14,76 +14,149 @@ with the DRC change near it; `⌘↩` accepts or `⌘⌫` rejects; `⌘Z` takes 
 
 | Part | Where |
 | --- | --- |
-| Agent detection and launch: `claude`, `codex`, `droid` on `PATH` and the usual install folders; agents the user lists in `agents.json` (bring your own key: a `like` CLI pointed at the user's endpoint through `env`, `$VAR` copies a variable from Kelvin's environment, no key is stored) | `crates/app/src/shell/agentbar/agents.rs` |
-| The agent process: stdout read as Claude stream-json, Codex `exec --json` or plain lines; stderr tail kept for the error; stop kills and waits | `agentbar/run.rs` |
-| Conversation per project, beside Kelvin's settings (`<settings>/agent/conversations/<stem>-<hash>.json`), 50 turns kept, the agent's session id kept per agent and passed back (`--resume`, `exec resume`, `-s`) | `agentbar/store.rs` |
-| The bar: transcript of the last 3 requests, live step rows, the waiting row with Accept/Reject keys, elapsed time and Stop, the agent chip (cycles agents), the empty state naming the config file | `agentbar/view.rs`, `agentbar/mod.rs` |
-| Canvas ghost diff: added copper tinted, removed items struck, moved parts as was/now with an arrow and a "U2 2.00 mm" pill, changed items as was/now; a region DRC before and after on a worker thread (1 mm around the change) gives "DRC near the change: N new, M cleared"; a stale proposal is shown again on the current design and waits for a second accept, never applied over the user's edit | `crates/app/src/shell/ghost_diff.rs`, `attach.rs` (`propose`, `ghost_tick`), `plugins/ghost.rs` |
+| Agent detection and launch: `claude`, `codex`, `droid` on `PATH` and the usual install folders; agents the user lists in `agents.json` (bring your own key: a `like` CLI pointed at the user's endpoint through `env`, `$VAR` copies a variable from Kelvin's environment, `$$` writes a literal `$`, no key is stored; an entry named like a detected agent replaces it; two entries with one name are an error). Launch: see "How an agent runs" | `crates/app/src/shell/agentbar/agents.rs` |
+| The agent process: started in Kelvin's work folder with a cleared environment, prompt on stdin; stdout read as Claude stream-json, Codex `exec --json` or plain lines; stderr tail kept for the error; stop kills and waits | `agentbar/run.rs` |
+| Conversation per project, beside Kelvin's settings (`<settings>/agent/conversations/<stem>-<hash>.json`), 50 turns kept, the agent's session id kept per agent and passed back (`--resume`, `exec resume`, `-s`) when it matches `^[A-Za-z0-9_-]{1,128}$`; a file that does not parse is kept aside as `.json.unreadable` and the bar says so | `agentbar/store.rs` |
+| The bar: transcript of the last 3 requests, live step rows, the waiting row with Accept/Reject keys, elapsed time and Stop, the agent chip (cycles agents), the empty state naming the config file with a "Look again" button; every open rescans the agents. While a proposal of the bar's agent waits, the bar collapses to the waiting row and the input, and the canvas frames the change above it (`agentbar::covered_below` in `panel_insets`) | `agentbar/view.rs`, `agentbar/mod.rs` |
+| Canvas ghost diff: added copper tinted, removed items struck, moved parts as was/now with an arrow and a "U2 2.00 mm" pill, changed items as was/now (the move arrow runs under both outlines over a panel-coloured halo); on the schematic the changed items are lit on the proposed sheet, with the old box outlined, an arrow and the distance; a region DRC before and after on a worker thread (1 mm around the change) gives "DRC near the change: N new, M cleared"; a stale proposal is shown again on the current design and waits for a second accept, never applied over the user's edit; a proposal is keyed by project identity (`ProjectKey`: design folder and the engine's nonce) and is refused on any other project; the proposal card lists the agent's own named calls (`item.move  ids U2, dx 3`), not resolved uuids and nm; a DRC that cannot run says why | `crates/app/src/shell/ghost_diff.rs`, `attach.rs` (`propose`, `ghost_tick`), `plugins/ghost.rs` |
 | Keys: `kelvin.Agent.bar` ⌘J, `kelvin.Agent.stop` ⌘.; palette entries disabled without a project or a run | `keymap.rs`, `palette/enable.rs` |
 | Attach protocol: the hello carries `run` (from `KELVIN_AGENT_RUN`), so the bar knows which attached session is its own agent | `crates/cli/src/session.rs`, `attach.rs` |
-| Design review in the engine facade: power, decoupling, crystal, pairs, thermal, silk, with the thresholds in `CHECKS` and the constants at the top of `review/mod.rs` | `crates/engine/src/ax/review/` |
-| Review on every surface: MCP `check {review: true}` (no new tool), `kelvin ax review [--checks A,B] [--per-rule N] [--pin]`, the bar (an agent calls `check {review: true}`) | `crates/cli/src/ax/{mod,shell,surface,reply}.rs` |
-| Review pins: `pin: true` drops one pin per shown finding on the board and one on the first part's symbol, through `vcs.pin_add`; open pins by "Kelvin review" with the same note are not repeated | `review/pins.rs` |
+| Design review in the engine facade: power, decoupling, crystal, pairs, thermal (silk is left to KiCad's DRC), with the thresholds and their sources in `CHECKS` and the constants at the top of `review/mod.rs`; findings are warnings, and advisories where no published number exists | `crates/engine/src/ax/review/` |
+| Review on every surface: MCP `check {review: true, checks, pin}` (`review: false` runs the plain DRC; all three described in the schema), `kelvin ax review [--checks A,B] [--per-rule N] [--pin]`, the bar (an agent calls `check {review: true}`) | `crates/cli/src/ax/{mod,shell,surface,reply}.rs` |
+| Review pins: `pin: true` drops one pin per shown finding on the board and one on the first part's symbol, through `vcs.pin_add`; an open pin by "Kelvin review" for the same check and items is not repeated, whatever its measured numbers | `review/pins.rs` |
 | Stand-in agent for tests and scripted runs (speaks Claude's stream-json; reaches Kelvin through the configured `kelvin mcp --attach`, or the attach port directly) | `tools/agentbar/stand-in-agent.py` |
-| Scenes `agent-bar`, `agent-bar-dark`, `agent-bar-empty`, `agent-ghost`, `agent-ghost-dark` | `agentbar/scenes.rs`, `shell/mod.rs` |
+| Scenes `agent-bar`, `agent-bar-dark`, `agent-bar-empty`, `agent-bar-waiting`, `agent-ghost`, `agent-ghost-dark`, `agent-ghost-added`, `agent-ghost-removed`, `agent-ghost-stale` (the plugin ghost is the plugins lane's `plugin-proposal`, the schematic one `proposal`) | `agentbar/scenes.rs`, `shell/mod.rs` |
 
-## Review thresholds
+## How an agent runs (since the critic's review of 2026-12-04)
 
-| Check | Rule (as the reply states it) | Severity |
+Every agent starts in a folder that Kelvin owns, one per project and stable, so that session resume finds it:
+`<settings>/agent/work/<stem>-<hash>/` (the same key as the conversation file, `store::key_of`). It never runs in the project folder.
+The environment is cleared and rebuilt from an allowlist: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `TZ`, `TMPDIR`, every `LC_*`,
+the Windows equivalents (`USERPROFILE`, `USERNAME`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `SystemRoot`, `SystemDrive`,
+`TEMP`, `TMP`, `PATHEXT`, `ComSpec`), the agent's own config pointer (`CLAUDE_CONFIG_DIR` for Claude, `CODEX_HOME` for Codex, so a
+user who moved them stays logged in), the variables the user's `agents.json` entry names, and `KELVIN_AGENT_NAME`/`KELVIN_AGENT_RUN`.
+A detected agent that logs in through an API-key variable needs an `agents.json` entry that names it (`"env": {"ANTHROPIC_API_KEY": "$ANTHROPIC_API_KEY"}`).
+The prompt goes on stdin; no user text and no stored session id becomes an option. A session id is used only if it matches
+`^[A-Za-z0-9_-]{1,128}$` (when read from the agent's output, when loaded from the conversation file, and at launch).
+
+| Agent | Flags | What they do (source) |
 | --- | --- | --- |
-| power | rails named by voltage; a rail that reaches one pad (warning), two names for one voltage (info), power tracks under 0.2 mm (info) | |
-| decoupling | each IC (U, IC) power pin has a two-pad capacitor from that rail to ground within 5 mm | warning |
-| crystal | crystal (Y, or "crystal" in the footprint, not an oscillator), load capacitors and driver pins span under 50 mm²; driver pin within 10 mm; no load capacitors is an info | warning |
-| pairs | `_P/_N`, `+/-` pairs (KiCad's `match_dp_suffix`) routed side by side for half their length or more (4 track widths or 0.6 mm apart) differ by 0.5 mm or less; via counts differ (info) | warning |
-| thermal | THT leads of parts with two or more pads join pours with thermal reliefs (warning); two-pad SMD parts with pads up to 1 mm join on both pads or neither (info) | |
-| silk | strokes of visible silkscreen references 0.3 mm or taller touch no exposed pad and no other reference | warning |
+| Claude | `-p --output-format stream-json --verbose --setting-sources user --mcp-config <inline JSON> --strict-mcp-config --tools "" --allowedTools mcp__kelvin --append-system-prompt <brief> [--resume <id>]`, prompt on stdin | `--setting-sources user`: no project or local settings, so no project hooks, `apiKeyHelper` or `statusLine`; `--tools ""`: no built-in tools; `--strict-mcp-config`: only Kelvin's server (`claude --help`, 2.1.336). The MCP config is passed inline, so no config file is left behind. The MCP tool timeout is 100,000,000 ms by default (`MCP_TOOL_TIMEOUT ?? 1e8` in the 2.1.336 binary), so a waiting proposal is not cut |
+| Codex | `exec --json --skip-git-repo-check --ignore-rules -C <work> --disable shell_tool,apps,browser_use,browser_use_external,computer_use,image_generation,in_app_browser,plugins,remote_plugin,view_image,tool_suggest -c approval_policy="never" -c web_search="disabled" -c default_permissions="kelvin" -c permissions.kelvin.filesystem={":minimal"="read","<work>"="read","<codex dir>"="read"} -c mcp_servers.kelvin.{command,args,env} -c mcp_servers.kelvin.tool_timeout_sec=86400 [resume <id>] -`, prompt on stdin | `codex exec --help` and `codex features list` (0.172.0); permission profiles from developers.openai.com/codex/permissions. `unified_exec` cannot be switched off (it stays `true` under `--disable` and `-c features.unified_exec=false`), so Codex keeps an exec tool, fenced by the profile |
+| Droid | `exec -o stream-json --cwd <work> --only-tools MCP:kelvin --append-system-prompt <brief> [-s <id>]`, prompt on stdin; the MCP server in `<work>/.factory/mcp.json` | `droid exec --help`. Droid does not read MCP servers from `--settings` (measured: `--only-tools MCP:kelvin` answers "Unknown tool identifier(s)" with the server in a `--settings` file, and lists `mcp_kelvin_summary` with it in the working folder's `.factory/mcp.json`), so the lane's first Droid adapter never had Kelvin's tools |
 
-## Evidence
+Measured restrictions (no account used: scratch `HOME`, the CLIs stop at their login):
 
-All runs on this Mac, debug build, `KELVIN_OFFLINE=1`.
+- Claude, `~/kelvin-build/tmp-agentbar/proof/hook-proof.sh`: the real `claude` 2.1.336 with a project whose `.claude/settings.json` has a `SessionStart` and a `UserPromptSubmit` hook. Started the old way (cwd = project): both hooks ran, 3 hook files written, the hook's environment held `CANARY_SECRET=leak-me`. Started the new way (Kelvin's work folder, `--setting-sources user`): no hook ran. Output in `proof/claude-old-way.jsonl` (2 `SessionStart` hook events) and `proof/claude-new-way.jsonl` (no hook event).
+- Codex, `codex sandbox -P kelvin` with the profile above: `cat` of a file in the home folder: "Operation not permitted"; `ls` of the home folder: not permitted; a write in the work folder: not permitted; `curl https://example.com`: "Could not resolve host"; a read in the work folder: allowed. `codex exec` with the full flag set starts, opens a thread and stops at the login (401). The profile needs Codex's own folder readable: without it the fs helper fails "execvp() of codex: Operation not permitted".
+- Droid, `droid exec --list-tools --only-tools MCP:kelvin` with the server in the work folder: allowed tools `mcp_kelvin_summary`, `script-cli`, `tool-search-cli`, `wait-for-script-cli`. Script is Droid's tool composer ("no imports, require, Node globals, or direct filesystem or network access; every external action goes through tools"). `--remove-tools` cannot be combined with `--only-tools`.
 
-- App tests, `lane-cargo agentbar test -p kelvin-app -- shell::agentbar shell::attach`: 14 passed (5 new agent-bar tests, 9 attach tests with the new `run` field).
-  - `a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one_step`: the stand-in, started by the bar through a `claude` shim on a scratch `PATH`, attaches with its run id, proposes `item.move U1 2 mm`; the ghost shows U1 moved 2,000,000 nm while the board is unchanged; the DRC delta arrives; accept moves U1; the turn ends `Answered` with steps `summary`, `find  kind part, ref U1`, `edit  item.move U1`; one undo restores U1; the second request resumes the same session; the conversation file holds both turns.
-  - `stop_ends_the_run_and_drops_its_proposal`, `a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept`, `only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_environment`, `each_agent_gets_the_kelvin_server_and_resumes_its_own_session`, `claude_and_codex_streams_give_the_session_and_the_answer`.
-- Engine tests, `ax::review`: 3 passed (voltages incl. `+3,3V`; coldfire crystal loop 679.6 mm² and 6 decoupling findings on pic_programmer; openair sense nets are no pair, logo references are no silk).
-- Scripted run in the real program (`e2e/flow.json`: ⌘J, type "slow: move U2 by 2 mm", Enter, ⌘↩ at 17 s, Esc, ⌘Z at 22 s), HOME and PATH in scratch, `KELVIN_ATTACH_PORT=47991`, the stand-in reaching Kelvin through the real `kelvin mcp --attach`: 52 frames at 2 fps in 26.0 s. Strip `e2e/strip.png` judged: reading state with clock and Stop; steps ticking; at 13 s the ghost with "DRC near the change: 21 new, 0 cleared" and the bar's "The proposal is on the canvas" row; after ⌘↩ the toast "Proposal accepted"; the answer "Moved U2 by 2 mm; you accepted it."; after ⌘Z "Undone" and U2 back. The conversation file holds the turn, steps and session id; the run's MCP config file is removed. The board file on disk is unchanged (nothing saved).
-- Snapshots judged, 1440×900: `snaps/agent-bar.png`, `agent-bar-dark.png`, `agent-bar-empty.png`, `agent-ghost.png`, `agent-ghost-dark.png` (the ghost ones at `--realtime --at 3`). Faults found and fixed: speaker label truncated to "Cl…" beside a wrapped reply; the config path clipped in the empty state; the proposal framed at 849 % so the DRC badge ran off screen (now `go_to`, 491 %, badge above the change's top-left corner); the moved part's body tint muddied its pads (the body is an outline now).
-- Motion: the bar opens and closes at once (keyboard action); the busy dot loops opacity only; a proposal flies the canvas to the change with the shared `motion::SLOW`, as cross-probing does.
-- MCP `tools/list` (12 tools): 9,982 B, ~2,495 tokens (9,969 B before). `review` is one boolean on `check`; `per_rule` limits findings per check; `checks` and `pin` are accepted but not in the schema, to stay under 10,000 B.
-- Agent-facing text: the brief the bar appends to the agent's system prompt is 344 B, ~86 tokens. `check {review: true}` on pic_programmer: 1,872 B text, ~468 tokens, 25.8 ms; with `checks: [decoupling], per_rule: 2`: 670 B, ~167 tokens.
-- Review on the corpus copies (findings warnings/infos; time 0.4 to 3.6 s, RSS under 115 MB): stickhub 1/34, royalblue54L_feather 0/16, pic_programmer 6/0, cm5_minima 3/17, openair-max 17/65, tiny_tapeout 4/55, kit-dev-coldfire 3/0.
-- Three boards with screenshots (`renders/`): kit-dev-coldfire `coldfire-crystal.png` (Y101 loop 679.6 mm², U102 pin 23.3 mm away, 2 vias); pic_programmer `pic-decoupling.png` (U2.14 nearest capacitor C1 100 µF at 33.3 mm); cm5_minima `cm5-pairs.png` (USB2P skew 4.75 mm, USB_C 2.97 mm). Also `tt-silk.png` and `openair-battery.png` for the sample below.
+Not restrictable: Codex ignores `default_permissions` when a loaded `config.toml` sets `sandbox_mode` (the documented precedence). Kelvin reads `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`); if any line sets `sandbox_mode`, the bar says so before the first run of that agent ("Codex can read every file on this computer: … sets sandbox_mode, which replaces Kelvin's limits. Press Return again to run it anyway; Kelvin asks once.") and records the choice in `<settings>/agent/consent.json` (agent name and program path).
 
-## False alarms: a classified sample
+## What `lane/workspace` must keep when it merges (critic I8)
+
+A proposal is keyed by project identity, not by the active tab: `Pending.project` is `ProjectKey { dir, nonce }`, where `dir` is the design folder and `nonce` is `State::engine_nonce`, a fresh random number set in `State::install` each time an engine is installed. `settle_proposal` refuses and drops a proposal whose key differs from the State in front ("the proposal was made on a project that is no longer in front"); `ghost_tick` hides the ghost and `ghost()` draws nothing in that case. Test: `a_proposal_settles_only_on_the_project_it_was_made_on` (two tabs with a copy of the same project are two keys).
+
+For the workspace lane's `hand_app_to`/`hand_tab_to`:
+
+1. Do not swap `engine_nonce` between tabs: it belongs to the tab's engine, like `engine`. If a tab's engine moves to another `State`, move its nonce with it.
+2. `agents` (with `pending` and `ghost`) moves to the incoming tab today. That is safe now: a pending proposal from the parked tab no longer applies to the incoming tab's design, its ghost is hidden, and accept or reject refuses it. Better: settle (reject) the pending proposal of the leaving tab on a switch, as `agents_forget_project` does, or keep `agents.pending` with its tab.
+3. `agent_bar` (the running `Process`, the conversation, the run's sessions) stays with its tab. Either move `agent_bar` together with `agents` in `hand_app_to`, or call `agentbar::poll` for parked tabs too; otherwise a parked tab's agent output is read only when the tab returns (nothing is lost: the reader threads buffer it).
+4. `agentbar::waiting` and `covered_below` read `s.agent_bar` and `s.agents` of the same `State`; keep them together or the canvas inset is wrong.
+
+## Review thresholds (since the critic's review)
+
+Rails: a net is a rail when a global power symbol names it (ground when the symbol's name is a ground word: GND, VSS, EARTH, CHASSIS; `PWR_FLAG` is not a rail symbol), or when it has a `power_out` pin, or `power_in` pins on two or more parts; without a symbol, a pin-identified rail is ground only by its name (`GND*`, `*GND`, `VSS*`, `EARTH*`, `0V` exactly). Volts come from the name. Parts: capacitors by reference (`C`, `CV`, `CT`, not a connector prefix) or library (`Capacitor*`, `Device:C*` but not a crystal) with two pads; connectors and sockets by reference (`J`, `P`, `CN`, `CON`, `BUS`, `TP`) or by words in the footprint or symbol id (socket, SIMM/`SIM<n>`, DIMM, conn, header, edge, slot, module, bus, PCI, terminal, jack, testpoint, mounting hole); passives by the `Device` and `Jumper` symbol libraries; active parts have a `power_in` pin.
+
+| Check | Rule | Severity | Source |
+| --- | --- | --- | --- |
+| decoupling | each `power_in` pin of an active part on a power rail has a two-pad capacitor from that rail to ground within 6 mm; no such capacitor anywhere on the board is reported first | warning | Microchip, "Decoupling Capacitors": pin to capacitor within one-quarter inch |
+| pairs | P/N nets (KiCad's `match_dp_suffix`) routed side by side for half their length: USB 2.0 1.27 mm; PCIe, SATA, USB 3, HDMI, MGT/GTx 0.127 mm; DDR4 DQS and CK 0.15 mm; any other pair over 0.127 mm | warning; advisory for other pairs | TI SPRAAR7J (50 mil USB 2.0, 5 mil high-speed serial); Intel Agilex 7 EMIF DDR4 skew matching (under 1 ps, 0.15 mm at 6.7 ps/mm) |
+| thermal | through-hole leads join a pour solidly: one finding per pour | warning | IPC-2221A 9.1.3 (qualitative) |
+| thermal | two-pad SMD parts with pads up to 1 mm joined solidly on one pad only: one per pour | advisory | none published |
+| crystal | crystal, load capacitors and the IC pins on its nets span over 50 mm², or the IC pin over 10 mm away; no load capacitor | advisory | ST AN2867 is qualitative |
+| power | a rail with one pad; two names for one voltage; power tracks under 0.2 mm and over 3 mm long | advisory | none published |
+
+The driver of a crystal is a part on its nets with four or more pads that is not a capacitor, a connector or a passive (an IC whose symbol declares no power pins counts). Silk is left to KiCad's DRC (`silk_over_copper`), which already reports it.
+
+## Evidence (after the critic's review, 2026-12-04)
+
+Tests on the PC (`pc-sh agentbar`, debug build in `C:/kelvin-build/target-v02-agentbar`, `KELVIN_OFFLINE=1`):
+
+- `cargo test -p kelvin-app -- shell::agentbar shell::attach`: 19 passed, 0 failed (at bc3beaa17, 14.2 s).
+  - `a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one_step`: the project copy holds a hostile `.claude/settings.json` (a `SessionStart` hook). The stand-in records its cwd, argv and environment names: the cwd is Kelvin's work folder, not under the project; `KELVIN_REF` and `CARGO_PKG_NAME` from the test's environment are absent; argv holds `--setting-sources user`; the prompt arrived on stdin. A second prompt that starts with `-` ("-5 V rail aside: how many parts") reaches the agent as text. One undo restores the accepted move. A conversation file that does not parse is renamed to `.json.unreadable` and the bar says so.
+  - `a_proposal_settles_only_on_the_project_it_was_made_on`, `a_waiting_proposal_is_framed_above_the_open_bar`, `a_schematic_proposal_shows_where_the_symbol_was` (the was box sits 25,400 IU left of C1's new box, overlay of 2 shapes).
+  - Detection and launch tests: typed `ConfigError`s, `SameName`, `$$` for a literal `$`, a configured "Claude" replaces the detected one, the environment allowlist, an invalid session id dropped at launch and at load, Codex's and Droid's flag sets, `sets_sandbox_mode`.
+- `cargo test -p kelvin-engine --lib ax::review`: 5 passed (`only_active_parts_with_power_pins_need_decoupling`, `a_renamed_rail_keeps_its_findings`, `a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes`, voltages, pair interfaces).
+- `cargo test -p kelvin-cli`: 2 passed, including `the_agent_tool_list_stays_within_ten_thousand_bytes`.
+- MCP over `kelvin mcp` on pic_programmer: `tools/list` 10,006 B as one JSON-RPC line, 9,972 B as the compact result object, 12 tools. `check` lists `review` ("Design review."), `checks` ("Review checks; default all.") and `pin` ("Review: pin findings."). `check {review: false}` runs the plain DRC (`check: drc | scope: board | warnings: 46`, 128 ms); `check {review: true, checks: ["decoupling"], pin: false}` returns the 2 decoupling warnings.
+- Snapshots judged, 1440×900, `--realtime --at 3`: `snaps2/agent-bar-waiting.png` (the bar collapsed to "The proposal is on the canvas above" with Accept and Reject keys, the input row with Stop and the clock; the U2 ghost, its 3.00 mm arrow with a halo and the DRC pill sit above the bar); `snaps2/proposal.png` (schematic: the card reads `item.move  dx 2.54, ids C1`, the was box around C1's old place, the arrow and "moved 2.54 mm"). Earlier this round: `agent-ghost-added`, `agent-ghost-removed`, `agent-ghost-stale` scenes.
+- The hostile-project proof with the real `claude` 2.1.336 (scratch `HOME`, no account; it stops at the login): see "How an agent runs".
+
+## Review on the critic's boards (rerun after the fixes)
+
+Warnings / advisories: video 10/3, pic_programmer 2/0, pic_programmer with VCC renamed `+10V` 2/0 (the rail reads 10 V and keeps both findings), vme-wren 17/46, multichannel 0/0, stickhub 0/2, royalblue54L_feather 0/1, cm5_minima 4/5, openair-max 5/5, tiny_tapeout 0/1, kit-dev-coldfire 0/1. Outputs in `~/kelvin-build/tmp-agentbar/rev2/`.
+
+Every finding of video and pic_programmer, classified against the schematic (pin types read from the symbols) and the board:
 
 | Board | Finding | Class | Reason |
 | --- | --- | --- | --- |
-| kit-dev-coldfire | Y101 crystal loop 679.6 mm², driver 23.3 mm | true | HC-49 crystal routed through R125 to U102 across the board (render) |
-| kit-dev-coldfire | U102.49 /VCCA nearest C109 at 5.1 mm | true, marginal | 0.1 mm past the 5 mm limit |
-| pic_programmer | 6 decoupling warnings (U1 to U5) | true | only bulk C1 100 µF on VCC and C6 on VCC_PIC; no local 100 nF per chip (render) |
-| cm5_minima | USB2P skew 4.75 mm, USB_C 2.97 mm | true by the rule, low impact | 0.5 mm is a high-speed limit; USB 2.0 tolerates this skew |
-| cm5_minima | U602.5 +5V nearest C704 at 6.3 mm | true, marginal | |
-| openair-max | U7 (TPS2117) +5VUSB: no capacitor on the rail | true | no two-pad capacitor joins +5VUSB to ground |
-| openair-max | U7.6 +5VBAT nearest C45 at 49.3 mm | true | |
-| openair-max | Battery1.2, DC1.4 solid PGND joins | true by the rule, likely intended | power pads joined solidly for current (render) |
-| openair-max | 6 back-silk findings (C20, C30/C23, C67/R7, D3, R8/R61) | not judged by eye | the stroke test that gave 0 on stickhub's back silk (checked against its SVG export) flags them; no back-side render was made |
-| tiny_tapeout | R31/R32 references overlap and cover pads | true | (render `tt-silk.png`) |
-| tiny_tapeout | U2.2 +3V3 nearest C58 at 6.2 mm | true, marginal | |
-| stickhub | /U2D± skew 1.13 mm | true by the rule, low impact | USB 2.0 |
+| video | U6.20 +5V, nearest C38 at 50.6 mm | right | 74-series chip, `power_in` VCC on +5V, no 100 nF near it |
+| video | U3.20, U5.20, U4.20 +5V, nearest 21 to 24 mm | right | same: 20-pin logic, VCC `power_in` |
+| video | U22: 8 pins on +5V, nearest C11 at 22.9 mm | right | the FPGA's VCC pins are `power_in`; its capacitors sit on the other side |
+| video | U1.8, U21.8 +5V, nearest 21.9 and 21.4 mm | right | 8-pin chips, VCC `power_in` |
+| video | U24: 2 of 8 pins, nearest 14 mm | right | 6 of its pins have a capacitor within 6 mm, 2 do not |
+| video | U23: 3 of 8 pins, nearest 9.6 mm | right | same, 3 pins past 6 mm |
+| video | U2.10 +5V, nearest C18 at 7.4 mm | right, marginal | 1.4 mm past the limit |
+| video | X1 loop with U23, C49, C50: 96.8 mm², pin 19.1 mm (advisory) | right as a heuristic | U23 drives X1 (its nets), routed across |
+| video | X3 loop with U20 and CV1: 65.5 mm², pin 7.8 mm (advisory) | right as a heuristic | CV1 is the trimmer load capacitor, U20 the driver |
+| video | X2 loop with U10, C65, C66: 55.3 mm², 2 vias (advisory) | right as a heuristic | U10 drives X2 |
+| pic_programmer | U2.14 VCC, nearest C1 (100 µF) at 33.3 mm | right | 74HC125 `power_in` VCC, only the bulk capacitor on the rail |
+| pic_programmer | U4.5 VCC, nearest C1 at 16 mm | right | pin 5 is the regulator's `power_in` Vin |
 
-Fixed false alarms found on the way (each now excluded): `/CM5/PWR_BUT` read as a rail, kibuzzard logo "references" 0.001 mm tall, single-pad stitching and mounting holes as THT joins, duplicate pad names, openair SRP/SRN current-sense nets as a pair, axis-aligned boxes of rotated text as silk overlaps (55 on stickhub; 0 with the real strokes).
+Wrong: 0 of 13 on video (the critic counted 9 of 22 wrong before: SIMM sockets U12 to U19 and the PCI edge BUS1 as chips, CV1 as a crystal driver; all gone, test `only_active_parts_with_power_pins_need_decoupling`), 0 of 2 on pic_programmer (the DIP sockets U1, U5, U6 and the output side of U3 are no longer checked).
 
-No finding in the sample is wrong about the board. The noise is in judgement: solid THT joins that the designer chose, and the 0.5 mm skew limit applied to USB 2.0. The tombstone infos (two-pad SMD with one solid pad) are the bulk of the infos on boards whose pours use `connect_pads yes`.
+Known limit: a part whose symbol declares no `power_in` pin (video U10 BT812, openair U7 from easyeda2kicad with unspecified pins) is not checked for decoupling. It is still found as a crystal driver (four or more pads).
+
+## Outcome of each critic finding
+
+| Finding | Outcome | Evidence |
+| --- | --- | --- |
+| B1 project folder, hooks, environment | fixed | Kelvin-owned work folder, `env_clear` plus allowlist, `--setting-sources user`; real `claude`: old way 3 hook files and `CANARY_SECRET` in the hook, new way no hook; app test: cwd outside the project, no Kelvin variables (3e8933823) |
+| I1 Codex and Droid not fenced | fixed, Codex with one opt-in case | Codex permission profile checked with `codex sandbox -P kelvin` (home read, home list, write, network denied; work folder read allowed); Droid `--only-tools MCP:kelvin` lists only Kelvin's tool plus its composer; a user `sandbox_mode` makes the bar ask once (`consent.json`) |
+| I2 Codex 60 s timeout | fixed | `mcp_servers.kelvin.tool_timeout_sec=86400`; Claude's default is 1e8 ms |
+| I3 user text and session ids as options | fixed | prompt on stdin, `session_id_ok` at read, load and launch; test prompt "-5 V rail aside: …" |
+| I4 open bar hides the proposal | fixed | the bar collapses to `WAITING_H` while a proposal waits and `covered_below` joins the canvas insets; test `a_waiting_proposal_is_framed_above_the_open_bar`; `agent-bar-waiting.png` |
+| I5 rail names misread | fixed | rails by power symbols, `power_out`, `power_in` on 2+ parts; ground only by its words; `a_renamed_rail_keeps_its_findings` (+10V keeps 2 findings) |
+| I6 sockets as ICs, 9 of 22 wrong | fixed | 0 wrong of 13 on video, 0 of 2 on pic (table above) |
+| I7 one skew limit | fixed | per interface with sources (TI SPRAAR7J, Intel DDR4), unknown pairs advisory; stickhub U2D at 1.13 mm passes |
+| I8 proposals keyed by the tab | fixed for this lane, notes for `lane/workspace` | `ProjectKey {dir, nonce}`; `a_proposal_settles_only_on_the_project_it_was_made_on`; the section "What `lane/workspace` must keep" |
+| I9 MCP schema | fixed | `review`, `checks`, `pin` described; `review: false` runs the DRC; 10,006 B line, test caps it at 10,000 B of result |
+| I10 one choice, dozens of findings | fixed | thermal: one finding per pour; tombstones advisory; power tracks only over 3 mm long and advisory (vme-wren 17 warnings, the rest advisory) |
+| m1 silk duplicates DRC | fixed | the silk check is gone; KiCad's `silk_over_copper` reports it |
+| m2 leftover `mcp-<run>.json` | fixed | Claude's config is inline, Codex's is `-c` options, Droid's `.factory/mcp.json` lives in the work folder and is rewritten each run; nothing is written beside the conversations |
+| m3 card shows uuids and nm | fixed | the card shows the asked calls (`item.move  dx 2.54, ids C1`; `proposal.png`) |
+| m4 literals | fixed | `view.rs` and `ghost_diff.rs` use `space::*`, `chrome::lifted`, `presence_dot` |
+| m5 empty state, rescan | fixed | "Look again" button; `toggle` rescans whenever no run is active |
+| m6 ghost states without scenes, faint arrow | fixed | scenes `agent-ghost-added`, `-removed`, `-stale`, `agent-bar-waiting`; arrow with `ARROW_GAP` and a panel halo |
+| m7 ghost on the UI thread | not fixed, measured | `of_calls` per revision: video 0.4 to 16.6 ms, stickhub 29 to 164 ms on a loaded PC; moving it off the UI thread needs a second engine copy, left for the polish phase |
+| m8 typed errors | fixed | `ConfigError`, `Drc::Unavailable(cause)` shown in the pill, `Drc::NotRun`, `pad_name` forward removed |
+| m9 unparseable conversation replaced | fixed | renamed to `.json.unreadable`, the bar shows the problem |
+| m10 pin dedup on note text | fixed | key is `check · items:`, matched as a prefix of the open pin's note |
+| m11 literal `$` | fixed | `$$` writes `$` |
+| m12 name collision | fixed | a configured agent replaces the detected one of the same name; two configured with one name is `ConfigError::SameName` |
+| m13 full environment inherited | fixed | allowlist (see B1) |
 
 ## Decisions
 
 - Kelvin bundles no key and makes no network call: it starts the agent CLI the user installed, which uses its own login or the endpoint and key the user put in `agents.json` (`$VAR` copies from Kelvin's environment; no value is stored by Kelvin).
-- Claude runs with `--tools ""`, `--strict-mcp-config` and `--allowedTools mcp__kelvin`: only Kelvin's tools, no shell or file tools. Codex runs `-s read-only`. Droid gets the MCP server through `--settings`; that adapter is not verified against a real Droid (no account on this machine).
+- Each agent is fenced to Kelvin's tools and its work folder by its own CLI's flags: see "How an agent runs". Where a CLI cannot be fenced (Codex under a user `sandbox_mode`), the bar asks once.
 - Every edit is a proposal: the agent's `edit` call returns only when the user accepts or rejects. The bar never applies anything on its own.
 - Conversations live beside Kelvin's settings, not in the project folder, so a repository never picks them up.
 - A plugin's parked proposal gets a ghost but no DRC delta (the parked draft is not re-runnable as calls).
 - Review pins go through `vcs.pin_add` (from `lane/diff`, in `v02` since its merge). This lane did not merge `lane/diff` on its own: it calls the command by name, and a build without it refuses `pin: true` with "this Kelvin build keeps no review pins".
-- `checks` and `pin` are left out of the MCP schema of `check` to stay under 10,000 B; the server accepts them, and the review's own hints name them.
+- `review`, `checks` and `pin` are described in the MCP schema of `check` (the orchestrator's decision 7); `review: false` is the plain DRC.
+- Review thresholds come from a published source per interface; a check with no published number (crystal loop, one-pad rail, two names for one voltage, thin power tracks, tombstone pads, unknown pairs) is an advisory, listed apart from the findings and never counted as one.
 
 ## Review pins, proven on a trial merge with `lane/diff`
 
@@ -91,16 +164,9 @@ Before `v02` took `lane/diff`, a trial merge (aborted afterwards) built `kelvin`
 
 The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in three places, resolved as follows: `crates/cli/src/ax/shell.rs` takes `Operand::None` for the `review` command and counts 7 commands; the `check` description in `surface.rs` keeps `v02`'s scope sentences and adds "a design review with `review: true`"; `attach.rs` keeps `v02`'s numbered agent names and adds the `run` field and `agentbar::joined`, and `agents_forget_project` stops the bar's agent and bumps the project counter. `v02` no longer exports `ax::drawing_box`; the ghost uses the engine's `pcb::item_bbox::drawing_bbox` (the same box, dimensions included).
 
-## State after the merge of `v02` (2026-12-04, 17:30)
-
-- `lane-cargo agentbar check -p kelvin-app --tests` passes on the merged tree.
-- `cargo test -p kelvin-engine --lib ax::review` on the PC: 3 passed.
-- The app tests (`shell::agentbar`, `shell::attach`) and `cargo xtask comments` were not run after the merge: the PC's drive D is under its floor (23,084 MB of 25,000, `pc-sh` exit 75) and the Mac disk too (11,398 MB of 12,000, `lane-cargo` exit 75). Before the merge they passed on the Mac (14 tests; comments: 0 forbidden), and no file of this lane holds a comment (grep). The first command when space returns: `pc-sh agentbar 'cargo test -p kelvin-app -- shell::agentbar shell::attach; cargo xtask comments'`.
-- `tools/list` was not measured again after the merge: the `check` description now carries `v02`'s scope sentences plus "a design review with `review: true`" (9,982 B before the merge).
-- The Mac build dir was cut from 6.7 GB to 4.8 GB (stale binaries removed).
-
 ## What does not work or is not done
 
-- The ghost and the bar on the schematic: a schematic proposal keeps the existing ghost of the attach lane (lit items, sheet switch); the was/now drawing, arrows and DRC delta are board only.
-- The canvas framing on a proposal does not count the open bar as an inset, so a change near the bottom of the view can sit under the bar.
+- The schematic ghost has no ERC delta (the board has the DRC delta); it shows the lit items, the old box, the arrow and the distance.
 - Real-agent runs were not made: `claude`, `codex` and `droid` are installed here, but a run would use the user's accounts; every run used the stand-in. The flags were checked against each CLI's `--help`.
+- The ghost and its DRC delta are computed on the UI thread (critic m7): 0.4 to 16.6 ms on video, 29 to 164 ms on stickhub, per revision while a proposal waits.
+- `lane/workspace` is not merged here: the section "What `lane/workspace` must keep" lists what its merge must keep.

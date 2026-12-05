@@ -267,42 +267,56 @@ pub fn max_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
     worst
 }
 
-impl DrcCaches {
-    pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
-        let pcb = board.board;
-        let mut largest_clearance = engine.board_max_clearance().unwrap_or_else(|| max_clearance_value(engine, board));
-        let mut largest_physical = 0;
-        if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalClearance, true) {
-            largest_physical = worst.value.min();
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaxClearances {
+    pub clearance: i32,
+    pub physical: i32,
+}
+
+pub fn max_clearances(engine: &DrcEngine, board: &ExprBoard) -> MaxClearances {
+    MaxClearances { clearance: max_clearance_value(engine, board), physical: max_physical_clearance_value(engine, board) }
+}
+
+fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
+    let mut largest_physical = 0;
+    if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalClearance, true) {
+        largest_physical = worst.value.min();
+    }
+    if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalHoleClearance, true) {
+        largest_physical = largest_physical.max(worst.value.min());
+    }
+    if largest_physical <= 0 {
+        let mut conditional = 0;
+        if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalClearance, false) {
+            conditional = worst.value.min();
         }
-        if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalHoleClearance, true) {
-            largest_physical = largest_physical.max(worst.value.min());
+        if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalHoleClearance, false) {
+            conditional = conditional.max(worst.value.min());
         }
-        if largest_physical <= 0 {
-            let mut conditional = 0;
-            if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalClearance, false) {
-                conditional = worst.value.min();
-            }
-            if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalHoleClearance, false) {
-                conditional = conditional.max(worst.value.min());
-            }
-            if conditional > 0 {
-                if engine.has_user_defined_physical_constraint() {
+        if conditional > 0 {
+            if engine.has_user_defined_physical_constraint() {
+                largest_physical = conditional;
+            } else {
+                let mut has_barcode = false;
+                for_each_geometry_item(board, &[PCB_BARCODE_T], Lset(u128::MAX), &mut |_| {
+                    has_barcode = true;
+                    false
+                });
+                if has_barcode {
                     largest_physical = conditional;
-                } else {
-                    let mut has_barcode = false;
-                    for_each_geometry_item(board, &[PCB_BARCODE_T], Lset(u128::MAX), &mut |_| {
-                        has_barcode = true;
-                        false
-                    });
-                    if has_barcode {
-                        largest_physical = conditional;
-                    }
                 }
             }
         }
-        largest_clearance = largest_clearance.min(i32::MAX / 3);
-        largest_physical = largest_physical.min(i32::MAX / 3);
+    }
+    largest_physical
+}
+
+impl DrcCaches {
+    pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
+        let pcb = board.board;
+        let whole = engine.board_max_clearances().unwrap_or_else(|| max_clearances(engine, board));
+        let largest_clearance = whole.clearance.min(i32::MAX / 3);
+        let largest_physical = whole.physical.min(i32::MAX / 3);
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
         let mut zones = Vec::new();
         let mut copper_zones = Vec::new();

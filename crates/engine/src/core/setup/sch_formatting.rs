@@ -26,13 +26,25 @@ fn scaled(key: &str, default_mils: i32, min_mils: i32, max_mils: i32) -> ParamSc
     ParamScaled::new(key, iu(default_mils), 1.0 / MILS).limits(iu(min_mils), iu(max_mils))
 }
 
+const LENGTH_LIMITS_MILS: [(&str, i32, i32, i32); 4] = [
+    ("default_text_size", 50, 5, 1000),
+    ("default_line_thickness", 6, 5, 1000),
+    ("pin_symbol_size", 25, 0, 1000),
+    ("connection_grid_size", 50, 25, 10_000),
+];
+
 fn lengths() -> [(&'static str, ParamScaled); 4] {
-    [
-        ("default_text_size", scaled("drawing.default_text_size", 50, 5, 1000)),
-        ("default_line_thickness", scaled("drawing.default_line_thickness", 6, 5, 1000)),
-        ("pin_symbol_size", scaled("drawing.pin_symbol_size", 25, 0, 1000)),
-        ("connection_grid_size", scaled("connection_grid_size", 50, 25, 10_000)),
-    ]
+    let key = |arg: &str| if arg == "connection_grid_size" { arg.to_owned() } else { format!("drawing.{arg}") };
+    LENGTH_LIMITS_MILS.map(|(arg, default, min, max)| (arg, scaled(&key(arg), default, min, max)))
+}
+
+fn check_length(arg: &str, value: i64) -> Result<(), CommandError> {
+    let Some(&(_, _, min, max)) = LENGTH_LIMITS_MILS.iter().find(|(name, ..)| *name == arg) else { return Ok(()) };
+    let iu = |mils: i32| i64::from(mils) * MILS as i64;
+    match (iu(min)..=iu(max)).contains(&value) {
+        true => Ok(()),
+        false => Err(CommandError::argument(arg, format!("the value is {min} mil to {max} mil ({} mm to {} mm); KiCad drops a value outside it when the project loads", iu(min) as f64 / 10_000.0, iu(max) as f64 / 10_000.0))),
+    }
 }
 
 fn ratios() -> [(&'static str, Param<f64>); 5] {
@@ -171,6 +183,7 @@ fn schematic_formatting_set(commit: &mut Commit, args: &Args) -> Result<(), Comm
     let mut lengths_given = Vec::new();
     for (arg, spec) in lengths() {
         if let Some(value) = args.opt_int(arg) {
+            check_length(arg, value)?;
             let value = i32::try_from(value).map_err(|_| CommandError::argument(arg, "the length is out of range".to_string()))?;
             lengths_given.push((spec, value));
         }

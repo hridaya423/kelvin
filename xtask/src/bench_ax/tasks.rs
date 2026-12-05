@@ -38,7 +38,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Replace the footprint of C6 (100nF, now Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm) on the board pic_programmer.kicad_pcb with Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm from KiCad's stock library. Keep C6's reference, value and pad nets (pad 1 /pic_sockets/VCC_PIC, pad 2 GND). Then clean up the courtyard and silkscreen collisions that the larger part causes, so that the board has no DRC error that it did not have before and nothing is unconnected. Save the board.",
             seed: no_seed,
             check: check_swap,
-            writes: &[PIC],
+            writes: &[PIC, "pic_programmer.kicad_sch", "pic_sockets.kicad_sch"],
         },
         Task {
             number: 4,
@@ -206,10 +206,30 @@ fn check_swap(checking: &Checking) -> Vec<Verdict> {
         }
     }
     verdicts.push(swapped_geometry(checking));
+    verdicts.push(sheets_back_annotated(checking));
     let kept = before.parts.len() == after.parts.len();
     verdicts.push(Verdict::new("part count", kept, format!("{} -> {}", before.parts.len(), after.parts.len())));
     verdicts.extend(drc_verdicts(checking, PIC, &LIBRARY_RULES));
     verdicts
+}
+
+const SWAP_FOOTPRINT: &str = "Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm";
+
+fn only_footprint_lines_differ(before: &str, after: &str, footprint: &str) -> bool {
+    let (before, after): (Vec<&str>, Vec<&str>) = (before.split('\n').collect(), after.split('\n').collect());
+    before.len() == after.len() && before.iter().zip(&after).all(|(old, new)| old == new || (new.trim_start().starts_with("(property \"Footprint\"") && new.contains(footprint)))
+}
+
+fn sheets_back_annotated(checking: &Checking) -> Verdict {
+    let changed: Vec<&str> = ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"]
+        .into_iter()
+        .filter(|sheet| {
+            let read = |dir: &Path| fs::read_to_string(dir.join(sheet)).unwrap_or_default();
+            !only_footprint_lines_differ(&read(&checking.seeded), &read(checking.work), SWAP_FOOTPRINT)
+        })
+        .collect();
+    let detail = if changed.is_empty() { "unchanged, or only C6's footprint field set to the new footprint".to_string() } else { format!("changed beyond C6's footprint field: {}", changed.join(", ")) };
+    Verdict::new("schematic", changed.is_empty(), detail)
 }
 
 const SWAP_LIBRARY: (&str, &str) = ("Capacitor_THT.pretty", "C_Disc_D7.5mm_W5.0mm_P5.00mm.kicad_mod");
@@ -425,7 +445,17 @@ fn check_plugin(checking: &Checking) -> Vec<Verdict> {
 mod tests {
     use serde_json::json;
 
-    use super::audit_verdicts;
+    use super::{SWAP_FOOTPRINT, audit_verdicts, only_footprint_lines_differ};
+
+    #[test]
+    fn a_sheet_may_take_the_new_footprint_back_and_nothing_else() {
+        let before = "(symbol\n\t(property \"Footprint\" \"Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm\"\n\t(property \"Value\" \"100nF\"\n)";
+        let back = before.replace("C_Disc_D5.1mm_W3.2mm_P5.00mm", "C_Disc_D7.5mm_W5.0mm_P5.00mm");
+        assert!(only_footprint_lines_differ(before, before, SWAP_FOOTPRINT));
+        assert!(only_footprint_lines_differ(before, &back, SWAP_FOOTPRINT));
+        assert!(!only_footprint_lines_differ(before, &back.replace("100nF", "1uF"), SWAP_FOOTPRINT));
+        assert!(!only_footprint_lines_differ(before, &format!("{back}\n"), SWAP_FOOTPRINT));
+    }
 
     #[test]
     fn an_audit_names_each_pin_with_both_of_its_nets() {

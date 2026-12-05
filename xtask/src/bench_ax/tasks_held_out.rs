@@ -33,7 +33,7 @@ pub fn held_out() -> Vec<Task> {
             prompt: "The root schematic pic_programmer.kicad_sch has lost some wires and gained a stray one: ERC now reports unconnected pins and dangling wire ends. Use ERC to find every new problem and fix it, so that the circuit is connected as the designer evidently intended and ERC reports nothing that it would not report on a correct design. Do not change symbols or the board. Save the schematic.",
             seed: seed_broken_wires,
             check: check_wires,
-            writes: &[PIC_SCH],
+            writes: &[PIC_SCH, "pic_sockets.kicad_sch"],
         },
         Task {
             number: 11,

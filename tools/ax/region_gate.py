@@ -93,7 +93,7 @@ def edit_gate(steps, seed):
     kinds += ["flip", "rotate", "pad number", "track net", "track layer", "zone priority", "zone move", "zone name", "reference", "duplicate", "delete part"]
     nm = lambda low, high: int(chance.uniform(low, high) * 1e6)
     rule_edits = [
-        lambda: {"command": "constraints.set", "args": {"min_clearance": round(chance.uniform(0.05, 0.3), 3)}},
+        lambda: {"command": "constraints.set", "args": {"min_clearance": f"{round(chance.uniform(0.05, 0.3), 3)}mm"}},
         lambda: {"command": "net_classes.merge", "args": {"classes": [{"name": "Default", "clearance": nm(0.1, 0.3)}]}},
         lambda: {"command": "custom_rules.set", "args": {"text": f"(version 1)\n(rule gate_clearance\n  (constraint clearance (min {chance.uniform(0.1, 0.4):.3f}mm))\n  (condition \"A.Type == 'Via'\"))\n"}},
     ]
@@ -106,7 +106,7 @@ def edit_gate(steps, seed):
         part_id = lambda part: "id:" + part["id"]
         zones = ids("zone") if kind.startswith("zone ") else []
         setting = lambda target, prop, value: [{"command": "item.set", "args": {"id": target, "property": prop, "value": value}}]
-        move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": round(at[0] if at else chance.uniform(-reach, reach), 3), "dy": round(at[1] if at else chance.uniform(-reach, reach), 3)}}
+        move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": f"{round(at[0] if at else chance.uniform(-reach, reach), 3)}mm", "dy": f"{round(at[1] if at else chance.uniform(-reach, reach), 3)}mm"}}
         if kind == "part" and parts:
             calls = [move(part_id(chance.choice(parts)), 2)]
         elif kind == "track" and tracks:
@@ -118,7 +118,7 @@ def edit_gate(steps, seed):
         elif kind == "via by a hole":
             pad, x, y, radius = chance.choice(holes)
             reach, angle = radius + 0.15 + chance.uniform(0, 0.3), chance.uniform(0, 2 * math.pi)
-            calls = [{"command": "board.add_via", "args": {"at": [round(x + reach * math.cos(angle), 3), round(y + reach * math.sin(angle), 3)], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
+            calls = [{"command": "board.add_via", "args": {"at": [f"{round(x + reach * math.cos(angle), 3)}mm", f"{round(y + reach * math.sin(angle), 3)}mm"], "allow_drc_violations": True, "diameter": "0.6mm", "drill": "0.3mm"}}]
         elif kind == "part onto a hole":
             pad, x, y, radius = chance.choice(holes)
             others = [part for part in parts if part["ref"] != pad.split(".")[0]]
@@ -161,10 +161,10 @@ def edit_gate(steps, seed):
         elif kind == "add":
             x, y = round(chance.uniform(x1, x2), 3), round(chance.uniform(y1, y2), 3)
             if chance.random() < 0.5:
-                calls = [{"command": "board.add_via", "args": {"at": [x, y], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
+                calls = [{"command": "board.add_via", "args": {"at": [f"{x}mm", f"{y}mm"], "allow_drc_violations": True, "diameter": "0.6mm", "drill": "0.3mm"}}]
             else:
                 end = [round(x + chance.uniform(-3, 3), 3), round(y + chance.uniform(-3, 3), 3)]
-                calls = [{"command": "board.add_track", "args": {"layer": chance.choice(["F.Cu", "B.Cu"]), "start": [x, y], "end": end}}]
+                calls = [{"command": "board.add_track", "args": {"layer": chance.choice(["F.Cu", "B.Cu"]), "start": [f"{x}mm", f"{y}mm"], "end": [f"{value}mm" for value in end]}}]
         else:
             calls = None
         if kind in ("undo", "redo"):

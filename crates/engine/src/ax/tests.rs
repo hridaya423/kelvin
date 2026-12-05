@@ -259,7 +259,20 @@ fn markers(scene: &super::scene::Scene) -> Vec<Marker> {
     markers
 }
 
-fn edited(engine: &mut Engine, calls: serde_json::Value) {
+fn in_mm(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Number(number) => serde_json::Value::String(format!("{number}mm")),
+        serde_json::Value::Array(items) => serde_json::Value::Array(items.into_iter().map(in_mm).collect()),
+        other => other,
+    }
+}
+
+fn edited(engine: &mut Engine, mut calls: serde_json::Value) {
+    for call in calls.as_array_mut().unwrap() {
+        for arg in call["args"].as_object_mut().unwrap().values_mut() {
+            *arg = in_mm(arg.take());
+        }
+    }
     let calls: Vec<crate::core::Call> = serde_json::from_value(calls).unwrap();
     let resolved = engine.ax().resolve(&calls).unwrap();
     engine.apply(crate::core::Transaction { label: "scripted".to_owned(), author: crate::core::Author::Human, calls: resolved }).unwrap();

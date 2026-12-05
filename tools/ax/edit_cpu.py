@@ -39,7 +39,7 @@ time.sleep(10)
 for label, part in [(f"signal part {signal}", signal), (f"capacitor {capacitor} on GND", capacitor)]:
     for k in range(edits):
         cpu, started = cpu_seconds(server), time.perf_counter()
-        call("edit", {"calls": [{"command": "item.move", "args": {"ids": [part], "dx": 0.1 if k % 2 == 0 else -0.1, "dy": 0}}]})
+        call("edit", {"calls": [{"command": "item.move", "args": {"ids": [part], "dx": "0.1mm" if k % 2 == 0 else "-0.1mm", "dy": "0mm"}}]})
         report = call("check", {"near": part, "radius": 3})
         print(f"{label}: edit and check at once: server CPU {round(1000 * (cpu_seconds(server) - cpu))} ms, wall {round(1000 * (time.perf_counter() - started))} ms, check took_ms {report['took_ms']}", flush=True)
         time.sleep(3)

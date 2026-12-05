@@ -744,6 +744,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_changed_outside_before_a_later_autosave_makes_keeping_the_default() {
+        let directory = copied_pic("changed-between");
+        let mut s = opened(&directory);
+        retitle(&mut s, "First edit");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        let pulled = written_outside(&directory, SCHEMATIC, "pulled from git");
+        retitle(&mut s, "Second edit");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert_eq!(schematic(&directory), pulled);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn an_autosave_that_every_file_has_passed_is_not_offered_and_the_next_session_starts_from_the_files() {
         let directory = copied_pic("superseded");
         let mut s = opened(&directory);
@@ -780,8 +798,11 @@ mod tests {
         s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
         assert!(s.run_autosave(&HistoryConfig::load()));
         std::mem::forget(s);
+        let autosaved = LocalHistory::with_config(&directory, HistoryConfig::load()).recovery_offer().unwrap().autosaved;
+        std::fs::File::options().write(true).open(directory.join(SCHEMATIC)).unwrap().set_modified(autosaved).unwrap();
         let (mut s, _) = asked_on_open(&directory);
-        assert!(s.confirm.is_open());
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the edit is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "the save of that second is not a change from outside: {:?}", shown.extra);
         press_enter(&mut s);
         assert!(schematic(&directory).contains("Edited at once"));
         let _ = std::fs::remove_dir_all(&directory);

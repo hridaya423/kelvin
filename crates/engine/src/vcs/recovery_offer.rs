@@ -77,10 +77,8 @@ impl LocalHistory {
         }
         let changed_since: Vec<(String, SystemTime)> = replaced
             .iter()
-            .filter(|path| !path.ends_with(VIEW_STATE_EXTENSION))
-            .filter_map(|path| Some((path.as_str(), self.modified_seconds(path)?)))
-            .filter(|(path, modified)| *modified >= autosaved || saved_then.get(*path) == held.get(*path))
-            .map(|(path, modified)| (path.to_owned(), at(modified)))
+            .filter(|path| !path.ends_with(VIEW_STATE_EXTENSION) && on_disk.get(path.as_str()) != saved_then.get(path.as_str()))
+            .filter_map(|path| Some(((*path).clone(), at(self.modified_seconds(path)?))))
             .collect();
         let saved = replaced.iter().filter_map(|path| self.modified_seconds(path)).max().or_else(|| self.commit_time(&mark))?;
         Some(RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since })

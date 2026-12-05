@@ -95,7 +95,7 @@ fn check_schema() -> Value {
         json!({
             "erc": { "type": "boolean", "description": "ERC on the schematic instead of DRC." },
             "review": { "type": "boolean", "description": "Design review." },
-            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review checks; default all." },
+            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal." },
             "pin": { "type": "boolean", "description": "Review: pin findings." },
             "box": mm_box(),
             "near": place(),

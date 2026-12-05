@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::font::strings::unescape_string;
 use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::track::BoardTrack;
 
 use super::super::names::pad_label;
@@ -89,6 +90,10 @@ pub(super) fn power(board: &Board, rails: &Rails, parts: &Parts) -> (Pass, Vec<R
     (Pass { looked_at: pads.len(), found }, rows)
 }
 
+fn is_test_point(footprint: &Footprint) -> bool {
+    super::letters(footprint.reference()) == "TP" || footprint.fpid.format().to_ascii_lowercase().contains("testpoint")
+}
+
 fn fed_by(board: &Board, parts: &Parts, net: i32) -> String {
     let mut feeds: Vec<String> = board
         .footprints
@@ -97,7 +102,7 @@ fn fed_by(board: &Board, parts: &Parts, net: i32) -> String {
         .map(|footprint| footprint.reference().to_owned())
         .collect();
     if feeds.is_empty() {
-        feeds = board.footprints.iter().enumerate().filter(|(f, footprint)| parts.is(*f, Class::Connector) && footprint.pads.iter().any(|pad| pad.net == net)).map(|(_, footprint)| format!("{} (connector)", footprint.reference())).take(1).collect();
+        feeds = board.footprints.iter().enumerate().filter(|(f, footprint)| parts.is(*f, Class::Connector) && !is_test_point(footprint) && footprint.pads.iter().any(|pad| pad.net == net)).map(|(_, footprint)| format!("{} (connector)", footprint.reference())).take(1).collect();
     }
     feeds.join(", ")
 }

@@ -9,6 +9,8 @@ use super::letters;
 
 const CONNECTOR_WORDS: [&str; 15] = ["socket", "simm", "dimm", "conn", "header", "pinheader", "edge", "slot", "module", "bus", "pci", "terminal", "jack", "testpoint", "mountinghole"];
 const CONNECTOR_REFERENCES: [&str; 6] = ["J", "P", "CN", "CON", "BUS", "TP"];
+const CAPACITOR_REFERENCES: [&str; 4] = ["C", "CP", "CT", "CV"];
+const PACKAGE_LIBRARIES: [&str; 2] = ["package_", "housings_"];
 const PASSIVE_LIBRARIES: [&str; 2] = ["device", "jumper"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,13 +58,14 @@ pub fn class_of(design: &Design, names: &Names, footprint: &Footprint) -> Class 
     let footprint_id = footprint.fpid.format();
     let footprint_library = footprint_id.split(':').next().unwrap_or_default().to_ascii_lowercase();
     let symbol_library = symbol.as_ref().map(|(library, _)| library.to_ascii_lowercase()).unwrap_or_default();
-    let capacitor_reference = reference.starts_with('C') && !CONNECTOR_REFERENCES.contains(&reference.as_str());
+    let capacitor_reference = CAPACITOR_REFERENCES.contains(&reference.as_str());
     let capacitor_library = footprint_library.starts_with("capacitor") || symbol.as_ref().is_some_and(|(library, item)| library.eq_ignore_ascii_case("device") && item.starts_with('C') && !item.starts_with("Crystal"));
     if footprint.pads.len() == 2 && (capacitor_reference || capacitor_library) {
         return Class::Capacitor;
     }
     let symbol_text = symbol.as_ref().map(|(library, item)| format!("{library}:{item}")).unwrap_or_default();
-    if CONNECTOR_REFERENCES.contains(&reference.as_str()) || connector_named(&footprint_id) || connector_named(&symbol_text) {
+    let package = PACKAGE_LIBRARIES.iter().any(|prefix| footprint_library.starts_with(prefix));
+    if CONNECTOR_REFERENCES.contains(&reference.as_str()) || (!package && connector_named(&footprint_id)) || connector_named(&symbol_text) {
         return Class::Connector;
     }
     if PASSIVE_LIBRARIES.contains(&symbol_library.as_str()) {

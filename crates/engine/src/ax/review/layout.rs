@@ -49,6 +49,11 @@ struct Joins {
     at: Option<V2>,
 }
 
+fn is_lead(pad: &Pad) -> bool {
+    let number = pad.number.to_ascii_uppercase();
+    !number.is_empty() && number != "SH" && !number.starts_with("MP")
+}
+
 pub(super) fn thermal(board: &Board) -> Pass {
     let mut looked_at = 0;
     let mut by_zone: BTreeMap<usize, Joins> = BTreeMap::new();
@@ -56,7 +61,8 @@ pub(super) fn thermal(board: &Board) -> Pass {
     for footprint in &board.footprints {
         let solid: Vec<Option<(usize, Vec<String>)>> = footprint.pads.iter().map(|pad| if pad.net > 0 { solid_zone(board, pad) } else { None }).collect();
         if footprint.pads.len() >= 2 {
-            for (p, pad) in footprint.pads.iter().enumerate().filter(|(_, pad)| pad.attribute == PadAttrib::Pth && pad.net > 0) {
+            let mechanical = super::letters(footprint.reference()) == "H" || footprint.fpid.format().to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "").contains("mountinghole");
+            for (p, pad) in footprint.pads.iter().enumerate().filter(|(_, pad)| pad.attribute == PadAttrib::Pth && pad.net > 0 && !mechanical && is_lead(pad)) {
                 looked_at += 1;
                 if let Some((zone, layers)) = &solid[p] {
                     let joins = by_zone.entry(*zone).or_default();

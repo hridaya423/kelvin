@@ -99,6 +99,8 @@ pub enum Interface {
     Unknown,
 }
 
+const USB_SIDEBAND: [&str; 4] = ["SBU", "_CC", "VBUS", "AUX"];
+
 pub fn interface_of(name: &str) -> Interface {
     let upper = name.to_ascii_uppercase();
     let has = |words: &[&str]| words.iter().any(|word| upper.contains(word));
@@ -106,7 +108,9 @@ pub fn interface_of(name: &str) -> Interface {
         Interface::Serial
     } else if has(&["DQS", "DDR"]) && has(&["DQS", "CK", "CLK"]) {
         Interface::Ddr
-    } else if has(&["USB"]) || (has(&["D+", "D-", "DP", "DM"]) && !has(&["DDR", "DQ"]) && upper.len() <= 12) {
+    } else if has(&USB_SIDEBAND) {
+        Interface::Unknown
+    } else if has(&["USB"]) || (has(&["D+", "D-", "DP", "DM"]) && !has(&["DDR", "DQ", "DP_", "ML_", "LANE"]) && upper.len() <= 12) {
         Interface::Usb2
     } else {
         Interface::Unknown

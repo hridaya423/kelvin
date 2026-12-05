@@ -27,7 +27,11 @@ fn pair_limits_follow_the_interface() {
     assert_eq!(interface_of("/DDR/DQS0_P"), Interface::Ddr);
     assert_eq!(interface_of("RS485_DATA0_P"), Interface::Unknown);
     assert_eq!(interface_of("/ETH_PI.TRD0_P"), Interface::Unknown);
+    assert_eq!(interface_of("/USB DP Alt mode/USBC1_SBU_P"), Interface::Unknown);
+    assert_eq!(interface_of("DP_LANE0_P"), Interface::Unknown);
 }
+
+const PIC_FAR: [&str; 5] = ["U1.8, C6", "U2.14, C1", "U4.5, C1", "U5.14, C6", "U6.1, C6"];
 
 fn copied(project: &str, test: &str) -> PathBuf {
     let source = crate::test_ref::reference(&format!("kicad/demos/{project}"));
@@ -60,8 +64,9 @@ fn items_of<'a>(review: &'a super::Review, check: &str) -> Vec<&'a str> {
 #[test]
 fn only_active_parts_with_power_pins_need_decoupling() {
     let pic = reviewed("pic_programmer", "pic");
-    let far = items_of(&pic, "decoupling");
-    assert_eq!(far, ["U2.14, C1", "U4.5, C1"], "the DIP sockets U1, U5, U6 and the regulator U3 are not checked");
+    let mut far = items_of(&pic, "decoupling");
+    far.sort_unstable();
+    assert_eq!(far, PIC_FAR, "U1, U5 and U6 are chips in DIP socket footprints of Package_DIP");
     let video = reviewed("video", "video");
     let decoupling = items_of(&video, "decoupling");
     assert!(!decoupling.iter().any(|items| ["U12", "U13", "U14", "U15", "U16", "U17", "U18", "U19", "BUS1"].iter().any(|socket| items.starts_with(&format!("{socket}.")))), "SIMM sockets and the PCI edge are no chips: {decoupling:?}");
@@ -79,7 +84,9 @@ fn a_renamed_rail_keeps_its_findings() {
     let renamed = reviewed_at(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(renamed.rails.iter().any(|rail| rail.net == "+10V" && rail.volts == Some(10.0)), "{:?}", renamed.rails);
-    assert_eq!(items_of(&renamed, "decoupling"), ["U2.14, C1", "U4.5, C1"]);
+    let mut far = items_of(&renamed, "decoupling");
+    far.sort_unstable();
+    assert_eq!(far, PIC_FAR);
 }
 
 #[test]
@@ -92,4 +99,21 @@ fn a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes() {
     assert!(!openair.all.iter().any(|finding| finding.check == "decoupling" && finding.items.starts_with("U7.")), "U7's easyeda2kicad symbol declares no power_in pin, so it is not checked");
     let stickhub = reviewed("stickhub", "stickhub");
     assert!(!stickhub.all.iter().any(|finding| finding.check == "pairs" && finding.items.contains("U2D")), "USB 2.0 D+/D- at 1.13 mm skew is under TI's 50 mil");
+}
+
+#[test]
+fn a_pin_at_a_quarter_inch_passes() {
+    let sonde = reviewed("sonde xilinx", "sonde");
+    let far = items_of(&sonde, "decoupling");
+    assert!(!far.iter().any(|items| items.starts_with("U1.")), "U1.14 is 6.35 mm from C1, the cited quarter inch: {far:?}");
+    assert!(far.iter().any(|items| items.starts_with("U2.14")), "{far:?}");
+}
+
+#[test]
+fn mechanical_pads_and_test_points_are_neither_leads_nor_feeds() {
+    let jetson = reviewed("jetson-agx-thor-baseboard", "jetson");
+    let thermal = items_of(&jetson, "thermal");
+    assert!(!thermal.iter().any(|items| items.contains("H5.1") || items.contains(".SH") || items.contains(".MP")), "{thermal:?}");
+    assert!(!jetson.rails.iter().any(|rail| rail.fed_by.starts_with("TP")), "{:?}", jetson.rails);
+    assert!(!jetson.all.iter().any(|finding| finding.check == "pairs" && finding.items.contains("SBU") && finding.severity == super::Severity::Warning), "a USB-C sideband pair is no USB 2.0 pair");
 }

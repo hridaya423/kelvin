@@ -12,11 +12,12 @@ use crate::plugin;
 pub const TESTS_AT_ONCE: usize = 2;
 
 pub const EXECUTE: &str = "Runs JavaScript against the open design and returns what the script returns. \
+Do a whole task in one script: read, apply, check with .drc.local, return a short answer. \
 API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .summary(of?), .drc.local({near | box | parts}), \
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
-.apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
-Calls take mm and names (U1, U1.3, GND, id:<uuid>), and apply reads a whole number >= 1000 as nm; items, footprints and pads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits per run: 5 s of script, 30 s in all, 20,000 applied commands. A result over 1 KB comes back as its start and a file with all of it.";
+.apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, mil, toMm, toMil; a failure throws KelvinError {error, target, cause, hint}. \
+Calls take mm and names (U1, U1.3, GND, id:<uuid>); reads give nm and ids, which apply accepts. All changes of a run are one undo step; a throw changes nothing. \
+Limits per run: 5 s of script, 30 s in all, 20,000 commands. A result over 1 KB returns its start and a file.";
 
 pub const PLUGIN: &str = "Plugins (a folder with kelvin-plugin.toml and a JS or Python script). list: installed plugins and their params. scaffold {id}: writes a working plugin. test {id or dir, params}: runs it on a copy of the board; gives errors, the DRC change and a before/after picture. \
 run {id or dir, params}: runs it on the open design as one undo step. reload: rereads changed plugins. \

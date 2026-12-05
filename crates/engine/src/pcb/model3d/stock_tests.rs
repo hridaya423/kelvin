@@ -217,3 +217,24 @@ fn a_cancel_stops_a_download_that_is_still_coming_in() {
     assert!(outcome.failed[0].1.contains("the download was stopped"), "{outcome:?}");
     assert!(leftovers(&dir).is_empty());
 }
+
+#[test]
+fn a_cancel_stops_a_download_whose_server_never_finishes_the_tls_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let url = format!("https://{}/files/Lib.3dshapes/Silent.step", listener.local_addr().expect("an address"));
+    std::thread::spawn(move || {
+        let held = listener.incoming().next();
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        drop(held);
+    });
+    let cancel = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let error = std::thread::scope(|scope| {
+        let running = scope.spawn(|| crate::http_lib::transport::get_from_one_host(&url, MAX_MODEL_BYTES, &cancel));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        running.join().expect("the fetch returns").expect_err("a stopped download")
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert_eq!(error, "the download was stopped");
+}

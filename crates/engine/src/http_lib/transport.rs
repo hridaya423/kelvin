@@ -57,6 +57,7 @@ impl Write for Stoppable<'_> {
     }
 }
 
+#[derive(Clone)]
 struct Url {
     https: bool,
     host: String,
@@ -118,7 +119,7 @@ impl Url {
     }
 }
 
-fn open(url: &Url) -> Result<(Box<dyn Connected>, TcpStream), String> {
+fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
     if crate::offline::network_is_forbidden() && !matches!(url.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
         crate::offline::record_refusal(&url.host);
         return Err(format!("Network access is off in tests and snapshot runs: {}", url.host));
@@ -146,6 +147,24 @@ fn open(url: &Url) -> Result<(Box<dyn Connected>, TcpStream), String> {
         }
     }
     Err(last_error.map_or_else(|| format!("Could not resolve host: {}", url.host), |_| "Couldn't connect to server".to_string()))
+}
+
+fn open_unless_stopped(url: &Url, stop: &AtomicBool) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let url = url.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(open(&url));
+    });
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err("the download was stopped".to_string());
+        }
+        match receiver.recv_timeout(STOP_TICK) {
+            Ok(opened) => return opened,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("Couldn't connect to server".to_string()),
+        }
+    }
 }
 
 fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option<String>, String> {
@@ -213,7 +232,11 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mu
 pub type Progress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
 
 fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    let (mut stream, control) = open(url)?;
+    let (stream, control) = match stop {
+        Some(stop) => open_unless_stopped(url, stop)?,
+        None => open(url)?,
+    };
+    let mut stream: Box<dyn Connected> = stream;
     let extra: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
     let agent = if headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("user-agent")) { "" } else { "User-Agent: Kelvin\r\n" };
     let (method, length) = match post {

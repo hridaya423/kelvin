@@ -87,10 +87,25 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: memo::FunctionMemo,
     pub(crate) courtyard_index: OnceLock<RTree<u32, i32>>,
     items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
+    item_layers: OnceLock<ItemLayers>,
     from_to: Mutex<Option<FromToCache>>,
     track_mask_margins: RwLock<HashMap<ItemId, i32>>,
     transient_tracks_from: usize,
     pub untriangulated_teardrops: bool,
+}
+
+pub(crate) struct ItemLayers {
+    pub tracks: Vec<Lset>,
+    pub drawings: Vec<Lset>,
+    pub zones: Vec<Lset>,
+    pub footprints: Vec<FootprintLayers>,
+}
+
+pub(crate) struct FootprintLayers {
+    pub fields: Vec<Lset>,
+    pub pads: Vec<Lset>,
+    pub drawings: Vec<Lset>,
+    pub zones: Vec<Lset>,
 }
 
 pub struct ExprState {
@@ -151,6 +166,7 @@ impl<'a> ExprBoard<'a> {
             memo: Default::default(),
             courtyard_index: OnceLock::new(),
             items_by_uuid: OnceLock::new(),
+            item_layers: OnceLock::new(),
             transient_tracks_from: usize::MAX,
             untriangulated_teardrops: false,
             from_to: Default::default(),
@@ -210,6 +226,7 @@ impl<'a> ExprBoard<'a> {
             memo: state.memo,
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
+            item_layers: OnceLock::new(),
             transient_tracks_from: state.transient_tracks_from,
             untriangulated_teardrops: false,
             from_to: state.from_to,
@@ -223,6 +240,7 @@ impl<'a> ExprBoard<'a> {
         self.pad_shapes[index] = self.board.footprints[index].pads.iter().map(|_| OnceLock::new()).collect();
         self.net_ties[index] = OnceLock::new();
         self.courtyard_index = OnceLock::new();
+        self.item_layers = OnceLock::new();
         self.memo = memo::FunctionMemo::default();
         self.zone_outlines.retain(|item| !in_footprint(item));
         self.deflated_outlines.retain(|item| !in_footprint(item));
@@ -249,6 +267,30 @@ impl<'a> ExprBoard<'a> {
             Some(cache) => cache.is_on_from_to_path(self.board, self.connectivity, item, from, to),
             None => false,
         }
+    }
+
+    pub(crate) fn item_layers(&self) -> &ItemLayers {
+        self.item_layers.get_or_init(|| {
+            let board = self.board;
+            let sets = |count: usize, item: &dyn Fn(u32) -> ItemId| -> Vec<Lset> { (0..count as u32).map(|index| item(index).layer_set(board)).collect() };
+            ItemLayers {
+                tracks: sets(board.tracks.len(), &ItemId::Track),
+                drawings: sets(board.drawings.len(), &ItemId::Drawing),
+                zones: sets(board.zones.len(), &ItemId::Zone),
+                footprints: (0..board.footprints.len() as u32)
+                    .into_par_iter()
+                    .map(|footprint| {
+                        let fp = &board.footprints[footprint as usize];
+                        FootprintLayers {
+                            fields: sets(fp.fields.len(), &|field| ItemId::Field { footprint, field }),
+                            pads: sets(fp.pads.len(), &|pad| ItemId::Pad { footprint, pad }),
+                            drawings: sets(fp.drawings.len(), &|drawing| ItemId::FpDrawing { footprint, drawing }),
+                            zones: sets(fp.zones.len(), &|zone| ItemId::FpZone { footprint, zone }),
+                        }
+                    })
+                    .collect(),
+            }
+        })
     }
 
     pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {

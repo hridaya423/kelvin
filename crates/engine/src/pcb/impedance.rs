@@ -80,22 +80,16 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                     .z0_ohm
                 }
                 Some(gap) => {
-                    let centred = |between_m: f64| {
-                        coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
-                            epsilon_r: slab.epsilon_r,
-                            frequency_hz: FREQUENCY_HZ,
-                            substrate_height_m: between_m,
-                            conductor_thickness_m: copper_m,
-                            width_m,
-                            spacing_m: metres(f64::from(gap)),
-                            ..coupled_stripline::CoupledStriplineInput::default()
-                        })
-                        .z_diff_ohm
-                    };
-                    let above_m = metres(above.slab.height_nm);
-                    let upper = centred(2.0 * above_m + copper_m);
-                    let lower = centred(2.0 * (plane_m - above_m) - copper_m);
-                    2.0 / (1.0 / upper + 1.0 / lower)
+                    coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
+                        epsilon_r: slab.epsilon_r,
+                        frequency_hz: FREQUENCY_HZ,
+                        substrate_height_m: plane_m,
+                        conductor_thickness_m: copper_m,
+                        width_m,
+                        spacing_m: metres(f64::from(gap)),
+                        ..coupled_stripline::CoupledStriplineInput::default()
+                    })
+                    .z_diff_ohm
                 }
             };
             (ohms, LineModel::Stripline, vec![above.layer, below.layer])

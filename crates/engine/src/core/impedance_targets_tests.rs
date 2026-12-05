@@ -265,3 +265,14 @@ fn an_outer_layer_is_solved_only_over_the_copper_next_to_it() {
     assert_eq!(skipped[0]["layer"], "F.Cu");
     assert!(skipped[0]["reason"].as_str().unwrap().starts_with("In1.Cu lie between it and its nearest plane In2.Cu"), "{skipped:?}");
 }
+
+#[test]
+fn a_pair_on_an_off_centre_stripline_reads_its_target_in_the_hud() {
+    let mut engine = demo("vme-wren", "vme-wren.kicad_pro");
+    let applied = engine.apply_batch(&[call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 90, "type": "differential" }] }))]).unwrap();
+    let report = applied.output.last().cloned().unwrap();
+    let planes = planes_of(&report, "planes");
+    assert_eq!(planes, ["In1.Cu", "In3.Cu", "In5.Cu", "In6.Cu", "In8.Cu", "In10.Cu"], "a plane with a few stubs on it stays a plane");
+    let rows = checked(&engine, &report, &planes.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(rows.iter().any(|row| row.1 == "In2.Cu"), "{rows:?} {report}");
+}

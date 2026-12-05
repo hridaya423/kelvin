@@ -44,7 +44,7 @@ samples = [memory_mb(server)]
 for step in range(edits):
     kind = chance.choice(["part", "part", "part", "track", "delete", "undo", "redo"])
     part = chance.choice(parts)
-    move = lambda target, reach: {"command": "item.move", "args": {"ids": [target], "dx": round(chance.uniform(-reach, reach), 3), "dy": round(chance.uniform(-reach, reach), 3)}}
+    move = lambda target, reach: {"command": "item.move", "args": {"ids": [target], "dx": f"{round(chance.uniform(-reach, reach), 3)}mm", "dy": f"{round(chance.uniform(-reach, reach), 3)}mm"}}
     if kind == "part":
         call("edit", {"calls": [move(part, 2)]})
     elif kind == "track":

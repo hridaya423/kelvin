@@ -24,7 +24,7 @@ for kelvin in binaries:
         wall = 1000 * (time.perf_counter() - started)
         return json.loads("".join(b["text"] for b in result["content"] if b["type"] == "text")), wall
     def move(k):
-        call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["U1"], "dx": 0.01 if k % 2 == 0 else -0.01}}]})
+        call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["U1"], "dx": "0.01mm" if k % 2 == 0 else "-0.01mm"}}]})
     call("open", {"path": project})
     for label, args in scopes:
         call("check", args)

@@ -186,6 +186,23 @@ Tests on the PC after the minor fixes, before that merge (`C:/kelvin-build/targe
 
 Review after these fixes (PC, `kelvin ax review --per-rule 1000`, warnings/advisories, time): video 10/3 (915 ms), pic_programmer 5/0 (151 ms), sonde xilinx 1/0 (112 ms), jetson 7/39 (1,598 ms), interf_u 6/1, complex_hierarchy 1/0, vme-wren 17/46 (2,726 ms), stickhub 0/2. Outputs in `D:/kelvin/build/tmp-v02-agentbar/rev3/`.
 
+## Re-check (2026-12-05): outcome of each finding
+
+The report is `~/kelvin-build/critic/agentbar-recheck.md`; its tests are in this lane's `agentbar/tests.rs` under their own names.
+
+| Finding | Outcome | Evidence |
+| --- | --- | --- |
+| I1 run ids repeat across tabs | fixed | a run id is 128 bits from two `RandomState` hashes of the time, as `engine_nonce`; `recheck_two_tabs_two_runs_each_agent_joins_its_own_tab` passes on the PC |
+| I2 Stop leaves a shim's child; a closed tab's session moves on | fixed | unix: `process_group(0)` at spawn, `killpg(SIGKILL)` on stop and drop; Windows: a Job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, `TerminateJobObject` on stop, closing the handle on drop. Stop denies the run's id and sessions (`Agents::deny`); `route_agent_event` turns a denied session's call away with an error in any tab; `hand_sessions_to` stops the closing tab's bar first and hands its deny lists on. `recheck_stop_stops_the_agent_for_good` and `recheck_a_closed_tabs_agent_does_not_reach_the_next_tab` pass on the PC (Windows, the `claude.cmd` shim running python); after the run only the PC's two older `python.exe` processes remain. Unix measured with a standalone program on the Mac: a shim's grandchild survives `child.kill`, and `killpg` on the group ends it. Not covered: a grandchild started in the microseconds between spawn and `AssignProcessToJobObject` |
+| I3 `propose` previews on the UI thread | fixed | `propose` hands the preview to a `kelvin-proposal` thread on `Engine::aside` and returns; `proposal_tick` takes the result, answers "changes nothing" or the error, or makes the proposal and starts the ghost; a design that moved meanwhile is previewed again. A proposal in flight is dropped with an answer when the agent leaves, the project changes or the user stops the run. Test: the stale-ghost test asserts that `propose` returns with the preview out and no proposal yet. The critic's `recheck_jetson_ghost_timings` on jetson (PC, debug, run on a throwaway snapshot, not kept in the lane): `propose` on the UI thread 2.3 ms (511 ms before); proposal and ghost arrive after 1.08 s (the preview, then the ghost's own preview, one after the other); a tick after a user edit 1.5 to 2.2 ms with the job out; the ghost catches up in 0.87 to 1.02 s; the DRC delta in 18.3 s, "27 new, 0 cleared" |
+| m1 USB-C receptacle as an active part | fixed | `receptacle`, `typec` are connector words, `USB` a connector reference; test `a_usb_c_receptacle_is_a_connector` (cm5_minima USB701) |
+| m2 USB-C SuperSpeed lanes as USB 2.0 | fixed | interfaces are read from the last path segment; `USBSS*` and `USBC*` with `_TX`/`_RX` are high-speed serial; the sheet path still marks a plain `D_P` under `/USB/` as USB 2.0 (test `pair_limits_follow_the_interface`) |
+| m3 Codex hooks | fixed | `--disable hooks` (`codex features list`: `hooks stable true`); the launch test asserts it |
+| m4 Droid's `Script` | interactive test | `interactive_droids_script_tool_cannot_read_outside_its_folder` (`#[ignore]`; it uses the user's Droid login and one short model call): asks Script to print a canary outside the work folder and fails if the canary appears. Needs a name in the runner |
+| m5 Codex without config.toml | fixed | a failed Codex run ends with "Kelvin starts Codex without your config.toml, so its model and provider settings do not apply: sign in with `codex login`, or name your key in agents.json" |
+
+Tests on the PC after the re-check fixes (`ec7a95829`): `cargo check --workspace --all-targets` passes; `cargo test -p kelvin-app -- shell::agentbar shell::attach shell::workspace` 54 passed, 2 ignored (the two interactive tests); `cargo test -p kelvin-engine --lib ax::review` 8 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden; after the runs only the PC's two older `python.exe` processes are left. Five tests that read a proposal right after the agent's call now wait for the preview thread (`previewed` in the attach tests, the workspace `agent_ask`, `until` in the bar tests); the tab-switch test ticks parked tabs through `workspace::poll`, as the app does each frame.
+
 ## Decisions
 
 - Kelvin bundles no key and makes no network call: it starts the agent CLI the user installed, which uses its own login or the endpoint and key the user put in `agents.json` (`$VAR` copies from Kelvin's environment; no value is stored by Kelvin).
@@ -208,8 +225,7 @@ The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in 
 
 - The schematic ghost has no ERC delta (the board has the DRC delta); it shows the lit items, the old box, the arrow and the distance.
 - Real-agent runs were not made: `claude`, `codex` and `droid` are installed here, but a run would use the user's accounts; every run used the stand-in. The flags were checked against each CLI's `--help`.
-- `propose` still runs one preview on the UI thread per proposal (it answers the agent at once when the calls change nothing or fail); the ghost and DRC delta run on their own thread since N6.
-- Codex on Windows is withheld until `interactive_codex_is_fenced_to_kelvins_tools_and_folder` passes in the user's runner (its name must be added to part 2 of `C:/kelvin-build/run-interactive-tests.cmd`).
+- Codex on Windows is withheld until `interactive_codex_is_fenced_to_kelvins_tools_and_folder` passes in the user's runner. That test and `interactive_droids_script_tool_cannot_read_outside_its_folder` need their names in `C:/kelvin-build/run-interactive-tests.cmd` (the Droid one needs a person's login, so part 3).
 - Final critic minor 2 (Accept and Reject shown twice while a proposal waits): a design call, not changed.
 
 ## State after the merge of `v02` (2026-12-05, `fc4bc91fc`)

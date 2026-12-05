@@ -728,6 +728,9 @@ fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
     let args = &engine.ax().resolve(&calls).unwrap()[0].args;
     let expected = (serde_json::json!(format!("{}:3", uuid("U1"))), serde_json::json!(format!("{}:4", uuid("U1"))), serde_json::json!([format!("{}:8", uuid("U2")), [10_000_000, 20_000_000]]));
     assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&expected.0, &expected.1, &expected.2));
+    let sized = [Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": [0, 0], "to": [1, 1], "width": "0.2mm", "gap": 150_000 }) }];
+    let args = &engine.ax().resolve(&sized).unwrap()[0].args;
+    assert_eq!((&args["width"], &args["gap"]), (&serde_json::json!(200_000), &serde_json::json!(150_000)));
 }
 
 #[test]

@@ -149,6 +149,7 @@ const LONGEST_TEXT: usize = 160;
 
 fn cut(value: &Value, keep: usize) -> Value {
     match value {
+        Value::Array(items) if items.len() <= 4 && items.iter().all(Value::is_number) => value.clone(),
         Value::Array(items) if items.len() > keep => {
             let mut kept: Vec<Value> = items[..keep].iter().map(|item| cut(item, keep)).collect();
             kept.push(json!(format!("+{} more of {}", items.len() - keep, items.len())));
@@ -377,5 +378,17 @@ mod tests {
         shortened(&mut kept, &small);
         assert_eq!(kept.get("result"), Some(&small));
         assert!(kept.get("hint").is_none());
+    }
+
+    #[test]
+    fn a_compacted_result_keeps_its_points_and_boxes_whole() {
+        let zones: Vec<_> = (0..200).map(|n| json!({ "net": format!("N{n}"), "box": [n, n + 1, n + 2, n + 3], "at": [n, n] })).collect();
+        let result = json!({ "zones": zones });
+        let mut object = Map::new();
+        object.insert("result".into(), result.clone());
+        shortened(&mut object, &result);
+        let shown = object["result"]["zones"].as_array().unwrap();
+        assert!(shown.len() < 200, "{object:?}");
+        assert_eq!(shown[0], json!({ "net": "N0", "box": [0, 1, 2, 3], "at": [0, 0] }));
     }
 }

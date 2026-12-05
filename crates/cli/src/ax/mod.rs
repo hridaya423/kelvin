@@ -352,7 +352,8 @@ const GIST_CHARS: usize = 100;
 
 fn gist(about: &str) -> String {
     let sentence = first_sentence(about).trim_end_matches('.');
-    let end = [", as KiCad", " as KiCad", ": "].iter().filter_map(|cut| sentence.find(cut)).min().unwrap_or(sentence.len());
+    let quoted = |at: usize| sentence[..at].matches('"').count() % 2 == 1 || sentence[..at].matches('{').count() > sentence[..at].matches('}').count();
+    let end = [", as KiCad", " as KiCad", ": "].iter().flat_map(|cut| sentence.match_indices(cut)).map(|(at, _)| at).filter(|&at| !quoted(at)).min().unwrap_or(sentence.len());
     let short = &sentence[..end];
     if short.chars().count() <= GIST_CHARS {
         return format!("{short}.");

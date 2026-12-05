@@ -152,6 +152,7 @@ version = 3.11.4
 
 #[test]
 fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a_client_through_the_session() {
+    let _one_server = crate::shell::ONE_API_SERVER_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     use kelvin_api::nng::RequestClient;
     let mut s = State::blank();
     s.waker = Some(std::sync::Arc::new(|| {}));

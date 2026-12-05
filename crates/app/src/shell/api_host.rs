@@ -71,6 +71,9 @@ impl ApiHost {
     }
 }
 
+#[cfg(test)]
+pub(crate) static ONE_API_SERVER_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl Drop for ApiHost {
     fn drop(&mut self) {
         self.enabled.store(false, Ordering::Relaxed);
@@ -209,6 +212,7 @@ mod tests {
     }
     #[test]
     fn a_client_on_the_socket_runs_an_action_and_starts_the_move_tool_in_the_app() {
+        let _one_server = super::ONE_API_SERVER_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         use kelvin_api::kiapi::board::commands as bc;
         use kelvin_api::kiapi::common::ApiStatusCode;
         use kelvin_api::kiapi::common::commands as cmd;
@@ -246,6 +250,7 @@ mod tests {
 
     #[test]
     fn a_move_that_a_client_starts_is_staged_in_its_commit_and_becomes_one_undo_entry_when_the_commit_ends() {
+        let _one_server = super::ONE_API_SERVER_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         use kelvin_api::kiapi::board::commands as bc;
         use kelvin_api::kiapi::common::ApiStatusCode;
         use kelvin_api::kiapi::common::commands as cmd;

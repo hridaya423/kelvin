@@ -512,7 +512,7 @@ impl State {
             Ok((diff, _)) if diff.is_empty() => {
                 let _ = reply.send(Ok(match named {
                     Some(out) => {
-                        let unchanged = Edited { revision: engine.revision(), applied: false, description: describe(&calls), added: 0, changed: 0, removed: 0, unrouted: None, items: Vec::new(), output: Vec::new(), next: Vec::new() };
+                        let unchanged = Edited { revision: engine.revision(), applied: false, description: describe(&calls), warnings: Vec::new(), added: 0, changed: 0, removed: 0, unrouted: None, items: Vec::new(), output: Vec::new(), next: Vec::new() };
                         json!({ "text": out.text(&unchanged, &[]) })
                     }
                     None => json!({ "diff": diff }),

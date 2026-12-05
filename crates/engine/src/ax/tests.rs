@@ -531,3 +531,60 @@ fn an_updated_scene_equals_a_full_one_on_large_boards() {
     updated_equals_full("cm5_minima", "CM5_MINIMA_3", ["U405", "R704"]);
     updated_equals_full("openair-max", "One-Air-Max", ["C13", "NTC1"]);
 }
+
+#[test]
+fn an_updated_scene_checks_again_the_items_that_its_own_net_update_moved_to_another_net() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue23550", "issue23550", "qa-issue23550")).unwrap();
+    let steps = serde_json::json!([
+        [{ "command": "item.move", "args": { "ids": ["id:bcb0a3ef-105a-4bff-817d-e550b26f9f58"], "dx": -0.571, "dy": 0.855 } }],
+        [{ "command": "item.move", "args": { "ids": ["id:72e41427-c38b-4d4d-a904-f2a7c4ede6e4"], "dx": -0.481, "dy": 0.595 } }, { "command": "zone.fill_dirty", "args": {} }],
+        [{ "command": "item.set", "args": { "id": "id:694f0df2-9740-43b3-90dd-69d7b5373889", "property": "Layer", "value": "B.Cu" } }]
+    ]);
+    let without_outline = |scene: &Scene| {
+        let mut found = markers(scene);
+        found.retain(|marker| marker.0 != "invalid_outline");
+        found
+    };
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    for (step, calls) in steps.as_array().unwrap().iter().enumerate() {
+        edited(&mut engine, calls.clone());
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "step {step}: the scene was rebuilt whole");
+        assert_eq!(without_outline(&updated), without_outline(&full), "step {step}");
+        base = updated;
+    }
+}
+
+fn zone_pair_with_vias(name: &str, vias: &[(f64, f64)]) -> PathBuf {
+    let zone = |net: &str, layer: &str, x: i32, uuid: &str| {
+        let pts = format!("(pts (xy {x} 20) (xy {} 20) (xy {} 30) (xy {x} 30))", x + 10, x + 10);
+        format!("(zone (net \"{net}\") (layer \"{layer}\") (uuid \"{uuid}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon {pts}) (filled_polygon (layer \"{layer}\") {pts}))")
+    };
+    let mut added = vec![zone("VCC", "F.Cu", 300, "cccccccc-0000-4000-8000-0000000000a1"), zone("GND", "B.Cu", 305, "cccccccc-0000-4000-8000-0000000000a2")];
+    added.extend(vias.iter().enumerate().map(|(index, (x, y))| format!("(via (at {x} {y}) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (uuid \"cccccccc-0000-4000-8000-0000000001{index:02}\"))")));
+    changed(&copied("pic_programmer", "pic_programmer"), name, &added.join("\n"), "(version 1)\n")
+}
+
+fn zone_renamed(engine: &mut Engine) -> Edited {
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.set", "args": { "id": "id:cccccccc-0000-4000-8000-0000000000a1", "property": "Name", "value": "renamed" } }])).unwrap();
+    edit(engine, &calls, false, crate::core::Author::Human).unwrap()
+}
+
+#[test]
+fn an_edit_warns_of_a_via_that_a_zone_gave_another_net_though_no_call_named_it() {
+    let mut engine = Engine::open(&zone_pair_with_vias("one-via", &[(307.0, 25.0)])).unwrap();
+    let reply = zone_renamed(&mut engine);
+    assert_eq!(reply.warnings, vec!["via GND (id:cccccccc-0000-4000-8000-000000000100) changed net from GND to VCC, though no call named it".to_owned()]);
+    assert!(serde_json::to_string(&reply).unwrap().contains("\"warnings\":[\"via GND"));
+}
+
+#[test]
+fn an_edit_lists_the_first_net_changes_and_counts_the_rest() {
+    let vias: Vec<(f64, f64)> = (0..25).map(|index| (305.5 + f64::from(index % 5), 21.0 + f64::from(index / 5) * 2.0)).collect();
+    let mut engine = Engine::open(&zone_pair_with_vias("many-vias", &vias)).unwrap();
+    let reply = zone_renamed(&mut engine);
+    assert_eq!(reply.warnings.len(), LISTED_CHANGES + 1, "{:#?}", reply.warnings);
+    assert_eq!(reply.warnings.last().unwrap(), "and 5 more items changed net");
+}

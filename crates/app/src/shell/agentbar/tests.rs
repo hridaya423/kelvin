@@ -89,12 +89,14 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
     let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
     assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
     assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
-    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "default_permissions=\"kelvin\"", "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}"] {
+    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "default_permissions=\"kelvin\"", if cfg!(unix) { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}" } else { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}" }] {
         assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
     }
     assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
     assert!(codex.args.iter().any(|arg| arg == "--ignore-user-config"), "the user's own MCP servers and sandbox_mode stay out: {:?}", codex.args);
     assert!(codex.env.iter().any(|(key, _)| key == "CODEX_HOME"), "Codex finds its own login");
+    let in_home = agents::Agent { program: PathBuf::from("/home/u/codex"), ..agent(Like::Codex) }.launch(&ask(None), vars());
+    assert!(!in_home.args.iter().any(|arg| arg.contains("\"/home/u\"=")), "a program in the home folder does not open the home folder: {:?}", in_home.args);
     let fresh = agent(Like::Codex).launch(&ask(None), vars());
     assert!(fresh.stdin.starts_with(agents::BRIEF) && fresh.stdin.ends_with("-5V rail: move U1"), "a new codex session gets the brief with the prompt");
     let droid = agent(Like::Droid).launch(&ask(None), vars());

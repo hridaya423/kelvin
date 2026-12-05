@@ -13,6 +13,7 @@ const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ",
 const PASSED_PREFIX: &str = "LC_";
 const CODEX_OFF: [&str; 11] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
 const CODEX_TOOL_TIMEOUT_SEC: u32 = 86_400;
+const SHARED_TEMP: [&str; 3] = ["/tmp", "/private/tmp", "/var/tmp"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -217,6 +218,7 @@ impl Agent {
         let port = ask.port.to_string();
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
+        let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
         let mut env = passed_env(self.like, vars);
         env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own == key));
         env.extend(self.env.iter().cloned());
@@ -237,12 +239,19 @@ impl Agent {
             Like::Codex => {
                 let mut readable = vec![work.clone()];
                 for dir in [self.program.parent().map(Path::to_path_buf), std::fs::canonicalize(&self.program).ok().and_then(|path| path.parent().map(Path::to_path_buf))].into_iter().flatten() {
+                    if home.as_ref() == Some(&dir) {
+                        continue;
+                    }
                     let dir = dir.to_string_lossy().into_owned();
                     if !readable.contains(&dir) {
                         readable.push(dir);
                     }
                 }
-                let filesystem = readable.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))).collect::<Vec<_>>().join(",");
+                let mut filesystem: Vec<String> = readable.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))).collect();
+                if cfg!(unix) {
+                    filesystem.extend(SHARED_TEMP.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))));
+                }
+                let filesystem = filesystem.join(",");
                 let mut args = words(&["exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "--ignore-rules", "-C", &work]);
                 for feature in CODEX_OFF {
                     args.extend(words(&["--disable", feature]));

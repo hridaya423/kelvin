@@ -11,7 +11,7 @@ import time
 
 usage = """edit_corpus.py KELVIN REF_KICAD OUT '{"seeds": [1, 2, 3, 4, 5], "edits": 40, "workers": 3, "timeout": 1800, "heavy_mb": 20}' [BOARD_FILTER]
 Runs region_gate.py in edits mode on every .kicad_pcb under REF_KICAD/demos and REF_KICAD/qa/data, each on a copy in OUT/boards.
-A board whose file is larger than heavy_mb runs alone among the heavy ones. A run that has a final line is not run again.
+Boards larger than heavy_mb run one after another beside the others. A run that has a final line is not run again.
 Each run audits every scene built from a base against a full one (KELVIN_SCENE_AUDIT), so it takes about twice a plain session."""
 if len(sys.argv) < 5:
     raise SystemExit(usage)
@@ -51,7 +51,6 @@ def copy(slug, source):
     return project if os.path.exists(project) else os.path.join(target, stem + ".kicad_pcb")
 
 
-heavy = threading.Semaphore(1)
 printing = threading.Lock()
 FINAL = re.compile(r"^edits \d+, scenes from a base (\d+) .*differing from a full scene (\d+)$")
 
@@ -73,19 +72,12 @@ def run(slug, source, seed):
     if done:
         return slug, seed, done
     project = copy(slug, source)
-    weight = heavy if os.path.getsize(source) > mode.get("heavy_mb", 20) * 2**20 else None
-    if weight:
-        weight.acquire()
     started = time.time()
-    try:
-        with open(log, "w") as sink:
-            try:
-                code = subprocess.run([sys.executable, gate, kelvin, project, json.dumps({"edits": edits, "seed": seed})], stdout=sink, stderr=subprocess.STDOUT, timeout=timeout, env=dict(os.environ, KELVIN_OFFLINE="1")).returncode
-            except subprocess.TimeoutExpired:
-                code = "timeout"
-    finally:
-        if weight:
-            weight.release()
+    with open(log, "w") as sink:
+        try:
+            code = subprocess.run([sys.executable, gate, kelvin, project, json.dumps({"edits": edits, "seed": seed})], stdout=sink, stderr=subprocess.STDOUT, timeout=timeout, env=dict(os.environ, KELVIN_OFFLINE="1")).returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
     result = outcome(log) or (("timeout",) if code == "timeout" else ("failed", open(log, errors="replace").read().strip().splitlines()[-1:] or [f"exit {code}"]))
     with printing:
         print(f"{slug} seed {seed}: {result} in {time.time() - started:.0f} s", flush=True)
@@ -93,11 +85,15 @@ def run(slug, source, seed):
 
 
 jobs = [(slug, source, seed) for slug, source in boards for seed in seeds]
-jobs.sort(key=lambda job: -os.path.getsize(job[1]))
+is_heavy = lambda job: os.path.getsize(job[1]) > mode.get("heavy_mb", 20) * 2**20
+heavy, light = [job for job in jobs if is_heavy(job)], [job for job in jobs if not is_heavy(job)]
 results = collections.defaultdict(dict)
-with concurrent.futures.ThreadPoolExecutor(mode.get("workers", 3)) as pool:
-    for slug, seed, result in pool.map(lambda job: run(*job), jobs):
-        results[slug][seed] = result
+with concurrent.futures.ThreadPoolExecutor(1) as alone, concurrent.futures.ThreadPoolExecutor(max(1, mode.get("workers", 3) - 1)) as pool:
+    done = [alone.submit(lambda: [run(*job) for job in heavy])] + [pool.submit(run, *job) for job in light]
+    for future in done:
+        outcome_of = future.result()
+        for slug, seed, result in outcome_of if isinstance(outcome_of, list) else [outcome_of]:
+            results[slug][seed] = result
 
 table = []
 for slug, _ in boards:

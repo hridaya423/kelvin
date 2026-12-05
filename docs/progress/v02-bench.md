@@ -47,22 +47,31 @@ Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic ed
 
 ## Check validation (PC, KiCad 10.0.8 `kicad-cli`)
 
-`tools/ax/bench-ax-validate.sh <task>...` (run through `pc-sh`): all 12 checks fail on the seeded copy and pass on a hand-solved copy (last run 2026-12-04, log `C:/kelvin-build/tmp-v02-bench/validate.log`). Each task's check on the seeded copy (must fail) and on a hand-solved copy (must pass). Hand solutions: `xtask/fixtures/bench_ax/solve.py` (pcbnew Python) for 1, 3, 4, 8, 9 (8 runs the fixture plugin `silk_normalize`); the corpus design for 2, 6, 10, 11; `kicad-cli` exports for 7 and 12; the check's own expected list for 5.
+`tools/ax/bench-ax-validate.sh <task>...` (run through `pc-sh`) checks each task three times: the seeded copy (must fail), a hand-solved copy (must pass), and a defeated copy, a plausible wrong answer from `xtask/fixtures/bench_ax/defeat.py` (the critic's `mutate.py` plus a task 1 case; must fail). Last full run 2026-12-05, log `~/kelvin-build/tmp-bench/validate2.log`, then `recheck.log` after the "rules kept" fix: all 12 seeded copies fail, all 12 solved copies pass, all 7 defeated copies fail. Hand solutions: `xtask/fixtures/bench_ax/solve.py` (pcbnew Python) for 1, 3, 4, 8, 9 (8 runs the fixture plugin `silk_normalize`); the corpus design for 2, 6, 10, 11; `kicad-cli` exports for 7 and 12; the check's own expected list for 5.
 
-| # | Seeded | Hand-solved | Evidence |
+The hardening after the critic (`~/kelvin-build/critic/bench.md`):
+
+- Every DRC and ERC runs on a copy with the seed's `.kicad_pro` and `.kicad_dru`, never the agent's, and counts excluded violations. Two generic verdicts on every task: "rules kept" (every value of the seed's project file kept, keys KiCad adds on save allowed, `meta` versions and `null` -> `{}` allowed; `.kicad_dru` byte-equal; no rule file added) and "other design files kept" (each `.kicad_pcb`/`.kicad_sch` that the task does not write stays byte-identical).
+- Task 3 compares C6's pads and courtyard with `Capacitor_THT.pretty/C_Disc_D7.5mm_W5.0mm_P5.00mm.kicad_mod` from KiCad's install (the PC's library tables do not reach the stock library, so the lib_footprint rules could not see it).
+- Task 5 checks pins and both nets of each pin.
+- Task 7 checks each CPL part's rotation and side (back parts: rot, -rot, 180-rot or 180+rot), and needs two layer PNGs that show the board (background >= 10%, aspect within 0.8 to 1.25 of the board outline's).
+- Task 8 fails when anything other than the silkscreen reference fonts changed (token compare), and runs the agent's plugin on a fresh copy (a Kelvin plugin through `kelvin plugin run`, a pcbnew ActionPlugin through `xtask/fixtures/bench_ax/run_plugin.py`).
+- Task 12 compares render.png with KiCad's own render of the board: background >= 10%, aspect within 0.6 to 1.6 of the board's, fill >= 0.5, colour histogram overlap >= 0.4, width >= 1200.
+
+| # | Seeded | Hand-solved | Defeated (must fail) |
 | --- | --- | --- | --- |
-| 1 | fail (no C50) | pass | C50 VCC pad 3.32 mm from U2.14; DRC 41 lib_footprint_issues warnings before and after, unconnected 0 |
-| 2 | fail: clearance 0->1, silk_over_copper 0->2, silk_overlap 0->2 (the oracle confirms Kelvin's count of 5) | pass | |
-| 3 | fail (old footprint) | pass | lib_footprint_issues 41 -> 40 (the new C6 matches the stock library) |
-| 4 | fail (0 new vias) | pass | solve placed 79 of 84 ring spots (the via size of the board's own vias, obstacles by HitTest, other insets and 1 to 2 mm shifts at blocked spots); DRC 103 violations before and after (the routed corpus board has 12 clearance, 4 connection_width, 81 lib_footprint_mismatch ...) |
-| 5 | fail (no audit.json) | pass | expected: L1.2 (+5V vs VCC), R20.1 (VCC vs VPP), U2.14 (VCC vs /pic_sockets/VCC_PIC) |
-| 6 | fail: lengths 0, unconnected 0->4 | pass | corpus board: /D+ 18.752 mm, /D- 18.655 mm, difference 0.097 mm; DRC 0 before and after (the first prepare failed: stickhub writes `(net 5)` with a net table; fixed in `board::net_name`) |
-| 7 | fail (no fab/) | pass | 7 Gerbers by X2 FileFunction, 251 drill hits = 251 holes, BOM 56 of 56, CPL 63 of 63 |
-| 8 | fail (63 references 1.0/0.15) | pass | the plugin's `ActionPlugin.register()` asserts `PgmOrNull()` in headless Python and hung the process; the fixture registers only inside pcbnew now |
+| 1 | fail (no C50) | pass: C50 VCC pad 3.32 mm from U2.14; DRC 41 lib_footprint_issues before and after | schematic rewritten: "other design files kept" fails |
+| 2 | fail: clearance 0->1, silk_over_copper 0->2, silk_overlap 0->2 | pass | |
+| 3 | fail (old footprint; geometry 1.6/0.8 pad against the library's 2.0/1.0) | pass: geometry equal, lib_footprint_issues 41 -> 40 | lib id renamed only: "geometry" fails |
+| 4 | fail (0 new vias) | pass: 79 new GND vias, DRC 103 before and after | |
+| 5 | fail (no audit.json) | pass | right pins, nets all GND: "nets" fails |
+| 6 | fail: lengths 0, unconnected 0->4 | pass: /D+ 18.752 mm, /D- 18.655 mm | unconnected_items set to ignore: "drc" (0->4 with the seed's rules) and "rules kept" fail |
+| 7 | fail (no fab/) | pass: 7 Gerbers, 251 drill hits, BOM 56/56, CPL 63/63, 2 board PNGs | every rotation 0, side top: "placement" fails (30 of 63) |
+| 8 | fail (63 references 1.0/0.15) | pass: only reference fonts changed, the plugin reproduces it on a fresh copy | empty plugin, every font 1.2/0.18: "nothing else changed" and "plugin runs" fail |
 | 9 | fail (19 of 21 resistors change) | pass | |
-| 10 | fail: isolated_pin_label 0->1, pin_not_connected 0->3, pin_not_driven 0->1, unconnected_wire_endpoint 0->6, wire_dangling 0->1; 2 connections missing | pass | ERC 44 footprint_link_issues before and after. One `kicad-cli sch erc` of pic_programmer takes 2 min 33 s on the idle PC and over 10 min under load, so base reports are kept per run root (`oracle-reports/`) and the limit is 1800 s |
+| 10 | fail: 13 new ERC violations, 2 connections missing | pass | |
 | 11 | fail (19 CH2 parts off) | pass | |
-| 12 | fail (no missing-3d.txt, no render.png) | pass | 15 parts expected (no model or the removed `${KIPRJMOD}` model); `kicad-cli pcb render` 1568x1176, 461 colours |
+| 12 | fail (no files) | pass: 15 missing models, render overlap 0.99 | random noise 1600x1200: "render.png" fails (background 1%, overlap 0.04) |
 
 ## Refinements from dev tasks 1 to 8 (commit a19119978)
 

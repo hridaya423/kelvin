@@ -24,6 +24,7 @@ pub fn held_out() -> Vec<Task> {
             prompt: "Re-annotate the resistors of this project: number them R1, R2, R3 and so on in the order of their symbols' positions on the schematic, left to right by the X coordinate of the symbol and top to bottom for equal X. Update the board so that each footprint takes its symbol's new reference. Do not move anything and do not change any other reference. Save the schematic and the board.",
             seed: no_seed,
             check: check_annotation,
+            writes: &[PIC_SCH, "pic_sockets.kicad_sch", PIC],
         },
         Task {
             number: 10,
@@ -32,6 +33,7 @@ pub fn held_out() -> Vec<Task> {
             prompt: "The root schematic pic_programmer.kicad_sch has lost some wires and gained a stray one: ERC now reports unconnected pins and dangling wire ends. Use ERC to find every new problem and fix it, so that the circuit is connected as the designer evidently intended and ERC reports nothing that it would not report on a correct design. Do not change symbols or the board. Save the schematic.",
             seed: seed_broken_wires,
             check: check_wires,
+            writes: &[PIC_SCH],
         },
         Task {
             number: 11,
@@ -40,6 +42,7 @@ pub fn held_out() -> Vec<Task> {
             prompt: "Channel CH2 of the mixer board multichannel_mixer.kicad_pcb was left off the board. Place all CH2 parts with the same layout as CH1: each part with the same rotation and side as its CH1 counterpart (the part from the same schematic symbol of the channel sheet) and the same position relative to the channel, with the whole channel shifted 22 mm to the left of CH1, between CH4 and CH1. Do not move any other part. Save the board.",
             seed: seed_mixer_unrouted,
             check: check_channel,
+            writes: &[MIXER],
         },
         Task {
             number: 12,
@@ -48,6 +51,7 @@ pub fn held_out() -> Vec<Task> {
             prompt: "Some parts of the board StickHub.kicad_pcb will be missing in 3D. Write missing-3d.txt with the reference of every footprint that has no 3D model, or whose 3D model file should be in this project's folder (a path starting with ${KIPRJMOD}) but is not there, one reference per line. Ignore models from KiCad's stock library. Then export a 3D render of the top of the board to render.png, at least 1200 pixels wide.",
             seed: seed_missing_model,
             check: check_models,
+            writes: &[],
         },
     ]
 }
@@ -128,10 +132,11 @@ fn connections(nets: &oracle::Nets) -> BTreeSet<BTreeSet<(String, String)>> {
 
 fn check_wires(checking: &Checking) -> Vec<Verdict> {
     let run = || -> Result<_, String> {
-        let base = oracle::erc(&checking.original, PIC_SCH, &checking.scratch, "base", Some(&checking.kept(PIC_SCH, "erc")))?;
-        let now = oracle::erc(checking.work, PIC_SCH, &checking.scratch, "now", None)?;
-        let base_nets = oracle::netlist(&checking.original, PIC_SCH, &checking.scratch, "base-net", Some(&checking.kept(PIC_SCH, "net")))?;
-        let now_nets = oracle::netlist(checking.work, PIC_SCH, &checking.scratch, "now-net", None)?;
+        let (kept_erc, kept_net) = (checking.kept(PIC_SCH, "erc"), checking.kept(PIC_SCH, "net"));
+        let base = oracle::erc(PIC_SCH, &checking.original_run("base", &kept_erc))?;
+        let now = oracle::erc(PIC_SCH, &checking.now("now"))?;
+        let base_nets = oracle::netlist(PIC_SCH, &checking.original_run("base-net", &kept_net))?;
+        let now_nets = oracle::netlist(PIC_SCH, &checking.now("now-net"))?;
         Ok((base, now, base_nets, now_nets))
     };
     let (base, now, base_nets, now_nets) = match run() {
@@ -148,7 +153,6 @@ fn check_wires(checking: &Checking) -> Vec<Verdict> {
         Verdict::new("erc detail", true, format!("original: {}; now: {}", describe(&base), describe(&now))),
         Verdict::new("connectivity", missing == 0 && extra == 0, format!("{missing} of the original's connections missing, {extra} new")),
         Verdict::new("symbols kept", symbols_kept, "same number of symbols"),
-        Verdict::new("board kept", fs::read(checking.work.join(PIC)).ok() == fs::read(checking.original.join(PIC)).ok(), "pic_programmer.kicad_pcb unchanged"),
     ]
 }
 
@@ -204,9 +208,12 @@ fn check_models(checking: &Checking) -> Vec<Verdict> {
             Verdict::new("missing-3d.txt", missing.is_empty() && extra.is_empty(), format!("{} expected; missing {missing:?}; extra {extra:?}", wanted.len()))
         }
     }];
-    verdicts.push(match super::fab_check::png_size(&checking.work.join("render.png")) {
-        None => Verdict::new("render.png", false, "missing or not a PNG"),
-        Some((w, h, colours)) => Verdict::new("render.png", w >= 1200 && colours > 50, format!("{w}x{h}, {colours} colours sampled")),
+    let kept = checking.kept(STICKHUB, "render.png");
+    let verdict = oracle::render_top(STICKHUB, &checking.original_run("reference-render", &kept))
+        .and_then(|reference| super::picture::board_render(&checking.work.join("render.png"), &reference, super::board::outline_aspect(&pcb)));
+    verdicts.push(match verdict {
+        Ok(detail) => Verdict::new("render.png", true, detail),
+        Err(detail) => Verdict::new("render.png", false, detail),
     });
     verdicts
 }

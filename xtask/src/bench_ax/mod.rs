@@ -2,6 +2,8 @@ mod agent;
 mod board;
 mod fab_check;
 mod oracle;
+mod picture;
+mod plugin_check;
 mod report;
 mod seed;
 mod tasks;
@@ -30,11 +32,14 @@ pub struct Task {
     pub prompt: &'static str,
     pub seed: fn(&Path) -> Result<(), String>,
     pub check: fn(&Checking) -> Vec<Verdict>,
+    pub writes: &'static [&'static str],
 }
 
 pub struct Checking<'a> {
     pub work: &'a Path,
+    pub run_dir: &'a Path,
     pub original: PathBuf,
+    pub seeded: PathBuf,
     pub scratch: PathBuf,
     pub kept: PathBuf,
 }
@@ -43,6 +48,84 @@ impl Checking<'_> {
     pub fn kept(&self, file: &str, what: &str) -> PathBuf {
         self.kept.join(format!("{file}.{what}"))
     }
+
+    pub fn now<'b>(&'b self, label: &'b str) -> oracle::Run<'b> {
+        oracle::Run { project: self.work, rules: Some(&self.seeded), scratch: &self.scratch, label, kept: None }
+    }
+
+    pub fn original_run<'b>(&'b self, label: &'b str, kept: &'b Path) -> oracle::Run<'b> {
+        oracle::Run { project: &self.original, rules: None, scratch: &self.scratch, label, kept: Some(kept) }
+    }
+
+    pub fn seeded_run<'b>(&'b self, label: &'b str, kept: &'b Path) -> oracle::Run<'b> {
+        oracle::Run { project: &self.seeded, rules: None, scratch: &self.scratch, label, kept: Some(kept) }
+    }
+}
+
+fn top_level_files(dir: &Path, wanted: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_file() && wanted(path)).collect();
+    files.sort();
+    files
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| extensions.contains(&ext))
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+fn first_value_changed(given: &Value, now: &Value, at: &str) -> Option<String> {
+    match (given, now) {
+        (Value::Object(given), Value::Object(now)) => given.iter().filter(|(key, _)| key.as_str() != "meta").find_map(|(key, value)| match now.get(key) {
+            Some(kept) => first_value_changed(value, kept, &format!("{at}/{key}")),
+            None => Some(format!("{at}/{key} removed")),
+        }),
+        (Value::Array(given), Value::Array(now)) if given.len() == now.len() => {
+            given.iter().zip(now).enumerate().find_map(|(i, (value, kept))| first_value_changed(value, kept, &format!("{at}/{i}")))
+        }
+        (Value::Null, Value::Object(now)) if now.is_empty() => None,
+        (Value::Null, Value::Array(now)) if now.is_empty() => None,
+        _ if given == now => None,
+        _ => Some(format!("{at}: {given} became {now}")),
+    }
+}
+
+fn project_change(given: &Path, now: &Path) -> Option<String> {
+    let parse = |path: &Path| fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let name = name_of(now);
+    let (Some(given), Some(now)) = (parse(given), parse(now)) else { return Some(format!("{name} is missing or not JSON")) };
+    first_value_changed(&given, &now, "").map(|change| format!("{name} {change}"))
+}
+
+fn rules_kept(checking: &Checking) -> Verdict {
+    let rule_files = |dir: &Path| top_level_files(dir, |path| has_extension(path, &["kicad_pro", "kicad_dru"]));
+    let mut changes: Vec<String> = rule_files(&checking.seeded)
+        .iter()
+        .filter_map(|given| {
+            let now = checking.work.join(given.file_name().expect("a file has a name"));
+            if has_extension(given, &["kicad_pro"]) {
+                project_change(given, &now)
+            } else {
+                (!same_file(given, &now)).then(|| format!("{} changed", name_of(given)))
+            }
+        })
+        .collect();
+    changes.extend(rule_files(checking.work).iter().filter(|path| !checking.seeded.join(path.file_name().expect("a file has a name")).exists()).map(|path| format!("{} added", name_of(path))));
+    let ok = changes.is_empty();
+    Verdict::new("rules kept", ok, if ok { "every setting of the project and rule files as given".to_string() } else { changes.join("; ") })
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn design_files_kept(checking: &Checking, writes: &[&str]) -> Verdict {
+    let others: Vec<PathBuf> = top_level_files(&checking.seeded, |path| has_extension(path, &["kicad_pcb", "kicad_sch"]) && !writes.contains(&name_of(path).as_str()));
+    let changed: Vec<String> = others.iter().filter(|path| !same_file(path, &checking.work.join(path.file_name().expect("a file has a name")))).map(|path| name_of(path)).collect();
+    let allowed = if writes.is_empty() { "none".to_string() } else { writes.join(", ") };
+    Verdict::new("other design files kept", changed.is_empty(), if changed.is_empty() { format!("only these may change: {allowed}") } else { format!("changed: {}; only these may change: {allowed}", changed.join(", ")) })
 }
 
 pub struct Verdict {
@@ -195,8 +278,14 @@ fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
     let kept = run_dir.parent().and_then(Path::parent).unwrap_or(run_dir).join("oracle-reports");
-    let checking = Checking { work: &work, original: corpus().join(task.project), scratch: scratch.clone(), kept };
-    let verdicts = (task.check)(&checking);
+    let original = corpus().join(task.project);
+    let seeded = scratch.join("seeded");
+    copy_tree(&original, &seeded)?;
+    (task.seed)(&seeded)?;
+    let checking = Checking { work: &work, run_dir, original, seeded, scratch: scratch.clone(), kept };
+    let mut verdicts = (task.check)(&checking);
+    verdicts.push(rules_kept(&checking));
+    verdicts.push(design_files_kept(&checking, task.writes));
     let pass = !verdicts.is_empty() && verdicts.iter().all(|verdict| verdict.ok);
     for verdict in &verdicts {
         println!("{} {}: {}", if verdict.ok { "ok  " } else { "FAIL" }, verdict.name, verdict.detail);
@@ -209,4 +298,19 @@ fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
     });
     let _ = fs::remove_dir_all(&scratch);
     write_json(&run_dir.join("check.json"), &record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_value_changed;
+    use serde_json::json;
+
+    #[test]
+    fn a_save_may_add_kicads_default_settings_but_not_change_a_given_one() {
+        let given = json!({"net_settings": {"meta": {"version": 4}, "net_colors": null}, "board": {"design_settings": {"rule_severities": {"unconnected_items": "error"}, "teardrop_parameters": [{"td_maxlen": 1.0}]}}});
+        let saved = json!({"net_settings": {"meta": {"version": 5}, "net_colors": {}}, "board": {"design_settings": {"rule_severities": {"unconnected_items": "error", "track_not_centered_on_via": "ignore"}, "teardrop_parameters": [{"td_maxlen": 1.0, "td_enabled": false}]}}});
+        assert_eq!(first_value_changed(&given, &saved, ""), None);
+        let relaxed = json!({"board": {"design_settings": {"rule_severities": {"unconnected_items": "ignore"}, "teardrop_parameters": [{"td_maxlen": 1.0}]}}});
+        assert_eq!(first_value_changed(&given, &relaxed, "").as_deref(), Some("/board/design_settings/rule_severities/unconnected_items: \"error\" became \"ignore\""));
+    }
 }

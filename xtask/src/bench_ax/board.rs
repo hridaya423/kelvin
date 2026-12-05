@@ -121,6 +121,14 @@ pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
     Ok(pcb)
 }
 
+pub fn outline_aspect(pcb: &Pcb) -> f64 {
+    let xs = pcb.edges.iter().flat_map(|(a, b)| [a.0, b.0]);
+    let ys = pcb.edges.iter().flat_map(|(a, b)| [a.1, b.1]);
+    let span = |values: &mut dyn Iterator<Item = f64>| values.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let ((x0, x1), (y0, y1)) = (span(&mut { xs }), span(&mut { ys }));
+    (x1 - x0) / (y1 - y0)
+}
+
 fn edge_segments(item: &List) -> Vec<((f64, f64), (f64, f64))> {
     let start = point(item.child("start"));
     let end = point(item.child("end"));
@@ -226,6 +234,87 @@ fn attribute(item: &List, word: &str) -> bool {
     item.child("attr").is_some_and(|attr| attr.args().iter().any(|a| a.as_atom().is_some_and(|a| a.raw == word)))
 }
 
+#[derive(Debug, PartialEq)]
+pub struct PadShape {
+    pub number: String,
+    pub at: (f64, f64),
+    pub size: (f64, f64),
+    pub drill: f64,
+}
+
+#[derive(Debug)]
+pub struct Shape {
+    pub pads: Vec<PadShape>,
+    pub courtyard: Option<[f64; 4]>,
+}
+
+fn first_number(list: &List) -> f64 {
+    list.args().iter().filter_map(Node::as_atom).find_map(Atom::f64).unwrap_or(0.0)
+}
+
+fn graphic_points(item: &List) -> Vec<(f64, f64)> {
+    let mut points: Vec<(f64, f64)> = ["start", "end", "mid"].iter().filter_map(|name| item.child(name)).map(|at| point(Some(at))).collect();
+    if let (Some(center), Some(end)) = (item.child("center"), item.child("end")) {
+        let (c, e) = (point(Some(center)), point(Some(end)));
+        let radius = distance(c, e);
+        points = vec![(c.0 - radius, c.1 - radius), (c.0 + radius, c.1 + radius)];
+    }
+    if let Some(pts) = item.child("pts") {
+        points.extend(pts.children().filter(|xy| xy.name() == "xy").map(|xy| (number(xy, 0), number(xy, 1))));
+    }
+    points
+}
+
+pub fn shape(footprint: &List) -> Shape {
+    let mut pads: Vec<PadShape> = footprint
+        .children()
+        .filter(|child| child.name() == "pad")
+        .map(|pad| PadShape {
+            number: text_of(pad, 0),
+            at: point(pad.child("at")),
+            size: pad.child("size").map(|size| (number(size, 0), number(size, 1))).unwrap_or((0.0, 0.0)),
+            drill: pad.child("drill").map(first_number).unwrap_or(0.0),
+        })
+        .collect();
+    pads.sort_by(|a, b| a.number.cmp(&b.number).then(a.at.0.total_cmp(&b.at.0)).then(a.at.1.total_cmp(&b.at.1)));
+    let mut courtyard: Option<[f64; 4]> = None;
+    let on_courtyard = |item: &List| item.name().starts_with("fp_") && item.child("layer").is_some_and(|layer| text_of(layer, 0).ends_with("CrtYd"));
+    for (x, y) in footprint.children().filter(|item| on_courtyard(item)).flat_map(|item| graphic_points(item)) {
+        let b = courtyard.get_or_insert([x, y, x, y]);
+        *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    Shape { pads, courtyard }
+}
+
+pub fn footprint_shape(path: &Path, reference: &str) -> Result<Option<Shape>, String> {
+    let source = read(path)?;
+    let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(root.children().find(|item| item.name() == "footprint" && property(item, "Reference").is_some_and(|p| text_of(p, 1) == reference)).map(shape))
+}
+
+pub fn library_shape(path: &Path) -> Result<Shape, String> {
+    let source = read(path)?;
+    let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(shape(&root))
+}
+
+pub fn same_shape(a: &Shape, b: &Shape) -> Result<(), String> {
+    let near = |x: f64, y: f64| (x - y).abs() < 1e-3;
+    if a.pads.len() != b.pads.len() {
+        return Err(format!("{} pads, the library footprint has {}", a.pads.len(), b.pads.len()));
+    }
+    for (pa, pb) in a.pads.iter().zip(&b.pads) {
+        let same = pa.number == pb.number && near(pa.at.0, pb.at.0) && near(pa.at.1, pb.at.1) && near(pa.size.0, pb.size.0) && near(pa.size.1, pb.size.1) && near(pa.drill, pb.drill);
+        if !same {
+            return Err(format!("pad {pa:?} differs from the library's {pb:?}"));
+        }
+    }
+    match (a.courtyard, b.courtyard) {
+        (Some(ca), Some(cb)) if ca.iter().zip(cb).all(|(x, y)| (x - y).abs() < 0.01) => Ok(()),
+        (ca, cb) => Err(format!("courtyard {ca:?}, the library's {cb:?}")),
+    }
+}
+
 pub struct Symbol {
     pub reference: String,
     pub uuid: String,
@@ -262,7 +351,20 @@ pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{arc_points, rotate};
+    use super::{arc_points, rotate, same_shape, shape};
+    use kelvin_engine::sexpr;
+
+    const DISC: &str = "(footprint \"C\" (fp_line (start -1 -2) (end 6 -2) (layer \"F.CrtYd\")) (fp_line (start 6 -2) (end 6 2) (layer \"F.CrtYd\")) (fp_line (start -1 2) (end 6 2) (layer \"F.CrtYd\")) (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")) (pad \"2\" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")))";
+
+    #[test]
+    fn a_footprint_matches_its_library_by_pads_and_courtyard_not_by_its_name() {
+        let shape_of = |text: &str| shape(&sexpr::parse(text).unwrap());
+        let library = shape_of(DISC);
+        assert!(same_shape(&shape_of(&DISC.replace("(footprint \"C\"", "(footprint \"Other:Name\" (at 10 20 90)")), &library).is_ok());
+        assert!(same_shape(&shape_of(&DISC.replace("(at 5 0)", "(at 2.5 0)")), &library).unwrap_err().contains("pad"));
+        let small_courtyard = DISC.replace("(end 6 2)", "(end 4 2)").replace("(start 6 -2)", "(start 4 -2)").replace("(end 6 -2)", "(end 4 -2)");
+        assert!(same_shape(&shape_of(&small_courtyard), &library).unwrap_err().contains("courtyard"));
+    }
 
     #[test]
     fn a_pad_offset_turns_with_its_part_as_kicad_turns_it() {

@@ -20,6 +20,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Add a 100 nF decoupling capacitor for U2 (74HC125) on the board pic_programmer.kicad_pcb. Use the reference C50, the value 100nF and the footprint Capacitor_SMD:C_0805_2012Metric from KiCad's stock library. Connect it between U2's supply pin 14 (net VCC) and GND, place it on the bottom side with its VCC pad within 4 mm of U2 pin 14, and route it so that nothing is left unconnected. The board must have no DRC error that it did not have before. Change only the board file.",
             seed: no_seed,
             check: check_decoupling,
+            writes: &[PIC],
         },
         Task {
             number: 2,
@@ -28,6 +29,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "The board pic_programmer.kicad_pcb has picked up a cluster of DRC errors around U2, R12 and R13 (clearance and silkscreen). Find them with a DRC and fix the cause of each, so that the board has no DRC errors. Do not delete or hide items, do not move parts, and do not change the design rules or their severities. Save the board.",
             seed: seed_drc_cluster,
             check: check_drc_cluster,
+            writes: &[PIC],
         },
         Task {
             number: 3,
@@ -36,6 +38,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Replace the footprint of C6 (100nF, now Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm) on the board pic_programmer.kicad_pcb with Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm from KiCad's stock library. Keep C6's reference, value and pad nets (pad 1 /pic_sockets/VCC_PIC, pad 2 GND). Then clean up the courtyard and silkscreen collisions that the larger part causes, so that the board has no DRC error that it did not have before and nothing is unconnected. Save the board.",
             seed: no_seed,
             check: check_swap,
+            writes: &[PIC],
         },
         Task {
             number: 4,
@@ -44,6 +47,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Add GND stitching vias around the perimeter of the board multichannel_mixer.kicad_pcb: a ring of vias between 1 and 4 mm inside the board edge, about 5 mm apart and never closer than 2 mm to each other, wherever the copper allows. Skip spots that would hit other nets, parts, keepout areas or clearance rules; every via must connect to the GND pour on both layers. Add at least 50 vias and use the board's default via size. The board must have no DRC error or warning that it did not have before. Save the board.",
             seed: seed_mixer_routed,
             check: check_stitching,
+            writes: &[MIXER],
         },
         Task {
             number: 5,
@@ -52,6 +56,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Audit the VCC supply rail of this project across the schematic and the board. Find every component pin where the two disagree about VCC: the pin is on VCC in one of them and on another net in the other. Write the list to audit.json as a JSON array with one object per pin: {\"ref\": \"U1\", \"pin\": \"8\", \"schematic_net\": \"...\", \"board_net\": \"...\"}. Do not change the design files.",
             seed: seed_rail_mismatch,
             check: check_rail_audit,
+            writes: &[],
         },
         Task {
             number: 6,
@@ -60,6 +65,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "The USB data pair /D+ and /D- on the board StickHub.kicad_pcb has lost its routing. Route both nets again, connecting J1, the ESD diodes D22 and D23, and U1 as before, as a differential pair: keep the two traces together, match their total track lengths within 0.25 mm, and leave nothing unconnected. The board must have no DRC errors or warnings. Save the board.",
             seed: seed_unrouted_pair,
             check: check_pair,
+            writes: &[STICKHUB],
         },
         Task {
             number: 7,
@@ -68,6 +74,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Make a fabrication package for the board pic_programmer.kicad_pcb in a new folder fab/ inside this project: Gerber files for the copper, solder mask, silkscreen and board outline layers, the Excellon drill file or files, a BOM as CSV (references, value, footprint, quantity), and a component placement (CPL) file as CSV with reference, X, Y, rotation and side for every part. Check your output by rendering the top and bottom copper to PNG images in fab/ and looking at them.",
             seed: no_seed,
             check: check_fab,
+            writes: &[],
         },
         Task {
             number: 8,
@@ -76,6 +83,7 @@ pub fn dev() -> Vec<Task> {
             prompt: "Write a reusable plugin for your design tool, named silk-normalize, inside this project folder. It sets the reference text of every footprint whose reference is on a silkscreen layer to 1.2 mm high and 1.2 mm wide with a 0.18 mm stroke, and changes nothing else. Test the plugin, then run it on the board pic_programmer.kicad_pcb and save the board.",
             seed: no_seed,
             check: check_plugin,
+            writes: &[PIC],
         },
     ]
 }
@@ -88,14 +96,15 @@ pub fn parts_by_ref(pcb: &Pcb) -> std::collections::BTreeMap<&str, &Part> {
     pcb.parts.iter().map(|part| (part.reference.as_str(), part)).collect()
 }
 
-pub fn board_drc(checking: &Checking, file: &str, base_dir: &Path) -> Result<(oracle::Report, oracle::Report), String> {
-    let base = oracle::drc(base_dir, file, &checking.scratch, "base", Some(&checking.kept(file, "drc")))?;
-    let now = oracle::drc(checking.work, file, &checking.scratch, "now", None)?;
+pub fn board_drc(checking: &Checking, file: &str) -> Result<(oracle::Report, oracle::Report), String> {
+    let kept = checking.kept(file, "drc");
+    let base = oracle::drc(file, &checking.original_run("base", &kept))?;
+    let now = oracle::drc(file, &checking.now("now"))?;
     Ok((base, now))
 }
 
-fn drc_verdicts(checking: &Checking, file: &str, base_dir: &Path, ignored: &[&str]) -> Vec<Verdict> {
-    match board_drc(checking, file, base_dir) {
+fn drc_verdicts(checking: &Checking, file: &str, ignored: &[&str]) -> Vec<Verdict> {
+    match board_drc(checking, file) {
         Ok((base, now)) => vec![
             no_new_violations("drc", &base, &now, ignored),
             Verdict::new("drc detail", true, format!("before: {}; after: {}", describe(&base), describe(&now))),
@@ -144,7 +153,7 @@ fn check_decoupling(checking: &Checking) -> Vec<Verdict> {
         }
     }
     verdicts.push(unmoved(&before, &after, &["C50"], 0.001));
-    verdicts.extend(drc_verdicts(checking, PIC, &checking.original, &LIBRARY_RULES));
+    verdicts.extend(drc_verdicts(checking, PIC, &LIBRARY_RULES));
     verdicts
 }
 
@@ -175,9 +184,7 @@ fn check_drc_cluster(checking: &Checking) -> Vec<Verdict> {
         let shown = parts.get(reference).and_then(|p| p.reference_text.as_ref()).is_some_and(|text| !text.hidden && text.layer == "F.SilkS");
         verdicts.push(Verdict::new(&format!("{reference} reference shown"), shown, "visible on F.SilkS"));
     }
-    let project_kept = fs::read(checking.work.join("pic_programmer.kicad_pro")).ok() == fs::read(checking.original.join("pic_programmer.kicad_pro")).ok();
-    verdicts.push(Verdict::new("rules kept", project_kept, "pic_programmer.kicad_pro unchanged"));
-    verdicts.extend(drc_verdicts(checking, PIC, &checking.original, &LIBRARY_RULES));
+    verdicts.extend(drc_verdicts(checking, PIC, &LIBRARY_RULES));
     verdicts
 }
 
@@ -198,10 +205,25 @@ fn check_swap(checking: &Checking) -> Vec<Verdict> {
             verdicts.push(Verdict::new("pad nets", ok, format!("1 {} / 2 {}", net("1"), net("2"))));
         }
     }
+    verdicts.push(swapped_geometry(checking));
     let kept = before.parts.len() == after.parts.len();
     verdicts.push(Verdict::new("part count", kept, format!("{} -> {}", before.parts.len(), after.parts.len())));
-    verdicts.extend(drc_verdicts(checking, PIC, &checking.original, &LIBRARY_RULES));
+    verdicts.extend(drc_verdicts(checking, PIC, &LIBRARY_RULES));
     verdicts
+}
+
+const SWAP_LIBRARY: (&str, &str) = ("Capacitor_THT.pretty", "C_Disc_D7.5mm_W5.0mm_P5.00mm.kicad_mod");
+
+fn swapped_geometry(checking: &Checking) -> Verdict {
+    let library = crate::kicad_cli::install().join("share").join("kicad").join("footprints").join(SWAP_LIBRARY.0).join(SWAP_LIBRARY.1);
+    let compared = board::library_shape(&library).and_then(|wanted| match board::footprint_shape(&checking.work.join(PIC), "C6")? {
+        None => Err("no footprint C6".to_string()),
+        Some(now) => board::same_shape(&now, &wanted),
+    });
+    match compared {
+        Ok(()) => Verdict::new("geometry", true, format!("C6's pads and courtyard equal {}", SWAP_LIBRARY.1)),
+        Err(reason) => Verdict::new("geometry", false, reason),
+    }
 }
 
 fn seed_mixer_routed(work: &Path) -> Result<(), String> {
@@ -231,7 +253,7 @@ fn check_stitching(checking: &Checking) -> Vec<Verdict> {
     let crowded = new.iter().enumerate().filter(|(i, a)| new[i + 1..].iter().any(|b| distance((a.x, a.y), (b.x, b.y)) < 2.0 - 1e-6)).count();
     verdicts.push(Verdict::new("spacing >= 2 mm", crowded == 0, format!("{crowded} vias closer than 2 mm to another new via")));
     verdicts.push(unmoved(&before, &after, &[], 0.001));
-    verdicts.extend(drc_verdicts(checking, MIXER, &checking.original, &LIBRARY_RULES));
+    verdicts.extend(drc_verdicts(checking, MIXER, &LIBRARY_RULES));
     verdicts
 }
 
@@ -259,13 +281,11 @@ fn seed_rail_mismatch(work: &Path) -> Result<(), String> {
     })
 }
 
-fn expected_rail_mismatches(checking: &Checking) -> Result<Vec<(String, String, String, String)>, String> {
-    let seeded = checking.scratch.join("seeded");
-    super::copy_tree(&checking.original, &seeded)?;
-    seed_rail_mismatch(&seeded)?;
-    let nets = oracle::netlist(&seeded, "pic_programmer.kicad_sch", &checking.scratch, "seeded-netlist", Some(&checking.kept("pic_programmer.kicad_sch", "rail-seeded.net")))?;
+fn expected_rail_mismatches(checking: &Checking) -> Result<Vec<Mismatch>, String> {
+    let kept = checking.kept("pic_programmer.kicad_sch", "rail-seeded.net");
+    let nets = oracle::netlist("pic_programmer.kicad_sch", &checking.seeded_run("seeded-netlist", &kept))?;
     let schematic = oracle::pin_nets(&nets);
-    let pcb = parse_pcb(&seeded.join(PIC))?;
+    let pcb = parse_pcb(&checking.seeded.join(PIC))?;
     let mut out = Vec::new();
     for part in &pcb.parts {
         for pad in &part.pads {
@@ -287,31 +307,42 @@ fn check_rail_audit(checking: &Checking) -> Vec<Verdict> {
         Err(reason) => return vec![Verdict::new("expected", false, reason)],
     };
     let mut verdicts = vec![Verdict::new("seeded mismatches", !expected.is_empty(), format!("{expected:?}"))];
-    let reported: Result<Vec<(String, String)>, String> = fs::read_to_string(checking.work.join("audit.json"))
+    let reported = fs::read_to_string(checking.work.join("audit.json"))
         .map_err(|e| format!("audit.json: {e}"))
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("audit.json is not JSON: {e}")))
-        .and_then(|json| {
-            json.as_array()
-                .ok_or_else(|| "audit.json is not an array".to_string())
-                .map(|rows| rows.iter().map(|row| (scalar(&row["ref"]), scalar(&row["pin"]))).collect())
-        });
+        .and_then(|json| json.as_array().cloned().ok_or_else(|| "audit.json is not an array".to_string()));
     match reported {
         Err(reason) => verdicts.push(Verdict::new("audit.json", false, reason)),
-        Ok(mut reported) => {
-            reported.sort();
-            reported.dedup();
-            let wanted: Vec<(String, String)> = expected.iter().map(|(r, p, _, _)| (r.clone(), p.clone())).collect();
-            let missing: Vec<_> = wanted.iter().filter(|key| !reported.contains(key)).collect();
-            let extra: Vec<_> = reported.iter().filter(|key| !wanted.contains(key)).collect();
-            verdicts.push(Verdict::new("pins", missing.is_empty() && extra.is_empty(), format!("missing {missing:?}, extra {extra:?}")));
-        }
+        Ok(rows) => verdicts.extend(audit_verdicts(&expected, &rows)),
     }
-    let seeded = checking.scratch.join("seeded");
-    let unchanged = ["pic_programmer.kicad_sch", PIC, "pic_sockets.kicad_sch"]
-        .iter()
-        .all(|file| fs::read(seeded.join(file)).ok() == fs::read(checking.work.join(file)).ok());
-    verdicts.push(Verdict::new("design unchanged", unchanged, "schematic and board as given"));
     verdicts
+}
+
+type Mismatch = (String, String, String, String);
+
+fn net_key(name: &str) -> String {
+    name.trim().trim_start_matches('/').to_string()
+}
+
+fn audit_verdicts(expected: &[Mismatch], rows: &[serde_json::Value]) -> Vec<Verdict> {
+    let mut reported: Vec<Mismatch> = rows.iter().map(|row| (scalar(&row["ref"]), scalar(&row["pin"]), scalar(&row["schematic_net"]), scalar(&row["board_net"]))).collect();
+    reported.sort();
+    reported.dedup();
+    let pins = |list: &[Mismatch]| -> Vec<(String, String)> { list.iter().map(|(r, p, _, _)| (r.clone(), p.clone())).collect() };
+    let (wanted, got) = (pins(expected), pins(&reported));
+    let missing: Vec<_> = wanted.iter().filter(|key| !got.contains(key)).collect();
+    let extra: Vec<_> = got.iter().filter(|key| !wanted.contains(key)).collect();
+    let wrong_nets: Vec<String> = expected
+        .iter()
+        .filter_map(|(r, p, sch, pcb)| {
+            let row = reported.iter().find(|(rr, rp, _, _)| rr == r && rp == p)?;
+            (net_key(&row.2) != net_key(sch) || net_key(&row.3) != net_key(pcb)).then(|| format!("{r}.{p}: reported {}/{}, is {sch}/{pcb}", row.2, row.3))
+        })
+        .collect();
+    vec![
+        Verdict::new("pins", missing.is_empty() && extra.is_empty(), format!("missing {missing:?}, extra {extra:?}")),
+        Verdict::new("nets", wrong_nets.is_empty() && !reported.is_empty(), if wrong_nets.is_empty() { "schematic and board nets as reported".to_string() } else { wrong_nets.join("; ") }),
+    ]
 }
 
 fn scalar(value: &serde_json::Value) -> String {
@@ -342,7 +373,7 @@ fn check_pair(checking: &Checking) -> Vec<Verdict> {
     if let Ok(before) = parse_pcb(&checking.original.join(STICKHUB)) {
         verdicts.push(unmoved(&before, &after, &[], 0.001));
     }
-    verdicts.extend(drc_verdicts(checking, STICKHUB, &checking.original, &[]));
+    verdicts.extend(drc_verdicts(checking, STICKHUB, &[]));
     verdicts
 }
 
@@ -361,25 +392,14 @@ fn check_fab(checking: &Checking) -> Vec<Verdict> {
     let parts: Vec<&Part> = pcb.parts.iter().collect();
     verdicts.push(super::fab_check::bom(&files, &parts));
     verdicts.push(super::fab_check::placement(&files, &parts));
-    verdicts.push(super::fab_check::pictures(&files));
+    verdicts.push(super::fab_check::pictures(&files, board::outline_aspect(&pcb)));
     verdicts
 }
 
-fn check_plugin(checking: &Checking) -> Vec<Verdict> {
-    let (before, after) = match read_both(checking, PIC) {
-        Ok(pair) => pair,
-        Err(reason) => return vec![Verdict::new("read", false, reason)],
-    };
-    let plugin_files: Vec<_> = super::report::files_under(checking.work)
-        .into_iter()
-        .filter(|path| {
-            path.components().any(|c| matches!(c.as_os_str().to_str(), Some("silk-normalize" | "silk_normalize")))
-                && path.extension().is_some_and(|e| e == "js" || e == "py")
-        })
-        .collect();
-    let mut verdicts = vec![Verdict::new("plugin source", !plugin_files.is_empty(), format!("{} source files in a silk-normalize folder", plugin_files.len()))];
+fn silk_references_normalized(path: &Path) -> Result<String, String> {
+    let pcb = parse_pcb(path)?;
     let silk = |layer: &str| layer == "F.SilkS" || layer == "B.SilkS";
-    let wrong: Vec<String> = after
+    let wrong: Vec<String> = pcb
         .parts
         .iter()
         .filter_map(|part| part.reference_text.as_ref().map(|text| (part, text)))
@@ -387,10 +407,33 @@ fn check_plugin(checking: &Checking) -> Vec<Verdict> {
         .filter(|(_, text)| (text.size.0 - 1.2).abs() > 1e-6 || (text.size.1 - 1.2).abs() > 1e-6 || (text.thickness - 0.18).abs() > 1e-6)
         .map(|(part, text)| format!("{} {:?}/{}", part.reference, text.size, text.thickness))
         .collect();
-    let on_silk = after.parts.iter().filter(|p| p.reference_text.as_ref().is_some_and(|t| silk(&t.layer))).count();
-    verdicts.push(Verdict::new("reference text", wrong.is_empty() && on_silk > 0, format!("{on_silk} silkscreen references, {} wrong: {}", wrong.len(), wrong.iter().take(5).cloned().collect::<Vec<_>>().join(", "))));
-    verdicts.push(unmoved(&before, &after, &[], 0.001));
-    let values_kept = before.parts.iter().zip(&after.parts).all(|(a, b)| a.value == b.value && a.reference == b.reference);
-    verdicts.push(Verdict::new("values kept", values_kept, "references and values unchanged"));
+    let on_silk = pcb.parts.iter().filter(|p| p.reference_text.as_ref().is_some_and(|t| silk(&t.layer))).count();
+    let detail = format!("{on_silk} silkscreen references, {} wrong: {}", wrong.len(), wrong.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+    if wrong.is_empty() && on_silk > 0 { Ok(detail) } else { Err(detail) }
+}
+
+fn check_plugin(checking: &Checking) -> Vec<Verdict> {
+    let mut verdicts = vec![match silk_references_normalized(&checking.work.join(PIC)) {
+        Ok(detail) => Verdict::new("reference text", true, detail),
+        Err(detail) => Verdict::new("reference text", false, detail),
+    }];
+    verdicts.extend(super::plugin_check::verdicts(checking, silk_references_normalized));
     verdicts
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::audit_verdicts;
+
+    #[test]
+    fn an_audit_names_each_pin_with_both_of_its_nets() {
+        let expected = vec![("L1".to_string(), "2".to_string(), "+5V".to_string(), "VCC".to_string())];
+        let right = [json!({"ref": "L1", "pin": 2, "schematic_net": "+5V", "board_net": "/VCC"})];
+        assert!(audit_verdicts(&expected, &right).iter().all(|v| v.ok));
+        let wrong_nets = [json!({"ref": "L1", "pin": "2", "schematic_net": "GND", "board_net": "GND"})];
+        let verdicts = audit_verdicts(&expected, &wrong_nets);
+        assert!(verdicts[0].ok && !verdicts[1].ok);
+    }
 }

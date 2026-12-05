@@ -1,9 +1,14 @@
+import sys
+
+if sys.path and sys.path[0] == "":
+    del sys.path[0]
+
+import importlib.machinery
 import importlib.util
 import io
 import json
 import os
 import struct
-import sys
 import traceback
 
 LIMIT = 64 * 1024 * 1024
@@ -287,6 +292,19 @@ def offline():
     socket.getaddrinfo = refused
 
 
+def compile_from_source(directory):
+    inside = os.path.join(os.path.normcase(os.path.realpath(directory)), "")
+    cached = importlib.machinery.SourceFileLoader.get_code
+
+    def get_code(self, name):
+        path = self.get_filename(name)
+        if os.path.normcase(os.path.realpath(path)).startswith(inside):
+            return compile(self.get_data(path), path, "exec", dont_inherit=True)
+        return cached(self, name)
+
+    importlib.machinery.SourceFileLoader.get_code = get_code
+
+
 def load(directory, entry):
     inside = os.path.join(os.path.realpath(directory), "")
     for name, module in list(sys.modules.items()):
@@ -330,6 +348,7 @@ def main():
     if os.environ.get("KELVIN_OFFLINE") == "1":
         offline()
     directory = sys.argv[1]
+    compile_from_source(directory)
     sys.path.insert(0, directory)
     log = Log()
     sys.stdout = sys.stderr = log

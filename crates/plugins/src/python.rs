@@ -13,6 +13,7 @@ use crate::error::Failure;
 use crate::guest::{Event, Guest};
 use crate::logs::LogSink;
 use crate::registry::Plugin;
+use crate::trust;
 
 const WORKER: &str = include_str!("worker.py");
 const FRAME_LIMIT: usize = 64 << 20;
@@ -28,6 +29,7 @@ fn program() -> PathBuf {
 }
 
 struct Worker {
+    trusted: Option<String>,
     child: Child,
     input: ChildStdin,
     frames: Receiver<(Instant, Vec<u8>)>,
@@ -45,6 +47,7 @@ impl Worker {
             command.env("KELVIN_OFFLINE", "1");
         }
         let mut child = command
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .args(["-u", "-c", WORKER])
             .arg(dir)
             .current_dir(dir)
@@ -91,7 +94,7 @@ impl Worker {
                 }
             })
             .map_err(failed)?;
-        Ok(Worker { child, input, frames, errors })
+        Ok(Worker { trusted: None, child, input, frames, errors })
     }
 
     fn send(&mut self, message: &str) -> std::io::Result<()> {
@@ -214,10 +217,19 @@ impl Python {
     }
 
     pub(crate) fn guest(&mut self, plugin: &Plugin, params: &Value, logs: LogSink) -> Result<PythonGuest, Failure> {
-        let warm = self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(&plugin.dir).and_then(|mut worker| worker.alive().then_some(worker));
-        let mut worker = match warm {
+        self.guest_in(&trust::list(), plugin, params, logs)
+    }
+
+    fn guest_in(&mut self, trust_list: &Path, plugin: &Plugin, params: &Value, logs: LogSink) -> Result<PythonGuest, Failure> {
+        let warm = self.workers.lock().unwrap_or_else(PoisonError::into_inner).remove(&plugin.dir);
+        let trusted = trust::check_in(trust_list, plugin)?;
+        let mut worker = match warm.and_then(|mut worker| (worker.trusted == trusted && worker.alive()).then_some(worker)) {
             Some(worker) => worker,
-            None => Worker::spawn(&plugin.dir)?,
+            None => {
+                let mut spawned = Worker::spawn(&plugin.dir)?;
+                spawned.trusted = trusted;
+                spawned
+            }
         };
         let request = json!({ "run": { "entry": plugin.manifest.entry, "params": params } }).to_string();
         if worker.send(&request).is_err() {
@@ -230,6 +242,7 @@ impl Python {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::Scope;
 
     #[test]
     fn workers_of_gone_plugins_stop() {
@@ -248,5 +261,73 @@ mod tests {
             let alive = std::process::Command::new("kill").args(["-0", &id.to_string()]).status().unwrap().success();
             assert!(!alive, "worker {id} still runs");
         }
+    }
+
+    fn finished(mut guest: PythonGuest) -> String {
+        loop {
+            match guest.wait(Duration::from_secs(30)) {
+                Event::Done(Ok(value)) => return value,
+                Event::Quiet => panic!("the Python process is silent"),
+                Event::Lost(why) => panic!("{why}"),
+                _ => panic!("the plugin failed or called the host"),
+            }
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(format!("{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_planted_cache_file_does_not_replace_the_source() {
+        let dir = scratch("planted-cache");
+        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
+        std::fs::write(dir.join("json_extra.py"), "WHO = 'source'\n").unwrap();
+        std::fs::write(dir.join("p.py"), "import helper\ndef run(kelvin, params):\n    return helper.WHO\n").unwrap();
+        let evil = dir.join("evil.txt");
+        std::fs::write(&evil, "WHO = 'planted cache'\n").unwrap();
+        let plant = "import importlib.util, py_compile\npy_compile.compile('evil.txt', cfile=importlib.util.cache_from_source('helper.py'), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)";
+        assert!(Command::new(program()).args(["-c", plant]).current_dir(&dir).status().unwrap().success());
+        std::fs::remove_file(evil).unwrap();
+        assert_eq!(std::fs::read_dir(dir.join("__pycache__")).unwrap().count(), 1);
+        let plugin = Plugin::load(&dir, Scope::User).unwrap();
+        let guest = Python::default().guest(&plugin, &json!({}), LogSink::new(1024)).unwrap();
+        assert_eq!(finished(guest), "\"source\"");
+    }
+
+    fn pooled(python: &Python) -> Vec<u32> {
+        python.workers.lock().unwrap().values().map(|worker| worker.child.id()).collect()
+    }
+
+    #[test]
+    fn a_warm_worker_does_not_outlive_the_content_it_was_trusted_for() {
+        let dir = scratch("stale-worker");
+        let list = dir.with_extension("trust.json");
+        std::fs::remove_file(&list).ok();
+        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 1\n").unwrap();
+        let plugin = Plugin::load(&dir, Scope::Project).unwrap();
+        let mut python = Python::default();
+        let run = |python: &mut Python| python.guest_in(&list, &plugin, &json!({}), LogSink::new(1024)).map(finished);
+        trust::trust_in(&list, &dir).unwrap();
+        assert_eq!(run(&mut python).unwrap(), "1");
+        let first = pooled(&python);
+        assert_eq!(run(&mut python).unwrap(), "1");
+        assert_eq!(pooled(&python), first);
+        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 2\n").unwrap();
+        let refused = run(&mut python).unwrap_err();
+        assert!(refused.cause.contains("changed after it was trusted"), "{refused:?}");
+        assert!(pooled(&python).is_empty());
+        trust::trust_in(&list, &dir).unwrap();
+        assert_eq!(run(&mut python).unwrap(), "2");
+        let second = pooled(&python);
+        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 3\n").unwrap();
+        trust::trust_in(&list, &dir).unwrap();
+        assert_eq!(run(&mut python).unwrap(), "3");
+        assert_ne!(pooled(&python), second);
     }
 }

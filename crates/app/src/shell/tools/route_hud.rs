@@ -30,8 +30,7 @@ const LOOK_BACK: f32 = 60.0;
 const PADS_WITHIN: f32 = 480.0;
 const MATCHED_NM: i64 = 500;
 const SAME_LENGTH_NM: i64 = 1_000;
-const FLOATING: [&str; 14] = ["identity", "search", "layers", "board-tools", "checks", "inspector", "history", "agent", "proposal", "toasts", "console-panel", "find-bar", "search-pane", "net-inspector"];
-const FLOATING_ALSO: [&str; 3] = ["design-blocks", "vertex-pane", "autoplace-progress"];
+const FLOATING: &[&str] = &["identity", "search", "layers", "board-tools", "checks", "inspector", "history", "agent", "proposal", "toasts", "console-panel", "find-bar", "search-pane", "net-inspector", "design-blocks", "vertex-pane", "autoplace-progress", "agent-bar", "assembly", "plugin", "ghost-drc", "sync", "bom"];
 
 #[derive(Default)]
 pub struct Hud {
@@ -144,7 +143,7 @@ fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[Preview
             PreviewShape::Solid { .. } => {}
         }
     }
-    around.panels = FLOATING.iter().chain(&FLOATING_ALSO).filter_map(|key| rune::memo::layout(key)).filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [x, y, x + w, y + h]).collect();
+    around.panels = FLOATING.iter().filter_map(|key| rune::memo::layout(key)).filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [x, y, x + w, y + h]).collect();
     let Some(host) = board::host(s) else { return around };
     let [x, y] = around.cursor;
     let (a, b) = (world(s, [x - PADS_WITHIN, y - PADS_WITHIN]), world(s, [x + PADS_WITHIN, y + PADS_WITHIN]));

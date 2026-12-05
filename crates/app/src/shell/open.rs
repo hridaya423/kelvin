@@ -21,6 +21,7 @@ use super::sheets::Sheets;
 
 pub struct Opened {
     pub engine: Engine,
+    pub as_opened: crate::autosave::AsOpened,
     pub sheets: Option<Sheets>,
     pub sheet_scene: Option<Scene>,
     pub pcb: Option<(Pcb, Scene)>,
@@ -101,6 +102,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         file_name,
         ..base.clone()
     };
+    let as_opened = crate::autosave::as_opened(&file);
     let (engine, early) = Engine::open_with(&file, |early| {
         let scene = early.board.map(|(file, board)| {
             let view = board_view(layer_rows_of(&board_layers(&board, early.project)), board_page_sheet(early.project), file.to_string_lossy().into_owned());
@@ -180,7 +182,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     });
     let (pcb, board_ready, board_ms) = board_side;
     let doc_board = engine.design().board_snapshot();
-    Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
+    Ok(Opened { engine, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 
 pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {

@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -409,16 +409,15 @@ impl State {
                 }
             }
             "save" => {
-                let dirty: Vec<_> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| (doc, engine.design().file(doc).to_path_buf())).collect();
+                let on_disk: Vec<_> = crate::autosave::documents(engine).into_iter().map(|file| (std::fs::read(&file).ok(), file)).collect();
                 let before = super::workspace::shared::unsaved(self);
                 self.agent_start(tool, args, reply);
                 let after = super::workspace::shared::unsaved(self);
                 let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
                 super::workspace::shared::written(self, &saved);
-                let still_dirty = self.engine.as_ref().map(|engine| engine.modified().clone()).unwrap_or_default();
-                let documents: Vec<std::path::PathBuf> = dirty.into_iter().filter(|(doc, _)| !still_dirty.contains(doc)).map(|(_, file)| file).collect();
-                if !documents.is_empty() {
-                    self.autosave_saved(&documents);
+                let rewritten: Vec<std::path::PathBuf> = on_disk.into_iter().filter(|(bytes, file)| std::fs::read(file).ok() != *bytes).map(|(_, file)| file).collect();
+                if !rewritten.is_empty() {
+                    self.autosave_saved(&rewritten);
                 }
                 self.refresh(BoardChange::None);
                 return;

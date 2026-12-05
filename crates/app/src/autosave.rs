@@ -12,7 +12,7 @@ use kelvin_engine::project::backup::AutoBackup;
 use kelvin_engine::project::platform::{LocalTime, local_time};
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
-use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer};
+use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, project_files_as_they_are};
 
 use rune::Waker;
 
@@ -23,12 +23,22 @@ use crate::shell::open;
 const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
 const BASELINE: &str = "Saved files";
 
+pub type AsOpened = Vec<(String, Vec<u8>)>;
+
+pub fn as_opened(project_file: &Path) -> AsOpened {
+    if !HistoryConfig::load().enabled {
+        return Vec::new();
+    }
+    let file = std::path::absolute(project_file).unwrap_or_else(|_| project_file.to_path_buf());
+    file.parent().map(|directory| project_files_as_they_are(directory, &RECOVERED_EXTENSIONS)).unwrap_or_default()
+}
+
 #[derive(Default)]
 pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
     writing: Option<JoinHandle<bool>>,
-    has_baseline: bool,
+    unmarked: Option<AsOpened>,
 }
 
 impl Autosave {
@@ -38,8 +48,8 @@ impl Autosave {
         }
     }
 
-    fn needs_baseline(&mut self) -> bool {
-        !std::mem::replace(&mut self.has_baseline, true)
+    pub fn opened(&mut self, files: AsOpened) {
+        self.unmarked = Some(files);
     }
 
     fn writing(&mut self) -> bool {
@@ -91,12 +101,12 @@ fn snapshot(engine: &Engine) -> Snapshot {
     Snapshot { dir: design.dir.clone(), files }
 }
 
-fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: bool) -> bool {
+fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>) -> bool {
     if snapshot.files.is_empty() {
         return false;
     }
-    if baseline && config.enabled {
-        LocalHistory::with_config(&snapshot.dir, config.clone()).mark_the_files_on_disk_as_saved(BASELINE);
+    if let Some(as_opened) = baseline.filter(|_| config.enabled) {
+        LocalHistory::with_config(&snapshot.dir, config.clone()).mark_as_saved(&as_opened, BASELINE);
     }
     let files: Vec<HistoryFileData> = snapshot
         .files
@@ -115,7 +125,7 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: bool) -> bool {
     if config.enabled { manager.run_registered_savers_and_commit("Autosave", "") } else { manager.run_registered_savers_as_autosave_files() }
 }
 
-fn documents(engine: &Engine) -> Vec<PathBuf> {
+pub fn documents(engine: &Engine) -> Vec<PathBuf> {
     let design = engine.design();
     let screens = design.schematic.iter().flat_map(|_| (0..design.schematic().screens.len()).map(DocId::Screen));
     screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf()).collect()
@@ -126,13 +136,21 @@ fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
     project.chain(engine.design().drc_rules_file()).collect()
 }
 
-fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, tags: &[(&str, &str)]) -> bool {
-    let mut manager = HistoryManager::new(LocalHistory::with_config(dir, config.clone()));
+fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<AsOpened>, tags: &[(&str, &str)]) -> bool {
+    let history = LocalHistory::with_config(dir, config.clone());
+    if let Some(as_opened) = baseline {
+        history.mark_as_saved(&as_opened, BASELINE);
+    }
+    let mut manager = HistoryManager::new(history.clone());
     let root = dir.to_path_buf();
     let saver = move |_: &Path, data: &mut Vec<HistoryFileData>| {
         data.extend(sources.iter().filter_map(|source| {
             let relative_path = source.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
-            Some(HistoryFileData { relative_path, content: std::fs::read(source).ok()?, source_path: Some(source.clone()), prettify: None })
+            let (content, source_path) = match not_written.contains(source) {
+                true => (history.saved_content(&relative_path)?, None),
+                false => (std::fs::read(source).ok()?, Some(source.clone())),
+            };
+            Some(HistoryFileData { relative_path, content, source_path, prettify: None })
         }));
     };
     manager.register_saver(1, Box::new(saver), Default::default());
@@ -267,7 +285,7 @@ impl State {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
                 let snapshot = snapshot(engine);
-                let baseline = self.autosave.needs_baseline();
+                let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 self.autosave.writing = std::thread::Builder::new().name("autosave".into()).spawn(move || write(snapshot, &HistoryConfig::load(), baseline)).ok();
                 false
             }
@@ -280,6 +298,7 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let sources = documents(engine);
         let mut history_files = sources.clone();
+        let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
         history_files.extend(project_state_files(engine));
         let dir = engine.design().dir.clone();
         let config = HistoryConfig::load();
@@ -295,7 +314,8 @@ impl State {
             .map(|(_, title, tag)| (title, tag))
             .collect();
         if config.enabled && !tags.is_empty() {
-            self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(move || commit_save(&dir, config, history_files, &tags)).ok();
+            let baseline = self.autosave.unmarked.take();
+            self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(move || commit_save(&dir, config, history_files, not_written, baseline, &tags)).ok();
         }
     }
 
@@ -307,7 +327,7 @@ impl State {
     pub(crate) fn run_autosave(&mut self, config: &HistoryConfig) -> bool {
         self.autosave.finish();
         let Some(snapshot) = self.engine.as_ref().map(snapshot) else { return false };
-        let baseline = self.autosave.needs_baseline();
+        let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
         write(snapshot, config, baseline)
     }
 
@@ -318,10 +338,8 @@ impl State {
         let config = HistoryConfig::load();
         if keep_unsaved {
             self.run_autosave(&config);
-            self.autosave.has_baseline = false;
             return;
         }
-        self.autosave.has_baseline = false;
         let Some(engine) = self.engine.as_ref() else { return };
         let history = LocalHistory::with_config(&engine.design().dir, config);
         let discarded: Vec<PathBuf> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect();
@@ -344,7 +362,6 @@ impl State {
 
     pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
         self.autosave.finish();
-        self.autosave.has_baseline = false;
         let config = HistoryConfig::load();
         let history = LocalHistory::with_config(directory, config.clone());
         if let Some(offer) = history.recovery_offer().filter(|_| config.enabled) {
@@ -758,6 +775,48 @@ mod tests {
         assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
         press_enter(&mut s);
         assert_eq!(schematic(&directory), pulled);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    const BOARD: &str = "pic_programmer.kicad_pcb";
+
+    fn board_retitled(s: &mut State, title: &str) {
+        let call = kelvin_engine::core::Call { command: "board.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_outside_before_the_first_autosave_makes_keeping_the_default() {
+        let directory = copied_pic("changed-before-first");
+        let mut s = opened(&directory);
+        let pulled = written_outside(&directory, SCHEMATIC, "pulled from git");
+        retitle(&mut s, "Edited over what was opened");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert_eq!(schematic(&directory), pulled);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_save_before_the_first_autosave_does_not_take_in_a_file_changed_outside() {
+        let directory = copied_pic("save-before-first");
+        let mut s = opened(&directory);
+        let pulled = written_outside(&directory, BOARD, "pulled from git");
+        retitle(&mut s, "Saved by hand");
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        board_retitled(&mut s, "Board edited over what was opened");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the board work is offered");
+        assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert_eq!(std::fs::read_to_string(directory.join(BOARD)).unwrap(), pulled);
         let _ = std::fs::remove_dir_all(&directory);
     }
 

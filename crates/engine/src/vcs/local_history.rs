@@ -80,6 +80,14 @@ fn is_kicad_project_file(name: &str) -> bool {
     name.rfind('.').filter(|dot| *dot > 0).is_some_and(|dot| name[dot + 1..].starts_with("kicad_"))
 }
 
+pub fn project_files_as_they_are(project: &Path, extensions: &[&str]) -> Vec<(String, Vec<u8>)> {
+    collect_project_files(project)
+        .into_iter()
+        .filter(|file| file.extension().is_some_and(|extension| extensions.iter().any(|wanted| extension == *wanted)))
+        .filter_map(|file| Some((file.strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/"), std::fs::read(&file).ok()?)))
+        .collect()
+}
+
 pub(super) fn collect_project_files(project: &Path) -> Vec<PathBuf> {
     fn collect(path: &Path, top_level: bool, files: &mut Vec<PathBuf>) {
         if !top_level && is_project_directory(path) {
@@ -168,6 +176,15 @@ impl LocalHistory {
     }
 
     pub(super) fn commit_snapshot_locked(&self, files: &[PathBuf], title: &str) -> SnapshotResult {
+        self.commit_holding_locked(files, &[], title)
+    }
+
+    fn stage_bytes(&self, path: &str, bytes: &[u8]) -> Result<(), VcsError> {
+        let blob = self.git.run_with(&["hash-object", "-w", "--no-filters", "--stdin"], &[], bytes, None)?;
+        self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{},{path}", blob.trim())]).map(drop)
+    }
+
+    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, Vec<u8>)], title: &str) -> SnapshotResult {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -176,7 +193,7 @@ impl LocalHistory {
                 wanted.push(relative);
             }
         }
-        if wanted.is_empty() {
+        if wanted.is_empty() && held.is_empty() {
             return SnapshotResult::NoChanges;
         }
         let existing: Vec<&str> = wanted.iter().map(String::as_str).filter(|path| self.project.join(path).is_file()).collect();
@@ -186,6 +203,9 @@ impl LocalHistory {
             if self.git.run(&args).is_err() {
                 return SnapshotResult::Error;
             }
+        }
+        if held.iter().any(|(path, bytes)| self.stage_bytes(path, bytes).is_err()) {
+            return SnapshotResult::Error;
         }
         let Ok(parent_tree) = self.head_tree() else { return SnapshotResult::Error };
         let Ok(numstat) = self.git.run(&["diff", "--cached", "--numstat", "-z", "--no-renames", &parent_tree]) else { return SnapshotResult::Error };

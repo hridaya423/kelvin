@@ -1004,6 +1004,7 @@ impl State {
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
         self.engine = Some(opened.engine);
+        self.autosave.opened(opened.as_opened);
         self.engine_nonce = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), std::time::SystemTime::now());
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;

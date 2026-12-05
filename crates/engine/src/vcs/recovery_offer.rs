@@ -97,11 +97,20 @@ impl LocalHistory {
     }
 
     pub fn mark_the_files_on_disk_as_saved(&self, title: &str) -> bool {
+        self.mark_as_saved(&[], title)
+    }
+
+    pub fn saved_content(&self, path: &str) -> Option<Vec<u8>> {
+        let mark = self.latest_marked_ancestor(&self.head_hash())?;
+        self.git.output(&["cat-file", "blob", &format!("{mark}:{path}")]).ok().filter(|output| output.status.success()).map(|output| output.stdout)
+    }
+
+    pub fn mark_as_saved(&self, as_opened: &[(String, Vec<u8>)], title: &str) -> bool {
         if !self.config.enabled || !is_project_directory(&self.project) || !self.init() {
             return false;
         }
         let Ok(_lock) = HistoryLock::acquire(&self.history) else { return false };
-        if self.commit_snapshot_locked(&collect_project_files(&self.project), title) == SnapshotResult::Error {
+        if self.commit_holding_locked(&collect_project_files(&self.project), as_opened, title) == SnapshotResult::Error {
             return false;
         }
         self.marked_saves().contains(&self.head_hash()) || self.tag_save_at_head("project")

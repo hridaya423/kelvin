@@ -200,14 +200,14 @@ fn finish(s: &mut State) -> bool {
 pub fn poll(s: &mut State, now: f64) -> bool {
     let finished = finish(s);
     let Some(revision) = s.engine.as_ref().map(Engine::revision) else { return finished };
+    if s.sync.seen.is_none() && matches!(s.opening, Opening::Ready) {
+        s.sync.seen = Some((revision, now));
+        s.sync.checked = Some(revision);
+    }
     if !watched(s) {
         return finished;
     }
-    let Some((seen, at)) = s.sync.seen else {
-        s.sync.seen = Some((revision, now));
-        s.sync.checked = Some(revision);
-        return finished;
-    };
+    let Some((seen, at)) = s.sync.seen else { return finished };
     if seen != revision {
         s.sync.seen = Some((revision, now));
         return true;

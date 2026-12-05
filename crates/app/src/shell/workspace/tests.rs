@@ -556,3 +556,18 @@ fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work()
     assert!(netlist["text"].as_str().unwrap().contains("from-A"), "the reload takes A's sheet");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn the_badge_counts_a_schematic_edit_made_before_the_board_was_first_shown() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "unseen"));
+    s.set_view(View::Schematic);
+    sync::poll(&mut s, 0.0);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "unseen-4k7" }] }) });
+    sync::poll(&mut s, 1.0);
+    s.set_view(View::Board);
+    for now in [2.0, 3.0, 4.0] {
+        sync::poll(&mut s, now);
+    }
+    assert_eq!(sync::pending(&s), 1, "{:?}", s.sync.changes);
+}

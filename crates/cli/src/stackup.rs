@@ -206,7 +206,7 @@ pub fn run(args: &[String]) -> Outcome {
     }
     if !options.targets.is_empty() {
         let mut args = json!({ "targets": options.targets });
-        if let Some(preset) = options.preset {
+        if let Some(preset) = options.preset.filter(|_| !options.planes.is_empty()) {
             args["planes"] = json!(options.planes.iter().map(|&index| preset.layer(index).name()).collect::<Vec<_>>());
         } else if let Some(names) = &options.named_planes {
             args["planes"] = json!(names.split(',').map(str::trim).collect::<Vec<_>>());
@@ -267,6 +267,29 @@ mod tests {
         let again = super::run(&targets_only);
         assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
         assert!(again.stdout.contains("already holds"), "{}", again.stdout);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_two_layer_preset_solves_each_outer_layer_over_the_poured_other_one() {
+        let dir = std::env::temp_dir().join(format!("kelvin-stackup-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let board = dir.join("t.kicad_pcb");
+        std::fs::write(
+            &board,
+            "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") \
+             (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 \"GND\") \
+             (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type default)) (fill none) (layer \"Edge.Cuts\") (uuid \"6d2f1a00-0000-4000-8000-000000000001\")) \
+             (zone (net 1) (net_name \"GND\") (layer \"B.Cu\") (uuid \"6d2f1a00-0000-4000-8000-000000000002\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+             (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 0 0) (xy 50 0) (xy 50 40) (xy 0 40)))))\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"track_width\": 0.2}], \"meta\": {\"version\": 4}}}\n").unwrap();
+        let args: Vec<String> = ["--preset", "jlcpcb-2", "--target", "Default=50", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
+        let outcome = super::run(&args);
+        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
+        assert!(outcome.stdout.contains("reference planes B.Cu") && outcome.stdout.contains("    F.Cu ") && outcome.stdout.contains("Saved"), "{}", outcome.stdout);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

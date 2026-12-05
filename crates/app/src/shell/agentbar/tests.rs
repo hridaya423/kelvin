@@ -678,6 +678,18 @@ fn the_waiting_ghost_is_framed_between_the_proposal_card_and_the_bar() {
 }
 
 #[test]
+fn with_reduced_motion_the_busy_halo_rests_in_view() {
+    let mut rt = waiting_in_a_window("still", 1440.0, 900.0);
+    rt.set_system_reduced_motion(true);
+    for step in [1, 24, 48] {
+        frames(&mut rt, step);
+        let halos: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref() == Some("presence-halo")).map(|e| e.opacity).collect();
+        assert!(!halos.is_empty() && halos.iter().all(|&opacity| opacity == 1.0), "{halos:?}");
+    }
+    rt.update(|s: &mut State, _| stop(s));
+}
+
+#[test]
 fn a_narrow_window_puts_the_proposal_card_beside_the_layers_panel() {
     let mut rt = waiting_in_a_window("narrow", 640.0, 900.0);
     let [panel_x, _, panel_w, _] = rect_of(&rt, "layers");

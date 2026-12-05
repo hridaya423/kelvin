@@ -54,7 +54,7 @@ pub struct Field {
 
 impl Field {
     fn new(param: &Param) -> Field {
-        let default = param.default.as_ref();
+        let default = param.default.as_ref().filter(|value| param.zero.is_empty() || value.as_f64() != Some(0.0));
         let text = match default {
             Some(Value::String(text)) if text == SELECTION => String::new(),
             Some(Value::String(text)) => text.clone(),

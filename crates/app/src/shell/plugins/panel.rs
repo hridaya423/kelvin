@@ -178,11 +178,11 @@ fn control_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn input(at: usize, field: &Field, c: &Colors) -> El {
-    let placeholder = match field.param.kind {
+    let placeholder: &str = match field.param.kind {
         ParamKind::Ref => "Selection",
         ParamKind::Net => "Net name",
         ParamKind::Layer => "Layer name",
-        _ => "",
+        _ => &field.param.zero,
     };
     let figure = matches!(field.param.kind, ParamKind::LengthMm | ParamKind::Int);
     let input = text_input(&field.text, if figure { ty::FIGURE } else { ty::MONO })

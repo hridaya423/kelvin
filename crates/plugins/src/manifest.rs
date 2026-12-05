@@ -74,6 +74,8 @@ pub struct Param {
     pub choices: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub zero: String,
 }
 
 impl Param {

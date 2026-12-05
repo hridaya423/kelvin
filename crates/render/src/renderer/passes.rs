@@ -29,6 +29,8 @@ impl Renderer {
         only: Option<&[bool]>,
     ) {
         let coverage = self.coverage.as_ref().expect("coverage target made in render_layers");
+        let whole = only.is_none() && matches!(regions, [(_, None)]);
+        let load = if whole { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
         for (slice, view) in coverage.slices.iter().enumerate().take(slices.end as usize).skip(slices.start as usize) {
             let lanes = slice * 4..(slice * 4 + 4).min(visible.len());
             let items: Vec<(usize, usize)> = lanes.map(|k| (visible[k].0, k % 4)).filter(|&(i, _)| only.is_none_or(|only| only[i])).collect();
@@ -45,7 +47,7 @@ impl Renderer {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -57,8 +59,10 @@ impl Renderer {
                 if let Some([x0, y0, x1, y1]) = scissor {
                     pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
                 }
-                pass.set_pipeline(clear);
-                pass.draw(0..3, 0..1);
+                if !whole {
+                    pass.set_pipeline(clear);
+                    pass.draw(0..3, 0..1);
+                }
                 pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
                 for &(index, pipeline) in &items {
                     if hidden[index] {

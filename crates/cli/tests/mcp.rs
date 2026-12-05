@@ -124,7 +124,9 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(undone["revision"], 2);
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());
     let written = client.call("save", json!({})).unwrap();
-    assert_eq!(written["written"], json!(["complex_hierarchy.kicad_sch"]));
+    let mut files: Vec<&str> = written["written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    files.sort_unstable();
+    assert_eq!(files, ["ampli_ht.kicad_sch", "complex_hierarchy.kicad_sch"], "a sheet change writes every sheet, as eeschema's SaveProject does");
     let original_text = String::from_utf8_lossy(&original).replace("\r\n", "\n");
     let platform_line_ends = kelvin_engine::richio::text_mode(&original_text);
     assert_eq!(std::fs::read_to_string(&root).unwrap(), platform_line_ends);
@@ -134,7 +136,8 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     client.call("save", json!({})).unwrap();
     let saved = std::fs::read_to_string(&root).unwrap();
     assert_ne!(saved.as_bytes(), original.as_slice());
-    assert_eq!(std::fs::read(dir.join("ampli_ht.kicad_sch")).unwrap(), std::fs::read(reference_file("ampli_ht.kicad_sch")).unwrap());
+    let ampli_ht = String::from_utf8_lossy(&std::fs::read(reference_file("ampli_ht.kicad_sch")).unwrap()).replace("\r\n", "\n");
+    assert_eq!(std::fs::read_to_string(dir.join("ampli_ht.kicad_sch")).unwrap(), kelvin_engine::richio::text_mode(&ampli_ht), "the unchanged sheet is written with the same content");
 
     client.call("open", json!({ "path": project })).unwrap();
     let reopened = client.call("item", json!({ "id": first })).unwrap();

@@ -305,7 +305,7 @@ struct LayerValue {
 
 impl Comparison for LayerValue {
     fn equal_to(&self, _value: &Value, b: &Value) -> bool {
-        self.choices.as_ref().is_some_and(|choices| choices.matching(&b.as_string()).contains(self.layer))
+        self.choices.as_ref().is_some_and(|choices| choices.matching(b.as_str()).contains(self.layer))
     }
 
     fn not_equal_to(&self, value: &Value, b: &Value) -> bool {
@@ -325,19 +325,18 @@ struct PinTypeValue;
 
 impl Comparison for PinTypeValue {
     fn equal_to(&self, value: &Value, b: &Value) -> bool {
-        let this = value.as_string();
-        let other = b.as_string();
-        if is_same_as_nocase(&this, &other) || wild_compare_string(&other, &this, true) {
+        let (this, other) = (value.as_str(), b.as_str());
+        if is_same_as_nocase(this, other) || wild_compare_string(other, this, true) {
             return true;
         }
-        let alt = match this.as_str() {
+        let alt = match this {
             "tri_state" => "Tri-state",
             "power_in" => "Power input",
             "power_out" => "Power output",
             "no_connect" => "Unconnected",
             _ => return false,
         };
-        is_same_as_nocase(alt, &other) || wild_compare_string(&other, alt, true)
+        is_same_as_nocase(alt, other) || wild_compare_string(other, alt, true)
     }
 
     fn not_equal_to(&self, value: &Value, b: &Value) -> bool {
@@ -354,9 +353,9 @@ fn pin_type_value(name: &str) -> Value {
 }
 
 fn constituent_matches(names: &[String], b: &Value) -> bool {
-    let pattern = b.as_string();
+    let pattern = b.as_str();
     names.iter().any(|name| {
-        if b.string_is_wildcard() { wild_compare_string(&pattern, name, false) } else { is_same_as_nocase(name, &pattern) }
+        if b.string_is_wildcard() { wild_compare_string(pattern, name, false) } else { is_same_as_nocase(name, pattern) }
     })
 }
 

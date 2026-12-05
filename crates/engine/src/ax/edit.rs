@@ -18,7 +18,7 @@ use super::units::{Measure, length, measure, raw_integer};
 use super::{Hint, mm};
 
 const BOARD_FAMILIES: [&str; 8] = ["board", "board_item", "footprint", "footprint_item", "zone", "route", "pcb", "drc"];
-const SCHEMATIC_FAMILIES: [&str; 13] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text"];
+const SCHEMATIC_FAMILIES: [&str; 14] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text", "field"];
 const TOUCHED_MARGIN_NM: i32 = 500_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +158,24 @@ fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], si
             *value = resolved;
         }
     }
+    if defs.iter().any(|arg| arg.name == "page") && !args.contains_key("page") {
+        let named = defs.iter().filter(|arg| arg.kind == ArgKind::Id).find_map(|arg| given.get(arg.name).and_then(Value::as_str));
+        if let Some(page) = named.and_then(|name| instance_page(engine, names, name, side)) {
+            args.insert("page".to_owned(), Value::String(page));
+        }
+    }
     Ok(Value::Object(args))
+}
+
+fn instance_page(engine: &Engine, names: &Names, name: &str, side: Side) -> Option<String> {
+    let reference = name.strip_prefix("sch:").unwrap_or(name);
+    if side != Side::Schematic && !name.starts_with("sch:") || !names.is_symbol(reference) {
+        return None;
+    }
+    let schematic = engine.design().schematic.as_ref()?;
+    let mut pages = names.symbols(reference).ok()?.iter().map(|at| schematic.hierarchy[at.sheet].page_number.clone());
+    let page = pages.next()?;
+    pages.all(|other| other == page).then_some(page)
 }
 
 fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {

@@ -79,6 +79,7 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
         ArgDef::new("font", ArgKind::Text, "The font name; empty or Default Font for the default font."),
         ArgDef::new("color", ArgKind::Text, "The text color as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("unit", ArgKind::Integer, "The unit of a multi-unit symbol, set with its reference field."),
+        ArgDef::new("page", ArgKind::Text, "The page number of the sheet that the document is edited on, when several sheets show the document."),
     ],
     kicad_actions: &["eeschema.InteractiveEdit.editReference", "eeschema.InteractiveEdit.editValue", "eeschema.InteractiveEdit.editFootprint"],
     run: field_set,
@@ -437,7 +438,10 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if field_id == FieldId::SheetFilename {
         return Err(CommandError::argument("field", "the sheet file changes with the sheet's own edit, which loads the file".to_string()));
     }
-    let sheet = current_sheet(design, doc).cloned();
+    let sheet = match args.opt_text("page") {
+        Some(page) => Some(super::sch_clipboard::current_sheet(design, doc, Some(page))?),
+        None => current_sheet(design, doc).cloned(),
+    };
     let initial = match (&item, field_id, &sheet) {
         (SchItem::Symbol(symbol), FieldId::Reference, Some(sheet)) => symbol_ref(symbol, &sheet.path),
         _ => fields_mut(&mut item)[index].text.text.clone(),

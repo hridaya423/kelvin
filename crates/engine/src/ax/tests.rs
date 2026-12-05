@@ -250,3 +250,33 @@ fn the_rules_decide_where_a_scoped_check_runs() {
     assert!(!RuleReach::of(Some("(rule a (constraint solder_mask_expansion (opt 0.1mm)))")).local);
     assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }
+
+fn whole_project(project: &str) -> PathBuf {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
+    let dir = scratch(project);
+    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    dir.join(format!("{project}.kicad_pro"))
+}
+
+fn renamed(engine: &mut Engine, args: serde_json::Value) -> Result<Edited, AxError> {
+    edit(engine, &[Call { command: "field.set".into(), args }], false, Author::Agent { name: "test".into() })
+}
+
+#[test]
+fn a_reference_edit_on_a_shared_sheet_acts_on_the_named_instance() {
+    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
+    let sheet_of = |engine: &Engine, reference: &str| engine.ax().names().symbols(reference).unwrap()[0].sheet;
+    let (first, second) = (sheet_of(&engine, "R201"), sheet_of(&engine, "R301"));
+    assert_ne!(first, second, "R201 and R301 are one symbol on two sheets");
+    renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    let is_symbol = |engine: &Engine, reference: &str| engine.ax().names().is_symbol(reference);
+    assert!(is_symbol(&engine, "R399") && is_symbol(&engine, "R201") && !is_symbol(&engine, "R301"));
+    let uuid = engine.ax().names().symbols("R201").unwrap()[0].uuid;
+    let page = engine.design().schematic.as_ref().unwrap().hierarchy[second].page_number.clone();
+    renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R398", "page": page })).unwrap();
+    assert!(is_symbol(&engine, "R398") && is_symbol(&engine, "R201") && !is_symbol(&engine, "R399"));
+    let refused = renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R397", "page": "99" })).unwrap_err();
+    assert!(refused.cause.contains("page number"), "{refused:?}");
+}

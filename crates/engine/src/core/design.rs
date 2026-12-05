@@ -277,14 +277,21 @@ impl LiveConnectivity {
         let computing = std::thread::Builder::new()
             .name("kelvin-ratsnest".into())
             .spawn(move || {
-                let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &board, wrote: false };
-                data.rebuild_ratsnest_after(stale, &mut shared);
-                assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
+                ratsnest_pool().install(|| {
+                    let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &board, wrote: false };
+                    data.rebuild_ratsnest_after(stale, &mut shared);
+                    assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
+                });
                 data
             })
             .expect("the ratsnest thread starts");
         *self.computing.get_mut().expect("the ratsnest thread handle is not poisoned") = Some(computing);
     }
+}
+
+fn ratsnest_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().thread_name(|index| format!("kelvin-ratsnest-{index}")).build().expect("the ratsnest thread pool starts"))
 }
 
 pub(super) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, crate::pcb::connectivity::StaleNetRefs) {
@@ -1526,3 +1533,7 @@ fn stable_id(name: &str, index: usize) -> Kiid {
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Kiid(bytes)
 }
+
+#[cfg(test)]
+#[path = "design_tests.rs"]
+mod tests;

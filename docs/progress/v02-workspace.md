@@ -135,6 +135,17 @@ Test runs of the final critic round (PC, release, drive C):
 - Mac: `xtask comments` 0 forbidden; `cargo check --workspace --all-targets` passes on the merged tree.
 - Renders (PC release): all 32 at `fb31a43d6` (`~/kelvin-build/tmp-workspace/snaps-r6/`), then bom, split and sync-split again at `9c191bae0` (`snaps-r7/`), judged: at 960 the split inspector sits at the window edge and the selected U3 shows in the schematic pane; the BOM drawer spans the window and the inspector ends above it; the split sync panel keeps its gutter; tab titles read "pi…er", "ec…pp", "CM…_3". 1440 is unchanged.
 
+## Re-check round (`~/kelvin-build/critic/workspace-recheck.md`: B1, B2 hold; I-A, I-B, I-C and minors new)
+
+- v02 merged into the lane by fast-forward (`4655f7cf1`).
+- I-A and minor 3 (`ff93acc6c`): Reload then Cancel in Save Changes? keeps the tab's changed-in-another-tab mark (`Tab.quiet` stops the re-ask on each poll until a new mark arrives), so the next save still asks; the question says "before reloading". PC `workspace::`: 41 passed.
+- I-B and I-C (`86c856a55`, `core/sync/check.rs`, beside the port): a footprint counts as kept when every board footprint of the reference is not `fpids_equivalent` (KiCad's rule) to the symbol's id and the dry run has no `change_footprint` row for it. This covers `replace_footprints` off, a locked footprint under the default options and a footprint that fails to load; a legacy id without a library no longer hides a real Remove-DNP row. Engine tests for the legacy and locked cases; the critic's two i3 tests. Mac `core::sync::check`: 8 passed; PC `recheck_i3`: 4 passed.
+- Minor 1 (`cd1bf761e`): the sync baseline is set at the end of `State::install`, so an edit before the first poll counts (critic test `recheck_i1_agent_edit_while_the_project_is_still_opening`). It also resets the badge state when a project replaces another in the same tab.
+- Minor 2 (`8a0bc883b`): the shared-file question names every changed file ("2 files changed in another tab") and the overwrite clause names the files this tab would write over, not the first changed file.
+- Minor 4 (`81951f4b8`): a quit refused because this tab is busy toasts "Kelvin did not quit · <tab> has unsaved changes. <why>".
+- 960x640 (`88c7b4c10`): tab chips keep at least 112 pt (about 10 characters), the rest go behind "+N"; the Layers list scrolls in whole rows, so its last row is not cut by the BOM drawer; the right column reserves the measured height of the toast stack, so wrapped toasts no longer cover the Checks chip.
+- Follow-up row: Python scripts started outside Kelvin talk to the shown tab (IPC is per app, not per tab).
+
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 
 - `lane-cargo workspace test -p kelvin-app`: 1,735 passed, 1 failed (`stack_tests::state_stays_small_...`, older than this lane, see above), 18 ignored.

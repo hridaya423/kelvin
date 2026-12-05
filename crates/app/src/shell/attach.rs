@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -716,6 +716,8 @@ fn refused(named: Option<Out>, cause: &str, hint: &str) -> String {
 mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc::channel;
+
+    use kelvin_engine::core::Transaction;
 
     use super::*;
     use crate::shell::open;

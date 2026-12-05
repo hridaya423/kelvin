@@ -250,3 +250,52 @@ fn a_test_an_attached_agent_asks_for_starts_no_program() {
     let said = tested(&mut s, &plugin, "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return kelvin.export.ibom().file");
     assert!(said.contains("t-bom.html") && !said.contains("not accepted"), "{said}");
 }
+
+#[test]
+fn an_attached_agent_names_only_files_of_the_project_and_the_user_names_any() {
+    let (mut s, plugin) = opened("file-params", "return kelvin.panel.plan({columns: 2, also: params.other}).boards.length");
+    let project = plugin.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+    let outside = std::env::temp_dir().join("kelvin-app-plugins").join("file-params-outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("secret.kicad_pcb"), BOARD).unwrap();
+    std::fs::write(project.join("second.kicad_pcb"), BOARD).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.join("secret.kicad_pcb"), project.join("link.kicad_pcb")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(outside.join("secret.kicad_pcb"), project.join("link.kicad_pcb")).unwrap();
+    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
+    let manifest = manifest.split("[[params]]").next().unwrap().replace("\"board.write\"]", "\"board.write\", \"files.read\"]");
+    std::fs::write(plugin.join("kelvin-plugin.toml"), format!("{manifest}[[params]]\nname = \"other\"\nkind = \"file\"\n")).unwrap();
+    let registry = kelvin_plugins::Registry::new(Some(&project));
+    s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let ask = |s: &mut State, action: &str, named: &str| {
+        let (reply, answer) = channel();
+        s.plugin_agent_call(1, "plugin", &json!({ "action": action, "id": "mover", "params": { "other": named } }), reply);
+        finish(s);
+        while !s.native.tests.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            s.take_plugin_tests();
+        }
+        answer.try_recv().expect("the call is answered").map_or_else(|error| error, |value| value["text"].as_str().unwrap().to_string())
+    };
+    let secret = outside.join("secret.kicad_pcb").display().to_string();
+    for action in ["run", "test"] {
+        for named in [secret.as_str(), "../file-params-outside/secret.kicad_pcb", "link.kicad_pcb"] {
+            let said = ask(&mut s, action, named);
+            assert!(said.contains("not a file inside the project folder"), "{action} {named}: {said}");
+        }
+        let inside = project.join("second.kicad_pcb").display().to_string();
+        for named in ["second.kicad_pcb", inside.as_str()] {
+            let said = ask(&mut s, action, named);
+            assert!(!said.contains("error"), "{action} {named}: {said}");
+        }
+    }
+    let mut panel = Panel::of(&s.native, "mover", None);
+    panel.fields[0].text = rune::TextEdit::new(&secret);
+    s.native.panel = Some(panel);
+    s.run_panel_plugin();
+    finish(&mut s);
+    let said = s.native.panel.as_ref().and_then(|panel| panel.said.as_ref()).expect("the panel shows what the run said");
+    assert!(said.failure.is_none() && !said.cancelled);
+}

@@ -31,7 +31,7 @@ pub use clock::Limits;
 pub use outputs::{Outputs, Written};
 pub use picture::{Band, Image, stack};
 pub use error::Failure;
-pub use invoke::{Invocation, Runner, SELECTION, asks_to_open, params};
+pub use invoke::{Invocation, Runner, SELECTION, asks_to_open, files_of_project, params};
 pub use logs::Logs;
 pub use manifest::{FILE_NAME, Manifest, Mount, Param, ParamKind, Runtime, valid_id};
 pub use policy::{Permission, Permissions};

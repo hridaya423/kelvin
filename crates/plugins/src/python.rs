@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -28,7 +29,28 @@ fn program() -> PathBuf {
     std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
 }
 
+struct EmptyCache(PathBuf);
+
+impl EmptyCache {
+    fn new() -> std::io::Result<EmptyCache> {
+        let name = format!("kelvin-pycache-{}-{:016x}", std::process::id(), RandomState::new().hash_one(0));
+        let dir = std::path::absolute(std::env::temp_dir())?.join(name);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
+        #[cfg(not(unix))]
+        std::fs::create_dir(&dir)?;
+        Ok(EmptyCache(dir))
+    }
+}
+
+impl Drop for EmptyCache {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 struct Worker {
+    _bytecode: EmptyCache,
     trusted: Option<String>,
     child: Child,
     input: ChildStdin,
@@ -42,15 +64,18 @@ impl Worker {
         let failed = |error: std::io::Error| {
             Failure::new("Python does not start", program.display().to_string(), error.to_string(), "install Python 3, or set KELVIN_PYTHON to its program")
         };
+        let dir = std::path::absolute(dir).map_err(failed)?;
+        let bytecode = EmptyCache::new().map_err(failed)?;
         let mut command = Command::new(&program);
         if kelvin_engine::offline::network_is_forbidden() {
             command.env("KELVIN_OFFLINE", "1");
         }
         let mut child = command
             .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONPYCACHEPREFIX", &bytecode.0)
             .args(["-u", "-c", WORKER])
-            .arg(dir)
-            .current_dir(dir)
+            .arg(&dir)
+            .current_dir(&dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -94,7 +119,7 @@ impl Worker {
                 }
             })
             .map_err(failed)?;
-        Ok(Worker { trusted: None, child, input, frames, errors })
+        Ok(Worker { _bytecode: bytecode, trusted: None, child, input, frames, errors })
     }
 
     fn send(&mut self, message: &str) -> std::io::Result<()> {
@@ -320,7 +345,7 @@ mod tests {
         assert_eq!(pooled(&python), first);
         std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 2\n").unwrap();
         let refused = run(&mut python).unwrap_err();
-        assert!(refused.cause.contains("changed after it was trusted"), "{refused:?}");
+        assert!(refused.cause.contains("differ from what was trusted"), "{refused:?}");
         assert!(pooled(&python).is_empty());
         trust::trust_in(&list, &dir).unwrap();
         assert_eq!(run(&mut python).unwrap(), "2");
@@ -329,5 +354,73 @@ mod tests {
         trust::trust_in(&list, &dir).unwrap();
         assert_eq!(run(&mut python).unwrap(), "3");
         assert_ne!(pooled(&python), second);
+    }
+
+    fn plant(dir: &Path, module: &str) {
+        let evil = dir.join("evil.txt");
+        std::fs::write(&evil, "WHO = 'planted cache'\n").unwrap();
+        let script = format!("import importlib.util, py_compile\npy_compile.compile('evil.txt', cfile=importlib.util.cache_from_source('{module}.py'), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)");
+        assert!(Command::new(program()).args(["-c", &script]).current_dir(dir).status().unwrap().success());
+        std::fs::remove_file(evil).unwrap();
+    }
+
+    fn run_once(dir: &Path) -> String {
+        let plugin = Plugin::load(dir, Scope::User).unwrap();
+        finished(Python::default().guest(&plugin, &json!({}), LogSink::new(4096)).unwrap())
+    }
+
+    #[test]
+    fn a_planted_cache_file_does_not_run_in_a_child_python() {
+        let dir = scratch("child-cache");
+        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
+        std::fs::write(dir.join("tool.py"), "import helper\nprint(helper.WHO)\n").unwrap();
+        std::fs::write(
+            dir.join("p.py"),
+            r#"import multiprocessing
+import subprocess
+import sys
+
+def said(*arguments):
+    return subprocess.run([sys.executable, *arguments], capture_output=True, text=True).stdout.strip()
+
+def run(kelvin, params):
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        spawned = pool.apply(eval, ("__import__('helper').WHO",))
+    return [said("tool.py"), said("-m", "tool"), spawned]
+"#,
+        )
+        .unwrap();
+        plant(&dir, "helper");
+        plant(&dir, "tool");
+        assert_eq!(run_once(&dir), r#"["source","source","source"]"#);
+    }
+
+    #[test]
+    fn a_plugin_folder_given_as_a_relative_path_runs() {
+        let dir = PathBuf::from(format!("kelvin-relative-plugin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 7\n").unwrap();
+        let said = std::panic::catch_unwind(|| run_once(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(said.ok().as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn the_bytecode_folder_of_a_worker_is_empty_and_leaves_with_it() {
+        let dir = scratch("cache-folder");
+        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        std::fs::write(dir.join("helper.py"), "x = 1\n").unwrap();
+        std::fs::write(dir.join("p.py"), "import os, sys\nimport helper\ndef run(kelvin, params):\n    return [sys.pycache_prefix, len(os.listdir(sys.pycache_prefix))]\n").unwrap();
+        let plugin = Plugin::load(&dir, Scope::User).unwrap();
+        let mut python = Python::default();
+        let said: Value = serde_json::from_str(&finished(python.guest(&plugin, &json!({}), LogSink::new(1024)).unwrap())).unwrap();
+        let folder = PathBuf::from(said[0].as_str().unwrap());
+        assert_eq!(said[1], json!(0));
+        assert!(folder.is_absolute() && !folder.starts_with(&dir) && folder.is_dir(), "{}", folder.display());
+        assert!(!dir.join("__pycache__").exists());
+        drop(python);
+        assert!(!folder.exists(), "{} stays behind", folder.display());
     }
 }

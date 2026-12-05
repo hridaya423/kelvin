@@ -38,6 +38,7 @@ const MAX_BYTES: u64 = 64 << 20;
 
 struct Walk {
     root: PathBuf,
+    shown: PathBuf,
     seen: HashSet<PathBuf>,
     files: Vec<(String, Source)>,
 }
@@ -51,18 +52,43 @@ fn unhashable(path: &Path, cause: impl Into<String>) -> Failure {
     Failure::new("cannot hash the plugin", path.display().to_string(), cause, "a trusted plugin is a folder of readable files that links to nothing outside itself")
 }
 
+fn too_much(dir: &Path, cause: String) -> Failure {
+    Failure::new("cannot hash the plugin", dir.display().to_string(), cause, "keep a virtual environment or a large vendored tree outside the plugin folder; KELVIN_PYTHON can name that environment's Python")
+}
+
+fn readable(path: &Path) -> String {
+    let shown = path.display().to_string();
+    shown.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(shown)
+}
+
+fn portable(relative: &Path) -> String {
+    relative.to_string_lossy().replace('\\', "/")
+}
+
 fn compiled_cache(dir: &Path, name: &str) -> bool {
-    dir.file_name().is_some_and(|parent| parent == "__pycache__") && name.strip_suffix(".pyc").is_some_and(|stem| stem.contains('.'))
+    dir.file_name().is_some_and(|parent| parent.eq_ignore_ascii_case("__pycache__")) && name.to_ascii_lowercase().strip_suffix(".pyc").is_some_and(|stem| stem.contains('.'))
+}
+
+fn finder_data(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".DS_Store")
+}
+
+fn repository_data(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".git")
 }
 
 impl Walk {
-    fn inside(&self, path: &Path) -> Result<PathBuf, Failure> {
+    fn inside(&self, path: &Path, linked: bool) -> Result<PathBuf, Failure> {
         let real = std::fs::canonicalize(path).map_err(|error| unhashable(path, error.to_string()))?;
-        match real.strip_prefix(&self.root) {
-            Ok(relative) if !relative.components().any(|part| part.as_os_str() == ".git") => Ok(real),
-            Ok(_) => Err(unhashable(path, "it links into .git, which is not hashed")),
-            Err(_) => Err(unhashable(path, "it links to a place outside the plugin folder")),
+        let Ok(relative) = real.strip_prefix(&self.root) else {
+            return Err(unhashable(path, format!("it is a link to {}, which is outside the plugin folder", readable(&real))));
+        };
+        let skipped = relative.components().map(|part| part.as_os_str().to_string_lossy()).any(|part| repository_data(&part) || part.eq_ignore_ascii_case("__pycache__"))
+            || (real.is_file() && relative.file_name().is_some_and(|name| finder_data(&name.to_string_lossy())));
+        if linked && skipped {
+            return Err(unhashable(path, format!("it is a link to {}, which trust does not cover", portable(relative))));
         }
+        Ok(real)
     }
 
     fn folder(&mut self, dir: &Path, prefix: &str) -> Result<(), Failure> {
@@ -70,18 +96,19 @@ impl Walk {
         for entry in std::fs::read_dir(dir).map_err(failed)? {
             let entry = entry.map_err(failed)?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name == ".git" || name == ".DS_Store" {
+            let file_type = entry.file_type().map_err(failed)?;
+            if repository_data(&name) || (finder_data(&name) && file_type.is_file()) {
                 continue;
             }
             let path = entry.path();
             let relative = format!("{prefix}{name}");
-            let linked = entry.file_type().map_err(failed)?.is_symlink();
+            let linked = file_type.is_symlink();
             let kind = std::fs::metadata(&path).map_err(|error| unhashable(&path, error.to_string()))?;
-            let real = if linked || kind.is_dir() { Some(self.inside(&path)?) } else { None };
+            let real = if linked || kind.is_dir() { Some(self.inside(&path, linked)?) } else { None };
             if kind.is_dir() {
                 let real = real.expect("a folder was resolved");
                 if linked {
-                    let target = real.strip_prefix(&self.root).expect("the target is inside").to_string_lossy().replace('\\', "/");
+                    let target = portable(real.strip_prefix(&self.root).expect("the target is inside"));
                     self.add(format!("{relative}/"), Source::LinkedDir(target))?;
                 } else if self.seen.insert(real) {
                     self.folder(&path, &format!("{relative}/"))?;
@@ -97,17 +124,33 @@ impl Walk {
 
     fn add(&mut self, relative: String, source: Source) -> Result<(), Failure> {
         if self.files.len() == MAX_FILES {
-            return Err(unhashable(&self.root, format!("it holds more than {MAX_FILES} files")));
+            return Err(too_much(&self.shown, format!("it holds more than {MAX_FILES} files")));
         }
         self.files.push((relative, source));
         Ok(())
     }
+
+    fn covers(&self, entry: &str) -> Result<(), Failure> {
+        let script = self.shown.join(entry);
+        let real = std::fs::canonicalize(&script).map_err(|error| unhashable(&script, error.to_string()))?;
+        let wanted = real.strip_prefix(&self.root).ok().map(|relative| portable(relative).to_lowercase());
+        if self.files.iter().any(|(name, source)| matches!(source, Source::File(_)) && wanted.as_deref() == Some(name.to_lowercase().as_str())) {
+            return Ok(());
+        }
+        Err(Failure::new(
+            "cannot hash the plugin",
+            script.display().to_string(),
+            format!("its entry {entry:?} is where trust does not look: in .git, or a .DS_Store or __pycache__ cache file"),
+            "make the entry an ordinary file in the plugin folder",
+        ))
+    }
 }
 
-fn content_hash(dir: &Path) -> Result<String, Failure> {
+fn content_hash(dir: &Path, entry: &str) -> Result<String, Failure> {
     let root = std::fs::canonicalize(dir).map_err(|error| unhashable(dir, error.to_string()))?;
-    let mut walk = Walk { seen: HashSet::from([root.clone()]), root, files: Vec::new() };
+    let mut walk = Walk { seen: HashSet::from([root.clone()]), root, shown: dir.to_path_buf(), files: Vec::new() };
     walk.folder(dir, "")?;
+    walk.covers(entry)?;
     walk.files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut bytes = Vec::new();
     let mut left = MAX_BYTES;
@@ -117,7 +160,7 @@ fn content_hash(dir: &Path) -> Result<String, Failure> {
             Source::File(path) => {
                 let mut content = Vec::new();
                 std::fs::File::open(&path).and_then(|file| file.take(left + 1).read_to_end(&mut content)).map_err(|error| unhashable(&path, error.to_string()))?;
-                left = left.checked_sub(content.len() as u64).ok_or_else(|| unhashable(dir, format!("its files hold more than {} MiB", MAX_BYTES >> 20)))?;
+                left = left.checked_sub(content.len() as u64).ok_or_else(|| too_much(dir, format!("its files hold more than {} MiB", MAX_BYTES >> 20)))?;
                 content
             }
         };
@@ -135,7 +178,8 @@ pub fn trust(dir: &Path) -> Result<(), Failure> {
 }
 
 pub(crate) fn trust_in(file: &Path, dir: &Path) -> Result<(), Failure> {
-    let entry = Trusted { dir: canonical(dir), sha256: content_hash(dir)? };
+    let script = Plugin::load(dir, Scope::Project)?.manifest.entry;
+    let entry = Trusted { dir: canonical(dir), sha256: content_hash(dir, &script)? };
     let mut trusted: Vec<Trusted> = read(file).into_iter().filter(|old| old.dir != entry.dir).collect();
     trusted.push(entry);
     let failed = |error: std::io::Error| Failure::new("cannot save the trust list", file.display().to_string(), error.to_string(), "");
@@ -157,11 +201,11 @@ pub(crate) fn check_in(file: &Path, plugin: &Plugin) -> Result<Option<String>, F
     let dir = canonical(&plugin.dir);
     let cause = match read(file).into_iter().find(|entry| entry.dir == dir) {
         Some(entry) => {
-            let live = content_hash(&plugin.dir)?;
+            let live = content_hash(&plugin.dir, &plugin.manifest.entry)?;
             if entry.sha256 == live {
                 return Ok(Some(live));
             }
-            "its files changed after it was trusted, and Python runs without a sandbox"
+            "its files differ from what was trusted (this version of Kelvin also checks hidden files and deep folders), and Python runs without a sandbox"
         }
         None => "it is a Python plugin that came with the project, and Python runs without a sandbox",
     };
@@ -169,7 +213,7 @@ pub(crate) fn check_in(file: &Path, plugin: &Plugin) -> Result<Option<String>, F
         "plugin not trusted",
         plugin.manifest.id.clone(),
         cause,
-        format!("read {}, then run `kelvin plugin trust {}`", plugin.dir.join(&plugin.manifest.entry).display(), plugin.dir.display()),
+        format!("read the files in {dir} (it starts at {}), then run `kelvin plugin trust {dir}`", plugin.manifest.entry, dir = plugin.dir.display()),
     ))
 }
 
@@ -184,6 +228,7 @@ mod tests {
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 1\n").unwrap();
+        std::fs::write(dir.join("kelvin-plugin.toml"), manifest_of("p.py")).unwrap();
         let file = root.join("trust.json");
         std::fs::remove_file(&file).ok();
         let manifest = Manifest::parse("id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
@@ -192,7 +237,7 @@ mod tests {
         trust_in(&file, &dir).unwrap();
         check_in(&file, &plugin).unwrap();
         std::fs::write(dir.join("p.py"), "import os\ndef run(kelvin, params):\n    return 2\n").unwrap();
-        assert!(check_in(&file, &plugin).unwrap_err().cause.contains("changed after it was trusted"));
+        assert!(check_in(&file, &plugin).unwrap_err().cause.contains("differ from what was trusted"));
         trust_in(&file, &dir).unwrap();
         check_in(&file, &plugin).unwrap();
         plugin.dir = root.join("other");
@@ -202,12 +247,23 @@ mod tests {
     }
 
     fn project_plugin(name: &str) -> (PathBuf, Plugin) {
+        project_plugin_at(name, "p.py")
+    }
+
+    fn manifest_of(entry: &str) -> String {
+        format!("id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='{entry}'")
+    }
+
+    fn project_plugin_at(name: &str, entry: &str) -> (PathBuf, Plugin) {
         let root = std::env::temp_dir().join("kelvin-plugins-tests").join(format!("trust-{name}-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 1\n").unwrap();
-        let manifest = Manifest::parse("id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
+        let script = dir.join(entry);
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(script, "def run(kelvin, params):\n    return 1\n").unwrap();
+        std::fs::write(dir.join("kelvin-plugin.toml"), manifest_of(entry)).unwrap();
+        let manifest = Manifest::parse(&manifest_of(entry)).unwrap();
         (root.join("trust.json"), Plugin { manifest, dir, scope: Scope::Project, source: String::new(), preview: None, stamp: Default::default() })
     }
 
@@ -221,7 +277,7 @@ mod tests {
         match check_in(file, plugin) {
             Ok(_) => false,
             Err(failure) => {
-                assert!(failure.cause.contains("changed after it was trusted"), "{failure:?}");
+                assert!(failure.cause.contains("differ from what was trusted"), "{failure:?}");
                 true
             }
         }
@@ -337,7 +393,108 @@ mod tests {
     fn a_plain_plugin_keeps_the_hash_it_was_trusted_with() {
         let (_, plugin) = project_plugin("compatible");
         put(&plugin, "lib/a.py", "x = 1\n");
-        let before = b"lib/a.py\x006\x00x = 1\np.py\x0038\x00def run(kelvin, params):\n    return 1\n";
-        assert_eq!(content_hash(&plugin.dir).unwrap(), kelvin_engine::vcs::sha256::hash256_hex_string(before));
+        let before = format!("kelvin-plugin.toml\x00{}\x00{}lib/a.py\x006\x00x = 1\np.py\x0038\x00def run(kelvin, params):\n    return 1\n", manifest_of("p.py").len(), manifest_of("p.py"));
+        trust_in(&plugin.dir.with_file_name("trust.json"), &plugin.dir).unwrap();
+        let saved = std::fs::read_to_string(plugin.dir.with_file_name("trust.json")).unwrap();
+        assert!(saved.contains(&kelvin_engine::vcs::sha256::hash256_hex_string(before.as_bytes())), "{saved}");
+    }
+
+    fn an_edit_cannot_keep_trust(file: &Path, plugin: &Plugin, edited: &str) {
+        if trust_in(file, &plugin.dir).is_err() {
+            assert!(check_in(file, plugin).is_err());
+            return;
+        }
+        check_in(file, plugin).unwrap();
+        put(plugin, edited, "CHANGED = 'after trust'\n");
+        assert!(check_in(file, plugin).is_err(), "{edited} changed and the plugin stayed trusted");
+    }
+
+    #[test]
+    fn an_entry_in_a_folder_named_like_finder_data_is_covered() {
+        for (name, folder) in [("ds-folder", ".DS_Store"), ("ds-folder-case", ".ds_store")] {
+            let entry = format!("{folder}/main.py");
+            let (file, plugin) = project_plugin_at(name, &entry);
+            an_edit_cannot_keep_trust(&file, &plugin, &entry);
+        }
+    }
+
+    #[test]
+    fn an_entry_that_is_a_cache_file_is_covered() {
+        for (name, entry) in [("cache-entry", "__pycache__/main.v1.pyc"), ("cache-entry-case", "__PyCache__/main.v1.PYC")] {
+            let (file, plugin) = project_plugin_at(name, entry);
+            an_edit_cannot_keep_trust(&file, &plugin, entry);
+        }
+    }
+
+    #[test]
+    fn a_link_into_a_folder_named_like_finder_data_is_covered() {
+        let (file, plugin) = project_plugin("ds-link");
+        put(&plugin, ".DS_Store/helper.py", "x = 1\n");
+        link_dir(&plugin.dir.join(".DS_Store"), &plugin.dir.join("lib"));
+        an_edit_cannot_keep_trust(&file, &plugin, ".DS_Store/helper.py");
+    }
+
+    #[test]
+    fn an_entry_in_repository_data_is_covered() {
+        for (name, entry) in [("git-entry", ".git/main.py"), ("git-entry-case", ".GIT/main.py")] {
+            let (file, plugin) = project_plugin_at(name, entry);
+            an_edit_cannot_keep_trust(&file, &plugin, entry);
+        }
+    }
+
+    #[test]
+    fn a_link_into_a_place_that_is_not_hashed_is_refused_by_name() {
+        for (name, place) in [("into-git", ".git"), ("into-git-case", ".Git"), ("into-cache", "__pycache__")] {
+            let (file, plugin) = project_plugin(name);
+            put(&plugin, &format!("{place}/inner/a.py"), "x = 1\n");
+            link_dir(&plugin.dir.join(place).join("inner"), &plugin.dir.join("lib"));
+            let failure = trust_in(&file, &plugin.dir).unwrap_err();
+            assert!(failure.target.ends_with("lib") && failure.cause.contains(place) && failure.cause.contains("inner"), "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn the_refusals_say_what_to_do() {
+        let (file, plugin) = project_plugin("said-changed");
+        trust_in(&file, &plugin.dir).unwrap();
+        put(&plugin, ".gitignore", "*.log\n");
+        let failure = check_in(&file, &plugin).unwrap_err();
+        assert!(failure.cause.contains("differ from what was trusted") && failure.cause.contains("hidden files and deep folders"), "{failure:?}");
+        assert!(failure.hint.contains("starts at p.py"), "{failure:?}");
+
+        let (file, plugin) = project_plugin("said-large");
+        std::fs::File::create(plugin.dir.join("big.bin")).unwrap().set_len(65 << 20).unwrap();
+        let failure = trust_in(&file, &plugin.dir).unwrap_err();
+        assert!(failure.hint.contains("virtual environment") && failure.hint.contains("outside the plugin folder") && !failure.hint.contains("link"), "{failure:?}");
+        assert!(!failure.target.starts_with(r"\\?\"), "{failure:?}");
+
+        let (file, plugin) = project_plugin("said-link");
+        let outside = plugin.dir.with_file_name("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        link_dir(&outside, &plugin.dir.join("vendor"));
+        let failure = trust_in(&file, &plugin.dir).unwrap_err();
+        assert!(failure.target.ends_with("vendor") && failure.cause.contains("elsewhere") && !failure.cause.contains(r"\\?\"), "{failure:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_from_a_skipped_place_is_refused() {
+        for (name, target) in [("file-into-git", ".git/x.py"), ("file-into-cache", "__pycache__/x.v1.pyc"), ("file-into-finder", ".DS_Store")] {
+            let (file, plugin) = project_plugin(name);
+            put(&plugin, target, "x = 1\n");
+            std::os::unix::fs::symlink(plugin.dir.join(target), plugin.dir.join("helper.py")).unwrap();
+            let failure = trust_in(&file, &plugin.dir).unwrap_err();
+            assert!(failure.target.ends_with("helper.py") && failure.cause.contains(target), "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn an_entry_spelled_in_another_case_is_still_the_hashed_file() {
+        let (file, plugin) = project_plugin_at("entry-case", "Lib/Main.py");
+        if plugin.dir.join("lib/main.py").is_file() {
+            let manifest = manifest_of("lib/main.py");
+            std::fs::write(plugin.dir.join("kelvin-plugin.toml"), &manifest).unwrap();
+            trust_in(&file, &plugin.dir).unwrap();
+        }
     }
 }

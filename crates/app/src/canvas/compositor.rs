@@ -39,12 +39,24 @@ impl<S: 'static> CanvasCompositor<S> {
 }
 
 fn park(parked: &mut Vec<Renderer>, renderer: Option<Renderer>) {
-    let Some(renderer) = renderer else { return };
+    let Some(mut renderer) = renderer else { return };
+    renderer.release_targets();
     parked.retain(|kept| kept.scene_id() != renderer.scene_id());
     parked.push(renderer);
     if parked.len() > PARKED_MAX {
         parked.remove(0);
     }
+}
+
+fn memory_lines<'a>(name: &str, renderers: impl Iterator<Item = &'a Renderer>) -> String {
+    renderers
+        .map(Renderer::memory)
+        .enumerate()
+        .map(|(k, m)| {
+            let [width, height, slices] = m.coverage;
+            format!("\ncanvas: gpu memory: {name} renderer {k}: coverage {width}x{height}x{slices} = {} bytes, other targets {} bytes, buffers {} bytes", m.coverage_bytes(), m.targets, m.buffers)
+        })
+        .collect()
 }
 
 fn mark_of(instance: &Instance) -> u32 {
@@ -77,8 +89,9 @@ impl<S: 'static> Compositor<S> for CanvasCompositor<S> {
 
     fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
         let s = &self.stats;
+        let memory = self.gpu.as_ref().map_or_else(String::new, |gpu| memory_lines("canvas", gpu.renderers.iter().flatten()) + &memory_lines("parked", gpu.parked.iter()));
         Some(format!(
-            "canvas: {}\ncanvas: {}\ncanvas: {}",
+            "canvas: {}\ncanvas: {}\ncanvas: {}{memory}",
             summarize("scene gpu", &s.scene_gpu_ms),
             summarize("ui+composite gpu", &s.ui_gpu_ms),
             summarize("canvas encode cpu", &s.encode_cpu_ms)

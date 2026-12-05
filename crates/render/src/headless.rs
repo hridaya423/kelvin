@@ -487,6 +487,35 @@ mod tests {
     }
 
     #[test]
+    fn released_targets_keep_only_the_shown_picture_which_stays_up_until_a_redraw_with_the_same_pixels() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        for mirror in [false, true] {
+            let mut scene = busy_scene(mirror);
+            let mut headless = Headless::new().expect("a GPU");
+            headless.rgba(&mut scene, &camera, size, false);
+            let shown = headless.rgba(&mut scene, &camera, size, false);
+            let held = headless.renderers[0].1.memory();
+            assert_eq!(held.coverage, [size.0, size.1, 2], "five layers take two slices");
+            let board = u64::from(size.0 * size.1 * 4);
+            for full_ms in [0.0, 40.0] {
+                let renderer = &mut headless.renderers[0].1;
+                renderer.release_targets();
+                renderer.set_full_draw_ms(full_ms);
+                let parked = renderer.memory();
+                assert_eq!((parked.coverage_bytes(), parked.targets), (0, board), "one board picture stays: {parked:?}");
+                assert!(parked.buffers > 0 && parked.buffers <= held.buffers, "the scene buffers stay: {parked:?} against {held:?}");
+                let returned = draw_frames(&headless.device, &headless.queue, &mut headless.renderers[0].1, Frames::Shared(&scene), &[camera], size, false, None, false);
+                assert_eq!(differ(&shown, &returned), 0, "the first frame after a release shows the picture, mirror {mirror}, full draw {full_ms} ms");
+                let redrawn = headless.rgba(&mut scene, &camera, size, false);
+                assert_eq!(headless.renderers[0].1.memory().coverage, held.coverage);
+                assert_eq!(differ(&shown, &redrawn), 0, "pixels that differ after the redraw, mirror {mirror}, full draw {full_ms} ms");
+            }
+        }
+    }
+
+    #[test]
     fn a_still_frame_drawn_again_from_the_board_cache_has_the_pixels_of_the_first_frame() {
         use crate::scene::{Emphasis, Knockout};
         let size = (96, 64);

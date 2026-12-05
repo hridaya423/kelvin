@@ -12,6 +12,7 @@ mod buffers;
 mod chunks;
 mod frame;
 mod in_place;
+mod memory;
 mod passes;
 mod staged;
 mod upload;
@@ -19,6 +20,7 @@ mod upload;
 use buffers::*;
 use chunks::*;
 use in_place::*;
+pub use memory::Memory;
 pub use staged::{Staged, Stager};
 
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

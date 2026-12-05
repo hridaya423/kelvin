@@ -26,7 +26,21 @@ sent = [0]
 BAND = 1.0
 
 
+def found(args):
+    key, rows, total = {"pad": "pads", "part": "parts", "track": "tracks", "via": "vias", "zone": "zones", "net": "nets"}[args["kind"]], [], 1
+    while len(rows) < total:
+        code = f"const all = kelvin.find({json.dumps(args)}).{key} || []; return {{total: all.length, rows: all.slice({len(rows)}, {len(rows) + 20})}}"
+        reply = call("execute", {"code": code})
+        if "hint" in reply and "cut" in reply["hint"]:
+            raise SystemExit(f"find {args}: a page of 20 rows was cut")
+        total = reply["result"]["total"]
+        rows += reply["result"]["rows"]
+    return {key: rows}
+
+
 def call(name, args):
+    if name == "find":
+        return found(args)
     sent[0] += 1
     server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": {**args, "format": "json"}}}) + "\n")
     server.stdin.flush()
@@ -58,6 +72,8 @@ def crosses(part, names):
 
 
 def answer(name, args):
+    if name == "find":
+        return found(args)
     sent[0] += 1
     server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": {**args, "format": "json"}}}) + "\n")
     server.stdin.flush()

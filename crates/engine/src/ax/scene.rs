@@ -31,8 +31,7 @@ pub struct Scene {
     pub local: Vec<Found>,
     scoped: ScopedDrc,
     source: Board,
-    board: Board,
-    frame: Board,
+    renetted: Vec<(Kiid, Box2I)>,
     named: Named,
     margin: i32,
     dirty: Option<usize>,
@@ -192,24 +191,22 @@ impl Scene {
             scoped.share_run_caches(base.scoped.run_caches());
         }
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
-        let scene = match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
+        match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
-                return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone() };
+                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone() }
             }
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
-        };
-        scene.scoped.run_caches().evict(&scene.board);
-        scene
+        }
     }
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
-        let frame = frame(&prepared);
         let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
-        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk }
+        scoped.run_caches().evict(&propagated);
+        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -225,14 +222,16 @@ impl Scene {
         });
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
-        let renetted: Vec<(Kiid, Box2I)> = renetted(&base.source, &base.board).into_iter().chain(renetted(&prepared, &propagated)).collect();
-        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(renetted.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
-        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || renetted.iter().any(|(id, _)| id == uuid));
+        let own = renetted(&prepared, &propagated);
+        let moved: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
+        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(moved.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
+        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
-        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk }
+        scoped.run_caches().evict(&propagated);
+        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk }
     }
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
@@ -247,6 +246,11 @@ impl Scene {
     #[cfg(test)]
     pub fn reused_silk_tree_layers(&self) -> usize {
         self.silk.as_ref().map_or(0, |hits| hits.reused_tree_layers())
+    }
+
+    #[cfg(test)]
+    pub fn renetted_items(&self) -> Vec<Kiid> {
+        self.renetted.iter().map(|(id, _)| *id).collect()
     }
 
     #[cfg(test)]

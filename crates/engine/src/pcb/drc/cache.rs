@@ -32,6 +32,7 @@ use super::eval::maximum_clearance;
 use super::geometry::zone_bbox;
 use super::item_props::{clearance_overrides, is_on_copper_layer, zone_of};
 use super::provider::for_each_geometry_item;
+use super::copper_clearance::ZoneSegments;
 use super::rtree::DrcRtree;
 
 const _: fn() = || {
@@ -124,6 +125,7 @@ pub struct RunCaches {
     zone_trees: Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>,
     narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
     text_shapes: Mutex<HashMap<Kiid, Arc<TextShape>>>,
+    zone_segments: Mutex<HashMap<(ItemId, Kiid, PcbLayerId), (Arc<ShapePolySet>, Arc<ZoneSegments>)>>,
 }
 
 impl RunCaches {
@@ -137,6 +139,17 @@ impl RunCaches {
         let tree = Arc::new(build());
         self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).insert(zone, (fills, tree.clone()));
         tree
+    }
+
+    fn zone_segments(&self, key: (ItemId, Kiid, PcbLayerId), fill: Arc<ShapePolySet>, build: impl FnOnce(&ShapePolySet) -> ZoneSegments) -> Arc<ZoneSegments> {
+        if let Some((built_from, segments)) = self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
+            && Arc::ptr_eq(built_from, &fill)
+        {
+            return segments.clone();
+        }
+        let segments = Arc::new(build(&fill));
+        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (fill, segments.clone()));
+        segments
     }
 
     fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
@@ -177,6 +190,7 @@ impl RunCaches {
             _ => None,
         };
         self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid), _| live(zone).is_some_and(|data| data.uuid == uuid));
+        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid, _), _| live(zone).is_some_and(|data| data.uuid == uuid));
     }
 
     fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {
@@ -348,6 +362,17 @@ impl DrcCaches {
                 Arc::new(tree)
             })
             .clone()
+    }
+
+    pub fn zone_segments(&self, board: &ExprBoard, zone: ItemId, layer: PcbLayerId, build: impl FnOnce(&ShapePolySet) -> ZoneSegments) -> Arc<ZoneSegments> {
+        let fill = board.zone_fill(zone, layer);
+        match &self.run_caches {
+            Some(shared) => {
+                let uuid = zone_of(board.board, zone).expect("a zone").uuid;
+                shared.zone_segments((zone, uuid, layer), fill, build)
+            }
+            None => Arc::new(build(&fill)),
+        }
     }
 
     pub fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {

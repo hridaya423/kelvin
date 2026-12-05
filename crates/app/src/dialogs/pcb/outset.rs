@@ -50,7 +50,7 @@ pub static OUTSET: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check,
-    apply: "OK",
+    apply: "Outset",
     buttons: &BUTTONS,
     default: None,
     modeless: false,

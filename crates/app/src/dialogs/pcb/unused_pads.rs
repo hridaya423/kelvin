@@ -26,7 +26,7 @@ pub static UNUSED_PADS: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Remove pads",
     buttons: &[],
     default: None,
     modeless: false,

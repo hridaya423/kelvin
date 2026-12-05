@@ -28,7 +28,7 @@ const fn dialog(title: &'static str, args: fn(&Values, &Form) -> Values) -> Dial
         changed: unchanged,
         key: title_key,
         check: no_check,
-        apply: "OK",
+        apply: "Move",
         buttons: &[],
         default: None,
         modeless: false,

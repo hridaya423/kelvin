@@ -35,7 +35,7 @@ pub static OFFSET_ITEM: Dialog = Dialog {
     changed,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Move",
     buttons: &BUTTONS,
     default: None,
     modeless: false,

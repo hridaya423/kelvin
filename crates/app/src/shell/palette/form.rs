@@ -1673,7 +1673,7 @@ fn footer(s: &State, form: &Form) -> El {
     };
     let ready = matches!(form.outcome, Outcome::Preview(_) | Outcome::Ready(_)) || (form.export.is_some() && matches!(form.outcome, Outcome::Failed(_)));
     let k = &s.theme.kit;
-    let summary = text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2);
+    let summary = text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(3);
     let bar = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
     let running = form.export.as_ref().is_some_and(|export| export.running.is_some());
     let finished = form.export.as_ref().is_some_and(|export| export.log.is_some());

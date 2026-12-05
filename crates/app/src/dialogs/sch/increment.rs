@@ -28,7 +28,7 @@ pub static INCREMENT: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Increment",
     buttons: &[],
     default: None,
     modeless: false,

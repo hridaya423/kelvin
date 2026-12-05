@@ -51,6 +51,7 @@ pub struct Agents {
     pub port: Option<u16>,
     pub ghost: Option<super::ghost_diff::Ghost>,
     pub(super) ghost_job: Option<GhostJob>,
+    pub(super) proposing: Option<Proposing>,
     ghost_for: Option<u64>,
     pub pending: Option<Pending>,
     views: Views,
@@ -62,6 +63,16 @@ pub struct Agents {
     pub(super) wake_window: Option<Waker>,
     denied: Vec<u64>,
     stopped_runs: Vec<String>,
+}
+
+pub(super) struct Proposing {
+    session: u64,
+    calls: Vec<Call>,
+    asked: Option<Vec<Call>>,
+    named: Option<Out>,
+    reply: Sender<Result<Value, String>>,
+    revision: u64,
+    preview: JoinHandle<Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>>,
 }
 
 pub(super) struct GhostJob {
@@ -233,7 +244,7 @@ impl State {
                 }
             }
         }
-        changed |= self.ghost_tick();
+        changed |= self.proposal_tick() | self.ghost_tick();
         if let Some(last) = self.agents.sessions.last() {
             if self.doc.agent.session.is_none() {
                 self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
@@ -255,6 +266,7 @@ impl State {
     fn agent_left(&mut self, session: u64) {
         self.agents.sessions.retain(|s| s.0 != session);
         self.cancel_agent_run(session);
+        self.drop_proposal_in_flight(Some(&[session]), "the agent left");
         if let Some(pending) = self.agents.pending.take_if(|pending| pending.session == session) {
             self.doc.agent.proposal = None;
             self.toast("The agent left", format!("{} disconnected; its proposal was dropped.", pending.author), false);
@@ -278,6 +290,7 @@ impl State {
                 other => self.agents.queued.push_back(other),
             }
         }
+        self.drop_proposal_in_flight(None, "the user opened another project; the proposal was dropped");
         if let Some(pending) = self.agents.pending.take() {
             self.doc.agent.proposal = None;
             if let Some(reply) = pending.reply {
@@ -441,7 +454,7 @@ impl State {
     }
 
     pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
-        if self.agents.pending.is_some() {
+        if self.agents.pending.is_some() || self.agents.proposing.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
         }
@@ -449,12 +462,51 @@ impl State {
             let _ = reply.send(Err("a script runs; try again when it ends".into()));
             return;
         }
-        let engine = self.engine.as_mut().expect("calls arrive only with a project open");
+        let engine = self.engine.as_ref().expect("calls arrive only with a project open");
+        let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
+        let preview = std::thread::Builder::new()
+            .name("kelvin-proposal".into())
+            .spawn(move || {
+                let preview = aside.preview_batch_with(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
+                if let Some(wake) = waker {
+                    wake();
+                }
+                preview
+            })
+            .expect("the proposal thread starts");
+        self.agents.proposing = Some(Proposing { session, calls, asked, named, reply, revision, preview });
+    }
+
+    fn proposal_tick(&mut self) -> bool {
+        if !self.agents.proposing.as_ref().is_some_and(|proposing| proposing.preview.is_finished()) {
+            return false;
+        }
+        let Proposing { session, calls, asked, named, reply, revision, preview } = self.agents.proposing.take().expect("checked above");
+        let Ok(preview) = preview.join() else {
+            let _ = reply.send(Err("Kelvin could not preview the proposal".into()));
+            return true;
+        };
+        if self.engine.as_ref().is_none_or(|engine| engine.revision() != revision) {
+            self.propose(session, calls, asked, named, reply);
+            return true;
+        }
+        self.proposed(session, calls, asked, named, reply, preview);
+        true
+    }
+
+    pub(crate) fn drop_proposal_in_flight(&mut self, sessions: Option<&[u64]>, cause: &str) {
+        if let Some(proposing) = self.agents.proposing.take_if(|proposing| sessions.is_none_or(|sessions| sessions.contains(&proposing.session))) {
+            let _ = proposing.reply.send(Err(refused(proposing.named, cause, "ask the user what to do next")));
+        }
+    }
+
+    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>) {
+        let engine = self.engine.as_ref().expect("a proposal is made only with a project open");
         let sheets = self.sheets.as_ref();
-        let preview = engine.preview_batch_with(&calls, |design, diff| {
-            let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
-            let sheet = design.schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
-            (changed, sheet)
+        let preview = preview.map(|(diff, changed)| {
+            let sheet = engine.design().schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
+            (diff, (changed, sheet))
         });
         let (diff, (changed, sheet)) = match preview {
             Ok((diff, _)) if diff.is_empty() => {
@@ -735,7 +787,17 @@ mod tests {
     fn ask(s: &mut State, tool: &str, args: Value) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
         s.agent_call(1, tool, &args, reply);
+        previewed(s);
         answer
+    }
+
+    fn previewed(s: &mut State) {
+        let started = std::time::Instant::now();
+        while s.agents.proposing.is_some() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
+            s.agent_events();
+            std::thread::yield_now();
+        }
     }
 
     fn text(answer: &Receiver<Result<Value, String>>) -> String {
@@ -763,6 +825,7 @@ mod tests {
         let uuid = engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part("U1").unwrap() as usize].uuid;
         engine.apply(Transaction { label: "user move".into(), author: Author::Human, calls: vec![Call { command: "item.move".into(), args: json!({ "ids": [uuid.to_string()], "dx": 5_000_000 }) }] }).unwrap();
         s.settle_proposal(true);
+        previewed(&mut s);
         assert!(answer.try_recv().is_err(), "a proposal made before the user's change is not applied on the first accept");
         assert!(s.agents.pending.as_ref().is_some_and(|pending| pending.revision == s.engine.as_ref().unwrap().revision()) && s.doc.agent.proposal.is_some());
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "The design changed"));
@@ -853,6 +916,7 @@ mod tests {
         let (reply, _answer) = channel();
         send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }), reply }).unwrap();
         s.agent_events();
+        previewed(&mut s);
         assert!(s.agents.pending.is_some() && s.doc.agent.proposal.is_some());
         send.send(Event::Disconnected { session: 1 }).unwrap();
         s.agent_events();
@@ -899,6 +963,7 @@ mod tests {
     fn move_call(s: &mut State, symbol: Kiid) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
         s.agent_call(1, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply);
+        previewed(s);
         answer
     }
 
@@ -934,11 +999,6 @@ mod tests {
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         s.agents.sessions.push((1, "Probe".into(), 0.0));
-        let ask = |s: &mut State, tool: &str, args: Value| {
-            let (reply, answer) = channel();
-            s.agent_call(1, tool, &args, reply);
-            answer
-        };
         let summary = ask(&mut s, "summary", json!({})).recv().unwrap().unwrap();
         assert!(summary["text"].as_str().unwrap().contains("parts: 63"), "{summary}");
         let picture = ask(&mut s, "render", json!({ "focus": "U1" })).recv().unwrap().unwrap();

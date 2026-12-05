@@ -227,6 +227,7 @@ pub fn stop(s: &mut State) {
     let Some(mut running) = s.agent_bar.running.take() else { return };
     running.process.stop();
     s.agents.deny(&running.run, &running.sessions);
+    s.drop_proposal_in_flight(Some(&running.sessions), "the user stopped the agent");
     if s.agents.pending.as_ref().is_some_and(|pending| running.sessions.contains(&pending.session)) {
         s.settle_proposal(false);
     }

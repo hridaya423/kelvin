@@ -445,6 +445,13 @@ fn agent_ask(s: &mut State, send: &std::sync::mpsc::Sender<super::super::attach:
         s.agent_events();
         poll(s, 0.0);
     }
+    let started = std::time::Instant::now();
+    while s.agents.proposing.is_some() || s.workspace.parked().any(|parked| parked.agents.proposing.is_some()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
+        s.agent_events();
+        poll(s, 0.0);
+        std::thread::yield_now();
+    }
     answer
 }
 

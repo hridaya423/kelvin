@@ -246,6 +246,7 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
     s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
+    assert!(s.agents.proposing.is_some() && s.agents.pending.is_none(), "the proposal's preview runs beside the frame, not in it");
     ghost_caught_up(&mut s);
     let first = s.agents.ghost.as_ref().unwrap().moved[0].1.anchor;
     let uuid = u1_uuid(&s);
@@ -257,7 +258,8 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     let ghost = s.agents.ghost.as_ref().unwrap();
     assert_eq!(ghost.moved[0].1.anchor.x - first.x, 5_000_000, "the ghost shows the move on top of the user's edit");
     s.settle_proposal(true);
-    assert!(answer.try_recv().is_err() && s.agents.pending.is_some(), "the first accept after the user's edit shows the proposal again");
+    until(&mut s, "the proposal shown again", |s| s.agents.pending.is_some());
+    assert!(answer.try_recv().is_err(), "the first accept after the user's edit shows the proposal again");
     let uuid = u1_uuid(&s);
     let engine = s.engine.as_mut().unwrap();
     engine.apply(kelvin_engine::core::Transaction { label: "user delete".into(), author: kelvin_engine::core::Author::Human, calls: vec![kelvin_engine::core::Call { command: "item.delete".into(), args: json!({ "ids": [uuid] }) }] }).unwrap();
@@ -280,7 +282,7 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
     s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
-    assert!(s.agents.pending.is_some());
+    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     s.engine_nonce ^= 1;
     assert!(!s.ghost(), "a second tab with a copy of the same project shows no ghost");
     s.settle_proposal(true);
@@ -313,6 +315,7 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let (reply, _answer) = std::sync::mpsc::channel();
     s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
+    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     assert_eq!(s.ui.view, crate::shell::View::Schematic);
     let pending = s.agents.pending.as_ref().unwrap();
     let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
@@ -440,7 +443,14 @@ fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() 
     s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
     let shown = u1_x(&s);
     let parked = |s: &State| s.workspace.parked().next().unwrap().agents.pending.is_some();
-    until(&mut s, "the proposal in the tab that started the agent", |s| parked(s));
+    let started = Instant::now();
+    while !parked(&s) {
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for the proposal in the tab that started the agent");
+        s.agent_events();
+        poll(&mut s);
+        crate::shell::workspace::poll(&mut s, 0.0);
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(s.agents.sessions.is_empty() && s.agents.pending.is_none(), "the shown tab has no agent and no proposal");
     assert_eq!(u1_x(&s), shown);
     let first = s.workspace.parked().next().unwrap();

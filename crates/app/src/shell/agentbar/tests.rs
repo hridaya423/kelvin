@@ -236,7 +236,8 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     let (mut s, dir) = with_bar("stale");
     let (reply, answer) = std::sync::mpsc::channel();
     s.agents.sessions.push((1, "Probe".into(), 0.0));
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], None, None, reply);
+    let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
     let first = s.agents.ghost.as_ref().unwrap().moved[0].1.anchor;
     let uuid = u1_uuid(&s);
     let engine = s.engine.as_mut().unwrap();
@@ -247,6 +248,11 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     assert_eq!(ghost.moved[0].1.anchor.x - first.x, 5_000_000, "the ghost shows the move on top of the user's edit");
     s.settle_proposal(true);
     assert!(answer.try_recv().is_err() && s.agents.pending.is_some(), "the first accept after the user's edit shows the proposal again");
+    let uuid = u1_uuid(&s);
+    let engine = s.engine.as_mut().unwrap();
+    engine.apply(kelvin_engine::core::Transaction { label: "user delete".into(), author: kelvin_engine::core::Author::Human, calls: vec![kelvin_engine::core::Call { command: "item.delete".into(), args: json!({ "ids": [uuid] }) }] }).unwrap();
+    s.agent_events();
+    assert_eq!(s.agents.ghost.as_ref().and_then(|ghost| ghost.stale.as_deref()), Some("U1 no longer exists"), "the stale ghost names the part the agent named");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -262,7 +268,8 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     let start = u1_x(&s);
     let (reply, answer) = std::sync::mpsc::channel();
     s.agents.sessions.push((1, "Probe".into(), 0.0));
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], None, None, reply);
+    let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
     assert!(s.agents.pending.is_some());
     s.engine_nonce ^= 1;
     assert!(!s.ghost(), "a second tab with a copy of the same project shows no ghost");

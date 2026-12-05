@@ -394,9 +394,9 @@ impl State {
             }
         };
         let revision = engine.revision();
-        let ghost = super::ghost_diff::of_calls(engine, &calls, self.waker.clone()).filter(|ghost| !ghost.is_empty());
-        let author = self.agent_name(session);
         let asked = asked.unwrap_or_else(|| calls.clone());
+        let ghost = super::ghost_diff::of_calls(engine, &calls, &asked, self.waker.clone()).filter(|ghost| !ghost.is_empty());
+        let author = self.agent_name(session);
         let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
         if asked.len() > SUMMARY_COMMANDS {
             commands.push(format!("and {} more", asked.len() - SUMMARY_COMMANDS));
@@ -442,9 +442,9 @@ impl State {
         }
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
         let stale = self.agents.ghost.as_ref().is_some_and(|ghost| ghost.revision != revision);
-        if let (true, Some(Pending { change: Change::Calls(calls), .. }), Some(engine)) = (stale, self.agents.pending.as_ref(), self.engine.as_mut()) {
-            let calls = calls.clone();
-            let mut fresh = super::ghost_diff::of_calls(engine, &calls, self.waker.clone());
+        if let (true, Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (stale, self.agents.pending.as_ref(), self.engine.as_mut()) {
+            let (calls, asked) = (calls.clone(), asked.clone());
+            let mut fresh = super::ghost_diff::of_calls(engine, &calls, &asked, self.waker.clone());
             if let (Some(new), Some(old)) = (fresh.as_mut(), self.agents.ghost.take()) {
                 if new.is_empty() && new.stale.is_some() {
                     let (stale, revision) = (new.stale.take(), new.revision);

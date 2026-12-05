@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{Receiver, channel};
 
 use kelvin_engine::ax::{CheckArgs, CheckJob, Report, mm};
-use kelvin_engine::core::{Call, Diff, Engine};
+use kelvin_engine::core::{BatchError, Call, CommandError, Diff, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
@@ -221,7 +221,28 @@ fn area_args(bounds: Box2I) -> CheckArgs {
     CheckArgs { area: Some([mm(lo.x.into()), mm(lo.y.into()), mm(hi.x.into()), mm(hi.y.into())]), per_rule: Some(usize::MAX), ..CheckArgs::default() }
 }
 
-pub fn of_calls(engine: &mut Engine, calls: &[Call], waker: Option<rune::Waker>) -> Option<Ghost> {
+fn same_place<'a>(resolved: &serde_json::Value, asked: &'a serde_json::Value, id: &str) -> Option<&'a serde_json::Value> {
+    match (resolved, asked) {
+        (serde_json::Value::String(text), _) if text == id => Some(asked),
+        (serde_json::Value::Array(resolved), serde_json::Value::Array(asked)) => resolved.iter().zip(asked).find_map(|(resolved, asked)| same_place(resolved, asked, id)),
+        (serde_json::Value::Object(resolved), serde_json::Value::Object(asked)) => resolved.iter().find_map(|(key, resolved)| asked.get(key).and_then(|asked| same_place(resolved, asked, id))),
+        _ => None,
+    }
+}
+
+pub fn stale_words(error: &BatchError, calls: &[Call], asked: &[Call]) -> String {
+    let named = |id: &Kiid| {
+        let (resolved, asked) = (calls.get(error.index)?, asked.get(error.index)?);
+        let id = id.to_string();
+        same_place(&resolved.args, &asked.args, &id)?.as_str().filter(|name| *name != id).map(str::to_owned)
+    };
+    match &error.error {
+        CommandError::UnknownItem(id) => format!("{} no longer exists", named(id).unwrap_or_else(|| "an item it changes".to_owned())),
+        other => format!("{}: {other}", error.command),
+    }
+}
+
+pub fn of_calls(engine: &mut Engine, calls: &[Call], asked: &[Call], waker: Option<rune::Waker>) -> Option<Ghost> {
     let board_name = engine.design().board.as_ref().map(|_| engine.design().name(kelvin_engine::core::DocId::Board))?;
     let (diff, after) = match engine.preview_batch_with(calls, |design, diff| {
         let ids: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|change| Kiid::parse(&change.id)).collect();
@@ -230,7 +251,7 @@ pub fn of_calls(engine: &mut Engine, calls: &[Call], waker: Option<rune::Waker>)
         Ok(previewed) => previewed,
         Err(error) => {
             let mut ghost = compose(&Diff::default(), &board_name, &HashMap::new(), &HashMap::new(), engine.revision());
-            ghost.stale = Some(error.to_string());
+            ghost.stale = Some(stale_words(&error, calls, asked));
             return Some(ghost);
         }
     };

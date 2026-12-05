@@ -29,16 +29,17 @@ pub struct AsOpened {
     files: Vec<String>,
 }
 
-pub fn as_opened(project_file: &Path) -> AsOpened {
-    let file = std::path::absolute(project_file).unwrap_or_else(|_| project_file.to_path_buf());
-    let Some(directory) = file.parent().filter(|_| HistoryConfig::load().enabled) else { return AsOpened::default() };
-    let files = project_file_names(directory);
-    let documents = files
-        .iter()
-        .filter(|name| Path::new(name).extension().is_some_and(|extension| RECOVERED_EXTENSIONS.iter().any(|wanted| extension == *wanted)))
-        .filter_map(|name| Some((name.clone(), std::fs::read(directory.join(name)).ok()?)))
-        .collect();
-    AsOpened { documents, files }
+fn relative_to(directory: &Path, file: &Path) -> Option<String> {
+    Some(file.strip_prefix(directory).ok()?.to_string_lossy().replace('\\', "/"))
+}
+
+pub fn as_opened(engine: &Engine) -> AsOpened {
+    if !HistoryConfig::load().enabled {
+        return AsOpened::default();
+    }
+    let directory = &engine.design().dir;
+    let documents = documents(engine).iter().filter_map(|file| Some((relative_to(directory, file)?, std::fs::read(file).ok()?))).collect();
+    AsOpened { documents, files: project_file_names(directory) }
 }
 
 #[derive(Default)]
@@ -100,7 +101,7 @@ fn snapshot(engine: &Engine) -> Snapshot {
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
         .filter_map(|&doc| {
             let file = design.file(doc).to_path_buf();
-            let relative = file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/");
+            let relative = relative_to(&design.dir, &file)?;
             let content = match doc {
                 DocId::Board => Content::Board(design.board_snapshot()?),
                 _ => Content::Text(design.render(doc)),
@@ -116,7 +117,8 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<Vec<(Strin
         return false;
     }
     if let Some(as_opened) = baseline.filter(|_| config.enabled) {
-        LocalHistory::with_config(&snapshot.dir, config.clone()).mark_as_saved(&as_opened, BASELINE);
+        let edited: Vec<&str> = snapshot.files.iter().map(|(relative, ..)| relative.as_str()).collect();
+        LocalHistory::with_config(&snapshot.dir, config.clone()).mark_as_saved(as_opened, &edited, BASELINE);
     }
     let files: Vec<HistoryFileData> = snapshot
         .files
@@ -155,7 +157,7 @@ fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
 fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<Vec<(String, Vec<u8>)>>, tags: &[(&str, &str)]) -> bool {
     let history = LocalHistory::with_config(dir, config.clone());
     if let Some(as_opened) = baseline {
-        history.mark_as_saved(&as_opened, BASELINE);
+        history.mark_as_saved(as_opened, &[], BASELINE);
     }
     let mut manager = HistoryManager::new(history.clone());
     let root = dir.to_path_buf();
@@ -1008,6 +1010,38 @@ mod tests {
         assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
         press_enter(&mut s);
         assert!(schematic(&directory).contains("Edited before the sync"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn opened_file(file: &Path) -> State {
+        let mut s = State::blank();
+        s.install(open::open(file, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s
+    }
+
+    #[test]
+    fn a_save_by_another_project_of_the_folder_is_not_marked_over_with_older_bytes_nor_undone() {
+        let directory = copied_pic("two-projects");
+        std::fs::copy(directory.join(SCHEMATIC), directory.join("b.kicad_sch")).unwrap();
+        let project = std::fs::read_to_string(directory.join("pic_programmer.kicad_pro")).unwrap();
+        std::fs::write(directory.join("b.kicad_pro"), project.replace("pic_programmer.kicad_sch", "b.kicad_sch").replace("pic_programmer.kicad_pro", "b.kicad_pro")).unwrap();
+        let mut a = opened_file(&directory.join("pic_programmer.kicad_pro"));
+        let mut b = opened_file(&directory.join("b.kicad_pro"));
+        retitle(&mut a, "Saved in tab A");
+        assert!(a.save_now());
+        a.finish_autosave_for_test();
+        let saved_by_a = schematic(&directory);
+        retitle(&mut b, "Edited in tab B");
+        assert!(b.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(a);
+        std::mem::forget(b);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work of tab B is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "the save of tab A is the session's own: {:?}", shown.extra);
+        press_enter(&mut s);
+        assert_eq!(schematic(&directory), saved_by_a, "a restore does not undo the save of the other tab");
+        assert!(std::fs::read_to_string(directory.join("b.kicad_sch")).unwrap().contains("Edited in tab B"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

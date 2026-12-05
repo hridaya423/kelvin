@@ -134,7 +134,7 @@ impl LocalHistory {
     }
 
     pub fn mark_the_files_on_disk_as_saved(&self, title: &str) -> bool {
-        self.mark_as_saved(&[], title)
+        self.mark_as_saved(Vec::new(), &[], title)
     }
 
     pub fn saved_content(&self, path: &str) -> Option<Vec<u8>> {
@@ -142,12 +142,20 @@ impl LocalHistory {
         self.git.output(&["cat-file", "blob", &format!("{mark}:{path}")]).ok().filter(|output| output.status.success()).map(|output| output.stdout)
     }
 
-    pub fn mark_as_saved(&self, as_opened: &[(String, Vec<u8>)], title: &str) -> bool {
+    fn drop_what_a_save_has_written_since(&self, as_opened: &mut Vec<(String, Vec<u8>)>, edited: &[&str]) {
+        let saves: Vec<BTreeMap<String, String>> = ["sch", "pcb"].iter().filter_map(|kind| self.blobs(&format!("refs/tags/Last_Save_{kind}"))).collect();
+        let paths: Vec<String> = as_opened.iter().map(|(path, _)| path.clone()).collect();
+        let Some(on_disk) = self.blobs_on_disk(paths.iter()) else { return };
+        as_opened.retain(|(path, _)| edited.contains(&path.as_str()) || !on_disk.get(path.as_str()).is_some_and(|now| saves.iter().any(|save| save.get(path) == Some(now))));
+    }
+
+    pub fn mark_as_saved(&self, mut as_opened: Vec<(String, Vec<u8>)>, edited: &[&str], title: &str) -> bool {
         if !self.config.enabled || !is_project_directory(&self.project) || !self.init() {
             return false;
         }
         let Ok(_lock) = HistoryLock::acquire(&self.history) else { return false };
-        if self.commit_holding_locked(&collect_project_files(&self.project), as_opened, title) == SnapshotResult::Error {
+        self.drop_what_a_save_has_written_since(&mut as_opened, edited);
+        if self.commit_holding_locked(&collect_project_files(&self.project), &as_opened, title) == SnapshotResult::Error {
             return false;
         }
         self.marked_saves().contains(&self.head_hash()) || self.tag_save_at_head("project")

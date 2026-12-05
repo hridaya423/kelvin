@@ -102,7 +102,6 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         file_name,
         ..base.clone()
     };
-    let as_opened = crate::autosave::as_opened(&file);
     let (engine, early) = Engine::open_with(&file, |early| {
         let scene = early.board.map(|(file, board)| {
             let view = board_view(layer_rows_of(&board_layers(&board, early.project)), board_page_sheet(early.project), file.to_string_lossy().into_owned());
@@ -118,6 +117,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     })
     .map_err(|error| error.to_string())?;
     let (early_scene, early_sheets) = early.unwrap_or((None, None));
+    let as_opened = crate::autosave::as_opened(&engine);
     engine.prepare_board_lookups_later();
     let built = engine.design().board.as_ref().zip(engine.design().connectivity());
     let connecting = match built {

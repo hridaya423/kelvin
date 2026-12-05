@@ -161,7 +161,7 @@ fn impedance_report(output: &serde_json::Value) -> String {
     }
     let stranded: Vec<&str> = output["pours_on_signal_layers"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
     if !stranded.is_empty() {
-        let words = if stranded.len() == 1 { "keeps its pour, but it is a signal layer here, not a reference" } else { "keep their pours, but they are signal layers here, not references" };
+        let words = if stranded.len() == 1 { "holds a pour on a signal layer: the layers next to it are solved against that pour" } else { "hold pours on signal layers: the layers next to them are solved against those pours" };
         text.push_str(&format!("  {} {words}\n", stranded.join(", ")));
     }
     for target in output["targets"].as_array().into_iter().flatten() {

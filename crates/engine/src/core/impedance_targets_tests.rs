@@ -52,6 +52,42 @@ fn checked(engine: &Engine, report: &Value, planes: &[&str]) -> Vec<(String, Str
     rows
 }
 
+fn read_on_board(engine: &Engine, report: &Value) -> Vec<(String, String, f64, f64)> {
+    let mut board = engine.design().pcb().clone();
+    for zone in &mut board.zones {
+        zone.fills.clear();
+        zone.is_filled = false;
+    }
+    let edges = crate::pcb::board_bbox::board_edges_bbox(&board);
+    let (low, size) = (edges.origin(), (edges.width(), edges.height()));
+    for name in planes_of(report, "planes") {
+        let mut zone = plane(&name);
+        let (x0, y0, x1, y1) = (low.x, low.y, low.x + size.0 as i32, low.y + size.1 as i32);
+        zone.outline = vec![LineChain { points: vec![V2::new(x0, y0), V2::new(x1, y0), V2::new(x1, y1), V2::new(x0, y1)], closed: true, ..LineChain::default() }];
+        board.zones.push(zone);
+    }
+    let points: Vec<V2> = (1..10).flat_map(|i| (1..10).map(move |j| (i, j))).map(|(i, j)| V2::new(low.x + (size.0 * i / 10) as i32, low.y + (size.1 * j / 10) as i32)).collect();
+    let mut read = Vec::new();
+    for target in report["targets"].as_array().unwrap() {
+        let profile = target["profile"].as_str().unwrap();
+        let ohms: f64 = profile.split(' ').next().unwrap().parse().unwrap();
+        for row in target["layers"].as_array().unwrap() {
+            let layer = PcbLayerId::name_to_layer(row["signal_layer"].as_str().unwrap()).unwrap();
+            let gap = Some(row["diff_pair_gap"].as_i64().unwrap() as i32).filter(|gap| *gap > 0);
+            let width = row["width"].as_i64().unwrap() as i32;
+            let wanted: Vec<&str> = [row["top_reference_layer"].as_str().unwrap(), row["bottom_reference_layer"].as_str().unwrap()].into_iter().filter(|name| *name != "UNDEFINED").collect();
+            let found = points
+                .iter()
+                .filter_map(|at| track_impedance(&board, layer, width, gap, *at).ok())
+                .find(|found| found.references.iter().map(|reference| reference.name()).collect::<Vec<_>>() == wanted)
+                .unwrap_or_else(|| panic!("{profile} on {}: no point of the board has the references {wanted:?}", layer.name()));
+            assert!((found.ohms - ohms).abs() / ohms < 0.03, "{profile} on {}: the HUD reads {:.2} ohm over {wanted:?}", layer.name(), found.ohms);
+            read.push((profile.to_owned(), layer.name(), f64::from(width) / 1e6, found.ohms));
+        }
+    }
+    read
+}
+
 fn table(rows: &[(String, String, f64, f64)]) -> String {
     rows.iter().map(|(profile, layer, width, ohms)| format!("{profile:<20} {layer:<7} {width:.4} mm {ohms:.2} ohm")).collect::<Vec<_>>().join("\n")
 }
@@ -238,9 +274,12 @@ fn a_preset_with_more_layers_takes_the_stackup_planes_and_never_solves_through_o
         let (engine, report) = corpus_targets(name, project, Some(preset));
         assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In4.Cu"], "{name}: the old In2.Cu pour is a signal layer of the new stackup");
         assert_eq!(planes_of(&report, "pours_on_signal_layers").first().map(String::as_str), Some("In2.Cu"), "{name}");
-        assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"], "{name}");
+        let (layers, too_narrow): (&[&str], &[&str]) = if name == "video" { (&["F.Cu", "In2.Cu", "B.Cu"], &["In3.Cu"]) } else { (&["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"], &[]) };
+        assert_eq!(signal_layers(&report), layers, "{name}: In3.Cu is solved against the old In2.Cu pour next to it: {report}");
+        let skipped: Vec<&str> = report["targets"][0]["skipped"].as_array().unwrap().iter().filter(|row| row["reason"].as_str().unwrap().contains("minimum track width")).map(|row| row["layer"].as_str().unwrap()).collect();
+        assert_eq!(skipped, too_narrow, "{name}");
         assert!(report["targets"][0]["layers"].as_array().unwrap().iter().all(|row| row["width"].as_i64().unwrap() < 1_000_000), "{name}: {report}");
-        checked(&engine, &report, &["In1.Cu", "In4.Cu"]);
+        read_on_board(&engine, &report);
     }
 }
 
@@ -249,12 +288,14 @@ fn an_inner_layer_with_tracks_is_a_signal_layer_even_under_a_pour() {
     let (engine, report) = corpus_targets("cm5_minima", "CM5_MINIMA_3.kicad_pro", None);
     assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In4.Cu"]);
     assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
-    checked(&engine, &report, &["In1.Cu", "In4.Cu"]);
+    let read = read_on_board(&engine, &report);
+    assert!(read.iter().any(|row| row.1 == "In2.Cu"), "{read:?}");
 
     let (engine, report) = corpus_targets("royalblue54L_feather", "RoyalBlue54L-Feather.kicad_pro", None);
     assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In3.Cu", "In6.Cu"]);
     assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In4.Cu", "In5.Cu", "B.Cu"]);
-    checked(&engine, &report, &["In1.Cu", "In3.Cu", "In6.Cu"]);
+    let read = read_on_board(&engine, &report);
+    assert!(read.iter().any(|row| row.1 == "In4.Cu"), "{read:?}");
 }
 
 #[test]
@@ -265,7 +306,7 @@ fn an_outer_layer_is_solved_only_over_the_copper_next_to_it() {
     let (rows, skipped) = layer_rows(board, &[stack[2], stack[4]], 50.0, None, 0);
     assert!(rows.iter().all(|row| row["signal_layer"] != "F.Cu"), "{rows:?}");
     assert_eq!(skipped[0]["layer"], "F.Cu");
-    assert!(skipped[0]["reason"].as_str().unwrap().starts_with("In1.Cu lie between it and its nearest plane In2.Cu"), "{skipped:?}");
+    assert!(skipped[0]["reason"].as_str().unwrap().starts_with("In1.Cu lies between it and its nearest reference In2.Cu"), "{skipped:?}");
 }
 
 #[test]
@@ -275,7 +316,7 @@ fn a_pair_on_an_off_centre_stripline_reads_its_target_in_the_hud() {
     let report = applied.output.last().cloned().unwrap();
     let planes = planes_of(&report, "planes");
     assert_eq!(planes, ["In1.Cu", "In3.Cu", "In5.Cu", "In6.Cu", "In8.Cu", "In10.Cu"], "a plane with a few stubs on it stays a plane");
-    let rows = checked(&engine, &report, &planes.iter().map(String::as_str).collect::<Vec<_>>());
+    let rows = read_on_board(&engine, &report);
     assert!(rows.iter().any(|row| row.1 == "In2.Cu"), "{rows:?} {report}");
 }
 
@@ -352,4 +393,7 @@ fn the_layers_typed_power_are_the_planes_whenever_there_are_any() {
     assert_eq!(references("F.Cu"), Some(("UNDEFINED".to_owned(), "In1.Cu".to_owned())));
     assert_eq!(references("In3.Cu"), Some(("In2.Cu".to_owned(), "In5.Cu".to_owned())));
     assert_eq!(references("In4.Cu"), Some(("In2.Cu".to_owned(), "In5.Cu".to_owned())));
+    let skipped: Vec<&str> = report["targets"][0]["skipped"].as_array().unwrap().iter().map(|row| row["layer"].as_str().unwrap()).collect();
+    assert_eq!(skipped, ["In6.Cu", "B.Cu"], "the In6.Cu pour, typed signal, is no reference: {report}");
+    read_on_board(&engine, &report);
 }

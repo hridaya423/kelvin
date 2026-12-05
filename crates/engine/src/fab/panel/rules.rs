@@ -204,7 +204,7 @@ struct Lexed {
     at: Range<usize>,
 }
 
-fn lex(condition: &str) -> Option<Vec<Lexed>> {
+fn lex(condition: &str) -> Vec<Lexed> {
     let mut tokens = Vec::new();
     let mut chars = condition.char_indices().peekable();
     let name = |c: char| c.is_alphanumeric() || c == '_';
@@ -215,8 +215,7 @@ fn lex(condition: &str) -> Option<Vec<Lexed>> {
         let mut end = start + first.len_utf8();
         let token = if first == '\'' {
             let mut text = String::new();
-            loop {
-                let (at, c) = chars.next()?;
+            while let Some((at, c)) = chars.next() {
                 end = at + c.len_utf8();
                 match c {
                     '\'' => break,
@@ -250,7 +249,7 @@ fn lex(condition: &str) -> Option<Vec<Lexed>> {
         };
         tokens.push(Lexed { token, at: start..end });
     }
-    Some(tokens)
+    tokens
 }
 
 fn other<'a>(tokens: &'a [Lexed], index: usize) -> &'a str {
@@ -294,7 +293,7 @@ fn condition(carried: &Carried, source: &str, applies: &[usize]) -> Result<Rewri
     if source.contains("${") && !source.to_uppercase().contains("${CLASS:") {
         return Err("it uses a text variable".to_string());
     }
-    let tokens = lex(source).ok_or("its condition has an unfinished string")?;
+    let tokens = lex(source);
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut confining = false;
     let find = |domain: Domain, pattern: &str| {
@@ -412,6 +411,37 @@ enum Node {
     Word(String, Range<usize>),
 }
 
+fn escaped(chars: &mut std::iter::Peekable<std::str::CharIndices>) -> Option<char> {
+    let &(_, first) = chars.peek()?;
+    let simple = match first {
+        '"' | '\\' => Some(first),
+        'a' => Some('\x07'),
+        'b' => Some('\x08'),
+        'f' => Some('\x0c'),
+        'n' => Some('\n'),
+        'r' => Some('\r'),
+        't' => Some('\x09'),
+        'v' => Some('\x0b'),
+        _ => None,
+    };
+    if simple.is_some() {
+        chars.next();
+        return simple;
+    }
+    let (radix, most) = if first == 'x' { (16, 2) } else { (8, 3) };
+    if first == 'x' {
+        chars.next();
+    }
+    let mut value = None;
+    for _ in 0..most {
+        let Some(digit) = chars.peek().and_then(|&(_, c)| c.to_digit(radix)) else { break };
+        value = Some(value.unwrap_or(0) * radix + digit);
+        chars.next();
+    }
+    let fallback = if first == 'x' { 'x' } else { '\\' };
+    Some(value.map_or(fallback, |value| char::from(value as u8)))
+}
+
 fn scan(file: &str) -> Option<Vec<Node>> {
     let mut nodes = Vec::new();
     let mut chars = file.char_indices().peekable();
@@ -435,10 +465,7 @@ fn scan(file: &str) -> Option<Vec<Node>> {
                         let (at, c) = chars.next()?;
                         match c {
                             '"' => break at + 1,
-                            '\\' => match chars.next()?.1 {
-                                escaped @ ('"' | '\\') => text.push(escaped),
-                                _ => return None,
-                            },
+                            '\\' => text.push(escaped(&mut chars)?),
                             other => text.push(other),
                         }
                     };
@@ -642,12 +669,16 @@ pub(super) fn carry(sources: &[Source], plan: &Plan, panel: &Board, project: &mu
     if !ruled {
         return Ok(None);
     }
+    if plan.placements.len() > 1 && sources.iter().filter_map(|source| source.rules).any(|rules| rules.contains("(constraint skew")) {
+        notes.push("skew rules measure across every copy on the panel, not within one board".to_string());
+    }
     let mixed = sources.len() > 1;
     let mut files = Vec::new();
     for source in sources {
         let file = source.rules.unwrap_or_default();
         let Some(all) = forms(file) else {
-            return invalid(format!("the custom rules of {} cannot be read", source.name));
+            let after = file.rfind("(rule ").and_then(|at| file[at + 6..].split(['\n', '\r']).next()).map(|name| format!(" near rule {}", name.trim())).unwrap_or_default();
+            return invalid(format!("the custom rules of {} cannot be read{after}", source.name));
         };
         let mut version = None;
         let mut rules = Vec::new();

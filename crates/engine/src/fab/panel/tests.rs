@@ -121,6 +121,9 @@ fn rules_follow_the_renamed_nets_and_references() {
     ] {
         assert_eq!(carried(&board, 4, &ruled(before)), Ok(ruled(after)), "{before}");
     }
+    let escaped = "(version 1)\n(rule \"r\" (condition \"A.NetName == 'a\\'b'\") (constraint track_width (min 1mm)))\n";
+    assert_eq!(carried(&board, 2, escaped), Ok(escaped.to_string()), "KiCad keeps a lone backslash before a quote");
+    assert_eq!(carried(&board, 4, &ruled("A.NetName == 'GND")), Ok(ruled("A.NetName == 'B*-GND'")), "an unfinished string runs to the end");
     for refused in ["A.Position_X > 10mm", "'GND' == A.NetName", "A.getField('Reference') == 'R1'", "A.newThing('x')"] {
         let error = carried(&board, 4, &ruled(refused)).expect_err(refused);
         assert!(error.contains("custom rule \"r\""), "{error}");

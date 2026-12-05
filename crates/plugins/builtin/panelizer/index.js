@@ -1,5 +1,5 @@
 const rails = { "Top/bottom": "top-bottom", "Left/right": "left-right", "All four": "frame", None: "none" };
-const report = kelvin.panel.write({
+const options = {
   rows: params.rows,
   columns: params.columns,
   separation: params.separation === "V-score" ? "v-score" : "tabs",
@@ -17,7 +17,8 @@ const report = kelvin.panel.write({
   alsoCopies: params.also_copies,
   drc: params.drc,
   replace: params.replace,
-});
+};
+const report = kelvin.panel.write(options);
 const failed = report.problems.filter((problem) => problem.level === "error");
 const listed = (rows) => rows.map((row) => `${row.count} × ${row.title}`).join(", ");
 const cut = ["Board edge clearance violation", "Silkscreen clipped by board edge"];

@@ -22,6 +22,8 @@ const CONNECTED_PADS_DOC: &str = "What to do with the pads outside the list that
      net, as KiCad asks: ignore leaves their nets, swap gives them the new net. ask refuses and names them when \
      there are any.";
 
+pub(super) const RENETS_CONNECTED: [&str; 2] = [SWAP_PAD_NETS.name, SWAP_GATE_NETS.name];
+
 pub(super) const SWAP_PAD_NETS: CommandDef = CommandDef {
     name: "board.swap_pad_nets",
     title: "Swap pad nets",

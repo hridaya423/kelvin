@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query, call_ids};
+use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query, Named};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -286,7 +286,7 @@ pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, a
     let label = describe(&resolved);
     let before = Before::of(engine);
     if preview {
-        let named: HashSet<Kiid> = call_ids(&resolved).into_iter().collect();
+        let named = Expected::of(Named::of(&resolved));
         let (diff, (seen, unrouted, warnings)) = engine
             .preview_batch_with(&resolved, |design, diff| {
                 let listed = diff.added.iter().chain(&diff.modified).take(LISTED_CHANGES);
@@ -320,14 +320,14 @@ pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) 
 }
 
 fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: String, author: Author) -> Result<(Edited, Applied), AxError> {
-    let named_before: HashMap<Kiid, String> = call_ids(&resolved).into_iter().map(|uuid| (uuid, uuid_name(engine, uuid))).collect();
+    let named = Expected::of(Named::of(&resolved));
+    let named_before: HashMap<Kiid, String> = named.ids.iter().map(|&uuid| (uuid, uuid_name(engine, uuid))).collect();
     let applied = engine.apply(Transaction { label, author, calls: resolved }).map_err(batch_error)?;
     let name = |id: &str| match Kiid::parse(id) {
         Some(uuid) => named_before.get(&uuid).cloned().unwrap_or_else(|| uuid_name(engine, uuid)),
         None => id.to_owned(),
     };
     let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
-    let named: HashSet<Kiid> = named_before.keys().copied().collect();
     edited.warnings = renetted(&before, engine, &applied.diff, &named);
     after_change(&mut edited, &before, engine, &applied.diff);
     engine.ax().prepare_check();
@@ -337,10 +337,25 @@ fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: Stri
 pub fn net_warnings(old: &Board, engine: &Engine, diff: &Diff, calls: &[Call]) -> Vec<String> {
     let Some((_, board)) = &engine.design().board else { return Vec::new() };
     let (was, items) = (modified_items(old, diff), engine.board_items());
-    renet_lines(old, |uuid| was.get(uuid).copied(), board, |uuid| items.get(uuid).copied(), diff, &call_ids(calls).into_iter().collect())
+    renet_lines(old, |uuid| was.get(uuid).copied(), board, |uuid| items.get(uuid).copied(), diff, &Expected::of(Named::of(calls)))
 }
 
-fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &HashSet<Kiid>) -> Vec<String> {
+struct Expected {
+    ids: HashSet<Kiid>,
+    renets_connected: bool,
+}
+
+impl Expected {
+    fn of(named: Named) -> Expected {
+        Expected { ids: named.ids.into_iter().collect(), renets_connected: named.renets_connected }
+    }
+
+    fn covers(&self, uuid: &Kiid, item: ItemId) -> bool {
+        self.ids.contains(uuid) || (self.renets_connected && matches!(item, ItemId::Track(_) | ItemId::Pad { .. }))
+    }
+}
+
+fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &Expected) -> Vec<String> {
     let (Some(old), Some(old_items), Some((_, board))) = (&before.board, &before.items, &engine.design().board) else {
         return Vec::new();
     };
@@ -357,13 +372,16 @@ fn modified_items(board: &Board, diff: &Diff) -> HashMap<Kiid, ItemId> {
     items
 }
 
-fn renet_lines(old: &Board, was_of: impl Fn(&Kiid) -> Option<ItemId>, board: &Board, now_of: impl Fn(&Kiid) -> Option<ItemId>, diff: &Diff, named: &HashSet<Kiid>) -> Vec<String> {
+fn renet_lines(old: &Board, was_of: impl Fn(&Kiid) -> Option<ItemId>, board: &Board, now_of: impl Fn(&Kiid) -> Option<ItemId>, diff: &Diff, named: &Expected) -> Vec<String> {
     let changes: Vec<String> = diff
         .modified
         .iter()
         .filter_map(|change| {
-            let uuid = Kiid::parse(&change.id).filter(|uuid| !named.contains(uuid))?;
+            let uuid = Kiid::parse(&change.id)?;
             let (was, now) = (was_of(&uuid)?, now_of(&uuid)?);
+            if named.covers(&uuid, was) {
+                return None;
+            }
             was.net(old)?;
             now.net(board)?;
             let (from, to) = (was.net_name(old), now.net_name(board));
@@ -423,7 +441,7 @@ pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(E
         return Err(AxError::new(Fault::Refused, None, format!("the last change, {label:?}, is by {who}, not by this agent"), "an attached agent takes back only its own changes; ask the user to take back theirs"));
     }
     let before = Before::of(engine);
-    let named: HashSet<Kiid> = engine.history_named(redo).iter().copied().collect();
+    let named = Expected::of(engine.history_named(redo));
     let applied = if redo { engine.redo() } else { engine.undo() }.expect("the history has an entry on top");
     let mut edited = undone(engine, &applied, redo);
     edited.warnings = renetted(&before, engine, &applied.diff, &named);

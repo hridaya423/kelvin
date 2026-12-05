@@ -624,3 +624,13 @@ fn a_preview_an_undo_and_a_redo_warn_of_the_net_changes_that_no_call_named() {
     assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
     assert_eq!(via(&engine), "via VCC");
 }
+
+#[test]
+fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.swap_pad_nets", "args": { "ids": ["R1.1", "R1.2"], "connected_pads": "ignore" } }])).unwrap();
+    let swapped = edit(&mut engine, &calls, false, crate::core::Author::Human).unwrap();
+    assert!(swapped.items.iter().any(|item| item.kind == "segment"), "{:?}", swapped.items);
+    assert_eq!(swapped.warnings, Vec::<String>::new());
+    assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
+}

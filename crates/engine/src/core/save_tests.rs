@@ -49,3 +49,19 @@ fn a_change_to_one_older_format_sheet_writes_every_sheet_in_the_new_format_as_ee
     assert_eq!(written, SHEETS.iter().map(|sheet| dir.join(sheet)).collect::<Vec<_>>());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_unedited_older_format_schematic_is_upgraded_by_a_save_from_the_schematic_editor_only() {
+    let dir = pic_programmer("from-schematic");
+    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
+    assert!(engine.save_board_later(super::Editor::Board).unwrap().0.is_empty(), "pcbnew's save writes no sheet");
+    assert!(!engine.save_drops_bus_aliases(super::Editor::Board).iter().any(|_| true));
+    let (mut written, later) = engine.save_board_later(super::Editor::Schematic).unwrap();
+    written.sort();
+    assert_eq!(written, SHEETS.iter().map(|sheet| dir.join(sheet)).collect::<Vec<_>>(), "eeschema's save writes every sheet of an older format");
+    later.unwrap().write().unwrap();
+    for sheet in SHEETS {
+        assert!(fs::read_to_string(dir.join(sheet)).unwrap().contains(&format!("(version {})", crate::sch::SEXPR_SCHEMATIC_FILE_VERSION)), "{sheet} is upgraded");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

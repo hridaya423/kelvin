@@ -30,7 +30,7 @@ fn a_save_that_writes_the_board_later_writes_the_files_of_a_save_and_names_them_
     let (mut now, now_dir) = opened("now");
     let (mut later, later_dir) = opened("later");
     let written_now = now.save().unwrap();
-    let (written_later, writes) = later.save_board_later().unwrap();
+    let (written_later, writes) = later.save_board_later(super::Editor::Board).unwrap();
     let writes = writes.expect("the moved footprint leaves the board to write");
     assert!(!later.modified().contains(&DocId::Board), "the board counts as saved once its write is handed out");
     assert!(writes.documents().contains(&DocId::Board));

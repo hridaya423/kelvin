@@ -184,7 +184,7 @@ mod pcb_route;
 mod route_loans;
 mod route_steps;
 mod save;
-pub use save::LaterWrites;
+pub use save::{Editor, LaterWrites};
 pub mod pcb_transform;
 pub mod project;
 mod project_import;

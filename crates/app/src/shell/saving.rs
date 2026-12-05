@@ -72,8 +72,9 @@ impl State {
         if super::workspace::shared::holds_back_save(self) {
             return false;
         }
+        let editor = super::project_less_save::editor(self);
         let Some(engine) = self.engine.as_mut() else { return false };
-        let saved = engine.save_board_later().map_err(|error| error.to_string());
+        let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
             Ok((files, None)) if files.is_empty() => {

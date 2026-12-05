@@ -370,3 +370,54 @@ fn recheck_i3_kept_row_with_symbol_dnp_cleared_and_fp_mismatch_still_self_cancel
     eprintln!("CRITIC kept: second apply R1 DNP {before} -> {}", fp_dnp(&s, "R1"));
     assert_eq!(before, fp_dnp(&s, "R1"));
 }
+
+#[test]
+fn recheck_i3_legacy_footprint_id_hides_a_real_dnp_change() {
+    let mut s = State::blank();
+    open_here(&mut s, &copy_demo("pic_programmer", "legacy"));
+    let r1 = s.doc.components.iter().find(|component| component.reference == "R1").unwrap().symbols[0].id;
+    s.engine_call(Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": true }) });
+    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    assert!(fp_dnp(&s, "R1"), "the board's R1 took Do not place from its symbol");
+    let item = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|fp| fp.reference() == "R1").unwrap().fpid.item.clone();
+    set_field(&mut s, "R1", "Footprint", &item);
+    s.engine_call(Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": false }) });
+    let options = json!({ "replace_footprints": false });
+    let answer = s.engine.as_ref().unwrap().update_check().run(&options).unwrap();
+    let checked = sync::changes_of(&answer);
+    eprintln!("CRITIC legacy: footprint field {item:?}; kept {:?}; report {:?}; badge rows {:?}", answer["kept_footprints"], answer["report"].as_array().unwrap().iter().filter(|r| r["severity"] != "info").map(|r| r["message"].clone()).collect::<Vec<_>>(), checked.changes);
+    let before = fp_dnp(&s, "R1");
+    s.engine_call(Call { command: sync::COMMAND.into(), args: options.clone() });
+    let after = fp_dnp(&s, "R1");
+    eprintln!("CRITIC legacy: apply under the same options: R1 DNP {before} -> {after}");
+    let shown_rows: usize = checked.changes.iter().filter(|c| !matches!(c.kind, sync::Kind::Refused | sync::Kind::Warning)).map(sync::Change::count).sum();
+    assert!(before == after || shown_rows > 0, "the badge hid a real Do-not-place change: the update removes R1's DNP, yet the check shows nothing pending");
+}
+
+#[test]
+fn recheck_i3_locked_footprint_under_default_options_settles_and_paste_goes_through() {
+    let mut s = State::blank();
+    open_here(&mut s, &copy_demo("video", "lockcycle"));
+    s.set_view(View::Board);
+    sync::poll(&mut s, 0.0);
+    set_field(&mut s, "P1", "Footprint", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical");
+    for t in [1.0, 2.0, 3.0] {
+        sync::poll(&mut s, t);
+    }
+    eprintln!("CRITIC locked: first check pending {} rows {:?}", sync::pending(&s), s.sync.changes);
+    sync::apply(&mut s);
+    for t in [4.0, 5.0, 6.0] {
+        sync::poll(&mut s, t);
+    }
+    eprintln!("CRITIC locked: after one press pending {} rows {:?}; P1 DNP {}; toasts {:?}", sync::pending(&s), s.sync.changes, fp_dnp(&s, "P1"), toasts(&s).last());
+    let before = fp_dnp(&s, "P1");
+    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    eprintln!("CRITIC locked: a second apply P1 DNP {before} -> {}", fp_dnp(&s, "P1"));
+    s.ui.view = View::Schematic;
+    s.workspace.circuit = None;
+    let page = s.engine.as_ref().unwrap().design().schematic().screens[0].file.to_string_lossy().into_owned();
+    let result = s.engine.as_mut().unwrap().apply_batch(&[Call { command: "circuit.paste".into(), args: json!({ "document": page, "schematic": "" }) }]);
+    eprintln!("CRITIC locked: an empty circuit.paste with the default options: {:?}", result.as_ref().map(|_| "ok").map_err(|e| e.to_string()));
+    let changes: Vec<String> = s.sync.changes.iter().map(sync::Change::shown).collect();
+    assert!(!changes.iter().any(|row| row.starts_with("Remove P1 'Do not place'")), "the badge offers a Remove-DNP row that the update undoes at once: {changes:?}");
+}

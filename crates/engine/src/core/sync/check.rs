@@ -11,8 +11,8 @@ use super::super::args::Args;
 use super::super::design::Design;
 use super::super::pcb_text::text_defaults;
 use super::super::{CommandError, Engine};
-use super::board_netlist_updater::ReportRow;
-use super::{Severity, UPDATE_FROM_SCHEMATIC, UpdateOptions, Updater, schematic_netlist, update_options};
+use super::board_netlist_updater::{ReportRow, fpids_equivalent};
+use super::{Severity, UPDATE_FROM_SCHEMATIC, Updater, schematic_netlist, update_options};
 
 pub struct UpdateCheck {
     design: Design,
@@ -69,16 +69,17 @@ fn orphans(design: &Design, netlist: &Netlist) -> Vec<String> {
         .collect()
 }
 
-fn kept_footprints(design: &Design, netlist: &Netlist, options: &UpdateOptions) -> HashSet<String> {
-    if options.replace_footprints {
-        return HashSet::new();
-    }
+fn kept_footprints(design: &Design, netlist: &Netlist, rows: &[ReportRow]) -> HashSet<String> {
+    let replaced: HashSet<&str> = rows.iter().filter(|row| row.kind == "change_footprint").map(|row| row.reference.as_str()).collect();
     let board = design.pcb();
     netlist
         .components
         .iter()
-        .filter(|component| !component.fpid.format().is_empty())
-        .filter(|component| board.footprints.iter().any(|footprint| footprint.reference() == component.reference && footprint.fpid != component.fpid))
+        .filter(|component| !component.fpid.format().is_empty() && !replaced.contains(component.reference.as_str()))
+        .filter(|component| {
+            let mut footprints = board.footprints.iter().filter(|footprint| footprint.reference() == component.reference).peekable();
+            footprints.peek().is_some() && footprints.all(|footprint| !fpids_equivalent(&footprint.fpid, &component.fpid))
+        })
         .map(|component| component.reference.clone())
         .collect()
 }
@@ -93,11 +94,11 @@ pub(in super::super) fn pending_updates(design: &Design, project: Option<&Projec
     options["dry_run"] = Value::Bool(true);
     let args = Args::parse(UPDATE_FROM_SCHEMATIC.args, &options)?;
     let options = update_options(&args);
-    let kept = kept_footprints(design, &netlist, &options);
     let text_style = |layer| text_defaults(project, layer);
     let mut updater = Updater::new(design, options, true, &text_style);
     updater.update_netlist(&netlist);
     updater.finish();
+    let kept = kept_footprints(design, &netlist, &updater.rows);
     Ok(updater.rows.iter().filter(|row| row.severity == Severity::Action && !row.message.is_empty() && !cancels_itself(row, &kept)).count())
 }
 
@@ -119,10 +120,10 @@ impl UpdateCheck {
         let delete_extra = options.delete_unused_footprints;
         let project = self.project.as_ref();
         let text_style = |layer| text_defaults(project, layer);
-        let kept = kept_footprints(&self.design, &netlist, &options);
         let mut updater = Updater::new(&self.design, options, true, &text_style);
         updater.update_netlist(&netlist);
         updater.finish();
+        let kept = kept_footprints(&self.design, &netlist, &updater.rows);
         let report: Vec<Value> = updater.rows.iter().map(|row| json!(row)).collect();
         let moved = if by_reference { Vec::new() } else { moved_symbols(&self.design, &netlist) };
         let orphans = if by_reference || delete_extra { Vec::new() } else { orphans(&self.design, &netlist) };
@@ -283,6 +284,61 @@ mod tests {
         let paste = |options: serde_json::Value| Call { command: "circuit.paste".into(), args: json!({ "document": "pic_programmer.kicad_sch", "schematic": "", "options": options }) };
         assert!(engine.apply_batch(&[paste(json!({}))]).is_err(), "default options: the board waits");
         assert!(engine.apply_batch(&[paste(options)]).is_ok(), "the saved options: the paste goes through");
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    fn footprint_dnp(engine: &Engine, reference: &str) -> bool {
+        let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap();
+        footprint.attributes & crate::pcb::footprint::FP_DNP != 0
+    }
+
+    fn symbol_id(engine: &Engine, reference: &str) -> String {
+        let schematic = engine.design().schematic();
+        let symbol = schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+            crate::sch::screen::SchItem::Symbol(symbol) if symbol.instances.iter().any(|instance| instance.reference == reference) => Some(symbol),
+            _ => None,
+        });
+        symbol.unwrap().uuid.to_string()
+    }
+
+    #[test]
+    fn a_legacy_footprint_id_on_the_symbol_does_not_hide_a_real_do_not_place_change() {
+        let file = copy("pic_programmer", "legacy");
+        let mut engine = Engine::open(&file).unwrap();
+        let r1 = symbol_id(&engine, "R1");
+        let dnp = |engine: &mut Engine, value: bool| engine.apply_batch(&[Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1], "attribute": "dnp", "value": value }) }]).unwrap();
+        dnp(&mut engine, true);
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({}) }]).unwrap();
+        assert!(footprint_dnp(&engine, "R1"));
+        let item = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == "R1").unwrap().fpid.item.clone();
+        edit(&mut engine, "R1", "Footprint", &item);
+        dnp(&mut engine, false);
+        let options = json!({ "replace_footprints": false });
+        let answer = engine.update_check().run(&options).unwrap();
+        assert_eq!(answer["kept_footprints"], json!([]), "KiCad treats a footprint id without a library as the same footprint");
+        assert!(answer["report"].as_array().unwrap().iter().any(|row| row["message"] == "Remove R1 'Do not place' fabrication attribute."));
+        assert!(super::pending_updates(engine.design(), engine.project.as_ref(), &options).unwrap() > 0);
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: options }]).unwrap();
+        assert!(!footprint_dnp(&engine, "R1"), "the update removes Do not place, as the check said");
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_locked_footprint_kept_under_the_default_options_settles_and_a_paste_goes_through() {
+        let file = copy("video", "locked");
+        let mut engine = Engine::open(&file).unwrap();
+        assert!(engine.design().pcb().footprints.iter().any(|footprint| footprint.reference() == "P1" && footprint.locked));
+        edit(&mut engine, "P1", "Footprint", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical");
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({}) }]).unwrap();
+        assert!(footprint_dnp(&engine, "P1"), "KiCad keeps the locked footprint and marks it Do not place");
+        let answer = engine.update_check().run(&json!({})).unwrap();
+        assert_eq!(answer["kept_footprints"], json!(["P1"]));
+        assert!(answer["report"].as_array().unwrap().iter().any(|row| row["message"] == "Remove P1 'Do not place' fabrication attribute."), "KiCad's dry run keeps its row");
+        assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref(), &json!({})).unwrap(), 0);
+        let paste = Call { command: "circuit.paste".into(), args: json!({ "document": "video.kicad_sch", "schematic": "" }) };
+        if let Err(error) = engine.apply_batch(&[paste]) {
+            panic!("nothing waits, so the paste goes through: {error:?}");
+        }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

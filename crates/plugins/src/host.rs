@@ -34,6 +34,7 @@ pub(crate) struct HostState {
     pub(crate) outputs: Outputs,
     mode: Mode,
     pub(crate) by_user: bool,
+    pub(crate) no_programs: bool,
     clean: DraftMark,
 }
 
@@ -56,6 +57,7 @@ impl HostState {
             outputs: Outputs::default(),
             mode,
             by_user: false,
+            no_programs: false,
             clean,
         })
     }
@@ -143,22 +145,27 @@ fn unknown(name: &str, kind: &str) -> Failure {
 impl Host<'_> {
     fn gate(&self, op: &str) -> Result<(), Failure> {
         let Some(target) = writes_or_starts(op) else { return Ok(()) };
-        match self.state.mode {
-            Mode::Preview if op == "part_import" => Err(no_preview_download(target)),
-            Mode::Park if !self.state.by_user && op == "blender_open" => Err(Failure::new(
+        if self.state.mode == Mode::Preview {
+            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
+        }
+        let for_agent = self.state.mode == Mode::Park && !self.state.by_user;
+        if op == "blender_open" && (for_agent || self.state.no_programs) {
+            return Err(Failure::new(
                 "not allowed for an attached agent",
                 target,
                 "it starts a program on the user's computer",
                 "write the model file with kelvin.export.model({format: \"pcb3d\"}) and ask the user to open it in Blender",
-            )),
-            Mode::Park if !self.state.by_user && self.state.draft.mark() != self.state.clean => Err(Failure::new(
+            ));
+        }
+        if for_agent && self.state.draft.mark() != self.state.clean {
+            return Err(Failure::new(
                 "the design changes of this run are not accepted",
                 target,
                 "a file written now would show a design the user has not accepted",
                 "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
-            )),
-            Mode::Preview | Mode::Park | Mode::Apply => Ok(()),
+            ));
         }
+        Ok(())
     }
 
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {

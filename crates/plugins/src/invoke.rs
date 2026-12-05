@@ -113,6 +113,7 @@ pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, 
 #[derive(Default)]
 pub struct Runner {
     pub python: Python,
+    pub no_programs: bool,
 }
 
 pub fn asks_to_open(params: &Map<String, Value>) -> bool {
@@ -152,17 +153,21 @@ impl Runner {
         trust::check(plugin)?;
         let mode = invocation.mode;
         let script = script(engine, plugin, invocation)?;
-        match plugin.manifest.runtime {
-            Runtime::Js => Session::start(engine, script, mode),
+        let mut session = match plugin.manifest.runtime {
+            Runtime::Js => Session::start(engine, script, mode)?,
             Runtime::Python => {
                 let logs = LogSink::new(script.limits.log_bytes);
                 let state = HostState::new(engine, &script, mode, logs.clone())?;
                 let clock = Arc::new(Clock::start(script.limits));
                 let heap = Heap::new(script.limits.memory);
                 let guest = self.python.guest(plugin, &script.params, logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
-                Ok(Session::over(state, script, mode, clock, heap, guest))
+                Session::over(state, script, mode, clock, heap, guest)
             }
+        };
+        if self.no_programs {
+            session.start_no_programs();
         }
+        Ok(session)
     }
 }
 

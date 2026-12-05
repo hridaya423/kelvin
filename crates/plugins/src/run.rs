@@ -151,6 +151,10 @@ impl Session {
         self.state.by_user = true;
     }
 
+    pub(crate) fn start_no_programs(&mut self) {
+        self.state.no_programs = true;
+    }
+
     pub fn elapsed(&self) -> Duration {
         self.clock.total()
     }

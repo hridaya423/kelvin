@@ -227,3 +227,26 @@ fn a_proposal_that_cannot_be_inspected_answers_its_agent() {
     assert!(said.contains("could not be inspected"), "{said}");
     assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
 }
+
+fn tested(s: &mut State, plugin: &std::path::Path, script: &str) -> String {
+    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
+    std::fs::write(plugin.join("kelvin-plugin.toml"), manifest.replace("\"board.write\"]", "\"board.write\", \"files.write\", \"programs.open\"]")).unwrap();
+    std::fs::write(plugin.join("index.js"), script).unwrap();
+    let (reply, answer) = channel();
+    s.plugin_agent_call(1, "plugin", &json!({ "action": "test", "dir": plugin, "params": { "refs": "R1" } }), reply);
+    while !s.native.tests.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        s.take_plugin_tests();
+    }
+    answer.try_recv().expect("the call is answered").map_or_else(|error| error, |value| value["text"].as_str().unwrap().to_string())
+}
+
+#[test]
+fn a_test_an_attached_agent_asks_for_starts_no_program() {
+    let (mut s, plugin) = opened("test-gate", MOVE);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let said = tested(&mut s, &plugin, "kelvin.export.model({format: 'glb'}); return kelvin.blender.open({model: '3d/t.glb'}).script");
+    assert!(said.contains("not allowed for an attached agent"), "{said}");
+    let said = tested(&mut s, &plugin, "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return kelvin.export.ibom().file");
+    assert!(said.contains("t-bom.html") && !said.contains("not accepted"), "{said}");
+}

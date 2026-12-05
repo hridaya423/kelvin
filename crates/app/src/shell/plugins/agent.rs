@@ -104,7 +104,8 @@ impl State {
                 std::thread::Builder::new()
                     .name("kelvin-plugin-test".into())
                     .spawn(move || {
-                        let tested = codemode::test(&mut Runner::default(), &found, &board, unsaved, &args, out)
+                        let mut runner = Runner { no_programs: true, ..Runner::default() };
+                        let tested = codemode::test(&mut runner, &found, &board, unsaved, &args, out)
                             .map(|reply| json!({ "text": reply.text, "png_base64": reply.images.iter().map(|png| base64(png)).collect::<Vec<_>>() }));
                         let _ = send.send(tested);
                         if let Some(wake) = wake {

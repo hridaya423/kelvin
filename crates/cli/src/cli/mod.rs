@@ -402,6 +402,23 @@ pub fn job_from_argv(argv: &[String]) -> Result<Job, Failure> {
     job.ok_or_else(|| Failure { code: out.code, message: Some(format!("{}{}", out.stdout, out.stderr).trim_end().to_string()) })
 }
 
+pub fn shell_docs() -> Vec<kelvin_engine::ax::Doc> {
+    fn walk(command: &Command, prefix: &mut Vec<&'static str>, docs: &mut Vec<kelvin_engine::ax::Doc>) {
+        for sub in &command.subcommands {
+            prefix.push(sub.name);
+            if matches!(sub.action, Action::Job(_)) {
+                let line = format!("kelvin {}", prefix.join(" "));
+                docs.push(kelvin_engine::ax::Doc { about: format!("{}. A shell command: `{line} --help` lists its options.", sub.description.trim_end_matches('.')), name: line, via: "shell", args: Vec::new() });
+            }
+            walk(sub, prefix, docs);
+            prefix.pop();
+        }
+    }
+    let mut docs = Vec::new();
+    walk(&tree(), &mut Vec::new(), &mut docs);
+    docs
+}
+
 pub fn job_command_paths() -> Vec<Vec<&'static str>> {
     fn walk(command: &Command, prefix: &mut Vec<&'static str>, paths: &mut Vec<Vec<&'static str>>) {
         for sub in &command.subcommands {

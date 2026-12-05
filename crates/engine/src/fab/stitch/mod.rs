@@ -92,6 +92,11 @@ fn class_size(nets: &NetSettings, name: &str) -> (i32, i32) {
     (pick(&effective.via_diameter, &default.via_diameter, DEFAULT_SIZE.0), pick(&effective.via_drill, &default.via_drill, DEFAULT_SIZE.1))
 }
 
+fn within_board_minimums(design: &BoardDesignSettings, (diameter, drill): (i32, i32)) -> (i32, i32) {
+    let drill = drill.max(design.min_through_drill);
+    (diameter.max(design.vias_min_size).max(drill + 2 * design.vias_min_annular_width), drill)
+}
+
 fn refill(board: &mut Board, setting: &Setting) {
     if setting.teardrops {
         crate::pcb::zone_fill::fill_board_zones(board, setting.path);
@@ -211,7 +216,7 @@ fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
 pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Stitched, FabError> {
     let design = BoardDesignSettings::load(setting.project, board);
     let nets = NetSettings::load(setting.project, &board.legacy);
-    let (diameter, drill) = request.size.unwrap_or_else(|| class_size(&nets, board.net_name(request.net)));
+    let (diameter, drill) = request.size.unwrap_or_else(|| within_board_minimums(&design, class_size(&nets, board.net_name(request.net))));
     if drill <= 0 || diameter <= drill {
         return Err(FabError::Invalid(format!("a via of diameter {diameter} nm needs a smaller drill than {drill} nm")));
     }

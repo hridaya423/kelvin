@@ -35,7 +35,7 @@ pub const TOOLS: [ToolDef; 10] = [
     ToolDef { name: "query", description: "Runs a read-only engine query by name, such as one that `search` lists with `via: query`. Ids and lengths in `args` are read as in `edit`.", schema: query_schema },
     ToolDef {
         name: "search",
-        description: "Finds engine commands (for `edit`) and queries (for `query`) by words: names and one line each. An exact name, or `detail: true`, lists the arguments.",
+        description: "Finds engine commands (for `edit`) and queries (for `query`) by words: names and one line each. Separate several needs with `;`. An exact name, or `detail: true`, lists the arguments.",
         schema: search_schema,
     },
     ToolDef {

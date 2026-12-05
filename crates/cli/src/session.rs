@@ -29,6 +29,7 @@ impl Session {
     fn new(engine: Option<Engine>) -> Session {
         let mut docs = engine_docs();
         docs.extend(EXTENSIONS.iter().flat_map(|extension| (extension.docs)()));
+        docs.extend(kelvin_cli::cli::shell_docs());
         Session { engine, views: Views::default(), docs, plugins: Default::default() }
     }
 }
@@ -309,4 +310,16 @@ fn project(_: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, Strin
 fn route_step(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let def = ROUTE_STEPS.iter().find(|def| tool_name(def.name) == tool).expect("route step tools come from ROUTE_STEPS");
     output(engine(session)?.route_step(def.name, &args).map_err(|error| error.to_string())?)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    #[test]
+    fn the_agent_tool_list_stays_within_ten_thousand_bytes() {
+        let listed: Vec<Value> = super::agent_tools().iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
+        let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
+        assert!(bytes <= 10_000, "tools/list is {bytes} B");
+    }
 }

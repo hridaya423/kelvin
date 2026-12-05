@@ -64,6 +64,42 @@ Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic ed
 | 11 | fail (19 CH2 parts off) | pass | |
 | 12 | fail (no missing-3d.txt, no render.png) | pass | 15 parts expected (no model or the removed `${KIPRJMOD}` model); `kicad-cli pcb render` 1568x1176, 461 colours |
 
+## Refinements from dev tasks 1 to 8 (uncommitted until the PC builds and tests them)
+
+Each one fixes a failure seen in a run1 transcript of a dev task. None looks at tasks 9 to 12.
+
+| Seen in | What the agent hit | Change |
+| --- | --- | --- |
+| t02, t03, t04 | `search` ranks by matched-word count, so a long query with several needs ranks about-text matches over name matches; a dotted name that does not exist (`board_item.move`) is one word and matches nothing | `ax/reference.rs::search`: a query splits at `;` and `,` into needs, each ranked by score (name part 10, name-part prefix 6, about word 2), the lists taken in turn; words split at `.` and `_`; name parts are stemmed too. Replaying the 12 searches of run1 dev transcripts against the 623 docs: the needed command is in the returned list for 19 of 21 needs, before 12 of 21. t06's "route differential pair tracks" ranked `tuning_patterns.set` first and `board.route` sixth; now `board.route` is first. `search`'s description says "Separate several needs with `;`" (+35 B) |
+| t01, t04 | `kelvin.apply` and `kelvin.query` take integer nm; the error said only "expected an integer, found 117.5" | `plugins/host.rs`: a fractional value gets the hint "write mm(117.5), not 117.5" |
+| t02, t03 | `"C6"` parses as a KiCad legacy id (8 hex digits or fewer, `kiid.rs` is an exact port) and the query failed with "no item has id ...00c6"; `"id:<uuid>"` failed with "is not a UUID" | `plugins/host.rs`: an id error names the string given and the way to an id (`kelvin.footprint("C6").id`) |
+| t02, t03, t04 | `save` rewrote both schematic sheets though no change touched them (KiCad 10 upgrades an older-format schematic on save), and the reply did not say why; the agents spent calls on it | `ax/mod.rs::save`: an `upgraded` line says that the schematic was in format N and is written in format 20260306 |
+| t04 | `board.stitch_vias` without a size used the net class via (0.6/0.3 mm); the board's minimum via is 1.5 mm, so DRC removed every via and the apply added 0 | `fab/stitch`: the default size is raised to the board's minimum via diameter, drill and annular ring (Kelvin's own command, not a port) |
+| t07 | fab exports exist only as `kelvin pcb export ...` shell commands; `search "gerber"` answered not_found and the agent spent 5 searches before it tried `--help` | `cli::shell_docs()`: every job command of the CLI tree is a search entry (`kelvin pcb export gerbers`, via `shell`, its description and "`--help` lists its options"); names split at spaces too. Test `search_finds_the_shell_exports_by_their_words` |
+| t04 | the agent wrote a Python courtyard parser because part rows have no extent | `ax/find.rs`: part rows take `x1 y1 x2 y2` (the footprint's box, mm) on request |
+| all | nothing tested the 10,000 B budget of `tools/list` (9,881 B before) | `session.rs` test `the_agent_tool_list_stays_within_ten_thousand_bytes` |
+
+Proposals outside this lane's files (not done):
+
+- DRC or region code: none needed from these runs.
+- A differential-pair router: t06 (Kelvin) spent 1.73 M tokens and 41 calls writing an A* grid router in Python to route /D+ and /D- by hand, because Kelvin has `board.route` (one track, push and shove) but no pair router. A port of KiCad's `router/pns_diff_pair_placer.cpp` as `board.route_diff_pair` would make this task a few calls. It is a feature row for the routing lane, not a tool-description fix.
+- `edit` speaks mm and names, `execute` speaks nm and ids. Agents mix them up in every task that uses both. A later version could let `kelvin.apply` take the `edit` call form (names, mm) under a flag, so one script form works in both tools.
+
+## Full benchmark (later phase, restarted and cleaned machines)
+
+Per the user's call of 2026-12-04 22:45, run1 proves the harness and the checks end to end; wall times in it were taken under load. The scoreboard runs belong after the code phase:
+
+```sh
+# Mac (drives the PC). Build once:
+~/kelvin-build/pc-sh bench 'cargo xtask bench-ax tasks && cargo build --release -p kelvin-cli --bin kelvin'
+# Three repeats, both arms, all 12 tasks, one agent run at a time:
+for r in 1 2 3; do tools/ax/bench-ax.sh full-r$r both 1 2 3 4 5 6 7 8 9 10 11 12; done
+# Scoreboard (on the PC, then copy docs/ax/scoreboard.md back):
+~/kelvin-build/pc-sh bench 'cargo xtask bench-ax report --out docs/ax/scoreboard.md full-r1=C:/kelvin-build/tmp-v02-bench/runs/full-r1 full-r2=C:/kelvin-build/tmp-v02-bench/runs/full-r2 full-r3=C:/kelvin-build/tmp-v02-bench/runs/full-r3'
+```
+
+Before the timed runs: no other lane builds on the PC, KiCad's 3D models are complete (re-run the installer, AGENTS.md), copy `C:/kelvin-build/tmp-v02-bench/runs/run1/oracle-reports` into each new label's root to skip the base DRC and ERC of the corpus (the pic_programmer ERC alone takes 2.5 min). Copy the scoreboard back with `scp win-pc:/d/kelvin/build/v02-bench/docs/ax/scoreboard.md docs/ax/`.
+
 ## Decisions
 
 0. Both arms run on the Windows PC since 2026-12-04 16:10 (orchestrator's note: the Mac disk is at its floor). Same host, so wall times compare. The Kelvin arm uses `kelvin.exe` (release) built there; its tools note tells the agent not to use KiCad's programs, which are installed on that machine.

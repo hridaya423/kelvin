@@ -209,7 +209,9 @@ impl Host<'_> {
         }
         let args = if query.args.is_null() { json!({}) } else { query.args };
         self.engine.query(op.name, &args).map_err(|error| {
-            Failure::new("query failed", op.name, error.to_string(), format!("kelvin.help({:?}) lists the arguments", op.name))
+            let cause = error.to_string();
+            let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
+            Failure::new("query failed", op.name, cause, hint)
         })
     }
 
@@ -242,12 +244,14 @@ impl Host<'_> {
         }
         let mark = self.state.draft.mark();
         let applied = self.engine.extend_draft(&mut self.state.draft, &apply.calls).map_err(|error| {
-            let hint = match &error.error {
+            let cause = error.error.to_string();
+            let given = apply.calls.get(error.index).map_or(&Value::Null, |call| &call.args);
+            let hint = argument_hint(&cause, given).unwrap_or_else(|| match &error.error {
                 kelvin_engine::core::CommandError::Argument { .. } => format!("kelvin.help({:?}) lists the arguments", error.command),
                 kelvin_engine::core::CommandError::UnknownItem(_) => "ids come from kelvin.footprints(), kelvin.items() or the diff of an earlier apply".to_string(),
                 _ => String::new(),
-            };
-            Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), error.error.to_string(), hint)
+            });
+            Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), cause, hint)
         })?;
         if apply.preview {
             self.engine.rewind_draft(&mut self.state.draft, mark);
@@ -285,6 +289,18 @@ impl Host<'_> {
             .collect();
         Ok(json!({ "closed": closed, "polygons": polygons }))
     }
+}
+
+fn argument_hint(cause: &str, args: &Value) -> Option<String> {
+    if cause.contains("expected an integer, found") && cause.rsplit("found ").next().is_some_and(|found| found.contains('.')) {
+        return Some("kelvin.apply and kelvin.query take lengths and positions in integer nanometres: write mm(117.5), not 117.5".to_string());
+    }
+    if !(cause.contains("is not a UUID") || cause.contains("no item has id")) {
+        return None;
+    }
+    let is_uuid = |text: &str| text.len() == 36 && text.bytes().filter(|&b| b == b'-').count() == 4;
+    let named = args.as_object()?.values().flat_map(|value| value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])).find_map(|value| value.as_str().filter(|text| !is_uuid(text)).map(str::to_string))?;
+    Some(format!("ids are UUIDs, not references or prefixed names: kelvin.footprint({named:?}).id gives a footprint's id, kelvin.items({{kind, box}}) any item's"))
 }
 
 fn help(name: &str) -> Result<Value, Failure> {

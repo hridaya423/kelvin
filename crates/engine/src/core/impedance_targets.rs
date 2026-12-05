@@ -27,11 +27,11 @@ pub(super) const SET: CommandDef = CommandDef {
                   sets it as the tuning profile of the named classes. While routing such a net the router then takes \
                   the width of the layer it is on, also after a layer switch. A class that has its own track width \
                   (diff pair width for a differential target) keeps it and is listed as kept. A layer whose width is under \
-                  the board's minimum track width gets no width and is listed with the reason. Reference planes are, \
-                  of the inner layers that carry no tracks: the ones typed power in Board Setup, else the ones with a \
-                  netted zone over at least half the board, as long as the second and next to last copper layers are \
-                  among them; else the second and next to last copper layers of the stackup that carry no tracks or hold such a \
-                  zone. On a two-layer board the \
+                  the board's minimum track width gets no width and is listed with the reason. Reference planes are \
+                  the inner layers typed power in Board Setup, else the inner layers with a netted zone over at least \
+                  half the board that carry no more than 2 % of the board's track length, as long as the second and \
+                  next to last copper layers are among them; else the second and next to last copper layers of the \
+                  stackup that carry no more than that or hold such a zone. On a two-layer board the \
                   plane is the layer with such a zone. An outer layer is solved only over the copper layer next to it, \
                   and an inner layer only between planes with one other signal layer between them at most; every \
                   other layer is listed with the reason. The report lists the planes that hold no such zone yet, since \
@@ -106,8 +106,21 @@ fn covering(board: &Board, layer: PcbLayerId) -> bool {
     })
 }
 
+const ROUTED_SHARE: f64 = 0.02;
+
+fn track_length(board: &Board, on: impl Fn(PcbLayerId) -> bool) -> f64 {
+    board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(track) if on(track.layer) => Some((f64::from(track.end.x) - f64::from(track.start.x)).hypot(f64::from(track.end.y) - f64::from(track.start.y))),
+            _ => None,
+        })
+        .sum()
+}
+
 fn routed(board: &Board, layer: PcbLayerId) -> bool {
-    board.tracks.iter().any(|track| matches!(track, BoardTrack::Track(track) if track.layer == layer))
+    track_length(board, |on| on == layer) > ROUTED_SHARE * track_length(board, |_| true)
 }
 
 fn typed_power(board: &Board, layer: PcbLayerId) -> bool {
@@ -127,7 +140,7 @@ pub fn planes(board: &Board) -> Vec<PcbLayerId> {
     }
     let inner = &stack[1..stack.len() - 1];
     let free = |layer: &PcbLayerId| !routed(board, *layer);
-    let typed: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| typed_power(board, *layer) && free(layer)).collect();
+    let typed: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| typed_power(board, *layer)).collect();
     let poured: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| covering(board, *layer) && free(layer)).collect();
     [typed, poured]
         .into_iter()

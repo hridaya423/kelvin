@@ -15,7 +15,9 @@ const STACK_GAP: f32 = 8.0;
 const TOAST_HEIGHT: f32 = PAD_Y * 2.0 + 16.0 + GAP + 16.0;
 
 pub fn lane(s: &State) -> f32 {
-    LANE + s.ui.toasts.len().saturating_sub(1) as f32 * (TOAST_HEIGHT + STACK_GAP)
+    let estimate = LANE + s.ui.toasts.len().saturating_sub(1) as f32 * (TOAST_HEIGHT + STACK_GAP);
+    let laid_out = rune::memo::layout_size("toasts").filter(|_| !s.ui.toasts.is_empty()).map_or(0.0, |[_, h]| LIFT + h + 8.0);
+    estimate.max(laid_out)
 }
 
 #[derive(Clone, Debug, PartialEq)]

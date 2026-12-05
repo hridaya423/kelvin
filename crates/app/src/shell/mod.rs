@@ -1025,6 +1025,7 @@ impl State {
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
+        workspace::sync::baseline(self);
     }
 
     pub fn reopen(&mut self) {

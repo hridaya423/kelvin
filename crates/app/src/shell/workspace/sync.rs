@@ -203,13 +203,14 @@ fn finish(s: &mut State) -> bool {
     true
 }
 
+pub(crate) fn baseline(s: &mut State) {
+    let revision = s.engine.as_ref().map(Engine::revision);
+    *s.sync = Sync { seen: revision.map(|revision| (revision, 0.0)), checked: revision, ..Sync::default() };
+}
+
 pub fn poll(s: &mut State, now: f64) -> bool {
     let finished = finish(s);
     let Some(revision) = s.engine.as_ref().map(Engine::revision) else { return finished };
-    if s.sync.seen.is_none() && matches!(s.opening, Opening::Ready) {
-        s.sync.seen = Some((revision, now));
-        s.sync.checked = Some(revision);
-    }
     if !watched(s) {
         return finished;
     }

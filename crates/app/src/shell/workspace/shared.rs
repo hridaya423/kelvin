@@ -69,6 +69,7 @@ pub(super) fn spread(s: &mut State) -> bool {
                 let changed = ChangedElsewhere { file: file.clone(), by: by.clone() };
                 if !tab.changed.contains(&changed) {
                     tab.changed.push(changed);
+                    tab.quiet = false;
                 }
             }
         }
@@ -110,6 +111,33 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+pub(super) fn ask_when_due(s: &mut State) {
+    if !s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| tab.quiet) {
+        ask(s);
+    }
+}
+
+fn forget(s: &mut State) -> Vec<ChangedElsewhere> {
+    let active = s.workspace.active;
+    s.workspace.tabs.get_mut(active).map(|tab| {
+        tab.quiet = false;
+        std::mem::take(&mut tab.changed)
+    }).unwrap_or_default()
+}
+
+fn save_before_reload(s: &mut State) -> bool {
+    let marks = forget(s);
+    let saved = s.save_now() && !s.unsaved_work();
+    if !saved {
+        let active = s.workspace.active;
+        if let Some(tab) = s.workspace.tabs.get_mut(active) {
+            tab.changed = marks;
+            tab.quiet = true;
+        }
+    }
+    saved
+}
+
 pub(super) fn ask(s: &mut State) {
     let active = s.workspace.active;
     let changed = match s.workspace.tabs.get(active) {
@@ -118,25 +146,40 @@ pub(super) fn ask(s: &mut State) {
     };
     let mine = unsaved(s);
     let names: Vec<String> = changed.iter().map(|changed| format!("{} (saved in {})", name_of(&changed.file), changed.by)).collect();
-    let file = name_of(&changed[0].file);
-    let by = &changed[0].by;
-    let title = format!("{file} changed in another tab");
+    let files: Vec<String> = changed.iter().map(|changed| name_of(&changed.file)).collect();
+    let mut tabs: Vec<String> = changed.iter().map(|changed| changed.by.clone()).collect();
+    tabs.sort();
+    tabs.dedup();
+    let (file, by) = (listed(&files), listed(&tabs));
+    let title = match files.as_slice() {
+        [one] => format!("{one} changed in another tab"),
+        many => format!("{} files changed in another tab", many.len()),
+    };
     let dirty = s.unsaved_work();
     let message = if dirty {
         let work: Vec<String> = mine.iter().map(|file| name_of(file)).collect();
-        let overwrite = if changed.iter().any(|changed| mine.contains(&changed.file)) { format!("; saving {file} there writes over {by}'s change") } else { String::new() };
+        let over: Vec<String> = changed.iter().filter(|changed| mine.contains(&changed.file)).map(|changed| name_of(&changed.file)).collect();
+        let overwrite = if over.is_empty() { String::new() } else { format!("; saving {} there writes over {by}'s change", listed(&over)) };
         format!("{by} saved {file}, which this tab also holds. This tab has unsaved changes to {}. Reload first asks whether to save them{overwrite}, then loads the project from disk. Keep this copy keeps this tab as it is.", listed(&work))
     } else {
         format!("{by} saved {file}, which this tab also holds. Reload loads the project from disk with that change. Keep this copy keeps the version this tab loaded: its next save of {file} writes over the other tab's change.")
     };
     let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
         let active = s.workspace.active;
+        if answer.reply == Reply::No {
+            forget(s);
+            return;
+        }
         if let Some(tab) = s.workspace.tabs.get_mut(active) {
-            tab.changed.clear();
+            tab.quiet = true;
         }
-        if answer.reply == Reply::Yes {
-            s.before_leaving_the_project(reload);
+        if answer.reply != Reply::Yes {
+            return;
         }
+        s.before_dropping_the_project("reloading", save_before_reload, |s| {
+            forget(s);
+            reload(s);
+        });
     })
     .icon(Icon::Warning)
     .extra(&names.join("\n"))

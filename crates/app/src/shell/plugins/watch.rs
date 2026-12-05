@@ -1,17 +1,20 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kelvin_plugins::{Broken, Plugin, Registry};
 use rune::Waker;
 
-const EVERY: Duration = Duration::from_millis(500);
+const HOT_EVERY: Duration = Duration::from_millis(25);
+const IDLE_EVERY: Duration = Duration::from_millis(500);
+const HOT_FOR: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 struct Alarm {
     woken: Mutex<bool>,
     rung: Condvar,
+    scans: AtomicU64,
 }
 
 impl Alarm {
@@ -20,10 +23,10 @@ impl Alarm {
         self.rung.notify_one();
     }
 
-    fn sleep(&self, limit: Duration) {
+    fn sleep(&self, limit: Duration) -> bool {
         let woken = self.woken.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut woken, _) = self.rung.wait_timeout_while(woken, limit, |woken| !*woken).unwrap_or_else(PoisonError::into_inner);
-        *woken = false;
+        std::mem::take(&mut *woken)
     }
 }
 
@@ -56,15 +59,21 @@ impl Watch {
         std::thread::Builder::new()
             .name("kelvin-plugin-watch".into())
             .spawn(move || {
+                let mut heated: Option<Instant> = None;
                 while !stopped.load(Ordering::Relaxed) {
-                    sleeper.sleep(EVERY);
+                    let hot = heated.is_some_and(|since| since.elapsed() < HOT_FOR);
+                    if sleeper.sleep(if hot { HOT_EVERY } else { IDLE_EVERY }) {
+                        heated = Some(Instant::now());
+                    }
                     if stopped.load(Ordering::Relaxed) {
                         break;
                     }
+                    sleeper.scans.fetch_add(1, Ordering::Relaxed);
                     let changes = registry.refresh();
                     if changes.is_empty() {
                         continue;
                     }
+                    heated = Some(Instant::now());
                     if send.send(Found::of(&registry, changes.loaded, changes.removed)).is_err() {
                         break;
                     }
@@ -77,6 +86,11 @@ impl Watch {
 
     pub fn wake(&self) {
         self.alarm.ring();
+    }
+
+    #[allow(dead_code)]
+    pub fn scans(&self) -> u64 {
+        self.alarm.scans.load(Ordering::Relaxed)
     }
 }
 

@@ -1,3 +1,4 @@
+import base64
 import json
 import math
 import sys
@@ -6,7 +7,7 @@ import addon_utils
 import bpy
 from mathutils import Vector
 
-CONFIG = json.loads(r"""__CONFIG__""")
+CONFIG = json.loads(base64.b64decode("__CONFIG_B64__").decode("utf-8"))
 
 LOOKS = {
     "porcelain": {"world": (0.80, 0.79, 0.76), "strength": 0.45, "ground": (0.78, 0.77, 0.74), "key": (1.0, 0.96, 0.90), "fill": (0.86, 0.91, 1.0)},

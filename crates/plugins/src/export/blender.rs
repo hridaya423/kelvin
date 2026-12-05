@@ -3,6 +3,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::sch::items::base64_encode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -93,7 +94,7 @@ fn script(model: &Path, args: &BlenderArgs) -> String {
         "elevation": args.elevation,
         "azimuth": args.azimuth,
     });
-    RIG.replace("__CONFIG__", &config.to_string().replace("\"\"\"", "\\\"\\\"\\\""))
+    RIG.replace("__CONFIG_B64__", &base64_encode(config.to_string().as_bytes()))
 }
 
 fn render(blender: &Path, script: &Path, picture: &Path, factory: bool) -> Result<String, Failure> {
@@ -195,4 +196,23 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
         }
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kelvin_engine::sch::items::base64_decode;
+
+    #[test]
+    fn a_hostile_model_path_reaches_the_rig_as_data_only() {
+        let args: BlenderArgs = serde_json::from_value(json!({ "model": "x" })).unwrap();
+        let hostile = "a\"\"\" + __import__('os').system('x') + r\"\"\"\\\"'b\n__CONFIG_B64__\\";
+        let made = script(Path::new(hostile), &args);
+        let (before, after) = RIG.split_once("__CONFIG_B64__").unwrap();
+        assert!(before.ends_with("\nCONFIG = json.loads(base64.b64decode(\"") && after.starts_with("\").decode(\"utf-8\"))"));
+        let encoded = made.strip_prefix(before).and_then(|rest| rest.strip_suffix(after)).unwrap();
+        assert!(encoded.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+/=".contains(&byte)), "{encoded}");
+        let config: Value = serde_json::from_slice(&base64_decode(encoded).unwrap()).unwrap();
+        assert_eq!(config["model"], hostile);
+    }
 }

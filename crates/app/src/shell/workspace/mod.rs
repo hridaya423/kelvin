@@ -130,10 +130,10 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
 }
 
 pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> Option<super::attach::Event> {
-    if s.agents.serves(&event) {
+    if s.owns_agent_event(&event) {
         return Some(event);
     }
-    match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.serves(&event)) {
+    match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.owns_agent_event(&event)) {
         Some(parked) => {
             parked.agents.queue(event);
             parked.agent_events();
@@ -408,7 +408,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     shared::ask(s);
     for tab in &mut s.workspace.tabs {
         if let Some(parked) = tab.parked.as_deref_mut() {
-            changed |= parked.autosave_tick(now) | parked.agent_events();
+            changed |= parked.autosave_tick(now) | parked.agent_events() | super::agentbar::poll(parked);
         }
     }
     changed

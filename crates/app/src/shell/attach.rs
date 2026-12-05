@@ -160,6 +160,13 @@ fn reply_value(reply: Reply) -> Value {
 }
 
 impl State {
+    pub(crate) fn owns_agent_event(&self, event: &Event) -> bool {
+        match event {
+            Event::Connected { run: Some(run), .. } => self.agent_bar.running.as_ref().is_some_and(|running| &running.run == run),
+            _ => self.agents.serves(event),
+        }
+    }
+
     pub fn agent_events(&mut self) -> bool {
         let mut changed = self.agent_joined(false);
         let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();

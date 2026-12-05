@@ -420,3 +420,28 @@ fn a_new_tab_reaches_agents_on_the_windows_port() {
     drop(s);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() {
+    let (mut s, dir) = with_bar("tab-switch");
+    let start = u1_x(&s);
+    ask(&mut s, "move U1 by 2 mm");
+    crate::shell::workspace::park_and_add(&mut s);
+    s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
+    let shown = u1_x(&s);
+    let parked = |s: &State| s.workspace.parked().next().unwrap().agents.pending.is_some();
+    until(&mut s, "the proposal in the tab that started the agent", |s| parked(s));
+    assert!(s.agents.sessions.is_empty() && s.agents.pending.is_none(), "the shown tab has no agent and no proposal");
+    assert_eq!(u1_x(&s), shown);
+    let first = s.workspace.parked().next().unwrap();
+    assert_eq!(first.agent_bar.running.as_ref().map(|running| running.sessions.len()), Some(1), "the run in the first tab owns the session");
+    assert!(first.agent_bar.conversation.turns.last().unwrap().steps.iter().any(|step| step.starts_with("edit")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.conversation.turns);
+    assert!(crate::shell::workspace::activate(&mut s, 0));
+    s.settle_proposal(true);
+    until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
+    assert_eq!(u1_x(&s), start + 2_000_000, "the move lands in the agent's own project");
+    assert!(crate::shell::workspace::activate(&mut s, 1));
+    assert_eq!(u1_x(&s), shown, "the other tab's copy is untouched");
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+}

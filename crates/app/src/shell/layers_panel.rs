@@ -333,7 +333,8 @@ pub fn view(s: &State, room: f32) -> El {
         Tab::Objects => "objects-list",
         Tab::Nets => "nets-tab",
     }).px(4.0).pb(4.0).preserve_focus_on_press(s.appearance.tab != Tab::Nets).child(body);
-    let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    let whole_rows = ((room - 4.0) / space::ROW_H).floor().max(1.0) * space::ROW_H + 4.0;
+    let list = if tall { list.max_h(whole_rows).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     let list = if menu { list.on_secondary_press(|s: &mut State, at, _| layer_menu::open(s, [at.x, at.y])) } else { list };
     surface(c)
         .key("layers")

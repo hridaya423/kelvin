@@ -82,8 +82,9 @@ impl State {
                 let selection = self.agent_selection(&args.selection);
                 let callable = self.native.callable();
                 self.settle_tools();
+                let external = self.opens_programs() && kelvin_plugins::asks_to_open(&args.params);
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
-                let invocation = Invocation { params: &args.params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None };
+                let invocation = Invocation { params: &args.params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external };
                 let run = self.native.runner.start(engine, &plugin, invocation).map_err(|failure| codemode::failed(&failure, &[], out))?;
                 self.run_session(run, Origin::Agent { session, reply: reply.clone(), out, preview: args.preview }, plugin.manifest.name.clone(), author);
             }
@@ -91,7 +92,7 @@ impl State {
                 if self.native.tests.len() >= TESTS_AT_ONCE {
                     return Err(format!("{TESTS_AT_ONCE} tests run; try again when one ends"));
                 }
-                let dir = codemode::tested_folder(&registry, &args, out)?;
+                let found = codemode::tested(&registry, &args, out)?;
                 let (board, unsaved) = match &args.board {
                     Some(board) => (board.clone(), false),
                     None => codemode::open_design(self.engine.as_ref(), out)?,
@@ -103,7 +104,7 @@ impl State {
                 std::thread::Builder::new()
                     .name("kelvin-plugin-test".into())
                     .spawn(move || {
-                        let tested = codemode::test(&mut Runner::default(), &dir, &board, unsaved, &args, out)
+                        let tested = codemode::test(&mut Runner::default(), &found, &board, unsaved, &args, out)
                             .map(|reply| json!({ "text": reply.text, "png_base64": reply.images.iter().map(|png| base64(png)).collect::<Vec<_>>() }));
                         let _ = send.send(tested);
                         if let Some(wake) = wake {

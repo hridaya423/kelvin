@@ -141,6 +141,12 @@ fn shell_call(hint: &Hint) -> String {
     let mut words = vec!["kelvin ax".to_owned()];
     match (hint.tool, hint.args.as_slice()) {
         ("summary", [("of", value)]) => words.extend(["inspect".to_owned(), shell_word(value)]),
+        ("check", [("review", Value::Bool(true)), rest @ ..]) => {
+            words.push("review".to_owned());
+            for (name, value) in rest {
+                words.extend([format!("--{}", name.replace('_', "-")), shell_word(value)]);
+            }
+        }
         (tool, args) => {
             words.push(tool.to_owned());
             for (name, value) in args {

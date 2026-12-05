@@ -371,7 +371,7 @@ impl State {
 
     pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
-        let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
+        let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H + super::agentbar::covered_below(self)));
         if !self.ui.panels {
             return [0.0, top, 0.0, bottom];
         }
@@ -648,6 +648,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(s.ui.marquee.map(|m| marquee(s, m)));
     out.extend(tools::overlay(s));
     out.extend(super::autoplace::overlay(s));
+    out.extend(super::plugins::overlay(s));
     out
 }
 

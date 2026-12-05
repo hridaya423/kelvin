@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use crate::error::Failure;
 use crate::invoke::{Invocation, Runner};
 use crate::reads::{self, Check};
-use crate::registry::{Plugin, scope_of};
+use crate::registry::Plugin;
 use crate::run::{Mode, Outcome};
 
 const COPY_LIMIT: u64 = 200 << 20;
@@ -153,15 +153,15 @@ pub struct Test {
     _scratch: Scratch,
 }
 
-pub fn test(runner: &mut Runner, plugin_dir: &Path, design: &Path, params: &Map<String, Value>, selection: &[String], before: impl FnOnce(&Engine)) -> Result<Test, Failure> {
-    let plugin = Plugin::load(plugin_dir, scope_of(plugin_dir))?;
+pub fn test(runner: &mut Runner, plugin: &Plugin, design: &Path, params: &Map<String, Value>, selection: &[String], before: impl FnOnce(&Engine)) -> Result<Test, Failure> {
+    let plugin = plugin.clone();
     let (scratch, copy) = copy_design(design)?;
     let mut engine = Engine::open(&copy).map_err(|error| Failure::new("cannot open the design", design.display().to_string(), error.to_string(), ""))?;
     before(&engine);
     let drc_before = engine.design().board.is_some().then(|| findings(&engine, Check::Drc)).transpose()?;
     let uses_schematic = plugin.manifest.permissions.iter().any(|permission| permission.name().starts_with("schematic"));
     let erc_before = (engine.design().schematic.is_some() && (uses_schematic || engine.design().board.is_none())).then(|| findings(&engine, Check::Erc)).transpose()?;
-    let outcome = runner.run(&mut engine, &plugin, Invocation { params, selection, callable: Vec::new(), mode: Mode::Apply, limits: None })?;
+    let outcome = runner.run(&mut engine, &plugin, Invocation { params, selection, callable: Vec::new(), mode: Mode::Apply, limits: None, external: false })?;
     runner.python.stop(&plugin.dir);
     let drc = drc_before.map(|before| findings(&engine, Check::Drc).map(|after| delta(&before, &after))).transpose()?;
     let erc = erc_before.map(|before| findings(&engine, Check::Erc).map(|after| delta(&before, &after))).transpose()?;

@@ -1,10 +1,11 @@
 pub mod assembly;
 pub mod bundle;
-mod canvas;
+pub mod canvas;
 pub mod checks;
 pub mod house;
 mod house_rules;
 pub mod ibom;
+pub mod panel;
 mod preflight;
 pub mod rotations;
 pub mod stackup;

@@ -314,7 +314,7 @@ pub(crate) fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
     }
 }
 
-pub(super) fn reset_uuids(item: &mut BoardItem) {
+pub(crate) fn reset_uuids(item: &mut BoardItem) {
     remap_uuids(item, &mut |_| Kiid::random());
 }
 

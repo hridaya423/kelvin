@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use crate::geom::V2;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
 use crate::pcb::board::Board;
@@ -232,49 +233,92 @@ fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
     via
 }
 
+struct Shaped {
+    diameter: i32,
+    drill: i32,
+    offset: i32,
+    area: ShapePolySet,
+    design: BoardDesignSettings,
+    nets: NetSettings,
+}
+
+impl Shaped {
+    fn of(board: &Board, setting: &Setting, request: &Request) -> Result<Shaped, FabError> {
+        let design = BoardDesignSettings::load(setting.project, board);
+        let nets = NetSettings::load(setting.project, &board.legacy);
+        let (diameter, drill) = request.size.unwrap_or_else(|| default_size(&design, class_size(&nets, board.net_name(request.net)), &predefined_via_sizes(board, setting.project)));
+        if drill <= 0 || diameter <= drill {
+            return Err(FabError::Invalid(format!("a via of diameter {diameter} nm needs a smaller drill than {drill} nm")));
+        }
+        if request.spacing < diameter {
+            return Err(FabError::Invalid(format!("the spacing of {} nm is less than the via diameter of {diameter} nm", request.spacing)));
+        }
+        if board.copper_layer_count < 2 {
+            return Err(FabError::Invalid("a board with one copper layer takes no stitching vias".to_string()));
+        }
+        let poured = board
+            .zones
+            .iter()
+            .chain(board.footprints.iter().flat_map(|footprint| &footprint.zones))
+            .filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && zone.net == request.net)
+            .fold(Lset::EMPTY, |all, zone| all.or(zone.layers.and(Lset::all_cu_mask(board.copper_layer_count))));
+        if poured.seq().len() < 2 {
+            return Err(FabError::Invalid(format!("net {:?} has copper zones on fewer than two layers: a stitching via would connect nothing", board.net_name(request.net))));
+        }
+        let (offset, area) = match request.along {
+            Along::Edge => {
+                let (closed, outline) = crate::pcb::board_outline::board_polygon_outlines(board, false);
+                if !closed {
+                    return Err(FabError::Invalid("the board outline is not closed".to_string()));
+                }
+                (request.offset.unwrap_or(design.copper_edge_clearance.max(0) + diameter / 2 + OFFSET_MARGIN), outline)
+            }
+            Along::Zone(id) => {
+                let zone = board.zones.iter().find(|zone| zone.uuid == id).ok_or_else(|| FabError::Invalid(format!("the board has no zone {id}")))?;
+                if zone.net != request.net {
+                    return Err(FabError::Invalid(format!("zone {id} is on net {:?}", board.net_name(zone.net))));
+                }
+                let mut area = zone_outline_poly_set(zone);
+                let (closed, outline) = crate::pcb::board_outline::board_polygon_outlines(board, false);
+                if closed {
+                    area.boolean_intersection(&outline);
+                }
+                (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN), area)
+            }
+        };
+        Ok(Shaped { diameter, drill, offset, area, design, nets })
+    }
+
+    fn places(&self, board: &Board, request: &Request) -> (Vec<(V2, bool)>, i32) {
+        let rules = candidates::Rules { board, design: &self.design, nets: &self.nets, net: request.net, diameter: self.diameter, drill: self.drill };
+        let clearance = rules.own_clearance();
+        let mut obstacles = Obstacles::new(rules);
+        let places = candidates::along(&self.area, self.offset, request.spacing, self.design.max_error);
+        (places.into_iter().map(|place| (place, obstacles.accept(place))).collect(), clearance)
+    }
+}
+
+pub struct Plan {
+    pub places: Vec<(V2, bool)>,
+    pub diameter: i32,
+    pub drill: i32,
+    pub offset: i32,
+    pub clearance: i32,
+}
+
+pub fn plan(board: &Board, setting: &Setting, request: &Request) -> Result<Plan, FabError> {
+    let sized = Shaped::of(board, setting, request)?;
+    let (places, clearance) = sized.places(board, request);
+    Ok(Plan { places, diameter: sized.diameter, drill: sized.drill, offset: sized.offset, clearance })
+}
+
 pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Stitched, FabError> {
-    let design = BoardDesignSettings::load(setting.project, board);
-    let nets = NetSettings::load(setting.project, &board.legacy);
-    let (diameter, drill) = request.size.unwrap_or_else(|| default_size(&design, class_size(&nets, board.net_name(request.net)), &predefined_via_sizes(board, setting.project)));
-    if drill <= 0 || diameter <= drill {
-        return Err(FabError::Invalid(format!("a via of diameter {diameter} nm needs a smaller drill than {drill} nm")));
-    }
-    if request.spacing < diameter {
-        return Err(FabError::Invalid(format!("the spacing of {} nm is less than the via diameter of {diameter} nm", request.spacing)));
-    }
-    if board.copper_layer_count < 2 {
-        return Err(FabError::Invalid("a board with one copper layer takes no stitching vias".to_string()));
-    }
-    let poured = board
-        .zones
-        .iter()
-        .chain(board.footprints.iter().flat_map(|footprint| &footprint.zones))
-        .filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && zone.net == request.net)
-        .fold(Lset::EMPTY, |all, zone| all.or(zone.layers.and(Lset::all_cu_mask(board.copper_layer_count))));
-    if poured.seq().len() < 2 {
-        return Err(FabError::Invalid(format!("net {:?} has copper zones on fewer than two layers: a stitching via would connect nothing", board.net_name(request.net))));
-    }
-    let (offset, area) = match request.along {
-        Along::Edge => {
-            let (closed, outline) = crate::pcb::board_outline::board_polygon_outlines(board, false);
-            if !closed {
-                return Err(FabError::Invalid("the board outline is not closed".to_string()));
-            }
-            (request.offset.unwrap_or(design.copper_edge_clearance.max(0) + diameter / 2 + OFFSET_MARGIN), outline)
-        }
-        Along::Zone(id) => {
-            let zone = board.zones.iter().find(|zone| zone.uuid == id).ok_or_else(|| FabError::Invalid(format!("the board has no zone {id}")))?;
-            if zone.net != request.net {
-                return Err(FabError::Invalid(format!("zone {id} is on net {:?}", board.net_name(zone.net))));
-            }
-            (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN), zone_outline_poly_set(zone))
-        }
-    };
+    let sized = Shaped::of(board, setting, request)?;
+    let (diameter, drill, offset) = (sized.diameter, sized.drill, sized.offset);
     let mut original = board.clone();
     refill(&mut original, setting);
-    let mut obstacles = Obstacles::new(candidates::Rules { board: &original, design: &design, nets: &nets, net: request.net, diameter, drill });
-    let places = candidates::along(&area, offset, request.spacing, design.max_error);
-    let mut vias: Vec<Via> = places.iter().filter(|&&place| obstacles.accept(place)).map(|&place| through_via(place, request.net, diameter, drill)).collect();
+    let (places, _) = sized.places(&original, request);
+    let mut vias: Vec<Via> = places.iter().filter(|(_, fits)| *fits).map(|&(place, _)| through_via(place, request.net, diameter, drill)).collect();
     let mut counts = Counts { candidates: places.len(), no_room: places.len() - vias.len(), ..Counts::default() };
     let examine = |vias: &[Via]| {
         let candidate = with_vias(&original, vias, setting);

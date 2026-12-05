@@ -14,6 +14,7 @@ use crate::host::{Host, HostState};
 use crate::invoke;
 use crate::logs::{LogSink, Logs};
 use crate::manifest::Runtime;
+use crate::outputs::Outputs;
 use crate::policy::Permissions;
 use crate::registry::Plugin;
 use crate::sandbox;
@@ -34,6 +35,8 @@ pub struct Script {
     pub selection: Vec<String>,
     pub limits: Limits,
     pub callable: Vec<Plugin>,
+    pub external: bool,
+    pub reads: Vec<std::path::PathBuf>,
 }
 
 impl Script {
@@ -48,6 +51,8 @@ impl Script {
             selection: Vec::new(),
             limits: Limits::default(),
             callable: Vec::new(),
+            external: false,
+            reads: Vec::new(),
         }
     }
 }
@@ -66,6 +71,7 @@ pub struct Outcome {
     pub revision: u64,
     pub parked: Option<Parked>,
     pub timing: Timing,
+    pub outputs: Outputs,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -84,7 +90,7 @@ pub fn run(engine: &mut Engine, script: Script, mode: Mode) -> Outcome {
 
 impl Outcome {
     pub fn refused(engine: &Engine, failure: Failure) -> Outcome {
-        Outcome { result: Err(failure), logs: Logs::default(), diff: Diff::default(), revision: engine.revision(), parked: None, timing: Timing::default() }
+        Outcome { result: Err(failure), logs: Logs::default(), diff: Diff::default(), revision: engine.revision(), parked: None, timing: Timing::default(), outputs: Outputs::default() }
     }
 }
 
@@ -125,7 +131,7 @@ pub struct Session {
 impl Session {
     pub fn start(engine: &mut Engine, script: Script, mode: Mode) -> Result<Session, Failure> {
         let logs = LogSink::new(script.limits.log_bytes);
-        let state = HostState::new(engine, &script, logs.clone())?;
+        let state = HostState::new(engine, &script, mode, logs.clone())?;
         let clock = Arc::new(Clock::start(script.limits));
         let heap = Heap::new(script.limits.memory);
         let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone(), heap: heap.clone() };
@@ -206,6 +212,12 @@ impl Session {
             "" => Ok(None),
             text => serde_json::from_str(text).map(Some).map_err(|error| Failure::new("unreadable result", &self.file, error.to_string(), "return plain data")),
         });
+        let result = result.map_err(|mut failure| {
+            if let Some(withdrawn) = self.state.outputs.withdraw() {
+                failure.cause = format!("{}\n{withdrawn}", failure.cause);
+            }
+            failure
+        });
         let draft = self.state.draft;
         let mut diff = Diff::default();
         let mut parked = None;
@@ -220,7 +232,7 @@ impl Session {
             Mode::Apply | Mode::Park | Mode::Preview => engine.abort_draft(draft),
         }
         let timing = Timing { script: self.clock.script(), engine: self.clock.host(), total: self.clock.total() };
-        Outcome { result, logs: self.state.logs.take(), diff, revision: engine.revision(), parked, timing }
+        Outcome { result, logs: self.state.logs.take(), diff, revision: engine.revision(), parked, timing, outputs: std::mem::take(&mut self.state.outputs) }
     }
 
     fn answer(&mut self, engine: &mut Engine, op: String, args: String, sent: Instant) {

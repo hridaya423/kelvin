@@ -36,6 +36,7 @@ pub enum ParamKind {
     Choice,
     String,
     Ref,
+    File,
 }
 
 impl ParamKind {
@@ -49,6 +50,7 @@ impl ParamKind {
             ParamKind::Choice => "choice",
             ParamKind::String => "string",
             ParamKind::Ref => "ref",
+            ParamKind::File => "file",
         }
     }
 }
@@ -70,6 +72,10 @@ pub struct Param {
     pub max: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub zero: String,
 }
 
 impl Param {
@@ -116,7 +122,7 @@ impl Param {
                 }
                 Ok(json!(text))
             }
-            ParamKind::Net | ParamKind::Layer | ParamKind::String => text.map(|text| json!(text)).ok_or_else(|| refuse(format!("expected a string, found {value}"))),
+            ParamKind::Net | ParamKind::Layer | ParamKind::String | ParamKind::File => text.map(|text| json!(text)).ok_or_else(|| refuse(format!("expected a string, found {value}"))),
             ParamKind::Ref => match value {
                 Value::String(_) => Ok(value.clone()),
                 Value::Array(list) if list.iter().all(Value::is_string) => Ok(value.clone()),
@@ -137,6 +143,8 @@ pub struct Manifest {
     #[serde(default)]
     pub runtime: Runtime,
     pub entry: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
     #[serde(default = "palette")]
     pub mounts: Vec<Mount>,
     #[serde(default)]
@@ -163,9 +171,14 @@ impl Manifest {
         if manifest.name.trim().is_empty() || manifest.version.trim().is_empty() {
             return Err(bad("", "name and version must not be empty".to_string(), ""));
         }
-        let entry = Path::new(&manifest.entry);
-        if manifest.entry.is_empty() || !entry.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir)) {
-            return Err(bad(" entry", format!("{:?} is not a file inside the plugin folder", manifest.entry), "such as entry = \"index.js\""));
+        for (key, script) in [(" entry", Some(&manifest.entry)), (" preview", manifest.preview.as_ref())] {
+            let Some(script) = script else { continue };
+            if script.is_empty() || !Path::new(script).components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir)) {
+                return Err(bad(key, format!("{script:?} is not a file inside the plugin folder"), "such as entry = \"index.js\""));
+            }
+        }
+        if manifest.preview.is_some() && manifest.runtime != Runtime::Js {
+            return Err(bad(" preview", "only a JavaScript plugin has a preview script".to_string(), ""));
         }
         let mut names = BTreeSet::new();
         for param in &manifest.params {

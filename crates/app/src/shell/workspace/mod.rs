@@ -31,6 +31,7 @@ struct Tab {
     memory: Memory,
     asked: bool,
     changed: Vec<shared::ChangedElsewhere>,
+    quiet: bool,
     announced: bool,
 }
 
@@ -118,6 +119,8 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
     from.manager.swap_project(&mut to.manager);
     std::mem::swap(&mut from.agents, &mut to.agents);
     to.agents.events = from.agents.events.take();
+    let port = from.agents.port.or(to.agents.port);
+    (from.agents.port, to.agents.port) = (port, port);
     to.agents.wake_window = None;
     from.agents.wake_window = to.waker.clone();
     std::mem::swap(&mut from.palette.form, &mut to.palette.form);
@@ -128,10 +131,18 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
 }
 
 pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> Option<super::attach::Event> {
-    if s.agents.serves(&event) {
+    if s.agents.denies(&event) {
+        s.agents.turn_away(event);
+        return None;
+    }
+    if let Some(parked) = s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.denies(&event)) {
+        parked.agents.turn_away(event);
+        return None;
+    }
+    if s.owns_agent_event(&event) {
         return Some(event);
     }
-    match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.serves(&event)) {
+    match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.owns_agent_event(&event)) {
         Some(parked) => {
             parked.agents.queue(event);
             parked.agent_events();
@@ -383,7 +394,12 @@ fn ask_next(s: &mut State, quit: Box<dyn FnOnce(&mut State)>) {
     let waiting = s.workspace.tabs.iter().position(|tab| !tab.asked && tab.parked.as_deref().is_some_and(State::unsaved_work));
     match waiting {
         Some(index) if activate(s, index) => ask_next(s, quit),
-        Some(_) => super::bell::ring(),
+        Some(index) => {
+            let name = tabs(s).get(index).map(|tab| tab.title.clone()).unwrap_or_default();
+            let why = why_busy(s).unwrap_or_default();
+            super::bell::ring();
+            s.toast("Kelvin did not quit", format!("{name} has unsaved changes. {why}"), false);
+        }
         None => quit(s),
     }
 }
@@ -403,10 +419,10 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     bom::refresh(s);
     let mut changed = split::follow(s) | sync::poll(s, now) | shared::spread(s);
     shared::announce(s);
-    shared::ask(s);
+    shared::ask_when_due(s);
     for tab in &mut s.workspace.tabs {
         if let Some(parked) = tab.parked.as_deref_mut() {
-            changed |= parked.autosave_tick(now) | parked.agent_events();
+            changed |= parked.autosave_tick(now) | parked.agent_events() | super::agentbar::poll(parked);
         }
     }
     changed
@@ -464,3 +480,6 @@ fn warn_on_memory(s: &mut State) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod recheck_tests;

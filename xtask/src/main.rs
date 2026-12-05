@@ -113,7 +113,10 @@ pub(crate) fn publish_file(temporary: &Path, final_path: &Path) -> std::io::Resu
 fn network_check() -> ExitCode {
     let log = std::env::temp_dir().join(kelvin_engine::offline::LOG_NAME);
     let recorded = fs::read_to_string(&log).unwrap_or_default();
-    let (self_test, attempts): (Vec<&str>, Vec<&str>) = recorded.lines().partition(|line| line.starts_with(kelvin_engine::offline::SELF_TEST_HOST));
+    let (self_test, attempts): (Vec<&str>, Vec<&str>) = recorded.lines().partition(|line| {
+        let attempt = line.split_once(" | thread").map_or(*line, |(attempt, _)| attempt);
+        attempt.contains(kelvin_engine::offline::SELF_TEST_HOST)
+    });
     if self_test.is_empty() {
         println!("network-check: the guard did not run (no self-test line in {}): run `cargo te` first", log.display());
         return ExitCode::FAILURE;

@@ -346,7 +346,7 @@ fn collides_with_area(
     collides(board.effective_shape(item, layer).as_ref())
 }
 
-fn sniff_kiid(candidate: &str) -> bool {
+pub(crate) fn sniff_kiid(candidate: &str) -> bool {
     candidate.chars().count() == 36 && candidate.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -657,16 +657,17 @@ fn in_diff_pair(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
             return false;
         }
         let Some(net) = item.net(board.board).filter(|&net| net >= 0) else { return false };
-        let (polarity, coupled_net, base_name) = match_dp_suffix(&board.board.nets[net as usize]);
-        if polarity == 0 || !board.board.nets.iter().any(|name| *name == coupled_net) {
-            return false;
-        }
-        if wild_compare_string(&arg, &base_name, true) {
-            return true;
-        }
-        base_name.ends_with('_') && wild_compare_string(&arg, &base_name[..base_name.len() - 1], true)
+        in_pair_named(|name| board.board.nets.iter().any(|known| known == name), &board.board.nets[net as usize], &arg)
     });
     push_number(ctx, result);
+}
+
+pub(crate) fn in_pair_named(has_net: impl Fn(&str) -> bool, net: &str, pattern: &str) -> bool {
+    let (polarity, coupled_net, base_name) = match_dp_suffix(net);
+    if polarity == 0 || !has_net(&coupled_net) {
+        return false;
+    }
+    wild_compare_string(pattern, &base_name, true) || (base_name.ends_with('_') && wild_compare_string(pattern, &base_name[..base_name.len() - 1], true))
 }
 
 fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

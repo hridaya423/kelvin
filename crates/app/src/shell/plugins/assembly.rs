@@ -287,7 +287,7 @@ fn tick(key: String, state: (usize, usize), label: String, c: &Colors) -> El {
         .focusable(true)
         .role("checkbox")
         .label(format!("{label}: {}", if full { "placed" } else if done > 0 { "partly placed" } else { "not placed" }))
-        .child(row().size(14.0, 14.0).items_center().justify_center().radius(3.0).fill(if full { c.primary } else { c.well }).border(1.0, if full { c.primary } else { c.ink_muted.alpha(0.5) }).children(mark))
+        .child(row().size(14.0, 14.0).items_center().justify_center().radius(radius::CHECK).fill(if full { c.primary } else { c.well }).border(1.0, if full { c.primary } else { c.ink_muted.alpha(0.5) }).children(mark))
 }
 
 fn listed(line: &Line, assembly: &Assembly) -> String {
@@ -398,7 +398,7 @@ pub(super) fn view(s: &State) -> Option<El> {
         .child(spacer())
         .child(chrome::icon_button(c, "assembly-close".into(), &glyphs::CLOSE, space::ROW_H, false).focusable(true).role("button").label("Close the assembly view").help("Close").on_press(|s: &mut State| s.close_assembly()));
     let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-    let bar = row().mx(12.0).h(3.0).radius(1.5).fill(c.well).child(el().h(3.0).radius(1.5).fill(c.accent).w((inspector::WIDTH - 24.0) * share));
+    let bar = row().mx(12.0).h(3.0).radius(radius::FULL).fill(c.well).child(el().h(3.0).radius(radius::FULL).fill(c.accent).w((inspector::WIDTH - 24.0) * share));
     let search = row().px(8.0).pt(8.0).child(
         text_input(&assembly.query, ty::BODY)
             .color(c.ink)

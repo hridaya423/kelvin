@@ -10,6 +10,7 @@ mod triangulated;
 mod unfracture;
 
 pub use iterator::{PolyIterator, SegmentIterator};
+pub use triangulate::Threads;
 pub use triangulated::{Tri, TriRef, TriangulatedPolygon};
 
 use super::eda_angle::EdaAngle;

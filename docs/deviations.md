@@ -536,3 +536,13 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Outputs: every file Kelvin writes equals KiCad's: "Save without them" and the agent `save` write the same sheets as KiCad's save and no project file. The project file of `project.create` is a port of KiCad's Save As; its bytes are `unverified: ` against KiCad (Save As runs only in KiCad's GUI, and no agent machine runs it).
 - Decided: 2026-12-04, the orchestrator ("a deviation is allowed, but no file Kelvin writes may differ from KiCad's").
 
+### Schematic formatting lengths outside their limits
+
+- Lane: bench
+- Reason class: loses or corrupts work
+- KiCad source: eeschema/dialogs/panel_setup_formatting.cpp (TransferDataFromWindow), eeschema/schematic_settings.cpp (the PARAM_SCALED limits of drawing.default_text_size, drawing.default_line_thickness, drawing.pin_symbol_size)
+- KiCad does: the Formatting page validates only the connection grid; a default text size, line width or pin symbol size outside its PARAM_SCALED limits is stored, and the next load of the project drops it for the default.
+- Kelvin does: `schematic_formatting.set` refuses such a value with its range in mil and mm (`check_length` in `crates/engine/src/core/setup/sch_formatting.rs`).
+- Why: the stored value is lost without a word at the next load, and the setup page already reads the default back, so the command would answer "applied" for a change that does not exist.
+- Test: `schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them` in `crates/engine/src/core/setup/tests.rs`.
+- Outputs: every accepted value is stored as KiCad stores it; a refused call writes nothing.

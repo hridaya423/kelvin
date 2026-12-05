@@ -49,6 +49,7 @@ fn default_with_mm(default: &str, unit: Measure) -> String {
     match (unit, default.parse::<f64>()) {
         (Measure::Nm, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e6),
         (Measure::Sch, Ok(value)) => format!("{} (\"{}mm\")", value * 100.0, value / 1e4),
+        (Measure::Mm, Ok(value)) => format!("{} (\"{value}mm\")", value * 1e6),
         _ => default.to_owned(),
     }
 }
@@ -79,9 +80,13 @@ fn arg(def: &ArgDef, about: &str, schematic: bool) -> DocArg {
         (false, Some(_)) => "has default",
         (false, None) => "optional",
     };
+    let description = match unit {
+        Measure::Mm => squash(def.description).replace("in millimetres", "in nanometres"),
+        _ => in_units(&squash(def.description)),
+    };
     let about = match def.default {
-        Some(default) => format!("{} Default {}.", in_units(&squash(def.description)), default_with_mm(default, unit)),
-        None => in_units(&squash(def.description)),
+        Some(default) => format!("{description} Default {}.", default_with_mm(default, unit)),
+        None => description,
     };
     DocArg { name: def.name.to_owned(), kind, need, about }
 }

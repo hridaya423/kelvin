@@ -45,7 +45,7 @@ pub const TOOLS: [ToolDef; 10] = [
         description: "Opens a .kicad_pro, .kicad_sch or .kicad_pcb and returns its summary; unsaved changes are dropped.",
         schema: open_schema,
     },
-    ToolDef { name: "save", description: "Writes each changed document as KiCad writes it.", schema: save_schema },
+    ToolDef { name: "save", description: "Writes each changed document as KiCad writes it; a change to any sheet writes every sheet, as eeschema does.", schema: save_schema },
     ToolDef { name: "undo", description: "Takes back the last change; with `redo: true`, makes it again.", schema: undo_schema },
 ];
 

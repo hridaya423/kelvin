@@ -9,11 +9,13 @@ use super::nm_of;
 pub enum Measure {
     Nm,
     Sch,
+    Mm,
     Raw,
 }
 
 pub const SCH_NM: i64 = 100;
 const LARGEST_MM: f64 = 10_000.0;
+const LARGEST_RADIUS_MM: f64 = 1_000.0;
 
 const LENGTH_WORDS: [&str; 23] = [
     "error", "width", "thickness", "size", "clearance", "gap", "pitch", "radius", "margin", "expansion", "diameter", "drill", "length", "offset", "annular", "hole", "spacing", "grid", "dx", "dy", "distance", "height", "min",
@@ -46,6 +48,7 @@ pub fn measure(command_text: &str, arg: &ArgDef, schematic: bool) -> Measure {
     let text = arg.description.to_lowercase();
     let command = command_text.to_lowercase();
     match arg.kind {
+        ArgKind::Json | ArgKind::Number if text.contains("in millimetres") && !arg.name.ends_with("_mm") => Measure::Mm,
         ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors => {
             if says_sch(&text, schematic) || (!says_nm(&text, schematic) && says_sch(&command, schematic)) { Measure::Sch } else { Measure::Nm }
         }
@@ -61,6 +64,7 @@ pub fn measure(command_text: &str, arg: &ArgDef, schematic: bool) -> Measure {
 pub fn doc_kind(measure: Measure, kind: ArgKind) -> Option<&'static str> {
     Some(match (measure, kind) {
         (Measure::Raw, _) => return None,
+        (Measure::Mm, _) => "nm",
         (_, ArgKind::Integer) => "nm",
         (_, ArgKind::Point) => "[x,y] nm",
         (_, ArgKind::Points) => "[x,y][] nm",
@@ -85,6 +89,7 @@ pub fn length(measure: Measure, name: &str, value: &Value) -> Result<Option<Valu
                     format!("write a multiple of 100 nm, such as \"{}mm\"", (nm as f64 / SCH_NM as f64).round() * SCH_NM as f64 / 1e6),
                 )),
                 Measure::Sch => Ok(Some(Value::from(nm / SCH_NM))),
+                Measure::Mm => Ok(Some(Value::from(nm as f64 / 1e6))),
                 _ => Ok(Some(Value::from(nm))),
             }
         }
@@ -116,18 +121,22 @@ pub fn facade_lengths(mut args: Value) -> Result<Value, AxError> {
 }
 
 fn facade_mm(name: &str, value: &Value) -> Result<Value, AxError> {
+    let (largest, what) = match name {
+        "radius" => (LARGEST_RADIUS_MM, "search radius"),
+        _ => (LARGEST_MM, "board"),
+    };
     let mm = match value {
         Value::Number(number) => number.as_f64().unwrap_or(f64::INFINITY),
         Value::String(text) => nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write millimetres, or a length with its unit such as \"87.63mm\""))? as f64 / 1e6,
         _ => return Ok(value.clone()),
     };
     match value {
-        Value::Number(number) if mm.abs() > LARGEST_MM => Err(AxError::argument(
+        Value::Number(number) if mm.abs() > largest => Err(AxError::argument(
             name,
-            format!("{number} mm is larger than any board: a number here is millimetres, and this one looks like nanometres from a read"),
-            format!("write toMm({number}) or \"{number}nm\""),
+            format!("{number} mm is larger than any {what}: a number here is millimetres, and this one looks like nanometres from a read"),
+            format!("write {} (millimetres) or \"{number}nm\"; in a script, toMm(x) turns a read into millimetres", mm / 1e6),
         )),
-        _ if mm.abs() > LARGEST_MM => Err(AxError::argument(name, format!("{value} is larger than any board"), "write a length with its unit, such as \"87.63mm\"")),
+        _ if mm.abs() > largest => Err(AxError::argument(name, format!("{value} is larger than any {what}"), "write a length with its unit, such as \"87.63mm\"")),
         _ => Ok(Value::from(mm)),
     }
 }

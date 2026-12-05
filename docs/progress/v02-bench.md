@@ -189,6 +189,19 @@ Measurement owed: a dev and a held-out Kelvin pass after each lever (run10 to ru
 
 On the merge of v02 (33f665bad, Mac): the ax lane's new tests and its edit tools (`tools/ax/region_gate.py`, `edit_memory.py`, `edit_cpu.py`, `region_cpu.py`) sent mm as bare numbers; they now send unit strings, which read the same (both round mm x 1e6). `ax::` 47 passed, `kelvin-plugins` 34 passed, `kelvin-cli --lib` 45 passed (1 fails on the Mac only: a ray tracer test reads `D:/kelvin/ref`), `cargo check --workspace --all-targets` exit 0, `xtask comments` 0, `kicad-cli-check` 0. App tests wait for the PC (one app test binary opens a window, and the MacBook is the user's screen).
 
+## Last slice (`~/kelvin-build/critic/closing-bench.md`, 2026-12-05)
+
+Merged v02 first (72174f9b1, the orchestrator's merge of this lane). Built and tested on the PC only.
+
+- I1 rest (346fb5a8b): `annotation.clear`, `schematic.annotate`, `symbol.fields_table`, `sheet_of` (connection expand, net class assignment, net navigator), the bus command and the sheet import find their sheet through `sch_clipboard::current_sheet`: a sheet path or a page number, and a shared page number is refused with the paths. Test `every_schematic_command_with_a_page_refuses_a_page_number_two_sheets_share` (complex_hierarchy, both ampli_ht on page 2: `annotation.clear`, `schematic.annotate`, `symbol.fields_table` refuse and list both paths; `annotation.clear` with the second path clears only R301's instance).
+- I2 (68b2df352): MCP `render` `box` goes through `facade_lengths`; test `a_render_box_refuses_nanometres_and_takes_lengths_with_their_unit`.
+- Minors (702bc3eb9): a facade radius over 1,000 mm is refused as nm; `kelvin ax` takes unit strings in `--near`, `--box`, `--radius`; the refusal hint names millimetres, a unit string and `toMm` for scripts. New `Measure::Mm`: a Json or Number argument described "in millimetres" (not a name ending `_mm`, such as `x_mm`) takes nm at the agent layer: `ds_item.add/move/set_point`, `ds_settings.set` value, both `set_page_settings` width/height, the graphics import `line_width`. Test `every_argument_stored_in_millimetres_takes_nanometres` enumerates them. Not covered: `ds_item.set` `value`, whose unit depends on the property (its doc says mm).
+- 2230d0f43: `schematic_formatting.set` refuses a text size, line width or pin symbol size outside its limits, with the range in mil and mm; deviation entry "Schematic formatting lengths outside their limits".
+- 2df1f5510: the MCP `save` description says a sheet change writes every sheet.
+- m6: an edit reply names a shared symbol by the instance that the call named (`changed,R301,symbol`).
+
+Tests on the PC at the final tree: `cargo check --workspace --all-targets` exit 0, `xtask comments` 0, `kicad-cli-check` 0, `network-check` 0 attempts; `kelvin-plugins` 36; `kelvin-cli` 47 + 2 + 3; `kelvin-engine --lib` 3,068 passed, 24 ignored; `kelvin-app` 1,811 passed, 35 ignored, 2 failed in the full parallel run (`board_display_tests::the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable`, `simulator_tests::the_plot_fills_while_the_run_goes...`), both pass when run again alone; neither touches this slice's code.
+
 ## Closing review fixes (`~/kelvin-build/critic/closing.md`, 2026-12-05)
 
 Merged `v02` first (ca63ba918, clean). One commit each, built and tested on the PC (drive C):
@@ -247,6 +260,6 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 
 ## State
 
-Final critic: B1, I1-I5, step 5 (m1, m2) and levers a-d committed and tested; one combined pass run10, 12/12. Closing review: B1, I1-I4 and minors 3-5 committed and tested (section above); benchmarks deferred by the user, no more agent passes.
+Final critic: B1, I1-I5, step 5 (m1, m2) and levers a-d committed and tested; one combined pass run10, 12/12. Closing review and its re-check: all items committed and tested (sections above); benchmarks deferred by the user, no more agent passes. The lane closes after this slice.
 
 Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Token plan items 1-6 committed; passes run5-run9 measure them (table above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and the rows under "Follow-up rows and proposals".

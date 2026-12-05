@@ -41,7 +41,7 @@ const DOCUMENT: ArgDef = ArgDef::new("document", ArgKind::Text, "The schematic d
 const PAGE: ArgDef = ArgDef::new(
     "page",
     ArgKind::Text,
-    "The page number of the sheet when the document's file is used by several sheets; left out, the first page of the document.",
+    "The sheet when the document's file is used by several sheets: its page number, or its sheet path (/uuid/uuid); left out, the first page of the document.",
 );
 const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selection: symbols, groups, and sheets, all in the document.");
 const RECURSIVE: ArgDef = ArgDef::new("recursive", ArgKind::Bool, "Include the sheets below the sheet or the selected sheets.").default("true");
@@ -174,13 +174,7 @@ fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<S
         }
         return schematic.hierarchy.first().cloned().ok_or_else(|| CommandError::Refused("the schematic has no sheets".to_string()));
     };
-    let DocId::Screen(screen) = screen_document(design, name)? else { unreachable!("screen_document returns a screen") };
-    let mut paths = schematic.hierarchy.iter().filter(|path| path.screen == screen);
-    let found = match args.opt_text("page") {
-        Some(page) => paths.find(|path| super::sch_clipboard::on_page(path, page)),
-        None => paths.next(),
-    };
-    found.cloned().ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))
+    super::sch_clipboard::current_sheet(design, screen_document(design, name)?, args.opt_text("page"))
 }
 
 fn sub_sheets(schematic: &Schematic, current: &SheetPath, only: Option<&[Kiid]>) -> Vec<SheetPath> {

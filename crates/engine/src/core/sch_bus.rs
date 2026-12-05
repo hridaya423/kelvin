@@ -45,12 +45,7 @@ fn bus_members(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     });
     let (screen_index, index) = found.ok_or_else(|| CommandError::argument("bus", format!("{id} is not a bus")))?;
     let schematic = design.schematic();
-    let page = args.opt_text("page");
-    let sheet = schematic
-        .hierarchy
-        .iter()
-        .position(|path| path.screen == screen_index && page.is_none_or(|page| super::sch_clipboard::on_page(path, page)))
-        .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))?;
+    let sheet = sch_connection::sheet_of(design, screen_index, args.opt_text("page"))?;
     let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
     let graph = sch_connection::recalculate(design, &resolver);
     let Some(item) = graph.table.first[screen_index][index] else { return Ok(json!({ "members": [] })) };

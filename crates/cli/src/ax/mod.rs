@@ -223,7 +223,7 @@ fn shell_render_hints(pages: &[String], report: &mut Report) {
 }
 
 fn render(engine: &Engine, views: &mut Views, args: Value, out: Out) -> Result<Started, AxError> {
-    let args: RenderArgs = parse("render", args)?;
+    let args: RenderArgs = parse("render", facade::facade_lengths(args)?)?;
     let reply = move |(picture, png): (Picture, Vec<u8>)| Reply { text: out.text(&picture, &[]), images: vec![png] };
     Ok(match picture::start(engine, views, args)? {
         Drawing::Done(picture, png) => Started::done(reply((picture, png))),

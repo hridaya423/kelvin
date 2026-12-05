@@ -115,6 +115,10 @@ pub struct Runner {
     pub python: Python,
 }
 
+pub fn asks_to_open(params: &Map<String, Value>) -> bool {
+    params.get("open").is_some_and(|open| open == &Value::Bool(true) || open == "true")
+}
+
 pub struct Invocation<'a> {
     pub params: &'a Map<String, Value>,
     pub selection: &'a [String],

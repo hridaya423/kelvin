@@ -82,7 +82,7 @@ impl State {
                 let selection = self.agent_selection(&args.selection);
                 let callable = self.native.callable();
                 self.settle_tools();
-                let external = self.opens_programs();
+                let external = self.opens_programs() && kelvin_plugins::asks_to_open(&args.params);
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
                 let invocation = Invocation { params: &args.params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external };
                 let run = self.native.runner.start(engine, &plugin, invocation).map_err(|failure| codemode::failed(&failure, &[], out))?;

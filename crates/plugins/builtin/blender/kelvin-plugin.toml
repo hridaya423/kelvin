@@ -24,6 +24,7 @@ default = "Porcelain"
 name = "open"
 kind = "bool"
 label = "Open Blender"
+description = "An MCP run opens Blender only when it passes open: true"
 default = true
 
 [[params]]

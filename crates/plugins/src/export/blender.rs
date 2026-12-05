@@ -191,7 +191,7 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
             reply["opened"] = json!(true);
         } else {
             reply["opened"] = json!(false);
-            reply["note"] = json!("Blender is not opened from a test or a headless run");
+            reply["note"] = json!("Blender was not opened: an MCP run opens it only with open: true, and tests and headless runs never do");
         }
     }
     Ok(reply)

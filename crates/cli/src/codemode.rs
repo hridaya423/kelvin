@@ -302,7 +302,7 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
             let registry = plugins.refresh(project);
             let (found, callable) = (runnable(registry, &args, out)?, callable(registry));
             let engine = engine.as_deref_mut().ok_or_else(|| refused(out, AxError::new(Fault::NoDesign, None, "no design is open", "open {path: \"board.kicad_pro\"} opens one")))?;
-            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None, external: true };
+            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None, external: kelvin_plugins::asks_to_open(&args.params) };
             let ran = plugins.runner.run(engine, &found, invocation).map_err(said(out))?;
             answer(&ran, args.preview, out).map(text)
         }

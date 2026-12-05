@@ -28,6 +28,9 @@ struct Row {
     arm: String,
     pass: Option<bool>,
     tokens: u64,
+    fresh: u64,
+    cache_read: u64,
+    output: u64,
     calls: u64,
     mcp: u64,
     wall: f64,
@@ -57,6 +60,9 @@ fn rows(root: &Path) -> Vec<Row> {
                 arm: arm.to_string(),
                 pass: check.as_ref().and_then(|c| c["pass"].as_bool()),
                 tokens: run["tokens"]["total"].as_u64().unwrap_or(0),
+                fresh: run["tokens"]["input"].as_u64().unwrap_or(0) + run["tokens"]["cache_write"].as_u64().unwrap_or(0),
+                cache_read: run["tokens"]["cache_read"].as_u64().unwrap_or(0),
+                output: run["tokens"]["output"].as_u64().unwrap_or(0),
                 calls: run["tool_calls"]["total"].as_u64().unwrap_or(0),
                 mcp: run["tool_calls"]["mcp"].as_u64().unwrap_or(0),
                 wall: run["wall_s"].as_f64().unwrap_or(0.0),
@@ -79,6 +85,14 @@ fn rows(root: &Path) -> Vec<Row> {
     rows
 }
 
+const SONNET_INPUT_USD_PER_TOKEN: f64 = 2.0e-6;
+
+impl Row {
+    fn weighted(&self) -> f64 {
+        self.cost / SONNET_INPUT_USD_PER_TOKEN
+    }
+}
+
 fn median(mut values: Vec<f64>) -> f64 {
     if values.is_empty() {
         return 0.0;
@@ -89,7 +103,7 @@ fn median(mut values: Vec<f64>) -> f64 {
 }
 
 fn summary(out: &mut String, rows: &[Row]) {
-    out.push_str("| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Tool calls, total | Wall s, total | Cost USD |\n|---|---|---|---|---|---|---|---|---|\n");
+    out.push_str("| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Fresh input | Cache read | Output | Cost-weighted | Tool calls, total | Wall s, total | Cost USD |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for arm in ["kelvin", "kicad"] {
         let mine: Vec<&Row> = rows.iter().filter(|r| r.arm == arm).collect();
         if mine.is_empty() {
@@ -101,12 +115,16 @@ fn summary(out: &mut String, rows: &[Row]) {
         };
         let _ = writeln!(
             out,
-            "| {arm} | {} | {} | {} | {:.0} | {} | {} | {:.0} | {:.2} |",
+            "| {arm} | {} | {} | {} | {:.0} | {} | {} | {} | {} | {:.0} | {} | {:.0} | {:.2} |",
             passed(1..=12),
             passed(1..=8),
             passed(9..=12),
             median(mine.iter().map(|r| r.tokens as f64).collect()),
             mine.iter().map(|r| r.tokens).sum::<u64>(),
+            mine.iter().map(|r| r.fresh).sum::<u64>(),
+            mine.iter().map(|r| r.cache_read).sum::<u64>(),
+            mine.iter().map(|r| r.output).sum::<u64>(),
+            mine.iter().map(|r| r.weighted()).sum::<f64>(),
             mine.iter().map(|r| r.calls).sum::<u64>(),
             mine.iter().map(|r| r.wall).sum::<f64>(),
             mine.iter().map(|r| r.cost).sum::<f64>()
@@ -135,7 +153,7 @@ pub fn write(args: &[&str]) -> Result<(), String> {
         let claude: Vec<&str> = rows.iter().map(|r| r.claude.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         let _ = writeln!(out, "## {label}\n\nModel {}, Claude Code {}.\n", model.join(", "), claude.join(", "));
         summary(&mut out, &rows);
-        out.push_str("\n| # | Task | Arm | Pass | Tokens | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |\n|---|---|---|---|---|---|---|---|---|---|\n");
+        out.push_str("\n| # | Task | Arm | Pass | Tokens | Fresh input | Cache read | Output | Cost-weighted | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
         for row in &rows {
             let pass = match row.pass {
                 Some(true) => "pass",
@@ -144,11 +162,15 @@ pub fn write(args: &[&str]) -> Result<(), String> {
             };
             let _ = writeln!(
                 out,
-                "| {} | {} | {} | {pass} | {} | {} ({}) | {:.0} | {:.2} | {} | {} |",
+                "| {} | {} | {} | {pass} | {} | {} | {} | {} | {:.0} | {} ({}) | {:.0} | {:.2} | {} | {} |",
                 row.task,
                 row.title,
                 row.arm,
                 row.tokens,
+                row.fresh,
+                row.cache_read,
+                row.output,
+                row.weighted(),
                 row.calls,
                 row.mcp,
                 row.wall,

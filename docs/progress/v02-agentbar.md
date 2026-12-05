@@ -60,6 +60,8 @@ Windows (N3): no fence of Codex has been measured there, and the PC's rules forb
 
 ## What `lane/workspace` must keep when it merges (critic I8)
 
+Checked on the merged tree (`9b7d41429`, `v02` at `663d5201c`): `hand_app_to` and `hand_tab_to` never touch `engine_nonce` or `agent_bar` (1, 3); `agents` is swapped twice, so it stays with its tab and only `events` moves to the shown tab (2, 4); 5 is fixed by N4 (`95e6ba3fd`), 6 by N5 (`612ac190b`), and the parked bars are polled in `workspace::poll` since N5 (3). The merge had one compile fault: two workspace tests built `Event::Connected` without this lane's `run` field; they pass `run: None` now (in the merge commit).
+
 A proposal is keyed by project identity, not by the active tab: `Pending.project` is `ProjectKey { dir, nonce }`, where `dir` is the design folder and `nonce` is `State::engine_nonce`, a fresh random number set in `State::install` each time an engine is installed. `settle_proposal` refuses and drops a proposal whose key differs from the State in front ("the proposal was made on a project that is no longer in front"); `ghost_tick` hides the ghost and `ghost()` draws nothing in that case. Test: `a_proposal_settles_only_on_the_project_it_was_made_on` (two tabs with a copy of the same project are two keys).
 
 For the workspace lane's `hand_app_to`/`hand_tab_to`:
@@ -163,9 +165,9 @@ The report is `~/kelvin-build/critic/agentbar-final.md`. The orchestrator's orde
 | N1 Codex loads the user's MCP servers | fixed | `--ignore-user-config`; the critic's spy: old flags start `usertool`, new flags only `kelvin`; launch test asserts the flag |
 | N2 Codex profile opens `/tmp` | fixed | `"/tmp"`, `"/private/tmp"`, `"/var/tmp"` = `"none"` on unix; `codex sandbox -P kelvin`: canary read, `/var/tmp` list and `/tmp` write worked with the old profile and are refused with the new one; the work folder still reads |
 | N3 fence unproven on Windows | withheld until proven | Codex is not offered on Windows and the bar says why (test `codex_is_withheld_on_windows_and_the_bar_says_why`); `#[ignore]` test `interactive_codex_is_fenced_to_kelvins_tools_and_folder` for the runner; not run by this lane anywhere |
-| N4 second tab's port | after the workspace merge | item 5 of "What `lane/workspace` must keep" |
-| N5 `Connected` routed to the front tab | after the workspace merge | item 6 of the same list |
-| N6 ghost on the UI thread | follow-up row | needs `Design::snapshot` from `lane/workspace`; the critic's plan: `Engine::aside`, `of_calls` on a thread, a `JoinHandle` tagged with the revision |
+| N4 second tab's port | fixed | `hand_tab_to` gives both tabs the window's port; test `a_new_tab_reaches_agents_on_the_windows_port` opens a second tab and starts the stand-in there |
+| N5 `Connected` routed to the front tab | fixed | `State::owns_agent_event`: a `Connected` with a run goes to the tab whose bar started that run, the rest by session as before; `workspace::poll` reads parked bars; test `an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it` (the switch happens before the agent connects; the proposal waits in the first tab, the shown tab has no session, the accepted move lands in the first tab's copy only) |
+| N6 ghost on the UI thread | fixed | `Engine::aside` (a `Design::snapshot` with the project and revision) and `ghost_diff::of_calls` on a `kelvin-ghost` thread, its `JoinHandle` tagged with the revision; `ghost_tick` takes a finished job and starts one for a newer revision; a proposal is framed when its ghost arrives. The test asserts that a tick after the user's edit returns with the job still out. Scenes `agent-ghost` and `agent-bar-waiting` judged after the change (`~/kelvin-build/tmp-agentbar/snaps4/`): framed at 491 % as before, the waiting one above the open bar; the DRC delta from the snapshot engine reads "51 new, 0 cleared", the same as from the live engine before. Left on the UI thread: the one preview in `propose` that decides whether the proposal changes anything at all (once per proposal, not per edit) |
 | m1 stale ghost shows a UUID | fixed | "U1 no longer exists": the stale text names what the agent asked for (`ghost_diff::stale_words`); test `a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept` deletes U1 under a waiting proposal; scene `agent-ghost-stale` judged (`~/kelvin-build/tmp-agentbar/snaps3/agent-ghost-stale.png`: the pill reads "No longer applies: U2 no longer exists" above the old place, the card still lists `item.move  dx 3, ids U2`) |
 | m2 Accept and Reject twice | follow-up row | judgement: the waiting row names the keys, the card holds the buttons; left for the design pass |
 | m3 socketed ICs skipped | fixed | footprint words count only outside `Package_*` and `Housings_*`; pic_programmer now checks U1, U5, U6 (3 new warnings on VCC_PIC, nearest C6 at 10.6 to 19.6 mm, right by the rule); video's SIMM sockets and PCI edge stay connectors |
@@ -178,7 +180,9 @@ The report is `~/kelvin-build/critic/agentbar-final.md`. The orchestrator's orde
 | m10 mechanical pads as leads | fixed | mounting holes (reference `H`, or `mountinghole` in the footprint id with separators removed) and pads `SH`, `MP*` or without a number are skipped; jetson's GND finding drops `H5.1`, `J7.SH`, and `J8.MP1`, `J19.SH` vanish |
 | m11 test point as a rail feed | fixed | `fed_by` skips test points; jetson's `+3V3` is fed by `J12`, `+1V8` by none |
 
-Tests on the PC after these fixes (`C:/kelvin-build/target-v02-agentbar`): `cargo test -p kelvin-app -- shell::agentbar shell::attach` 20 passed, 1 ignored (the interactive Codex test); `cargo test -p kelvin-engine --lib ax::review` 7 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden.
+Tests on the PC after the merge of `lane/workspace` and N4 to N6 (`027f97a35` plus the progress commit): `cargo check --workspace --all-targets` passes; `cargo test -p kelvin-app -- shell::agentbar shell::attach shell::workspace` 51 passed, 1 ignored; `cargo test -p kelvin-engine --lib ax::review` 7 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden.
+
+Tests on the PC after the minor fixes, before that merge (`C:/kelvin-build/target-v02-agentbar`): `cargo test -p kelvin-app -- shell::agentbar shell::attach` 20 passed, 1 ignored (the interactive Codex test); `cargo test -p kelvin-engine --lib ax::review` 7 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden.
 
 Review after these fixes (PC, `kelvin ax review --per-rule 1000`, warnings/advisories, time): video 10/3 (915 ms), pic_programmer 5/0 (151 ms), sonde xilinx 1/0 (112 ms), jetson 7/39 (1,598 ms), interf_u 6/1, complex_hierarchy 1/0, vme-wren 17/46 (2,726 ms), stickhub 0/2. Outputs in `D:/kelvin/build/tmp-v02-agentbar/rev3/`.
 
@@ -204,11 +208,9 @@ The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in 
 
 - The schematic ghost has no ERC delta (the board has the DRC delta); it shows the lit items, the old box, the arrow and the distance.
 - Real-agent runs were not made: `claude`, `codex` and `droid` are installed here, but a run would use the user's accounts; every run used the stand-in. The flags were checked against each CLI's `--help`.
-- The ghost and its DRC delta are computed on the UI thread (critic m7, final critic N6): 0.4 to 16.6 ms on video, 29 to 164 ms on stickhub, per revision while a proposal waits. Follow-up after `lane/workspace` brings `Design::snapshot`.
+- `propose` still runs one preview on the UI thread per proposal (it answers the agent at once when the calls change nothing or fail); the ghost and DRC delta run on their own thread since N6.
 - Codex on Windows is withheld until `interactive_codex_is_fenced_to_kelvins_tools_and_folder` passes in the user's runner (its name must be added to part 2 of `C:/kelvin-build/run-interactive-tests.cmd`).
-- N4 and N5 wait for the merge of `lane/workspace` into `v02`.
 - Final critic minor 2 (Accept and Reject shown twice while a proposal waits): a design call, not changed.
-- `lane/workspace` is not merged here: the section "What `lane/workspace` must keep" lists what its merge must keep.
 
 ## State after the merge of `v02` (2026-12-05, `fc4bc91fc`)
 

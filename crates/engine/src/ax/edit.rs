@@ -15,7 +15,7 @@ use super::error::{AxError, Fault};
 use super::names::{Names, design_uuid_name, id_of, item_name, uuid_name};
 use super::reference::unknown_name;
 use super::units::{Measure, length, measure, raw_integer};
-use super::{Hint, mm};
+use super::{Hint, mm, nm_of};
 
 const BOARD_FAMILIES: [&str; 8] = ["board", "board_item", "footprint", "footprint_item", "zone", "route", "pcb", "drc"];
 const SCHEMATIC_FAMILIES: [&str; 14] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text", "field"];
@@ -178,10 +178,16 @@ fn instance_page(engine: &Engine, names: &Names, name: &str, side: Side) -> Opti
     pages.all(|other| other == page).then_some(page)
 }
 
+fn pad_anchor(text: &str) -> Option<String> {
+    let (reference, pin) = text.rsplit_once('.')?;
+    (nm_of(text).is_none() && reference.starts_with(|c: char| c.is_alphabetic()) && !pin.is_empty()).then(|| format!("{reference}:{pin}"))
+}
+
 fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
     match value {
         Value::String(text) if text.contains(':') => Ok(None),
-        Value::Array(items) if items.iter().any(|item| item.as_str().is_some_and(|text| text.contains(':'))) => {
+        Value::String(text) if pad_anchor(text).is_some() => Ok(pad_anchor(text).map(Value::String)),
+        Value::Array(items) if items.iter().any(|item| item.as_str().is_some_and(|text| text.contains(':') || pad_anchor(text).is_some())) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
                 out.push(anchored_length(unit, name, item)?.unwrap_or_else(|| item.clone()));

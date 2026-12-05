@@ -677,3 +677,11 @@ fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
     assert_eq!(swapped.warnings, Vec::<String>::new());
     assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
 }
+
+#[test]
+fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.route_diff_pair", "args": { "from": "U1.3", "to": "U1:4", "waypoints": ["U2.8", ["10mm", "20mm"]] } }])).unwrap();
+    let args = &engine.ax().resolve(&calls).unwrap()[0].args;
+    assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&serde_json::json!("U1:3"), &serde_json::json!("U1:4"), &serde_json::json!(["U2:8", [10_000_000, 20_000_000]])));
+}

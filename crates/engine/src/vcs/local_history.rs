@@ -175,12 +175,11 @@ impl LocalHistory {
         self.commit_holding_locked(files, &[], title)
     }
 
-    fn stage_bytes(&self, path: &str, bytes: &[u8]) -> Result<(), VcsError> {
-        let blob = self.git.run_with(&["hash-object", "-w", "--no-filters", "--stdin"], &[], bytes, None)?;
-        self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{},{path}", blob.trim())]).map(drop)
+    fn stage_blob(&self, path: &str, blob: &str) -> Result<(), VcsError> {
+        self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{path}")]).map(drop)
     }
 
-    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, Vec<u8>)], title: &str) -> SnapshotResult {
+    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> SnapshotResult {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -200,7 +199,7 @@ impl LocalHistory {
                 return SnapshotResult::Error;
             }
         }
-        if held.iter().any(|(path, bytes)| self.stage_bytes(path, bytes).is_err()) {
+        if held.iter().any(|(path, blob)| self.stage_blob(path, blob).is_err()) {
             return SnapshotResult::Error;
         }
         let Ok(parent_tree) = self.head_tree() else { return SnapshotResult::Error };

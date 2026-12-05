@@ -49,6 +49,11 @@ impl LocalHistory {
         Some(listing.split('\0').filter_map(|record| record.split_once('\t')).filter_map(|(about, path)| Some((path.to_owned(), about.split(' ').nth(2)?.to_owned()))).collect())
     }
 
+    pub fn store_blob(&self, bytes: &[u8]) -> Option<String> {
+        let blob = self.git.run_with(&["hash-object", "-w", "--no-filters", "--stdin"], &[], bytes, None).ok()?;
+        Some(blob.trim().to_owned())
+    }
+
     fn blobs_on_disk<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Option<HashMap<&'a str, String>> {
         let present: Vec<&String> = paths.filter(|path| self.project.join(path).is_file()).collect();
         let input: String = present.iter().map(|path| format!("{}\n", self.project.join(path).display())).collect();
@@ -142,14 +147,17 @@ impl LocalHistory {
         self.git.output(&["cat-file", "blob", &format!("{mark}:{path}")]).ok().filter(|output| output.status.success()).map(|output| output.stdout)
     }
 
-    fn drop_what_a_save_has_written_since(&self, as_opened: &mut Vec<(String, Vec<u8>)>, edited: &[&str]) {
+    fn drop_what_a_save_has_written_since(&self, as_opened: &mut Vec<(String, String)>, edited: &[&str]) {
         let saves: Vec<BTreeMap<String, String>> = ["sch", "pcb"].iter().filter_map(|kind| self.blobs(&format!("refs/tags/Last_Save_{kind}"))).collect();
         let paths: Vec<String> = as_opened.iter().map(|(path, _)| path.clone()).collect();
         let Some(on_disk) = self.blobs_on_disk(paths.iter()) else { return };
-        as_opened.retain(|(path, _)| edited.contains(&path.as_str()) || !on_disk.get(path.as_str()).is_some_and(|now| saves.iter().any(|save| save.get(path) == Some(now))));
+        as_opened.retain(|(path, blob)| {
+            let saved_since = !edited.contains(&path.as_str()) && on_disk.get(path.as_str()).is_some_and(|now| saves.iter().any(|save| save.get(path) == Some(now)));
+            !saved_since && self.git.succeeds(&["cat-file", "-e", blob])
+        });
     }
 
-    pub fn mark_as_saved(&self, mut as_opened: Vec<(String, Vec<u8>)>, edited: &[&str], title: &str) -> bool {
+    pub fn mark_as_saved(&self, mut as_opened: Vec<(String, String)>, edited: &[&str], title: &str) -> bool {
         if !self.config.enabled || !is_project_directory(&self.project) || !self.init() {
             return false;
         }

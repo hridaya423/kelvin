@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
@@ -23,23 +24,48 @@ use crate::shell::open;
 const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
 const BASELINE: &str = "Saved files";
 
+type Stored = Vec<(String, String)>;
+
 #[derive(Default)]
 pub struct AsOpened {
-    documents: Vec<(String, Vec<u8>)>,
+    documents: Option<JoinHandle<Stored>>,
+    read: Option<Receiver<()>>,
     files: Vec<String>,
+}
+
+impl AsOpened {
+    pub fn wait_until_read(&mut self) {
+        if let Some(read) = self.read.take() {
+            let _ = read.recv();
+        }
+    }
 }
 
 fn relative_to(directory: &Path, file: &Path) -> Option<String> {
     Some(file.strip_prefix(directory).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
-pub fn as_opened(engine: &Engine) -> AsOpened {
-    if !HistoryConfig::load().enabled {
+pub fn as_opened(engine: &Engine, in_the_app: bool) -> AsOpened {
+    let directory = engine.design().dir.clone();
+    let history = LocalHistory::with_config(&directory, HistoryConfig::load());
+    if !in_the_app || !HistoryConfig::load().enabled || !history.init() {
         return AsOpened::default();
     }
-    let directory = &engine.design().dir;
-    let documents = documents(engine).iter().filter_map(|file| Some((relative_to(directory, file)?, std::fs::read(file).ok()?))).collect();
-    AsOpened { documents, files: project_file_names(directory) }
+    let names: Vec<(String, PathBuf)> = documents(engine).into_iter().filter_map(|file| Some((relative_to(&directory, &file)?, file))).collect();
+    let (done, read) = channel();
+    let documents = std::thread::Builder::new()
+        .name("history-open".into())
+        .spawn(move || {
+            let found: Vec<(String, Vec<u8>)> = names.into_iter().filter_map(|(name, file)| Some((name, std::fs::read(file).ok()?))).collect();
+            let _ = done.send(());
+            found.into_iter().filter_map(|(name, bytes)| Some((name, history.store_blob(&bytes)?))).collect()
+        })
+        .ok();
+    AsOpened { documents, read: Some(read), files: project_file_names(&directory) }
+}
+
+fn stored(taken: Option<JoinHandle<Stored>>) -> Option<Stored> {
+    taken.map(|taken| taken.join().unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -47,7 +73,7 @@ pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
     writing: Option<JoinHandle<bool>>,
-    unmarked: Option<Vec<(String, Vec<u8>)>>,
+    unmarked: Option<JoinHandle<Stored>>,
     files_at_open: Arc<[String]>,
 }
 
@@ -59,7 +85,7 @@ impl Autosave {
     }
 
     pub fn opened(&mut self, as_opened: AsOpened) {
-        self.unmarked = Some(as_opened.documents);
+        self.unmarked = as_opened.documents;
         self.files_at_open = as_opened.files.into();
     }
 
@@ -74,6 +100,7 @@ impl Autosave {
 impl Drop for Autosave {
     fn drop(&mut self) {
         self.finish();
+        stored(self.unmarked.take());
     }
 }
 
@@ -112,11 +139,11 @@ fn snapshot(engine: &Engine) -> Snapshot {
     Snapshot { dir: design.dir.clone(), files }
 }
 
-fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<Vec<(String, Vec<u8>)>>, files_at_open: &[String]) -> bool {
+fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<JoinHandle<Stored>>, files_at_open: &[String]) -> bool {
     if snapshot.files.is_empty() {
         return false;
     }
-    if let Some(as_opened) = baseline.filter(|_| config.enabled) {
+    if let Some(as_opened) = stored(baseline).filter(|_| config.enabled) {
         let edited: Vec<&str> = snapshot.files.iter().map(|(relative, ..)| relative.as_str()).collect();
         LocalHistory::with_config(&snapshot.dir, config.clone()).mark_as_saved(as_opened, &edited, BASELINE);
     }
@@ -154,9 +181,9 @@ fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
     project.chain(engine.design().drc_rules_file()).collect()
 }
 
-fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<Vec<(String, Vec<u8>)>>, tags: &[(&str, &str)]) -> bool {
+fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<JoinHandle<Stored>>, tags: &[(&str, &str)]) -> bool {
     let history = LocalHistory::with_config(dir, config.clone());
-    if let Some(as_opened) = baseline {
+    if let Some(as_opened) = stored(baseline) {
         history.mark_as_saved(as_opened, &[], BASELINE);
     }
     let mut manager = HistoryManager::new(history.clone());
@@ -512,10 +539,7 @@ mod tests {
     }
 
     fn opened(directory: &Path) -> State {
-        let mut s = State::blank();
-        s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        s
+        opened_file(&directory.join("pic_programmer.kicad_pro"))
     }
 
     #[test]
@@ -1015,9 +1039,25 @@ mod tests {
 
     fn opened_file(file: &Path) -> State {
         let mut s = State::blank();
-        s.install(open::open(file, s.look(), None).unwrap());
+        s.install(open::open(file, s.look(), Some(Arc::new(|| {}))).unwrap());
         s.set_view(View::Schematic);
         s
+    }
+
+    fn history_git(directory: &Path, args: &[&str]) -> Option<String> {
+        let out = std::process::Command::new("git").arg("--git-dir").arg(directory.join(".history/.git")).args(args).current_dir(directory).output().unwrap();
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    #[test]
+    fn the_documents_as_opened_go_into_the_history_store_at_the_open_without_a_commit() {
+        let directory = copied_pic("stored-at-open");
+        let as_found = schematic(&directory);
+        drop(opened(&directory));
+        let blob = history_git(&directory, &["hash-object", "--no-filters", SCHEMATIC]).unwrap();
+        assert_eq!(history_git(&directory, &["cat-file", "blob", &blob]).as_deref(), Some(as_found.trim()), "the store holds the sheet as the open found it");
+        assert_eq!(history_git(&directory, &["rev-parse", "--verify", "-q", "HEAD"]), None, "an open commits nothing");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

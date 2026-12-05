@@ -1,4 +1,5 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -7,7 +8,7 @@ use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -131,6 +132,36 @@ impl Agents {
     pub(crate) fn waits_for_review(&self) -> Option<&str> {
         self.pending.as_ref().map(|pending| pending.author.as_str())
     }
+}
+
+struct AboutToWrite {
+    documents: Vec<(DocId, PathBuf)>,
+    rules: Option<PathBuf>,
+    project: Option<PathBuf>,
+}
+
+fn about_to_write(engine: &Engine) -> AboutToWrite {
+    let design = engine.design();
+    let mut docs: BTreeSet<DocId> = engine.modified().clone();
+    if let Some(schematic) = design.schematic.as_ref().filter(|_| engine.writes_every_sheet(Editor::Board)) {
+        docs.extend((0..schematic.screens.len()).map(DocId::Screen));
+    }
+    let file = |doc: DocId| match doc {
+        DocId::Footprint(index) => design.library_footprints[index].file(),
+        _ => design.file(doc).to_path_buf(),
+    };
+    AboutToWrite {
+        documents: docs.into_iter().map(|doc| (doc, file(doc))).collect(),
+        rules: design.drc_rules_file().filter(|_| engine.drc_rules_modified()),
+        project: engine.project.as_ref().filter(|_| engine.project_modified()).map(|project| project.path.clone()),
+    }
+}
+
+fn written_of(engine: &Engine, writing: AboutToWrite) -> Vec<PathBuf> {
+    let documents = writing.documents.into_iter().filter(|(doc, _)| !engine.modified().contains(doc)).map(|(_, file)| file);
+    let rules = writing.rules.filter(|_| !engine.drc_rules_modified());
+    let project = writing.project.filter(|_| !engine.project_modified());
+    documents.chain(rules).chain(project).collect()
 }
 
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
@@ -410,15 +441,15 @@ impl State {
                 }
             }
             "save" => {
-                let on_disk: Vec<_> = crate::autosave::documents(engine).into_iter().map(|file| (std::fs::read(&file).ok(), file)).collect();
+                let writing = about_to_write(engine);
                 let before = super::workspace::shared::unsaved(self);
                 self.agent_start(tool, args, reply);
                 let after = super::workspace::shared::unsaved(self);
                 let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
                 super::workspace::shared::written(self, &saved);
-                let rewritten: Vec<std::path::PathBuf> = on_disk.into_iter().filter(|(bytes, file)| std::fs::read(file).ok() != *bytes).map(|(_, file)| file).collect();
-                if !rewritten.is_empty() {
-                    self.autosave_saved(&rewritten);
+                let written = self.engine.as_ref().map(|engine| written_of(engine, writing)).unwrap_or_default();
+                if !written.is_empty() {
+                    self.autosave_saved(&written);
                 }
                 self.refresh(BoardChange::None);
                 return;

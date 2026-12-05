@@ -65,7 +65,7 @@ impl Engine {
         self.save_writing_board(false, editor)
     }
 
-    pub(super) fn writes_every_sheet(&self, editor: Editor) -> bool {
+    pub fn writes_every_sheet(&self, editor: Editor) -> bool {
         let Some(schematic) = &self.design.schematic else { return false };
         let older = schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION;
         editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) || (older && self.design.board.is_none())

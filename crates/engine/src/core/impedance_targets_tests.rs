@@ -207,4 +207,9 @@ fn on_pic_programmer_a_track_from_a_pad_takes_the_profile_width_and_holds_the_ta
     assert!(!routed.is_empty() && routed.iter().all(|track| *track == ("F.Cu".to_owned(), width_i32(&report, "F.Cu"))), "{routed:?}");
     let rows = checked(&pic, &report, &["In1.Cu", "In4.Cu"]);
     assert_eq!(rows.iter().map(|row| row.1.as_str()).collect::<Vec<_>>(), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
+
+    pic.route_step("route.start", &json!({ "at": at(117.8, 73.1), "layer": "top_layer", "via": false, "mode": "walkaround", "diff_pair": false })).unwrap();
+    let width = pic.route_meter().expect("a route in empty copper").width;
+    pic.route_step("route.cancel", &json!({})).unwrap();
+    assert_eq!(width, 500_000, "a route started on no item has no net to bind a profile: KiCad's ImportSizes takes the Default class's own width");
 }

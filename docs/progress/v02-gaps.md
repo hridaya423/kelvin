@@ -33,7 +33,6 @@ Checks after `git merge v02` (PC, drive C, 2026-12-04 ~22:00): `cargo check --wo
 Remaining (with reasons):
 
 - `virtual-fill`: unverified: not reproduced in 76,032 jetson frames; a fix needs a profile of the 52.8 ms inspector fill frame (pic_programmer selection) and a change in Rune's fill or the inspector's row build; not started.
-- The 0.500 mm F.Cu start in the routing scene on poured planes (see the critic section).
 - No snapshot of the app's toast after an offline click (the 8 s snapshot came after it expired); the button's state is shown.
 - Release-build numbers for item 3 were not taken (the PC's debug build only; the Mac was under its disk floor).
 - Delete `C:/kelvin-build/target-v02-gaps`, `C:/kelvin-build/v02-gaps-src` and `C:/kelvin-build/tmp-v02-gaps` on the PC when the lane closes (see Blockers met).
@@ -52,7 +51,8 @@ Commits on `lane/gaps` after the review, each built and tested on the PC (drive 
 
 Test results of the last runs: `kelvin-engine` `model3d::stock offline http_lib::transport impedance_targets` 10 passed; `kelvin-render` `turntable` 1 passed; `kelvin-cli` `stackup models pcb_studio` 3 passed; `cargo check --workspace --all-targets` exit 0; `cargo xtask comments` 0 forbidden.
 
-Routing scene on poured planes (pic_programmer, jlcpcb-6-7628, `--target Default=50` without `--planes`, GND zones on In1.Cu and In4.Cu filled by `kelvin pcb drc --refill-zones --save-board`, `auto_track_width` off in the `.kicad_prl`; `--scene route-tool-idle`, click on R16's pad, `+` to switch layers; `~/kelvin-build/tmp-gaps/evidence/planes-{1.3,3.3}.png`): In2.Cu reads "0.396 mm wide, about 50 ohm, Stripline between In1.Cu and In4.Cu"; F.Cu reads "Microstrip over In1.Cu" at 0.500 mm and 43 ohm. Open: the 0.500 mm start. The same click path in an app test (`route::prime` at R16's pad, the same `.kicad_prl` read from disk at open) gives 0.3812 mm, and 0.500 mm only with automatic width on (the 0.5 mm B.Cu track on the pad is inherited, as KiCad does). So the scene run behaves as if automatic width were on; the cause is not found. Next step: print the router's `use_connected_track_width` in the scene run.
+Routing scene on poured planes (pic_programmer, jlcpcb-6-7628, `--target Default=50` without `--planes`, GND zones on In1.Cu and In4.Cu filled by `kelvin pcb drc --refill-zones --save-board`, `auto_track_width` off in the `.kicad_prl`; `--scene route-tool-idle`, a click on R16's pad 1 at (603, 343), then `+` three times; strip `~/kelvin-build/tmp-gaps/evidence/pad-strip.png` from `pad-{1.3,2.3,3.3,4.3}.png`, judged by eye): top_layer 0.381 mm, about 50 ohm, microstrip over In1.Cu; In1.Cu 0.500 mm, 93 ohm, buried microstrip over In4.Cu (a plane layer has no profile row, so the Default class's own width stands); In2.Cu and In3.Cu 0.396 mm, about 50 ohm, stripline between In1.Cu and In4.Cu. The targets hold on every signal layer.
+- The 0.500 mm F.Cu start of the first scene run was the scene's fault, not Kelvin's: its click at (603, 328) fell 2 mm above R16's pad, in empty copper. A print in the scene run showed that the router got `auto_track_width` false from the `.kicad_prl` and no carried size choice. With no start item there is no net to bind a profile, and the ported `ImportSizes` (`pns_kicad_iface.cpp`) takes the Default class's own width, as KiCad does. The script now clicks the pad, and the pic_programmer test pins KiCad's rule for a start in empty copper (0.500 mm).
 
 ## Item 1: evidence (on-demand 3D model cache)
 

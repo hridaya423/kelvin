@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
@@ -15,6 +16,7 @@ mod in_place;
 mod memory;
 mod passes;
 mod staged;
+mod stamps;
 mod upload;
 
 use buffers::*;
@@ -22,6 +24,7 @@ use chunks::*;
 use in_place::*;
 pub use memory::Memory;
 pub use staged::{Staged, Stager};
+pub use stamps::{PassStamps, stamp_span};
 
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -140,6 +143,7 @@ pub struct Renderer {
     overview_colours: Vec<u8>,
     overview_outdated: bool,
     scene_id: u64,
+    stamps: Option<Arc<PassStamps>>,
 }
 
 struct Lit {
@@ -559,6 +563,7 @@ impl Renderer {
             overview_colours: Vec::new(),
             overview_outdated: false,
             scene_id: 0,
+            stamps: None,
         }
     }
 

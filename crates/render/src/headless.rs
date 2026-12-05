@@ -516,6 +516,36 @@ mod tests {
     }
 
     #[test]
+    fn scene_passes_given_stamps_report_the_gpu_span_of_a_drawn_frame() {
+        use crate::renderer::{PassStamps, stamp_span};
+        let (device, queue) = headless_device();
+        let scene = busy_scene(false);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let stamps = std::sync::Arc::new(PassStamps::new(&device, 128));
+        let mut renderer = Renderer::new(&device);
+        renderer.upload(&device, &queue, &scene);
+        renderer.stamp_passes(Some(stamps.clone()));
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stamp test") });
+        renderer.render_layers(&device, &queue, &mut encoder, &scene, &camera, (120, 80));
+        renderer.stamp_passes(None);
+        let used = stamps.used();
+        assert!(used >= 6 && used <= 128, "two coverage slices, the highlight and the paint pass each take a pair: {used}");
+        let bytes = u64::from(used) * 8;
+        let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some("stamp test"), size: bytes, usage, mapped_at_creation: false });
+        let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        encoder.resolve_query_set(stamps.queries(), 0..used, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, bytes);
+        queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map the stamps"));
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the stamped frame finishes");
+        let mapped = read.slice(..).get_mapped_range().expect("read the stamps");
+        let ticks: Vec<u64> = mapped.chunks_exact(8).map(|t| u64::from_le_bytes(t.try_into().expect("eight bytes"))).collect();
+        let (start, end) = stamp_span(&ticks, 0).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
+        assert!(end > start, "the passes take time: {ticks:?}");
+    }
+
+    #[test]
     fn a_still_frame_drawn_again_from_the_board_cache_has_the_pixels_of_the_first_frame() {
         use crate::scene::{Emphasis, Knockout};
         let size = (96, 64);

@@ -50,7 +50,7 @@ impl Renderer {
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.render_stamps(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -118,7 +118,7 @@ impl Renderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.render_stamps(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -146,7 +146,7 @@ impl Renderer {
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.render_stamps(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -297,7 +297,7 @@ impl Renderer {
             queue.write_buffer(&culls.near, slot_at, bytemuck::cast_slice(&words));
         }
         encoder.copy_buffer_to_buffer(&culls.start, 0, &culls.draws, 0, culls.draws.size());
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: None });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: self.compute_stamps() });
         pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
         for (i, kind, groups) in dispatches {
             pass.set_pipeline([&self.cull_pipeline, &self.cull_tri_pipeline][kind]);
@@ -380,7 +380,7 @@ impl Renderer {
                 ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: self.render_stamps(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -416,7 +416,7 @@ impl Renderer {
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.render_stamps(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

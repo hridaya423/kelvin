@@ -171,23 +171,7 @@ fn clusters(data: &mut ConnectivityData, board: &mut crate::pcb::board::Board) -
     found.iter().map(|cluster| cluster.items().iter().map(|&id| data.algo.list.items[id].parent).collect()).collect()
 }
 
-#[test]
-fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_build() {
-    let mut engine = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
-    let board = engine.design().pcb();
-    let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid.to_string();
-    let track = board.tracks[0].uuid().to_string();
-    let (x, y) = (board.footprints[0].pos.x as i64, board.footprints[0].pos.y as i64);
-    let corner = |dx: i64, dy: i64| json!([x + dx * 10_000_000, y + dy * 10_000_000]);
-    let call = |command: &str, args: serde_json::Value| Call { command: command.to_string(), args };
-    let steps = [
-        Some(vec![call("item.move", json!({ "ids": [footprint], "dx": 2_540_000, "dy": 1_270_000 }))]),
-        Some(vec![call("item.delete", json!({ "ids": [track] }))]),
-        Some(vec![call("board.add_zone", json!({ "layer": "B.Cu", "net": "GND", "points": [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] })), call("zone.fill_dirty", json!({}))]),
-        None,
-        None,
-        Some(vec![call("board_item.rotate", json!({ "ids": [footprint], "angle": 90.0 }))]),
-    ];
+fn carry_through(mut engine: Engine, steps: Vec<Option<Vec<Call>>>) {
     let mut old = engine.design().pcb().clone();
     let (mut data, _) = ConnectivityData::build_before_ratsnest(&mut old.clone());
     for (step, calls) in steps.into_iter().enumerate() {
@@ -207,6 +191,45 @@ fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_bu
         assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "step {step}");
         old = source;
     }
+}
+
+fn call(command: &str, args: serde_json::Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+#[test]
+fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_build() {
+    let engine = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    let board = engine.design().pcb();
+    let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid.to_string();
+    let track = board.tracks[0].uuid().to_string();
+    let (x, y) = (board.footprints[0].pos.x as i64, board.footprints[0].pos.y as i64);
+    let corner = |dx: i64, dy: i64| json!([x + dx * 10_000_000, y + dy * 10_000_000]);
+    let steps = vec![
+        Some(vec![call("item.move", json!({ "ids": [footprint], "dx": 2_540_000, "dy": 1_270_000 }))]),
+        Some(vec![call("item.delete", json!({ "ids": [track] }))]),
+        Some(vec![call("board.add_zone", json!({ "layer": "B.Cu", "net": "GND", "points": [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] })), call("zone.fill_dirty", json!({}))]),
+        None,
+        None,
+        Some(vec![call("board_item.rotate", json!({ "ids": [footprint], "angle": 90.0 }))]),
+    ];
+    carry_through(engine, steps);
+}
+
+#[test]
+fn a_short_left_without_pads_takes_in_a_carried_connectivity_the_net_a_fresh_build_gives_it() {
+    let engine = corpus_board("qa/data/pcbnew/issue23550/issue23550.kicad_pcb");
+    let far_resistor = json!(["44c9597c-bd12-4a22-8491-986ea6e28d72"]);
+    let near_resistor = json!(["72e41427-c38b-4d4d-a904-f2a7c4ede6e4"]);
+    let steps = vec![
+        Some(vec![call("item.move", json!({ "ids": far_resistor, "dx": 1_000_000, "dy": -2_000_000 }))]),
+        Some(vec![call("item.move", json!({ "ids": near_resistor, "dx": -1_000_000, "dy": 1_000_000 }))]),
+        Some(vec![call("item.move", json!({ "ids": near_resistor, "dx": 0, "dy": 2_000_000 }))]),
+        None,
+        None,
+        None,
+    ];
+    carry_through(engine, steps);
 }
 
 fn dangling(data: &ConnectivityData, board: &crate::pcb::board::Board) -> Vec<Option<crate::geom::V2>> {

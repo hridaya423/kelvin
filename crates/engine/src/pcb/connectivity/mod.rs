@@ -310,6 +310,14 @@ impl ConnectivityData {
         }
     }
 
+    pub fn renumber_in_build_order(&mut self, board: &Board) -> bool {
+        let Some(renumbered) = self.algo.renumber_in_build_order(board) else { return false };
+        for net in &mut self.nets {
+            net.renumber(&renumbered);
+        }
+        true
+    }
+
     fn update_ratsnest(&mut self, board: &Board) {
         let dirty: Vec<bool> = self.nets.iter().enumerate().map(|(i, net)| i > 0 && net.is_dirty() && net.node_count() > 0).collect();
         let list = &self.algo.list;

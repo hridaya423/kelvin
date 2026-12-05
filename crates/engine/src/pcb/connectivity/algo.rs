@@ -316,12 +316,32 @@ impl ConnectivityAlgo {
 
     pub fn renumber_when_mostly_deleted(&mut self) -> Option<Renumbered> {
         let renumbered = self.list.renumber_when_mostly_deleted()?;
+        Some(self.renumbered(renumbered))
+    }
+
+    pub fn renumber_in_build_order(&mut self, board: &Board) -> Option<Renumbered> {
+        self.list.remove_invalid_items();
+        let pads = board.footprints.iter().enumerate().flat_map(|(fi, footprint)| (0..footprint.pads.len()).map(move |pi| ItemRef::Pad { footprint: fi as u32, pad: pi as u32 }));
+        let parents = (0..board.zones.len())
+            .map(|zi| ItemRef::Zone(zi as u32))
+            .chain((0..board.tracks.len()).map(|ti| ItemRef::Track(ti as u32)))
+            .chain(pads)
+            .chain((0..board.drawings.len()).map(|di| ItemRef::Shape(di as u32)));
+        let order: Vec<ItemId> = parents.flat_map(|parent| self.item_entry(parent).iter().copied()).collect();
+        if order.len() != self.list.order.len() {
+            return None;
+        }
+        let renumbered = self.list.renumber_in(order);
+        Some(self.renumbered(renumbered))
+    }
+
+    fn renumbered(&mut self, renumbered: Renumbered) -> Renumbered {
         self.item_map.renumber(&renumbered.items);
         for cluster in self.conn_clusters.iter_mut().chain(&mut self.ratsnest_clusters) {
             cluster.renumber(&renumbered.items);
         }
         self.unsettled = self.unsettled.iter().filter_map(|&id| renumbered.items[id]).collect();
-        Some(renumbered)
+        renumbered
     }
 
     fn give_zone_nets_to_every_via(&mut self, board: &mut impl NetTarget) {

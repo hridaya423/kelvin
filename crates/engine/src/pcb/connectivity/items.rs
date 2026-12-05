@@ -598,18 +598,16 @@ impl CnList {
         if self.deleted_items * 2 <= self.items.len() && self.deleted_anchors * 2 <= self.anchors.len() {
             return None;
         }
-        let mut kept = vec![false; self.items.len()];
-        for &id in &self.order {
-            kept[id] = true;
-        }
+        Some(self.renumber_in(self.order.clone()))
+    }
+
+    pub fn renumber_in(&mut self, order: Vec<ItemId>) -> Renumbered {
         let mut item_to = vec![None; self.items.len()];
-        let mut items = Vec::with_capacity(self.order.len());
-        for (old, item) in std::mem::take(&mut self.items).into_iter().enumerate() {
-            if kept[old] {
-                item_to[old] = Some(items.len());
-                items.push(item);
-            }
+        for (new, &old) in order.iter().enumerate() {
+            item_to[old] = Some(new);
         }
+        let mut slots: Vec<Option<CnItem>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
+        let mut items: Vec<CnItem> = order.iter().map(|&old| slots[old].take().expect("an item is in the order once")).collect();
         let mut anchor_to = vec![None; self.anchors.len()];
         let mut anchors = Vec::with_capacity(self.anchors.len() - self.deleted_anchors);
         for (old, mut anchor) in std::mem::take(&mut self.anchors).into_iter().enumerate() {
@@ -621,15 +619,16 @@ impl CnList {
         }
         for item in &mut items {
             item.connected = item.connected.iter().filter_map(|&id| item_to[id]).collect();
+            item.connected.sort_unstable();
             item.anchors = item.anchors.iter().filter_map(|&id| anchor_to[id]).collect();
         }
         self.items = items;
         self.anchors = anchors;
-        self.order = self.order.iter().map(|&id| item_to[id].expect("an item in order is kept")).collect();
+        self.order = (0..order.len()).collect();
         self.index = self.index.compacted(|id| item_to[id].expect("the index holds only items in order"));
         self.deleted_items = 0;
         self.deleted_anchors = 0;
-        Some(Renumbered { items: item_to, anchors: anchor_to })
+        Renumbered { items: item_to, anchors: anchor_to }
     }
 
     pub fn clear_dirty_flags(&mut self) {

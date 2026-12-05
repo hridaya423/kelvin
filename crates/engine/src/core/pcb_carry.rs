@@ -77,5 +77,5 @@ pub fn carry_connectivity(mut data: ConnectivityData, old: &Board, new: &Board) 
         }
     }
     data.algo.take_nets_from(new);
-    Some(data)
+    data.renumber_in_build_order(new).then_some(data)
 }

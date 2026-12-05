@@ -123,6 +123,30 @@ Dev 1 to 8: Kelvin 5.12 M tokens, 199 calls, 1,136 s; KiCad 1.96 M, 74 calls, 2,
 
 All 4 pass. Kelvin tokens 1,065,029 -> 849,129 (-20%), calls 56 -> 52, cost $0.62 -> $0.64; against KiCad's 416,313 tokens that is 2.6x -> 2.0x. Per task: 9 +6%, 10 -5%, 11 -28%, 12 -35%. Single runs: the per-task changes are within run-to-run noise until the repeats of the benchmark phase. The new replies fired (the `mm()` and UUID hints in 11, the `upgraded` save note in 9, 10, 11).
 
+## Token plan (critic's ranking, 2026-12-05)
+
+Each item is one commit; each pass is one dev (1-8) and one held-out (9-12) Kelvin-arm run with that item's binary (`C:/kelvin-build/tmp-v02-bench/bin/<pass>`) and the hardened checks. Single runs under load: a change under about 15% is inside run-to-run noise. Cost-weighted is the billed cost in Sonnet 5.5 input tokens (`cost_usd / 2e-6`). KiCad arm run1: dev 1.96 M tokens, 0.92 M cost-weighted, 74 calls; held-out 0.42 M, 0.23 M, 21 calls.
+
+| Pass | Binary has | Dev pass | Dev tokens | Dev cost-weighted | Dev calls | Held pass | Held tokens | Held cost-weighted | Held calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| run1 | before (old save) | 2/8 | 5,120,000 | 1,440,000 | 199 | 3/4 | 1,070,000 | 310,000 | 56 |
+| run3 | save + stitch fixes | 8/8 | 4,050,717 | 1,249,950 | 181 | 4/4 | 826,260 | 292,400 | 49 |
+| run4 | + item 1 compact search | 8/8 | 4,989,347 | 1,410,450 | 226 | 4/4 | 1,087,484 | 334,250 | 64 |
+| run5 | + item 2 execute cap | | | | | | | | |
+| run6 | + item 3 one dialect | | | | | | | | |
+| run7 | + item 4 10 tools, search per need | | | | | | | | |
+| run8 | + item 5 800 px renders | | | | | | | | |
+| run9 | + item 6 one-script note | | | | | | | | |
+
+Item measurements without an agent:
+
+- Item 1: the 48 `search` calls of run1 and run2, replayed (`tools/ax/mcp_session.py`): 226,320 B -> 68,720 B. run4 showed the cost: with detail capped at 3 hits the agents searched more often (28 -> 49 calls, single-word queries 9 -> 27). The refinement gives 3 to 6 detailed hits, one for each need of the query, under 3 KB (commit fecdb4d79).
+- Item 2: a script result over 1 KB comes back as its first 600 B, its size and a JSON file with all of it.
+- Item 3: `kelvin.apply` resolves names and mm as `edit` does; a whole number >= 1000 in a length argument is still nm, so values read from `items`/`pads` pass through.
+- Item 4: 12 tools / 10,028 B / 4,249 schema tokens -> 10 tools / 5,588 B / 2,458 tokens (`claude -p` context with the server minus without, 7,709). `find` and `query` moved into `execute` (`kelvin.find`, `kelvin.query`); hints in replies name the script form. `edit` stays: scripts may not run commands that write outside the design (`part.import`).
+- Item 5: board render at default size 800x495 (about 528 image tokens) against 1600x991 (about 2,114); judged legible by eye (references, silk, tracks; U2 focus shows pin numbers and nets).
+- Item 6: one sentence in `execute`'s description: "Do a whole task in one script: read, apply, check with .drc.local, return a short answer." Schema 2,463 tokens with items 5 and 6.
+
 ## Full benchmark (later phase, restarted and cleaned machines)
 
 Per the user's call of 2026-12-04 22:45, run1 proves the harness and the checks end to end; wall times in it were taken under load. The scoreboard runs belong after the code phase:
@@ -137,6 +161,12 @@ for r in 1 2 3; do tools/ax/bench-ax.sh full-r$r both 1 2 3 4 5 6 7 8 9 10 11 12
 ```
 
 Before the timed runs: no other lane builds on the PC, KiCad's 3D models are complete (re-run the installer, AGENTS.md), copy `C:/kelvin-build/tmp-v02-bench/runs/run1/oracle-reports` into each new label's root to skip the base DRC and ERC of the corpus (the pic_programmer ERC alone takes 2.5 min). Copy the scoreboard back with `scp win-pc:/d/kelvin/build/v02-bench/docs/ax/scoreboard.md docs/ax/`.
+
+## Follow-up rows and proposals (not this lane)
+
+- Row `board.route_diff_pair` for the routing lane: a port of KiCad 10.0.8 `pcbnew/router/pns_diff_pair_placer.cpp` (with `pns_diff_pair.cpp` for the gateways), arguments `{p, n, from, to, layer, width?, gap?}` with the net class's pair width and gap as defaults. Evidence: run1 t06 spent 0.60 M tokens writing and running an A* grid router in Python through `Bash` and 0.36 M on `execute` replies listing tracks, about 1.2 M of task 6's 1.73 M. KiCad's arm uses pcbnew's own router through the API.
+- Plugins lane: script policy (`crates/plugins/src/policy.rs`) refuses file-argument, `sim.*` and `vcs.*` operations, and the draft refuses commands that write outside the design. That is why `edit` stays on the MCP surface; allowing them for agent-originated `execute` runs would take the surface to 9 tools.
+- Surprise: `kicad-cli sch upgrade` writes a root sheet without `(embedded_fonts no)`, which eeschema's own save writes. Task 3's check accepts either (a `// Forced by KiCad 10.0.8` note in `tasks.rs`).
 
 ## Decisions
 
@@ -156,4 +186,4 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 
 ## State
 
-Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and a differential-pair router (`board.route_diff_pair`).
+Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Token plan items 1-6 committed; passes run5-run9 measure them (table above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and the rows under "Follow-up rows and proposals".

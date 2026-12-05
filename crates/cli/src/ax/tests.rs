@@ -475,3 +475,16 @@ fn a_render_is_at_most_1000_pixels_on_its_long_side() {
     let (width, height) = (u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap()));
     assert_eq!(width.max(height), 1000);
 }
+
+#[test]
+fn a_render_box_refuses_nanometres_and_takes_lengths_with_their_unit() {
+    let project = copied("pic_programmer", "render-box", |board| board);
+    let mut engine = Engine::open(&project).unwrap();
+    let (mut views, docs) = (Views::default(), engine_docs());
+    let refused = call(Some(&mut engine), &mut views, &docs, "render", json!({ "box": [86630500, 117110000, 88630500, 119110000], "format": "json" }), Syntax::Mcp).unwrap_err();
+    assert!(refused.contains("looks like nanometres") && refused.contains("toMm("), "{refused}");
+    let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "box": ["86mm", "117mm", "89mm", "120mm"], "size": 200, "format": "json" }), Syntax::Mcp).unwrap();
+    let picture: Value = serde_json::from_str(&reply.text).unwrap();
+    let corners: Vec<f64> = picture["box_mm"].as_array().unwrap().iter().map(|mm| mm.as_f64().unwrap()).collect();
+    assert!(corners[0] <= 86.0 && corners[2] >= 89.0 && corners[2] < 100.0 && corners[1] <= 117.0 && corners[3] < 130.0, "{picture}");
+}

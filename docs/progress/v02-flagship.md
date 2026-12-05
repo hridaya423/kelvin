@@ -44,44 +44,72 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
   text `R1` stands in its place. A mouse-bite hole closer than the board's hole-to-hole minimum to a
   drilled hole is left out and named in the preview. Panel-only footprints allow a missing courtyard.
 - A headless app never opens a program.
+- A built-in script returns `summary`, a list of plain lines; the panel shows those instead of the raw
+  result keys. The preview or the run result is pinned above the Run button.
 
 ## Status
 
-| Item | State |
-| --- | --- |
-| Plugin host extensions, built-ins, preview, exports | done |
-| Via Stitching plugin | CLI done; app overlay pending |
-| Fab Bundle plugin | CLI done; app result view pending |
-| Assembly BOM plugin (HTML export and sheet) | CLI done; native app assembly view pending |
-| Open in Blender plugin | done (CLI); app run pending |
-| Part Import plugin and Datasheet-to-Part | done (CLI); app run pending |
-| Panelizer (engine `fab/panel`, host `kelvin.panel`, built-in plugin) | written; PC tests pending |
-| App UI (preview overlay, result block, file choosing, assembly view) | written; PC build and snapshots pending |
+All six built-ins are done, with both surfaces (app panel and CLI/MCP). Nothing in the lane's list is
+open.
 
 ## Evidence
 
-Mac, debug build, `kelvin plugin test` on copies in `~/kelvin-build/tmp-flagship`. The board file is
-unchanged by every test (`shasum`).
+PC, debug build of the merged lane (2026-12-05), `kelvin plugin test` on a StickHub copy. Every run:
+`passed`, DRC new 0, board file unchanged (SHA-256), strip opened and judged.
 
-| Plugin | Run | Result | Strip judged |
-| --- | --- | --- | --- |
-| via-stitch | StickHub, along the edge | 20 placed of 54, DRC new 0; preview "20 places have room, 34 do not" | yes: 20 preview vias are the 20 placed |
-| via-stitch | StickHub, zones, 2 mm | 23 placed, DRC new 0; preview 23 | yes: preview and result agree |
-| fab-bundle | StickHub, JLCPCB | 17 pass, 3 warn, 1 fail (copper to edge at the USB fingers, real), zip, BOM, CPL, sheet with 3D view | yes |
-| fab-bundle | pic_programmer, PCBWay / OSHPark / JLCPCB | 14/15/17 pass, 3 warn, 0 fail, 36 BOM lines, 56 placements | OSHPark sheet |
-| ibom | StickHub | 94 parts, 31 lines, 79 912 bytes HTML; headless Chrome screenshot judged | yes |
-| blender | StickHub, render, porcelain and dark | Blender 5.0.0, background, CPU, 1600x1000 at 32 samples, 27 s, peak 1.5 GB | yes |
-| blender | pcb3d render without the add-on | fails with "the pcb2blender add-on is not installed in this Blender: export .glb instead" | |
-| part-import | NE555 (TI), MCP73831 (Microchip), AP2112 (Diodes) real PDFs | symbol and footprint checker-clean for all three; pins and pads match the datasheets | AP2112 and NE555 sheets |
-| part-import, KiCad 10.0.8 on the PC | the three parts placed (symbols, footprint fields, no-connect flags on every pin), board updated from the schematic | ERC 0, DRC 0 violations, 0 unconnected, schematic parity 0 (`--severity-all`); user settings unchanged | |
-| engine tests | `lane-cargo flagship test -p kelvin-engine --lib -- parts::` | 31 passed, 0 failed (5 of them the datasheet reader) | |
-| plugin tests | `lane-cargo flagship test -p kelvin-plugins` | 29 passed, 0 failed (before the part host operations) | |
+| Plugin | Result |
+| --- | --- |
+| via-stitch | 20 vias placed along the edge; preview shows the same 20 |
+| fab-bundle | JLCPCB: 17 pass, 3 warn, 1 fail (copper to edge at the USB fingers, real); zip, BOM, CPL, sheet with 3D view |
+| ibom | 94 parts, 31 BOM lines, HTML and sheet |
+| blender | .glb of 86 parts and the rig script; Blender not opened from a test |
+| part-import | NE555 datasheet PDF to SOIC-8 symbol and footprint, library checks clean |
+| panelizer | 35 x 96 mm 2x2 tab panel, preview and written board |
+
+Earlier, on the Mac: fab-bundle for PCBWay and OSHPark on pic_programmer (0 fail); Blender 5.0.0
+background render with the generated rig (porcelain and dark); pcb3d without the add-on fails with the
+reason; the exported iBOM HTML opened in headless Chrome.
+
+Part Import with KiCad 10.0.8 (NE555, MCP73831, AP2112): placed, wired with no-connects, board updated
+from the schematic: ERC 0, DRC 0, 0 unconnected, parity 0 (`--severity-all`).
+
+Panels in `kicad-cli` (`--severity-all`), Gerbers (21 files) and drill exported for each:
+
+| Panel | KiCad DRC | Against the sources |
+| --- | --- | --- |
+| StickHub 2x2, mouse-bite tabs | 0 violations, 0 unconnected | sources 0 |
+| ecc83 2x2, V-score | 0 violations | silk-to-edge warnings of the single board disappear |
+| ecc83 x3 + pic_programmer, tabs, rails on all sides | 98, 0 unconnected | 69 inherited; added: 16 NPTH inside a courtyard (tab under an overhanging connector, named in the preview), 7 silk to edge, 4 starved thermals, 2 clearance (one project for two boards) |
+| StickHub, V-score | refused | outline is not rectangular |
+
+Kelvin's own panel DRC comparison matched KiCad's counts on the tab and mixed panels.
+
+Tests: engine `fab::panel parts::datasheet fab::ibom fab::stitch` 15/15; `kelvin-plugins` 28 pass,
+1 fail (below), `crowded_design_folder` skipped on the PC (5,000 files on its hard disk); app plugin
+tests 12/12; `xtask comments` 0 forbidden. MCP: `tools/list` 12 tools, 9,871 bytes, no schema added by
+this lane; `plugin list` shows the six; `execute` runs `kelvin.panel.plan`.
+
+Headless snapshots (1440x900, light and dark) judged: stitch preview, panel preview, V-score preview and
+refusal, panel written, fab written, part form, assembly (list, search, no match).
 
 ## What does not work
 
+- `tests::python_reloads_edits_and_a_lost_worker_changes_nothing` fails on Windows: it expects
+  `exit status: 3` and Windows says `exit code: 3`. The test came before this lane.
 - Via stitching: the diff of a run lists every footprint as modified after the zone refill; the saved
   file differs from a plain format upgrade only in the 5 zones and the new vias.
-- Panel of two different boards: the panel has one project, so rule severities, minimum spokes and the
-  default net class (copper without a net) come from the first board. The panel DRC names what differs.
+- Live preview runs on the UI thread (after a 150 ms pause). A large panel preview would stall typing.
+- Panel of two different boards: one project, so rule severities, minimum spokes and the default net
+  class (copper without a net) come from the first board. The panel DRC names what differs.
+- Panel: custom rules that name nets are not rewritten for the `B<n>-` prefix. V-score of a board with
+  overhanging connectors is written with the failures listed; nothing moves the boards apart.
+- The panel picture in the run result includes the drawing-sheet frame, so the panel looks small.
 - Datasheet reader: QFN, QFP, BGA and drawings without text are refused. The AP2112 body outline is
   estimated from the pads (its outline table uses unlabeled letters); the note says so.
+- Part import from an LCSC number was not run in this pass (no network in tests).
+- No interactive window run: file choosing, "Open" links and opening Blender are untested on a desktop.
+
+## Build notes
+
+`pc-sh` prunes each target dir after a command to the two newest files per crate, which forces long
+rebuild chains when a lane runs several commands. Chain them in one call.

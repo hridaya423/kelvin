@@ -86,6 +86,7 @@ struct PairContext<'c, 'a> {
     outline: Option<&'c ShapePolySet>,
     outline_bbox: Option<Box2I>,
     meets_outline_bbox: OnceMap<ItemId, bool>,
+    entry_meets_outline_bbox: Vec<OnceLock<bool>>,
     outline_collisions: Vec<OnceLock<bool>>,
     check_individual_mask_items: bool,
 }
@@ -115,7 +116,8 @@ impl PairContext<'_, '_> {
             test_is_entry = false;
         }
         if let (Some(outline), Some(outline_bbox)) = (self.outline, &self.outline_bbox) {
-            if !self.meets_outline_bbox.get_or_init(test_item, || board.bounding_box(test_item).intersects(outline_bbox)) {
+            let meets = *self.entry_meets_outline_bbox[test_index as usize].get_or_init(|| self.meets_outline_bbox.get_or_init(test_item, || board.bounding_box(test_item).intersects(outline_bbox)));
+            if !meets {
                 return PairTest::Skip;
             }
             let outline_shape = ShapeRef::PolySet(outline);
@@ -238,6 +240,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             outline: outline.as_ref(),
             outline_bbox: outline.as_ref().map(|outline| outline.bbox(0)),
             meets_outline_bbox: OnceMap::default(),
+            entry_meets_outline_bbox: (0..target_tree.size()).map(|_| OnceLock::new()).collect(),
             outline_collisions: (0..target_tree.size()).map(|_| OnceLock::new()).collect(),
             check_individual_mask_items,
         };

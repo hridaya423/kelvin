@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kelvin_cli::attach::{MAX_LINE_BYTES, token_file};
+use kelvin_cli::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use rune::Waker;
 use serde_json::{Value, json};
 
@@ -135,7 +135,10 @@ impl Waiting {
 pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<Listening> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let port = listener.local_addr()?.port();
-    let text = new_token()?;
+    let text = match std::env::var(TOKEN_VAR).ok().filter(|token| rune::is_headless() && !token.is_empty()) {
+        Some(given) => given,
+        None => new_token()?,
+    };
     let file = folder.map(|folder| token_file(folder, port)).filter(|file| match save(file, &text) {
         Ok(()) => true,
         Err(error) => {

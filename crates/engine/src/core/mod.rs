@@ -594,6 +594,7 @@ struct Entry {
     label: String,
     author: Author,
     pickers: Vec<Picker>,
+    named: Vec<Kiid>,
 }
 
 const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
@@ -947,15 +948,23 @@ impl Engine {
         Some((&entry.label, &entry.author))
     }
 
+    pub fn history_named(&self, redo: bool) -> &[Kiid] {
+        let entry = if redo { self.redo.last() } else { self.undo.last() };
+        entry.map_or(&[], |entry| entry.named.as_slice())
+    }
+
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
         if self.drafting.is_some() || self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
             return;
         }
         let mut merged = self.undo.drain(depth..);
         let first = merged.next().expect("an entry above the depth");
-        let (author, mut pickers) = (first.author, first.pickers);
-        pickers.extend(merged.flat_map(|entry| entry.pickers));
-        self.undo.push(Entry { label: label.to_owned(), author, pickers });
+        let (author, mut pickers, mut named) = (first.author, first.pickers, first.named);
+        for entry in merged {
+            pickers.extend(entry.pickers);
+            named.extend(entry.named);
+        }
+        self.undo.push(Entry { label: label.to_owned(), author, pickers, named });
     }
 
     pub fn can_redo(&self) -> bool {
@@ -1046,8 +1055,11 @@ impl Engine {
             pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
         }
         match self.undo.last_mut() {
-            Some(previous) if append_undo => previous.pickers.extend(pickers),
-            _ => self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers }),
+            Some(previous) if append_undo => {
+                previous.pickers.extend(pickers);
+                previous.named.extend(call_ids(&tx.calls));
+            }
+            _ => self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers, named: call_ids(&tx.calls) }),
         }
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
@@ -1334,7 +1346,7 @@ impl Engine {
         let label = "Routing".to_string();
         let diff = self.diff(&pickers);
         self.record(&pickers);
-        self.undo.push(Entry { label: label.clone(), author: Author::Human, pickers });
+        self.undo.push(Entry { label: label.clone(), author: Author::Human, pickers, named: Vec::new() });
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: label, diff, output })
     }
@@ -1393,7 +1405,7 @@ impl Engine {
         let diff = self.diff(&pickers);
         self.record(&pickers);
         let description = format!("{verb} {}", entry.label);
-        let entry = Entry { label: entry.label, author: entry.author, pickers };
+        let entry = Entry { label: entry.label, author: entry.author, pickers, named: entry.named };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
@@ -1542,6 +1554,21 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
         Ok(board) => Ok((path, board)),
         Err(error) => Err(OpenError::Board { path, error }),
     }
+}
+
+pub fn call_ids(calls: &[Call]) -> Vec<Kiid> {
+    let mut ids = Vec::new();
+    for call in calls {
+        let Some(def) = find_command(&call.command) else { continue };
+        for arg in def.args.iter().filter(|arg| matches!(arg.kind, ArgKind::Id | ArgKind::Ids)) {
+            match call.args.get(arg.name) {
+                Some(Value::String(text)) => ids.extend(Kiid::parse(text)),
+                Some(Value::Array(list)) => ids.extend(list.iter().filter_map(Value::as_str).filter_map(Kiid::parse)),
+                _ => {}
+            }
+        }
+    }
+    ids
 }
 
 pub fn describe(calls: &[Call]) -> String {

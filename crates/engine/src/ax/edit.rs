@@ -1,13 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
+use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query, call_ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::expr::item::{ItemId, all_items};
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
@@ -285,15 +286,24 @@ pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, a
     let label = describe(&resolved);
     let before = Before::of(engine);
     if preview {
-        let (diff, (seen, unrouted)) = engine
+        let named: HashSet<Kiid> = call_ids(&resolved).into_iter().collect();
+        let (diff, (seen, unrouted, warnings)) = engine
             .preview_batch_with(&resolved, |design, diff| {
                 let listed = diff.added.iter().chain(&diff.modified).take(LISTED_CHANGES);
                 let seen = listed.filter_map(|item| Kiid::parse(&item.id).map(|uuid| (item.id.clone(), design_uuid_name(design, uuid)))).collect::<HashMap<String, String>>();
-                (seen, design.connectivity().map(|connectivity| connectivity.unconnected_count(false)))
+                let warnings = match (&before.board, &before.items, &design.board) {
+                    (Some(old), Some(old_items), Some((_, board))) => {
+                        let now = modified_items(board, diff);
+                        renet_lines(old, |uuid| old_items.get(uuid).copied(), board, |uuid| now.get(uuid).copied(), diff, &named)
+                    }
+                    _ => Vec::new(),
+                };
+                (seen, design.connectivity().map(|connectivity| connectivity.unconnected_count(false)), warnings)
             })
             .map_err(batch_error)?;
         let name = |id: &str| seen.get(id).cloned().or_else(|| Kiid::parse(id).map(|uuid| uuid_name(engine, uuid))).unwrap_or_else(|| id.to_owned());
         let mut edited = edited(engine.revision(), false, label, &diff, Vec::new(), name);
+        edited.warnings = warnings;
         edited.unrouted = before.unrouted.zip(unrouted).map(|(before, after)| Unrouted { before, after });
         if !diff.is_empty() {
             edited.next.push(Hint::new("edit", "apply the same calls").arg("calls", serde_json::to_value(calls).expect("calls serialize")));
@@ -310,30 +320,50 @@ pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) 
 }
 
 fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: String, author: Author) -> Result<(Edited, Applied), AxError> {
-    let named_before: HashMap<Kiid, String> = mentioned(&resolved).into_iter().map(|uuid| (uuid, uuid_name(engine, uuid))).collect();
+    let named_before: HashMap<Kiid, String> = call_ids(&resolved).into_iter().map(|uuid| (uuid, uuid_name(engine, uuid))).collect();
     let applied = engine.apply(Transaction { label, author, calls: resolved }).map_err(batch_error)?;
     let name = |id: &str| match Kiid::parse(id) {
         Some(uuid) => named_before.get(&uuid).cloned().unwrap_or_else(|| uuid_name(engine, uuid)),
         None => id.to_owned(),
     };
     let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
-    edited.warnings = renetted(&before, engine, &applied.diff, &named_before);
+    let named: HashSet<Kiid> = named_before.keys().copied().collect();
+    edited.warnings = renetted(&before, engine, &applied.diff, &named);
     after_change(&mut edited, &before, engine, &applied.diff);
     engine.ax().prepare_check();
     Ok((edited, applied))
 }
 
-fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &HashMap<Kiid, String>) -> Vec<String> {
+pub fn net_warnings(old: &Board, engine: &Engine, diff: &Diff, calls: &[Call]) -> Vec<String> {
+    let Some((_, board)) = &engine.design().board else { return Vec::new() };
+    let (was, items) = (modified_items(old, diff), engine.board_items());
+    renet_lines(old, |uuid| was.get(uuid).copied(), board, |uuid| items.get(uuid).copied(), diff, &call_ids(calls).into_iter().collect())
+}
+
+fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &HashSet<Kiid>) -> Vec<String> {
     let (Some(old), Some(old_items), Some((_, board))) = (&before.board, &before.items, &engine.design().board) else {
         return Vec::new();
     };
     let items = engine.board_items();
+    renet_lines(old, |uuid| old_items.get(uuid).copied(), board, |uuid| items.get(uuid).copied(), diff, named)
+}
+
+fn modified_items(board: &Board, diff: &Diff) -> HashMap<Kiid, ItemId> {
+    let modified: HashSet<Kiid> = diff.modified.iter().filter_map(|change| Kiid::parse(&change.id)).collect();
+    let mut items = HashMap::new();
+    for item in all_items(board).into_iter().filter(|item| modified.contains(&item.uuid(board))) {
+        items.entry(item.uuid(board)).or_insert(item);
+    }
+    items
+}
+
+fn renet_lines(old: &Board, was_of: impl Fn(&Kiid) -> Option<ItemId>, board: &Board, now_of: impl Fn(&Kiid) -> Option<ItemId>, diff: &Diff, named: &HashSet<Kiid>) -> Vec<String> {
     let changes: Vec<String> = diff
         .modified
         .iter()
         .filter_map(|change| {
-            let uuid = Kiid::parse(&change.id).filter(|uuid| !named.contains_key(uuid))?;
-            let (was, now) = (*old_items.get(&uuid)?, *items.get(&uuid)?);
+            let uuid = Kiid::parse(&change.id).filter(|uuid| !named.contains(uuid))?;
+            let (was, now) = (was_of(&uuid)?, now_of(&uuid)?);
             was.net(old)?;
             now.net(board)?;
             let (from, to) = (was.net_name(old), now.net_name(board));
@@ -393,8 +423,10 @@ pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(E
         return Err(AxError::new(Fault::Refused, None, format!("the last change, {label:?}, is by {who}, not by this agent"), "an attached agent takes back only its own changes; ask the user to take back theirs"));
     }
     let before = Before::of(engine);
+    let named: HashSet<Kiid> = engine.history_named(redo).iter().copied().collect();
     let applied = if redo { engine.redo() } else { engine.undo() }.expect("the history has an entry on top");
     let mut edited = undone(engine, &applied, redo);
+    edited.warnings = renetted(&before, engine, &applied.diff, &named);
     after_change(&mut edited, &before, engine, &applied.diff);
     engine.ax().prepare_check();
     Ok((edited, applied))
@@ -405,21 +437,6 @@ pub fn undone(engine: &Engine, applied: &Applied, redo: bool) -> Edited {
     edited.next.retain(|hint| hint.tool != "undo");
     edited.next.push(if redo { Hint::new("undo", "take it back again") } else { Hint::new("undo", "make the change again").arg("redo", true) });
     edited
-}
-
-fn mentioned(calls: &[Call]) -> Vec<Kiid> {
-    let mut ids = Vec::new();
-    for call in calls {
-        let Some(def) = find_command(&call.command) else { continue };
-        for arg in def.args.iter().filter(|arg| matches!(arg.kind, ArgKind::Id | ArgKind::Ids)) {
-            match call.args.get(arg.name) {
-                Some(Value::String(text)) => ids.extend(Kiid::parse(text)),
-                Some(Value::Array(list)) => ids.extend(list.iter().filter_map(Value::as_str).filter_map(Kiid::parse)),
-                _ => {}
-            }
-        }
-    }
-    ids
 }
 
 fn edited(revision: u64, applied: bool, description: String, diff: &Diff, output: Vec<Value>, name: impl Fn(&str) -> String) -> Edited {

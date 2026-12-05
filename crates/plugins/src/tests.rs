@@ -22,6 +22,20 @@ const BOARD: &str = r#"(kicad_pcb
 )
 "#;
 
+const ZONES: &str = r#"(kicad_pcb
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(general (thickness 1.6))
+	(paper "A4")
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+	(net 0 "")
+	(zone (net "VCC") (layer "F.Cu") (uuid "cccccccc-0000-4000-8000-0000000000a1") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 100 20) (xy 110 20) (xy 110 30) (xy 100 30))) (filled_polygon (layer "F.Cu") (pts (xy 100 20) (xy 110 20) (xy 110 30) (xy 100 30))))
+	(zone (net "GND") (layer "B.Cu") (uuid "cccccccc-0000-4000-8000-0000000000a2") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 105 20) (xy 115 20) (xy 115 30) (xy 105 30))) (filled_polygon (layer "B.Cu") (pts (xy 105 20) (xy 115 20) (xy 115 30) (xy 105 30))))
+	(via (at 107 25) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "GND") (uuid "cccccccc-0000-4000-8000-0000000000a3"))
+)
+"#;
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(name);
     let _ = std::fs::remove_dir_all(&dir);
@@ -509,4 +523,13 @@ fn a_run_that_fails_after_writing_a_panel_leaves_no_panel_behind() {
     let said = error(crate::run(&mut engine, Script::agent("kelvin.panel.write({ rows: 1, columns: 3, drc: false }); throw new Error('again')"), Mode::Apply));
     assert!(said.contains("t-panel.kicad_pcb put back as it was"), "{said}");
     assert_eq!(std::fs::read(folder.join("t-panel.kicad_pcb")).unwrap(), kept);
+}
+
+#[test]
+fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
+    let file = scratch("renet").join("t.kicad_pcb");
+    std::fs::write(&file, ZONES).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let applied = value(go(&mut engine, "return kelvin.apply('item.set', {id: 'cccccccc-0000-4000-8000-0000000000a1', property: 'Name', value: 'renamed'})", Mode::Apply));
+    assert_eq!(applied["warnings"], json!(["via GND (id:cccccccc-0000-4000-8000-0000000000a3) changed net from GND to VCC, though no call named it"]));
 }

@@ -19,6 +19,7 @@ const CARD_W_MANY_BUTTONS: f32 = 600.0;
 const ICON_SIZE: f32 = 32.0;
 const ENTRY_W: f32 = 300.0;
 const LIST_ROWS: usize = 10;
+const EXTRA_LINES: usize = 16;
 const COLUMN_W: f32 = 220.0;
 const ENTRY_W_WIDE: f32 = 700.0;
 
@@ -757,7 +758,9 @@ pub fn view(s: &State) -> Option<rune::El> {
         ));
     }
     if let Some(extra) = shown.extra {
-        body = body.child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap_anywhere());
+        let long = extra.lines().count() > EXTRA_LINES;
+        let block = col().child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap_anywhere());
+        body = body.child(if long { block.max_h(space::ROW_H * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }).key("confirm-extra") } else { block });
     }
     if !dialog.options.is_empty() {
         let mut group = RadioGroup::new();

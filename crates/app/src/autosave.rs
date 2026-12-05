@@ -79,20 +79,18 @@ enum Content {
 
 struct Snapshot {
     dir: PathBuf,
-    documents: Vec<String>,
     files: Vec<(String, PathBuf, Content)>,
 }
 
 fn snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
-    let relative_to_the_project = |file: &Path| Some(file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/"));
     let files = engine
         .modified()
         .iter()
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
         .filter_map(|&doc| {
             let file = design.file(doc).to_path_buf();
-            let relative = relative_to_the_project(&file)?;
+            let relative = file.strip_prefix(&design.dir).ok()?.to_string_lossy().replace('\\', "/");
             let content = match doc {
                 DocId::Board => Content::Board(design.board_snapshot()?),
                 _ => Content::Text(design.render(doc)),
@@ -100,8 +98,7 @@ fn snapshot(engine: &Engine) -> Snapshot {
             Some((relative, file, content))
         })
         .collect();
-    let documents = documents(engine).iter().filter_map(|file| relative_to_the_project(file)).collect();
-    Snapshot { dir: design.dir.clone(), documents, files }
+    Snapshot { dir: design.dir.clone(), files }
 }
 
 fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>) -> bool {
@@ -130,7 +127,7 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>)
     }
     let written = manager.run_registered_savers_and_commit("Autosave", "");
     manager.wait_for_pending_save();
-    manager.history().note_the_files_under_the_autosave(&snapshot.documents);
+    manager.history().note_the_files_under_the_autosave();
     written
 }
 
@@ -169,8 +166,6 @@ fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_wri
     committed && more.iter().all(|(_, tag)| history.tag_save(tag))
 }
 
-const NAMED_FILES: usize = 4;
-
 fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then: impl FnOnce(&mut State) + 'static) {
     let (head, replaces_newer) = (offer.head.clone(), !offer.changed_since.is_empty());
     let answer = move |s: &mut State, answer: Answer| {
@@ -191,12 +186,9 @@ fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then:
     let autosaved = stamp(Some(offer.autosaved));
     let dialog = if replaces_newer {
         let what_happened = |changed: &Option<SystemTime>| changed.map_or_else(|| "deleted; restoring brings it back".to_owned(), |changed| format!("changed {}", stamp(Some(changed))));
-        let mut files: Vec<String> = offer.changed_since.iter().take(NAMED_FILES).map(|(file, changed)| format!("{file}\n      {}", what_happened(changed))).collect();
-        if offer.changed_since.len() > NAMED_FILES {
-            files.push(format!("and {} more", offer.changed_since.len() - NAMED_FILES));
-        }
+        let files: Vec<String> = offer.changed_since.iter().map(|(file, changed)| format!("{file}\n      {}", what_happened(changed))).collect();
         Dialog::new("Recover Unsaved Changes", "An auto-save holds changes that were never saved, but restoring it would also replace project files that changed outside it.", answer)
-            .extra(&format!("Auto-saved   {autosaved}\n\n{}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over them and keeps a copy of the current files in the local history.", files.join("\n")))
+            .extra(&format!("Auto-saved   {autosaved}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over the files below and keeps a copy of the current files in the local history.\n\n{}", files.join("\n")))
             .icon(Icon::Warning)
             .buttons(&[(Reply::No, "Keep Current Files"), (Reply::Yes, "Restore Auto-save")], Some(Reply::No))
     } else {
@@ -861,25 +853,105 @@ mod tests {
         for before_the_autosave in [false, true] {
             let directory = copied_pic(&format!("deleted-{before_the_autosave}"));
             let sheet = directory.join("pic_sockets.kicad_sch");
+            let library = directory.join("parts.kicad_sym");
+            std::fs::write(&library, "(kicad_symbol_lib)").unwrap();
+            assert!(LocalHistory::with_config(&directory, HistoryConfig::load()).mark_the_files_on_disk_as_saved("Earlier session"));
             let mut s = opened(&directory);
             if before_the_autosave {
                 std::fs::remove_file(&sheet).unwrap();
+                std::fs::remove_file(&library).unwrap();
             }
             retitle(&mut s, "Edited before the kill");
             assert!(s.run_autosave(&HistoryConfig::load()));
             std::mem::forget(s);
             if !before_the_autosave {
                 std::fs::remove_file(&sheet).unwrap();
+                std::fs::remove_file(&library).unwrap();
             }
             let (mut s, _) = asked_on_open(&directory);
             let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
             assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "deleted before the auto-save: {before_the_autosave}, {:?}", shown.extra);
             let extra = shown.extra.unwrap();
-            assert!(extra.contains("pic_sockets.kicad_sch\n      deleted"), "{extra}");
+            assert!(extra.contains("pic_sockets.kicad_sch\n      deleted") && extra.contains("parts.kicad_sym\n      deleted"), "{extra}");
             press_enter(&mut s);
-            assert!(!sheet.exists());
+            assert!(!sheet.exists() && !library.exists());
             let _ = std::fs::remove_dir_all(&directory);
         }
+    }
+
+    #[test]
+    fn every_file_deleted_in_an_earlier_session_is_named_and_restore_is_not_the_default() {
+        let directory = copied_pic("deleted-earlier");
+        let gone = ["a.kicad_sch", "b.kicad_sym", "c.kicad_sym", "d.kicad_dru", "e.kicad_sym", "f.kicad_sch"];
+        for name in gone {
+            std::fs::write(directory.join(name), name).unwrap();
+        }
+        let mut s = opened(&directory);
+        retitle(&mut s, "Session one");
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        drop(s);
+        for name in gone {
+            std::fs::remove_file(directory.join(name)).unwrap();
+        }
+        let mut s = opened(&directory);
+        retitle(&mut s, "Session two");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
+        let extra = shown.extra.unwrap();
+        for name in gone {
+            assert!(extra.contains(&format!("{name}\n      deleted")), "{name} is not named: {extra}");
+        }
+        press_enter(&mut s);
+        assert!(gone.iter().all(|name| !directory.join(name).exists()));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_library_the_rules_and_the_project_file_changed_after_the_autosave_are_named() {
+        let directory = copied_pic("changed-others");
+        let others = ["parts.kicad_sym", "pic_programmer.kicad_dru", "pic_programmer.kicad_pro"];
+        for name in &others[..2] {
+            std::fs::write(directory.join(name), "(version 1)").unwrap();
+        }
+        let mut s = opened(&directory);
+        retitle(&mut s, "Edited before the kill");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let changed: Vec<String> = others.iter().map(|name| written_outside(&directory, name, "pulled")).collect();
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Keep Current Files", "Restore Auto-save"], "{:?}", shown.extra);
+        let extra = shown.extra.unwrap();
+        for name in others {
+            assert!(extra.contains(&format!("{name}\n      changed ")), "{name} is not named: {extra}");
+        }
+        press_enter(&mut s);
+        assert!(others.iter().zip(changed).all(|(name, text)| std::fs::read_to_string(directory.join(name)).unwrap() == text));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_new_sheet_that_was_never_saved_is_not_taken_for_a_deleted_one() {
+        let directory = copied_pic("never-saved");
+        let mut s = opened(&directory);
+        retitle(&mut s, "Edited before the kill");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let mut manager = HistoryManager::new(LocalHistory::with_config(&directory, HistoryConfig::load()));
+        let saver = |_: &Path, data: &mut Vec<HistoryFileData>| data.push(HistoryFileData { relative_path: "new.kicad_sch".to_owned(), content: b"(kicad_sch)".to_vec(), source_path: None, prettify: None });
+        manager.register_saver(1, Box::new(saver), Default::default());
+        assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+        manager.wait_for_pending_save();
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert!(directory.join("new.kicad_sch").is_file());
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

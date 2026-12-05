@@ -620,3 +620,18 @@ fn a_footprint_kept_by_the_saved_options_settles_the_badge_and_a_paste_goes_thro
     circuit::paste(&mut s);
     assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 1, "the paste goes through: {:?}", s.ui.toasts.last().map(|toast| &toast.detail));
 }
+
+#[test]
+fn a_toast_raised_in_a_parked_tab_shows_when_the_tab_returns() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "parked-toast"));
+    park_and_add(&mut s);
+    open_here(&mut s, &demo_copy("ecc83", "parked-toast"));
+    s.ui.now = 50.0;
+    s.workspace.tabs[0].parked.as_deref_mut().unwrap().toast("The agent left", "Probe disconnected; its proposal was dropped.", false);
+    assert!(activate(&mut s, 0));
+    let toast = s.ui.toasts.iter().find(|toast| toast.title == "The agent left").expect("the toast is shown when its tab returns");
+    assert_eq!(toast.born, 50.0, "it starts its life when the user can see it");
+    let ids: std::collections::HashSet<u64> = s.ui.toasts.iter().map(|toast| toast.id).collect();
+    assert_eq!(ids.len(), s.ui.toasts.len(), "toast ids stay unique");
+}

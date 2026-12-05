@@ -130,6 +130,14 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
 }
 
 pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> Option<super::attach::Event> {
+    if s.agents.denies(&event) {
+        s.agents.turn_away(event);
+        return None;
+    }
+    if let Some(parked) = s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.agents.denies(&event)) {
+        parked.agents.turn_away(event);
+        return None;
+    }
     if s.owns_agent_event(&event) {
         return Some(event);
     }

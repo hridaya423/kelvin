@@ -64,6 +64,8 @@ pub fn read_line(line: &str) -> Vec<Said> {
 
 pub struct Process {
     child: Child,
+    #[cfg(windows)]
+    job: Option<Job>,
     pub said: Receiver<Said>,
     errors: Arc<Mutex<VecDeque<String>>>,
 }
@@ -113,7 +115,11 @@ impl Process {
         }
         let mut command = Command::new(&launch.program);
         command.args(&launch.args).current_dir(work).env_clear().envs(launch.env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn()?;
+        #[cfg(windows)]
+        let job = Job::holding(&child);
         let mut stdin = child.stdin.take().expect("stdin is piped");
         let prompt = launch.stdin.clone();
         let _ = std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
@@ -123,7 +129,13 @@ impl Process {
         let errors = Arc::new(Mutex::new(VecDeque::new()));
         spawn_reader(child.stdout.take().expect("stdout is piped"), Some(send), errors.clone(), waker.clone());
         spawn_reader(child.stderr.take().expect("stderr is piped"), None, errors.clone(), waker);
-        Ok(Process { child, said, errors })
+        Ok(Process {
+            child,
+            #[cfg(windows)]
+            job,
+            said,
+            errors,
+        })
     }
 
     pub fn ended(&mut self) -> Ended {
@@ -139,6 +151,14 @@ impl Process {
     }
 
     pub fn stop(&mut self) {
+        #[cfg(unix)]
+        if let Ok(group) = libc::pid_t::try_from(self.child.id()) {
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -146,8 +166,42 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            self.stop();
+        self.stop();
+    }
+}
+
+#[cfg(windows)]
+struct Job(usize);
+
+#[cfg(windows)]
+impl Job {
+    fn holding(child: &Child) -> Option<Job> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return None;
         }
+        let job = Job(handle as usize);
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let set = unsafe { SetInformationJobObject(job.handle(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), std::mem::size_of_val(&limits) as u32) };
+        let held = unsafe { AssignProcessToJobObject(job.handle(), child.as_raw_handle()) };
+        (set != 0 && held != 0).then_some(job)
+    }
+
+    fn handle(&self) -> windows_sys::Win32::Foundation::HANDLE {
+        self.0 as windows_sys::Win32::Foundation::HANDLE
+    }
+
+    fn terminate(&self) {
+        unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.handle(), 1) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Job {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle()) };
     }
 }

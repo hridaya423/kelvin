@@ -60,6 +60,8 @@ pub struct Agents {
     project: Arc<Mutex<u64>>,
     named: Vec<String>,
     pub(super) wake_window: Option<Waker>,
+    denied: Vec<u64>,
+    stopped_runs: Vec<String>,
 }
 
 pub(super) struct GhostJob {
@@ -86,6 +88,29 @@ impl Event {
 impl Agents {
     pub(crate) fn serves(&self, event: &Event) -> bool {
         event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
+    }
+
+    pub(crate) fn denies(&self, event: &Event) -> bool {
+        match event {
+            Event::Connected { run: Some(run), .. } => self.stopped_runs.contains(run),
+            _ => event.session().is_some_and(|session| self.denied.contains(&session)),
+        }
+    }
+
+    pub(crate) fn deny(&mut self, run: &str, sessions: &[u64]) {
+        self.stopped_runs.push(run.to_owned());
+        self.denied.extend(sessions);
+        self.sessions.retain(|known| !sessions.contains(&known.0));
+    }
+
+    pub(crate) fn turn_away(&mut self, event: Event) {
+        match event {
+            Event::Connected { session, .. } => self.denied.push(session),
+            Event::Call { reply, .. } => {
+                let _ = reply.send(Err("the user stopped this agent in Kelvin; it can do nothing more".into()));
+            }
+            Event::Disconnected { session } => self.denied.retain(|known| *known != session),
+        }
     }
 
     pub(crate) fn queue(&mut self, event: Event) {
@@ -262,6 +287,9 @@ impl State {
     }
 
     pub(crate) fn hand_sessions_to(&mut self, other: &mut State) {
+        super::agentbar::stop(self);
+        other.agents.denied.extend(std::mem::take(&mut self.agents.denied));
+        other.agents.stopped_runs.extend(std::mem::take(&mut self.agents.stopped_runs));
         self.agents_forget_project();
         other.agents.sessions.extend(std::mem::take(&mut self.agents.sessions));
         other.agents.named.extend(std::mem::take(&mut self.agents.named));

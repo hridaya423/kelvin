@@ -226,6 +226,7 @@ pub fn submit(s: &mut State) {
 pub fn stop(s: &mut State) {
     let Some(mut running) = s.agent_bar.running.take() else { return };
     running.process.stop();
+    s.agents.deny(&running.run, &running.sessions);
     if s.agents.pending.as_ref().is_some_and(|pending| running.sessions.contains(&pending.session)) {
         s.settle_proposal(false);
     }

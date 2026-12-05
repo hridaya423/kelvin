@@ -508,3 +508,39 @@ fn recheck_two_tabs_two_runs_each_agent_joins_its_own_tab() {
     let _ = std::fs::remove_dir_all(dir);
     assert!(ok, "each tab's run owns exactly its own agent");
 }
+
+#[test]
+fn recheck_stop_stops_the_agent_for_good() {
+    let (mut s, dir) = with_bar("recheck-stop");
+    let start = u1_x(&s);
+    ask(&mut s, "slow: move U1 by 1 mm");
+    until(&mut s, "the agent to attach", |s| s.agent_bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()));
+    stop(&mut s);
+    let proposed = recheck_poll_for(&mut s, 10);
+    eprintln!("RECHECK after stop: proposal appeared {proposed}, attached sessions {:?}, U1 moved {}", s.agents.sessions.iter().map(|known| known.0).collect::<Vec<_>>(), u1_x(&s) - start);
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(!proposed, "no proposal arrives from an agent the user stopped");
+}
+
+#[test]
+fn recheck_a_closed_tabs_agent_does_not_reach_the_next_tab() {
+    let (mut s, dir) = with_bar("recheck-close");
+    ask(&mut s, "slow: move U1 by 1 mm");
+    until(&mut s, "the agent to attach", |s| s.agent_bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()));
+    crate::shell::workspace::park_and_add(&mut s);
+    s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
+    let other = u1_x(&s);
+    assert!(crate::shell::workspace::activate(&mut s, 0));
+    crate::shell::workspace::close_active(&mut s);
+    assert_eq!(s.workspace.count(), 1, "the first tab closed");
+    assert_eq!(u1_x(&s), other, "the second tab is in front");
+    let proposed = recheck_poll_for(&mut s, 10);
+    eprintln!("RECHECK after close: proposal in the remaining tab {proposed}, attached sessions {:?}", s.agents.sessions.iter().map(|known| known.0).collect::<Vec<_>>());
+    if proposed {
+        s.settle_proposal(false);
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(!proposed, "the closed tab's agent does not propose on another project");
+}

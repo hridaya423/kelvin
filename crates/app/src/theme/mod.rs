@@ -58,7 +58,7 @@ pub mod size {
     pub const STATUS_DOT: f32 = 8.0;
     pub const POPOVER_W: f32 = 460.0;
     pub const TAB_W: f32 = 168.0;
-    pub const TAB_MIN_W: f32 = 72.0;
+    pub const TAB_MIN_W: f32 = 112.0;
     pub const TAB_CLOSE: f32 = 18.0;
     pub const DRAWER_H: f32 = 264.0;
     pub const DRAWER_W: f32 = 820.0;

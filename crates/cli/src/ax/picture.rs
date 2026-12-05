@@ -20,6 +20,7 @@ use kelvin_render::{Camera, Emphasis, Handle, Headless, LayerId, LayerStyle, Sce
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_SIZE: u32 = 800;
+const MAX_SIZE: u32 = 1000;
 const MARGIN: f64 = 0.15;
 const MIN_SPAN_MM: f64 = 4.0;
 const SPOT_SPAN_MM: f64 = 6.0;
@@ -151,9 +152,9 @@ enum Spots {
 }
 
 pub fn start(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<Drawing, AxError> {
-    let size = args.size.unwrap_or(DEFAULT_SIZE);
-    if !(64..=4096).contains(&size) {
-        return Err(AxError::argument("size", format!("{size} is outside 64 to 4096"), "leave it out for 800 pixels"));
+    let size = args.size.unwrap_or(DEFAULT_SIZE).min(MAX_SIZE);
+    if size < 64 {
+        return Err(AxError::argument("size", format!("{size} is under 64"), "leave it out for 800 pixels"));
     }
     let design = engine.design();
     let spot = args.violation.map(|n| engine.ax().violation(n)).transpose()?;

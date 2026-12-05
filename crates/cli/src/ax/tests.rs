@@ -455,3 +455,17 @@ fn a_search_reply_gives_one_signature_line_per_hit_and_detail_stays_within_its_b
     let (_, exact) = ask(json!({ "query": "zone.fill" }));
     assert_eq!(exact["results"].as_array().map(Vec::len), Some(1), "{exact}");
 }
+
+#[test]
+fn a_render_is_at_most_1000_pixels_on_its_long_side() {
+    let project = copied("pic_programmer", "render-cap", |board| board);
+    let mut engine = Engine::open(&project).unwrap();
+    let (mut views, docs) = (Views::default(), engine_docs());
+    let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "size": 4000, "format": "json" }), Syntax::Mcp).unwrap();
+    let picture: Value = serde_json::from_str(&reply.text).unwrap();
+    let long_side = picture["size"].as_array().unwrap().iter().map(|side| side.as_u64().unwrap()).max().unwrap();
+    assert_eq!(long_side, 1000, "{picture}");
+    let png = &reply.images[0];
+    let (width, height) = (u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap()));
+    assert_eq!(width.max(height), 1000);
+}

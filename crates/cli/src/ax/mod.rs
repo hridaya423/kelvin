@@ -294,19 +294,25 @@ struct SearchArgs {
     detail: bool,
 }
 
+const DETAIL_HITS: usize = 3;
+const DETAIL_BYTES: usize = 1500;
+const DETAIL_ENVELOPE_BYTES: usize = 100;
+
 #[derive(Serialize)]
 struct Searched {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
-    results: Vec<Found>,
+    results: Vec<String>,
 }
 
 #[derive(Serialize)]
-struct Found {
+struct Explained {
     name: String,
     via: &'static str,
     about: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    args: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -314,11 +320,68 @@ struct Detailed {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
-    results: Vec<Doc>,
+    results: Vec<Explained>,
 }
 
 fn first_sentence(text: &str) -> &str {
     text.find(". ").map_or(text, |end| &text[..=end])
+}
+
+const GIST_CHARS: usize = 100;
+
+fn gist(about: &str) -> String {
+    let sentence = first_sentence(about).trim_end_matches('.');
+    let end = [", as KiCad", " as KiCad", ": "].iter().filter_map(|cut| sentence.find(cut)).min().unwrap_or(sentence.len());
+    let short = &sentence[..end];
+    if short.chars().count() <= GIST_CHARS {
+        return format!("{short}.");
+    }
+    let cut: String = short.chars().take(GIST_CHARS).collect();
+    format!("{}...", cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head))
+}
+
+const SIGNATURE_OPTIONALS: usize = 6;
+
+fn signature(doc: &Doc) -> String {
+    if doc.args.is_empty() {
+        return doc.name.clone();
+    }
+    let required = doc.args.iter().filter(|arg| arg.need == "required").map(|arg| format!("{}: {}", arg.name, arg.kind));
+    let optional: Vec<&str> = doc.args.iter().filter(|arg| arg.need != "required").map(|arg| arg.name.as_str()).collect();
+    let mut args: Vec<String> = required.chain(optional.iter().take(SIGNATURE_OPTIONALS).map(|name| format!("{name}?"))).collect();
+    if optional.len() > SIGNATURE_OPTIONALS {
+        args.push(format!("+{} more", optional.len() - SIGNATURE_OPTIONALS));
+    }
+    format!("{}({})", doc.name, args.join(", "))
+}
+
+fn explained(doc: &Doc) -> Explained {
+    let args = doc
+        .args
+        .iter()
+        .map(|arg| {
+            let default = if arg.need == "has default" { arg.about.rsplit_once(" Default ").map(|(_, default)| format!(" Default {default}")).unwrap_or_default() } else { String::new() };
+            let optional = if arg.need == "required" { "" } else { "?" };
+            format!("{}{optional}: {}. {}{default}", arg.name, arg.kind, gist(&arg.about))
+        })
+        .collect();
+    let about = if doc.args.is_empty() { doc.about.clone() } else { first_sentence(&doc.about).to_owned() };
+    Explained { name: doc.name.clone(), via: doc.via, about, args }
+}
+
+fn within_detail_budget(docs: &[&Doc]) -> Vec<Explained> {
+    let mut kept: Vec<Explained> = Vec::new();
+    let mut bytes = 0;
+    for doc in docs.iter().take(DETAIL_HITS) {
+        let one = explained(doc);
+        let size = serde_json::to_string(&one).map_or(0, |text| text.len());
+        if !kept.is_empty() && bytes + size > DETAIL_BYTES - DETAIL_ENVELOPE_BYTES {
+            break;
+        }
+        bytes += size;
+        kept.push(one);
+    }
+    kept
 }
 
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
@@ -331,17 +394,19 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
     if matches == 0 {
         return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
     }
-    let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
-    let exact = results.iter().find(|doc| doc.name == args.query.trim()).copied();
-    match (args.detail, exact) {
-        (false, Some(doc)) => return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![doc.clone()] }, &[]))),
-        (true, _) => return Ok(Reply::text(out.text(&Detailed { matches, showing, results: results.into_iter().cloned().collect() }, &[]))),
-        (false, None) => {}
+    if let Some(doc) = results.iter().find(|doc| doc.name == args.query.trim()) {
+        return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![explained(doc)] }, &[])));
     }
+    if args.detail {
+        let results = within_detail_budget(&results);
+        let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
+        return Ok(Reply::text(out.text(&Detailed { matches, showing, results }, &[])));
+    }
+    let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
     let first = results[0].name.clone();
-    let results = results.into_iter().map(|doc| Found { name: doc.name.clone(), via: doc.via, about: first_sentence(&doc.about).to_owned() }).collect();
+    let lines = results.iter().map(|doc| format!("{} [{}] {}", signature(doc), doc.via, gist(&doc.about))).collect();
     let next = vec![Hint::new("search", "the arguments of one of them").arg("query", first)];
-    Ok(Reply::text(out.text(&Searched { matches, showing, results }, &next)))
+    Ok(Reply::text(out.text(&Searched { matches, showing, results: lines }, &next)))
 }
 
 #[derive(Serialize)]

@@ -373,3 +373,29 @@ fn a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_n
     assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_search_reply_gives_one_signature_line_per_hit_and_detail_stays_within_its_budget() {
+    let mut docs = engine_docs();
+    docs.extend(crate::cli::shell_docs());
+    let mut views = Views::default();
+    let mut ask = |args: Value| -> (usize, Value) {
+        let mut args = args;
+        args["format"] = json!("json");
+        let reply = call(None, &mut views, &docs, "search", args, Syntax::Mcp).unwrap();
+        (reply.text.len(), serde_json::from_str(&reply.text).unwrap())
+    };
+    let (bytes, listed) = ask(json!({ "query": "add via stitching zone refill" }));
+    let lines = listed["results"].as_array().unwrap();
+    assert!(lines.iter().all(|line| line.as_str().is_some_and(|line| !line.contains('\n') && line.contains(" ["))), "{listed}");
+    assert!(lines.iter().any(|line| line.as_str().unwrap().contains("(")), "a command line shows its arguments: {listed}");
+    assert!(bytes < 2500, "{bytes} B: {listed}");
+    for query in ["export gerber drill bom position placement render fabrication", "route differential pair tracks", "add via stitching zone refill"] {
+        let (bytes, detailed) = ask(json!({ "query": query, "detail": true, "limit": 20 }));
+        let results = detailed["results"].as_array().unwrap();
+        assert!(!results.is_empty() && results.len() <= 3, "{query}: {} hits", results.len());
+        assert!(bytes <= 1500 || results.len() == 1, "{query}: {bytes} B with {} hits", results.len());
+    }
+    let (_, exact) = ask(json!({ "query": "zone.fill" }));
+    assert_eq!(exact["results"].as_array().map(Vec::len), Some(1), "{exact}");
+}

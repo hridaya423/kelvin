@@ -58,7 +58,7 @@ WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
 | # | Plan | Wave | Priority | Effort | Risk | Category | Depends on | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 001 | [Authenticate localhost attach port 47913 & Mode::Park gate](001-attach-security-and-park-gate.md) | 1 | P0 | M | MED | security | none | in progress (lane p001) |
-| 002 | [Monotonic design_generation, saving.rs dirty safety & LiveConnectivity](002-engine-draft-generation-and-save-safety.md) | 1 | P0 | M | MED | bug | none | in progress (lane p002) |
+| 002 | [Monotonic design_generation, saving.rs dirty safety & LiveConnectivity](002-engine-draft-generation-and-save-safety.md) | 1 | P0 | M | MED | bug | none | done (merged `d6cc7b929`; step 1 not needed, see note) |
 | 003 | [Blender injection, HTTP transport, plugin trust & watcher polling](003-http-blender-trust-and-watcher-hardening.md) | 1 | P0 | M | LOW | security | none | in progress (lane p003) |
 | 004 | [2D coverage array MRT/Clear, parked-tab VRAM & Metal timestamps](004-2d-coverage-mrt-vram-and-parked-tabs.md) | 1 | P1 | L | HIGH | perf | none | in progress (lane p004) |
 | 005 | [Drop CPU prim shadows, Shared<ZoneTriangulations> & ax::Scene Board](005-ram-footprint-cpu-prims-and-shared-board.md) | 1 | P1 | L | MED | perf | none | in progress (lane p005) |
@@ -89,3 +89,8 @@ Two initial audit findings were verified directly against live source at `7a1436
 
 1. **`crates/app/src/simulator/mod.rs:691` (`Colors::cold()`)**: Appears only inside a `#[test]` function, not in production rendering or runtime UI code. No fix needed.
 2. **`crates/app/src/preferences/adapter.rs:71` (`unsafe { std::env::set_var(...) }`)**: Called exclusively from `crates/app/src/main.rs:104` (`apply_at_start()`) synchronously at process startup before worker threads are spawned. No data race exists; keep as-is unless `apply_at_start` is ever moved post-spawn.
+
+## Results
+
+- **002 (2026-12-05)**: the audit's stale-cache claim does not hold. `next_revision` draws from `newest_revision`, which `take_back` never rewinds, and every cache reader asks for the exact revision, so a cache built inside a draft is never served afterwards; `inspect_parked` hands `look` a `&Design`, not the engine. Two tests pin it (they pass on the unchanged code and fail if `newest_revision` is rewound). No `design_generation` was added: plans 007 and 013 must not assume one. Fixed: a save that fails after the board was taken for a later write (in `shell/saving.rs` and in `core/save.rs`) keeps its documents unsaved; a ratsnest worker panic or a thread that does not start rebuilds the connectivity from the board.
+- Follow-ups found by lane p002 (not fixed): `ax/check.rs:309,344` a check inside a draft replaces the committed revision's DRC report (for the lane of plan 007); `core/draft.rs:176` rewinding every change then aborting leaves the document marked unsaved; `core/draft.rs:197` a caught panic in `look` leaves the previewed changes in the design; the background cache warm-up is skipped after an aborted draft (`revision_cache.rs:20`).

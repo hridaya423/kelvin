@@ -922,7 +922,11 @@ impl Scene {
 
     fn index(&self) -> &HitIndex {
         assert!(self.slots.len() <= TRIS as usize, "a slot id leaves the top bit free");
-        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect()))
+        if let Some(index) = self.index.get() {
+            return index;
+        }
+        let built = HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect());
+        self.index.get_or_init(|| built)
     }
 
     pub fn build_hit_index(&self) {
@@ -1214,6 +1218,29 @@ mod tests {
                 assert_eq!(first, brute.iter().copied().find(|id| id % 3 == 1), "first accepted hit at {at:?}, slop {slop}");
             }
         }
+    }
+
+    #[test]
+    fn a_hit_index_built_while_every_rayon_worker_waits_on_it_needs_no_worker() {
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        for k in 0..4_096 {
+            scene.insert(layer, &Shape::Circle { center: V2::new((k % 64) * 50_000, (k / 64) * 50_000), radius: 21_000 });
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            rayon::in_place_scope(|scope| {
+                for _ in 0..rayon::current_num_threads() {
+                    scope.spawn(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        scene.hit_test(V2::new(0, 0), 10);
+                    });
+                }
+                scene.build_hit_index();
+            });
+            sender.send(()).unwrap();
+        });
+        assert!(receiver.recv_timeout(std::time::Duration::from_secs(120)).is_ok(), "the hit index's initializer waits for a rayon worker while every worker waits on its cell");
     }
 
     #[test]

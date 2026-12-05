@@ -475,3 +475,21 @@ fn the_panelizer_writes_a_panel_beside_the_board_and_keeps_other_files() {
     std::fs::write(folder.join("t-panel.kicad_pcb"), BOARD).unwrap();
     assert!(error(panelize(&mut engine, json!({ "rows": 1, "columns": 2 }))).contains("not a panel Kelvin wrote"));
 }
+
+#[test]
+fn a_run_that_fails_after_writing_a_panel_leaves_no_panel_behind() {
+    let mut engine = engine("panel-withdrawn");
+    let folder = engine.design().dir.clone();
+    let write_then_fail = "kelvin.panel.write({ rows: 1, columns: 2, drc: false }); throw new Error('later')";
+    let outcome = crate::run(&mut engine, Script::agent(write_then_fail), Mode::Apply);
+    assert!(outcome.outputs.files.is_empty(), "{:?}", outcome.outputs.files);
+    let said = error(outcome);
+    assert!(said.contains("later") && said.contains("t-panel.kicad_pcb removed"), "{said}");
+    assert!(!folder.join("t-panel.kicad_pcb").exists() && !folder.join("t-panel.kicad_pro").exists());
+
+    value(panelize(&mut engine, json!({ "rows": 1, "columns": 2 })));
+    let kept = std::fs::read(folder.join("t-panel.kicad_pcb")).unwrap();
+    let said = error(crate::run(&mut engine, Script::agent("kelvin.panel.write({ rows: 1, columns: 3, drc: false }); throw new Error('again')"), Mode::Apply));
+    assert!(said.contains("t-panel.kicad_pcb put back as it was"), "{said}");
+    assert_eq!(std::fs::read(folder.join("t-panel.kicad_pcb")).unwrap(), kept);
+}

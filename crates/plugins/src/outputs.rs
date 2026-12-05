@@ -16,6 +16,7 @@ pub struct Written {
 pub struct Outputs {
     pub files: Vec<Written>,
     pub picture: Option<Vec<u8>>,
+    replaced: Vec<(PathBuf, Option<Vec<u8>>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -26,6 +27,38 @@ pub(crate) struct Reach {
 }
 
 impl Outputs {
+    pub(crate) fn provisional(&mut self, op: &str, path: &Path) -> Result<(), Failure> {
+        if self.replaced.iter().any(|(known, _)| known == path) {
+            return Ok(());
+        }
+        let before = match std::fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(Failure::new("cannot replace the file", op, format!("{}: {error}", path.display()), "")),
+        };
+        self.replaced.push((path.to_path_buf(), before));
+        Ok(())
+    }
+
+    pub(crate) fn withdraw(&mut self) -> Option<String> {
+        let mut said = Vec::new();
+        for (path, before) in std::mem::take(&mut self.replaced) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let existed = before.is_some();
+            let undone = match before {
+                Some(bytes) => kelvin_engine::atomic_file::write(&path, &bytes),
+                None => std::fs::remove_file(&path),
+            };
+            match undone {
+                Ok(()) => said.push(format!("{name} {}", if existed { "put back as it was" } else { "removed" })),
+                Err(error) if !existed && error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => said.push(format!("{name} could not be taken back ({error})")),
+            }
+            self.files.retain(|file| file.path != path);
+        }
+        (!said.is_empty()).then(|| format!("The run failed, so its files were not kept: {}", said.join(", ")))
+    }
+
     pub fn record(&mut self, path: &Path) {
         let bytes = std::fs::metadata(path).map_or(0, |data| data.len());
         self.files.retain(|file| file.path != path);

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use crate::kiid::Kiid;
 
@@ -15,6 +16,7 @@ pub struct Draft {
     drc_rules_modified: bool,
     revision: u64,
     named: Named,
+    design_files: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +81,12 @@ impl Engine {
             drc_rules_modified: self.drc_rules_modified,
             revision: self.revision,
             named: Named::default(),
+            design_files: self.design_files(),
         })
+    }
+
+    pub fn draft_targets(&self, draft: &Draft) -> Vec<PathBuf> {
+        self.write_targets(&draft.pickers, &draft.design_files)
     }
 
     pub fn extend_draft(&mut self, draft: &mut Draft, calls: &[Call]) -> Result<Applied, BatchError> {

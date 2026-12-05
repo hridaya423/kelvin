@@ -12,6 +12,7 @@ mod design_block;
 mod parts_library;
 pub mod design;
 mod draft;
+mod write_targets;
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
@@ -1080,11 +1081,7 @@ impl Engine {
     }
 
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let (pickers, ..) = self.run(calls, typed_items::Typed::default())?;
-        let diff = self.diff(&pickers);
-        let seen = look(&self.design, &diff);
-        self.put_back(pickers);
-        Ok((diff, seen))
+        self.preview_batch_staged(calls, look).map(|(diff, seen, _)| (diff, seen))
     }
 
     pub fn undo(&mut self) -> Option<Applied> {

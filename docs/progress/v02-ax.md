@@ -3,6 +3,24 @@
 Scope: `docs/briefs/v02-lanes.md` section "ax" (spec `docs/plans/2026-12-03-kelvin-v02-design.md` 1.1 to 1.4).
 Branch `lane/ax`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/ax`. Builds since 2026-12-04 run on the PC through `~/kelvin-build/pc-sh ax '<cmd>'`, and since 21:20 on the Mac mini through `~/kelvin-build/mini-sh ax '<cmd>'` (build dir `~/kelvin-build/target-v02-ax` there; the PC only for what must be measured on Windows) (build dir `D:/kelvin/build/target-v02-ax`, scratch `D:/kelvin/build/tmp-v02-ax/ax` with the gate boards, `pc-gate.sh`, `region_cpu.py`, `trace2.py` and the r7 and r9 binaries); the Mac build dir was deleted by the orchestrator for disk space. Never run `du` on the PC's drive D.
 
+## Round 9, 2026-12-05: the closing review's minors (`~/kelvin-build/critic/closing.md`; lane merged into v02 as `f2a4a9ce7`)
+
+### 1. The render hit index (`c175a6491`)
+`Scene::index` (`crates/render/src/scene.rs`) ran a rayon `par_iter` inside its `OnceLock` initializer. It now builds the index first, with the same parallel collect, and the cell only stores it, as `DrcCaches::copper_slivers` does since `7af51ba8d`. Every build site is a plain thread or a clone (`open.rs`, `pcb.rs`, `jobs.rs`), so a second caller that builds the index again at the same time is rare, and its result is equal. Test `a_hit_index_built_while_every_rayon_worker_waits_on_it_needs_no_worker`: 4,096 circles; the test thread builds the index while every rayon worker hit-tests the same scene after 200 ms. With the old body it hung until its 120 s limit. With the fix the render `scene::` tests pass (5).
+
+### 2. The ratsnest cell (`9379d6418`)
+`LiveConnectivity::get` waits inside its `OnceLock` for the ratsnest thread, and that thread's `update_ratsnest` ran `par_iter_mut` on the global rayon pool. Its 39 callers of `connectivity()` were not audited to stay out of rayon jobs, so I did not claim that they do. Instead the rebuild now runs in a rayon pool of its own (`ratsnest_pool`, a process-wide pool built once, as `zone_fill::inner_pool`), so no global worker that may wait in `get` is needed. Test `core::design::tests::a_ratsnest_rebuild_needs_no_global_rayon_worker_while_every_worker_waits_on_it` (pic_programmer): every global worker is held at a gate, a rebuild starts, then each worker asks for the connectivity. With the old thread body it hung until its 120 s limit. With the fix `core::` passes, 855 tests.
+
+### 3. The barcode boards on i21
+Release build i21 of `9379d6418` (items 1 and 2 on top of v02), gate `gate-v4`, seed 1, 40 edits, directory `corpus-i21-barcode` on the mini:
+
+| board | edits | scenes from a base | differing |
+| --- | --- | --- | --- |
+| api_kitchen_sink (a barcode among parts, tracks and vias) | 40 | 41 (5 full, 4 reused, 32 updated) | **0** |
+| issue24525 | 40 | 0 | 0 |
+
+issue24525 holds a barcode, a dimension, a rectangle and texts, and no part, track, via or zone, so every gate edit was refused or had nothing to do (no scene to compare). A scripted probe on it (`~/kelvin-build/tmp-v02-ax/work/barcode_probe.py`, i21, scene audit on) covered the barcode itself instead. With the barcode on Edge.Cuts: move it 0.5 mm, add a via 0.6 mm from its edge, add a via 30 mm away, undo, redo, move it back. Only the 5 `text_on_edge_cuts` markers appear; KiCad's physical pass queries an Edge.Cuts barcode only on that layer. Then with the barcode set to F.Cu: a via 0.5 mm below it, a via 40 mm away (a sub-board without the barcode: the reach case of `8989ede7c`), the barcode moved 0.3 mm onto the near via, undo, redo. Markers went from 5 to 7 to 8 (clearance, then `hole_clearance` and `shorting_items`). 12 scenes from a base (3 full, 9 updated), **0** differing from a full scene.
+
 ## Round 8, 2026-12-05: the critic's ax-6 check (merge, `f240fb270`), the pad-renumber short, warnings on every path, the barcode reach, two deadlocks, the last heavy gate
 
 Commits: `fdfc818b1` (1), `f08c154ee` (2), `933f73379` and `d94c96d39` (3), `182eb759c` (unit strings); merged into v02 as `bae0384dd`. After that merge: `8989ede7c` (the barcode reach, in item 1), `ba1ca2ca3` (4), `7af51ba8d` (5), and this note with the table of item 6.

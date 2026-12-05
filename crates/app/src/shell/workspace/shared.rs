@@ -69,6 +69,7 @@ pub(super) fn spread(s: &mut State) -> bool {
                 let changed = ChangedElsewhere { file: file.clone(), by: by.clone() };
                 if !tab.changed.contains(&changed) {
                     tab.changed.push(changed);
+                    tab.quiet = false;
                 }
             }
         }
@@ -110,6 +111,33 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+pub(super) fn ask_when_due(s: &mut State) {
+    if !s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| tab.quiet) {
+        ask(s);
+    }
+}
+
+fn forget(s: &mut State) -> Vec<ChangedElsewhere> {
+    let active = s.workspace.active;
+    s.workspace.tabs.get_mut(active).map(|tab| {
+        tab.quiet = false;
+        std::mem::take(&mut tab.changed)
+    }).unwrap_or_default()
+}
+
+fn save_before_reload(s: &mut State) -> bool {
+    let marks = forget(s);
+    let saved = s.save_now() && !s.unsaved_work();
+    if !saved {
+        let active = s.workspace.active;
+        if let Some(tab) = s.workspace.tabs.get_mut(active) {
+            tab.changed = marks;
+            tab.quiet = true;
+        }
+    }
+    saved
+}
+
 pub(super) fn ask(s: &mut State) {
     let active = s.workspace.active;
     let changed = match s.workspace.tabs.get(active) {
@@ -131,12 +159,20 @@ pub(super) fn ask(s: &mut State) {
     };
     let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
         let active = s.workspace.active;
+        if answer.reply == Reply::No {
+            forget(s);
+            return;
+        }
         if let Some(tab) = s.workspace.tabs.get_mut(active) {
-            tab.changed.clear();
+            tab.quiet = true;
         }
-        if answer.reply == Reply::Yes {
-            s.before_leaving_the_project(reload);
+        if answer.reply != Reply::Yes {
+            return;
         }
+        s.before_dropping_the_project("reloading", save_before_reload, |s| {
+            forget(s);
+            reload(s);
+        });
     })
     .icon(Icon::Warning)
     .extra(&names.join("\n"))

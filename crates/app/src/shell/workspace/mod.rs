@@ -31,6 +31,7 @@ struct Tab {
     memory: Memory,
     asked: bool,
     changed: Vec<shared::ChangedElsewhere>,
+    quiet: bool,
     announced: bool,
 }
 
@@ -403,7 +404,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     bom::refresh(s);
     let mut changed = split::follow(s) | sync::poll(s, now) | shared::spread(s);
     shared::announce(s);
-    shared::ask(s);
+    shared::ask_when_due(s);
     for tab in &mut s.workspace.tabs {
         if let Some(parked) = tab.parked.as_deref_mut() {
             changed |= parked.autosave_tick(now) | parked.agent_events();
@@ -464,3 +465,6 @@ fn warn_on_memory(s: &mut State) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod recheck_tests;

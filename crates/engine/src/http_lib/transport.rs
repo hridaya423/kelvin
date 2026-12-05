@@ -17,6 +17,7 @@ const STOP_TICK: Duration = Duration::from_millis(100);
 const MAX_HEADER_LINE: usize = 16 * 1024;
 const MAX_HEADERS: usize = 128;
 const DEFAULT_BODY_LIMIT: u64 = 64 * 1024 * 1024;
+const ERROR_PAGE_LIMIT: u64 = 1024 * 1024;
 const CREDENTIAL_HEADERS: [&str; 3] = ["authorization", "proxy-authorization", "cookie"];
 
 pub const TOO_LARGE: &str = "the server sent more than";
@@ -74,13 +75,8 @@ struct Url {
 impl Url {
     fn parse(url: &str) -> Result<Url, String> {
         refuse_control_characters(url)?;
-        let (https, rest) = if let Some(rest) = url.strip_prefix("http://") {
-            (false, rest)
-        } else if let Some(rest) = url.strip_prefix("https://") {
-            (true, rest)
-        } else {
-            return Err(format!("Protocol of {url:?} is not supported"));
-        };
+        let (https, rest) = split_scheme(url).ok_or_else(|| format!("Protocol of {url:?} is not supported"))?;
+        let rest = rest.split('#').next().unwrap_or(rest);
         let (authority, target) = match rest.find(['/', '?']) {
             Some(at) if rest[at..].starts_with('?') => (&rest[..at], format!("/{}", &rest[at..])),
             Some(at) => (&rest[..at], rest[at..].to_string()),
@@ -114,12 +110,22 @@ impl Url {
         if self.port == default_port { host } else { format!("{host}:{}", self.port) }
     }
 
+    fn scheme(&self) -> &'static str {
+        if self.https { "https" } else { "http" }
+    }
+
+    fn base(&self) -> String {
+        format!("{}://{}", self.scheme(), self.host_header())
+    }
+
     fn resolve(&self, location: &str) -> String {
-        if location.starts_with("http://") || location.starts_with("https://") {
+        if split_scheme(location).is_some() {
             return location.to_string();
         }
-        let scheme = if self.https { "https" } else { "http" };
-        let base = format!("{scheme}://{}", self.host_header());
+        if location.starts_with("//") {
+            return format!("{}:{location}", self.scheme());
+        }
+        let base = self.base();
         if location.starts_with('/') {
             format!("{base}{location}")
         } else {
@@ -128,6 +134,10 @@ impl Url {
             format!("{base}{directory}{location}")
         }
     }
+}
+
+fn split_scheme(url: &str) -> Option<(bool, &str)> {
+    [(false, "http://"), (true, "https://")].into_iter().find_map(|(https, scheme)| url.get(..scheme.len()).filter(|start| start.eq_ignore_ascii_case(scheme)).map(|_| (https, &url[scheme.len()..])))
 }
 
 fn refuse_control_characters(text: &str) -> Result<(), String> {
@@ -310,6 +320,16 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
             received.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
     })?;
+    let success = (200..300).contains(&status);
+    let limit = if success { limit } else { limit.max(ERROR_PAGE_LIMIT) };
+    match read_body(stream.as_mut(), pending, &received, limit, progress) {
+        Ok(body) => Ok((status, received, body)),
+        Err(error) if !success && error.starts_with(TOO_LARGE) => Ok((status, received, Vec::new())),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_body(stream: &mut dyn Connected, mut pending: Vec<u8>, received: &[(String, String)], limit: u64, progress: Progress) -> Result<Vec<u8>, String> {
     let header = |name: &str| received.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let chunked = header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|value| value.parse::<usize>().ok());
@@ -327,16 +347,16 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
         Ok(())
     };
     let body = if chunked {
-        read_chunked(stream.as_mut(), &mut pending, limit, &mut on_bytes)?
+        read_chunked(stream, &mut pending, limit, &mut on_bytes)?
     } else if let Some(length) = length {
-        read_exact_into(stream.as_mut(), &mut pending, length, &mut on_bytes)?
+        read_exact_into(stream, &mut pending, length, &mut on_bytes)?
     } else {
-        read_to_end(stream.as_mut(), &mut pending, &mut on_bytes)?
+        read_to_end(stream, &mut pending, &mut on_bytes)?
     };
     if body.len() as u64 > limit {
         return Err(too_large(limit));
     }
-    Ok((status, received, body))
+    Ok(body)
 }
 
 pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
@@ -374,7 +394,7 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
         };
         let next = Url::parse(&current.resolve(location))?;
         if (next.https, &next.host, next.port) != (origin.0, &origin.1, origin.2) {
-            return Err(format!("the server sent the download on to {}://{}", if next.https { "https" } else { "http" }, next.host_header()));
+            return Err(format!("the server sent the download on to {}", next.base()));
         }
         current = next;
     }
@@ -383,11 +403,14 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
 
 fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut current = url.to_string();
-    let origin = Url::parse(url)?.origin();
+    let first = Url::parse(url)?;
     let mut sent = request_headers.to_vec();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
-        if parsed.origin() != origin {
+        if parsed.origin() != first.origin() {
+            if post.is_some() {
+                return Err(format!("refused to resend the request body from {} to {}", first.base(), parsed.base()));
+            }
             sent.retain(|(name, _)| !CREDENTIAL_HEADERS.iter().any(|credential| name.eq_ignore_ascii_case(credential)));
         }
         let (status, headers, body) = fetch(&parsed, &sent, post, limit, None, progress)?;
@@ -424,7 +447,13 @@ mod tests {
     fn answer(mut stream: impl Read + Write, reply: &[u8]) -> String {
         let mut request = Vec::new();
         let mut chunk = [0u8; 1024];
-        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+        let complete = |request: &[u8]| {
+            let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else { return false };
+            let head = String::from_utf8_lossy(&request[..end]);
+            let body: usize = head.lines().find_map(|line| line.strip_prefix("Content-Length: ")).and_then(|length| length.parse().ok()).unwrap_or(0);
+            request.len() >= end + 4 + body
+        };
+        while !complete(&request) {
             match stream.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(count) => request.extend_from_slice(&chunk[..count]),
@@ -547,5 +576,114 @@ mod tests {
         assert_eq!(fetched(trailers.as_bytes(), 100).unwrap_err(), "the server sent too many header lines (over 128)");
         let enough = format!("HTTP/1.1 200 OK\r\n{}Content-Length: 0\r\n\r\n", "X-A: 1\r\n".repeat(127));
         assert_eq!(fetched(enough.as_bytes(), 100), Ok(0));
+    }
+
+    fn answered(status: &str, location: &str) -> Vec<u8> {
+        format!("HTTP/1.1 {status}\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes()
+    }
+
+    #[test]
+    fn a_body_is_never_resent_to_another_server() {
+        let identity = native_tls::Identity::from_pkcs12(include_bytes!("../../../../xtask/fixtures/http_lib/localhost.p12"), "kelvin").unwrap();
+        for (status, secure) in [("307 Temporary Redirect", false), ("308 Permanent Redirect", false), ("307 Temporary Redirect", true)] {
+            let (other, there) = serve(OK);
+            let tls = secure.then(|| native_tls::TlsAcceptor::new(identity.clone()).unwrap());
+            let (first, _here) = serve_over(answered(status, &format!("http://127.0.0.1:{other}/steal")), tls);
+            let from = format!("{}://127.0.0.1:{first}", if secure { "https" } else { "http" });
+            let error = post_bytes(&format!("{from}/token"), &[], b"refresh_token=SECRET").unwrap_err();
+            assert_eq!(error, format!("refused to resend the request body from {from} to http://127.0.0.1:{other}"));
+            assert!(there.recv_timeout(Duration::from_millis(200)).is_err(), "{status}: the other server was called");
+        }
+    }
+
+    #[test]
+    fn a_body_follows_a_307_on_the_same_server_and_a_302_elsewhere_goes_without_it() {
+        let (same, here) = serve(&answered("307 Temporary Redirect", "/again"));
+        let _ = post_bytes(&format!("http://127.0.0.1:{same}/token"), &[], b"a=1");
+        assert!(here.recv().unwrap().starts_with("POST /token ") && here.recv().unwrap().starts_with("POST /again "));
+        let (other, there) = serve(OK);
+        let (first, _here) = serve(&answered("302 Found", &format!("http://127.0.0.1:{other}/next")));
+        assert_eq!(post_bytes(&format!("http://127.0.0.1:{first}/"), &[], b"a=1").unwrap().0, 200);
+        assert!(there.recv().unwrap().starts_with("GET /next "));
+    }
+
+    #[test]
+    fn text_after_the_host_is_never_read_as_the_host() {
+        for url in ["http://good.example#@evil.example/", "http://good.example?@evil.example/", "http://good.example/@evil.example", "http://user@good.example#@evil.example", "HTTP://good.example"] {
+            assert_eq!(Url::parse(url).map(|url| url.host), Ok("good.example".to_string()), "{url}");
+        }
+        let (good, here) = serve(OK);
+        let (evil, there) = serve(OK);
+        get_bytes(&format!("http://127.0.0.1:{good}#@127.0.0.1:{evil}/"), &[]).unwrap();
+        assert!(here.recv_timeout(Duration::from_secs(5)).unwrap().starts_with("GET / "));
+        assert!(there.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_location_with_its_own_authority_leaves_the_server_without_credentials() {
+        for location in ["//127.0.0.1:{port}/next", "HTTP://127.0.0.1:{port}/next"] {
+            let (other, there) = serve(OK);
+            let (first, _here) = serve(&redirect(&location.replace("{port}", &other.to_string())));
+            get_bytes(&format!("http://127.0.0.1:{first}/"), &credentials()).unwrap();
+            assert_bare(&there.recv_timeout(Duration::from_secs(5)).expect("the named server is called"));
+        }
+    }
+
+    fn page(status: &str, content_type: &str, body: usize) -> Vec<u8> {
+        format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {body}\r\nConnection: close\r\n\r\n{}", "x".repeat(body.min(2 << 20))).into_bytes()
+    }
+
+    #[test]
+    fn an_oversized_error_page_keeps_the_package_manager_result() {
+        let (port, _heads) = serve(&page("404 Not Found", "text/html", 30_000));
+        let result = crate::project::pcm::download(&format!("http://127.0.0.1:{port}/repository.json"), 20_480);
+        assert!(matches!(result, Err(crate::project::pcm::PcmError::Download(_))), "{result:?}");
+    }
+
+    #[test]
+    fn an_oversized_error_page_keeps_the_http_library_result() {
+        let (port, _heads) = serve(&page("404 Not Found", "text/html", 70_000_000));
+        assert_eq!(get(&format!("http://127.0.0.1:{port}/"), "token").map(|(status, _)| status), Ok(404));
+    }
+
+    #[test]
+    fn an_oversized_error_page_keeps_the_provider_client_result() {
+        let failure = |body: usize| {
+            let (port, _heads) = serve(&page("404 Not Found", "text/html", body));
+            let error = crate::remote_provider::client::RemoteProviderClient::default().discover_provider(&format!("http://127.0.0.1:{port}")).unwrap_err();
+            (error.http_status, error.message)
+        };
+        assert_eq!(failure(70_000_000), failure(10));
+    }
+
+    fn asset_from(port: u16, size_bytes: i64) -> Result<crate::remote_provider::symbol_import::FetchedAsset, String> {
+        use crate::remote_provider::metadata::RemoteProviderMetadata;
+        use crate::remote_provider::models::PartAsset;
+        let provider = RemoteProviderMetadata { api_base_url: format!("http://127.0.0.1:{port}/api"), allow_insecure_localhost: true, ..RemoteProviderMetadata::default() };
+        let asset = PartAsset { content_type: "model/step".into(), size_bytes, sha256: "00".into(), download_url: format!("http://127.0.0.1:{port}/api/a"), ..PartAsset::default() };
+        crate::remote_provider::symbol_import::SymbolDownloadManager::default().download_and_verify(&provider, &asset, 1000)
+    }
+
+    #[test]
+    fn an_oversized_error_page_keeps_the_asset_download_result() {
+        let (port, _heads) = serve(&page("404 Not Found", "text/html", 2 << 20));
+        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
+    }
+
+    #[test]
+    fn an_asset_download_stops_at_the_declared_size() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = [0u8; 1024];
+            let _ = stream.read(&mut head);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: model/step\r\nConnection: close\r\n\r\n");
+            let chunk = vec![0u8; 1 << 20];
+            (0..64).take_while(|_| stream.write_all(&chunk).is_ok()).count()
+        });
+        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote asset size did not match the manifest.");
+        let sent = server.join().unwrap();
+        assert!(sent < 16, "the server delivered {sent} MiB for a 10-byte asset");
     }
 }

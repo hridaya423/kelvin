@@ -178,6 +178,7 @@ mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
+mod route_loans;
 mod route_steps;
 mod save;
 pub use save::LaterWrites;
@@ -429,7 +430,7 @@ pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
-pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
+pub use route_steps::{ROUTE_STEPS, RouteLoan, RouteStep, StepDef, find_route_step};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command};
 
 use commit::{Finished, Picker, diff, put_data_in_previous_state};
@@ -619,6 +620,7 @@ pub struct Engine {
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
+    board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
     first_save: crate::project::first_save::FirstSave,
@@ -663,6 +665,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
@@ -803,6 +806,7 @@ impl Engine {
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),
@@ -883,11 +887,15 @@ impl Engine {
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
         let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
         let file = self.project.as_ref().map(|project| project.file.clone());
         let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
             .spawn(move || {
+                if let Some(children) = children {
+                    children.prepare(revision, || design::board_child_counts(&board));
+                }
                 items.prepare(revision, || board_item_map(&board));
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
                 pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
@@ -1094,6 +1102,11 @@ impl Engine {
         self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
+        self.route_stepped(name, note)
+    }
+
+    fn route_stepped(&mut self, name: &str, note: Option<String>) -> Result<RouteStep, CommandError> {
+        let tool = self.route.tool.as_mut().expect("a step ran on the tool");
         let status = tool.status();
         let nets = tool.highlight();
         let changes = tool.take_changes();
@@ -1118,8 +1131,14 @@ impl Engine {
     }
 
     fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
+        self.route.reclaim();
         if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
+            let inputs = self.router_inputs();
+            let tool = match self.design.board.as_ref().map(|(_, board)| board.clone()) {
+                Some(board) => self.route.make(&board, inputs).tool(&board)?,
+                None => inputs.build(self.design.pcb())?,
+            };
+            self.route.tool = Some(tool);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         if let Some(settings) = self.route.settings.take() {
@@ -1129,7 +1148,7 @@ impl Engine {
     }
 
     pub fn route_allows_drc_violations(&mut self) -> bool {
-        if let Some(pending) = &self.route.settings {
+        if let Some(pending) = self.route.settings.as_ref().or(self.route.lent_settings.as_ref()) {
             return pending.allow_drc_violations();
         }
         self.route.tool.as_mut().is_some_and(|tool| tool.settings().allow_drc_violations())
@@ -1280,6 +1299,7 @@ impl Engine {
     }
 
     fn end_route(&mut self) {
+        self.route.reclaim();
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
             tool.cancel();
@@ -1293,6 +1313,11 @@ impl Engine {
 
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
         self.drop_route_tool();
+        if !self.design.knows_board_children()
+            && let Some(children) = self.board_children.take(self.revision)
+        {
+            self.design.adopt_board_children(std::sync::Arc::unwrap_or_clone(children));
+        }
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
@@ -1454,6 +1479,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
             first_save: Default::default(),

@@ -564,6 +564,7 @@ pub struct State {
     keep_view: Option<View>,
     first_frame: bool,
     loads_wait: bool,
+    timed: bool,
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
@@ -671,6 +672,7 @@ pub fn init() -> State {
         s.take_the_theme_of_a_snapshot(args.theme.as_deref());
     }
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
+    s.timed = args.trace.is_some();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
@@ -848,6 +850,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             loads_wait: rune::is_headless(),
+            timed: false,
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
@@ -986,7 +989,8 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
-        self.doc_board = None;
+        self.doc_board = opened.doc_board;
+        self.net_classes = opened.net_classes;
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
@@ -1220,6 +1224,10 @@ impl State {
         ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved }
     }
 
+    pub(crate) fn rebuilding_board(&self) -> bool {
+        self.rebuilding.is_some()
+    }
+
     fn take_rebuilt(&mut self) -> bool {
         let Some((done, since)) = &self.rebuilding else { return false };
         let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
@@ -1293,6 +1301,8 @@ impl State {
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
         }
+        let settled = self.rebuilding.is_none();
+        tools::route::board_installed(self, settled);
     }
 
     pub(crate) fn refresh(&mut self, board: BoardChange) {
@@ -1359,8 +1369,8 @@ impl State {
             *old = fresh_sheets(old, schematic, engine.project.as_ref());
         }
         let paths = self.sheet_paths();
-        let components = if sheets { Vec::new() } else { std::mem::take(&mut self.doc.components) };
-        let built = built_document(engine, &paths, self.doc_board.as_deref().filter(|_| !sheets), components, &mut self.net_classes);
+        let (components, nets) = if sheets { (Vec::new(), Vec::new()) } else { (std::mem::take(&mut self.doc.components), std::mem::take(&mut self.doc.nets)) };
+        let built = built_document(engine, &paths, self.doc_board.as_deref().filter(|_| !sheets), components, nets, &mut self.net_classes);
         self.adopt_document(built);
         true
     }
@@ -1398,7 +1408,7 @@ impl State {
     }
 
     fn prepare_board_rebuild_beside(&mut self, change: BoardChange, beside: &mut Option<impl FnOnce(&mut State) -> bool>) -> Option<Rebuild> {
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        let in_background = self.waker.is_some() && self.first_frame && (!tools::any_active(self) || tools::route::rebuilds_beside(self));
         if in_background && self.rebuilding.is_some() {
             self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
             return None;
@@ -1448,7 +1458,7 @@ impl State {
             (BoardChange::Items(ids), Some(mut old)) => {
                 let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                Some(carry.carried(board))
+                Some(carry)
             }
             (_, old) => {
                 drop_later(old);
@@ -2798,13 +2808,13 @@ fn board_change(engine: &Engine, diff: &Diff) -> BoardChange {
     ids.map_or(BoardChange::Whole, BoardChange::Items)
 }
 
-fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engine::pcb::board::Board>, components: Vec<model::ComponentEntry>, classes: &mut Option<model::NetClassCache>) -> (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>) {
+fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engine::pcb::board::Board>, components: Vec<model::ComponentEntry>, nets: Vec<model::NetEntry>, classes: &mut Option<model::NetClassCache>) -> (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>) {
     let board_now = engine.design().board_snapshot();
-    let kept = match (shown, &board_now) {
-        (Some(old), Some(new)) => model::kept_components(old, new, components),
-        _ => None,
+    let (kept, kept_nets) = match (shown, &board_now) {
+        (Some(old), Some(new)) => (model::kept_components(old, new, components), model::kept_nets(old, new, nets)),
+        _ => (None, None),
     };
-    (Document::from_engine_keeping(engine, paths, kept, classes), board_now)
+    (Document::from_engine_keeping(engine, paths, kept, kept_nets, classes), board_now)
 }
 
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {

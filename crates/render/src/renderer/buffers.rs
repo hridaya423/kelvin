@@ -176,14 +176,7 @@ pub(super) fn storage_buffer(device: &wgpu::Device, label: &'static str, bytes: 
     })
 }
 
-pub(super) fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, prims: &Grown, tris: &Grown, palette: &Grown) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("kelvin layer"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: prims.buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: tris.buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: palette.buffer.as_entire_binding() },
-        ],
-    })
+pub(super) fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buffers: [&Grown; 3]) -> wgpu::BindGroup {
+    let entries: Vec<wgpu::BindGroupEntry> = buffers.into_iter().zip(0..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.buffer.as_entire_binding() }).collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin layer"), layout, entries: &entries })
 }

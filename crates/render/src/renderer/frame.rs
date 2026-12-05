@@ -265,9 +265,9 @@ impl Renderer {
                 self.slices_key = None;
                 queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
                 if !culling.is_empty() {
-                    self.cull(device, encoder, &culling, 0);
+                    self.cull(device, queue, encoder, &culling, 0, &[view]);
                 }
-                self.draw_lit(encoder, &lit, &hidden, &culled, 0, None, None);
+                self.draw_lit(encoder, &lit, &hidden, &culled, &[(0, None)], None);
                 self.lit_whole = false;
                 self.render_paint(queue, encoder, camera, size, 0, None);
             }
@@ -281,7 +281,7 @@ impl Renderer {
                 spent += units[pending.slices_done as usize];
                 pending.slices_done += 1;
             }
-            self.draw_coverage(encoder, &visible, first..pending.slices_done, &hidden, &pending.culled, 0, None);
+            self.draw_coverage(encoder, &visible, first..pending.slices_done, &hidden, &pending.culled, &[(0, None)]);
             if pending.slices_done == slices && let Some((format, linear)) = self.target {
                 let band = composite_units / f64::from(pending.bands);
                 let first = pending.bands_done;
@@ -318,17 +318,28 @@ impl Renderer {
             Some(d) => strips(d, size),
             None => vec![[0, 0, size.0, size.1]],
         };
+        let mut drawn = Vec::with_capacity(regions.len());
+        let mut clips = Vec::with_capacity(regions.len());
         for (k, &region) in regions.iter().enumerate() {
             let slot = k as u64 + u64::from(reuse.is_some());
-            let clipped = View { clip: region.map(|v| v as f32), ..view };
+            let clipped = View { clip: region.map(|v| v as f32), also: region.map(|v| v as f32), ..view };
             queue.write_buffer(&self.view, slot * VIEW_STRIDE, bytemuck::bytes_of(&clipped));
-            let offset = (slot * VIEW_STRIDE) as u32;
-            let scissor = reuse.map(|_| region);
-            if !culling.is_empty() {
-                self.cull(device, encoder, &culling, offset);
+            drawn.push(((slot * VIEW_STRIDE) as u32, reuse.map(|_| region)));
+            clips.push(clipped);
+        }
+        if !culling.is_empty() {
+            let covering = View { also: clips[clips.len() - 1].clip, ..clips[0] };
+            let mut cull_at = drawn[0].0;
+            if regions.len() > 1 {
+                let slot = regions.len() as u64 + u64::from(reuse.is_some());
+                queue.write_buffer(&self.view, slot * VIEW_STRIDE, bytemuck::bytes_of(&covering));
+                cull_at = (slot * VIEW_STRIDE) as u32;
             }
-            self.draw_coverage(encoder, &visible, 0..slices, &hidden, &culled, offset, scissor);
-            self.draw_lit(encoder, &lit, &hidden, &culled, offset, scissor, None);
+            self.cull(device, queue, encoder, &culling, cull_at, &clips);
+        }
+        self.draw_coverage(encoder, &visible, 0..slices, &hidden, &culled, &drawn);
+        self.draw_lit(encoder, &lit, &hidden, &culled, &drawn, None);
+        for &(offset, scissor) in &drawn {
             self.render_paint(queue, encoder, camera, size, offset, scissor);
         }
         if let Some((format, linear)) = self.target {

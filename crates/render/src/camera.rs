@@ -51,6 +51,7 @@ impl Camera {
             min_line_px: scene.min_line_px,
             dim: if scene.light_ground() { DIM_ON_LIGHT } else { DIM },
             clip: [0.0, 0.0, size.0 as f32, size.1 as f32],
+            also: [0.0, 0.0, size.0 as f32, size.1 as f32],
         }
     }
 }
@@ -71,4 +72,5 @@ pub(crate) struct View {
     pub min_line_px: f32,
     pub dim: f32,
     pub clip: [f32; 4],
+    pub also: [f32; 4],
 }

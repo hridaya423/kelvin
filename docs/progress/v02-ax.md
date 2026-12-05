@@ -67,10 +67,10 @@ Zone fill loop (add, fill, undo; `leak3.py fill`): i6 31, 165, 409, 771, 1,226 M
 | runs with a result (5 seeds, 40 edits each) | 1,468 |
 | scenes from a base, each audited against a full scene | 44,502 |
 | differing | **0** |
-| runs at the 30-minute limit | 4 (demos vme-wren; seed 3 ran: 40 scenes, 0 differing) |
+| runs at the 30-minute limit | unverified: 4 (demos vme-wren seeds 1, 2, 4 and 5; seed 3 ran: 40 scenes, 0 differing) |
 | runs that the gate script could not drive | 48 on 10 boards: 15 on 3 files that are no board (2 schematic-only files, and `fakeboard`, which does not load), and 33 on 7 boards that the script itself broke on (below) |
 | the 7 boards rerun after the script fix | 35 runs, 1,242 scenes from a base, **0** differing (`corpus-i16-fix`: issue18203, soldermask_bridge_all_tracks, issue24543, issue24286, issue24355, 25 runs, 870 scenes; `corpus-i16-fix2`: issue832, issue23467, 10 runs, 372 scenes) |
-| still running at the time of writing | 15 (jetson, qa vme-wren and VCU118, one after another, up to 30 minutes each) |
+| heavy runs (over 20 MB) | unverified: 15 runs (jetson, qa vme-wren and VCU118, 5 seeds each, one after another, up to 30 minutes each) not finished; jetson seeds 1 and 2 reached the 30-minute limit |
 
 Directory `~/kelvin-build/tmp-v02-ax/work/corpus-i16` on the mini (`runs/`, the log `corpus-i16.log`; `table.json` when the last heavy run ends).
 

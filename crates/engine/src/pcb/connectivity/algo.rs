@@ -19,7 +19,7 @@ use crate::pcb::pad_geom::PadShapes;
 use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
 
-use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
+use super::items::{CnCluster, CnItem, CnList, ItemId, Renumbered, ZoneLayer};
 
 const SEQUENTIAL_BELOW: usize = 64;
 
@@ -139,6 +139,13 @@ impl ItemMap {
 
     pub fn remove(&mut self, item: &ItemRef) -> Option<Vec<ItemId>> {
         self.contains_key(item).then(|| self.entry_mut(*item).take()).flatten()
+    }
+
+    fn renumber(&mut self, items: &[Option<ItemId>]) {
+        let entries = self.pads.iter_mut().flatten().chain(&mut self.tracks).chain(&mut self.zones).chain(&mut self.shapes);
+        for ids in entries.flatten() {
+            *ids = ids.iter().filter_map(|&id| items[id]).collect();
+        }
     }
 
     pub fn push(&mut self, item: ItemRef, id: ItemId) {
@@ -304,6 +311,16 @@ impl ConnectivityAlgo {
 
     pub fn clear_dirty_flags(&mut self) {
         self.dirty_nets.iter_mut().for_each(|d| *d = false);
+    }
+
+    pub fn renumber_when_mostly_deleted(&mut self) -> Option<Renumbered> {
+        let renumbered = self.list.renumber_when_mostly_deleted()?;
+        self.item_map.renumber(&renumbered.items);
+        for cluster in self.conn_clusters.iter_mut().chain(&mut self.ratsnest_clusters) {
+            cluster.renumber(&renumbered.items);
+        }
+        self.unsettled = self.unsettled.iter().filter_map(|&id| renumbered.items[id]).collect();
+        Some(renumbered)
     }
 
     pub fn net_count(&self) -> usize {

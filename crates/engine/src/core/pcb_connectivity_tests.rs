@@ -138,3 +138,30 @@ fn a_ratsnest_built_on_its_thread_at_the_open_equals_the_ratsnest_of_an_eager_bu
         assert_eq!(crate::pcb::write_board(engine.design().pcb()), crate::pcb::write_board(&eager), "{relative}");
     }
 }
+
+#[test]
+fn zones_filled_and_taken_back_leave_the_connectivity_of_a_fresh_build_and_bounded_lists() {
+    let mut inline = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    let mut later = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    later.set_ratsnest_later(true);
+    let footprints = &inline.design().pcb().footprints;
+    let (x, y) = (footprints.iter().map(|footprint| footprint.pos.x as i64).sum::<i64>() / footprints.len() as i64, footprints.iter().map(|footprint| footprint.pos.y as i64).sum::<i64>() / footprints.len() as i64);
+    let corner = |dx: i64, dy: i64| json!([x + dx * 15_000_000, y + dy * 15_000_000]);
+    let zone = Call { command: "board.add_zone".to_string(), args: json!({ "layer": "B.Cu", "net": "GND", "points": [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] }) };
+    let fill = Call { command: "zone.fill_dirty".to_string(), args: json!({}) };
+    let bounded = |engine: &Engine, step: usize| {
+        let list = &engine.design().connectivity().unwrap().algo.list;
+        let live_anchors = list.anchors.iter().filter(|anchor| anchor.item.is_some()).count();
+        assert!(list.items.len() <= 2 * list.order.len(), "step {step}: {} items for {} in use", list.items.len(), list.order.len());
+        assert!(list.anchors.len() <= 2 * live_anchors, "step {step}: {} anchors for {live_anchors} in use", list.anchors.len());
+    };
+    for step in 0..12 {
+        for engine in [&mut inline, &mut later] {
+            engine.apply_batch(&[zone.clone(), fill.clone()]).unwrap();
+            bounded(engine, step);
+            assert!(engine.undo().is_some());
+            assert_kept_equals_fresh(engine);
+            bounded(engine, step);
+        }
+    }
+}

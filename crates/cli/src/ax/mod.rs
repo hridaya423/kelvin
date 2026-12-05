@@ -387,21 +387,21 @@ fn explained(doc: &Doc) -> Explained {
     Explained { name: doc.name.clone(), via: doc.via, about, args }
 }
 
+fn compact(doc: &Doc) -> Explained {
+    Explained { name: doc.name.clone(), via: doc.via, about: gist(&doc.about), args: vec![format!("{}; search {:?} explains each argument", signature(doc), doc.name)] }
+}
+
 fn within_detail_budget(docs: &[&Doc], needs: usize) -> Vec<Explained> {
     let hits = needs.clamp(DETAIL_HITS, DETAIL_HITS_MOST);
     let budget = hits * DETAIL_BYTES_PER_HIT - DETAIL_ENVELOPE_BYTES;
-    let mut kept: Vec<Explained> = Vec::new();
-    let mut bytes = 0;
-    for doc in docs.iter().take(hits) {
-        let one = explained(doc);
-        let size = serde_json::to_string(&one).map_or(0, |text| text.len());
-        if !kept.is_empty() && bytes + size > budget {
-            break;
-        }
-        bytes += size;
-        kept.push(one);
+    let size = |one: &Explained| serde_json::to_string(one).map_or(0, |text| text.len());
+    let docs = &docs[..hits.min(docs.len())];
+    let mut kept: Vec<(Explained, bool)> = docs.iter().map(|doc| (explained(doc), false)).collect();
+    while kept.iter().map(|(one, _)| size(one)).sum::<usize>() > budget {
+        let Some(largest) = kept.iter().enumerate().filter(|(_, (_, compacted))| !compacted).max_by_key(|(_, (one, _))| size(one)).map(|(index, _)| index) else { break };
+        kept[largest] = (compact(docs[largest]), true);
     }
-    kept
+    kept.into_iter().map(|(one, _)| one).collect()
 }
 
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {

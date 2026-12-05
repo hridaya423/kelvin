@@ -440,12 +440,18 @@ fn a_search_reply_gives_one_signature_line_per_hit_and_detail_stays_within_its_b
     for query in ["export gerber drill bom position placement render fabrication", "route differential pair tracks", "add via stitching zone refill"] {
         let (bytes, detailed) = ask(json!({ "query": query, "detail": true, "limit": 20 }));
         let results = detailed["results"].as_array().unwrap();
-        assert!(!results.is_empty() && results.len() <= 3, "{query}: {} hits", results.len());
-        assert!(bytes <= 1500 || results.len() == 1, "{query}: {bytes} B with {} hits", results.len());
+        assert_eq!(results.len(), 3, "{query}: {detailed}");
+        assert!(bytes <= 1500, "{query}: {bytes} B with {} hits", results.len());
     }
-    let (bytes, many) = ask(json!({ "query": "add footprint from library; flip footprint; assign pad net; add track; add via; refill zones", "detail": true }));
-    let results = many["results"].as_array().unwrap();
-    assert!(results.len() > 3 && results.len() <= 6 && bytes <= 3000, "{} hits, {bytes} B", results.len());
+    for (query, needs) in [("add footprint from library; flip footprint; assign pad net; add track; add via; refill zones", 6), ("add footprint from library; set pad net; add track; add via; refill zones", 5)] {
+        let (bytes, many) = ask(json!({ "query": query, "detail": true }));
+        let results = many["results"].as_array().unwrap();
+        assert!(results.len() == needs && bytes <= 3000, "{query}: {} hits, {bytes} B", results.len());
+    }
+    for query in ["add via; stitching vias; refill zones; board default via size; zone filled polygons", "add via; stitching vias; zone refill; board setup default via size netclass; drc local"] {
+        let (_, found) = ask(json!({ "query": query, "detail": true }));
+        assert!(found["results"].as_array().unwrap().iter().any(|hit| hit["name"] == "board.stitch_vias"), "{query}: {found}");
+    }
     let (_, exact) = ask(json!({ "query": "zone.fill" }));
     assert_eq!(exact["results"].as_array().map(Vec::len), Some(1), "{exact}");
 }

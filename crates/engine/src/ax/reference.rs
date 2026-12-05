@@ -101,8 +101,17 @@ pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d
     let intents: Vec<Vec<&Doc>> = query.split([';', ',']).map(|intent| ranked(docs, intent, &exact)).filter(|found| !found.is_empty()).collect();
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
-    for rank in 0..intents.iter().map(Vec::len).max().unwrap_or(0) {
-        found.extend(intents.iter().filter_map(|intent| intent.get(rank).copied()).filter(|doc| seen.insert(doc.name.as_str())));
+    let mut left: Vec<std::slice::Iter<&Doc>> = intents.iter().map(|intent| intent.iter()).collect();
+    loop {
+        let before = found.len();
+        for candidates in &mut left {
+            if let Some(&doc) = candidates.find(|doc| seen.insert(doc.name.as_str())) {
+                found.push(doc);
+            }
+        }
+        if found.len() == before {
+            break;
+        }
     }
     let total = found.len();
     found.truncate(limit);
@@ -110,7 +119,7 @@ pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d
 }
 
 fn stem(word: &str) -> &str {
-    word.strip_suffix('s').filter(|stem| stem.len() > 2).unwrap_or(word)
+    word.strip_suffix("ing").filter(|stem| stem.len() > 3).or_else(|| word.strip_suffix('s').filter(|stem| stem.len() > 2)).unwrap_or(word)
 }
 
 fn ranked<'d>(docs: &'d [Doc], intent: &str, exact: &str) -> Vec<&'d Doc> {

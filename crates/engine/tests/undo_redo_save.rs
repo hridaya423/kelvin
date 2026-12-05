@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::design::Item;
-use kelvin_engine::core::{Call, DocId, Engine};
+use kelvin_engine::core::{Call, DocId, Editor, Engine};
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ fn rendered(engine: &Engine) -> Vec<(PathBuf, String)> {
 }
 
 fn on_disk(state: &[(PathBuf, String)]) -> Vec<(PathBuf, String)> {
-    state.iter().map(|(file, _)| (file.clone(), std::fs::read_to_string(file).unwrap())).collect()
+    state.iter().map(|(file, _)| (file.clone(), std::fs::read_to_string(file).unwrap().replace("\r\n", "\n"))).collect()
 }
 
 fn differing(a: &[(PathBuf, String)], b: &[(PathBuf, String)]) -> Vec<PathBuf> {
@@ -73,7 +73,9 @@ fn a_random_walk_of_edits_undos_redos_and_saves_loses_nothing() {
     let project = directory.join("pic_programmer.kicad_pro");
 
     let mut engine = Engine::open(&project).unwrap();
-    engine.save().unwrap();
+    if let Some(later) = engine.save_board_later(Editor::Schematic).unwrap().1 {
+        later.write().unwrap();
+    }
     let opened = rendered(&engine);
     assert_eq!(differing(&opened, &on_disk(&opened)), Vec::<PathBuf>::new(), "the saved files are the open documents");
 

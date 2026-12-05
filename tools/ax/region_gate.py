@@ -1,18 +1,23 @@
+import atexit
 import collections
 import json
 import math
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
 
-usage = "region_gate.py KELVIN PROJECT '{\"windows\": 40, \"seed\": 7}' | '{\"around\": 0.3, \"max\": 300}' | '{\"edits\": 40, \"seed\": 7}' [FIXED_BOXES]"
+usage = """region_gate.py KELVIN PROJECT '{"windows": 40, "seed": 7}' | '{"around": 0.3, "max": 300}' | '{"edits": 40, "seed": 7}' [FIXED_BOXES]
+The edits mode sets KELVIN_SCENE_AUDIT: each scene built from a base is also built in full with empty run caches and compared, so a
+check takes about as long as a full check plus the updated scene; its timings say nothing about the speed of the updated path."""
 if len(sys.argv) < 4:
     raise SystemExit(usage)
 kelvin, project, mode = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 fixed = json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
 audit = os.path.join(tempfile.mkdtemp(prefix="kelvin-scene-audit-"), "audit.jsonl")
+atexit.register(shutil.rmtree, os.path.dirname(audit), True)
 env = dict(os.environ, KELVIN_SCENE_AUDIT=audit) if "edits" in mode else None
 server = subprocess.Popen([kelvin, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
 sent = [0]
@@ -62,7 +67,7 @@ def audited_since(seen):
     if not os.path.exists(audit):
         return []
     with open(audit) as lines:
-        return [json.loads(line) for line in lines.readlines()[seen:]]
+        return [json.loads(line) for line in lines.readlines()[seen:] if line.endswith("\n")]
 
 
 def edit_gate(steps, seed):
@@ -74,7 +79,13 @@ def edit_gate(steps, seed):
     pads_of = collections.Counter(row["pad"].split(".")[0] for row in pads)
     candidates = [row for row in pads if row["type"] == "npth" or (row["type"] == "pth" and pads_of[row["pad"].split(".")[0]] == 1)]
     holes = [(row["pad"], row["x"], row["y"], drill / 2) for row in candidates for drill in [call("summary", {"of": row["pad"]}).get("drill_mm") or 0] if drill >= 1.5]
-    kinds = ["part", "part", "track", "via", "delete", "undo", "redo"] + (["via by a hole", "part onto a hole"] if holes else [])
+    kinds = ["part", "part", "track", "via", "delete", "undo", "redo", "refill", "preview", "rule", "undo chain", "add"] + (["via by a hole", "part onto a hole"] if holes else [])
+    nm = lambda low, high: int(chance.uniform(low, high) * 1e6)
+    rule_edits = [
+        lambda: {"command": "constraints.set", "args": {"min_clearance": round(chance.uniform(0.05, 0.3), 3)}},
+        lambda: {"command": "net_classes.merge", "args": {"classes": [{"name": "Default", "clearance": nm(0.1, 0.3)}]}},
+        lambda: {"command": "custom_rules.set", "args": {"text": f"(version 1)\n(rule gate_clearance\n  (constraint clearance (min {chance.uniform(0.1, 0.4):.3f}mm))\n  (condition \"A.Type == 'Via'\"))\n"}},
+    ]
     print(f"tracks {len(tracks)}, vias {len(vias)}, holes of 1.5 mm or more {len(holes)}")
     call("check", {"box": whole, "per_rule": 1})
     seen, tally, differing = len(audited_since(0)), collections.Counter(), 0
@@ -99,10 +110,29 @@ def edit_gate(steps, seed):
             part = chance.choice([part for part in parts if part["ref"] != pad.split(".")[0]])
             reach, angle = radius + chance.uniform(0.5, 4), chance.uniform(0, 2 * math.pi)
             calls = [move(part["ref"], 0, (x + reach * math.cos(angle) - part["x"], y + reach * math.sin(angle) - part["y"]))]
+        elif kind == "refill" and (parts or tracks):
+            calls = [move(chance.choice(parts)["ref"] if parts else "id:" + chance.choice(tracks), 1), {"command": "zone.fill_dirty", "args": {}}]
+        elif kind == "rule":
+            calls = [chance.choice(rule_edits)()]
+        elif kind == "add":
+            x, y = round(chance.uniform(x1, x2), 3), round(chance.uniform(y1, y2), 3)
+            if chance.random() < 0.5:
+                calls = [{"command": "board.add_via", "args": {"at": [x, y], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
+            else:
+                end = [round(x + chance.uniform(-3, 3), 3), round(y + chance.uniform(-3, 3), 3)]
+                calls = [{"command": "board.add_track", "args": {"layer": chance.choice(["F.Cu", "B.Cu"]), "start": [x, y], "end": end}}]
         else:
             calls = None
         if kind in ("undo", "redo"):
             done = attempt("undo", {"redo": True} if kind == "redo" else {})
+        elif kind == "undo chain":
+            back = sum(attempt("undo", {}) for _ in range(chance.randint(2, 4)))
+            forward = sum(attempt("undo", {"redo": True}) for _ in range(chance.randint(0, back)))
+            done = back + forward > 0
+        elif kind == "preview" and parts:
+            ref, dx, dy = chance.choice(parts)["ref"], round(chance.uniform(-1, 1), 3), round(chance.uniform(-1, 1), 3)
+            code = f"kelvin.apply('item.move', {{ids: [kelvin.footprint('{ref}').id], dx: mm({dx}), dy: mm({dy})}});\nreturn kelvin.drc.local({{near: '{ref}', radius: 3}}).took_ms"
+            done = attempt("execute", {"code": code, "preview": True})
         elif calls:
             done = attempt("edit", {"calls": calls})
         else:
@@ -111,8 +141,8 @@ def edit_gate(steps, seed):
             print(f"step {step} {kind}: refused or nothing to do")
             continue
         region = call("check", {"box": whole, "per_rule": 1})
-        scenes = [line for line in audited_since(seen) if line["revision"] == region["revision"]]
-        seen += len(audited_since(seen))
+        scenes = audited_since(seen)
+        seen += len(scenes)
         for line in scenes:
             tally[line["path"]] += 1
             if line["only_updated"] or line["only_full"]:
@@ -122,13 +152,13 @@ def edit_gate(steps, seed):
                     print(f"   only updated: {marker}")
                 for marker in line["only_full"][:5]:
                     print(f"   only full:    {marker}")
-        state = ", ".join(f"{line['path']} {line['markers']} markers" for line in scenes) or "no scene built from a base"
+        state = ", ".join(f"rev {line['revision']} {line['path']} {line['markers']} markers" for line in scenes) or "no scene built from a base"
         print(f"step {step} {kind}: rev {region['revision']}: {state}")
     print(f"edits {steps}, scenes from a base {sum(tally.values())} ({', '.join(f'{path} {count}' for path, count in sorted(tally.items()))}), differing from a full scene {differing}")
 
 
 call("open", {"path": project})
-x1, y1, x2, y2 = call("summary", {})["board"]["outline_mm"]
+x1, y1, x2, y2 = call("summary", {})["board"].get("outline_mm") or [0, 0, 100, 100]
 if "edits" in mode:
     edit_gate(mode["edits"], mode["seed"])
     server.stdin.close()

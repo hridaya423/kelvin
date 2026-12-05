@@ -1,4 +1,4 @@
-# Plan 014: Per-layer coverage tile store (2D coverage VRAM 502 MB to under 100 MB on jetson, same pixels)
+# Plan 014: Per-layer coverage tile store (2D coverage VRAM on jetson: 502 MB to about a quarter, same pixels)
 
 > **Executor instructions**: Follow this plan step by step. Run every
 > verification command and read its output before the next step. Read
@@ -26,11 +26,11 @@
 
 ## Why this matters
 
-The 2D renderer keeps one byte of coverage per pixel per visible layer in a dense texture array, four layers per RGBA slice. On `jetson-agx-thor-baseboard` at 2880x1744 with 100 visible layers that is 25 slices: 2880 x 1744 x 25 x 4 = 502,272,000 bytes of VRAM, held for as long as the board is shown. Most of it is zeros: an earlier lane counted 14,563 occupied 64x64 tiles out of 126,000 (100 layers x 1,260 tiles).
+The 2D renderer keeps one byte of coverage per pixel per visible layer in a dense texture array, four layers per RGBA slice. On `jetson-agx-thor-baseboard` at 2880x1744 with 100 visible layers that is 25 slices: 2880 x 1744 x 25 x 4 = 502,272,000 bytes of VRAM, held for as long as the board is shown. Most of it is zeros. Measured by lane p014 in step 1 (103 layers, fit view at 10.24 px/mm): 20,576 of 129,780 tiles of 64x64 hold any coverage. The count of 14,563 that the first version of this plan used was wrong for this view.
 
 Plan 004 tried to shrink the array by drawing slices in chunks and failed for a good reason: the array must persist per layer between frames. Hover, drag and net highlight rasterize only the changed layers and recomposite all layers inside the damage rectangles, and the composite is not plain alpha-over (knockout groups, difference layers, one rounding to 8 bits at the end).
 
-This plan keeps per-layer coverage across frames but stores only the tiles that can hold coverage. Target on jetson, all layers shown, fit view: one 20,090,880 B scratch slice, about 16 atlas pages of 4,194,304 B, and a 0.5 MB table: about 88 MB instead of 502 MB. The composite also gets cheaper: today it fetches 25 texels per pixel before it knows a pixel is empty; with the store it reads 4 mask words per pixel and then only the layers present in that tile.
+This plan keeps per-layer coverage across frames but stores only the tiles that can hold coverage. Expected on jetson, all layers shown, fit view: one 20,090,880 B scratch slice, the atlas pages for at most 1.12 times the truly covered tiles, and a table of about 0.5 MB. With 64-pixel tiles that is about 125 MB instead of 502 MB; the exact figure follows from the tile size that step 1b picks. A schematic like pic_programmer's goes from 140,636,160 B to about 33 MB. The composite also gets cheaper: today it fetches 25 texels per pixel before it knows a pixel is empty; with the store it reads 4 mask words per pixel and then only the layers present in that tile.
 
 The bar: every settled frame is pixel-identical to the frame before this plan, on both adapters of the PC and on Metal. No number in this plan may be relaxed to "about the same".
 
@@ -78,7 +78,7 @@ while i < place.layer_count {
 
 ### Data
 
-- **Grid**: the screen in tiles of `TILE = 64` pixels. `cols = size.0.div_ceil(64)`, `rows = size.1.div_ceil(64)`, `tile = ty * cols + tx`, in the unmirrored pixel space the composite already uses for `px`. The grid follows `size` (the used size), not `capacity`.
+- **Grid**: the screen in tiles of `TILE` pixels, 64 unless step 1b's rule picks 32 (the formulas below are written for 64; with 32 a page holds 4,096 slots and the shifts and masks change with it). `cols = size.0.div_ceil(64)`, `rows = size.1.div_ceil(64)`, `tile = ty * cols + tx`, in the unmirrored pixel space the composite already uses for `px`. The grid follows `size` (the used size), not `capacity`.
 - **Scratch**: one `Rgba8Unorm` 2D texture of `capacity` size, usages `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC`. It replaces the array as the target of `draw_coverage_of`. It holds one slice (four layers in four lanes) at a time and has no meaning between passes.
 - **Atlas**: one `R8Unorm` `D2Array` texture, usages `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC | COPY_DST`. A page is 4096 x 1024 pixels: 64 x 16 slots of 64x64, 1,024 slots, 4,194,304 B. Slot `s`: `page = s >> 10`, `col = s & 63`, `row = (s >> 6) & 15`. If a redraw needs more pages than `device.limits().max_texture_array_layers`, the page height doubles (32, 64, 128 slot rows) until it fits; the row shift travels in the table header. A unit test covers the slot arithmetic for every height.
 - **Slots on the CPU**: per layer index (the index into `self.layers`, stable across visibility changes) a `Vec<u32>` of `cols * rows` entries, `0` = no tile, else `slot + 1`. An allocator: bump counter plus a free list, `reset()` at every full redraw.
@@ -113,26 +113,28 @@ for (var w = 0u; w < min(words, (place.layer_count + 31u) / 32u); w += 1u) {
 
 Computed on the CPU, conservative: a tile outside the set must have zero coverage. Rule, per layer, per kind (primitives, triangles), for a list of screen rectangles (the whole screen, the pan strips):
 
-1. Walk the group bounds and chunk bounds with the predicate of `Chunks::near`. Take the padding and the board-to-pixel mapping out of `near` into one function that both use, so there is one definition.
-2. Map a chunk's padded bound to a tile rectangle (clamped to the grid and to the tiles that meet the rectangles). If it covers at most `CHUNK_TILES` tiles, mark them all. Otherwise walk the chunk's 64 items and mark each item's own padded `Bounded::bound()`.
-3. `NO_BOUND` marks every tile of the rectangles. `EMPTY_BOUND` marks nothing.
-4. While `self.moved_by != [0, 0]`, every bound is joined with itself shifted by `moved_by` (in `i64`, an overflow counts as `NO_BOUND`). This covers the shader's `placed`.
-5. A layer with `hidden[i]` gets no tiles (it is not drawn today either).
+1. Walk the group bounds and chunk bounds with the predicate of `Chunks::near`, unchanged, to find the chunks that can touch the rectangles.
+2. **Item padding comes from the shader, not from `near`.** `near` pads every item by `NEAR_PAD_PX + CROSS_ARM * point_px`; that is right for a cull list and far too wide for tiles (on a sheet scene, where `lod_scale` is 1.0, it marked 27,955 tiles where 1,364 hold coverage). A fragment exists only inside the quad or triangle that the vertex stage emits. For each kind (`segment_vertex`, `arc_vertex`, `disc_vertex`, `rect_vertex`, `cross_vertex`, the lean path, `tri_out`), compute on the CPU the screen box of what the vertex stage emits, from the same inputs (view scale, `min_line_px`, `point_px`, the pads written in the shader), and add 2 pixels of slack for float differences. Write the derivation per kind in the progress file, with the shader lines it rests on. Only crosses carry the arm term.
+3. Chunk shortcut: a chunk whose padded bound covers at most `CHUNK_TILES` tiles marks them all without a walk. Its padding must cover every item in it: keep per chunk what the padding needs to know (for example whether the chunk holds a cross), computed where the chunk bounds are computed. Otherwise walk the chunk's 64 items.
+4. A bound marks only tiles in which it overlaps a drawn rectangle. `NO_BOUND` marks every tile of the rectangles. `EMPTY_BOUND` marks nothing.
+5. While `self.moved_by != [0, 0]`, every bound is joined with itself shifted by `moved_by` (in `i64`, an overflow counts as `NO_BOUND`). This covers the shader's `placed`.
+6. A layer with `hidden[i]` gets no tiles (it is not drawn today either).
+7. Layers run on `std::thread::scope` threads when the call would walk more than 300,000 items.
 
 In the in-place path there is no occupancy walk: every tile that meets a damage region is allocated for every changed layer.
 
 ### How each path uses the store
 
-- **Full redraw and the start of a split redraw**: compute occupancy for every visible layer over the whole screen; `reset()` the allocator; give every marked tile a slot, channel by channel so the slots of one slice are contiguous; size the atlas (below); write the table once. Then per slice: scratch pass (`LoadOp::Clear`, the same draws as today), then blit passes, one per atlas page that the slice's tiles touch, `LoadOp::Load`, one instance per tile, whole tiles clipped to `size`.
+- **Full redraw and split redraw**: `reset()` the allocator before the first slice. Then per slice, in the frame that draws the slice: compute the occupancy of its four layers over the whole screen and give every marked tile a slot (so a split redraw spreads the CPU work over its frames, as it spreads the GPU work); scratch pass (`LoadOp::Clear`, the same draws as today); blit passes, one per atlas page that the slice's tiles touch, `LoadOp::Load`, one instance per tile, whole tiles clipped to `size`. Write the table at the end of each call with the slots made so far; nothing composites before the last slice.
 - **Pan with reuse**: the same, with occupancy limited to the tiles that meet the strips. The store then holds only strip tiles, exactly as the array is stale outside the strips today; `slices_key = None` already keeps every other reader away.
 - **In-place**: before any pass is encoded, allocate the missing tiles of every changed layer under every region. Per region and slice with a changed lane: scratch pass (`LoadOp::Clear`, the changed layers only, scissor = region), then blit. A tile that had a slot before this call: one instance for `tile ∩ region`. A tile that got its slot in this call: its first instance is the whole tile (clipped to `size`); later regions add `tile ∩ region`. Write the changed layers' slot rows and the mask words once, after all regions.
-- **Atlas size**: at a full redraw, `wanted = (need + need / 8).div_ceil(slots per page).max(1)` pages; keep the atlas when `wanted <= pages <= wanted + 1`, else make a new one (no copy: everything is blitted again). In the in-place path, when the free slots do not cover the new tiles, make a larger atlas and copy the old pages with `copy_texture_to_texture` before the first blit of the call (the `lit` array does this in `frame.rs:65-75`).
+- **Atlas size**: the store remembers `need`, the slot count of the last finished full redraw. Before the first slice of a full redraw, `wanted = (need + 512).div_ceil(slots per page).max(1)` pages (4 pages when there is no `need` yet); keep the atlas when `wanted <= pages <= wanted + 2`, else make a new one (no copy: everything is blitted again). Whenever the free slots do not cover the tiles of the next slice or of an in-place call, make an atlas with the missing pages plus 2 and copy the old pages with `copy_texture_to_texture` (the `lit` array does this in `frame.rs:65-75`). The copy is encoded after the blits already encoded into the old atlas and before the next blit.
 - A tile that an edit empties keeps its slot until the next full redraw. That is correct (its texels are zero) and bounded by the swept area of the edit.
 
 ### Rules that prevent the known traps
 
 - **One write per buffer range per call.** `queue.write_buffer` data lands before the encoder runs, so two writes to one range in one `render_layers` call show only the last one to every pass. Every blit of a call takes its own range of the instance buffer. The table is written once per call, with its final content. The existing code does the same for view uniforms (`VIEW_STRIDE` slots).
-- **Allocate before encoding.** All slots of a call are assigned, and the atlas is grown, before the first pass of that call is encoded.
+- **Allocate before a slice's passes.** The slots of a slice (or of an in-place call, for all its regions) are assigned, and the atlas is grown, before the first pass of that slice (or call) is encoded.
 - `composite_bind = None` whenever the atlas or the table buffer is replaced.
 - New passes take `timestamp_writes` the way the coverage pass does at your starting commit (`self.render_stamps()` after plan 004).
 - No Rust comments. New Rust files stay under 1,000 lines; `mod.rs` is at 841 lines, so the store goes into new files.
@@ -197,9 +199,21 @@ Pixel harness of lane p004, on the PC under `D:/kelvin/build/tmp-v02-p004` (copi
 3. **Truth test** (GPU, in `headless.rs`, both adapters): draw the dense array as today, read every slice back, and assert that every non-zero texel of every layer lies in a tile of that layer's occupancy. Scenes: `pic_programmer` board and schematic, jetson (through `KELVIN_REF`, skip with a printed line when the corpus is absent), and the two files in `crates/render/src`. Cameras: fit, 4x and 32x at two centres each, one pan-strip set, one frame with a drag offset.
 4. Measure once, on jetson at fit, 4x and 32x: occupied tiles by the truth, by the item walk, and by the chunk shortcut with `CHUNK_TILES` 4 and 16; the number of items walked; the wall time of the occupancy call. Set `CHUNK_TILES` to the largest of the two values whose tile count is within 10% of the item walk's. If the call walks more than 300,000 items at fit view, run the layers on `std::thread::scope` threads (the pattern of `mod.rs:455-472`) and measure again.
 
+Step 1 was done on 2026-12-05 with the padding of `near` (result: `CHUNK_TILES = 16`, threads on; 26,155 tiles at fit against 20,576 true). Step 1b replaces the padding.
+
 **Verify**: the truth test passes on Intel and on NVIDIA. The table of step 4 is in the progress file.
 
 **STOP for this plan** if the truth test finds coverage outside the occupancy and the item walk has the same miss: then `near` itself is not conservative and culling already drops geometry. Write the scene, camera, layer, primitive and both bounds in the progress file and report. Do not widen the padding to make the test pass.
+
+### Step 1b: Tight padding, tile size, and what the truth says (no rendering change)
+
+1. Replace the item padding by the shader-derived boxes of the Design section. The truth test must pass on both adapters. Add frames that attack the new padding: lines thinner than `min_line_px` at a far zoom, crosses on a sheet scene at three zooms, wide arcs, rotated rectangles, text, a drag offset, a mirrored scene. Show again that the test can fail (shrink one kind's box by 2 pixels, see misses, restore).
+2. Target: occupancy at most 1.12 times the truth's tile count on jetson at fit, 4x and 32x, and on the pic_programmer schematic at fit and 4x. If one kind keeps it above that, name the kind and its share.
+3. Tile size: from the truth readback, count the tiles that hold coverage for `TILE` 32 and 64 on jetson and on the pic_programmer board at fit, 4x and 32x, and compute the atlas bytes (tiles x TILE x TILE). Pick 32 when its bytes are at most 0.8 times those of 64 at fit and at 4x on jetson; else 64. With 32, a page is still 4096 x 1024 pixels (4,096 slots) and `CHUNK_TILES` is measured again with 16 and 64.
+4. Also count, per camera, the tiles whose texels are all one non-zero value. Report the number only; nothing uses it in this plan.
+5. Measure the occupancy table again (tiles, items walked, wall time with and without threads).
+
+**Verify**: truth test on Intel and NVIDIA with real counts; the tables in the progress file; `cargo xtask comments` passes.
 
 ### Step 2: The store beside the dense array
 
@@ -223,12 +237,12 @@ The dense array stays the raster target in this step. Its slices are the blit so
 4. Remove what nothing reads any more (`Tone.run` and its loop, the slice and lane of `Tone.head` if the Rust side no longer needs them, in Rust and in WGSL together).
 5. The GPU test of step 2.5 loses its dense array: keep the part that can still run (read back the scratch after one slice and compare the blitted slots).
 
-**Verify**: the same gates as step 2 (`snaps.sh step3`, `paths.sh step3`, tests on both adapters). Coverage bytes from the log line: jetson at fit view under 100,000,000 (before: 502,272,000); pic_programmer under its 180,817,920; no case of the 44 above its base value. Write each number.
+**Verify**: the same gates as step 2 (`snaps.sh step3`, `paths.sh step3`, tests on both adapters). Coverage bytes from the log line, for every case of the 44: at most `scratch + pages x page bytes + table`, where the pages hold at most 1.12 times the truly covered tiles plus 512 slots, rounded up, plus the 2 pages of hysteresis. For jetson at the app's fit view that must come out under 150,000,000 with 64-pixel tiles (before: 502,272,000); pic_programmer's board under its 180,817,920 and its schematic under 45,000,000; no case of the 44 above its base value. Write each number and its arithmetic.
 
 ### Step 4: Skip what has no tiles
 
 1. A layer with no tile in the drawn rectangles is not culled and not drawn. A slice whose four layers have none gets no scratch pass and no blit.
-2. Record, from one run each of `base` and this step on jetson: the count of raster passes and blit passes for a full redraw at fit and at 32x, and the GPU scene time samples that the timer of plan 004 prints. The times are indicative; the pass counts are the proof.
+2. Record, from one run each of `base` and this step on jetson and on pic_programmer: the count of raster passes and blit passes for a full redraw at fit and at 32x, the GPU scene time samples that the timer of plan 004 prints, and for the zoom strip of `paths.sh` the CPU time of `render_layers` per frame (the occupancy walk is new CPU work on every full redraw; a board small enough to redraw fully on every zoom frame pays it on every zoom frame). The times are indicative; the pass counts and the items walked per frame are the proof. If the walk on a zoom frame of pic_programmer exceeds 300,000 items, say so first in your report.
 
 **Verify**: the gates of step 2 again (`step4`). The pass counts are in the progress file.
 
@@ -254,7 +268,7 @@ On the MacBook: `~/kelvin-build/lane-cargo p014 test -p kelvin-render tiles` and
 
 - Truth test and store tests pass on Intel UHD 770, RTX 4070 Ti and Metal.
 - 44 cases x 2 adapters: 0 differing pixels on settled frames against the lane's own base, for the last step's binary. Every strip of `paths.sh` equal in both modes, noise shown by the rule.
-- jetson coverage bytes under 100 MB at fit view, computed from the sizes in the log line; no case above its base value.
+- Coverage bytes meet the bound of step 3 in every case, computed from the sizes in the log line; no case above its base value.
 - `cargo xtask comments` passes; `cargo check --workspace --all-targets` passes.
 - The progress file has: the occupancy table of step 1, the byte arithmetic per case, the pass counts, every decision, and what a reviewer should attack first.
 

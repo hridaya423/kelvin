@@ -11,7 +11,8 @@ use super::super::args::Args;
 use super::super::design::Design;
 use super::super::pcb_text::text_defaults;
 use super::super::{CommandError, Engine};
-use super::{Severity, UPDATE_FROM_SCHEMATIC, Updater, schematic_netlist, update_options};
+use super::board_netlist_updater::ReportRow;
+use super::{Severity, UPDATE_FROM_SCHEMATIC, UpdateOptions, Updater, schematic_netlist, update_options};
 
 pub struct UpdateCheck {
     design: Design,
@@ -68,14 +69,36 @@ fn orphans(design: &Design, netlist: &Netlist) -> Vec<String> {
         .collect()
 }
 
-pub(in super::super) fn pending_updates(design: &Design, project: Option<&Project>) -> Result<usize, CommandError> {
+fn kept_footprints(design: &Design, netlist: &Netlist, options: &UpdateOptions) -> HashSet<String> {
+    if options.replace_footprints {
+        return HashSet::new();
+    }
+    let board = design.pcb();
+    netlist
+        .components
+        .iter()
+        .filter(|component| !component.fpid.format().is_empty())
+        .filter(|component| board.footprints.iter().any(|footprint| footprint.reference() == component.reference && footprint.fpid != component.fpid))
+        .map(|component| component.reference.clone())
+        .collect()
+}
+
+fn cancels_itself(row: &ReportRow, kept: &HashSet<String>) -> bool {
+    row.kind == "dnp" && row.message.starts_with("Remove ") && kept.contains(&row.reference)
+}
+
+pub(in super::super) fn pending_updates(design: &Design, project: Option<&Project>, options: &Value) -> Result<usize, CommandError> {
     let netlist = schematic_netlist(design, project)?;
-    let args = Args::parse(UPDATE_FROM_SCHEMATIC.args, &json!({ "dry_run": true }))?;
+    let mut options = options.clone();
+    options["dry_run"] = Value::Bool(true);
+    let args = Args::parse(UPDATE_FROM_SCHEMATIC.args, &options)?;
+    let options = update_options(&args);
+    let kept = kept_footprints(design, &netlist, &options);
     let text_style = |layer| text_defaults(project, layer);
-    let mut updater = Updater::new(design, update_options(&args), true, &text_style);
+    let mut updater = Updater::new(design, options, true, &text_style);
     updater.update_netlist(&netlist);
     updater.finish();
-    Ok(updater.rows.iter().filter(|row| row.severity == Severity::Action && !row.message.is_empty()).count())
+    Ok(updater.rows.iter().filter(|row| row.severity == Severity::Action && !row.message.is_empty() && !cancels_itself(row, &kept)).count())
 }
 
 impl UpdateCheck {
@@ -96,13 +119,16 @@ impl UpdateCheck {
         let delete_extra = options.delete_unused_footprints;
         let project = self.project.as_ref();
         let text_style = |layer| text_defaults(project, layer);
+        let kept = kept_footprints(&self.design, &netlist, &options);
         let mut updater = Updater::new(&self.design, options, true, &text_style);
         updater.update_netlist(&netlist);
         updater.finish();
         let report: Vec<Value> = updater.rows.iter().map(|row| json!(row)).collect();
         let moved = if by_reference { Vec::new() } else { moved_symbols(&self.design, &netlist) };
         let orphans = if by_reference || delete_extra { Vec::new() } else { orphans(&self.design, &netlist) };
-        Ok(json!({ "report": report, "moved": moved, "orphans": orphans }))
+        let mut kept: Vec<String> = kept.into_iter().collect();
+        kept.sort();
+        Ok(json!({ "report": report, "moved": moved, "orphans": orphans, "kept_footprints": kept }))
     }
 }
 
@@ -222,7 +248,7 @@ mod tests {
         let summary = output["connection_summary"].as_str().unwrap();
         assert_eq!(summary, "Q3-2, R19-2 and R20-2 are no longer connected.");
         assert_eq!(output["connections"], json!([{ "change": "separated", "net": "Net-(Q3-B)", "groups": [["Q3-2"], ["R19-2"], ["R20-2"]] }]));
-        assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref()).unwrap(), 0, "the paste updates the board from the schematic after KiCad's wire cleanup");
+        assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref(), &json!({})).unwrap(), 0, "the paste updates the board from the schematic after KiCad's wire cleanup");
         std::fs::remove_dir_all(from.parent().unwrap()).unwrap();
         std::fs::remove_dir_all(into.parent().unwrap()).unwrap();
     }
@@ -239,6 +265,24 @@ mod tests {
         assert_eq!(answer["references"], json!([tube.reference]), "{answer}");
         let board = answer["board"].as_str().unwrap();
         assert!(board.contains(&format!("{other}\")")) && !board.contains(&format!("{placed}\")")), "the copied footprint links to the copied unit, so that the paste keeps it");
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_footprint_kept_against_its_symbol_settles_and_a_paste_with_the_same_options_goes_through() {
+        let file = copy("pic_programmer", "kept");
+        let mut engine = Engine::open(&file).unwrap();
+        edit(&mut engine, "R1", "Footprint", "Resistor_SMD:R_1206_3216Metric");
+        let options = json!({ "replace_footprints": false });
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: options.clone() }]).unwrap();
+        let answer = engine.update_check().run(&options).unwrap();
+        assert_eq!(answer["kept_footprints"], json!(["R1"]));
+        assert!(answer["report"].as_array().unwrap().iter().any(|row| row["message"] == "Remove R1 'Do not place' fabrication attribute."), "KiCad's dry run keeps its row");
+        assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref(), &options).unwrap(), 0, "the row cancels itself: the apply sets Do not place again");
+        assert!(super::pending_updates(engine.design(), engine.project.as_ref(), &json!({})).unwrap() > 0, "with KiCad's default options the footprint swap is pending");
+        let paste = |options: serde_json::Value| Call { command: "circuit.paste".into(), args: json!({ "document": "pic_programmer.kicad_sch", "schematic": "", "options": options }) };
+        assert!(engine.apply_batch(&[paste(json!({}))]).is_err(), "default options: the board waits");
+        assert!(engine.apply_batch(&[paste(options)]).is_ok(), "the saved options: the paste goes through");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

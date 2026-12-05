@@ -43,10 +43,10 @@ pub(super) const CIRCUIT_PASTE: CommandDef = CommandDef {
     title: "Paste a circuit with its layout",
     description: "Pastes what circuit.copy returned into this project as one step: the schematic items onto a sheet with \
                   new unique references, the footprints at the same places relative to each other and linked to the new \
-                  symbols, then Update PCB from Schematic with its default options so that the footprints take the \
+                  symbols, then Update PCB from Schematic with the given options so that the footprints take the \
                   references, fields and nets of the new symbols, then each run of tracks and vias on the net that the \
                   pads it reaches now have. A run whose pads now have different nets is left out, so that it shorts \
-                  nothing. The paste is refused while the board waits for updates from its schematic. A footprint keeps its own geometry and library id. The output names the new references, \
+                  nothing. The paste is refused while the board waits for updates from its schematic under those options. A footprint keeps its own geometry and library id. The output names the new references, \
                   the counts, the update report, and in connections and connection_summary the pins already on the board whose connections \
                   change, because KiCad's wire cleanup merged pasted wires with the wires of the sheet; Undo takes the paste back.",
     args: &[
@@ -56,6 +56,7 @@ pub(super) const CIRCUIT_PASTE: CommandDef = CommandDef {
         ArgDef::new("board", ArgKind::Text, "The board text of circuit.copy; empty when the circuit has no layout.").default("\"\""),
         ArgDef::new("at", ArgKind::Point, "Where the top-left item of the schematic part lands, in nanometres."),
         ArgDef::new("board_at", ArgKind::Point, "Where the top-left corner of the layout lands, in nanometres; left out, beside the board."),
+        ArgDef::new("options", ArgKind::Json, "The options of board.update_from_schematic for the paste's check and update, as the user saved them; left out, KiCad's defaults.").default("{}"),
     ],
     kicad_actions: &[],
     run: circuit_paste,
@@ -160,7 +161,11 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if commit.design().board.is_none() {
         return Err(CommandError::Refused("the project has no board".to_string()));
     }
-    let pending = sync::pending_updates(commit.design(), commit.project())?;
+    let options = args.json("options").clone();
+    if !options.is_object() {
+        return Err(CommandError::argument("options", "is not an object of board.update_from_schematic options".to_string()));
+    }
+    let pending = sync::pending_updates(commit.design(), commit.project(), &options)?;
     if pending > 0 {
         return Err(CommandError::Refused(format!(
             "the board waits for {pending} updates from its schematic; run board.update_from_schematic first, so that the paste changes only the pasted circuit"
@@ -208,7 +213,7 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         pcb_item::move_item(&mut item, delta);
         commit.add(DocId::Board, super::design::Item::Board(item))?;
     }
-    let update = Args::parse(sync::UPDATE_FROM_SCHEMATIC.args, &json!({}))?;
+    let update = Args::parse(sync::UPDATE_FROM_SCHEMATIC.args, &options)?;
     (sync::UPDATE_FROM_SCHEMATIC.run)(commit, &update)?;
     let report = commit.take_output();
     let board = commit.design().pcb();

@@ -78,8 +78,9 @@ pub fn paste(s: &mut State) {
     let viewport = canvas.viewport();
     let centre = canvas.world_at([viewport[0] / 3.0, viewport[1] / 3.0]);
     let at = [centre[0].round() as i64 * i64::from(SCH_IU_NM), centre[1].round() as i64 * i64::from(SCH_IU_NM)];
+    let options = super::sync::options(s);
     let Some(clip) = s.workspace.circuit.as_ref() else { return };
-    let args = json!({ "document": document, "page": page, "schematic": clip.schematic, "board": clip.board, "at": at });
+    let args = json!({ "document": document, "page": page, "schematic": clip.schematic, "board": clip.board, "at": at, "options": options });
     let from = clip.project.clone();
     match s.engine_apply(Call { command: "circuit.paste".into(), args }) {
         Ok(Some(_)) => {}

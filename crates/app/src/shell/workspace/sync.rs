@@ -86,6 +86,7 @@ pub fn changes_of(answer: &Value) -> Checked {
     let rows: Vec<&Value> = answer["report"].as_array().into_iter().flatten().collect();
     let references_of = |kind: &str| -> HashSet<&str> { rows.iter().filter(|row| row["kind"] == kind).filter_map(|row| row["reference"].as_str()).collect() };
     let (locked, replaced) = (references_of("footprint_locked"), references_of("change_footprint"));
+    let kept: HashSet<&str> = answer["kept_footprints"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let failed: Vec<&str> = rows.iter().filter(|row| row["severity"] == "error").filter_map(|row| row["message"].as_str()).collect();
     let moved: Vec<(&str, &str, &str)> = answer["moved"]
         .as_array()
@@ -114,6 +115,7 @@ pub fn changes_of(answer: &Value) -> Checked {
                 group(&mut groups, Kind::Danger, format!("{reference} keeps its footprint and becomes Do not place, which takes it off the BOM and the position files."), Some(reference));
             }
             "dnp" if message.starts_with("Add ") && replaced.contains(reference) => {}
+            "dnp" if message.starts_with("Remove ") && kept.contains(reference) => {}
             "dnp" if message.starts_with("Add ") => group(&mut groups, Kind::Notice, format!("{reference} becomes Do not place."), Some(reference)),
             "add_footprint" if moved.iter().any(|(moved, _, _)| message.starts_with(&format!("Add {moved} ("))) => {}
             "add_footprint" => {
@@ -145,7 +147,7 @@ fn watched(s: &State) -> bool {
     matches!(s.opening, Opening::Ready) && s.pcb.is_some() && s.sheets.is_some() && super::split::shows(s, View::Board) && s.tools.active.is_none() && s.engine.is_some()
 }
 
-fn options(s: &mut State) -> Map<String, Value> {
+pub(super) fn options(s: &mut State) -> Map<String, Value> {
     crate::dialogs::remembered_values(s, &crate::dialogs::pcb::UPDATE_PCB).unwrap_or_default()
 }
 

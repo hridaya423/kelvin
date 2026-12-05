@@ -588,3 +588,35 @@ fn the_bom_of_a_second_project_in_the_same_folder_shows_its_own_parts() {
     assert_eq!(s.engine.as_ref().unwrap().revision(), 0, "both tabs are at revision 0");
     assert_eq!(tube(&s).as_deref(), Some("Valve_ECC-83-2"), "the second tab lists its own parts");
 }
+
+#[test]
+fn a_footprint_kept_by_the_saved_options_settles_the_badge_and_a_paste_goes_through() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("ecc83", "kept-from"));
+    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    s.ui.view = View::Schematic;
+    let ids: std::collections::HashSet<_> = s.doc.components.iter().filter(|component| component.reference.starts_with('R')).take(2).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
+    s.set_selection(ids);
+    circuit::copy(&mut s);
+    park_and_add(&mut s);
+    open_here(&mut s, &demo_copy("pic_programmer", "kept-into"));
+    s.set_view(View::Board);
+    sync::poll(&mut s, 0.0);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
+    s.palette.form.as_mut().unwrap().toggle("replace_footprints", false);
+    crate::shell::palette::form::close(&mut s);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Footprint", "value": "Resistor_SMD:R_1206_3216Metric" }] }) });
+    for now in [1.0, 2.0, 3.0] {
+        sync::poll(&mut s, now);
+    }
+    assert_eq!(sync::pending(&s), 1, "R1 becomes Do not place: {:?}", s.sync.changes);
+    sync::apply(&mut s);
+    for now in [4.0, 5.0, 6.0] {
+        sync::poll(&mut s, now);
+    }
+    assert_eq!(sync::pending(&s), 0, "the badge settles: {:?}", s.sync.changes);
+    s.ui.view = View::Schematic;
+    let depth = s.engine.as_ref().unwrap().undo_depth();
+    circuit::paste(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 1, "the paste goes through: {:?}", s.ui.toasts.last().map(|toast| &toast.detail));
+}

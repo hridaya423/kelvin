@@ -836,6 +836,10 @@ impl DiffPairPlacer {
         self.placing_via
     }
 
+    pub fn fit_ok(&self) -> bool {
+        self.fit_ok
+    }
+
 }
 
 fn get_dangling_anchor(world: &World<'_>, node: NodeId, item: ItemRef<'_>) -> Option<V2> {

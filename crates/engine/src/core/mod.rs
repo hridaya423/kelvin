@@ -181,6 +181,7 @@ mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
+mod pcb_route_pair;
 mod route_loans;
 mod route_steps;
 mod save;

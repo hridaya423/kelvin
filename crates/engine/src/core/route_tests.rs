@@ -959,3 +959,71 @@ fn a_loan_job_stops_at_its_first_error_and_a_plugin_draft_lends_no_tool() {
     idle.abort_draft(draft);
     assert!(idle.lend_route_start().is_some(), "after the draft the tool lends again");
 }
+
+#[test]
+fn a_differential_pair_is_routed_in_one_call_through_its_waypoints() {
+    let mut engine = pair_board("route-pair-call");
+    let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
+    let n = engine.design().pcb().find_net_by_name("CLK_N").unwrap();
+    engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(20.0, 10.4), mm(30.0, 10.4)] }))]).unwrap();
+    let (on_p, on_n) = (pair_segments(&engine, p), pair_segments(&engine, n));
+    let reaches = |segments: &[(V2, V2, i32)], at: (f64, f64)| segments.iter().any(|(a, b, _)| [*a, *b].contains(&V2::new((at.0 * 1e6) as i32, (at.1 * 1e6) as i32)));
+    assert!(reaches(&on_p, (10.0, 10.0)) && reaches(&on_p, (40.0, 10.0)), "P {on_p:?}");
+    assert!(reaches(&on_n, (10.0, 10.8)) && reaches(&on_n, (40.0, 10.8)), "N {on_n:?}");
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0), "the pair is one undo entry");
+}
+
+#[test]
+fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
+    let mut engine = pair_board("route-pair-refused");
+    let revision = engine.revision();
+    let refused = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": mm(30.0, 25.0) }))]);
+    let message = format!("{:?}", refused.expect_err("an end on no item of the pair"));
+    assert!(message.contains("cannot be joined onto the items at `to` from [10000000, 10000000]"), "{message}");
+    let bent = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(20.0, 12.0)] }))]);
+    let message = format!("{:?}", bent.expect_err("KiCad's router does not join the end pads from a waypoint off their line"));
+    assert!(message.contains("from [20000000, 12000000]") && message.contains("in line with its two pads"), "{message}");
+    assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)));
+    let alone = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P9:1", "to": "P3:1" }))]);
+    assert!(format!("{:?}", alone.unwrap_err()).contains("no footprint P9"));
+}
+
+fn stickhub_without_its_usb_pair(tag: &str) -> (Engine, [i32; 2], std::path::PathBuf) {
+    let from = crate::test_ref::reference("kicad/demos/stickhub");
+    let dir = std::env::temp_dir().join(format!("kelvin-route-pair-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(&from).unwrap().flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+    }
+    let mut engine = Engine::open(&dir.join("StickHub.kicad_pro")).unwrap();
+    let board = engine.design().pcb();
+    let pair = [board.find_net_by_name("/D+").unwrap(), board.find_net_by_name("/D-").unwrap()];
+    let ids: Vec<String> = board.tracks.iter().filter(|track| pair.contains(&track.net())).map(|track| track.uuid().to_string()).collect();
+    engine.apply_batch(&[call("board_item.delete", json!({ "ids": ids }))]).unwrap();
+    (engine, pair, dir)
+}
+
+#[test]
+fn stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a_via_pair() {
+    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("route");
+    let via = mm(146.8, 108.9);
+    let args = json!({ "from": "J1:3", "to": "D23:2", "waypoints": [mm(147.6, 110.0), via], "vias": [via] });
+    engine.apply_batch(&[call("board.route_diff_pair", args)]).unwrap();
+    let board = engine.design().pcb();
+    let on = |net: i32, via: bool| board.tracks.iter().filter(|track| track.net() == net && matches!(track, BoardTrack::Via(_)) == via).count();
+    assert!(on(pair[0], false) > 0 && on(pair[1], false) > 0, "both nets get tracks");
+    assert_eq!((on(pair[0], true), on(pair[1], true)), (1, 1), "one via per net at the waypoint");
+    let ends = |net: i32| board.tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(t) } else { None }).filter(|t| t.net == net).flat_map(|t| [t.start, t.end]).collect::<Vec<_>>();
+    let pad = |reference: &str, number: &str| board.footprints.iter().find(|f| f.reference() == reference).unwrap().pads.iter().find(|p| p.number == number).unwrap().pos;
+    assert!(ends(pair[0]).contains(&pad("J1", "3")) && ends(pair[0]).contains(&pad("D23", "2")), "/D+ runs from J1 to D23");
+    assert!(ends(pair[1]).contains(&pad("J1", "2")) && ends(pair[1]).contains(&pad("D22", "2")), "/D- runs from J1 to D22");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())).count(), 0, "one undo step");
+    let into_the_hub = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "D23:2", "to": "U1:30", "layer": "B.Cu" }))]);
+    assert!(format!("{:?}", into_the_hub.unwrap_err()).contains("Refused"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

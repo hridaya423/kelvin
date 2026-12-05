@@ -475,7 +475,7 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
             .shrink()
             .min_h(0.0)
             .clip_rounded(radius::PANEL)
-            .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
+            .motion(motion::MODERATE)
             .role("region")
             .label(format!("Plugin {name}"))
             .child(head)

@@ -12,7 +12,7 @@ use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, EDGE_CUTS, F_CRTYD, F_FAB,
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_engine::pcb::text::Text;
-use rune::{El, LineCap, Shape, canvas, el, text};
+use rune::{El, LineCap, Shape, canvas, el, row, text};
 
 use super::super::model::length_text;
 use super::super::pcb::visible_layers;
@@ -27,6 +27,7 @@ const VISIBLE_POINTS: f64 = 5.0;
 const SEGMENT_NM: i64 = 2_000_000;
 const MARK: f32 = 3.0;
 const TICK: f32 = 5.0;
+const LABEL_ROOM: [f32; 2] = [160.0, 24.0];
 const SMALLEST_GAP: f32 = 3.0;
 const LINE: f32 = 1.5;
 const CASING: f32 = 4.5;
@@ -346,18 +347,15 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         }
         if !guided.gaps[..k].iter().any(|other| other.axis == gap.axis) {
             let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-            let at = if gap.axis == 0 { [middle[0] - 22.0, middle[1] + TICK + 4.0] } else { [middle[0] + TICK + 4.0, middle[1] - 8.0] };
             let said = tidy(&length_text(i64::from(gap.to - gap.from), s.doc.cursor.units));
-            labels.push(
-                el().key(format!("guide-gap-{}", gap.axis))
-                    .pin(Some(at[0].round()), Some(at[1].round()), None, None)
-                    .px(4.0)
-                    .radius(radius::KEYCAP)
-                    .fill(color)
-                    .transition(motion::at_once())
-                    .instant_changes()
-                    .child(text(said).font(ty::MICRO).color(s.theme.c.guide_ink)),
-            );
+            let label = el().key(format!("guide-gap-{}", gap.axis))
+                .px(4.0)
+                .radius(radius::KEYCAP)
+                .fill(color)
+                .transition(motion::at_once())
+                .instant_changes()
+                .child(text(said).font(ty::MICRO).color(s.theme.c.guide_ink));
+            labels.push(centred_on(middle, gap.axis).child(label));
         }
     }
     let casing = s.theme.c.ground;
@@ -366,6 +364,15 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     let mut out = vec![canvas(shape).key("smart-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())];
     out.extend(labels);
     out
+}
+
+fn centred_on([x, y]: [f32; 2], axis: usize) -> El {
+    let holder = row().key(format!("guide-gap-room-{axis}")).transition(motion::at_once()).instant_changes();
+    if axis == 0 {
+        holder.pin(Some((x - LABEL_ROOM[0] / 2.0).round()), Some((y + TICK + 4.0).round()), None, None).w(LABEL_ROOM[0]).justify_center()
+    } else {
+        holder.pin(Some((x + TICK + 4.0).round()), Some((y - LABEL_ROOM[1] / 2.0).round()), None, None).h(LABEL_ROOM[1]).items_center()
+    }
 }
 
 fn tidy(said: &str) -> String {

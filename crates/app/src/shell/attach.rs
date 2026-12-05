@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -409,11 +409,17 @@ impl State {
                 }
             }
             "save" => {
+                let dirty: Vec<_> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| (doc, engine.design().file(doc).to_path_buf())).collect();
                 let before = super::workspace::shared::unsaved(self);
                 self.agent_start(tool, args, reply);
                 let after = super::workspace::shared::unsaved(self);
                 let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
                 super::workspace::shared::written(self, &saved);
+                let still_dirty = self.engine.as_ref().map(|engine| engine.modified().clone()).unwrap_or_default();
+                let documents: Vec<std::path::PathBuf> = dirty.into_iter().filter(|(doc, _)| !still_dirty.contains(doc)).map(|(_, file)| file).collect();
+                if !documents.is_empty() {
+                    self.autosave_saved(&documents);
+                }
                 self.refresh(BoardChange::None);
                 return;
             }
@@ -811,6 +817,32 @@ mod tests {
         let engine = s.engine.as_ref().unwrap();
         let index = engine.ax().names().part("U1").unwrap() as usize;
         engine.design().board.as_ref().unwrap().1.footprints[index].pos.x
+    }
+
+    #[test]
+    fn a_save_by_an_agent_is_a_saved_state_and_not_a_change_from_outside() {
+        let project = pic_programmer(&format!("agent-save-{}", std::process::id()));
+        let directory = project.parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(directory.join(".history"));
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        let history = kelvin_engine::vcs::HistoryConfig::load();
+        let retitle = |s: &mut State, title: &str| {
+            s.engine.as_mut().unwrap().apply_batch(&[Call { command: "schematic.set_page_settings".into(), args: json!({ "title": title }) }]).unwrap();
+        };
+        retitle(&mut s, "First edit");
+        assert!(s.run_autosave(&history));
+        text(&ask(&mut s, "save", json!({})));
+        s.finish_autosave_for_test();
+        retitle(&mut s, "Edited after the agent's save");
+        assert!(s.run_autosave(&history));
+        std::mem::forget(s);
+        let mut s = State::blank();
+        s.check_autosave(&directory, |_, _| {});
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the edit is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

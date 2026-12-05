@@ -299,6 +299,23 @@ impl ConnectivityData {
         self.algo.ratsnest_clusters = clusters;
         self.algo.clear_dirty_flags();
         self.update_ratsnest(board.board());
+        self.renumber_when_mostly_deleted();
+    }
+
+    pub fn renumber_when_mostly_deleted(&mut self) {
+        if let Some(renumbered) = self.algo.renumber_when_mostly_deleted() {
+            for net in &mut self.nets {
+                net.renumber(&renumbered);
+            }
+        }
+    }
+
+    pub fn renumber_in_build_order(&mut self, board: &Board) -> bool {
+        let Some(renumbered) = self.algo.renumber_in_build_order(board) else { return false };
+        for net in &mut self.nets {
+            net.renumber(&renumbered);
+        }
+        true
     }
 
     fn update_ratsnest(&mut self, board: &Board) {

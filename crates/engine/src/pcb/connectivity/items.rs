@@ -411,6 +411,13 @@ pub struct CnList {
     dirty: bool,
     has_invalid: bool,
     index: RTree<usize, i32>,
+    deleted_items: usize,
+    deleted_anchors: usize,
+}
+
+pub struct Renumbered {
+    pub items: Vec<Option<ItemId>>,
+    pub anchors: Vec<Option<AnchorId>>,
 }
 
 impl CnList {
@@ -558,8 +565,70 @@ impl CnList {
             return;
         }
         let items = &self.items;
-        self.order.retain(|&id| items[id].valid);
+        let mut garbage = Vec::new();
+        self.order.retain(|&id| {
+            let valid = items[id].valid;
+            if !valid {
+                garbage.push(id);
+            }
+            valid
+        });
+        for id in garbage {
+            let bbox = self.items[id].bbox;
+            self.index.remove([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], id);
+            self.delete(id);
+        }
         self.has_invalid = false;
+    }
+
+    fn delete(&mut self, id: ItemId) {
+        let item = &mut self.items[id];
+        item.zone = None;
+        item.geometry = ItemGeometry::None;
+        item.connected = Vec::new();
+        let anchors = std::mem::take(&mut item.anchors);
+        self.deleted_anchors += anchors.len();
+        for anchor in anchors {
+            self.anchors[anchor].item = None;
+        }
+        self.deleted_items += 1;
+    }
+
+    pub fn renumber_when_mostly_deleted(&mut self) -> Option<Renumbered> {
+        if self.deleted_items * 2 <= self.items.len() && self.deleted_anchors * 2 <= self.anchors.len() {
+            return None;
+        }
+        Some(self.renumber_in(self.order.clone()))
+    }
+
+    pub fn renumber_in(&mut self, order: Vec<ItemId>) -> Renumbered {
+        let mut item_to = vec![None; self.items.len()];
+        for (new, &old) in order.iter().enumerate() {
+            item_to[old] = Some(new);
+        }
+        let mut slots: Vec<Option<CnItem>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
+        let mut items: Vec<CnItem> = order.iter().map(|&old| slots[old].take().expect("an item is in the order once")).collect();
+        let mut anchor_to = vec![None; self.anchors.len()];
+        let mut anchors = Vec::with_capacity(self.anchors.len() - self.deleted_anchors);
+        for (old, mut anchor) in std::mem::take(&mut self.anchors).into_iter().enumerate() {
+            if let Some(item) = anchor.item.and_then(|item| item_to[item]) {
+                anchor.item = Some(item);
+                anchor_to[old] = Some(anchors.len());
+                anchors.push(anchor);
+            }
+        }
+        for item in &mut items {
+            item.connected = item.connected.iter().filter_map(|&id| item_to[id]).collect();
+            item.connected.sort_unstable();
+            item.anchors = item.anchors.iter().filter_map(|&id| anchor_to[id]).collect();
+        }
+        self.items = items;
+        self.anchors = anchors;
+        self.order = (0..order.len()).collect();
+        self.index = self.index.compacted(|id| item_to[id].expect("the index holds only items in order"));
+        self.deleted_items = 0;
+        self.deleted_anchors = 0;
+        Renumbered { items: item_to, anchors: anchor_to }
     }
 
     pub fn clear_dirty_flags(&mut self) {
@@ -622,6 +691,11 @@ impl CnCluster {
 
     pub fn is_conflicting(&self) -> bool {
         self.conflicting
+    }
+
+    pub fn renumber(&mut self, items: &[Option<ItemId>]) {
+        self.items = self.items.iter().filter_map(|&id| items[id]).collect();
+        self.origin_pad = self.origin_pad.and_then(|id| items[id]);
     }
 
     pub fn items(&self) -> &[ItemId] {

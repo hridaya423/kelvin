@@ -396,11 +396,12 @@ impl<'a> DrcRun<'a> {
 pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, func: &mut dyn FnMut(ItemId) -> bool) -> i32 {
     let pcb = board.board;
     let wants = |ty: i32| types.is_empty() || types.contains(&ty);
-    let on = |item: ItemId| item.layer_set(pcb).and(layers).any();
+    let table = board.item_layers();
+    let on = |set: Lset| set.and(layers).any();
     let mut n = 0;
     for index in 0..pcb.tracks.len() as u32 {
         let item = ItemId::Track(index);
-        if on(item) {
+        if on(table.tracks[index as usize]) {
             let ty = item.kicad_type(pcb);
             if matches!(ty, PCB_TRACE_T | PCB_VIA_T | PCB_ARC_T) && wants(ty) {
                 func(item);
@@ -410,7 +411,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
     }
     for (index, drawing) in pcb.drawings.iter().enumerate() {
         let item = ItemId::Drawing(index as u32);
-        if !on(item) {
+        if !on(table.drawings[index]) {
             continue;
         }
         let ty = item.kicad_type(pcb);
@@ -442,7 +443,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
     if wants(PCB_ZONE_T) {
         for index in 0..pcb.zones.len() as u32 {
             let item = ItemId::Zone(index);
-            if on(item) {
+            if on(table.zones[index as usize]) {
                 if !func(item) {
                     return n;
                 }
@@ -452,10 +453,11 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
     }
     for (f, fp) in pcb.footprints.iter().enumerate() {
         let footprint = f as u32;
+        let fp_layers = &table.footprints[f];
         if wants(PCB_FIELD_T) {
             for field in 0..fp.fields.len() as u32 {
                 let item = ItemId::Field { footprint, field };
-                if on(item) {
+                if on(fp_layers.fields[field as usize]) {
                     if !func(item) {
                         return n;
                     }
@@ -467,7 +469,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
             for (p, pad) in fp.pads.iter().enumerate() {
                 let item = ItemId::Pad { footprint, pad: p as u32 };
                 let has_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
-                if has_hole || on(item) {
+                if has_hole || on(fp_layers.pads[p]) {
                     if !func(item) {
                         return n;
                     }
@@ -477,7 +479,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
         }
         for (d, drawing) in fp.drawings.iter().enumerate() {
             let item = ItemId::FpDrawing { footprint, drawing: d as u32 };
-            if !on(item) {
+            if !on(fp_layers.drawings[d]) {
                 continue;
             }
             let ty = item.kicad_type(pcb);
@@ -492,7 +494,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
         if wants(PCB_ZONE_T) {
             for zone in 0..fp.zones.len() as u32 {
                 let item = ItemId::FpZone { footprint, zone };
-                if on(item) {
+                if on(fp_layers.zones[zone as usize]) {
                     if !func(item) {
                         return n;
                     }

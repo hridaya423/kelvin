@@ -1,12 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_copper_clearance.cpp.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{Shape, ShapeRef};
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
@@ -650,7 +651,7 @@ impl Clearance<'_, '_> {
                 }
             }
         }
-        let mut poly_segments: HashMap<(usize, PcbLayerId), Vec<Seg>> = HashMap::new();
+        let mut poly_segments: HashMap<(usize, PcbLayerId), Arc<ZoneSegments>> = HashMap::new();
         let mut jobs: Vec<(usize, usize, bool, PcbLayerId)> = Vec::new();
         let mut poly_boxes: HashMap<(usize, Option<PcbLayerId>), Box2I> = HashMap::new();
         for layer in Lset::all_cu_mask(pcb.copper_layer_count).seq() {
@@ -663,19 +664,7 @@ impl Clearance<'_, '_> {
                 if !zone_of(pcb, zone).expect("a copper zone").fills.contains_key(&layer) {
                     continue;
                 }
-                let fill = board.zone_fill(zone, layer);
-                let mut segments = Vec::with_capacity(fill.full_point_count() as usize);
-                let mut it = fill.citerate_segments_with_holes();
-                while it.valid() {
-                    let mut seg = it.get(&fill);
-                    if seg.a.x > seg.b.x {
-                        seg = seg.reversed();
-                    }
-                    segments.push(seg);
-                    it.advance(&fill);
-                }
-                segments.sort_by(|a, b| (a.a.x, a.a.y, a.b.x, a.b.y).cmp(&(b.a.x, b.a.y, b.b.x, b.b.y)));
-                poly_segments.insert((ii, layer), segments);
+                poly_segments.insert((ii, layer), self.run.caches.zone_segments(board, zone, layer, ZoneSegments::of));
             }
             for (position, &ia) in indices.iter().enumerate() {
                 let zone_a = zone_of(pcb, copper_zones[ia]).expect("a copper zone");
@@ -709,7 +698,6 @@ impl Clearance<'_, '_> {
                 }
             }
         }
-        let mut segment_trees: HashMap<(usize, PcbLayerId), RTree<u32, i32>> = HashMap::new();
         for (ia, ib, same_net, layer) in jobs {
             let (zone_a, zone_b) = (copper_zones[ia], copper_zones[ib]);
             if same_net && test_intersects {
@@ -724,10 +712,8 @@ impl Clearance<'_, '_> {
                 let constraint = self.eval(DrcConstraintType::Clearance, zone_a, zone_b, layer);
                 let clearance = constraint.value.min();
                 if !self.ignored(&constraint) && clearance > 0 {
-                    let empty = Vec::new();
-                    let ref_segments = poly_segments.get(&(ia, layer)).unwrap_or(&empty);
-                    let test_segments = poly_segments.get(&(ib, layer)).unwrap_or(&empty);
-                    let test_tree = segment_trees.entry((ib, layer)).or_insert_with(|| segment_tree(test_segments));
+                    let (Some(reference), Some(test)) = (poly_segments.get(&(ia, layer)), poly_segments.get(&(ib, layer))) else { continue };
+                    let (ref_segments, test_segments, test_tree) = (&reference.segments, &test.segments, test.tree());
                     let mut candidates = Vec::new();
                     'scan: for ref_segment in ref_segments {
                         candidates.clear();
@@ -765,13 +751,37 @@ fn segment_box(seg: &Seg, margin: i32) -> ([i32; 2], [i32; 2]) {
     ([x0, y0], [x1, y1])
 }
 
-fn segment_tree(segments: &[Seg]) -> RTree<u32, i32> {
-    let mut tree = RTree::new();
-    for (index, seg) in segments.iter().enumerate() {
-        let (min, max) = segment_box(seg, 0);
-        tree.insert(min, max, index as u32);
+pub struct ZoneSegments {
+    segments: Vec<Seg>,
+    tree: OnceLock<RTree<u32, i32>>,
+}
+
+impl ZoneSegments {
+    fn of(fill: &ShapePolySet) -> ZoneSegments {
+        let mut segments = Vec::with_capacity(fill.full_point_count() as usize);
+        let mut it = fill.citerate_segments_with_holes();
+        while it.valid() {
+            let mut seg = it.get(fill);
+            if seg.a.x > seg.b.x {
+                seg = seg.reversed();
+            }
+            segments.push(seg);
+            it.advance(fill);
+        }
+        segments.sort_by(|a, b| (a.a.x, a.a.y, a.b.x, a.b.y).cmp(&(b.a.x, b.a.y, b.b.x, b.b.y)));
+        ZoneSegments { segments, tree: OnceLock::new() }
     }
-    tree
+
+    fn tree(&self) -> &RTree<u32, i32> {
+        self.tree.get_or_init(|| {
+            let mut tree = RTree::new();
+            for (index, seg) in self.segments.iter().enumerate() {
+                let (min, max) = segment_box(seg, 0);
+                tree.insert(min, max, index as u32);
+            }
+            tree
+        })
+    }
 }
 
 fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {

@@ -389,7 +389,7 @@ mod tests {
         let scratch = std::env::temp_dir().join(format!("kelvin-rt-{}", std::process::id()));
         fs::create_dir_all(&scratch).unwrap();
         for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
-            fs::copy(Path::new("D:/kelvin/ref/kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
+            fs::copy(Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
         }
         let (board, board_file) = get_board(scratch.join("pic_programmer.kicad_pcb").to_str().unwrap(), &mut reporter).expect("the demo board loads");
         let picture = trace_picture(&job, &board, &board_file, &mut reporter).expect("the ray tracer draws");

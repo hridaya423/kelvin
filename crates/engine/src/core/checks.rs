@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -12,7 +13,9 @@ use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNI
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::drc::cache::RunCaches;
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -24,6 +27,7 @@ use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schemat
 use crate::pcb::drc::marker_list::{DrcMarkers, drc_lists};
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
+use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::drc::show_matches::get_items_matching_rule;
 use crate::pcb::export::{BoardFile, DateTime, Reporter};
@@ -263,6 +267,7 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
     json!({ "title": title, "tests": tests.iter().map(|(code, text)| json!({ "code": key(*code), "text": text })).collect::<Vec<_>>() })
 }
 
+#[derive(Clone)]
 pub struct DrcInput {
     path: PathBuf,
     pub(super) board: Board,
@@ -333,6 +338,8 @@ pub struct ScopedDrc {
     drawing_sheet: DrawingSheet,
     rules: Option<String>,
     rules_file: String,
+    run_caches: Arc<RunCaches>,
+    board_uuid: Kiid,
 }
 
 impl DrcInput {
@@ -346,14 +353,36 @@ impl DrcInput {
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let settings = BoardSettings::for_board(&path, &board, project.as_ref());
-        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file }, board)
+        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default(), board_uuid: Kiid::random() }, board)
     }
 }
 
 impl ScopedDrc {
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board) {
-        let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole);
+    pub fn share_run_caches(&mut self, caches: Arc<RunCaches>) {
+        self.run_caches = caches;
+    }
+
+    pub fn run_caches(&self) -> Arc<RunCaches> {
+        self.run_caches.clone()
+    }
+
+    pub fn board_uuid(&self) -> Kiid {
+        self.board_uuid
+    }
+
+    pub fn keep_board_uuid(&mut self, board_uuid: Kiid) {
+        self.board_uuid = board_uuid;
+    }
+
+    pub fn same_source(&self, other: &ScopedDrc) -> bool {
+        self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+        let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
+        drc.state.board_uuid = self.board_uuid;
         if whole {
             drc.find_isolated_islands();
         }
@@ -365,14 +394,16 @@ impl ScopedDrc {
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
             checker.report_every_error();
             checker.skip_ignored_providers();
+            checker.share_run_caches(self.run_caches.clone());
+            checker.keep_silk_hits(silk);
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
             let mut violations = run_tests(&checker, &expr, &drc.state, options, None);
             resolve_exclusions(&mut violations, &exclusions);
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
-            use_run(&context, &checker, &violations)
+            (use_run(&context, &checker, &violations), checker.take_silk_hits())
         };
-        (result, drc.board)
+        (result.0, drc.board, drc.connectivity, result.1)
     }
 }
 

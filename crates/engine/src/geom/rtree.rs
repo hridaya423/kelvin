@@ -164,6 +164,27 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         RTree { nodes: vec![Node::new(0)], root: 0 }
     }
 
+    pub fn compacted(&self, data: impl Fn(D) -> D) -> RTree<D, E, N> {
+        let mut tree = RTree { nodes: Vec::with_capacity(self.nodes.len()), root: 0 };
+        tree.root = tree.copy_reachable(self, self.root, &data);
+        tree
+    }
+
+    fn copy_reachable(&mut self, from: &RTree<D, E, N>, node: usize, data: &impl Fn(D) -> D) -> usize {
+        let at = self.nodes.len();
+        let mut copy = from.nodes[node].clone();
+        copy.written = copy.count;
+        self.nodes.push(copy);
+        for index in 0..from.nodes[node].count as usize {
+            let link = match from.nodes[node].branch[index].link {
+                Link::Child(child) => Link::Child(self.copy_reachable(from, child as usize, data) as u32),
+                Link::Data(id) => Link::Data(data(id)),
+            };
+            self.nodes[at].branch[index].link = link;
+        }
+        at
+    }
+
     fn alloc_node(&mut self) -> usize {
         self.nodes.push(Node::new(-1));
         self.nodes.len() - 1

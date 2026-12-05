@@ -61,10 +61,9 @@ pub struct RuleReach {
     literals: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Named {
     footprints: Vec<bool>,
-    zones: Vec<bool>,
 }
 
 fn outline_layer(layer: PcbLayerId) -> bool {
@@ -102,6 +101,10 @@ impl RuleReach {
         reach
     }
 
+    pub fn reads_places(&self) -> bool {
+        self.areas || self.courtyards
+    }
+
     fn names_zone(&self, zone: &Zone) -> bool {
         let uuid = zone.uuid.to_string();
         self.areas && self.literals.iter().any(|literal| wild_compare_string(literal, &zone.name, true) || literal.eq_ignore_ascii_case(&uuid))
@@ -119,7 +122,6 @@ impl RuleReach {
     pub fn named(&self, board: &Board) -> Named {
         Named {
             footprints: board.footprints.iter().map(|footprint| self.names_footprint(footprint)).collect(),
-            zones: board.zones.iter().map(|zone| self.names_zone(zone)).collect(),
         }
     }
 }
@@ -158,6 +160,10 @@ impl Region {
         seeds.extend(board.drawings.iter().filter(|drawing| drawing_meets(board, None, drawing, &area).is_some()).map(Drawing::uuid));
         seeds.extend(board.zones.iter().filter(|zone| outline_meets(zone, &area)).map(|zone| zone.uuid));
         Region { area: Some(area), seeds, reach: vec![area] }
+    }
+
+    pub fn of_boxes(reach: Vec<Box2I>) -> Region {
+        Region { area: None, seeds: HashSet::new(), reach }
     }
 
     pub fn of_items(board: &Board, names: &Names, items: &[ItemId]) -> Region {
@@ -206,6 +212,7 @@ impl Region {
                 || reach.iter().any(|rect| rect.contains(footprint.pos))
                 || footprint.drawings.iter().any(|drawing| outline_layer(drawing.layer()))
                 || footprint.pads.iter().any(slot)
+                || footprint.zones.iter().any(|zone| zone.is_rule_area)
         };
         let mut cut = Vec::new();
         let mut cuts = |bbox: Box2I| {
@@ -224,7 +231,6 @@ impl Region {
             }
         }
         reach.append(&mut cut);
-        let zones: Vec<usize> = (0..board.zones.len()).filter(|&index| named.zones[index] || meets(&reach, &zone_bbox(&board.zones[index]))).collect();
         let mut sub = frame.clone();
         sub.footprints = (0..board.footprints.len()).filter(|&index| kept(&reach, index)).map(|index| board.footprints[index].clone()).collect();
         sub.tracks = Shared::new(board.tracks.iter().zip(track_boxes).filter(|(_, bbox)| meets(&reach, bbox)).map(|(track, _)| track.clone()).collect());
@@ -236,8 +242,8 @@ impl Region {
                 .cloned()
                 .collect(),
         );
-        sub.zones = Shared::new(zones.iter().map(|&index| board.zones[index].clone()).collect());
-        sub.zone_triangulations = board.zone_triangulations.kept(&zones);
+        sub.zones = board.zones.clone();
+        sub.zone_triangulations = board.zone_triangulations.clone();
         sub
     }
 }

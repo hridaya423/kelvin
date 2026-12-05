@@ -8,6 +8,7 @@ mod names;
 mod reference;
 mod region;
 pub mod review;
+mod scene;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -42,9 +43,7 @@ struct Slots {
     names: RevisionCache<Names>,
     drc: RevisionCache<Totals>,
     erc: RevisionCache<Totals>,
-    margin: RevisionCache<i32>,
-    clearances: RevisionCache<i32>,
-    scenes: RevisionCache<check::Scene>,
+    scenes: scene::Scenes,
     last: Mutex<Option<Arc<Report>>>,
 }
 

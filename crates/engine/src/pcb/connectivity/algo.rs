@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rayon::prelude::*;
 
@@ -19,7 +19,7 @@ use crate::pcb::pad_geom::PadShapes;
 use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
 
-use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
+use super::items::{CnCluster, CnItem, CnList, ItemId, Renumbered, ZoneLayer};
 
 const SEQUENTIAL_BELOW: usize = 64;
 
@@ -141,6 +141,13 @@ impl ItemMap {
         self.contains_key(item).then(|| self.entry_mut(*item).take()).flatten()
     }
 
+    fn renumber(&mut self, items: &[Option<ItemId>]) {
+        let entries = self.pads.iter_mut().flatten().chain(&mut self.tracks).chain(&mut self.zones).chain(&mut self.shapes);
+        for ids in entries.flatten() {
+            *ids = ids.iter().filter_map(|&id| items[id]).collect();
+        }
+    }
+
     pub fn push(&mut self, item: ItemRef, id: ItemId) {
         self.entry_mut(item).get_or_insert_with(Vec::new).push(id);
     }
@@ -176,12 +183,14 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
     settled: bool,
     unsettled: Vec<ItemId>,
+    zone_nets_for_every_via: bool,
+    pairs_as_built: bool,
 }
 
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 
 #[derive(Default)]
-pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
+pub struct ZoneTriangulations(RwLock<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
 
 fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
     source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
@@ -193,16 +202,7 @@ fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
 
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
-        ZoneTriangulations(Mutex::new(self.0.lock().expect("no thread panics while it holds the zone triangulations").clone()))
-    }
-}
-
-impl ZoneTriangulations {
-    pub fn kept(&self, zones: &[usize]) -> ZoneTriangulations {
-        let renumbered: HashMap<usize, usize> = zones.iter().enumerate().map(|(new, &old)| (old, new)).collect();
-        let all = self.0.lock().expect("no thread panics while it holds the zone triangulations");
-        let kept = all.iter().filter_map(|(&(zone, layer), entry)| renumbered.get(&zone).map(|&new| ((new, layer), entry.clone()))).collect();
-        ZoneTriangulations(Mutex::new(kept))
+        ZoneTriangulations(RwLock::new(self.0.read().expect("no thread panics while it holds the zone triangulations").clone()))
     }
 }
 
@@ -220,7 +220,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.0;
     let cached = cache
-        .lock()
+        .read()
         .expect("no thread panics while it holds the zone triangulations")
         .get(&(zone, layer))
         .filter(|(source, _, _)| same_outlines(source, outlines))
@@ -231,7 +231,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
     let mut poly = board.zones[zone].fill_poly_set(layer);
     poly.cache_triangulation(true, false);
     let entry = (Arc::new(poly), ZoneLayers::default());
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
+    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
     entry
 }
 
@@ -245,12 +245,12 @@ fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<Zo
 
 pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>) {
     let cache = &board.zone_triangulations.0;
-    if cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
+    if cache.read().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
         return;
     }
     let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
     poly.cache_triangulation(true, false);
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
+    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
 }
 
 fn is_teardrop(zone: &Zone) -> bool {
@@ -313,6 +313,56 @@ impl ConnectivityAlgo {
 
     pub fn clear_dirty_flags(&mut self) {
         self.dirty_nets.iter_mut().for_each(|d| *d = false);
+    }
+
+    pub fn renumber_when_mostly_deleted(&mut self) -> Option<Renumbered> {
+        let renumbered = self.list.renumber_when_mostly_deleted()?;
+        Some(self.renumbered(renumbered))
+    }
+
+    pub fn renumber_in_build_order(&mut self, board: &Board) -> Option<Renumbered> {
+        self.list.remove_invalid_items();
+        let pads = board.footprints.iter().enumerate().flat_map(|(fi, footprint)| (0..footprint.pads.len()).map(move |pi| ItemRef::Pad { footprint: fi as u32, pad: pi as u32 }));
+        let parents = (0..board.zones.len())
+            .map(|zi| ItemRef::Zone(zi as u32))
+            .chain((0..board.tracks.len()).map(|ti| ItemRef::Track(ti as u32)))
+            .chain(pads)
+            .chain((0..board.drawings.len()).map(|di| ItemRef::Shape(di as u32)));
+        let order: Vec<ItemId> = parents.flat_map(|parent| self.item_entry(parent).iter().copied()).collect();
+        if order.len() != self.list.order.len() {
+            return None;
+        }
+        let renumbered = self.list.renumber_in(order);
+        Some(self.renumbered(renumbered))
+    }
+
+    fn renumbered(&mut self, renumbered: Renumbered) -> Renumbered {
+        self.item_map.renumber(&renumbered.items);
+        for cluster in self.conn_clusters.iter_mut().chain(&mut self.ratsnest_clusters) {
+            cluster.renumber(&renumbered.items);
+        }
+        self.unsettled = self.unsettled.iter().filter_map(|&id| renumbered.items[id]).collect();
+        renumbered
+    }
+
+    fn give_zone_nets_to_every_via(&mut self, board: &mut impl NetTarget) {
+        let items = &self.list.items;
+        let vias: Vec<(ItemId, Vec<i32>)> = self
+            .list
+            .order
+            .iter()
+            .filter(|&&id| items[id].valid() && items[id].kicad_type == PCB_VIA_T && items[id].can_change_net())
+            .filter(|&&id| !items[id].connected_items().is_empty() && items[id].connected_items().iter().all(|&c| items[c].kicad_type == PCB_ZONE_T))
+            .map(|&id| (id, items[id].connected_items().iter().map(|&c| items[c].net()).collect()))
+            .collect();
+        for (id, zone_nets) in vias {
+            let parent = self.list.items[id].parent;
+            let existing = board.board().item_net(parent);
+            if !zone_nets.contains(&existing) {
+                self.net_changes.push((parent, existing));
+                self.set_parent_net(board, parent, zone_nets.into_iter().min().unwrap_or(i32::MAX));
+            }
+        }
     }
 
     pub fn net_count(&self) -> usize {
@@ -572,6 +622,10 @@ impl ConnectivityAlgo {
 
     fn link(&self, board: &Board, item: ItemId, candidate: ItemId) -> Option<Link> {
         let items = &self.list.items;
+        let (item, candidate) = match self.pairs_as_built && candidate < item && !items[candidate].dirty() {
+            true => (candidate, item),
+            false => (item, candidate),
+        };
         let (ci, mi) = (&items[candidate], &items[item]);
         if !ci.valid() || !mi.valid() {
             return None;
@@ -757,12 +811,28 @@ impl ConnectivityAlgo {
         self.settled = false;
     }
 
+    pub fn take_nets_from(&mut self, board: &Board) {
+        for &id in &self.list.order {
+            if self.list.items[id].valid() {
+                let net = board.item_net(self.list.items[id].parent);
+                self.list.items[id].set_net(net);
+            }
+        }
+        self.net_changes.clear();
+        self.settled = false;
+        self.zone_nets_for_every_via = true;
+        self.pairs_as_built = true;
+    }
+
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
         self.update_jumper_pads(board.board());
         let mut seeds = self.change_seeds();
         let changes_before = self.net_changes.len();
         if self.list.is_dirty() {
             self.search_connections(board);
+        }
+        if std::mem::take(&mut self.zone_nets_for_every_via) && !self.keep_nets {
+            self.give_zone_nets_to_every_via(board);
         }
         for &(parent, _) in &self.net_changes[changes_before..] {
             seeds.extend_from_slice(self.item_entry(parent));

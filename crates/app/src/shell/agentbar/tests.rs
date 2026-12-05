@@ -318,7 +318,7 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
     assert_eq!(now.0.x - was.0.x, 25_400, "the box moves 2.54 mm right: {was:?} to {now:?}");
     assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

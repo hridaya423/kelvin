@@ -489,6 +489,46 @@ fn an_updated_scene_follows_a_net_that_reaches_along_a_netless_chain() {
     assert_eq!(far_net.map(|net| board.net_name(net).to_owned()).as_deref(), Some("GND"), "the commit gives the far track its net, so the scene sees it as changed");
 }
 
+fn misnetted(engine: &Engine, track: crate::kiid::Kiid, net: i32) -> super::scene::Input {
+    use crate::pcb::track::BoardTrack;
+    let mut input = engine.ax().scene_input().unwrap();
+    let mut board = (*input.board).clone();
+    for item in board.tracks.iter_mut().filter(|item| item.uuid() == track) {
+        match item {
+            BoardTrack::Track(segment) => segment.net = net,
+            BoardTrack::Via(via) => via.net = net,
+        }
+    }
+    input.template = crate::core::checks::DrcInput::with_board(engine, board.clone()).unwrap();
+    input.board = std::sync::Arc::new(board);
+    input
+}
+
+#[test]
+fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
+    use super::scene::Scene;
+    use crate::pcb::track::BoardTrack;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let start = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert_eq!(start.renetted_items(), Vec::new());
+    let board = engine.ax().board().unwrap();
+    let track = board.tracks.iter().find_map(|track| match track {
+        BoardTrack::Track(segment) if board.net_name(segment.net) == "VCC" => Some(segment.uuid),
+        _ => None,
+    }).expect("pic_programmer routes VCC");
+    let gnd = board.nets.iter().position(|net| net == "GND").expect("pic_programmer has GND") as i32;
+
+    let wrong = Scene::of(misnetted(&engine, track, gnd), Some(&start));
+    assert!(wrong.renetted_items().contains(&track), "connectivity gives the track its pad's net back: {:?}", wrong.renetted_items());
+    let reused = Scene::of(misnetted(&engine, track, gnd), Some(&wrong));
+    assert_eq!((reused.dirty(), reused.renetted_items()), (Some(0), wrong.renetted_items()));
+    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["C1"], "dx": 0.3, "dy": 0.2 } }]));
+    let updated = Scene::of(misnetted(&engine, track, gnd), Some(&reused));
+    assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{updated:?}");
+    assert!(updated.renetted_items().contains(&track));
+    assert_eq!(markers(&updated), markers(&Scene::of(misnetted(&engine, track, gnd), None)));
+}
+
 #[test]
 fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
     use super::scene::Scene;

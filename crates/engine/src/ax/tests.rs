@@ -459,15 +459,20 @@ fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
 fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
     use super::scene::Scene;
     let mut engine = Engine::open(&qa("component_classes")).unwrap();
-    let outline = |scene: &Scene| -> Vec<Vec<crate::kiid::Kiid>> { scene.global.iter().chain(&scene.local).filter(|found| found.code == "invalid_outline").map(|found| found.uuids.clone()).collect() };
+    let outline = |scene: &Scene| -> Vec<(i32, i32, Vec<crate::kiid::Kiid>)> { scene.global.iter().chain(&scene.local).filter(|found| found.code == "invalid_outline").map(|found| (found.position.x, found.position.y, found.uuids.clone())).collect() };
+    let spots = |scene: &Scene| -> Vec<(i32, i32)> { outline(scene).into_iter().map(|(x, y, _)| (x, y)).collect() };
+    let ids = |scene: &Scene| -> Vec<Vec<crate::kiid::Kiid>> { outline(scene).into_iter().map(|(_, _, uuids)| uuids).collect() };
     let base = Scene::of(engine.ax().scene_input().unwrap(), None);
     assert_eq!(outline(&base).len(), 1);
-    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["R3"], "dx": 0.3, "dy": 0.2 } }]));
-    let moved = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
-    assert_eq!(outline(&moved), outline(&base));
+    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": [40.0, 30.0], "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]));
+    let added = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+    assert_eq!(added.dirty().map(|boxes| boxes > 0), Some(true));
+    assert_eq!(spots(&added), spots(&Scene::of(engine.ax().scene_input().unwrap(), None)));
+    assert_ne!(spots(&added), spots(&base));
+    assert_eq!(ids(&added), ids(&base));
     edited(&mut engine, serde_json::json!([{ "command": "constraints.set", "args": { "min_clearance": 0.15 } }]));
-    let ruled = Scene::of(engine.ax().scene_input().unwrap(), Some(&moved));
-    assert_eq!(outline(&ruled), outline(&base));
+    let ruled = Scene::of(engine.ax().scene_input().unwrap(), Some(&added));
+    assert_eq!(ids(&ruled), ids(&base));
 }
 
 #[test]

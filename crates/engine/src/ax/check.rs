@@ -163,7 +163,8 @@ pub(super) const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::CopperSliver,
 ];
 
-pub(super) const GLOBAL_CODES: [DrcCode; 9] = [
+pub(super) const GLOBAL_CODES: [DrcCode; 10] = [
+    DrcCode::InvalidOutline,
     DrcCode::DanglingTrack,
     DrcCode::DanglingVia,
     DrcCode::TrackNotCenteredOnVia,

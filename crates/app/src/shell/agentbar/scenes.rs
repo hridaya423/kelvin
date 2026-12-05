@@ -31,6 +31,10 @@ pub fn empty(s: &mut State) {
     opened(s, Vec::new());
 }
 
+pub fn no_project(s: &mut State) {
+    opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
+}
+
 pub fn bar(s: &mut State) {
     s.set_view(View::Board);
     opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
@@ -76,7 +80,15 @@ pub fn waiting(s: &mut State) {
     opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
     let waiter = if cfg!(windows) { Launch { program: "powershell".into(), args: vec!["-NoProfile".into(), "-Command".into(), "Start-Sleep 600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new() } } else { Launch { program: "sleep".into(), args: vec!["600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new() } };
     let Ok(process) = Process::start(&waiter, &std::env::temp_dir(), None) else { return };
-    s.agent_bar.conversation.turns = vec![turn("Move U2 3 mm right so its capacitor fits", &["summary", "find  kind part, ref U2", "edit  item.move U2"], "", Outcome::Running)];
+    s.agent_bar.conversation.turns = vec![
+        turn(
+            "Review the power and decoupling",
+            &["summary", "check  review"],
+            "Only C1 (100 \u{b5}F) bridges VCC to GND, 33 mm from U2. Every chip lacks a local 100 nF capacitor; I would add one beside pin 14 of U2 and pin 4 of U1.",
+            Outcome::Answered,
+        ),
+        turn("Move U2 3 mm right so its capacitor fits", &["summary", "find  kind part, ref U2", "edit  item.move U2"], "", Outcome::Running),
+    ];
     s.agent_bar.running = Some(Running { process, run: "scene".into(), started: s.ui.now, sessions: vec![1], reader_done: false });
     let Some((calls, asked)) = move_u2(s) else { return };
     proposed(s, calls, asked);
@@ -105,11 +117,35 @@ pub fn removed(s: &mut State) {
     proposed(s, vec![Call { command: "item.delete".into(), args: json!({ "ids": [track.clone()] }) }], vec![Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }]);
 }
 
-pub fn stale(s: &mut State) {
-    let Some((calls, asked)) = move_u2(s) else { return };
-    proposed(s, calls, asked);
+fn user_deletes_u2(s: &mut State) {
     let Some(u2) = part(s, "U2") else { return };
     if let Some(engine) = s.engine.as_mut() {
         let _ = engine.apply(Transaction { label: "user delete".into(), author: Author::Human, calls: vec![Call { command: "item.delete".into(), args: json!({ "ids": [u2] }) }] });
     }
+}
+
+fn tick_until(s: &mut State, done: impl Fn(&State) -> bool) {
+    let started = std::time::Instant::now();
+    while !done(s) && started.elapsed().as_secs() < 30 {
+        s.agent_events();
+        std::thread::yield_now();
+    }
+}
+
+pub fn stale(s: &mut State) {
+    let Some((calls, asked)) = move_u2(s) else { return };
+    proposed(s, calls, asked);
+    tick_until(s, |s| s.agents.ghost.is_some());
+    user_deletes_u2(s);
+    tick_until(s, |s| s.agents.ghost.as_ref().is_some_and(|ghost| ghost.stale.is_some()));
+}
+
+pub fn stale_before_the_ghost(s: &mut State) {
+    let Some((calls, asked)) = move_u2(s) else { return };
+    proposed(s, calls, asked);
+    tick_until(s, |s| s.agents.proposing.is_none());
+    user_deletes_u2(s);
+    s.agents.ghost = None;
+    s.agents.ghost_job = None;
+    tick_until(s, |s| s.agents.ghost.is_some());
 }

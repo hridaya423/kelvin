@@ -32,6 +32,19 @@ pub(super) fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
     rt
 }
 
+pub(super) fn tab_and_return(rt: &mut rune::Runtime<State>, key: &str) {
+    let press = |rt: &mut rune::Runtime<State>, pressed| {
+        rt.key(rune::KeyEvent { key: pressed, mods: rune::Mods::default() });
+        rt.frame(1.0 / 60.0);
+    };
+    let reached = (0..200).any(|_| {
+        press(rt, rune::Key::Tab);
+        rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && e.focused)
+    });
+    assert!(reached, "Tab reaches {key}");
+    press(rt, rune::Key::Enter);
+}
+
 pub(super) fn rect_of(rt: &rune::Runtime<State>, key: &str) -> [f32; 4] {
     rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is on screen")).rect
 }

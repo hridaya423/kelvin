@@ -371,7 +371,7 @@ impl State {
 
     pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
-        let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H + super::agentbar::covered_below(self)));
+        let (top, bottom) = ((edge + f64::from(space::CONTROL)).max(f64::from(super::agentbar::covered_above(self))), f64::from(space::STATUS_H + super::agentbar::covered_below(self)));
         if !self.ui.panels {
             return [0.0, top, 0.0, bottom];
         }

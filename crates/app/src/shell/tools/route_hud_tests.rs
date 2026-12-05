@@ -148,3 +148,10 @@ fn the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_n
     around(&s, hud(&s), &meter, V2::new(cursor.x + 100_000_000, cursor.y), &[]);
     assert_ne!(hud(&s).pads.borrow().around, read, "a new neighbourhood reads the pads near it");
 }
+
+#[test]
+fn the_card_counts_the_newer_floating_panels_as_obstacles() {
+    for key in ["agent-bar", "assembly", "plugin", "ghost-drc", "sync", "bom"] {
+        assert!(FLOATING.contains(&key), "{key}");
+    }
+}

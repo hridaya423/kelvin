@@ -145,6 +145,8 @@ Test runs of the final critic round (PC, release, drive C):
 - Minor 4 (`81951f4b8`): a quit refused because this tab is busy toasts "Kelvin did not quit · <tab> has unsaved changes. <why>".
 - 960x640 (`88c7b4c10`): tab chips keep at least 112 pt (about 10 characters), the rest go behind "+N"; the Layers list scrolls in whole rows, so its last row is not cut by the BOM drawer; the right column reserves the measured height of the toast stack, so wrapped toasts no longer cover the Checks chip.
 - Follow-up row: Python scripts started outside Kelvin talk to the shown tab (IPC is per app, not per tab).
+- PC at `88c7b4c10`: `workspace::` 45 passed (29 lane tests, the critic's 15, the quit test); engine `core::sync` 9 passed. Mac: engine `core::sync::check` 8 passed, `xtask comments` 0 forbidden.
+- Renders (PC release, `critic/scenes8.sh`, tabs, bom, circuit x light, dark x 1440, 960; `~/kelvin-build/tmp-workspace/snaps-r8/`), judged: at 960 the tabs read "pic_p…mmer", "ecc83-pp" and "+1"; the Layers panel ends cleanly on the Technical row above the BOM drawer; the Checks chip sits fully above the three toasts, the inspector shortens instead. 1440 is unchanged.
 
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 

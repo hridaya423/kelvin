@@ -405,3 +405,18 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_new_tab_reaches_agents_on_the_windows_port() {
+    let (mut s, dir) = with_bar("tab-port");
+    let port = s.agents.port;
+    crate::shell::workspace::park_and_add(&mut s);
+    s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
+    s.agent_bar.home = Some(Home::in_folder(&dir, vec![dir.join("bin")], Some(dir.join("no-kelvin-here"))));
+    assert_eq!(s.agents.port, port, "the new tab knows the port the window listens on");
+    agentbar_toggle(&mut s);
+    ask(&mut s, "say hi");
+    stop(&mut s);
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+}

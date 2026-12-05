@@ -5,7 +5,9 @@
  * arrow function also works). All calls are synchronous. There are no imports, files, network
  * or timers. All lengths are integers in nanometres: write mm(1.5), read toMm(x).
  * The y axis points down. Every run is one undo step; a script that throws changes nothing.
- * The facade calls (summary, find, near, drc.local) and apply speak millimetres and names, as the MCP tools do.
+ * The facade calls (summary, find, near, drc.local) take millimetres and names, as the MCP tools do.
+ * apply and query take names and ids; a length there is a whole number of nanometres (schematic
+ * units of 100 nm on a sheet), mm(1.27), or a string with its unit ("1.27mm"). A fraction is refused.
  * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
  * 32 KB of logs. A result over 24 KB comes back cut, with its size.
@@ -171,8 +173,7 @@ declare namespace kelvin {
    * If one call of the list fails, none of the list applies and a KelvinError is thrown.
    * With preview the diff is returned and nothing changes.
    * apply("item.move", {ids: [id], dx: mm(1)}) is short for one call.
-   * Arguments are read as in the edit tool: ids or names (U1, U1.3, id:<uuid>), lengths in mm or with a unit ("10mil").
-   * A whole number of 1,000 or more in a length is read as nanometres, so the values of items() and footprints() pass as they are.
+   * Arguments are read as in the edit tool: ids or names (U1, U1.3, id:<uuid>), lengths as whole nanometres or with a unit ("10mil").
    */
   function apply(calls: Call | Call[], options?: { preview?: boolean }): Applied;
   function apply(command: string, args: object, options?: { preview?: boolean }): Applied;

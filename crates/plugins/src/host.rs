@@ -280,7 +280,8 @@ impl Host<'_> {
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
         }
-        let args = if query.args.is_null() { json!({}) } else { query.args };
+        let given = if query.args.is_null() { json!({}) } else { query.args };
+        let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;
         self.engine.query(op.name, &args).map_err(|error| {
             let cause = error.to_string();
             let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
@@ -315,10 +316,7 @@ impl Host<'_> {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
-        let calls = self.engine.ax().resolve_script(&apply.calls).map_err(|error| {
-            let fault = serde_json::to_value(error.error).ok().and_then(|fault| fault.as_str().map(str::to_owned)).unwrap_or_else(|| "bad argument".to_owned());
-            Failure::new(&fault, error.target.unwrap_or_else(|| "kelvin.apply".to_owned()), error.cause, error.hint)
-        })?;
+        let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
         let mark = self.state.draft.mark();
         let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {
             let cause = error.error.to_string();
@@ -366,6 +364,11 @@ impl Host<'_> {
             .collect();
         Ok(json!({ "closed": closed, "polygons": polygons }))
     }
+}
+
+fn script_failure(error: kelvin_engine::ax::AxError, call: &str) -> Failure {
+    let fault = serde_json::to_value(error.error).ok().and_then(|fault| fault.as_str().map(str::to_owned)).unwrap_or_else(|| "bad argument".to_owned());
+    Failure::new(&fault, error.target.unwrap_or_else(|| call.to_owned()), error.cause, error.hint)
 }
 
 fn argument_hint(cause: &str, args: &Value) -> Option<String> {

@@ -55,53 +55,58 @@ pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Cal
                     &call.command,
                 ));
             };
-            let args = resolve_args(engine, names, def.description, def.args, side_of(&call.command), &call.args).map_err(|error| at_call(error, index, &call.command))?;
+            let side = side_of(&call.command);
+            let args = whole_lengths(def.description, def.args, side, &call.args)
+                .and_then(|args| resolve_args(engine, names, def.description, def.args, side, &args))
+                .map_err(|error| at_call(error, index, &call.command))?;
             Ok(Call { command: call.command.clone(), args })
         })
         .collect()
-}
-
-const SMALLEST_LENGTH_IN_UNITS: i64 = 1000;
-
-fn units_kept(value: &Value, nm_per_unit: i64) -> Value {
-    match value {
-        Value::Number(number) => match number.as_i64() {
-            Some(units) if units.abs() >= SMALLEST_LENGTH_IN_UNITS => Value::String(format!("{}nm", units * nm_per_unit)),
-            _ => value.clone(),
-        },
-        Value::Array(items) => Value::Array(items.iter().map(|item| units_kept(item, nm_per_unit)).collect()),
-        _ => value.clone(),
-    }
-}
-
-fn script_args(call: &Call) -> Value {
-    let (Some(def), Value::Object(given)) = (find_command(&call.command), &call.args) else { return call.args.clone() };
-    let schematic = side_of(&call.command) == Side::Schematic;
-    let mut args = given.clone();
-    for arg in def.args {
-        let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
-        let nm_per_unit = match measure(def.description, arg, schematic) {
-            Measure::Raw => continue,
-            Measure::Sch => 100,
-            Measure::Nm => 1,
-        };
-        if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
-            *value = units_kept(value, nm_per_unit);
-        }
-    }
-    Value::Object(args)
-}
-
-pub fn resolve_script(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Call>, AxError> {
-    let kept: Vec<Call> = calls.iter().map(|call| Call { command: call.command.clone(), args: script_args(call) }).collect();
-    resolve(engine, names, &kept)
 }
 
 pub fn resolve_query(engine: &Engine, names: &Names, name: &str, args: &Value) -> Result<Value, AxError> {
     let Some(def) = find_query(name) else {
         return Err(unknown_name(AxError::new(Fault::NotFound, Some(name), "no engine query has this name", ""), name, "query"));
     };
-    resolve_args(engine, names, def.description, def.args, side_of(name), args)
+    let side = side_of(name);
+    let args = whole_lengths(def.description, def.args, side, args)?;
+    resolve_args(engine, names, def.description, def.args, side, &args)
+}
+
+fn whole_lengths(about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Result<Value, AxError> {
+    let Value::Object(given) = given else { return Ok(given.clone()) };
+    let mut args = given.clone();
+    for arg in defs {
+        let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
+        let nm_per_unit = match measure(about, arg, side == Side::Schematic) {
+            Measure::Raw => continue,
+            Measure::Sch => 100,
+            Measure::Nm => 1,
+        };
+        if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
+            *value = whole_length(value, nm_per_unit, arg.name)?;
+        }
+    }
+    Ok(Value::Object(args))
+}
+
+fn whole_length(value: &Value, nm_per_unit: i64, name: &str) -> Result<Value, AxError> {
+    let in_mm = |number: &str| match nm_per_unit {
+        1 => format!("write mm({number}) in a script, or \"{number}mm\""),
+        _ => format!("write \"{number}mm\""),
+    };
+    match value {
+        Value::Number(number) => {
+            let whole = number.as_i64().or_else(|| number.as_f64().filter(|float| float.fract() == 0.0 && float.abs() < 1e15).map(|float| float as i64));
+            match whole.and_then(|units| units.checked_mul(nm_per_unit)) {
+                Some(nm) => Ok(Value::String(format!("{nm}nm"))),
+                None => Err(AxError::argument(name, format!("{number} is not a whole number of {}", if nm_per_unit == 1 { "nanometres" } else { "schematic units (100 nm)" }), in_mm(&number.to_string()))),
+            }
+        }
+        Value::String(text) if text.trim().parse::<f64>().is_ok() => Err(AxError::argument(name, format!("{text:?} has no unit"), in_mm(text.trim()))),
+        Value::Array(items) => items.iter().map(|item| whole_length(item, nm_per_unit, name)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+        _ => Ok(value.clone()),
+    }
 }
 
 fn at_call(mut error: AxError, index: usize, command: &str) -> AxError {

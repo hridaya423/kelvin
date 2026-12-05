@@ -72,21 +72,40 @@ fn a_script_sees_its_own_writes_and_is_one_undo_step() {
 }
 
 #[test]
-fn apply_reads_names_and_mm_as_edit_does_and_keeps_nanometres_from_reads() {
+fn apply_and_query_read_whole_numbers_as_nanometres_and_mm_only_with_a_unit() {
     let mut engine = engine("dialect");
     let moved = value(go(
         &mut engine,
         r#"const r = kelvin.footprint("R1");
-kelvin.apply("item.move", {ids: ["R1"], dx: 1.27});
+kelvin.apply("item.move", {ids: ["R1"], dx: "1.27mm"});
 kelvin.apply("item.move", {ids: [r.id], dx: 1270000});
-kelvin.apply("item.move", {ids: ["R1"], dy: 2});
+kelvin.apply("item.move", {ids: ["R1"], dx: 500, dy: mm(2)});
 const after = kelvin.footprint("R1");
 return [after.x - r.x, after.y - r.y];"#,
         Mode::Apply,
     ));
-    assert_eq!(moved, json!([2_540_000, 2_000_000]));
+    assert_eq!(moved, json!([2_540_500, 2_000_000]));
+    let fraction = error(go(&mut engine, r#"kelvin.apply("item.move", {ids: ["R1"], dx: 1.27})"#, Mode::Apply));
+    assert!(fraction.contains("not a whole number") && fraction.contains("mm(1.27)"), "{fraction}");
+    let bare = error(go(&mut engine, r#"kelvin.apply("item.move", {ids: ["R1"], dx: "1.27"})"#, Mode::Apply));
+    assert!(bare.contains("has no unit"), "{bare}");
     let unknown = error(go(&mut engine, r#"kelvin.apply("item.move", {ids: ["R9"], dx: 1})"#, Mode::Apply));
     assert!(unknown.contains("R9"), "{unknown}");
+    let point = error(go(&mut engine, r#"kelvin.query("board.select_point", {point: [110.49, 78.867]})"#, Mode::Apply));
+    assert!(point.contains("not a whole number") && point.contains("mm(110.49)"), "{point}");
+    value(go(&mut engine, r#"kelvin.query("board.select_point", {point: ["110.49mm", "112.4mm"], pixel: 1000})"#, Mode::Apply));
+}
+
+#[test]
+fn align_to_grid_snaps_a_part_700_nm_off_the_grid() {
+    let mut engine = engine("align-to-grid");
+    value(go(&mut engine, r#"kelvin.apply("item.move", {ids: ["R1"], dx: 360700, dy: 0})"#, Mode::Apply));
+    assert_eq!(value(go(&mut engine, r#"kelvin.footprint("R1").x"#, Mode::Apply)), json!(110_490_700));
+    let plugin = Plugin::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/align-to-grid"), Scope::User).unwrap();
+    let params = json!({ "refs": "R1", "grid_mm": 1.27, "move_routed": false, "keep_rules": false, "refill": false });
+    let invocation = Invocation { params: params.as_object().unwrap(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    value(Runner::default().run(&mut engine, &plugin, invocation).unwrap());
+    assert_eq!(value(go(&mut engine, r#"kelvin.footprint("R1").x"#, Mode::Apply)), json!(110_490_000));
 }
 
 #[test]

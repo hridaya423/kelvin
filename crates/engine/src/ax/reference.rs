@@ -34,23 +34,21 @@ pub fn engine_docs() -> Vec<Doc> {
 fn doc(name: &str, via: &'static str, about: &str, args: &[ArgDef]) -> Doc {
     let mut seen = std::collections::HashSet::new();
     let args = args.iter().filter(|def| seen.insert(def.name)).map(|def| arg(def, about, schematic_side(name))).collect();
-    Doc { name: name.to_owned(), via, about: in_mm(&squash(about)), args }
+    Doc { name: name.to_owned(), via, about: in_units(&squash(about), schematic_side(name)), args }
 }
 
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn in_mm(text: &str) -> String {
-    [(" in schematic units (100 nm)", " in mm"), ("in schematic units", "in mm"), ("in internal units", "in mm"), (", in nanometres", ", in mm"), ("in nanometres", "in mm"), ("Lengths are in nanometres", "Lengths are in mm")]
-        .into_iter()
-        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+fn in_units(text: &str, schematic: bool) -> String {
+    text.replace("in internal units", if schematic { "in schematic units (100 nm)" } else { "in nanometres" })
 }
 
-fn default_in_mm(default: &str, unit: Measure) -> String {
+fn default_with_mm(default: &str, unit: Measure) -> String {
     match (unit, default.parse::<f64>()) {
-        (Measure::Nm, Ok(value)) => format!("{}", value / 1e6),
-        (Measure::Sch, Ok(value)) => format!("{}", value / 1e4),
+        (Measure::Nm, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e6),
+        (Measure::Sch, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e4),
         _ => default.to_owned(),
     }
 }
@@ -82,8 +80,8 @@ fn arg(def: &ArgDef, about: &str, schematic: bool) -> DocArg {
         (false, None) => "optional",
     };
     let about = match def.default {
-        Some(default) => format!("{} Default {}.", in_mm(&squash(def.description)), default_in_mm(default, unit)),
-        None => in_mm(&squash(def.description)),
+        Some(default) => format!("{} Default {}.", in_units(&squash(def.description), schematic), default_with_mm(default, unit)),
+        None => in_units(&squash(def.description), schematic),
     };
     DocArg { name: def.name.to_owned(), kind, need, about }
 }

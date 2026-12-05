@@ -78,7 +78,7 @@ def main():
         calls.append(("check", {"review": True}))
     if move:
         calls.append(("find", {"kind": "part", "ref": move.group(1)}))
-        calls.append(("edit", {"calls": [{"command": "item.move", "args": {"ids": [move.group(1)], "dx": float(move.group(2))}}]}))
+        calls.append(("edit", {"calls": [{"command": "item.move", "args": {"ids": [move.group(1)], "dx": move.group(2) + "mm"}}]}))
     said = []
     for tool, args in calls:
         if "slow" in prompt:

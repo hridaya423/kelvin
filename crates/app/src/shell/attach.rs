@@ -820,7 +820,7 @@ mod tests {
         s.install(open::open(&project, s.look(), None).unwrap());
         s.agents.sessions.push((1, "Probe".into(), 0.0));
         let start = u1_x(&s);
-        let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }));
+        let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
         let engine = s.engine.as_mut().unwrap();
         let uuid = engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part("U1").unwrap() as usize].uuid;
         engine.apply(Transaction { label: "user move".into(), author: Author::Human, calls: vec![Call { command: "item.move".into(), args: json!({ "ids": [uuid.to_string()], "dx": 5_000_000 }) }] }).unwrap();
@@ -849,7 +849,7 @@ mod tests {
         s.agents.sessions.push((1, "Probe".into(), 0.0));
         assert!(text(&ask(&mut s, "check", json!({}))).contains("warnings:"));
         assert!(text(&ask(&mut s, "render", json!({ "violation": 1 }))).contains("view: board"));
-        let waiting = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }));
+        let waiting = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
         assert!(s.agents.pending.is_some());
         s.install(open::open(&second, s.look(), None).unwrap());
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
@@ -914,7 +914,7 @@ mod tests {
         s.agents.events = Some(events);
         send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
         let (reply, _answer) = channel();
-        send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": 1 } }] }), reply }).unwrap();
+        send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }), reply }).unwrap();
         s.agent_events();
         previewed(&mut s);
         assert!(s.agents.pending.is_some() && s.doc.agent.proposal.is_some());

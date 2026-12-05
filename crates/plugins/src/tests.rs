@@ -758,6 +758,14 @@ fn a_link_in_the_project_leads_no_write_outside_it() {
 }
 
 #[test]
+fn a_headless_run_that_only_sets_variants_keeps_them() {
+    let mut engine = engine("variants-apply");
+    let kept = go(&mut engine, "kelvin.apply('board.set_variants', {variants: [{name: 'Lite', description: ''}], current: 'Lite'})", Mode::Apply);
+    assert!(kept.result.is_ok(), "{:?}", kept.result);
+    assert_eq!(engine.design().pcb().current_variant, "Lite");
+}
+
+#[test]
 fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
     let mut engine = engine("gate-park");
     let folder = engine.design().dir.clone();
@@ -768,8 +776,9 @@ fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
 
     let before = listed(&folder);
     let variants = "kelvin.apply('board.set_variants', {variants: [{name: 'Lite', description: ''}], current: 'Lite'})";
-    let unlisted = go(&mut engine, variants, Mode::Park);
-    assert!(unlisted.result.is_ok() && unlisted.diff.is_empty(), "an edit that the diff does not list still holds the run's files back");
+    let proposed = go(&mut engine, variants, Mode::Park);
+    assert!(proposed.parked.is_some() && proposed.diff.modified.iter().any(|change| change.id == "variants"), "{:?}", proposed.diff);
+    assert_eq!(engine.design().pcb().current_variant, "");
     let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", variants];
     for edit in edits {
         for call in &SIDE_EFFECTS[..6] {

@@ -487,6 +487,65 @@ mod tests {
     }
 
     #[test]
+    fn released_targets_keep_only_the_shown_picture_which_stays_up_until_a_redraw_with_the_same_pixels() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        for mirror in [false, true] {
+            let mut scene = busy_scene(mirror);
+            let mut headless = Headless::new().expect("a GPU");
+            headless.rgba(&mut scene, &camera, size, false);
+            let shown = headless.rgba(&mut scene, &camera, size, false);
+            let held = headless.renderers[0].1.memory();
+            assert_eq!(held.coverage, [size.0, size.1, 2], "five layers take two slices");
+            let board = u64::from(size.0 * size.1 * 4);
+            for full_ms in [0.0, 40.0] {
+                let renderer = &mut headless.renderers[0].1;
+                renderer.release_targets();
+                renderer.set_full_draw_ms(full_ms);
+                let parked = renderer.memory();
+                assert_eq!((parked.coverage_bytes(), parked.targets), (0, board), "one board picture stays: {parked:?}");
+                assert!(parked.buffers > 0 && parked.buffers <= held.buffers, "the scene buffers stay: {parked:?} against {held:?}");
+                let returned = draw_frames(&headless.device, &headless.queue, &mut headless.renderers[0].1, Frames::Shared(&scene), &[camera], size, false, None, false);
+                assert_eq!(differ(&shown, &returned), 0, "the first frame after a release shows the picture, mirror {mirror}, full draw {full_ms} ms");
+                let redrawn = headless.rgba(&mut scene, &camera, size, false);
+                assert_eq!(headless.renderers[0].1.memory().coverage, held.coverage);
+                assert_eq!(differ(&shown, &redrawn), 0, "pixels that differ after the redraw, mirror {mirror}, full draw {full_ms} ms");
+            }
+        }
+    }
+
+    #[test]
+    fn scene_passes_given_stamps_report_the_gpu_span_of_a_drawn_frame() {
+        use crate::renderer::{PassStamps, stamp_span};
+        let (device, queue) = headless_device();
+        let scene = busy_scene(false);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let stamps = std::sync::Arc::new(PassStamps::new(&device, 128));
+        let mut renderer = Renderer::new(&device);
+        renderer.upload(&device, &queue, &scene);
+        renderer.stamp_passes(Some(stamps.clone()));
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stamp test") });
+        renderer.render_layers(&device, &queue, &mut encoder, &scene, &camera, (120, 80));
+        renderer.stamp_passes(None);
+        let used = stamps.used();
+        assert!(used >= 6 && used <= 128, "two coverage slices, the highlight and the paint pass each take a pair: {used}");
+        let bytes = u64::from(used) * 8;
+        let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some("stamp test"), size: bytes, usage, mapped_at_creation: false });
+        let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        encoder.resolve_query_set(stamps.queries(), 0..used, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, bytes);
+        queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map the stamps"));
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the stamped frame finishes");
+        let mapped = read.slice(..).get_mapped_range().expect("read the stamps");
+        let ticks: Vec<u64> = mapped.chunks_exact(8).map(|t| u64::from_le_bytes(t.try_into().expect("eight bytes"))).collect();
+        let (start, end) = stamp_span(&ticks, 0).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
+        assert!(end > start, "the passes take time: {ticks:?}");
+    }
+
+    #[test]
     fn a_still_frame_drawn_again_from_the_board_cache_has_the_pixels_of_the_first_frame() {
         use crate::scene::{Emphasis, Knockout};
         let size = (96, 64);

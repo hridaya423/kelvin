@@ -29,7 +29,6 @@ struct Gpu {
     renderers: Vec<Option<Renderer>>,
     parked: Vec<Renderer>,
     timer: Option<Timer>,
-    recorded_shares: Vec<f32>,
 }
 
 impl<S: 'static> CanvasCompositor<S> {
@@ -39,12 +38,24 @@ impl<S: 'static> CanvasCompositor<S> {
 }
 
 fn park(parked: &mut Vec<Renderer>, renderer: Option<Renderer>) {
-    let Some(renderer) = renderer else { return };
+    let Some(mut renderer) = renderer else { return };
+    renderer.release_targets();
     parked.retain(|kept| kept.scene_id() != renderer.scene_id());
     parked.push(renderer);
     if parked.len() > PARKED_MAX {
         parked.remove(0);
     }
+}
+
+fn memory_lines<'a>(name: &str, renderers: impl Iterator<Item = &'a Renderer>) -> String {
+    renderers
+        .map(Renderer::memory)
+        .enumerate()
+        .map(|(k, m)| {
+            let [width, height, slices] = m.coverage;
+            format!("\ncanvas: gpu memory: {name} renderer {k}: coverage {width}x{height}x{slices} = {} bytes, other targets {} bytes, buffers {} bytes", m.coverage_bytes(), m.targets, m.buffers)
+        })
+        .collect()
 }
 
 fn mark_of(instance: &Instance) -> u32 {
@@ -77,8 +88,9 @@ impl<S: 'static> Compositor<S> for CanvasCompositor<S> {
 
     fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
         let s = &self.stats;
+        let memory = self.gpu.as_ref().map_or_else(String::new, |gpu| memory_lines("canvas", gpu.renderers.iter().flatten()) + &memory_lines("parked", gpu.parked.iter()));
         Some(format!(
-            "canvas: {}\ncanvas: {}\ncanvas: {}",
+            "canvas: {}\ncanvas: {}\ncanvas: {}{memory}",
             summarize("scene gpu", &s.scene_gpu_ms),
             summarize("ui+composite gpu", &s.ui_gpu_ms),
             summarize("canvas encode cpu", &s.encode_cpu_ms)
@@ -95,7 +107,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let started = Instant::now();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
-            self.gpu = Some(Gpu { key, renderers: Vec::new(), parked: Vec::new(), timer: Timer::new(f.device, f.queue), recorded_shares: Vec::new() });
+            self.gpu = Some(Gpu { key, renderers: Vec::new(), parked: Vec::new(), timer: Timer::new(f.device, f.queue) });
         }
         let _ = f.device.poll(wgpu::PollType::Poll);
         let gpu = self.gpu.as_mut().expect("made above");
@@ -111,27 +123,34 @@ impl<S: 'static> CanvasCompositor<S> {
         gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
         let shown: Vec<u64> = canvases.iter().map(|canvas| canvas.scene.id()).collect();
         gpu.parked.retain(|parked| kept.contains(&parked.scene_id()) || shown.contains(&parked.scene_id()));
-        if let Some([scene, ui]) = reading {
-            let shares = std::mem::take(&mut gpu.recorded_shares);
-            let mut sharing = gpu.renderers.iter_mut().zip(&shares).filter(|(_, s)| **s > 0.0);
-            if let (Some((Some(renderer), &share)), None) = (sharing.next(), sharing.next()) {
-                renderer.measured(scene, share);
+        if let Some(reading) = reading {
+            let mut scene_ms = None;
+            for measured in reading.canvases {
+                let Some(gpu_ms) = measured.gpu_ms else { continue };
+                *scene_ms.get_or_insert(0.0) += gpu_ms;
+                if let Some(renderer) = gpu.renderers.iter_mut().flatten().find(|r| r.scene_id() == measured.scene) {
+                    renderer.measured(gpu_ms, measured.share);
+                }
             }
-            for renderer in gpu.renderers.iter_mut().flatten() {
-                renderer.frame_overhead(ui);
+            if let Some(ui) = reading.ui {
+                for renderer in gpu.renderers.iter_mut().flatten() {
+                    renderer.frame_overhead(ui);
+                }
+                self.stats.ui_gpu_ms.push(ui);
+                scene_ms.get_or_insert(0.0);
+                for canvas in canvases.iter_mut() {
+                    canvas.timing.ui_gpu_ms = ui;
+                }
             }
-            self.stats.scene_gpu_ms.push(scene);
-            self.stats.ui_gpu_ms.push(ui);
-            for canvas in canvases.iter_mut() {
-                canvas.timing.scene_gpu_ms = scene;
-                canvas.timing.ui_gpu_ms = ui;
-                canvas.timing.readings += 1;
+            if let Some(scene) = scene_ms {
+                self.stats.scene_gpu_ms.push(scene);
+                for canvas in canvases.iter_mut() {
+                    canvas.timing.scene_gpu_ms = scene;
+                    canvas.timing.readings += 1;
+                }
             }
         }
         self.moving = false;
-        if let Some(t) = &gpu.timer {
-            t.stamp(f.encoder, 0);
-        }
         for ((canvas, slot), renderer) in canvases.iter_mut().zip(&slots).zip(&mut gpu.renderers) {
             if canvas.gpu.as_ref().is_none_or(|parts| parts.key != key) {
                 canvas.gpu = Some(GpuParts { key, device: device.clone(), queue: queue.clone(), format });
@@ -164,14 +183,16 @@ impl<S: 'static> CanvasCompositor<S> {
             if let Some(overflow) = renderer.overflow.take() {
                 canvas.timing.clipped = Some(overflow);
             }
-            renderer.render_layers(device, queue, f.encoder, &canvas.scene, &canvas.camera(scale), size);
+            let camera = canvas.camera(scale);
+            let draw = |renderer: &mut Renderer, encoder: &mut wgpu::CommandEncoder| renderer.render_layers(device, queue, encoder, &canvas.scene, &camera, size);
+            match &mut gpu.timer {
+                Some(timer) => timer.canvas(f.encoder, renderer, draw),
+                None => draw(renderer, f.encoder),
+            }
             self.moving |= renderer.pending();
         }
-        if gpu.timer.as_ref().is_some_and(Timer::recording) {
-            gpu.recorded_shares = gpu.renderers.iter().map(|r| r.as_ref().map_or(0.0, Renderer::share)).collect();
-        }
-        if let Some(t) = &gpu.timer {
-            t.stamp(f.encoder, 1);
+        if let Some(t) = &mut gpu.timer {
+            t.ui_starts(f.encoder);
         }
         let encode_ms = started.elapsed().as_secs_f32() * 1000.0;
         self.stats.encode_cpu_ms.push(encode_ms);
@@ -194,7 +215,7 @@ impl<S: 'static> CanvasCompositor<S> {
             renderer.composite(device, queue, pass, target, rect);
         });
         if let Some(t) = &mut gpu.timer {
-            t.stamp(f.encoder, 2);
+            t.ui_ends(f.encoder);
             t.end();
         }
     }

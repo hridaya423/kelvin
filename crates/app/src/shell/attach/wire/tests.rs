@@ -116,15 +116,16 @@ fn a_client_that_never_finishes_its_hello_is_dropped_and_an_attached_one_may_idl
     let app = listening(None);
     let mut idle = joined(&app);
     let mut silent = connect(&app);
+    silent.set_read_timeout(Some(WAIT * 3)).unwrap();
     let started = Instant::now();
     let mut trickle = silent.try_clone().unwrap();
     let writer = std::thread::spawn(move || {
-        while trickle.write_all(b" ").is_ok() && started.elapsed() < WAIT {
+        while trickle.write_all(b" ").is_ok() && started.elapsed() < WAIT * 4 {
             std::thread::sleep(Duration::from_millis(500));
         }
     });
     assert!(closed(&mut silent));
-    assert!(started.elapsed() < WAIT, "the time limit covers the whole line, not each read: {:?}", started.elapsed());
+    assert!(started.elapsed() < WAIT * 3, "the time limit covers the whole line, not each read: {:?}", started.elapsed());
     writer.join().unwrap();
     writeln!(idle, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
     let Ok(Event::Call { reply, .. }) = app.events.recv_timeout(WAIT) else { panic!("the idle client still calls") };

@@ -42,7 +42,7 @@ The prompt goes on stdin; no user text and no stored session id becomes an optio
 | Agent | Flags | What they do (source) |
 | --- | --- | --- |
 | Claude | `-p --output-format stream-json --verbose --setting-sources user --mcp-config <inline JSON> --strict-mcp-config --tools "" --allowedTools mcp__kelvin --append-system-prompt <brief> [--resume <id>]`, prompt on stdin | `--setting-sources user`: no project or local settings, so no project hooks, `apiKeyHelper` or `statusLine`; `--tools ""`: no built-in tools; `--strict-mcp-config`: only Kelvin's server (`claude --help`, 2.1.336). The MCP config is passed inline, so no config file is left behind. The MCP tool timeout is 100,000,000 ms by default (`MCP_TOOL_TIMEOUT ?? 1e8` in the 2.1.336 binary), so a waiting proposal is not cut |
-| Codex | `exec --json --skip-git-repo-check --ignore-rules -C <work> --disable shell_tool,apps,browser_use,browser_use_external,computer_use,image_generation,in_app_browser,plugins,remote_plugin,view_image,tool_suggest -c approval_policy="never" -c web_search="disabled" -c default_permissions="kelvin" -c permissions.kelvin.filesystem={":minimal"="read","<work>"="read","<codex dir>"="read"} -c mcp_servers.kelvin.{command,args,env} -c mcp_servers.kelvin.tool_timeout_sec=86400 [resume <id>] -`, prompt on stdin | `codex exec --help` and `codex features list` (0.172.0); permission profiles from developers.openai.com/codex/permissions. `unified_exec` cannot be switched off (it stays `true` under `--disable` and `-c features.unified_exec=false`), so Codex keeps an exec tool, fenced by the profile |
+| Codex | `exec --json --ignore-user-config --skip-git-repo-check --ignore-rules -C <work> --disable shell_tool,apps,browser_use,browser_use_external,computer_use,image_generation,in_app_browser,plugins,remote_plugin,view_image,tool_suggest -c approval_policy="never" -c web_search="disabled" -c default_permissions="kelvin" -c permissions.kelvin.filesystem={":minimal"="read","<work>"="read","<codex dir>"="read","/tmp"="none","/private/tmp"="none","/var/tmp"="none"} -c mcp_servers.kelvin.{command,args,env} -c mcp_servers.kelvin.tool_timeout_sec=86400 [resume <id>] -`, prompt on stdin | `codex exec --help` and `codex features list` (0.172.0); permission profiles from developers.openai.com/codex/permissions. `unified_exec` cannot be switched off (it stays `true` under `--disable` and `-c features.unified_exec=false`), so Codex keeps an exec tool, fenced by the profile. `--ignore-user-config` keeps the user's `config.toml` out (its MCP servers, which run outside the sandbox, and any `sandbox_mode`); the login in `$CODEX_HOME` still works ("auth still uses `CODEX_HOME`", `codex exec --help`). The program's folder is readable unless it is the home folder itself. The shared temporary folders are closed (unix only) |
 | Droid | `exec -o stream-json --cwd <work> --only-tools MCP:kelvin --append-system-prompt <brief> [-s <id>]`, prompt on stdin; the MCP server in `<work>/.factory/mcp.json` | `droid exec --help`. Droid does not read MCP servers from `--settings` (measured: `--only-tools MCP:kelvin` answers "Unknown tool identifier(s)" with the server in a `--settings` file, and lists `mcp_kelvin_summary` with it in the working folder's `.factory/mcp.json`), so the lane's first Droid adapter never had Kelvin's tools |
 
 Measured restrictions (no account used: scratch `HOME`, the CLIs stop at their login):
@@ -51,7 +51,12 @@ Measured restrictions (no account used: scratch `HOME`, the CLIs stop at their l
 - Codex, `codex sandbox -P kelvin` with the profile above: `cat` of a file in the home folder: "Operation not permitted"; `ls` of the home folder: not permitted; a write in the work folder: not permitted; `curl https://example.com`: "Could not resolve host"; a read in the work folder: allowed. `codex exec` with the full flag set starts, opens a thread and stops at the login (401). The profile needs Codex's own folder readable: without it the fs helper fails "execvp() of codex: Operation not permitted".
 - Droid, `droid exec --list-tools --only-tools MCP:kelvin` with the server in the work folder: allowed tools `mcp_kelvin_summary`, `script-cli`, `tool-search-cli`, `wait-for-script-cli`. Script is Droid's tool composer ("no imports, require, Node globals, or direct filesystem or network access; every external action goes through tools"). `--remove-tools` cannot be combined with `--only-tools`.
 
-Not restrictable: Codex ignores `default_permissions` when a loaded `config.toml` sets `sandbox_mode` (the documented precedence). Kelvin reads `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`); if any line sets `sandbox_mode`, the bar says so before the first run of that agent ("Codex can read every file on this computer: … sets sandbox_mode, which replaces Kelvin's limits. Press Return again to run it anyway; Kelvin asks once.") and records the choice in `<settings>/agent/consent.json` (agent name and program path).
+Since the final critic (N1, N2), measured with the real `codex` 0.172.0, scratch `CODEX_HOME`, no account (it stops at its 401):
+
+- A user MCP server in `config.toml` (`~/kelvin-build/tmp-agentbar/final/codexspy/`, the critic's spy): with the old flags it starts beside Kelvin's (`started usertool`); with `--ignore-user-config` only `started kelvin`.
+- `codex sandbox -P kelvin`, old profile against new: `cat` of a canary in `/tmp` and `/private/tmp`, `ls /var/tmp` and a write in `/tmp` all worked before; all answer "Operation not permitted" now. A read in the work folder still works.
+
+Windows (N3): no fence of Codex has been measured there, and the PC's rules forbid the machine-wide setup that Codex's Windows sandbox may need. On Windows the bar does not offer Codex and says "Codex is not offered on Windows yet: Kelvin has not yet seen Codex's sandbox hold it to Kelvin's tools and folder there." The `#[ignore]` test `interactive_codex_is_fenced_to_kelvins_tools_and_folder` (no window, no person, about 2 minutes) proves the fence with the real `codex`: the user's MCP server never starts, a file outside the work folder cannot be read, nothing can be written outside or inside it, the home folder cannot be listed. When it passes in `C:/kelvin-build/run-interactive-tests.cmd`, delete `agents::offered`'s Windows branch. It needs the name added to the runner's part 2 list (the runner is the orchestrator's file). A network probe is left out: no test may reach the network.
 
 ## What `lane/workspace` must keep when it merges (critic I8)
 
@@ -63,21 +68,23 @@ For the workspace lane's `hand_app_to`/`hand_tab_to`:
 2. `agents` (with `pending` and `ghost`) moves to the incoming tab today. That is safe now: a pending proposal from the parked tab no longer applies to the incoming tab's design, its ghost is hidden, and accept or reject refuses it. Better: settle (reject) the pending proposal of the leaving tab on a switch, as `agents_forget_project` does, or keep `agents.pending` with its tab.
 3. `agent_bar` (the running `Process`, the conversation, the run's sessions) stays with its tab. Either move `agent_bar` together with `agents` in `hand_app_to`, or call `agentbar::poll` for parked tabs too; otherwise a parked tab's agent output is read only when the tab returns (nothing is lost: the reader threads buffer it).
 4. `agentbar::waiting` and `covered_below` read `s.agent_bar` and `s.agents` of the same `State`; keep them together or the canvas inset is wrong.
+5. `agents.port` (final critic N4): `setup` sets it once, on the first `State`; `hand_tab_to` moves only `agents.events`. Move `port` with `events`, or a second tab's bar says the port is taken. Fix and test after `v02` holds `lane/workspace` (the orchestrator says when).
+6. `Event::Connected` has no session (final critic N5), so it goes to the front tab. Route it by the run: to the `State` whose `agent_bar.running.run` matches the connecting agent's `KELVIN_AGENT_RUN`, else the front tab. Fix and test at the same merge.
 
 ## Review thresholds (since the critic's review)
 
-Rails: a net is a rail when a global power symbol names it (ground when the symbol's name is a ground word: GND, VSS, EARTH, CHASSIS; `PWR_FLAG` is not a rail symbol), or when it has a `power_out` pin, or `power_in` pins on two or more parts; without a symbol, a pin-identified rail is ground only by its name (`GND*`, `*GND`, `VSS*`, `EARTH*`, `0V` exactly). Volts come from the name. Parts: capacitors by reference (`C`, `CV`, `CT`, not a connector prefix) or library (`Capacitor*`, `Device:C*` but not a crystal) with two pads; connectors and sockets by reference (`J`, `P`, `CN`, `CON`, `BUS`, `TP`) or by words in the footprint or symbol id (socket, SIMM/`SIM<n>`, DIMM, conn, header, edge, slot, module, bus, PCI, terminal, jack, testpoint, mounting hole); passives by the `Device` and `Jumper` symbol libraries; active parts have a `power_in` pin.
+Rails: a net is a rail when a global power symbol names it (ground when the symbol's name is a ground word: GND, VSS, EARTH, CHASSIS; `PWR_FLAG` is not a rail symbol), or when it has a `power_out` pin, or `power_in` pins on two or more parts; without a symbol, a pin-identified rail is ground only by its name (`GND*`, `*GND`, `VSS*`, `EARTH*`, `0V` exactly). Volts come from the name. Parts: capacitors by reference (`C`, `CP`, `CT`, `CV`; not `CR`, the IEEE 315 diode prefix) or library (`Capacitor*`, `Device:C*` but not a crystal) with two pads; connectors and sockets by reference (`J`, `P`, `CN`, `CON`, `BUS`, `TP`) or by words in the symbol id, or in the footprint id outside the `Package_*` and `Housings_*` libraries, so a chip in a DIP or PLCC socket footprint is still a chip (socket, SIMM/`SIM<n>`, DIMM, conn, header, edge, slot, module, bus, PCI, terminal, jack, testpoint, mounting hole); passives by the `Device` and `Jumper` symbol libraries; active parts have a `power_in` pin.
 
 | Check | Rule | Severity | Source |
 | --- | --- | --- | --- |
-| decoupling | each `power_in` pin of an active part on a power rail has a two-pad capacitor from that rail to ground within 6 mm; no such capacitor anywhere on the board is reported first | warning | Microchip, "Decoupling Capacitors": pin to capacitor within one-quarter inch |
-| pairs | P/N nets (KiCad's `match_dp_suffix`) routed side by side for half their length: USB 2.0 1.27 mm; PCIe, SATA, USB 3, HDMI, MGT/GTx 0.127 mm; DDR4 DQS and CK 0.15 mm; any other pair over 0.127 mm | warning; advisory for other pairs | TI SPRAAR7J (50 mil USB 2.0, 5 mil high-speed serial); Intel Agilex 7 EMIF DDR4 skew matching (under 1 ps, 0.15 mm at 6.7 ps/mm) |
-| thermal | through-hole leads join a pour solidly: one finding per pour | warning | IPC-2221A 9.1.3 (qualitative) |
+| decoupling | each `power_in` pin of an active part on a power rail has a two-pad capacitor from that rail to ground within 6.35 mm in a straight line (a pin at exactly 6.35 mm passes); no such capacitor anywhere on the board is reported first | warning | Microchip, "Decoupling Capacitors": trace from pin to capacitor within one-quarter inch |
+| pairs | P/N nets (KiCad's `match_dp_suffix`) routed side by side for half their length: USB 2.0 1.27 mm; PCIe, SATA, USB 3, HDMI, MGT/GTx 0.127 mm; DDR4 DQS and CK 0.15 mm; any other pair over 0.127 mm; USB-C sideband (`SBU`, `CC`, `VBUS`, `AUX`) and DisplayPort lane names are not USB 2.0 | warning; advisory for other pairs | TI SPRAAR7J (50 mil USB 2.0, 5 mil high-speed serial); Intel Agilex 7 EMIF DDR4 skew matching (under 1 ps, 0.15 mm at 6.7 ps/mm) |
+| thermal | through-hole leads join a pour solidly: one finding per pour; mounting holes and pads named `SH`, `MP*` or without a number are not leads | warning | IPC-2221A 9.1.3 (qualitative) |
 | thermal | two-pad SMD parts with pads up to 1 mm joined solidly on one pad only: one per pour | advisory | none published |
 | crystal | crystal, load capacitors and the IC pins on its nets span over 50 mm², or the IC pin over 10 mm away; no load capacitor | advisory | ST AN2867 is qualitative |
 | power | a rail with one pad; two names for one voltage; power tracks under 0.2 mm and over 3 mm long | advisory | none published |
 
-The driver of a crystal is a part on its nets with four or more pads that is not a capacitor, a connector or a passive (an IC whose symbol declares no power pins counts). Silk is left to KiCad's DRC (`silk_over_copper`), which already reports it.
+The driver of a crystal is a part on its nets with four or more pads that is not a capacitor, a connector or a passive (an IC whose symbol declares no power pins counts). A rail's `fed_by` is a part with a `power_out` pin on it, else the first connector on it that is not a test point. Silk is left to KiCad's DRC (`silk_over_copper`), which already reports it.
 
 ## Evidence (after the critic's review, 2026-12-04)
 
@@ -147,14 +154,41 @@ Known limit: a part whose symbol declares no `power_in` pin (video U10 BT812, op
 | m12 name collision | fixed | a configured agent replaces the detected one of the same name; two configured with one name is `ConfigError::SameName` |
 | m13 full environment inherited | fixed | allowlist (see B1) |
 
+## Final critic (2026-12-05): outcome of each finding
+
+The report is `~/kelvin-build/critic/agentbar-final.md`. The orchestrator's order: N1, N2 and N3 in one commit each; the named minors; N4 and N5 after `lane/workspace` is in `v02`; N6 a follow-up row.
+
+| Finding | Outcome | Evidence |
+| --- | --- | --- |
+| N1 Codex loads the user's MCP servers | fixed | `--ignore-user-config`; the critic's spy: old flags start `usertool`, new flags only `kelvin`; launch test asserts the flag |
+| N2 Codex profile opens `/tmp` | fixed | `"/tmp"`, `"/private/tmp"`, `"/var/tmp"` = `"none"` on unix; `codex sandbox -P kelvin`: canary read, `/var/tmp` list and `/tmp` write worked with the old profile and are refused with the new one; the work folder still reads |
+| N3 fence unproven on Windows | withheld until proven | Codex is not offered on Windows and the bar says why (test `codex_is_withheld_on_windows_and_the_bar_says_why`); `#[ignore]` test `interactive_codex_is_fenced_to_kelvins_tools_and_folder` for the runner; not run by this lane anywhere |
+| N4 second tab's port | after the workspace merge | item 5 of "What `lane/workspace` must keep" |
+| N5 `Connected` routed to the front tab | after the workspace merge | item 6 of the same list |
+| N6 ghost on the UI thread | follow-up row | needs `Design::snapshot` from `lane/workspace`; the critic's plan: `Engine::aside`, `of_calls` on a thread, a `JoinHandle` tagged with the revision |
+| m1 stale ghost shows a UUID | fixed | "U1 no longer exists": the stale text names what the agent asked for (`ghost_diff::stale_words`); test `a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept` deletes U1 under a waiting proposal |
+| m2 Accept and Reject twice | follow-up row | judgement: the waiting row names the keys, the card holds the buttons; left for the design pass |
+| m3 socketed ICs skipped | fixed | footprint words count only outside `Package_*` and `Housings_*`; pic_programmer now checks U1, U5, U6 (3 new warnings on VCC_PIC, nearest C6 at 10.6 to 19.6 mm, right by the rule); video's SIMM sockets and PCI edge stay connectors |
+| m4 `CR` as a capacitor | fixed | capacitor references are `C`, `CP`, `CT`, `CV` |
+| m5 reach 6 mm, straight line | fixed | 6.35 mm, "in a straight line" in the rule text; sonde xilinx U1.14 at exactly 6.35 mm passes (test `a_pin_at_a_quarter_inch_passes`) |
+| m6 pairs by substring | fixed | `SBU`, `_CC`, `VBUS`, `AUX` and DisplayPort lane names are not USB 2.0; jetson's SBU pair is an advisory now |
+| m7 schema text | fixed | `checks` names the five checks; the review's default per check is 3, the same as the DRC's and the schema's; `tools/list` test passes |
+| m8 Codex config layers, home folder readable | fixed | `--ignore-user-config` makes the layer question moot; a program directly in the home folder no longer opens it (launch test) |
+| m9 pins written without a proposal | recorded | listed as an exception under Decisions |
+| m10 mechanical pads as leads | fixed | mounting holes (reference `H`, or `mountinghole` in the footprint id with separators removed) and pads `SH`, `MP*` or without a number are skipped; jetson's GND finding drops `H5.1`, `J7.SH`, and `J8.MP1`, `J19.SH` vanish |
+| m11 test point as a rail feed | fixed | `fed_by` skips test points; jetson's `+3V3` is fed by `J12`, `+1V8` by none |
+
+Review after these fixes (PC, `kelvin ax review --per-rule 1000`, warnings/advisories, time): video 10/3 (915 ms), pic_programmer 5/0 (151 ms), sonde xilinx 1/0 (112 ms), jetson 7/39 (1,598 ms), interf_u 6/1, complex_hierarchy 1/0, vme-wren 17/46 (2,726 ms), stickhub 0/2. Outputs in `D:/kelvin/build/tmp-v02-agentbar/rev3/`.
+
 ## Decisions
 
 - Kelvin bundles no key and makes no network call: it starts the agent CLI the user installed, which uses its own login or the endpoint and key the user put in `agents.json` (`$VAR` copies from Kelvin's environment; no value is stored by Kelvin).
-- Each agent is fenced to Kelvin's tools and its work folder by its own CLI's flags: see "How an agent runs". Where a CLI cannot be fenced (Codex under a user `sandbox_mode`), the bar asks once.
+- Each agent is fenced to Kelvin's tools and its work folder by its own CLI's flags: see "How an agent runs". Codex ignores the user's `config.toml`, so a user `sandbox_mode` no longer applies and the consent prompt is gone. On Windows Codex is not offered until its fence is measured there.
 - Every edit is a proposal: the agent's `edit` call returns only when the user accepts or rejects. The bar never applies anything on its own.
 - Conversations live beside Kelvin's settings, not in the project folder, so a repository never picks them up.
 - A plugin's parked proposal gets a ghost but no DRC delta (the parked draft is not re-runnable as calls).
 - Review pins go through `vcs.pin_add` (from `lane/diff`, in `v02` since its merge). This lane did not merge `lane/diff` on its own: it calls the command by name, and a build without it refuses `pin: true` with "this Kelvin build keeps no review pins".
+- Review pins are the one write an agent makes without a proposal: `check {review: true, pin: true}` adds pins to `<project>.kelvin-review.json`. A pin is a note beside the design, not a design edit, in a file of Kelvin's own beside the project (final critic minor 9: listed here as an exception rather than routed through a proposal).
 - `review`, `checks` and `pin` are described in the MCP schema of `check` (the orchestrator's decision 7); `review: false` is the plain DRC.
 - Review thresholds come from a published source per interface; a check with no published number (crystal loop, one-pad rail, two names for one voltage, thin power tracks, tombstone pads, unknown pairs) is an advisory, listed apart from the findings and never counted as one.
 
@@ -168,7 +202,10 @@ The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in 
 
 - The schematic ghost has no ERC delta (the board has the DRC delta); it shows the lit items, the old box, the arrow and the distance.
 - Real-agent runs were not made: `claude`, `codex` and `droid` are installed here, but a run would use the user's accounts; every run used the stand-in. The flags were checked against each CLI's `--help`.
-- The ghost and its DRC delta are computed on the UI thread (critic m7): 0.4 to 16.6 ms on video, 29 to 164 ms on stickhub, per revision while a proposal waits.
+- The ghost and its DRC delta are computed on the UI thread (critic m7, final critic N6): 0.4 to 16.6 ms on video, 29 to 164 ms on stickhub, per revision while a proposal waits. Follow-up after `lane/workspace` brings `Design::snapshot`.
+- Codex on Windows is withheld until `interactive_codex_is_fenced_to_kelvins_tools_and_folder` passes in the user's runner (its name must be added to part 2 of `C:/kelvin-build/run-interactive-tests.cmd`).
+- N4 and N5 wait for the merge of `lane/workspace` into `v02`.
+- Final critic minor 2 (Accept and Reject shown twice while a proposal waits): a design call, not changed.
 - `lane/workspace` is not merged here: the section "What `lane/workspace` must keep" lists what its merge must keep.
 
 ## State after the merge of `v02` (2026-12-05, `fc4bc91fc`)

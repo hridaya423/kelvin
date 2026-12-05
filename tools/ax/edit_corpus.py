@@ -55,6 +55,12 @@ printing = threading.Lock()
 FINAL = re.compile(r"^edits \d+, scenes from a base (\d+) .*differing from a full scene (\d+)$")
 
 
+def partial(path):
+    lines = open(path, errors="replace").read().splitlines()
+    steps = {line.split()[1] for line in lines if line.startswith("step ")}
+    return ("timeout", len(steps), sum("DIFFERS" in line for line in lines))
+
+
 def outcome(path):
     if not os.path.exists(path):
         return None
@@ -75,10 +81,10 @@ def run(slug, source, seed):
     started = time.time()
     with open(log, "w") as sink:
         try:
-            code = subprocess.run([sys.executable, gate, kelvin, project, json.dumps({"edits": edits, "seed": seed})], stdout=sink, stderr=subprocess.STDOUT, timeout=timeout, env=dict(os.environ, KELVIN_OFFLINE="1")).returncode
+            code = subprocess.run([sys.executable, "-u", gate, kelvin, project, json.dumps({"edits": edits, "seed": seed})], stdout=sink, stderr=subprocess.STDOUT, timeout=timeout, env=dict(os.environ, KELVIN_OFFLINE="1")).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
-    result = outcome(log) or (("timeout",) if code == "timeout" else ("failed", open(log, errors="replace").read().strip().splitlines()[-1:] or [f"exit {code}"]))
+    result = outcome(log) or (partial(log) if code == "timeout" else ("failed", open(log, errors="replace").read().strip().splitlines()[-1:] or [f"exit {code}"]))
     with printing:
         print(f"{slug} seed {seed}: {result} in {time.time() - started:.0f} s", flush=True)
     return slug, seed, result
@@ -99,11 +105,11 @@ table = []
 for slug, _ in boards:
     runs = results[slug]
     ran = [result for result in runs.values() if result[0] == "ran"]
-    table.append({"board": slug, "seeds_ran": len(ran), "scenes": sum(result[1] for result in ran), "differing": sum(result[2] for result in ran), "timeouts": sum(result[0] == "timeout" for result in runs.values()), "failed": [list(result[1]) for result in runs.values() if result[0] == "failed"][:1]})
+    table.append({"board": slug, "seeds_ran": len(ran), "scenes": sum(result[1] for result in ran), "differing": sum(result[2] for result in runs.values() if result[0] in ("ran", "timeout")), "timeouts": sum(result[0] == "timeout" for result in runs.values()), "steps_before_timeouts": sum(result[1] for result in runs.values() if result[0] == "timeout"), "failed": [list(result[1]) for result in runs.values() if result[0] == "failed"][:1]})
 with open(os.path.join(out, "table.json"), "w") as sink:
     json.dump(table, sink, indent=1)
 loaded = [row for row in table if row["seeds_ran"]]
 print(f"boards {len(table)}, loaded and ran {len(loaded)}, runs {sum(row['seeds_ran'] for row in table)}, scenes from a base {sum(row['scenes'] for row in table)}, differing {sum(row['differing'] for row in table)}")
 for row in table:
     if row["differing"] or row["timeouts"] or row["failed"] or row["seeds_ran"] < len(seeds):
-        print(f"  {row['board']}: ran {row['seeds_ran']} of {len(seeds)}, differing {row['differing']}, timeouts {row['timeouts']}, failed {row['failed']}")
+        print(f"  {row['board']}: ran {row['seeds_ran']} of {len(seeds)}, differing {row['differing']}, timeouts {row['timeouts']} (after {row['steps_before_timeouts']} steps in all), failed {row['failed']}")

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 
-use kelvin_engine::core::{DocId, Editor, Engine};
+use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites};
 
 use super::{BoardChange, State, View, layers_panel, words};
 
@@ -75,7 +75,14 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
-        match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
+        let saved = saved.and_then(|(files, board)| match local {
+            Ok(local) => Ok((files.into_iter().chain(local).collect::<Vec<_>>(), board)),
+            Err(error) => {
+                board.iter().flat_map(LaterWrites::documents).for_each(|doc| engine.mark_unsaved(doc));
+                Err(error)
+            }
+        });
+        match saved {
             Ok((files, None)) if files.is_empty() => {
                 self.toast("Nothing to save", "No document changed since the last save.", false);
                 true
@@ -286,6 +293,32 @@ mod tests {
         assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("Saved after the backup"));
         let held = std::process::Command::new("git").arg("-C").arg(directory.join(".history")).args(["show", &format!("Save_before-kelvin_1:{SCHEMATIC}")]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&held.stdout), before);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn save_local_error_keeps_board_modified() {
+        let directory = copied("local-fails");
+        let local = directory.join("pic_programmer.kicad_prl");
+        let _ = std::fs::remove_file(&local);
+        let board = directory.join("pic_programmer.kicad_pcb");
+        let before = std::fs::read(&board).unwrap();
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        let engine = s.engine.as_mut().unwrap();
+        let footprint = engine.design().pcb().footprints[0].uuid.to_string();
+        let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) };
+        engine.apply_batch(&[call]).unwrap();
+        engine.backup_before_first_save().unwrap();
+        std::fs::create_dir(&local).unwrap();
+
+        assert!(!s.save_without_waiting(Editor::Board));
+        assert_eq!(std::fs::read(&board).unwrap(), before, "the board was not written");
+        assert!(s.engine.as_ref().unwrap().modified().contains(&DocId::Board));
+
+        std::fs::remove_dir(&local).unwrap();
+        assert!(s.save_now());
+        assert_ne!(std::fs::read(&board).unwrap(), before);
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

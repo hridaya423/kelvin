@@ -41,3 +41,27 @@ fn a_ratsnest_rebuild_needs_no_global_rayon_worker_while_every_worker_waits_on_i
     });
     assert!(receiver.recv_timeout(std::time::Duration::from_secs(120)).is_ok(), "the ratsnest thread waits for a rayon worker while every worker waits on the connectivity");
 }
+
+#[test]
+fn a_ratsnest_worker_panic_gives_the_connectivity_of_a_healthy_worker() {
+    let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pcb");
+    let mut parsed = crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap();
+    parsed.tracks = Default::default();
+    let mut board = Arc::new(parsed);
+    let connectivity = |live: &LiveConnectivity| (live.get().unconnected_edges(), live.get().net_count(), live.get().node_count(-1));
+
+    let (data, stale) = board_connectivity(&mut board);
+    let mut healthy = LiveConnectivity::new(data);
+    healthy.rebuild_ratsnest_later(board.clone(), stale);
+    let want = connectivity(&healthy);
+    assert!(!want.0.is_empty(), "a board without tracks has unrouted connections");
+
+    let (data, stale) = board_connectivity(&mut board);
+    let mut broken = LiveConnectivity::new(data);
+    broken.compute_later(board.clone(), |_, _| panic!("the ratsnest worker fails on purpose"));
+    assert_eq!(connectivity(&broken), want);
+    assert_eq!(connectivity(&broken), want, "a second read answers too");
+
+    broken.rebuild_ratsnest_later(board.clone(), stale);
+    assert_eq!(connectivity(&broken), want, "the next rebuild runs on the replaced connectivity");
+}

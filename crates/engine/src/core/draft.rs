@@ -219,3 +219,103 @@ fn same(held: &Held, now: &Item) -> bool {
         (Held::Footprint(_), _) => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::{Author, Call, Engine, board_item_map, pcb_snap};
+    use crate::kiid::Kiid;
+    use crate::pcb::expr::item::ItemId;
+
+    const TRACKS: [&str; 3] = ["cccccccc-0000-4000-8000-000000000001", "cccccccc-0000-4000-8000-000000000002", "cccccccc-0000-4000-8000-000000000003"];
+
+    fn engine(name: &str) -> Engine {
+        let dir = std::env::temp_dir().join(format!("kelvin-draft-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.kicad_pcb");
+        let tracks: String = TRACKS.iter().zip([10, 20, 30]).map(|(id, y)| format!("(segment (start 10 {y}) (end 20 {y}) (width 0.25) (layer \"F.Cu\") (uuid \"{id}\")) ")).collect();
+        let board = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) {tracks})");
+        std::fs::write(&file, board).unwrap();
+        Engine::open(&file).unwrap()
+    }
+
+    fn call(command: &str, args: Value) -> Call {
+        Call { command: command.to_string(), args }
+    }
+
+    fn edit() -> [Call; 2] {
+        [call("item.delete", json!({ "ids": [TRACKS[0]] })), call("item.move", json!({ "ids": [TRACKS[2]], "dx": 5_000_000 }))]
+    }
+
+    fn probe() -> Value {
+        json!({ "point": [20_000_000, 30_000_000], "layers": ["F.Cu"], "pixel": 10_000.0, "grid": [7_000_000, 7_000_000], "magnetic_tracks": true })
+    }
+
+    type Lookups = (Vec<Option<ItemId>>, Value);
+
+    fn cached(engine: &Engine) -> Lookups {
+        let items = engine.board_items();
+        (TRACKS.iter().map(|id| items.get(&Kiid::parse(id).unwrap()).copied()).collect(), engine.query("board.snap", &probe()).unwrap())
+    }
+
+    fn fresh(engine: &Engine) -> Lookups {
+        let items = board_item_map(engine.design().pcb());
+        (TRACKS.iter().map(|id| items.get(&Kiid::parse(id).unwrap()).copied()).collect(), pcb_snap::snap_board(engine.design().pcb(), &probe()).unwrap())
+    }
+
+    #[test]
+    fn revision_cache_is_not_stale_after_draft_abort_or_park() {
+        for (park, read_before_next_edit) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut engine = engine(&format!("abort-{park}-{read_before_next_edit}"));
+            let original = cached(&engine);
+            let before = engine.revision();
+
+            let mut draft = engine.begin_draft().unwrap();
+            engine.extend_draft(&mut draft, &edit()).unwrap();
+            let drafted_revision = engine.revision();
+            let drafted = cached(&engine);
+            assert!(drafted_revision > before);
+            assert_eq!(drafted, fresh(&engine));
+            assert_ne!(drafted.0, original.0);
+            assert_ne!(drafted.1, original.1);
+
+            match park {
+                true => drop(engine.park_draft(draft)),
+                false => engine.abort_draft(draft),
+            }
+            assert_eq!(engine.revision(), before);
+            if read_before_next_edit {
+                assert_eq!(cached(&engine), original);
+                assert_eq!(fresh(&engine), original);
+            }
+
+            engine.apply_batch(&[call("item.move", json!({ "ids": [TRACKS[1]], "dy": 1_000_000 }))]).unwrap();
+            assert_eq!(cached(&engine), fresh(&engine));
+            assert!(engine.revision() > drafted_revision);
+        }
+    }
+
+    #[test]
+    fn revision_caches_hold_around_inspect_parked() {
+        let mut engine = engine("inspect");
+        let original = cached(&engine);
+        let mut draft = engine.begin_draft().unwrap();
+        engine.extend_draft(&mut draft, &edit()).unwrap();
+        cached(&engine);
+        let mut parked = engine.park_draft(draft);
+        assert_eq!(cached(&engine), original);
+
+        assert_eq!(engine.inspect_parked(&mut parked, |design, _| design.pcb().tracks.len()), Ok(2));
+        assert_eq!(cached(&engine), original);
+        assert_eq!(fresh(&engine), original);
+
+        engine.commit_parked(parked, "Edit", Author::Human).unwrap();
+        assert_eq!(cached(&engine), fresh(&engine));
+        assert_ne!(cached(&engine), original);
+
+        engine.undo().unwrap();
+        assert_eq!(cached(&engine), fresh(&engine));
+        assert_eq!(cached(&engine).0, original.0);
+    }
+}

@@ -80,6 +80,17 @@ impl Engine {
 
     fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_allowed()?;
+        let mut later = LaterWrites::default();
+        match self.write_modified(board_now, editor, &mut later) {
+            Ok(written) => Ok((written, (!later.writes.is_empty()).then_some(later))),
+            Err(error) => {
+                later.documents().into_iter().for_each(|doc| self.mark_unsaved(doc));
+                Err(error)
+            }
+        }
+    }
+
+    fn write_modified(&mut self, board_now: bool, editor: Editor, later: &mut LaterWrites) -> Result<Vec<PathBuf>, SaveError> {
         if self.writes_every_sheet(editor)
             && let Some(schematic) = &self.design.schematic
         {
@@ -94,7 +105,6 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         let mut written = Vec::new();
-        let mut later = LaterWrites::default();
         while let Some(&doc) = self.modified.first() {
             if let DocId::Footprint(_) = doc {
                 written.extend(self.save_footprint(doc)?);
@@ -133,7 +143,7 @@ impl Engine {
             written.push(path);
         }
         written.extend(self.save_project()?);
-        Ok((written, (!later.writes.is_empty()).then_some(later)))
+        Ok(written)
     }
 
     pub fn use_empty_drawing_sheet(&mut self) {

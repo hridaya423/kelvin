@@ -42,3 +42,16 @@ fn a_save_that_writes_the_board_later_writes_the_files_of_a_save_and_names_them_
     let _ = fs::remove_dir_all(&now_dir);
     let _ = fs::remove_dir_all(&later_dir);
 }
+
+#[test]
+fn a_save_that_fails_after_it_handed_out_the_board_keeps_the_board_unsaved() {
+    let (mut engine, dir) = opened("fails");
+    engine.apply_batch(&[Call { command: "drc_rules.set".into(), args: json!({ "text": "(version 1)\n" }) }]).unwrap();
+    engine.backup_before_first_save().unwrap();
+    fs::create_dir(dir.join("pic_programmer.kicad_dru")).unwrap();
+    let board = fs::read(dir.join("pic_programmer.kicad_pcb")).unwrap();
+    assert!(engine.save_board_later(super::Editor::Board).is_err());
+    assert_eq!(fs::read(dir.join("pic_programmer.kicad_pcb")).unwrap(), board, "the board was not written");
+    assert!(engine.modified().contains(&DocId::Board));
+    let _ = fs::remove_dir_all(&dir);
+}

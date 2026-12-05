@@ -20,7 +20,6 @@ use super::engine::DrcEngine;
 use super::provider::{BoardState, DrcRun, Provider, RunOptions};
 use super::registry::{ProviderEntry, PROVIDERS};
 use super::report::Violation;
-use super::sliver_checker::find_slivers;
 
 pub fn phase_count() -> i32 {
     1 + PROVIDERS.iter().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
@@ -75,7 +74,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         let first_from_to = providers.iter().position(|(provider, _)| provider.name == "matched_length").unwrap_or(providers.len());
         let (before, after) = providers.split_at(first_from_to);
         rayon::join(
-            || caches.copper_slivers.get_or_init(|| find_slivers(board)),
+            || caches.copper_slivers(board),
             || run.for_each_unit(before, run_provider),
         );
         if !run.cancelled {

@@ -136,7 +136,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         return false;
     }
     let caches = run.caches;
-    let found = caches.copper_slivers.get_or_init(|| find_slivers(run.board));
+    let found = caches.copper_slivers(run.board);
     let mut done = 1;
     for &layer in &layers {
         done += on_layer(layer);

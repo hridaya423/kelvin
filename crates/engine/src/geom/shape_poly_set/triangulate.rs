@@ -71,15 +71,24 @@ fn tesselate(polygon: &[ShapeLineChain], for_outline: i32) -> Option<Triangulate
     PolygonTriangulation::new(&mut result).tesselate_polygon(&polygon[0], None).then_some(result)
 }
 
-fn tesselate_on_threads(polys: &[Vec<ShapeLineChain>], for_outline: i32) -> Vec<Option<TriangulatedPolygon>> {
-    polys.par_iter().map(|p| tesselate(p, for_outline)).collect()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Threads {
+    Pool,
+    Caller,
 }
 
-fn triangulate_cells(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>) -> bool {
+fn tesselate_each(polys: &[Vec<ShapeLineChain>], for_outline: i32, threads: Threads) -> Vec<Option<TriangulatedPolygon>> {
+    match threads {
+        Threads::Pool => polys.par_iter().map(|p| tesselate(p, for_outline)).collect(),
+        Threads::Caller => polys.iter().map(|p| tesselate(p, for_outline)).collect(),
+    }
+}
+
+fn triangulate_cells(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>, threads: Threads) -> bool {
     if poly_set.total_vertices() < PARALLEL_POINTS {
         return triangulate(poly_set, for_outline, dest);
     }
-    let results = tesselate_on_threads(&poly_set.polys, for_outline);
+    let results = tesselate_each(&poly_set.polys, for_outline, threads);
     let mut done = 0;
     for result in results {
         let Some(result) = result else {
@@ -124,15 +133,8 @@ fn triangulate(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<Tri
     triangulation_valid
 }
 
-fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32) -> Option<Vec<TriangulatedPolygon>> {
-    let tessellated: Vec<Option<TriangulatedPolygon>> = poly_set
-        .polys
-        .par_iter()
-        .map(|polygon| {
-            let mut result = TriangulatedPolygon::new(for_outline);
-            PolygonTriangulation::new(&mut result).tesselate_polygon(&polygon[0], None).then_some(result)
-        })
-        .collect();
+fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32, threads: Threads) -> Option<Vec<TriangulatedPolygon>> {
+    let tessellated = tesselate_each(&poly_set.polys, for_outline, threads);
     let mut dest: Vec<TriangulatedPolygon> = Vec::with_capacity(tessellated.len());
     for result in tessellated {
         if dest.last().is_some_and(|t| t.get_triangle_count() == 0) {
@@ -145,6 +147,10 @@ fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32) -> Option
 
 impl ShapePolySet {
     pub fn cache_triangulation(&mut self, partition: bool, simplify: bool) {
+        self.cache_triangulation_with(partition, simplify, Threads::Pool);
+    }
+
+    pub fn cache_triangulation_with(&mut self, partition: bool, simplify: bool, threads: Threads) {
         if self.triangulation_valid && self.hash_valid && self.hash == self.checksum() {
             return;
         }
@@ -169,7 +175,7 @@ impl ShapePolySet {
                     flattened.simplify();
                 }
                 let mut partitions = partition_poly_into_regular_cell_grid(&flattened, 10_000_000);
-                if triangulate_cells(&mut partitions, ii, &mut triangulated_polys) {
+                if triangulate_cells(&mut partitions, ii, &mut triangulated_polys, threads) {
                     self.triangulation_valid = true;
                 }
             }
@@ -178,7 +184,7 @@ impl ShapePolySet {
             tmp_set.clear_arcs();
             tmp_set.fracture(true);
             tmp_set.split_self_touching_outlines();
-            match triangulate_each_outline(&tmp_set, -1) {
+            match triangulate_each_outline(&tmp_set, -1, threads) {
                 Some(each) => {
                     self.triangulation_valid = !each.is_empty();
                     triangulated_polys = each;

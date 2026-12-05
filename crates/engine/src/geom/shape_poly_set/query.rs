@@ -154,7 +154,7 @@ impl ShapePolySet {
             self
         } else {
             let mut copy = self.clone();
-            copy.cache_triangulation(false, false);
+            copy.cache_triangulation_with(false, false, super::Threads::Caller);
             triangulated = copy;
             &triangulated
         };

@@ -54,7 +54,7 @@ pub struct DrcCaches {
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
-    pub copper_slivers: OnceLock<Vec<Vec<V2>>>,
+    copper_slivers: OnceLock<Vec<Vec<V2>>>,
     run_caches: Option<Arc<RunCaches>>,
 }
 
@@ -353,6 +353,14 @@ impl DrcCaches {
 
     pub fn zone_bbox(&self, zone: ItemId) -> Box2I {
         self.zone_bboxes[&zone]
+    }
+
+    pub fn copper_slivers(&self, board: &ExprBoard) -> &Vec<Vec<V2>> {
+        if let Some(found) = self.copper_slivers.get() {
+            return found;
+        }
+        let found = super::sliver_checker::find_slivers(board);
+        self.copper_slivers.get_or_init(|| found)
     }
 
     pub fn copper_item_tree(&self, board: &ExprBoard) -> Arc<DrcRtree> {

@@ -8,7 +8,7 @@ use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, tra
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_compound::ShapeCompound;
-use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::vector2d::{V2, V2L};
@@ -175,7 +175,7 @@ impl ExprBoard<'_> {
         self.zone_outlines.get_or_init(item, || {
             let zone = zone_of(self.board, item).expect("a zone outline names a zone");
             let mut poly = zone_outline_poly_set(zone);
-            poly.cache_triangulation(false, false);
+            poly.cache_triangulation_with(false, false, Threads::Caller);
             std::sync::Arc::new(poly)
         })
     }
@@ -186,7 +186,7 @@ impl ExprBoard<'_> {
             let mut poly = zone_outline_poly_set(zone);
             poly.clear_arcs();
             poly.deflate(self.drc_epsilon(), CornerStrategy::AllowAcuteCorners, crate::geom::shape::ARC_LOW_DEF);
-            poly.cache_triangulation(false, false);
+            poly.cache_triangulation_with(false, false, Threads::Caller);
             std::sync::Arc::new(poly)
         })
     }
@@ -198,7 +198,7 @@ impl ExprBoard<'_> {
             }
             let zone = zone_of(self.board, item).expect("a zone fill names a zone");
             let mut poly = zone.fill_poly_set(layer);
-            poly.cache_triangulation(true, false);
+            poly.cache_triangulation_with(true, false, Threads::Caller);
             std::sync::Arc::new(poly)
         })
     }

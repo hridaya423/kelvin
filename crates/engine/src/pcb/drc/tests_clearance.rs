@@ -88,6 +88,48 @@ fn parallel_callers_of_the_item_layers_do_not_wait_on_their_own_thread() {
 }
 
 #[test]
+fn a_lazily_built_non_copper_zone_fill_needs_no_rayon_worker_while_parallel_callers_wait() {
+    use super::super::expr::item::ItemId;
+    use super::super::layer::F_SILKS;
+    let points: String = (0..6_000)
+        .map(|index| {
+            let angle = index as f64 * std::f64::consts::TAU / 6_000.0;
+            format!("(xy {:.4} {:.4}) ", 100.0 + 30.0 * angle.cos(), 100.0 + 30.0 * angle.sin())
+        })
+        .collect();
+    let text = format!(
+        r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
+  (general (thickness 1.6))
+  (paper "A4")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0))
+  (net 0 "")
+  (zone (net 0) (net_name "") (layer "F.SilkS") (uuid "cccccccc-0000-4000-8000-0000000000c1") (hatch edge 0.5)
+    (connect_pads (clearance 0)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+    (polygon (pts {points}))
+    (filled_polygon (layer "F.SilkS") (pts {points})))
+)
+"#
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let drc = DrcBoard::from_board(crate::pcb::parse_board(&text).unwrap());
+        let board = drc.expr_board();
+        rayon::in_place_scope(|scope| {
+            for _ in 0..rayon::current_num_threads() {
+                scope.spawn(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    board.zone_fill(ItemId::Zone(0), F_SILKS);
+                });
+            }
+            board.zone_fill(ItemId::Zone(0), F_SILKS);
+        });
+        sender.send(()).unwrap();
+    });
+    assert!(receiver.recv_timeout(std::time::Duration::from_secs(120)).is_ok(), "the zone fill's initializer waits for a rayon worker while every worker waits on its cell");
+}
+
+#[test]
 fn arc_arc_edge_clearance_internal_containment() {
     let mut drc = qa_board("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance");
     let violations = only(&mut drc, DrcCode::EdgeClearance);

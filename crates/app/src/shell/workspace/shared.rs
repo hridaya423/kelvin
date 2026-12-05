@@ -102,6 +102,14 @@ pub fn holds_back_save(s: &mut State) -> bool {
     true
 }
 
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => "other parts of the project".to_owned(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 pub(super) fn ask(s: &mut State) {
     let active = s.workspace.active;
     let changed = match s.workspace.tabs.get(active) {
@@ -110,12 +118,16 @@ pub(super) fn ask(s: &mut State) {
     };
     let mine = unsaved(s);
     let names: Vec<String> = changed.iter().map(|changed| format!("{} (saved in {})", name_of(&changed.file), changed.by)).collect();
-    let lost = changed.iter().any(|changed| mine.contains(&changed.file));
-    let title = format!("{} changed in another tab", name_of(&changed[0].file));
-    let message = if lost {
-        format!("{} saved a file that this tab also holds, and this tab has unsaved changes to it. Reload takes the other tab's version and drops this tab's changes to the file. Keep this copy keeps this tab's version: its next save writes over the other tab's change.", changed[0].by)
+    let file = name_of(&changed[0].file);
+    let by = &changed[0].by;
+    let title = format!("{file} changed in another tab");
+    let dirty = s.unsaved_work();
+    let message = if dirty {
+        let work: Vec<String> = mine.iter().map(|file| name_of(file)).collect();
+        let overwrite = if changed.iter().any(|changed| mine.contains(&changed.file)) { format!("; saving {file} there writes over {by}'s change") } else { String::new() };
+        format!("{by} saved {file}, which this tab also holds. This tab has unsaved changes to {}. Reload first asks whether to save them{overwrite}, then loads the project from disk. Keep this copy keeps this tab as it is.", listed(&work))
     } else {
-        format!("{} saved a file that this tab also holds. Reload takes the other tab's version. Keep this copy keeps the version this tab loaded: its next save of the file writes over the other tab's change.", changed[0].by)
+        format!("{by} saved {file}, which this tab also holds. Reload loads the project from disk with that change. Keep this copy keeps the version this tab loaded: its next save of {file} writes over the other tab's change.")
     };
     let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
         let active = s.workspace.active;
@@ -123,12 +135,12 @@ pub(super) fn ask(s: &mut State) {
             tab.changed.clear();
         }
         if answer.reply == Reply::Yes {
-            reload(s);
+            s.before_leaving_the_project(reload);
         }
     })
     .icon(Icon::Warning)
     .extra(&names.join("\n"))
-    .buttons(&[(Reply::Yes, "Reload"), (Reply::No, "Keep this copy")], Some(Reply::Yes));
+    .buttons(&[(Reply::Yes, "Reload"), (Reply::No, "Keep this copy")], Some(if dirty { Reply::No } else { Reply::Yes }));
     confirm::show(s, dialog);
 }
 

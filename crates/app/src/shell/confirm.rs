@@ -685,6 +685,7 @@ pub struct Shown {
     pub message: String,
     pub extra: Option<String>,
     pub buttons: Vec<String>,
+    pub default: Option<Reply>,
 }
 
 pub fn shown_texts(s: &State) -> Option<Shown> {
@@ -694,6 +695,7 @@ pub fn shown_texts(s: &State) -> Option<Shown> {
         message: s.tr(&dialog.message).to_owned(),
         extra: dialog.extra.as_deref().map(|extra| s.tr(extra).to_owned()),
         buttons: dialog.buttons.iter().map(|(_, label)| s.tr(label).to_owned()).collect(),
+        default: dialog.default,
     })
 }
 

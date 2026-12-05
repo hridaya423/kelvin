@@ -384,9 +384,8 @@ fn a_press_before_any_check_waits_for_a_check_with_the_saved_options() {
     assert_eq!(fpid(&s), before, "the saved option keeps the footprint");
 }
 
-#[test]
-fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
-    let root = std::env::temp_dir().join(format!("kelvin-workspace-shared-{}", std::process::id()));
+fn shared_sheet(tag: &str) -> (State, PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("kelvin-workspace-shared-{tag}-{}", std::process::id()));
     let (a, b) = (root.join("A"), root.join("B"));
     for dir in [&a, &b] {
         let _ = std::fs::remove_dir_all(dir);
@@ -406,6 +405,12 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     park_and_add(&mut s);
     open_here(&mut s, &b.join("complex_hierarchy.kicad_pro"));
     poll(&mut s, 0.0);
+    (s, root, a)
+}
+
+#[test]
+fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
+    let (mut s, root, a) = shared_sheet("save");
     assert!(s.ui.toasts.iter().any(|toast| toast.title == "Shared with another tab"), "opening says that the sheet is shared");
     assert!(activate(&mut s, 0));
     s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }) });
@@ -523,4 +528,31 @@ fn a_quit_while_the_shown_tab_has_a_window_of_its_own_and_a_parked_tab_is_dirty_
     assert_eq!(super::super::bell::RUNG.get(), rung + 1, "the bell says why nothing happens");
     assert_eq!(s.workspace.active, 1, "the shown tab stays");
     assert!(s.workspace.tabs[0].parked.as_deref().is_some_and(State::unsaved_work), "the parked tab keeps its work");
+}
+
+#[test]
+fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work() {
+    use super::super::confirm::{self, Reply};
+    let (mut s, root, _) = shared_sheet("reload");
+    let before = footprint_count(&s);
+    delete_first_footprint(&mut s);
+    assert!(activate(&mut s, 0));
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }) });
+    assert!(s.save_now());
+    poll(&mut s, 1.0);
+    assert!(activate(&mut s, 1));
+    poll(&mut s, 2.0);
+    let shown = confirm::shown_texts(&s).expect("B is asked");
+    assert!(shown.message.contains("unsaved changes to complex_hierarchy.kicad_pcb"), "{}", shown.message);
+    assert_eq!(shown.default, Some(Reply::No), "Keep this copy is the default while the tab holds unsaved work");
+    confirm::answer(&mut s, Reply::Yes);
+    let save = confirm::shown_texts(&s).expect("Reload asks about the unsaved work first");
+    assert_eq!(save.title, "Save Changes?");
+    confirm::answer(&mut s, Reply::Yes);
+    let reopened = s.pending.take().expect("Reload opens the project again after the save");
+    open_here(&mut s, &reopened);
+    assert_eq!(footprint_count(&s), before - 1, "the board edit was saved, not dropped");
+    let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
+    assert!(netlist["text"].as_str().unwrap().contains("from-A"), "the reload takes A's sheet");
+    std::fs::remove_dir_all(&root).unwrap();
 }

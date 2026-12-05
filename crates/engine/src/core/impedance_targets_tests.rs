@@ -58,7 +58,9 @@ fn table(rows: &[(String, String, f64, f64)]) -> String {
 
 fn demo(name: &str, project: &str) -> Engine {
     let from = crate::test_ref::reference(&format!("kicad/demos/{name}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-impedance-{name}-{}", std::process::id()));
+    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let copy = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kelvin-impedance-{name}-{}-{copy}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(&from).unwrap().flatten() {

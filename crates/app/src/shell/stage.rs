@@ -387,7 +387,8 @@ impl State {
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         let (left_open, right_open) = match view {
             View::Schematic if super::workspace::split::showing_both(self) => (left_open && self.ui.view == view, right_open && self.ui.view == view),
-            View::Board if super::workspace::split::showing_both(self) => (false, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::sheet_beside(self) => (false, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::model_beside(self) => (left_open, false),
             _ => (left_open, right_open),
         };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]

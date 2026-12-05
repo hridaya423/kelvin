@@ -1342,7 +1342,7 @@ impl State {
         if board != BoardChange::None {
             rebuild = self.prepare_board_rebuild_beside(board, &mut documents);
             self.viewer3d.board_changed();
-            if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
+            if (self.ui.view == View::Board3d || workspace::split::model_beside(self)) && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
         }
@@ -2075,7 +2075,7 @@ impl State {
                     self.symbol_pin_library(pinned);
                 }
             }
-            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FullWidthPane | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
+            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::SplitViewModel | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -3512,6 +3512,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("workspace-split", workspace::scenes::split_view),
     ("workspace-split-full", workspace::scenes::split_full),
     ("workspace-split-board", workspace::scenes::split_board),
+    ("workspace-split-model", workspace::scenes::split_model),
+    ("workspace-split-model-selected", workspace::scenes::split_model_selected),
+    ("workspace-sync-off", workspace::scenes::sync_off),
+    ("workspace-sync-off-open", workspace::scenes::sync_off_open),
+    ("workspace-sync-off-checked", workspace::scenes::sync_off_checked),
     ("workspace-sync", workspace::scenes::sync_badge),
     ("workspace-sync-open", workspace::scenes::sync_open),
     ("workspace-sync-split", workspace::scenes::sync_split),

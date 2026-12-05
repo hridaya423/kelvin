@@ -123,6 +123,52 @@ fn split_view_shows_both_editors_and_full_width_gives_one_the_window() {
 }
 
 #[test]
+fn the_split_with_the_3d_view_keeps_the_keyboard_on_the_board_and_shows_nothing_else() {
+    let (mut s, _, _) = two_projects("model");
+    s.set_view(View::Schematic);
+    split::toggle_model(&mut s);
+    assert_eq!(s.ui.view, View::Board);
+    assert!(split::model_beside(&s) && !split::sheet_beside(&s));
+    assert!(!split::shows(&s, View::Schematic) && split::shows(&s, View::Board));
+    assert!(s.viewer3d.building() || s.viewer3d.built.is_some(), "opening the split builds the 3D view");
+    split::toggle(&mut s);
+    assert!(!split::active(&s), "the split button closes whichever split is open");
+    split::toggle(&mut s);
+    assert!(split::sheet_beside(&s));
+    split::toggle_model(&mut s);
+    assert!(split::model_beside(&s), "the 3D split replaces the schematic split");
+    s.set_view(View::Schematic);
+    assert!(!split::active(&s), "the schematic alone fills the window");
+    split::toggle_model(&mut s);
+    assert!(split::model_beside(&s));
+    split::toggle_model(&mut s);
+    assert!(!split::active(&s));
+}
+
+#[test]
+fn with_the_board_check_off_only_a_request_compares_the_board() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "check-off"));
+    s.ui.view = View::Board;
+    sync::toggle(&mut s);
+    sync::poll(&mut s, 0.0);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
+    (1..6).for_each(|step| assert!(!sync::poll(&mut s, f64::from(step))));
+    assert_eq!(sync::pending(&s), 0);
+    assert!(sync::checking(&s), "the old answer is not current");
+    sync::check_now(&mut s);
+    assert!(sync::pending(&s) >= 1 && !sync::checking(&s), "{:?}", s.sync.changes);
+    open_here(&mut s, &demo_copy("pic_programmer", "check-off-again"));
+    assert!(s.sync.off, "opening another project keeps the choice");
+    sync::toggle(&mut s);
+    s.ui.view = View::Board;
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "1k" }] }) });
+    assert!(sync::poll(&mut s, 7.0));
+    assert!(sync::poll(&mut s, 8.0));
+    assert!(sync::pending(&s) >= 1);
+}
+
+#[test]
 fn a_schematic_change_offers_the_board_update_and_applies_it_as_one_undo_step() {
     let mut s = State::blank();
     open_here(&mut s, &demo_copy("pic_programmer", "sync"));

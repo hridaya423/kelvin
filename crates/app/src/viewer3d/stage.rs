@@ -92,7 +92,6 @@ fn canvas() -> El {
             tx.live_only();
             moved
         })
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open(s, [at.x, at.y]))
         .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
             let native = s.viewer3d.native(e.x, e.y);
             s.viewer3d.camera.set_cur_mouse_position(native);
@@ -146,11 +145,8 @@ pub fn stage(s: &State) -> El {
     let has_board = s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some());
     let content = match (&viewer.built, &viewer.failed) {
         _ if !has_board => notice(s, "viewer3d-notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
-        (Some(_), _) => beside_panel(s, canvas()),
-        (None, Some(message)) => {
-            let detail = if message.ends_with('.') { message.clone() } else { format!("{message}.") };
-            notice(s, "viewer3d-notice", "The 3D view was not built".into(), detail, false)
-        }
+        (Some(_), _) => beside_panel(s, canvas().on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open(s, [at.x, at.y]))),
+        (None, Some(message)) => failed(s, message),
         (None, None) => col()
             .key("viewer3d-building")
             .gap(16.0)
@@ -158,9 +154,38 @@ pub fn stage(s: &State) -> El {
             .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), building_detail(&viewer.stage()), true))
             .child(cancel_button(s)),
     };
-    let ground = if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.look.preset) } else { s.theme.c.ground };
-    let area = el().key("viewer3d-stage").w_full().h_full().fill(ground);
+    let area = el().key("viewer3d-stage").w_full().h_full().fill(ground(s));
     if viewer.built.is_some() && has_board { area.child(content).children(missing_models(s)).child(super::look_bar::look_bar(s)).children(super::studio::progress(s)) } else { area.center().child(content) }
+}
+
+fn failed(s: &State, message: &str) -> El {
+    let detail = if message.ends_with('.') { message.to_owned() } else { format!("{message}.") };
+    notice(s, "viewer3d-notice", "The 3D view was not built".into(), detail, false)
+}
+
+fn ground(s: &State) -> rune::Color {
+    let viewer = &s.viewer3d;
+    if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.look.preset) } else { s.theme.c.ground }
+}
+
+pub fn pane(s: &State) -> El {
+    let viewer = &s.viewer3d;
+    let area = el().key("viewer3d-pane").w_full().h_full().fill(ground(s));
+    match (&viewer.built, &viewer.failed) {
+        (Some(_), _) => area.child(canvas().w_full()).children((viewer.stale || viewer.running.is_some()).then(|| behind(s))),
+        (None, Some(message)) => area.center().child(failed(s, message)),
+        (None, None) => area.center().child(notice(s, "viewer3d-notice", "Building the 3D view".into(), building_detail(&viewer.stage()), true)),
+    }
+}
+
+fn behind(s: &State) -> El {
+    let c = &s.theme.c;
+    let busy = s.viewer3d.running.is_some();
+    let words = text(if busy { "Updating the 3D view" } else { "The board changed" }).font(ty::LABEL).color(c.ink);
+    let words = if busy { words.looping(motion::breathe(1.0, 0.55)) } else { words };
+    let reload = (!busy).then(|| crate::shell::chrome::button(&s.theme.kit, "viewer3d-pane-reload", "Reload", crate::shell::chrome::Weight::Secondary).on_press(|s: &mut State| s.start_3d_build(true)));
+    let pill = crate::shell::chrome::pill(c).key("viewer3d-pane-behind").px(space::EDGE).gap(space::ROW_PAD).items_center().role("status").child(words).children(reload);
+    row().key("viewer3d-pane-status").pin(Some(0.0), Some(crate::shell::board_strip::BOTTOM + space::ROW_PAD), Some(0.0), None).justify_center().child(pill)
 }
 
 fn building_detail(stage: &str) -> String {

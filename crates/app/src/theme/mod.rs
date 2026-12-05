@@ -56,6 +56,7 @@ pub mod stroke {
 pub mod size {
     pub const DOT: f32 = 6.0;
     pub const STATUS_DOT: f32 = 8.0;
+    pub const PANE_MARK: f32 = 2.0;
     pub const POPOVER_W: f32 = 460.0;
     pub const TAB_W: f32 = 168.0;
     pub const TAB_MIN_W: f32 = 112.0;

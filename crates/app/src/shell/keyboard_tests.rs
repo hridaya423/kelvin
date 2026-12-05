@@ -60,7 +60,7 @@ fn the_split_divider_resizes_and_resets_from_the_keyboard() {
     rt.update(|s: &mut State, _| split::toggle(s));
     rt.frame(1.0 / 60.0);
     tab_to(&mut rt, "split-divider");
-    let share = |rt: &mut Runtime| read(rt, |s| s.workspace.split.sheet_share);
+    let share = |rt: &mut Runtime| read(rt, |s| s.workspace.split.left_share);
     press(&mut rt, Key::Left);
     assert!((share(&mut rt) - 0.45).abs() < 1e-6);
     press(&mut rt, Key::Right);

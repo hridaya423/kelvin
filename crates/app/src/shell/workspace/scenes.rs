@@ -71,6 +71,32 @@ pub fn split_board(s: &mut State) {
     s.set_view(View::Board);
 }
 
+pub fn split_model(s: &mut State) {
+    s.set_view(View::Board);
+    split::toggle_model(s);
+}
+
+pub fn split_model_selected(s: &mut State) {
+    split_model(s);
+    select_reference(s, "U3");
+}
+
+pub fn sync_off(s: &mut State) {
+    sync::toggle(s);
+    s.ui.toasts.clear();
+    change_schematic(s);
+}
+
+pub fn sync_off_open(s: &mut State) {
+    sync_off(s);
+    s.sync.open = true;
+}
+
+pub fn sync_off_checked(s: &mut State) {
+    sync_off_open(s);
+    sync::check_now(s);
+}
+
 pub fn split_full(s: &mut State) {
     split_view(s);
     split::full_width(s);

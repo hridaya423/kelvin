@@ -84,7 +84,7 @@ def run(slug, source, seed):
             code = subprocess.run([sys.executable, "-u", gate, kelvin, project, json.dumps({"edits": edits, "seed": seed})], stdout=sink, stderr=subprocess.STDOUT, timeout=timeout, env=dict(os.environ, KELVIN_OFFLINE="1")).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
-    result = outcome(log) or (partial(log) if code == "timeout" else ("failed", open(log, errors="replace").read().strip().splitlines()[-1:] or [f"exit {code}"]))
+    result = outcome(log) or (partial(log) if code == "timeout" else ("failed", open(log, errors="replace").read().strip().splitlines()[-1:] or [f"exit {code}"], partial(log)[2]))
     with printing:
         print(f"{slug} seed {seed}: {result} in {time.time() - started:.0f} s", flush=True)
     return slug, seed, result
@@ -105,7 +105,7 @@ table = []
 for slug, _ in boards:
     runs = results[slug]
     ran = [result for result in runs.values() if result[0] == "ran"]
-    table.append({"board": slug, "seeds_ran": len(ran), "scenes": sum(result[1] for result in ran), "differing": sum(result[2] for result in runs.values() if result[0] in ("ran", "timeout")), "timeouts": sum(result[0] == "timeout" for result in runs.values()), "steps_before_timeouts": sum(result[1] for result in runs.values() if result[0] == "timeout"), "failed": [list(result[1]) for result in runs.values() if result[0] == "failed"][:1]})
+    table.append({"board": slug, "seeds_ran": len(ran), "scenes": sum(result[1] for result in ran), "differing": sum(result[2] for result in runs.values()), "timeouts": sum(result[0] == "timeout" for result in runs.values()), "steps_before_timeouts": sum(result[1] for result in runs.values() if result[0] == "timeout"), "failed": [list(result[1]) for result in runs.values() if result[0] == "failed"][:1]})
 with open(os.path.join(out, "table.json"), "w") as sink:
     json.dump(table, sink, indent=1)
 loaded = [row for row in table if row["seeds_ran"]]

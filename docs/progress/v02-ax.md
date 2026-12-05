@@ -14,6 +14,8 @@ The i17 gate's only differing runs (issue25101 seeds 1, 2, 4, 5; issue5102 seeds
 
 ### 3. Minor: documented renets, and crashed gate runs
 - `board.swap_pad_nets` and `board.swap_gate_nets` say in their description that the tracks, arcs, vias and pads connected to a swapped pad on its old net take its new net, but the warnings listed each of those tracks. The history now keeps, with the named ids, whether the entry's calls renet connected items by design (`core::Named`, `pcb_swap_nets::RENETS_CONNECTED`), and the warnings skip tracks, arcs, vias and pads for such an entry, on the edit and on its undo and redo; zones and shapes, which those commands leave alone, still warn. Test `a_pad_net_swap_does_not_warn_of_the_renets_it_documents` (pic_programmer: R1.1 and R1.2 swapped with `connected_pads: ignore`, then undone); without the exemption it lists the renetted Net-(D2-A) tracks.
+- `edit_corpus.py` counted the differing scenes of finished and timed-out runs only; a run that crashed after a differing scene hid it. A crashed run now reports its differing scenes too (`partial`), and they count in the table.
+
 ## Round 7, 2026-12-05: the critic's ax-5 verdict (merge into v02 as `ca4d107ac`), the gate items, the rule-37 ruling
 
 ### Gate on i17 (release build of the code of `afd49f2fc`: the scene fix and the edit warnings)

@@ -54,9 +54,18 @@ fn anchor_point(board: &Board, name: &str, anchor: &Anchor) -> Result<V2, Comman
 
 fn stopped(tool: &mut RouterTool, fixed_to: V2, target: V2) -> CommandError {
     let blocking = tool.head_failure().and_then(|failure| failure.blocking);
+    let heading = tool.pair_fixed_end().filter(|(p, n)| heads_along_x_equals_y(*p - *n));
     tool.cancel();
     let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
-    CommandError::Refused(format!("the pair does not fit from [{}, {}] to [{}, {}]{blocked}", fixed_to.x, fixed_to.y, target.x, target.y))
+    let why = match heading {
+        Some(_) => "; the pair reaches it heading diagonally down-right or up-left, and from that heading KiCad's diff pair router adds no turning gateways (buildDpContinuation in pns_diff_pair.cpp checks only the other diagonal), so no turn fits: put the waypoint where the pair arrives horizontally, vertically, or heading up-right or down-left",
+        None => "",
+    };
+    CommandError::Refused(format!("the pair does not fit from [{}, {}] to [{}, {}]{blocked}{why}", fixed_to.x, fixed_to.y, target.x, target.y))
+}
+
+fn heads_along_x_equals_y(p_to_n: V2) -> bool {
+    p_to_n.x != 0 && (p_to_n.x + p_to_n.y).abs() < 5
 }
 
 fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -92,7 +101,7 @@ fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
                 return Err(refusal(failure));
             }
         }
-        if !tool.pair_head_fits() {
+        if !tool.pair_head_fixable() {
             return Err(stopped(&mut tool, fixed_to, waypoint));
         }
         if tool.fix(waypoint) {
@@ -101,15 +110,12 @@ fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         fixed_to = waypoint;
     }
     tool.move_to(to);
-    if !tool.pair_head_fits() {
+    if !tool.pair_head_fixable() {
         return Err(stopped(&mut tool, fixed_to, to));
     }
     if !tool.fix(to) {
         tool.cancel();
-        return Err(CommandError::Refused(format!(
-            "the pair cannot be joined onto the items at `to` from [{}, {}]; the router joins a pad pair along its line, so end with a waypoint a few pitches before `to`, in line with its two pads",
-            fixed_to.x, fixed_to.y
-        )));
+        return Err(CommandError::Refused(format!("the pair reaches [{}, {}] but ends on no pad, via or track of its two nets there", to.x, to.y)));
     }
     let changes = tool.take_changes();
     drop(tool);

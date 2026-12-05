@@ -980,10 +980,11 @@ fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
     let revision = engine.revision();
     let refused = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": mm(30.0, 25.0) }))]);
     let message = format!("{:?}", refused.expect_err("an end on no item of the pair"));
-    assert!(message.contains("cannot be joined onto the items at `to` from [10000000, 10000000]"), "{message}");
-    let bent = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(20.0, 12.0)] }))]);
-    let message = format!("{:?}", bent.expect_err("KiCad's router does not join the end pads from a waypoint off their line"));
-    assert!(message.contains("from [20000000, 12000000]") && message.contains("in line with its two pads"), "{message}");
+    assert!(message.contains("ends on no pad, via or track of its two nets"), "{message}");
+    let bent = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(18.0, 13.0), mm(26.0, 13.0)] }))]);
+    let message = format!("{:?}", bent.expect_err("KiCad's placer offers no turn to a pair fixed heading down-right"));
+    assert!(message.contains("from [18000000, 13000000] to [26000000, 13000000]") && message.contains("heading diagonally down-right or up-left"), "{message}");
+    assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)));
     assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)));
     let alone = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P9:1", "to": "P3:1" }))]);
     assert!(format!("{:?}", alone.unwrap_err()).contains("no footprint P9"));
@@ -1023,7 +1024,12 @@ fn stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a
     assert!(ends(pair[1]).contains(&pad("J1", "2")) && ends(pair[1]).contains(&pad("D22", "2")), "/D- runs from J1 to D22");
     engine.undo().unwrap();
     assert_eq!(engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())).count(), 0, "one undo step");
-    let into_the_hub = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "D23:2", "to": "U1:30", "layer": "B.Cu" }))]);
-    assert!(format!("{:?}", into_the_hub.unwrap_err()).contains("Refused"));
+    let revision = engine.revision();
+    let via = mm(146.7, 108.6);
+    let into_the_hub = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "D23:2", "to": "U1:30", "layer": "B.Cu", "waypoints": [via, mm(145.0, 105.0)], "vias": [via] }))]);
+    let message = format!("{:?}", into_the_hub.expect_err("the via pair does not fit beside the diodes"));
+    assert!(message.contains("does not fit from [146250000, 107650000] to [146700000, 108600000]"), "a waypoint the head cannot reach stops the route: {message}");
+    assert_eq!(engine.revision(), revision);
     let _ = std::fs::remove_dir_all(&dir);
 }
+

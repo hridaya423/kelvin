@@ -521,8 +521,15 @@ impl RouterTool {
         })
     }
 
-    pub fn pair_head_fits(&mut self) -> bool {
-        self.with(|_, router, _| matches!(router.placer(), Some(Placer::DiffPair(placer)) if placer.fit_ok()))
+    pub fn pair_head_fixable(&mut self) -> bool {
+        self.with(|_, router, _| matches!(router.placer(), Some(Placer::DiffPair(placer)) if placer.head_fixable()))
+    }
+
+    pub fn pair_fixed_end(&mut self) -> Option<(V2, V2)> {
+        self.with(|_, router, _| match router.placer() {
+            Some(Placer::DiffPair(placer)) => placer.fixed_end(),
+            _ => None,
+        })
     }
 
     pub fn head_failure(&mut self) -> Option<RouteFailure> {

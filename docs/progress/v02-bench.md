@@ -129,14 +129,14 @@ Each item is one commit; each pass is one dev (1-8) and one held-out (9-12) Kelv
 
 | Pass | Binary has | Dev pass | Dev tokens | Dev cost-weighted | Dev calls | Held pass | Held tokens | Held cost-weighted | Held calls |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| run1 | before (old save) | 2/8 | 5,120,000 | 1,440,000 | 199 | 3/4 | 1,070,000 | 310,000 | 56 |
+| run1 | before (old save) | 2/8 | 5,120,000 | 1,436,300 | 199 | 3/4 | 1,065,029 | 308,650 | 56 |
 | run3 | save + stitch fixes | 8/8 | 4,050,717 | 1,249,950 | 181 | 4/4 | 826,260 | 292,400 | 49 |
 | run4 | + item 1 compact search | 8/8 | 4,989,347 | 1,410,450 | 226 | 4/4 | 1,087,484 | 334,250 | 64 |
-| run5 | + item 2 execute cap | | | | | | | | |
-| run6 | + item 3 one dialect | | | | | | | | |
-| run7 | + item 4 10 tools, search per need | | | | | | | | |
-| run8 | + item 5 800 px renders | | | | | | | | |
-| run9 | + item 6 one-script note | | | | | | | | |
+| run5 | + item 2 execute cap | 8/8 | 4,157,243 | 1,188,800 | 215 | 4/4 | 909,629 | 263,050 | 66 |
+| run6 | + item 3 one dialect | 8/8 | 4,127,618 | 1,153,750 | 214 | 4/4 | 1,064,300 | 289,700 | 65 |
+| run7 | + item 4 10 tools, search per need | 8/8 | 4,898,297 | 1,330,150 | 208 | 4/4 | 849,743 | 270,950 | 67 |
+| run8 | + item 5 800 px renders | 8/8 | 3,961,839 | 1,233,100 | 191 | 4/4 | 783,564 | 248,600 | 54 |
+| run9 | + item 6 one-script note | 8/8 | 3,935,082 | 1,214,950 | 183 | 4/4 | 954,601 | 270,700 | 70 |
 
 Item measurements without an agent:
 
@@ -146,6 +146,8 @@ Item measurements without an agent:
 - Item 4: 12 tools / 10,028 B / 4,249 schema tokens -> 10 tools / 5,588 B / 2,458 tokens (`claude -p` context with the server minus without, 7,709). `find` and `query` moved into `execute` (`kelvin.find`, `kelvin.query`); hints in replies name the script form. `edit` stays: scripts may not run commands that write outside the design (`part.import`).
 - Item 5: board render at default size 800x495 (about 528 image tokens) against 1600x991 (about 2,114); judged legible by eye (references, silk, tracks; U2 focus shows pin numbers and nets).
 - Item 6: one sentence in `execute`'s description: "Do a whole task in one script: read, apply, check with .drc.local, return a short answer." Schema 2,463 tokens with items 5 and 6.
+
+What the passes show (single runs under load, details in `docs/ax/scoreboard.md`): every pass from run3 on is 12/12. run9 is 1.32x KiCad cost-weighted on dev (run1 1.56x) and 1.18x on held-out (1.35x); the save fix carries most of that, and the six items together are inside noise (dev 1.25 M -> 1.21 M). The per-call base fell 15% (item 4). Next levers, from the run9 transcripts: agents read capped results back through `Bash` (0.78 M), so `execute` should return the answer the script computes rather than a file; agents set `size` on 15 of 16 renders, so a lower cap or a token cost in the description would bite where the default does not; `board.route_diff_pair` for task 6 (1.0 to 1.5 M per pass).
 
 ## Full benchmark (later phase, restarted and cleaned machines)
 
@@ -183,6 +185,8 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 - 2026-12-05: save writes only the documents that changed, as KiCad does (pcbnew never writes a sheet; eeschema rewrites every sheet of an older-format schematic when it saves). An older-format schematic is upgraded only when a sheet was edited or the design has no board (eeschema's own save). Tests on the PC: `core::save_tests` 2 passed (a board-only change leaves both pic_programmer sheets byte-identical; one changed sheet writes both), `core::save_board_later_tests` updated and passing, `kelvin-cli ax::` 14 passed (the bus-alias schematic-only save still upgrades). The `upgraded` note is given only when a sheet was written.
 - 2026-12-05: `stitch_vias` takes the first of the board's predefined via sizes that meets every minimum (via diameter, drill, annular ring), and the computed size only when none does. Test `fab::stitch::tests::a_default_via_below_the_board_minimums_gives_way_to_the_first_predefined_size_that_meets_them` (PC, passed): multichannel 1.5/0.6 mm (its net class via 0.6/0.3 is under the 1.5 mm minimum), pic_programmer 1.6/0.6, stickhub 0.5/0.3, stickhub with a 0.55 mm minimum 0.6/0.4, with a 0.7 mm minimum the computed 0.7/0.3.
 - 2026-12-05: the scoreboard reports fresh input (input + cache write), cache read, output and a cost-weighted total (the billed cost in Sonnet 5.5 input tokens; Claude Code bills the 1-hour cache write at 2x, which reproduces `costUSD` exactly) beside the raw tokens. Re-checking run1 and run2 with the hardened checks (`~/kelvin-build/tmp-bench/recheck-runs.log`; old verdicts kept as `check-before-hardening.json`): KiCad 12/12, Kelvin run1 5/12 and run2 3/4. Every Kelvin failure is "other design files kept" (or task 3's "schematic"): the old save rewrote the older-format sheets on board-only tasks. Cost-weighted, run1 dev is 1.44 M against 0.92 M (1.56x; raw tokens 2.6x), held-out 0.31 M against 0.23 M (1.35x).
+- 2026-12-05: merged `v02` (95 commits, no conflict). On the merged tree (PC): `cargo check --workspace --all-targets` clean (warnings only, other crates), `xtask comments` 0 forbidden, `kicad-cli-check` 0 places, `kelvin-cli` 43 + 2 + 3 passed, `bench_ax` 12 passed, `core::save` and `fab::stitch` 8 passed, `apply_reads_names_and_mm_as_edit_does_and_keeps_nanometres_from_reads` passed.
+- 2026-12-05: token plan items 1-6 committed and measured, passes run5 to run9, all 12/12 (table above).
 
 ## State
 

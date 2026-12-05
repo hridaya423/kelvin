@@ -40,6 +40,30 @@ Commit `a19119978` changes only what the dev-task transcripts showed: search ran
 
 Tokens fell 20%, but the cost-weighted total did not fall (309 k to 322 k), so run2 is no gain. The critic's reruns show the spread: Kelvin task 11 gave 510 k, 366 k and 422 k tokens on three runs. Single runs cannot rank a refinement; the three-repeat runs of the benchmark phase decide it. Task 11 fails in both runs for the save fault above.
 
+## run3 to run9: the save fix and the token plan, Kelvin arm (2026-12-05)
+
+Each pass is one Kelvin-arm run of all 12 tasks with one more change in the binary, checked with the hardened checks; run1's KiCad arm is the baseline. Single runs under load: a change under about 15% is inside run-to-run noise (task 11 alone gave 510 k, 366 k and 422 k tokens on three identical runs).
+
+| Pass | Binary adds | Dev pass | Dev cost-weighted | Dev calls | Held-out pass | Held-out cost-weighted | Held-out calls | Cost USD, all |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| run1 | (before) | 2/8 | 1,436,300 | 199 | 3/4 | 308,650 | 56 | 3.49 |
+| run3 | save writes only changed documents; predefined stitching vias | 8/8 | 1,249,950 | 181 | 4/4 | 292,400 | 49 | 3.08 |
+| run4 | compact `search` | 8/8 | 1,410,450 | 226 | 4/4 | 334,250 | 64 | 3.49 |
+| run5 | `execute` results capped at 1 KB | 8/8 | 1,188,800 | 215 | 4/4 | 263,050 | 66 | 2.90 |
+| run6 | `apply` takes mm and names | 8/8 | 1,153,750 | 214 | 4/4 | 289,700 | 65 | 2.89 |
+| run7 | 10 tools, 2,458 schema tokens; a detailed hit per need | 8/8 | 1,330,150 | 208 | 4/4 | 270,950 | 67 | 3.20 |
+| run8 | 800 px default renders | 8/8 | 1,233,100 | 191 | 4/4 | 248,600 | 54 | 2.96 |
+| run9 | one-script note in `execute` | 8/8 | 1,214,950 | 183 | 4/4 | 270,700 | 70 | 2.97 |
+| KiCad (run1) | | 8/8 | 918,750 | 74 | 4/4 | 229,000 | 21 | 2.30 |
+
+Kelvin now passes every task. Cost-weighted, run9 is 1.32x KiCad on dev tasks (1.56x in run1) and 1.18x on held-out (1.35x). Most of that came from the save fix (run3); the six token items together are not separable from noise in single runs (dev 1.25 M -> 1.21 M, held-out 0.29 M -> 0.27 M).
+
+What the items changed, measured without an agent: `search` replies on the 48 recorded searches 226 KB -> 69 KB; the schema on every call 4,249 -> 2,463 tokens. In the transcripts, the context re-read on every call (system prompt plus tools) fell 15% (2.07 M -> 1.77 M over all 12 tasks, run5 against run9), and `search` results fell from 0.86 M (run1, dev) to about 0.3 M. Three things kept the totals from falling further:
+
+- Agents read the 1 KB-capped results back through `Bash` (`python -c "json.load(...)"` on the result file), so part of the `execute` cost moved to `Bash` (0.58 M -> 0.78 M).
+- Agents set `size` on 15 of 16 renders (1,200 to 3,000 px), so the 800 px default rarely applies.
+- Task 6 has no pair router: the agent still writes one in Python (1.0 M to 1.5 M tokens on that task in every pass). Task 4 swings between 0.8 M and 1.5 M on the agent's choice of strategy.
+
 <!-- bench-ax tables -->
 ## run1
 
@@ -91,5 +115,51 @@ Model claude-sonnet-5-5, Claude Code 2.1.336.
 | 10 | fix dangling wires and unconnected pins via ERC | kelvin | pass | 150235 | 18786 | 128246 | 3203 | 56900 | 14 (12) | 28 | 0.11 | windows-pc |  |
 | 11 | replicate a channel's placement | kelvin | fail | 366416 | 35059 | 324943 | 6414 | 115300 | 19 (17) | 52 | 0.23 | windows-pc | other design files kept |
 | 12 | find missing 3D models, export a 3D render | kelvin | pass | 135113 | 21595 | 110803 | 2715 | 58600 | 10 (4) | 31 | 0.12 | windows-pc |  |
+
+## run3-save-fixes
+
+Model claude-sonnet-5-5, Claude Code 2.1.336.
+
+| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Fresh input | Cache read | Output | Cost-weighted | Tool calls, total | Wall s, total | Cost USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| kelvin | 12/12 | 8/8 | 4/4 | 286385 | 4876977 | 448115 | 4335304 | 93558 | 1542350 | 230 | 1398 | 3.08 |
+
+| # | Task | Arm | Pass | Tokens | Fresh input | Cache read | Output | Cost-weighted | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | decoupling capacitor: add, place, route | kelvin | pass | 658013 | 54813 | 595709 | 7491 | 173650 | 22 (21) | 60 | 0.35 | windows-pc |  |
+| 2 | fix a cluster of 5 DRC violations | kelvin | pass | 305043 | 36378 | 265307 | 3358 | 99700 | 16 (16) | 31 | 0.20 | windows-pc |  |
+| 3 | swap a footprint, clean up collisions | kelvin | pass | 267727 | 28107 | 236124 | 3496 | 82250 | 21 (18) | 49 | 0.16 | windows-pc |  |
+| 4 | perimeter GND stitching vias | kelvin | pass | 481906 | 36679 | 432362 | 12865 | 156100 | 31 (30) | 104 | 0.31 | windows-pc |  |
+| 5 | audit the VCC rail across schematic and board | kelvin | pass | 142900 | 9415 | 130473 | 3012 | 36450 | 8 (6) | 24 | 0.07 | windows-pc |  |
+| 6 | route a USB differential pair, length matched | kelvin | pass | 1318889 | 78562 | 1206516 | 33811 | 383400 | 37 (25) | 868 | 0.77 | windows-pc |  |
+| 7 | export a verified fab package | kelvin | pass | 444641 | 75694 | 361287 | 7660 | 204650 | 15 (5) | 59 | 0.41 | windows-pc |  |
+| 8 | author, test and run a plugin | kelvin | pass | 431598 | 29946 | 394199 | 7453 | 113750 | 31 (20) | 82 | 0.23 | windows-pc |  |
+| 9 | re-annotate a sheet, update the board | kelvin | pass | 258528 | 27939 | 226404 | 4185 | 85050 | 13 (12) | 33 | 0.17 | windows-pc |  |
+| 10 | fix dangling wires and unconnected pins via ERC | kelvin | pass | 175832 | 21840 | 150928 | 3064 | 63450 | 14 (12) | 27 | 0.13 | windows-pc |  |
+| 11 | replicate a channel's placement | kelvin | pass | 222726 | 21375 | 197387 | 3964 | 69350 | 10 (9) | 34 | 0.14 | windows-pc |  |
+| 12 | find missing 3D models, export a 3D render | kelvin | pass | 169174 | 27367 | 138608 | 3199 | 74550 | 12 (3) | 27 | 0.15 | windows-pc |  |
+
+## run9-token-plan
+
+Model claude-sonnet-5-5, Claude Code 2.1.336.
+
+| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Fresh input | Cache read | Output | Cost-weighted | Tool calls, total | Wall s, total | Cost USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| kelvin | 12/12 | 8/8 | 4/4 | 254887 | 4889683 | 373804 | 4404801 | 111078 | 1485650 | 253 | 1139 | 2.97 |
+
+| # | Task | Arm | Pass | Tokens | Fresh input | Cache read | Output | Cost-weighted | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | decoupling capacitor: add, place, route | kelvin | pass | 480256 | 41811 | 429748 | 8697 | 145350 | 31 (28) | 68 | 0.29 | windows-pc |  |
+| 2 | fix a cluster of 5 DRC violations | kelvin | pass | 243788 | 22727 | 217512 | 3549 | 70950 | 13 (11) | 31 | 0.14 | windows-pc |  |
+| 3 | swap a footprint, clean up collisions | kelvin | pass | 183957 | 14178 | 166567 | 3212 | 49500 | 17 (13) | 32 | 0.10 | windows-pc |  |
+| 4 | perimeter GND stitching vias | kelvin | pass | 1127728 | 64279 | 1035778 | 27671 | 315500 | 42 (39) | 334 | 0.63 | windows-pc |  |
+| 5 | audit the VCC rail across schematic and board | kelvin | pass | 130740 | 9841 | 117603 | 3296 | 39000 | 9 (7) | 26 | 0.08 | windows-pc |  |
+| 6 | route a USB differential pair, length matched | kelvin | pass | 1234611 | 78889 | 1121205 | 34517 | 383300 | 35 (21) | 309 | 0.77 | windows-pc |  |
+| 7 | export a verified fab package | kelvin | pass | 314249 | 41148 | 264791 | 8310 | 133950 | 17 (7) | 61 | 0.27 | windows-pc |  |
+| 8 | author, test and run a plugin | kelvin | pass | 219753 | 23071 | 191730 | 4952 | 77400 | 19 (12) | 43 | 0.15 | windows-pc |  |
+| 9 | re-annotate a sheet, update the board | kelvin | pass | 265986 | 17147 | 243821 | 5018 | 68500 | 21 (19) | 42 | 0.14 | windows-pc |  |
+| 10 | fix dangling wires and unconnected pins via ERC | kelvin | pass | 287840 | 18193 | 266088 | 3559 | 64400 | 19 (18) | 32 | 0.13 | windows-pc |  |
+| 11 | replicate a channel's placement | kelvin | pass | 219571 | 18314 | 196282 | 4975 | 68200 | 18 (16) | 43 | 0.14 | windows-pc |  |
+| 12 | find missing 3D models, export a 3D render | kelvin | pass | 181204 | 24206 | 153676 | 3322 | 69600 | 12 (4) | 118 | 0.14 | windows-pc |  |
 
 <!-- end of bench-ax tables -->

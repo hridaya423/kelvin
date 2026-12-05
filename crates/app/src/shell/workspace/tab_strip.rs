@@ -68,7 +68,7 @@ fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool, width: f32) -> El {
         .help(help_of(tab))
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
-            super::activate(s, index);
+            super::show(s, index);
         })
         .child(name)
         .children(dot);
@@ -118,7 +118,7 @@ fn more_button(c: &Colors, hidden: &[&TabInfo]) -> El {
         .motion(motion::FAST)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
-            super::activate(s, next);
+            super::show(s, next);
         })
         .child(text(format!("+{}", hidden.len())).font(ty::LABEL_STRONG).color(c.ink_muted))
 }

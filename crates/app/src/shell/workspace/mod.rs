@@ -212,8 +212,36 @@ pub fn parked_scenes(s: &State) -> Vec<u64> {
     s.workspace.parked().flat_map(|state| state.canvases.iter().map(|canvas| canvas.scene.id())).collect()
 }
 
+fn why_busy(s: &State) -> Option<&'static str> {
+    if s.plugin_runs() {
+        Some("A plugin runs in this tab. Try again when it ends.")
+    } else if s.engine_running() {
+        Some("A command still runs in this tab. Try again when it ends.")
+    } else if s.saving.is_some() {
+        Some("This tab is saving. Try again when the save ends.")
+    } else if super::modal_open(s) || s.confirm.is_open() {
+        Some("A dialog is open in this tab. Close it first.")
+    } else {
+        None
+    }
+}
+
 pub fn busy(s: &State) -> bool {
-    s.engine_running() || s.saving.is_some() || super::modal_open(s) || s.confirm.is_open() || s.plugin_runs()
+    why_busy(s).is_some()
+}
+
+fn refuse_if_busy(s: &mut State) -> bool {
+    let Some(why) = why_busy(s) else { return false };
+    super::bell::ring();
+    s.toast("Not now", why, false);
+    true
+}
+
+pub fn show(s: &mut State, index: usize) -> bool {
+    if index != s.workspace.active && refuse_if_busy(s) {
+        return false;
+    }
+    activate(s, index)
 }
 
 fn settle(s: &mut State) {
@@ -248,7 +276,7 @@ pub fn step(s: &mut State, forward: bool) -> bool {
         return false;
     }
     let next = if forward { (s.workspace.active + 1) % count } else { (s.workspace.active + count - 1) % count };
-    activate(s, next)
+    show(s, next)
 }
 
 pub(super) fn park_and_add(s: &mut State) {
@@ -265,7 +293,7 @@ pub(super) fn park_and_add(s: &mut State) {
 }
 
 pub fn new_tab(s: &mut State) {
-    if busy(s) {
+    if refuse_if_busy(s) {
         return;
     }
     if s.engine.is_none() && matches!(s.opening, Opening::Empty) {
@@ -280,14 +308,14 @@ pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> boo
     if let Some(index) = tab_of(s, &file) {
         s.manager.shown = false;
         if index != s.workspace.active() {
-            activate(s, index);
+            show(s, index);
         }
         return true;
     }
     if s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
         return false;
     }
-    if busy(s) {
+    if refuse_if_busy(s) {
         return true;
     }
     park_and_add(s);
@@ -296,14 +324,14 @@ pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> boo
 }
 
 pub fn close_active(s: &mut State) {
-    if busy(s) {
+    if refuse_if_busy(s) {
         return;
     }
     s.before_leaving_the_project(remove_active);
 }
 
 pub fn close_tab(s: &mut State, index: usize) {
-    if index != s.workspace.active() && !activate(s, index) {
+    if index != s.workspace.active() && !show(s, index) {
         return;
     }
     close_active(s);

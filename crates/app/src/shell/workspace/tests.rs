@@ -660,3 +660,14 @@ fn an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends() {
     }
     assert!(woken.load(std::sync::atomic::Ordering::SeqCst) > 0, "the window wakes to take the job's result");
 }
+
+#[test]
+fn a_tab_press_while_the_tab_is_busy_rings_and_says_why() {
+    let (mut s, _, _) = two_projects("busy");
+    s.open_image_converter();
+    let rung = super::super::bell::RUNG.get();
+    assert!(!show(&mut s, 0));
+    assert_eq!(super::super::bell::RUNG.get(), rung + 1);
+    let toast = s.ui.toasts.last().expect("a toast says why");
+    assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Not now", "A dialog is open in this tab. Close it first."));
+}

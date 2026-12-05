@@ -235,6 +235,7 @@ fn a_preset_with_more_layers_takes_the_stackup_planes_and_never_solves_through_o
     for (name, project, preset) in [("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro", "jlcpcb-6-7628"), ("video", "video.kicad_pro", "pcbway-6")] {
         let (engine, report) = corpus_targets(name, project, Some(preset));
         assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In4.Cu"], "{name}: the old In2.Cu pour is a signal layer of the new stackup");
+        assert_eq!(planes_of(&report, "pours_on_signal_layers").first().map(String::as_str), Some("In2.Cu"), "{name}");
         assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"], "{name}");
         assert!(report["targets"][0]["layers"].as_array().unwrap().iter().all(|row| row["width"].as_i64().unwrap() < 1_000_000), "{name}: {report}");
         checked(&engine, &report, &["In1.Cu", "In4.Cu"]);

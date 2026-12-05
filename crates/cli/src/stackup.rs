@@ -159,6 +159,11 @@ fn impedance_report(output: &serde_json::Value) -> String {
         let verb = if unpoured.len() == 1 { "holds" } else { "hold" };
         text.push_str(&format!("  {} {verb} no plane zone yet: pour one there (usually GND) or the tracks will not have these impedances\n", unpoured.join(", ")));
     }
+    let stranded: Vec<&str> = output["pours_on_signal_layers"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
+    if !stranded.is_empty() {
+        let words = if stranded.len() == 1 { "keeps its pour, but it is a signal layer here, not a reference" } else { "keep their pours, but they are signal layers here, not references" };
+        text.push_str(&format!("  {} {words}\n", stranded.join(", ")));
+    }
     for target in output["targets"].as_array().into_iter().flatten() {
         let kept = match target["kept_own_width_mm"].as_f64() {
             Some(width) => format!(", not bound: the class keeps its own width {width} mm"),

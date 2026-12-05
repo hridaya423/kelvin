@@ -35,7 +35,7 @@ pub(super) const SET: CommandDef = CommandDef {
                   plane is the layer with such a zone. An outer layer is solved only over the copper layer next to it, \
                   and an inner layer only between planes with one other signal layer between them at most; every \
                   other layer is listed with the reason. The report lists the planes that hold no such zone yet, since \
-                  the widths assume a poured plane there.",
+                  the widths assume a poured plane there, and the pours left on signal layers, which are no reference.",
     args: &[
         ArgDef::new(
             "targets",
@@ -133,6 +133,10 @@ pub fn planes(board: &Board) -> Vec<PcbLayerId> {
         .into_iter()
         .find(|candidate| holds_both_outer_layers(&stack, candidate))
         .unwrap_or_else(|| default_planes(stack.len()).into_iter().map(|index| stack[index]).filter(|layer| free(layer) || covering(board, *layer)).collect())
+}
+
+pub fn pours_on_signal_layers(board: &Board, planes: &[PcbLayerId]) -> Vec<PcbLayerId> {
+    copper(board).into_iter().filter(|layer| !planes.contains(layer) && covering(board, *layer)).collect()
 }
 
 fn between(stack: &[PcbLayerId], from: usize, to: usize) -> Vec<String> {
@@ -279,7 +283,8 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         Ok(())
     })?;
     let unpoured: Vec<String> = planes.iter().filter(|layer| !covering(&board, **layer)).map(|layer| layer.name()).collect();
-    commit.output(json!({ "planes": planes.iter().map(|layer| layer.name()).collect::<Vec<_>>(), "planes_without_zone": unpoured, "targets": report }));
+    let stranded: Vec<String> = pours_on_signal_layers(&board, &planes).into_iter().map(|layer| layer.name()).collect();
+    commit.output(json!({ "planes": planes.iter().map(|layer| layer.name()).collect::<Vec<_>>(), "planes_without_zone": unpoured, "pours_on_signal_layers": stranded, "targets": report }));
     Ok(())
 }
 

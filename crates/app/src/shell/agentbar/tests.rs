@@ -162,6 +162,13 @@ fn until(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
     }
 }
 
+fn ghost_caught_up(s: &mut State) {
+    until(s, "the ghost of the current revision", |s| {
+        let revision = s.engine.as_ref().unwrap().revision();
+        s.agents.ghost_job.is_none() && s.agents.ghost.as_ref().is_some_and(|ghost| ghost.revision == revision)
+    });
+}
+
 fn u1_x(s: &State) -> i32 {
     let engine = s.engine.as_ref().unwrap();
     let index = engine.ax().names().part("U1").unwrap() as usize;
@@ -181,6 +188,7 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     let start = u1_x(&s);
     ask(&mut s, "move U1 by 2 mm");
     until(&mut s, "the proposal", |s| s.agents.pending.is_some());
+    ghost_caught_up(&mut s);
     let ghost = s.agents.ghost.as_ref().expect("the proposal has a canvas ghost");
     assert_eq!(ghost.moved.len(), 1, "U1 moves");
     assert_eq!(ghost.moved[0].1.anchor.x - ghost.moved[0].0.anchor.x, 2_000_000);
@@ -238,20 +246,22 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
     s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
+    ghost_caught_up(&mut s);
     let first = s.agents.ghost.as_ref().unwrap().moved[0].1.anchor;
     let uuid = u1_uuid(&s);
     let engine = s.engine.as_mut().unwrap();
     engine.apply(kelvin_engine::core::Transaction { label: "user move".into(), author: kelvin_engine::core::Author::Human, calls: vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [uuid], "dx": 5_000_000 }) }] }).unwrap();
     s.agent_events();
+    assert!(s.agents.ghost_job.is_some(), "the user's edit starts the ghost on its own thread; the frame does not wait for it");
+    ghost_caught_up(&mut s);
     let ghost = s.agents.ghost.as_ref().unwrap();
-    assert_eq!(ghost.revision, s.engine.as_ref().unwrap().revision());
     assert_eq!(ghost.moved[0].1.anchor.x - first.x, 5_000_000, "the ghost shows the move on top of the user's edit");
     s.settle_proposal(true);
     assert!(answer.try_recv().is_err() && s.agents.pending.is_some(), "the first accept after the user's edit shows the proposal again");
     let uuid = u1_uuid(&s);
     let engine = s.engine.as_mut().unwrap();
     engine.apply(kelvin_engine::core::Transaction { label: "user delete".into(), author: kelvin_engine::core::Author::Human, calls: vec![kelvin_engine::core::Call { command: "item.delete".into(), args: json!({ "ids": [uuid] }) }] }).unwrap();
-    s.agent_events();
+    ghost_caught_up(&mut s);
     assert_eq!(s.agents.ghost.as_ref().and_then(|ghost| ghost.stale.as_deref()), Some("U1 no longer exists"), "the stale ghost names the part the agent named");
     std::fs::remove_dir_all(dir).unwrap();
 }

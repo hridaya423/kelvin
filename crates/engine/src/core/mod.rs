@@ -641,6 +641,10 @@ pub struct Early<'a> {
 }
 
 impl Engine {
+    pub fn aside(&self) -> Engine {
+        Engine { design: self.design.snapshot(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+    }
+
     pub fn empty() -> Engine {
         Engine {
             design: Design::new(PathBuf::new(), None, None, no_libraries()),

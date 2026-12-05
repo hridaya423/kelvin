@@ -50,6 +50,8 @@ pub struct Agents {
     pub sessions: Vec<(u64, String, f64)>,
     pub port: Option<u16>,
     pub ghost: Option<super::ghost_diff::Ghost>,
+    pub(super) ghost_job: Option<GhostJob>,
+    ghost_for: Option<u64>,
     pub pending: Option<Pending>,
     views: Views,
     docs: Vec<Doc>,
@@ -58,6 +60,12 @@ pub struct Agents {
     project: Arc<Mutex<u64>>,
     named: Vec<String>,
     pub(super) wake_window: Option<Waker>,
+}
+
+pub(super) struct GhostJob {
+    revision: u64,
+    frame: bool,
+    handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
 }
 
 pub enum Event {
@@ -442,7 +450,6 @@ impl State {
         };
         let revision = engine.revision();
         let asked = asked.unwrap_or_else(|| calls.clone());
-        let ghost = super::ghost_diff::of_calls(engine, &calls, &asked, self.waker.clone()).filter(|ghost| !ghost.is_empty());
         let author = self.agent_name(session);
         let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
         if asked.len() > SUMMARY_COMMANDS {
@@ -454,15 +461,10 @@ impl State {
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
         });
-        let on_board = ghost.as_ref().and_then(|ghost| ghost.bounds());
-        self.agents.ghost = ghost;
+        self.agents.ghost = None;
+        self.agents.ghost_for = None;
         self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, was: None, named, reply: Some(reply) });
-        if let (Some(area), None) = (on_board, sheet) {
-            if self.ui.view != View::Board {
-                self.set_view(View::Board);
-            }
-            self.go_to(area.origin(), area.end(), true);
-        }
+        self.start_ghost(sheet.is_none());
         if sheet.is_some() {
             self.set_view(View::Schematic);
         }
@@ -483,25 +485,58 @@ impl State {
         self.agents.pending.as_ref().is_some_and(|pending| pending.project == self.project_key())
     }
 
+    fn start_ghost(&mut self, frame: bool) {
+        let (Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (self.agents.pending.as_ref(), self.engine.as_ref()) else { return };
+        let (calls, asked, mut aside, revision) = (calls.clone(), asked.clone(), engine.aside(), engine.revision());
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
+        let handle = std::thread::Builder::new()
+            .name("kelvin-ghost".into())
+            .spawn(move || {
+                let ghost = super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker.clone());
+                if let Some(wake) = waker {
+                    wake();
+                }
+                ghost
+            })
+            .expect("the ghost thread starts");
+        self.agents.ghost_job = Some(GhostJob { revision, frame, handle });
+    }
+
+    fn take_ghost(&mut self, job: GhostJob) {
+        let fresh = job.handle.join().unwrap_or(None);
+        self.agents.ghost_for = Some(job.revision);
+        self.agents.ghost = match (fresh, self.agents.ghost.take()) {
+            (Some(mut new), Some(old)) if new.is_empty() && new.stale.is_some() => Some(old.stale_at(new.revision, new.stale.take())),
+            (fresh, _) if job.frame => fresh.filter(|ghost| !ghost.is_empty() || ghost.stale.is_some()),
+            (fresh, _) => fresh,
+        };
+        if let (true, Some(area)) = (job.frame, self.agents.ghost.as_ref().and_then(|ghost| ghost.bounds())) {
+            if self.ui.view != View::Board {
+                self.set_view(View::Board);
+            }
+            self.go_to(area.origin(), area.end(), true);
+        }
+    }
+
     fn ghost_tick(&mut self) -> bool {
         if !self.pending_here() {
+            self.agents.ghost_job = None;
+            self.agents.ghost_for = None;
             return self.agents.ghost.take().is_some();
         }
-        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
-        let stale = self.agents.ghost.as_ref().is_some_and(|ghost| ghost.revision != revision);
-        if let (true, Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (stale, self.agents.pending.as_ref(), self.engine.as_mut()) {
-            let (calls, asked) = (calls.clone(), asked.clone());
-            let mut fresh = super::ghost_diff::of_calls(engine, &calls, &asked, self.waker.clone());
-            if let (Some(new), Some(old)) = (fresh.as_mut(), self.agents.ghost.take()) {
-                if new.is_empty() && new.stale.is_some() {
-                    let (stale, revision) = (new.stale.take(), new.revision);
-                    *new = old.stale_at(revision, stale);
-                }
-            }
-            self.agents.ghost = fresh;
-            return true;
+        let mut changed = false;
+        if self.agents.ghost_job.as_ref().is_some_and(|job| job.handle.is_finished()) {
+            let job = self.agents.ghost_job.take().expect("the job is there");
+            self.take_ghost(job);
+            changed = true;
         }
-        self.agents.ghost.as_mut().is_some_and(|ghost| ghost.take_drc())
+        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
+        let computed = self.agents.ghost_job.as_ref().map(|job| job.revision).or(self.agents.ghost_for);
+        if computed != Some(revision) && self.agents.pending.as_ref().is_some_and(|pending| matches!(pending.change, Change::Calls(_))) {
+            let frame = self.agents.ghost_job.as_ref().is_some_and(|job| job.frame);
+            self.start_ghost(frame);
+        }
+        changed | self.agents.ghost.as_mut().is_some_and(|ghost| ghost.take_drc())
     }
 
     pub fn ghost(&mut self) -> bool {

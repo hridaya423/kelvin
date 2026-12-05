@@ -179,7 +179,9 @@ Bug fixed in the command (same commit): the head check used the placer's `fit_ok
 
 Merge of v02 after the outage (e403c958a, ax rounds 7-8): one conflict, `crates/plugins/src/host.rs`. v02 added net-change warnings to `kelvin.apply`; this lane resolves the calls first (B1). The warnings now read the resolved calls, since `Named::of` reads item ids as uuids.
 
-Passes run10-run13 (script `~/kelvin-build/tmp-bench/passes-10-13.sh`): each binary is the merged HEAD with the later levers reverted, so all four passes share the hardened checks and differ by one lever: run10 a; run11 a+b; run12 a+b+c; run13 a+b+c+d. They are not comparable one-to-one with run3-run9, whose checks were softer (I1).
+Checks on the merged tree (e403c958a, PC, 2026-12-05 ~10:00Z): `cargo check --workspace --all-targets` exit 0; `kelvin-plugins` 35 passed; `kelvin-cli --lib` 45 passed; engine `ax::`, `route_tests::`, `pcb_tests::place`, `save_tests` 106 passed, 1 ignored; `kelvin-app` 1,811 passed, 1 failed, 35 ignored; `bench_ax` 14 passed; `xtask comments` 0; `kicad-cli-check` 0; `network-check` 0 attempts (after clearing stale `example.com` lines from an older run in this stream's record). The app failure is v02's: `theme::tests::radii_type_sizes_and_colours_come_from_the_theme` flags literal radii at `crates/app/src/shell/plugins/assembly.rs:290` and `:401` (flagship lane, cd342636a); this lane changes no app UI.
+
+Pass run10 (orchestrator's change of plan, 2026-12-05 ~09:50Z): one combined Kelvin pass of the merged HEAD with all four levers, dev 1-8 and held-out 9-12, a single run under load. Per-lever passes cannot rank one lever against another: the critic saw a 5.3x against 2.4x swing on one task between identical runs. Its checks are the hardened ones (I1), so it does not compare one-to-one with run3-run9. The real comparison is three repeats per arm on the cleaned machines after the code phase.
 
 Measurement owed: a dev and a held-out Kelvin pass after each lever (run10 to run13), `schema-tokens.sh` and `toolsizes.py`. All need the PC (KiCad and the oracle run only there); it has been down since about 08:00Z (power outage).
 

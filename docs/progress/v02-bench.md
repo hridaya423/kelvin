@@ -141,13 +141,39 @@ Each item is one commit; each pass is one dev (1-8) and one held-out (9-12) Kelv
 Item measurements without an agent:
 
 - Item 1: the 48 `search` calls of run1 and run2, replayed (`tools/ax/mcp_session.py`): 226,320 B -> 68,720 B. run4 showed the cost: with detail capped at 3 hits the agents searched more often (28 -> 49 calls, single-word queries 9 -> 27). The refinement gives 3 to 6 detailed hits, one for each need of the query, under 3 KB (commit fecdb4d79).
-- Item 2: a script result over 1 KB comes back as its first 600 B, its size and a JSON file with all of it.
-- Item 3: `kelvin.apply` resolves names and mm as `edit` does; a whole number >= 1000 in a length argument is still nm, so values read from `items`/`pads` pass through.
+- Item 2: a script result over 1 KB came back as its first 600 B, its size and a JSON file with all of it (replaced by lever c below: the result comes back compacted, no file).
+- Item 3: `kelvin.apply` resolves names as `edit` does. Its unit rule was replaced by B1 below: a bare number is nm everywhere.
 - Item 4: 12 tools / 10,028 B / 4,249 schema tokens -> 10 tools / 5,588 B / 2,458 tokens (`claude -p` context with the server minus without, 7,709). `find` and `query` moved into `execute` (`kelvin.find`, `kelvin.query`); hints in replies name the script form. `edit` stays: scripts may not run commands that write outside the design (`part.import`).
 - Item 5: board render at default size 800x495 (about 528 image tokens) against 1600x991 (about 2,114); judged legible by eye (references, silk, tracks; U2 focus shows pin numbers and nets).
 - Item 6: one sentence in `execute`'s description: "Do a whole task in one script: read, apply, check with .drc.local, return a short answer." Schema 2,463 tokens with items 5 and 6; 2,495 after the merge of v02's design-review fields.
 
-What the passes show (single runs under load, details in `docs/ax/scoreboard.md`): every pass from run3 on is 12/12. run9 is 1.32x KiCad cost-weighted on dev (run1 1.56x) and 1.18x on held-out (1.35x); the save fix carries most of that, and the six items together are inside noise (dev 1.25 M -> 1.21 M). The per-call base fell 15% (item 4). Next levers, from the run9 transcripts: agents read capped results back through `Bash` (0.78 M), so `execute` should return the answer the script computes rather than a file; agents set `size` on 15 of 16 renders, so a lower cap or a token cost in the description would bite where the default does not; `board.route_diff_pair` for task 6 (1.0 to 1.5 M per pass).
+What the passes show (single runs under load, details in `docs/ax/scoreboard.md`): every pass from run3 on is 12/12. Over the seven passes run3 to run9, Kelvin's cost-weighted total is 1.26x to 1.53x KiCad's on dev (median 1.34x) and 1.09x to 1.46x on held-out (median 1.18x), against one KiCad run. run1 changed three things at once (save, stitch, checks), so no share of the gain is put on one of them. The per-call base fell 15% (item 4). Next levers, from the run9 transcripts: agents read capped results back through `Bash` (0.78 M), so `execute` should return the answer the script computes rather than a file; agents set `size` on 15 of 16 renders, so a lower cap or a token cost in the description would bite where the default does not; `board.route_diff_pair` for task 6 (1.0 to 1.5 M per pass).
+
+## Final critic fixes (`~/kelvin-build/critic/bench-final.md`, 2026-12-05)
+
+One commit each, tests on the PC unless marked Mac (the PC lost power at about 08:00Z; from then on `lane-cargo` on the MacBook).
+
+- B1 + I3 (bbd968c64): one unit rule for `edit`, `kelvin.apply` and `kelvin.query`. A whole number is the command's unit (nm; 100 nm in a schematic); a fraction or a bare numeric string is refused with the hint `mm(n)` or `"nmm"`; a string with a unit is parsed. Names resolve as before. Tests: `apply_and_query_read_whole_numbers_as_nanometres_and_mm_only_with_a_unit`, `align_to_grid_snaps_a_part_700_nm_off_the_grid` (the align-to-grid example plugin, R5 ends at 87,630,000 nm). Repro before the fix through MCP: `dx: 500` moved 0.0005 mm in `edit` and 500 mm in `apply`; after: both 500 nm. `execute`'s and `search`'s descriptions say the rule. Schema 2,491 tokens.
+- I4 (d0ee49cda): `field.set` takes `page`; a symbol named by reference on a shared sheet acts on that instance, and a uuid with `page` picks the sheet. `field` joined the schematic families, so names resolve to symbols. Test on complex_hierarchy: R301 -> R399 leaves R201; uuid + page -> R398; page 99 refused. It fails without the fix.
+- I1 (210332495): the seven defeats fail and every hand-solved copy passes (`tools/ax/bench-ax-validate.sh`, PC): task 1 pad sizes from the library footprint, task 3 other parts' lines unchanged, task 4 via size from the net class or the first predefined size that meets the minimums, task 7 Gerbers by FileFunction and BOM columns per part, task 12 top and bottom renders both drawn, task 6 coupling (50 % of the pair within 2 pitches; calibrated: corpus 70 %, Kelvin run9 71 %, run3 63 %, KiCad run1 59.9 %, a pair routed apart 0 %). Re-check of run9, run3 and KiCad run1 on tasks 1, 3, 4, 6, 7, 12: all pass (`check-i1.json`).
+- I2 (a431634cb): a detailed search returns one hit per need, compacting the largest until it fits; ranking is round-robin over the needs; `stem` strips "ing". Replay of the 32 run3-run9 task 4 and run9 task 1 queries: the stitching queries list `board.stitch_vias` again; run9 t01's 5-need query 1 -> 5 hits; 47,217 -> 45,860 B in all.
+- Step 5, m1, m2 (d7b1fd380): eeschema's save of older-format sheets, ported without a deviation: a save from the schematic editor upgrades every sheet of an older-format schematic even when unedited; a board-only save writes no sheet. The bus-alias warning comes only when a sheet is written. A refused argument names itself and what it takes (`a whole number, 0 or more`, `4 numbers, [x1, y1, x2, y2] in mm`).
+- I5 (e4cdcb4e4): the scoreboard gives the range over seven passes and drops the "most came from the save fix" claim.
+
+## Token levers after the final critic
+
+| Lever | Commit | What changes | Tests (Mac, lane-cargo) |
+| --- | --- | --- | --- |
+| a | 5926bbc66 | `board.route_diff_pair`: KiCad's diff pair placer in one call, from a pad or point of either net through waypoints (a via pair at those named in `vias`) to the items at `to`; refused with the point it stops at, nothing changes | `stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a_via_pair` (task 6's board: J1 to D22/D23 with one via per net, one undo step), `a_differential_pair_is_routed_in_one_call_through_its_waypoints`, `a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing`; the 6 older pair tests pass |
+| b | acc26d34a | `board.place_footprint` takes `reference`, `value`, `nets`, `orientation`, `side`, one undo step | `a_placed_footprint_takes_its_reference_value_pad_nets_orientation_and_side_in_one_step`, 2 older place tests |
+| c | 51473758c | `execute` returns a result over 3 KB compacted in the reply (lists cut to their first 20, 10, 5, 3 or 1 items plus "+N more of M", texts to 160 chars), no file | `a_large_result_comes_back_compacted_in_the_reply` |
+| d | 2a51b06b4 | renders at most 1,000 px on the long side | `a_render_is_at_most_1000_pixels_on_its_long_side` |
+
+Router finding behind lever a (probed on the Mac): after a fix short of the target, KiCad's placer joins the end pad pair only along the pads' line (`fit_gateways` fails from an off-axis waypoint, the head keeps the last good trace). The command keeps that behaviour and its refusal says to end with a waypoint in line with the two pads. StickHub's leg from the ESD diodes into U1 (a QFN at -135 degrees) is refused that way.
+
+Measurement owed: a dev and a held-out Kelvin pass after each lever (run10 to run13), `schema-tokens.sh` and `toolsizes.py`. All need the PC (KiCad and the oracle run only there); it has been down since about 08:00Z (power outage).
+
+On the merge of v02 (33f665bad, Mac): the ax lane's new tests and its edit tools (`tools/ax/region_gate.py`, `edit_memory.py`, `edit_cpu.py`, `region_cpu.py`) sent mm as bare numbers; they now send unit strings, which read the same (both round mm x 1e6). `ax::` 47 passed, `kelvin-plugins` 34 passed, `kelvin-cli --lib` 45 passed (1 fails on the Mac only: a ray tracer test reads `D:/kelvin/ref`), `cargo check --workspace --all-targets` exit 0, `xtask comments` 0, `kicad-cli-check` 0. App tests wait for the PC (one app test binary opens a window, and the MacBook is the user's screen).
 
 ## Full benchmark (later phase, restarted and cleaned machines)
 
@@ -166,7 +192,7 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 
 ## Follow-up rows and proposals (not this lane)
 
-- Row `board.route_diff_pair` for the routing lane: a port of KiCad 10.0.8 `pcbnew/router/pns_diff_pair_placer.cpp` (with `pns_diff_pair.cpp` for the gateways), arguments `{p, n, from, to, layer, width?, gap?}` with the net class's pair width and gap as defaults. Evidence: run1 t06 spent 0.60 M tokens writing and running an A* grid router in Python through `Bash` and 0.36 M on `execute` replies listing tracks, about 1.2 M of task 6's 1.73 M. KiCad's arm uses pcbnew's own router through the API.
+- `board.route_diff_pair` is now in this lane (lever a below). Left for the routing lane: Kelvin's `DiffPairPlacer::commit_placement` commits only when `has_placed_anything()`, where KiCad 10.0.8's `CommitPlacement` commits `m_lastFixNode` whenever it is set (`pns_diff_pair_placer.cpp:902`); not changed here.
 - Plugins lane: script policy (`crates/plugins/src/policy.rs`) refuses file-argument, `sim.*` and `vcs.*` operations, and the draft refuses commands that write outside the design. That is why `edit` stays on the MCP surface; allowing them for agent-originated `execute` runs would take the surface to 9 tools.
 - Surprise: `kicad-cli sch upgrade` writes a root sheet without `(embedded_fonts no)`, which eeschema's own save writes. Task 3's check accepts either (a `// Forced by KiCad 10.0.8` note in `tasks.rs`).
 
@@ -191,5 +217,7 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 - 2026-12-05: merged `v02` again (agentbar, flagship). Three conflicts: `fab/stitch` (v02 moved the sizing into `Shaped::of`; it takes the predefined via sizes again), `surface.rs` (v02's check text and design-review fields, without `format`), `session.rs` (the ten-tool test kept). The review fields took the schema to 2,641 tokens; trimmed to 2,495 (`claude -p` context 10,201 against 7,706 without MCP) by dropping the schemas' numeric bounds (each tool refuses the same values itself: probed through MCP, every out-of-range value returns a `bad_argument` with the range) and shortening five descriptions. `tools/list` 10 tools. On the merge (PC): `cargo check --workspace --all-targets` clean, `xtask comments` 0, `kicad-cli-check` 0, `kelvin-cli` 43 + 2 + 3 passed, `core::save` and `fab::stitch` 8 passed, `bench_ax` 12 passed.
 
 ## State
+
+Final critic: B1, I1-I5, step 5 (m1, m2) and levers a-d committed and tested; their measured passes wait for the PC.
 
 Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Token plan items 1-6 committed; passes run5-run9 measure them (table above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and the rows under "Follow-up rows and proposals".

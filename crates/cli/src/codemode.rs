@@ -17,7 +17,7 @@ API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radi
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, toMm; a failure throws {error, cause, hint}. \
 find, summary and drc take mm. apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits: 5 s of script, 30 s in all. A result over 1 KB returns its start and a file.";
+Limits: 5 s of script, 30 s in all. A result over 3 KB comes back with long lists cut.";
 
 pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list: plugins and their params. scaffold {id}: writes a working plugin. \
 test {id or dir, params}: runs it on a copy; gives errors, the DRC change and a before/after picture. run: on the open design, one undo step. reload: rereads changed plugins. \
@@ -144,38 +144,45 @@ pub fn failed(failure: &Failure, logs: &[String], out: Out) -> String {
     out.text(&failed, &[])
 }
 
-const REPLY_RESULT_BYTES: usize = 1024;
-const RESULT_START_BYTES: usize = 600;
+const REPLY_RESULT_BYTES: usize = 3000;
+const LONGEST_TEXT: usize = 160;
 
-fn result_file(text: &str) -> Option<PathBuf> {
-    let dir = std::env::temp_dir().join("kelvin-results");
-    std::fs::create_dir_all(&dir).ok()?;
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    let path = dir.join(format!("result-{}-{stamp}.json", std::process::id()));
-    std::fs::write(&path, text).ok()?;
-    Some(path)
+fn cut(value: &Value, keep: usize) -> Value {
+    match value {
+        Value::Array(items) if items.len() > keep => {
+            let mut kept: Vec<Value> = items[..keep].iter().map(|item| cut(item, keep)).collect();
+            kept.push(json!(format!("+{} more of {}", items.len() - keep, items.len())));
+            Value::Array(kept)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|item| cut(item, keep)).collect()),
+        Value::Object(fields) => Value::Object(fields.iter().map(|(key, field)| (key.clone(), cut(field, keep))).collect()),
+        Value::String(text) if text.len() > LONGEST_TEXT => {
+            let mut end = LONGEST_TEXT;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            json!(format!("{}... (+{} chars)", &text[..end], text.len() - end))
+        }
+        other => other.clone(),
+    }
 }
 
 fn shortened(object: &mut Map<String, Value>, result: &Value) {
-    let text = result.to_string();
-    if text.len() <= REPLY_RESULT_BYTES {
+    let bytes = result.to_string().len();
+    if bytes <= REPLY_RESULT_BYTES {
         return;
     }
-    let mut end = RESULT_START_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    for key in ["result", "result_start", "result_bytes", "hint"] {
-        object.remove(key);
-    }
-    object.insert("result_start".into(), json!(&text[..end]));
-    object.insert("result_bytes".into(), json!(text.len()));
-    match result_file(&text) {
-        Some(path) => {
-            object.insert("result_file".into(), json!(path.display().to_string()));
-            object.insert("hint".into(), json!("the whole result is in result_file as JSON: grep or read it there, or return less"));
+    let fits = |value: &Value| value.to_string().len() <= REPLY_RESULT_BYTES;
+    let compacted = [20, 10, 5, 3, 1].into_iter().map(|keep| cut(result, keep)).find(fits);
+    object.remove("result_start");
+    object.insert("result_bytes".into(), json!(bytes));
+    match compacted {
+        Some(compacted) => {
+            object.insert("result".into(), compacted);
+            object.insert("hint".into(), json!("long lists and texts are cut; filter or count in the script for the rest"));
         }
         None => {
+            object.remove("result");
             object.insert("hint".into(), json!("the result is too large to show; filter, slice or count it in the script and return less"));
         }
     }
@@ -352,23 +359,23 @@ mod tests {
     use super::{REPLY_RESULT_BYTES, shortened};
 
     #[test]
-    fn a_large_result_comes_back_as_its_start_and_a_file_that_holds_all_of_it() {
+    fn a_large_result_comes_back_compacted_in_the_reply() {
         let parts: Vec<_> = (0..400).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
-        let result = json!(parts);
+        let result = json!({ "count": 400, "parts": parts });
         let mut object = Map::new();
         object.insert("result".into(), result.clone());
         shortened(&mut object, &result);
-        assert!(object.get("result").is_none());
-        assert!(serde_json::to_string(&object).unwrap().len() < 2 * REPLY_RESULT_BYTES, "{object:?}");
+        assert!(serde_json::to_string(&object).unwrap().len() <= REPLY_RESULT_BYTES + 200, "{object:?}");
         assert_eq!(object["result_bytes"], json!(result.to_string().len()));
-        let file = std::path::PathBuf::from(object["result_file"].as_str().unwrap());
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap(), result);
-        let _ = std::fs::remove_file(file);
+        assert_eq!(object["result"]["count"], json!(400));
+        let shown = object["result"]["parts"].as_array().unwrap();
+        assert_eq!(shown[0], json!({ "ref": "R0", "at": [0.0, 2.54] }));
+        assert_eq!(shown.last().unwrap(), &json!(format!("+{} more of 400", 400 - (shown.len() - 1))));
         let small = json!({ "count": 3, "refs": ["R1", "R2", "R3"] });
         let mut kept = Map::new();
         kept.insert("result".into(), small.clone());
         shortened(&mut kept, &small);
         assert_eq!(kept.get("result"), Some(&small));
-        assert!(kept.get("result_file").is_none());
+        assert!(kept.get("hint").is_none());
     }
 }

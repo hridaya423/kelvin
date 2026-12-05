@@ -16,7 +16,7 @@ API (kelvin.d.ts; `search` finds its parts): kelvin.find({kind, ref, value, net,
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .nets(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .selection(), .apply(calls, {preview}), .attempt(fn), .query(name, args), .commands(words), .help(name), .plugin(id, params); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
 find, near, summary and drc.local speak mm and names; items, footprints, pads and apply speak integer nanometres and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs; a result over 24 KB is cut. Replies are TOON.";
+Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs. A result over 1 KB comes back as its start and a JSON file that holds all of it; return counts and the few items you need. Replies are TOON.";
 
 pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JavaScript or Python script. \
 list: the installed plugins and their params. scaffold {id}: writes a working plugin to edit. test {id or dir, params}: runs it on a copy of the board, returns errors, the DRC change and a before/after picture. \
@@ -148,6 +148,43 @@ pub fn failed(failure: &Failure, logs: &[String], out: Out) -> String {
     out.text(&failed, &[])
 }
 
+const REPLY_RESULT_BYTES: usize = 1024;
+const RESULT_START_BYTES: usize = 600;
+
+fn result_file(text: &str) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join("kelvin-results");
+    std::fs::create_dir_all(&dir).ok()?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    let path = dir.join(format!("result-{}-{stamp}.json", std::process::id()));
+    std::fs::write(&path, text).ok()?;
+    Some(path)
+}
+
+fn shortened(object: &mut Map<String, Value>, result: &Value) {
+    let text = result.to_string();
+    if text.len() <= REPLY_RESULT_BYTES {
+        return;
+    }
+    let mut end = RESULT_START_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    for key in ["result", "result_start", "result_bytes", "hint"] {
+        object.remove(key);
+    }
+    object.insert("result_start".into(), json!(&text[..end]));
+    object.insert("result_bytes".into(), json!(text.len()));
+    match result_file(&text) {
+        Some(path) => {
+            object.insert("result_file".into(), json!(path.display().to_string()));
+            object.insert("hint".into(), json!("the whole result is in result_file as JSON: grep or read it there, or return less"));
+        }
+        None => {
+            object.insert("hint".into(), json!("the result is too large to show; filter, slice or count it in the script and return less"));
+        }
+    }
+}
+
 pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> {
     if let Err(failure) = &ran.result {
         return Err(failed(failure, &ran.logs.lines, out));
@@ -155,6 +192,9 @@ pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> 
     let mut report = kelvin_plugins::outcome(ran);
     let object = report.as_object_mut().expect("an outcome is an object");
     object.remove("ok");
+    if let Ok(Some(result)) = &ran.result {
+        shortened(object, result);
+    }
     if !ran.diff.is_empty() {
         object.insert(if preview { "preview" } else { "applied" }.into(), json!(true));
         object.insert("revision".into(), json!(ran.revision));
@@ -305,5 +345,33 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
             let ran = plugins.runner.run(engine, &found, invocation).map_err(said(out))?;
             answer(&ran, args.preview, out).map(text)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, json};
+
+    use super::{REPLY_RESULT_BYTES, shortened};
+
+    #[test]
+    fn a_large_result_comes_back_as_its_start_and_a_file_that_holds_all_of_it() {
+        let parts: Vec<_> = (0..400).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
+        let result = json!(parts);
+        let mut object = Map::new();
+        object.insert("result".into(), result.clone());
+        shortened(&mut object, &result);
+        assert!(object.get("result").is_none());
+        assert!(serde_json::to_string(&object).unwrap().len() < 2 * REPLY_RESULT_BYTES, "{object:?}");
+        assert_eq!(object["result_bytes"], json!(result.to_string().len()));
+        let file = std::path::PathBuf::from(object["result_file"].as_str().unwrap());
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap(), result);
+        let _ = std::fs::remove_file(file);
+        let small = json!({ "count": 3, "refs": ["R1", "R2", "R3"] });
+        let mut kept = Map::new();
+        kept.insert("result".into(), small.clone());
+        shortened(&mut kept, &small);
+        assert_eq!(kept.get("result"), Some(&small));
+        assert!(kept.get("result_file").is_none());
     }
 }

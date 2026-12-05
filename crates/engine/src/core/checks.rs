@@ -13,6 +13,7 @@ use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNI
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::RunCaches;
 use crate::pcb::drc::code::DrcCode;
@@ -367,8 +368,8 @@ impl ScopedDrc {
         self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
     }
 
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board) {
-        let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole);
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData) {
+        let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
         if whole {
             drc.find_isolated_islands();
@@ -389,7 +390,7 @@ impl ScopedDrc {
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
             use_run(&context, &checker, &violations)
         };
-        (result, drc.board)
+        (result, drc.board, drc.connectivity)
     }
 }
 

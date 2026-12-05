@@ -182,9 +182,17 @@ impl DrcBoard {
         DrcBoard::with_settings(path, board, project, settings)
     }
 
-    pub fn with_loaded_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool) -> DrcBoard {
+    pub fn with_loaded_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool, carried: Option<ConnectivityData>) -> DrcBoard {
         cache_zone_triangulations(&board);
-        let connectivity = if keep_nets { ConnectivityData::build_keeping_nets(&mut board) } else { ConnectivityData::build_before_ratsnest(&mut board).0 };
+        let connectivity = match (keep_nets, carried) {
+            (true, _) => ConnectivityData::build_keeping_nets(&mut board),
+            (false, None) => ConnectivityData::build_before_ratsnest(&mut board).0,
+            (false, Some(mut carried)) => {
+                carried.propagate_nets_before_ratsnest(&mut board);
+                carried.renumber_when_mostly_deleted();
+                carried
+            }
+        };
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 

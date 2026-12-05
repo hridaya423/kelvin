@@ -165,3 +165,46 @@ fn zones_filled_and_taken_back_leave_the_connectivity_of_a_fresh_build_and_bound
         }
     }
 }
+
+fn clusters(data: &mut ConnectivityData, board: &mut crate::pcb::board::Board) -> std::collections::BTreeSet<std::collections::BTreeSet<crate::pcb::board_connected_item::ItemRef>> {
+    let found = data.algo.search_clusters(board, crate::pcb::connectivity::algo::ClusterSearchMode::ConnectivityCheck);
+    found.iter().map(|cluster| cluster.items().iter().map(|&id| data.algo.list.items[id].parent).collect()).collect()
+}
+
+#[test]
+fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_build() {
+    let mut engine = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
+    let board = engine.design().pcb();
+    let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid.to_string();
+    let track = board.tracks[0].uuid().to_string();
+    let (x, y) = (board.footprints[0].pos.x as i64, board.footprints[0].pos.y as i64);
+    let corner = |dx: i64, dy: i64| json!([x + dx * 10_000_000, y + dy * 10_000_000]);
+    let call = |command: &str, args: serde_json::Value| Call { command: command.to_string(), args };
+    let steps = [
+        Some(vec![call("item.move", json!({ "ids": [footprint], "dx": 2_540_000, "dy": 1_270_000 }))]),
+        Some(vec![call("item.delete", json!({ "ids": [track] }))]),
+        Some(vec![call("board.add_zone", json!({ "layer": "B.Cu", "net": "GND", "points": [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] })), call("zone.fill_dirty", json!({}))]),
+        None,
+        None,
+        Some(vec![call("board_item.rotate", json!({ "ids": [footprint], "angle": 90.0 }))]),
+    ];
+    let mut old = engine.design().pcb().clone();
+    let (mut data, _) = ConnectivityData::build_before_ratsnest(&mut old.clone());
+    for (step, calls) in steps.into_iter().enumerate() {
+        match calls {
+            Some(calls) => {
+                engine.apply_batch(&calls).unwrap();
+            }
+            None => assert!(engine.undo().is_some()),
+        }
+        let source = engine.design().pcb().clone();
+        let mut carried_board = source.clone();
+        data = super::carry_connectivity(data, &old, &source).expect("an edit keeps the order of the items it leaves");
+        data.propagate_nets_before_ratsnest(&mut carried_board);
+        let mut fresh_board = source.clone();
+        let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
+        assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "step {step}");
+        assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "step {step}");
+        old = source;
+    }
+}

@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use crate::core::BoardItems;
+use crate::core::{BoardItems, carry_connectivity};
 use crate::core::checks::{DrcInput, ScopedDrc};
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::footprint::Footprint;
@@ -32,6 +33,7 @@ pub struct Scene {
     named: Named,
     margin: i32,
     dirty: Option<usize>,
+    connectivity: Mutex<Option<ConnectivityData>>,
 }
 
 impl std::fmt::Debug for Scene {
@@ -184,7 +186,10 @@ impl Scene {
         }
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
         let scene = match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
-            Some((base, changes)) if changes.is_empty() => return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0) },
+            Some((base, changes)) if changes.is_empty() => {
+                let connectivity = Mutex::new(base.take_connectivity());
+                return Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, board: base.board.clone(), frame: base.frame.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity };
+            }
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
         };
@@ -194,17 +199,18 @@ impl Scene {
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
-        let ((found, needed), propagated) = scoped.run(prepared.clone(), true, &REGION_SKIPS, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let ((found, needed), propagated, connectivity) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
-        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None }
+        Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)) }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
-        let ((global, needed), propagated) = scoped.run(prepared.clone(), true, &local_codes, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
+        let ((global, needed), propagated, connectivity) = scoped.run(prepared.clone(), true, &local_codes, carried, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
         let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
@@ -212,9 +218,13 @@ impl Scene {
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
-        let (fresh, _) = scoped.run(sub, false, &ignored, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (fresh, _, _) = scoped.run(sub, false, &ignored, None, |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
-        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()) }
+        Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)) }
+    }
+
+    fn take_connectivity(&self) -> Option<ConnectivityData> {
+        self.connectivity.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     #[cfg(test)]

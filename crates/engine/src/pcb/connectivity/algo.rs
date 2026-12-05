@@ -765,6 +765,17 @@ impl ConnectivityAlgo {
         self.settled = false;
     }
 
+    pub fn take_nets_from(&mut self, board: &Board) {
+        for &id in &self.list.order {
+            if self.list.items[id].valid() {
+                let net = board.item_net(self.list.items[id].parent);
+                self.list.items[id].set_net(net);
+            }
+        }
+        self.net_changes.clear();
+        self.settled = false;
+    }
+
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
         self.update_jumper_pads(board.board());
         let mut seeds = self.change_seeds();

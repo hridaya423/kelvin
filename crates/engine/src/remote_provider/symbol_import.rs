@@ -36,9 +36,11 @@ pub struct SymbolDownloadManager {
     handler: FetchHandler,
 }
 
+const ASSET_LIMIT: u64 = 1 << 30;
+
 fn default_fetch_handler(url: &str) -> Result<FetchResponse, String> {
     let headers = [("User-Agent".to_owned(), "KiCad-RemoteProvider/1.0".to_owned())];
-    let (status_code, received, payload) = get_with_headers(url, &headers, false)?;
+    let (status_code, received, payload) = get_with_headers(url, &headers, false, ASSET_LIMIT)?;
     let content_type = received.iter().find(|(name, _)| name == "content-type").map(|(_, value)| value.clone()).unwrap_or_default();
     Ok(FetchResponse { status_code, content_type, payload })
 }

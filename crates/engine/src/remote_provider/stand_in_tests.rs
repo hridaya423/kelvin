@@ -184,7 +184,7 @@ fn start() -> (String, Arc<Mutex<Provider>>) {
 
 fn browser_approves(authorization_url: String, state_override: Option<&'static str>) {
     std::thread::spawn(move || {
-        let (status, _, page) = get_with_headers(&authorization_url, &[], false).expect("the stand-in authorization page loads");
+        let (status, _, page) = get_with_headers(&authorization_url, &[], false, 1 << 20).expect("the stand-in authorization page loads");
         assert_eq!(status, 200);
         let page = String::from_utf8_lossy(&page).into_owned();
         assert!(page.contains("Authorize Acme Parts") && page.contains("openid parts.read"), "{page}");
@@ -192,7 +192,7 @@ fn browser_approves(authorization_url: String, state_override: Option<&'static s
         if let Some(wrong) = state_override {
             approve = approve.split("&state=").next().unwrap().to_owned() + "&state=" + wrong;
         }
-        get_with_headers(&approve, &[], false).expect("the loopback server answers the redirect");
+        get_with_headers(&approve, &[], false, 1 << 20).expect("the loopback server answers the redirect");
     });
 }
 

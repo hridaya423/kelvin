@@ -14,6 +14,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IO_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 30;
 const STOP_TICK: Duration = Duration::from_millis(100);
+const MAX_HEADER_LINE: usize = 16 * 1024;
+const MAX_HEADERS: usize = 128;
+const DEFAULT_BODY_LIMIT: u64 = 64 * 1024 * 1024;
+const CREDENTIAL_HEADERS: [&str; 3] = ["authorization", "proxy-authorization", "cookie"];
+
+pub const TOO_LARGE: &str = "the server sent more than";
 
 trait Connected: Read + Write {}
 
@@ -67,6 +73,7 @@ struct Url {
 
 impl Url {
     fn parse(url: &str) -> Result<Url, String> {
+        refuse_control_characters(url)?;
         let (https, rest) = if let Some(rest) = url.strip_prefix("http://") {
             (false, rest)
         } else if let Some(rest) = url.strip_prefix("https://") {
@@ -97,6 +104,10 @@ impl Url {
         Ok(Url { https, host, port, target })
     }
 
+    fn origin(&self) -> (bool, String, u16) {
+        (self.https, self.host.to_ascii_lowercase(), self.port)
+    }
+
     fn host_header(&self) -> String {
         let default_port = if self.https { 443 } else { 80 };
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
@@ -117,6 +128,13 @@ impl Url {
             format!("{base}{directory}{location}")
         }
     }
+}
+
+fn refuse_control_characters(text: &str) -> Result<(), String> {
+    if text.contains(['\r', '\n', '\0']) {
+        return Err("invalid control character in HTTP request".to_string());
+    }
+    Ok(())
 }
 
 fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
@@ -169,7 +187,11 @@ fn open_unless_stopped(url: &Url, stop: &AtomicBool) -> Result<(Box<dyn Connecte
 
 fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option<String>, String> {
     loop {
-        if let Some(at) = pending.windows(2).position(|pair| pair == b"\r\n") {
+        let end = pending.windows(2).position(|pair| pair == b"\r\n");
+        if end.unwrap_or(pending.len().saturating_sub(1)) > MAX_HEADER_LINE {
+            return Err(format!("the server sent a header line of more than {MAX_HEADER_LINE} bytes"));
+        }
+        if let Some(at) = end {
             let line = String::from_utf8_lossy(&pending[..at]).into_owned();
             pending.drain(..at + 2);
             return Ok(Some(line));
@@ -211,18 +233,36 @@ fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut
     }
 }
 
-fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut dyn FnMut(usize) -> Result<(), String>) -> Result<Vec<u8>, String> {
+fn read_header_lines(stream: &mut dyn Connected, pending: &mut Vec<u8>, mut on_line: impl FnMut(&str)) -> Result<(), String> {
+    let mut count = 0;
+    while let Some(line) = read_line(stream, pending)? {
+        if line.is_empty() {
+            break;
+        }
+        count += 1;
+        if count > MAX_HEADERS {
+            return Err(format!("the server sent too many header lines (over {MAX_HEADERS})"));
+        }
+        on_line(&line);
+    }
+    Ok(())
+}
+
+fn too_large(limit: u64) -> String {
+    format!("{TOO_LARGE} {limit} bytes")
+}
+
+fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, limit: u64, on_bytes: &mut dyn FnMut(usize) -> Result<(), String>) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     loop {
         let line = read_line(stream, pending)?.ok_or_else(|| "Transferred a partial file".to_string())?;
         let size = usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16).map_err(|_| "Illegally formatted chunked transfer".to_string())?;
         if size == 0 {
-            while let Some(trailer) = read_line(stream, pending)? {
-                if trailer.is_empty() {
-                    break;
-                }
-            }
+            read_header_lines(stream, pending, |_| {})?;
             return Ok(body);
+        }
+        if (body.len() as u64).saturating_add(size as u64) > limit {
+            return Err(too_large(limit));
         }
         body.extend(read_exact_into(stream, pending, size, on_bytes)?);
         read_exact_into(stream, pending, 2, &mut |_| Ok(()))?;
@@ -232,6 +272,10 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mu
 pub type Progress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
 
 fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    for (name, value) in headers {
+        refuse_control_characters(name)?;
+        refuse_control_characters(value)?;
+    }
     let (stream, control) = match stop {
         Some(stop) => open_unless_stopped(url, stop)?,
         None => open(url)?,
@@ -261,38 +305,37 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
     let status_line = read_line(stream.as_mut(), &mut pending)?.ok_or_else(|| "Server returned nothing (no headers, no data)".to_string())?;
     let status: u16 = status_line.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or_else(|| "Weird server reply".to_string())?;
     let mut received = Vec::new();
-    while let Some(line) = read_line(stream.as_mut(), &mut pending)? {
-        if line.is_empty() {
-            break;
-        }
+    read_header_lines(stream.as_mut(), &mut pending, |line| {
         if let Some((name, value)) = line.split_once(':') {
             received.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
-    }
+    })?;
     let header = |name: &str| received.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let chunked = header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|value| value.parse::<usize>().ok());
     let total = if chunked { None } else { length.map(|value| value as u64) };
-    let too_large = || format!("the server sent more than {limit} bytes");
     if total.is_some_and(|total| total > limit) {
-        return Err(too_large());
+        return Err(too_large(limit));
     }
     let mut done = pending.len() as u64;
     let mut on_bytes = |count: usize| {
         done += count as u64;
-        if done > limit {
-            return Err(too_large());
+        if !chunked && done > limit {
+            return Err(too_large(limit));
         }
         progress(done, total);
         Ok(())
     };
     let body = if chunked {
-        read_chunked(stream.as_mut(), &mut pending, &mut on_bytes)?
+        read_chunked(stream.as_mut(), &mut pending, limit, &mut on_bytes)?
     } else if let Some(length) = length {
         read_exact_into(stream.as_mut(), &mut pending, length, &mut on_bytes)?
     } else {
         read_to_end(stream.as_mut(), &mut pending, &mut on_bytes)?
     };
+    if body.len() as u64 > limit {
+        return Err(too_large(limit));
+    }
     Ok((status, received, body))
 }
 
@@ -303,19 +346,19 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
-    get_bytes_with_progress(url, request_headers, &mut |_, _| {})
+    get_bytes_with_progress(url, request_headers, DEFAULT_BODY_LIMIT, &mut |_, _| {})
 }
 
-pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], progress: Progress) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, None, true, progress).map(|(status, _, body)| (status, body))
+pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], limit: u64, progress: Progress) -> Result<(u16, Vec<u8>), String> {
+    request(url, request_headers, None, true, limit, progress).map(|(status, _, body)| (status, body))
 }
 
 pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, Some(body), true, &mut |_, _| {}).map(|(status, _, body)| (status, body))
+    request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, &mut |_, _| {}).map(|(status, _, body)| (status, body))
 }
 
-pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    request(url, request_headers, None, follow_redirects, &mut |_, _| {})
+pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    request(url, request_headers, None, follow_redirects, limit, &mut |_, _| {})
 }
 
 pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
@@ -338,11 +381,16 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
     Err("Maximum (30) redirects followed".to_string())
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut current = url.to_string();
+    let origin = Url::parse(url)?.origin();
+    let mut sent = request_headers.to_vec();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
-        let (status, headers, body) = fetch(&parsed, request_headers, post, u64::MAX, None, progress)?;
+        if parsed.origin() != origin {
+            sent.retain(|(name, _)| !CREDENTIAL_HEADERS.iter().any(|credential| name.eq_ignore_ascii_case(credential)));
+        }
+        let (status, headers, body) = fetch(&parsed, &sent, post, limit, None, progress)?;
         if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);
@@ -360,4 +408,144 @@ fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u
 pub fn default_retriever(source: &HttpLibSource) -> Retriever {
     let token = source.token.clone();
     Box::new(move |url| get(url, &token))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc::{Receiver, channel};
+
+    use super::*;
+
+    const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
+    fn answer(mut stream: impl Read + Write, reply: &[u8]) -> String {
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => request.extend_from_slice(&chunk[..count]),
+            }
+        }
+        let _ = stream.write_all(reply);
+        let _ = stream.flush();
+        String::from_utf8_lossy(&request).into_owned()
+    }
+
+    fn serve_over(reply: Vec<u8>, tls: Option<native_tls::TlsAcceptor>) -> (u16, Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (send, heads) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let head = match &tls {
+                    Some(acceptor) => acceptor.accept(stream).map(|stream| answer(stream, &reply)).unwrap_or_default(),
+                    None => answer(stream, &reply),
+                };
+                if send.send(head).is_err() {
+                    break;
+                }
+            }
+        });
+        (port, heads)
+    }
+
+    fn serve(reply: &[u8]) -> (u16, Receiver<String>) {
+        serve_over(reply.to_vec(), None)
+    }
+
+    fn redirect(location: &str) -> Vec<u8> {
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes()
+    }
+
+    fn credentials() -> Vec<(String, String)> {
+        [("Authorization", "Token secret-1"), ("proxy-authorization", "Basic secret-2"), ("Cookie", "session=secret-3"), ("Accept", "*/*")]
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .to_vec()
+    }
+
+    fn assert_bare(head: &str) {
+        assert!(head.starts_with("GET /next ") && head.contains("Accept: */*"), "{head}");
+        assert!(!head.contains("secret"), "{head}");
+    }
+
+    #[test]
+    fn credentials_do_not_follow_a_redirect_to_another_server() {
+        let (other, there) = serve(OK);
+        let (first, here) = serve(&redirect(&format!("http://127.0.0.1:{other}/next")));
+        let (status, body) = get_bytes(&format!("http://127.0.0.1:{first}/"), &credentials()).unwrap();
+        assert_eq!((status, body.as_slice()), (200, b"ok".as_slice()));
+        assert!(here.recv().unwrap().contains("secret-1"));
+        assert_bare(&there.recv().unwrap());
+    }
+
+    #[test]
+    fn credentials_do_not_follow_a_redirect_from_https_to_http() {
+        let identity = native_tls::Identity::from_pkcs12(include_bytes!("../../../../xtask/fixtures/http_lib/localhost.p12"), "kelvin").unwrap();
+        let (plain, there) = serve(OK);
+        let (secure, here) = serve_over(redirect(&format!("http://127.0.0.1:{plain}/next")), Some(native_tls::TlsAcceptor::new(identity).unwrap()));
+        let (status, _) = get_bytes(&format!("https://127.0.0.1:{secure}/"), &credentials()).unwrap();
+        assert_eq!(status, 200);
+        assert!(here.recv().unwrap().contains("secret-1"));
+        assert_bare(&there.recv().unwrap());
+    }
+
+    #[test]
+    fn control_characters_never_reach_the_request() {
+        let (port, _heads) = serve(OK);
+        let base = format!("http://127.0.0.1:{port}");
+        let refused = |url: &str, headers: &[(&str, &str)]| {
+            let headers: Vec<(String, String)> = headers.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
+            assert_eq!(get_bytes(url, &headers).unwrap_err(), "invalid control character in HTTP request", "{url:?} {headers:?}");
+        };
+        refused(&format!("{base}/a HTTP/1.1\r\nX-Injected: 1"), &[]);
+        refused(&format!("{base}/a\0"), &[]);
+        refused("http://127.0.0.1\n:80/", &[]);
+        refused(&base, &[("Authorization", "Token a\r\nX-Injected: 1")]);
+        refused(&base, &[("X-A\n", "b")]);
+        refused(&base, &[("X-A", "b\0")]);
+    }
+
+    fn fetched(reply: &[u8], limit: u64) -> Result<usize, String> {
+        let (port, _heads) = serve(reply);
+        get_from_one_host(&format!("http://127.0.0.1:{port}/"), limit, &AtomicBool::new(false)).map(|(_, _, body)| body.len())
+    }
+
+    fn chunked(chunks: usize) -> Vec<u8> {
+        format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{}0\r\n\r\n", "1\r\nx\r\n".repeat(chunks)).into_bytes()
+    }
+
+    #[test]
+    fn the_body_limit_counts_body_bytes_however_they_are_framed() {
+        assert_eq!(fetched(&chunked(20), 20), Ok(20));
+        assert_eq!(fetched(&chunked(21), 20).unwrap_err(), "the server sent more than 20 bytes");
+        let unsized_reply = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}", "x".repeat(21));
+        assert_eq!(fetched(unsized_reply.as_bytes(), 21), Ok(21));
+        assert_eq!(fetched(unsized_reply.as_bytes(), 20).unwrap_err(), "the server sent more than 20 bytes");
+        let huge_chunk = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n";
+        assert_eq!(fetched(huge_chunk, 20).unwrap_err(), "the server sent more than 20 bytes");
+    }
+
+    #[test]
+    fn a_reply_without_a_stated_limit_is_held_to_64_mib() {
+        let (port, _heads) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\nConnection: close\r\n\r\nx");
+        assert_eq!(get_bytes(&format!("http://127.0.0.1:{port}/"), &[]).unwrap_err(), "the server sent more than 67108864 bytes");
+    }
+
+    #[test]
+    fn endless_headers_are_refused() {
+        let long = format!("HTTP/1.1 200 OK\r\nX-Long: {}\r\n\r\n", "x".repeat(17 * 1024));
+        assert_eq!(fetched(long.as_bytes(), 100).unwrap_err(), "the server sent a header line of more than 16384 bytes");
+        let unfinished = format!("HTTP/1.1 200 OK\r\nX-Long: {}", "x".repeat(64 * 1024));
+        assert_eq!(fetched(unfinished.as_bytes(), 100).unwrap_err(), "the server sent a header line of more than 16384 bytes");
+        let many = format!("HTTP/1.1 200 OK\r\n{}\r\n", "X-A: 1\r\n".repeat(129));
+        assert_eq!(fetched(many.as_bytes(), 100).unwrap_err(), "the server sent too many header lines (over 128)");
+        let trailers = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{}\r\n", "X-A: 1\r\n".repeat(129));
+        assert_eq!(fetched(trailers.as_bytes(), 100).unwrap_err(), "the server sent too many header lines (over 128)");
+        let enough = format!("HTTP/1.1 200 OK\r\n{}Content-Length: 0\r\n\r\n", "X-A: 1\r\n".repeat(127));
+        assert_eq!(fetched(enough.as_bytes(), 100), Ok(0));
+    }
 }

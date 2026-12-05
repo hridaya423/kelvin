@@ -5,6 +5,7 @@ use super::local_history::{HistoryLock, collect_project_files, is_project_direct
 use super::{LocalHistory, SnapshotResult};
 
 const VIEW_STATE_EXTENSION: &str = ".kicad_prl";
+const DISK_UNDER_AUTOSAVE: &str = "kelvin-disk-under-autosave";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryOffer {
@@ -58,6 +59,23 @@ impl LocalHistory {
         std::fs::metadata(self.project.join(path)).and_then(|meta| meta.modified()).ok().map(seconds)
     }
 
+    pub fn note_the_files_under_the_autosave(&self) {
+        let head = self.head_hash();
+        let Some(held) = self.blobs(&head) else { return };
+        let Some(on_disk) = self.blobs_on_disk(held.keys()) else { return };
+        let record: String = std::iter::once(format!("{head}\n")).chain(on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"))).collect();
+        let _ = crate::atomic_file::write(&self.history.join(DISK_UNDER_AUTOSAVE), record.as_bytes());
+    }
+
+    fn disk_under_autosave(&self, head: &str) -> HashMap<String, String> {
+        let record = std::fs::read_to_string(self.history.join(DISK_UNDER_AUTOSAVE)).unwrap_or_default();
+        let mut lines = record.lines();
+        if lines.next() != Some(head) {
+            return HashMap::new();
+        }
+        lines.filter_map(|line| line.split_once('\t')).map(|(blob, path)| (path.to_owned(), blob.to_owned())).collect()
+    }
+
     pub fn recovery_offer(&self) -> Option<RecoveryOffer> {
         let head = self.head_hash();
         if head.is_empty() {
@@ -72,7 +90,9 @@ impl LocalHistory {
         let on_disk = self.blobs_on_disk(held.keys())?;
         let replaced: Vec<&String> = held.iter().filter(|(path, blob)| on_disk.get(path.as_str()) != Some(blob)).map(|(path, _)| path).collect();
         let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path)).collect();
-        if unsaved.is_empty() || unsaved.iter().all(|path| self.modified_seconds(path).is_some_and(|modified| modified > autosaved)) {
+        let under = self.disk_under_autosave(&head);
+        let written_over_since = |path: &String| on_disk.get(path.as_str()).zip(under.get(path)).is_some_and(|(now, then)| now != then);
+        if unsaved.is_empty() || unsaved.iter().all(|path| written_over_since(path)) {
             return None;
         }
         let changed_since: Vec<(String, SystemTime)> = replaced

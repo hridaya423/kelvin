@@ -122,7 +122,13 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AsOpened>)
     let config = config.clone();
     let mut manager = HistoryManager::new(LocalHistory::with_config(&snapshot.dir, config.clone()));
     manager.register_saver(1, Box::new(move |_, data| data.extend(files.clone())), Default::default());
-    if config.enabled { manager.run_registered_savers_and_commit("Autosave", "") } else { manager.run_registered_savers_as_autosave_files() }
+    if !config.enabled {
+        return manager.run_registered_savers_as_autosave_files();
+    }
+    let written = manager.run_registered_savers_and_commit("Autosave", "");
+    manager.wait_for_pending_save();
+    manager.history().note_the_files_under_the_autosave();
+    written
 }
 
 pub fn documents(engine: &Engine) -> Vec<PathBuf> {
@@ -843,6 +849,25 @@ mod tests {
         press_enter(&mut s);
         assert_eq!(schematic(&directory), by_another_program, "the superseded schematic does not come back");
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_pcb")).unwrap().contains("Edited in the next session"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn files_whose_times_alone_moved_after_the_autosave_still_leave_the_work_offered() {
+        let directory = copied_pic("touched");
+        let mut s = opened(&directory);
+        retitle(&mut s, "Edited before the sync");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let later = LocalHistory::with_config(&directory, HistoryConfig::load()).recovery_offer().unwrap().autosaved + std::time::Duration::from_secs(60);
+        for file in [SCHEMATIC, BOARD, "pic_sockets.kicad_sch"] {
+            std::fs::File::options().write(true).open(directory.join(file)).unwrap().set_modified(later).unwrap();
+        }
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the bytes did not change, so the work is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert!(schematic(&directory).contains("Edited before the sync"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

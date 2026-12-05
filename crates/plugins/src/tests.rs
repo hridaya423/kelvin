@@ -633,7 +633,10 @@ fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
     std::fs::remove_file(folder.join("t-bom.html")).unwrap();
 
     let before = listed(&folder);
-    let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", "kelvin.apply('board.set_page_settings', {title: 'Not accepted'})"];
+    let variants = "kelvin.apply('board.set_variants', {variants: [{name: 'Lite', description: ''}], current: 'Lite'})";
+    let unlisted = go(&mut engine, variants, Mode::Park);
+    assert!(unlisted.result.is_ok() && unlisted.diff.is_empty(), "an edit that the diff does not list still holds the run's files back");
+    let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", variants];
     for edit in edits {
         for call in &SIDE_EFFECTS[..6] {
             let outcome = go(&mut engine, &format!("{edit}; {call}"), Mode::Park);

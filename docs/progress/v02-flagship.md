@@ -41,6 +41,10 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
   when it matches exactly the images of what the rule matched on its board. Anything else (a position,
   a net on the right of a comparison, an unknown function) refuses the run and names the rule. A mixed
   panel merges both files; a rule that only one board has must test a name that only that board has.
+  Component class assignments follow the renamed references (both boards' on a mix), and a rule that
+  tests a class is checked like a net class: it must hold the same footprints per copy, or the run
+  refuses. A class that differs and that no rule tests gets a note. The panel project has no net class
+  patterns: every panel net carries its classes by name.
   The DRC comparison reports violations the panel loses as well as those it adds. Edge-clearance losses
   on a V-score panel are expected and do not clear `clean`. Zone outlines are cut to their own board; tab panels refill the zones around the
   mouse-bite holes. V-score needs rectangular outlines and a full grid; lines go on User.Comments.
@@ -50,6 +54,16 @@ Branch `lane/flagship` from `v02`, `v02` merged at `74fe66a45`. Six first-party 
   text `R1` stands in its place. A mouse-bite hole closer than the board's hole-to-hole minimum to a
   drilled hole is left out and named in the preview. Panel-only footprints allow a missing courtyard.
 - A headless app never opens a program.
+- A run that fails after writing a panel (time limit, cancel, script error) takes the panel files back:
+  new ones are removed, replaced ones are put back, and the failure says so.
+- Kelvin's `pcb drc` and KiCad's differ on hole clearance only when the 499-row clearance limit is hit.
+  A reported clearance error ends the tests of that track layer before its hole test
+  (`drc_test_provider_copper_clearance.cpp:316-324`), the limit turns clearance tests off (`:199`), and
+  KiCad checks tracks on a thread pool (`:706`), so which tracks still get a hole test depends on thread
+  order. KiCad varies by itself: StickHub with min clearance 0.4 and hole clearance 0.25 gave 5, 7 and 7
+  hole violations in three runs (Kelvin 2). Under the limit the two match row for row (clearance 382,
+  hole 7), and with only hole clearance on, the issue24543 panel gives 9 and 9. Not a missing check, so
+  nothing to port; `engine/src/pcb/drc/copper_clearance.rs` keeps the single-thread order.
 - An MCP `plugin run` opens Blender only with `open: true`; the app form and the CLI keep their default.
 - A parameter may say what its 0 stands for (`zero = "Board default"`); the form shows that, not "0".
 - KiCad has no check for a part that hangs over the next board or a rail, so its DRC of a V-score panel
@@ -108,10 +122,17 @@ on the PC:
 - MCP `plugin run blender` with a stand-in program: not started by default, started with `open: true`.
 - Via form snapshot shows "Automatic" and "Board default".
 
-Tests: `kelvin-plugins` 30/30 on the PC; engine `fab::panel` 6/6 on the PC; engine
-`pcb::expr libeval fab parts dp_suffix` 105/105 on the Mac; app plugin tests 12/12; `xtask comments` 0
-forbidden. MCP: `tools/list` 12 tools, 9,871 bytes, no schema added by
-this lane; `plugin list` shows the six; `execute` runs `kelvin.panel.plan`.
+Re-check fixes (`~/kelvin-build/critic/flagship-recheck.md`), checked on the PC with KiCad 10.0.8:
+
+- Component classes: the critic's `silent2.sh` panel gives 84 hole violations within 3 mm
+  (`CONN5_3` 52, `JMP_3` 32), as the hand-renamed panel did. issue24211's Inductor keepout alone, all
+  track errors: source 8, panel 32 (8 in each copy, none between copies), 0 with the source's
+  assignments.
+- Mixed issue24543 + StickHub: no pad of any net reaches `Cervene` through the dropped patterns.
+- `network-check` on a cleared log: 0 attempts, guard active.
+
+Tests after the re-check: `kelvin-plugins` 31/31 on the PC; engine `offline fab pcb::expr libeval parts`
+107/107; app plugin tests 12/12; `xtask comments` 0 forbidden.
 
 Headless snapshots (1440x900, light and dark) judged: stitch preview, panel preview, V-score preview and
 refusal, panel written, fab written, part form, assembly (list, search, no match).
@@ -137,9 +158,11 @@ refusal, panel written, fab written, part form, assembly (list, search, no match
 | Row | What | Where |
 | --- | --- | --- |
 | I2 | Run the live preview on the plugin worker, with progress and a cancel command past 100 ms (21 ms on StickHub today) | `app/src/shell/plugins/preview.rs` |
-| I3 | `network-check` fails on `v02`: the Python socket test should use `kelvin_engine::offline::SELF_TEST_HOST` | `plugins/src/tests.rs` |
 | M2 | A via-stitch diff lists 90 footprints as modified; ignore fill-derived state | engine diff |
 | M5 | Crop the panel result picture to the board; give the fab sheet thumbnail a readable height | `plugins/src/panel.rs`, app result view |
+| Benchmark | Panel DRC time: Kelvin took 1,215 s on the issue24543+StickHub panel where KiCad took about 170 s; issue21482 2x2 passed 40 minutes and 15 GB | `pcb/drc` |
+| DRC progress | Show progress and a cancel command while the panel DRC runs; report "DRC did not finish" and keep the panel when only the check runs out of time | `plugins/src/panel.rs` |
+| Skew | A shared skew rule on a mixed panel can hide a short net behind the other board's longer ones; the result only says that skew spans the copies | `fab/panel/rules.rs` |
 | M7 | Part libraries are written LF on Windows; KiCad writes CRLF | `engine/src/parts/library.rs` (v02) |
 
 ## Build notes

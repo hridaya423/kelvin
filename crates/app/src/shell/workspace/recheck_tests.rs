@@ -442,3 +442,17 @@ fn recheck_i1_agent_edit_while_the_project_is_still_opening() {
     eprintln!("CRITIC i1-early: badge pending {} rows {:?}", sync::pending(&s), s.sync.changes);
     assert_eq!(sync::pending(&s), 1, "an edit made before the first poll is counted too");
 }
+
+#[test]
+fn a_quit_refused_because_this_tab_is_busy_says_why() {
+    let mut s = State::blank();
+    open_here(&mut s, &copy_demo("pic_programmer", "quitwhy"));
+    set_field(&mut s, "R1", "Value", "unsaved");
+    park_and_add(&mut s);
+    open_here(&mut s, &copy_demo("video", "quitwhy"));
+    s.workspace.tabs[1].asked = true;
+    confirm::show(&mut s, confirm::Dialog::new("Busy", "A question", |_: &mut State, _| {}));
+    ask_next(&mut s, Box::new(|_: &mut State| panic!("Kelvin quit with an unsaved tab")));
+    let last = toasts(&s).last().cloned().unwrap_or_default();
+    assert!(last.starts_with("Kelvin did not quit") && last.contains("pic_programmer") && last.contains("dialog is open"), "{last}");
+}

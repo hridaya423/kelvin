@@ -384,7 +384,12 @@ fn ask_next(s: &mut State, quit: Box<dyn FnOnce(&mut State)>) {
     let waiting = s.workspace.tabs.iter().position(|tab| !tab.asked && tab.parked.as_deref().is_some_and(State::unsaved_work));
     match waiting {
         Some(index) if activate(s, index) => ask_next(s, quit),
-        Some(_) => super::bell::ring(),
+        Some(index) => {
+            let name = tabs(s).get(index).map(|tab| tab.title.clone()).unwrap_or_default();
+            let why = why_busy(s).unwrap_or_default();
+            super::bell::ring();
+            s.toast("Kelvin did not quit", format!("{name} has unsaved changes. {why}"), false);
+        }
         None => quit(s),
     }
 }

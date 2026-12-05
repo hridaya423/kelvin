@@ -491,7 +491,7 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
 }
 
 #[test]
-fn an_updated_scene_carries_the_silk_pairs_of_unchanged_items_and_equals_a_full_one() {
+fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_and_equals_a_full_one() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("complex_hierarchy", "complex_hierarchy")).unwrap();
     let is_silk = |found: &&super::check::Found| found.code == "silk_overlap" || found.code == "silk_over_copper";
@@ -505,6 +505,7 @@ fn an_updated_scene_carries_the_silk_pairs_of_unchanged_items_and_equals_a_full_
         let calls = serde_json::json!([{ "command": "item.move", "args": { "ids": [part], "dx": 0.4, "dy": -0.3 } }]);
         base = step_equals_full(&mut engine, &base, &format!("silk, {part} moved"), Some(calls));
         assert!(base.carried_silk(), "step {step}: the silk pass was carried");
+        assert!(base.reused_silk_tree_layers() > 0, "step {step}: the layers that the move left alone keep their trees");
         assert!(base.global.iter().any(|found| is_silk(&found)), "step {step}: a silk finding is left");
     }
     let spot = base.global.iter().find(|found| is_silk(found)).expect("a silk finding is left").position;

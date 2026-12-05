@@ -28,7 +28,7 @@ use super::edge_clearance::ALL_BASIC_ITEMS;
 use super::engine::Constraint;
 use super::item_props::{has_hole, zone_of};
 use super::provider::DrcRun;
-use super::rtree::{boxes_overlap, entry_shape, DrcRtree, ItemWithShape, LayerPair, ParentShape};
+use super::rtree::{boxes_overlap, entry_shape, DrcRtree, Inserted, ItemWithShape, LayerPair, LayerTrees, ParentShape};
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
@@ -236,7 +236,11 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         target_entries.extend(shapes.into_iter().filter_map(|(layer, shape)| Some((item, layer, shape?))));
     }
-    rayon::join(|| silk_tree.insert_shapes(board, silk_entries, 0, true), || target_tree.insert_shapes(board, target_entries, 0, true));
+    let base_trees = run.engine.silk_carry().map(|carry| &carry.hits.trees);
+    let (silk_rects, target_rects) = rayon::join(
+        || silk_tree.insert_shapes(board, silk_entries, 0, true, base_trees.map(|trees| &trees[0])),
+        || target_tree.insert_shapes(board, target_entries, 0, true, base_trees.map(|trees| &trees[1])),
+    );
     let outline = update_board_outline(pcb);
     let outline = (!outline.is_empty()).then_some(outline);
     let layouts = (run.engine.keeps_silk_hits() || run.engine.silk_carry().is_some()).then(|| (Layout::of(run, &silk_tree, &[F_SILKS, B_SILKS]), Layout::of(run, &target_tree, &target_layers().seq())));
@@ -261,10 +265,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         };
         pairs.par_iter().map(|pair| context.test(pair)).collect()
     };
-    if let Some((silk_layout, target_layout)) = &layouts {
-        let hits = pairs.iter().zip(&tests).filter(|(_, test)| matches!(test, PairTest::Test { hit: Some(_), .. })).map(|(&(pair, ref_index, test_index), _)| (pair_index(pair), ref_index, test_index));
-        run.engine.store_silk_hits(SilkHits::of(run, (largest, check_individual_mask_items, carried), hits.collect(), silk_layout, target_layout, [&silk_tree, &target_tree]).map(Arc::new));
-    }
+    let hits: Vec<(usize, u32, u32)> = match &layouts {
+        Some(_) => pairs.iter().zip(&tests).filter(|(_, test)| matches!(test, PairTest::Test { hit: Some(_), .. })).map(|(&(pair, ref_index, test_index), _)| (pair_index(pair), ref_index, test_index)).collect(),
+        None => Vec::new(),
+    };
     let mut colliding: HashSet<(ItemId, ItemId)> = HashSet::new();
     let count = pairs.len();
     for (done, (&(pair, ref_index, test_index), test)) in pairs.iter().zip(tests).enumerate() {
@@ -295,6 +299,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         run.report_violation(violation);
         colliding.insert(key);
     }
+    if let Some((silk_layout, target_layout)) = &layouts {
+        let kept = SilkHits::of(run, (largest, check_individual_mask_items, carried), hits, silk_layout, target_layout, [silk_tree, target_tree], [silk_rects, target_rects]);
+        run.engine.store_silk_hits(kept.map(Arc::new));
+    }
     !run.cancelled
 }
 
@@ -311,11 +319,16 @@ pub struct SilkHits {
     texts: HashMap<Kiid, Arc<Shape>>,
     hits: Vec<(usize, EntryKey, EntryKey)>,
     carried: bool,
+    trees: [LayerTrees; 2],
 }
 
 impl SilkHits {
     pub fn carried(&self) -> bool {
         self.carried
+    }
+
+    pub fn reused_tree_layers(&self) -> usize {
+        self.trees.iter().map(LayerTrees::reused).sum()
     }
 }
 
@@ -411,12 +424,23 @@ fn text_shapes(run: &DrcRun, trees: [&DrcRtree; 2]) -> HashMap<Kiid, Arc<Shape>>
 }
 
 impl SilkHits {
-    fn of(run: &DrcRun, (largest, check_individual_mask_items, carried): (i32, bool, bool), hits: Vec<(usize, u32, u32)>, silk: &Layout, target: &Layout, trees: [&DrcRtree; 2]) -> Option<SilkHits> {
+    #[allow(clippy::too_many_arguments)]
+    fn of(
+        run: &DrcRun,
+        (largest, check_individual_mask_items, carried): (i32, bool, bool),
+        hits: Vec<(usize, u32, u32)>,
+        silk: &Layout,
+        target: &Layout,
+        [silk_tree, target_tree]: [DrcRtree; 2],
+        [silk_rects, target_rects]: [Inserted; 2],
+    ) -> Option<SilkHits> {
         let keyed: Vec<(usize, EntryKey, EntryKey)> = hits.into_iter().map(|(pair, ref_index, test_index)| Some((pair, silk.keys[ref_index as usize].clone()?, target.keys[test_index as usize].clone()?))).collect::<Option<_>>()?;
         let (silk_wanted, target_wanted): (HashSet<&EntryKey>, HashSet<&EntryKey>) = (keyed.iter().map(|hit| &hit.1).collect(), keyed.iter().map(|hit| &hit.2).collect());
         silk.unique(&silk_wanted)?;
         target.unique(&target_wanted)?;
-        Some(SilkHits { largest, check_individual_mask_items, texts: text_shapes(run, trees), hits: keyed, carried })
+        let texts = text_shapes(run, [&silk_tree, &target_tree]);
+        let trees = [silk_tree.into_layer_trees(silk_rects), target_tree.into_layer_trees(target_rects)];
+        Some(SilkHits { largest, check_individual_mask_items, texts, hits: keyed, carried, trees })
     }
 }
 

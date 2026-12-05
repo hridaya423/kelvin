@@ -98,6 +98,26 @@ pub struct DrcRtree {
     items: Vec<ItemWithShape>,
 }
 
+type PendingRect = ([i32; 2], [i32; 2], u32);
+
+pub struct Inserted {
+    rects: Vec<Vec<PendingRect>>,
+    reused: usize,
+}
+
+pub struct LayerTrees {
+    items: usize,
+    rects: Vec<Vec<PendingRect>>,
+    trees: Vec<RTree<u32, i32>>,
+    reused: usize,
+}
+
+impl LayerTrees {
+    pub fn reused(&self) -> usize {
+        self.reused
+    }
+}
+
 impl Default for DrcRtree {
     fn default() -> DrcRtree {
         DrcRtree::new()
@@ -226,8 +246,15 @@ impl DrcRtree {
         entries_of(board, item, shape, worst_clearance, atomic_tables, |bbox, entry| self.push(target_layer, &bbox, entry));
     }
 
-    pub fn insert_shapes(&mut self, board: &ExprBoard, shapes: Vec<(ItemId, PcbLayerId, ParentShape)>, worst_clearance: i32, atomic_tables: bool) {
-        let mut pending: Vec<Vec<([i32; 2], [i32; 2], u32)>> = (0..self.trees.len()).map(|_| Vec::new()).collect();
+    pub fn insert_shapes(
+        &mut self,
+        board: &ExprBoard,
+        shapes: Vec<(ItemId, PcbLayerId, ParentShape)>,
+        worst_clearance: i32,
+        atomic_tables: bool,
+        base: Option<&LayerTrees>,
+    ) -> Inserted {
+        let mut pending: Vec<Vec<PendingRect>> = (0..self.trees.len()).map(|_| Vec::new()).collect();
         let items = &mut self.items;
         for (item, target_layer, shape) in shapes {
             let layer_pending = &mut pending[target_layer.0 as usize];
@@ -237,11 +264,33 @@ impl DrcRtree {
                 layer_pending.push((min, max, (items.len() - 1) as u32));
             });
         }
-        self.trees.par_iter_mut().zip(pending).for_each(|(tree, entries)| {
-            for (min, max, index) in entries {
-                tree.insert(min, max, index);
+        let same_rects = |layer: usize, base: &LayerTrees| {
+            let (old, new) = (&base.rects[layer], &pending[layer]);
+            !new.is_empty() && old.len() == new.len() && old.iter().zip(new).all(|(old, new)| old.0 == new.0 && old.1 == new.1)
+        };
+        let reused: Vec<bool> = (0..pending.len()).map(|layer| base.is_some_and(|base| same_rects(layer, base))).collect();
+        let mut remap = Vec::new();
+        if let Some(base) = base.filter(|_| reused.contains(&true)) {
+            remap = vec![u32::MAX; base.items];
+            for layer in (0..pending.len()).filter(|&layer| reused[layer]) {
+                for (old, new) in base.rects[layer].iter().zip(&pending[layer]) {
+                    remap[old.2 as usize] = new.2;
+                }
+            }
+        }
+        self.trees.par_iter_mut().zip(&pending).enumerate().for_each(|(layer, (tree, entries))| match base.filter(|_| reused[layer]) {
+            Some(base) => *tree = base.trees[layer].compacted(|old| remap[old as usize]),
+            None => {
+                for &(min, max, index) in entries {
+                    tree.insert(min, max, index);
+                }
             }
         });
+        Inserted { reused: reused.iter().filter(|&&reused| reused).count(), rects: pending }
+    }
+
+    pub fn into_layer_trees(self, inserted: Inserted) -> LayerTrees {
+        LayerTrees { items: self.items.len(), rects: inserted.rects, trees: self.trees, reused: inserted.reused }
     }
 
     pub fn clear(&mut self) {

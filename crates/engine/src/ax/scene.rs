@@ -239,6 +239,11 @@ impl Scene {
     }
 
     #[cfg(test)]
+    pub fn reused_silk_tree_layers(&self) -> usize {
+        self.silk.as_ref().map_or(0, |hits| hits.reused_tree_layers())
+    }
+
+    #[cfg(test)]
     pub fn dirty(&self) -> Option<usize> {
         self.dirty
     }

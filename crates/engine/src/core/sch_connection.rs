@@ -75,12 +75,8 @@ fn connection_expand(engine: &Engine, args: &Args) -> Result<Value, CommandError
 }
 
 pub(super) fn sheet_of(design: &Design, screen_index: usize, page: Option<&str>) -> Result<usize, CommandError> {
-    design
-        .schematic()
-        .hierarchy
-        .iter()
-        .position(|path| path.screen == screen_index && page.is_none_or(|page| super::sch_clipboard::on_page(path, page)))
-        .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
+    let sheet = super::sch_clipboard::current_sheet(design, DocId::Screen(screen_index), page)?;
+    Ok(design.schematic().hierarchy.iter().position(|path| path.path == sheet.path).expect("the sheet is in the hierarchy"))
 }
 
 pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {

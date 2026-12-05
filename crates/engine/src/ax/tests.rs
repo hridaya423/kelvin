@@ -303,6 +303,34 @@ fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_inst
     assert_eq!(path_of(&engine, "R201").path, first.path);
 }
 
+#[test]
+fn every_schematic_command_with_a_page_refuses_a_page_number_two_sheets_share() {
+    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
+    let path_of = |engine: &Engine, reference: &str| {
+        let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
+        engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
+    };
+    let (first, second) = (path_of(&engine, "R201"), path_of(&engine, "R301"));
+    let sheet_symbol = second.path.0.last().unwrap().to_string();
+    engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
+    let clear = |page: String| Call { command: "annotation.clear".into(), args: serde_json::json!({ "scope": "sheet", "document": "ampli_ht.kicad_sch", "page": page, "recursive": false }) };
+    let refused = format!("{:?}", engine.apply_batch(&[clear(first.page_number.clone())]).unwrap_err());
+    assert!(refused.contains(&first.path.as_string()) && refused.contains(&second.path.as_string()), "{refused}");
+    for (command, args) in [
+        ("schematic.annotate", serde_json::json!({ "scope": "sheet", "document": "ampli_ht.kicad_sch", "page": first.page_number, "reset": true })),
+        ("symbol.fields_table", serde_json::json!({ "scope": "sheet", "document": "ampli_ht.kicad_sch", "page": first.page_number })),
+    ] {
+        let answer = match crate::core::find_command(command) {
+            Some(_) => format!("{:?}", engine.apply_batch(&[Call { command: command.into(), args }]).unwrap_err()),
+            None => format!("{:?}", engine.query(command, &args).unwrap_err()),
+        };
+        assert!(answer.contains(&second.path.as_string()), "{command}: {answer}");
+    }
+    engine.apply_batch(&[clear(second.path.as_string())]).unwrap();
+    let names = engine.ax();
+    assert!(names.names().is_symbol("R201") && !names.names().is_symbol("R301"), "only the instance on {} is cleared", second.path.as_string());
+}
+
 type Marker = (&'static str, i32, i32, Vec<crate::kiid::Kiid>, String);
 
 fn markers(scene: &super::scene::Scene) -> Vec<Marker> {

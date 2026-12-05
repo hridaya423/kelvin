@@ -57,16 +57,7 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let design = engine.design();
     let scope = scope_of(args.text("scope"));
     let current = match args.opt_text("document") {
-        Some(name) => {
-            let super::design::DocId::Screen(screen) = screen_document(design, name)? else { unreachable!("screen_document returns a screen") };
-            let schematic = design.schematic();
-            let mut paths = schematic.hierarchy.iter().filter(|path| path.screen == screen);
-            let found = match args.opt_text("page") {
-                Some(page) => paths.find(|path| super::sch_clipboard::on_page(path, page)),
-                None => paths.next(),
-            };
-            Some(found.ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))?.path.clone())
-        }
+        Some(name) => Some(super::sch_clipboard::current_sheet(design, screen_document(design, name)?, args.opt_text("page"))?.path),
         None if scope != Scope::All => return Err(CommandError::argument("document", "the sheet scopes need a document".to_string())),
         None => None,
     };

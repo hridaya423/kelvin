@@ -412,6 +412,25 @@ fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
 }
 
 #[test]
+fn a_check_names_the_part_whose_pad_shares_a_uuid_where_the_error_is_and_edits_by_that_name_reach_it() {
+    let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629")).unwrap();
+    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": [153.2, 97.0], "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]));
+    let clearance = items_of(&checked(&engine, CheckArgs::default()), "clearance");
+    assert!(clearance.iter().any(|items| items.contains("U2.8")) && !clearance.iter().any(|items| items.contains("U1.8")), "the via is beside U2's pin 8, 35 mm from U1: {clearance:?}");
+    let by_name = |engine: &Engine| {
+        let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.delete", "args": { "ids": ["U2.8"] } }])).unwrap();
+        engine.ax().resolve(&calls).map(|calls| calls[0].args["ids"][0].as_str().unwrap().to_owned())
+    };
+    let refused = by_name(&engine).unwrap_err();
+    assert_eq!(refused.error, super::error::Fault::Ambiguous, "{refused:?}");
+    assert!(refused.cause.contains("U1.8") && refused.cause.contains("U2.8"), "{refused:?}");
+    edited(&mut engine, serde_json::json!([{ "command": "board.repair_board", "args": {} }]));
+    let uuid = crate::kiid::Kiid::parse(&by_name(&engine).unwrap()).unwrap();
+    let u2 = engine.ax().names().part("U2").unwrap();
+    assert!(matches!(engine.board_item(&uuid), Some(crate::pcb::expr::item::ItemId::Pad { footprint, .. }) if footprint == u2));
+}
+
+#[test]
 fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();

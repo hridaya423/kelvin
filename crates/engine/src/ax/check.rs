@@ -1,10 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::core::BoardItems;
 use crate::core::checks::{DrcInput, erc_input, run_erc};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -185,7 +186,7 @@ pub struct CheckJob {
 }
 
 enum Run {
-    Board { input: DrcInput, board: Arc<Board>, items: Arc<HashMap<Kiid, ItemId>> },
+    Board { input: DrcInput, board: Arc<Board>, items: Arc<BoardItems> },
     Region { input: Input, region: Region },
     Erc(Box<LoadedSchematic>),
 }
@@ -356,30 +357,44 @@ fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
-pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Vec<Found> {
+pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
     found(&DrcMarkers::new(context, checker, violations, false), board, names, items)
 }
 
-fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Vec<Found> {
+fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
     markers
         .markers
         .iter()
         .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
         .map(|marker| {
             let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
-            let located: Vec<ItemId> = uuids.iter().filter_map(|uuid| items.get(uuid).copied()).collect();
+            let resolved: Vec<Option<ItemId>> = uuids.iter().map(|uuid| item_at(items, uuid, marker.position, board, names)).collect();
+            let located: Vec<ItemId> = resolved.iter().flatten().copied().collect();
             Found {
                 code: marker.code.settings_key(),
                 severity: marker.node.severity,
                 position: marker.position,
                 sheet: None,
-                named: uuids.iter().map(|uuid| items.get(uuid).map_or_else(|| uuid.to_string(), |&item| item_name(board, item))).collect(),
+                named: uuids.iter().zip(&resolved).map(|(uuid, item)| item.map_or_else(|| uuid.to_string(), |item| item_name(board, item))).collect(),
                 frame: spot_frame(board, names, marker.position, &located),
                 detail: marker.node.text.clone(),
                 uuids,
             }
         })
         .collect()
+}
+
+fn item_at(items: &BoardItems, uuid: &Kiid, at: V2, board: &Board, names: &Names) -> Option<ItemId> {
+    match items.sharing(uuid) {
+        [] => items.get(uuid).copied(),
+        shared => shared.iter().copied().min_by_key(|&item| names.item_box(board, item).map_or(i64::MAX, |bbox| squared_gap(bbox, at))),
+    }
+}
+
+fn squared_gap(bbox: Box2I, at: V2) -> i64 {
+    let gap = |low: i64, high: i64, at: i64| (low - at).max(at - high).max(0);
+    let (dx, dy) = (gap(bbox.left() as i64, bbox.right() as i64, at.x as i64), gap(bbox.top() as i64, bbox.bottom() as i64, at.y as i64));
+    dx * dx + dy * dy
 }
 
 pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBoard) -> i32 {

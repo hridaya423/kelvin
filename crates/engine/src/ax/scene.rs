@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use crate::core::BoardItems;
 use crate::core::checks::{DrcInput, ScopedDrc};
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
@@ -8,7 +9,6 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
-use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox};
 use crate::pcb::item::Drawing;
@@ -46,7 +46,7 @@ pub struct Input {
     pub template: DrcInput,
     pub board: Arc<Board>,
     pub names: Arc<Names>,
-    pub items: Arc<HashMap<Kiid, ItemId>>,
+    pub items: Arc<BoardItems>,
 }
 
 #[derive(Default)]
@@ -175,7 +175,7 @@ impl Scene {
         scene
     }
 
-    fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {
+    fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
         let ((found, needed), propagated) = scoped.run(prepared.clone(), true, &REGION_SKIPS, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
@@ -184,7 +184,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>) -> Scene {
+    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
         let ((global, needed), propagated) = scoped.run(prepared.clone(), true, &local_codes, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));

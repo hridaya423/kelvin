@@ -4,11 +4,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
+use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::expr::item::ItemId;
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
@@ -135,6 +134,25 @@ fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Va
 }
 
 fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
+    let ids = named_ids(engine, names, name, side)?;
+    let Some((_, board)) = &engine.design().board else { return Ok(ids) };
+    let items = engine.board_items();
+    match ids.iter().find(|id| !items.sharing(id).is_empty()) {
+        None => Ok(ids),
+        Some(id) => {
+            let holders: Vec<String> = items.sharing(id).iter().map(|&item| super::names::item_name(board, item)).collect();
+            Err(AxError::new(
+                Fault::Ambiguous,
+                Some(name),
+                format!("{} items of the board share the id {id} ({}), and a command reaches an item by its id", holders.len(), holders.join(", ")),
+                "give each item its own id with board.repair_board, then edit by name again",
+            )
+            .then(Hint::new("edit", "give the items that share an id their own ids").arg("calls", json!([{ "command": "board.repair_board", "args": {} }]))))
+        }
+    }
+}
+
+fn named_ids(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
     if let Some(uuid) = id_of(name) {
         return Ok(vec![uuid]);
     }
@@ -223,7 +241,7 @@ pub const LISTED_CHANGES: usize = 20;
 
 struct Before {
     board: Option<Arc<Board>>,
-    items: Option<Arc<HashMap<Kiid, ItemId>>>,
+    items: Option<Arc<BoardItems>>,
     names: Arc<Names>,
     unrouted: Option<usize>,
 }
@@ -237,7 +255,7 @@ impl Before {
     }
 }
 
-fn item_box(board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>, id: &str) -> Option<Box2I> {
+fn item_box(board: &Board, names: &Names, items: &BoardItems, id: &str) -> Option<Box2I> {
     names.item_box(board, *items.get(&Kiid::parse(id)?)?)
 }
 

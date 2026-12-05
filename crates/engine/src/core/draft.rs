@@ -4,7 +4,7 @@ use crate::kiid::Kiid;
 
 use super::commit::Picker;
 use super::design::{Design, DocId, Held, Item};
-use super::{Applied, Author, BatchError, Call, CommandError, Diff, Engine, Entry, pcb_zone_damage, typed_items};
+use super::{Applied, Author, BatchError, Call, CommandError, Diff, Engine, Entry, Named, pcb_zone_damage, typed_items};
 
 #[derive(Debug)]
 pub struct Draft {
@@ -14,10 +14,11 @@ pub struct Draft {
     project_modified: bool,
     drc_rules_modified: bool,
     revision: u64,
+    named: Named,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DraftMark(usize);
+pub struct DraftMark(usize, usize, bool);
 
 #[derive(Debug)]
 pub struct Parked {
@@ -51,7 +52,7 @@ pub(super) const BUSY: &str = "a plugin run is in progress; wait for it or cance
 
 impl Draft {
     pub fn mark(&self) -> DraftMark {
-        DraftMark(self.pickers.len())
+        DraftMark(self.pickers.len(), self.named.ids.len(), self.named.renets_connected)
     }
 }
 
@@ -77,6 +78,7 @@ impl Engine {
             project_modified: self.project_modified,
             drc_rules_modified: self.drc_rules_modified,
             revision: self.revision,
+            named: Named::default(),
         })
     }
 
@@ -99,6 +101,7 @@ impl Engine {
             return Err(BatchError { index, command, error: CommandError::Refused("the command writes files outside the design".to_string()) });
         }
         let description = super::describe(&calls);
+        draft.named.join(Named::of(&calls));
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description, diff: Diff::default(), output });
         }
@@ -136,6 +139,8 @@ impl Engine {
     }
 
     pub fn rewind_draft(&mut self, draft: &mut Draft, mark: DraftMark) {
+        draft.named.ids.truncate(mark.1);
+        draft.named.renets_connected = mark.2;
         if mark.0 >= draft.pickers.len() {
             return;
         }
@@ -146,13 +151,13 @@ impl Engine {
 
     pub fn commit_draft(&mut self, draft: Draft, label: &str, author: Author) -> Applied {
         self.drafting = None;
-        let Draft { pickers, dirty_zones, .. } = draft;
+        let Draft { pickers, dirty_zones, named, .. } = draft;
         if pickers.is_empty() {
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
         }
         let diff = self.diff(&pickers);
         self.dirty_zones = dirty_zones;
-        self.undo.push(Entry { label: label.to_string(), author, pickers });
+        self.undo.push(Entry { label: label.to_string(), author, pickers, named });
         self.redo.clear();
         Applied { revision: self.revision, description: label.to_string(), diff, output: Vec::new() }
     }

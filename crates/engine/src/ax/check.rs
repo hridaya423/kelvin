@@ -15,7 +15,6 @@ use crate::libeval::drc_rule::DrcConstraintType;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::drc::cache::max_clearance_value;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
@@ -398,9 +397,9 @@ fn squared_gap(bbox: Box2I, at: V2) -> i64 {
     dx * dx + dy * dy
 }
 
-pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBoard) -> i32 {
+pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBoard, max_clearance: i32) -> i32 {
     let worst = |ty| checker.query_worst_constraint(ty, false).map_or(0, |constraint| constraint.value.min());
-    max_clearance_value(checker, board).max(worst(DrcConstraintType::SilkClearance)).max(worst(DrcConstraintType::CourtyardClearance)).max(board.design.silk_clearance)
+    max_clearance.max(worst(DrcConstraintType::SilkClearance)).max(worst(DrcConstraintType::CourtyardClearance)).max(board.design.silk_clearance)
 }
 
 fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {

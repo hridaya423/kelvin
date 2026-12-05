@@ -164,7 +164,7 @@ def edit_gate(steps, seed):
                 calls = [{"command": "board.add_via", "args": {"at": [f"{x}mm", f"{y}mm"], "allow_drc_violations": True, "diameter": "0.6mm", "drill": "0.3mm"}}]
             else:
                 end = [round(x + chance.uniform(-3, 3), 3), round(y + chance.uniform(-3, 3), 3)]
-                calls = [{"command": "board.add_track", "args": {"layer": chance.choice(["F.Cu", "B.Cu"]), "start": [x, y], "end": end}}]
+                calls = [{"command": "board.add_track", "args": {"layer": chance.choice(["F.Cu", "B.Cu"]), "start": [f"{x}mm", f"{y}mm"], "end": [f"{value}mm" for value in end]}}]
         else:
             calls = None
         if kind in ("undo", "redo"):

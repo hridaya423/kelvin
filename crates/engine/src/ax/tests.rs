@@ -631,3 +631,49 @@ fn an_edit_lists_the_first_net_changes_and_counts_the_rest() {
     assert_eq!(reply.warnings.len(), LISTED_CHANGES + 1, "{:#?}", reply.warnings);
     assert_eq!(reply.warnings.last().unwrap(), "and 5 more items changed net");
 }
+
+#[test]
+fn an_updated_scene_pairs_pads_as_far_as_the_whole_board_reaches() {
+    use super::scene::Scene;
+    let without_outline = |scene: &Scene| {
+        let mut found = markers(scene);
+        found.retain(|marker| marker.0 != "invalid_outline");
+        found
+    };
+    for (stem, pad) in [("issue5102", "40a01c28-e402-418b-bb4d-1c83f98589f5"), ("issue25101", "9f75d03a-af47-4ec9-b9a9-8c34d086dd92"), ("issue5990", "4228750b-9fdc-4fc9-83f8-351df6eade24")] {
+        let mut engine = Engine::open(&qa(stem)).unwrap();
+        let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+        edited(&mut engine, serde_json::json!([{ "command": "item.set", "args": { "id": format!("id:{pad}"), "property": "Pad Number", "value": "2" } }]));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{stem}: the scene was rebuilt whole");
+        assert_eq!(without_outline(&updated), without_outline(&full), "{stem}");
+    }
+}
+
+#[test]
+fn a_preview_an_undo_and_a_redo_warn_of_the_net_changes_that_no_call_named() {
+    let mut engine = Engine::open(&zone_pair_with_vias("paths", &[(307.0, 25.0)])).unwrap();
+    let line = |from: &str, to: &str| vec![format!("via {from} (id:cccccccc-0000-4000-8000-000000000100) changed net from {from} to {to}, though no call named it")];
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.set", "args": { "id": "id:cccccccc-0000-4000-8000-0000000000a1", "property": "Name", "value": "renamed" } }])).unwrap();
+    assert_eq!(edit(&mut engine, &calls, true, crate::core::Author::Human).unwrap().warnings, line("GND", "VCC"));
+    assert_eq!(zone_renamed(&mut engine).warnings, line("GND", "VCC"));
+    assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, line("VCC", "GND"));
+    assert_eq!(undo(&mut engine, true, None).unwrap().0.warnings, line("GND", "VCC"));
+    let named: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.set", "args": { "id": "id:cccccccc-0000-4000-8000-000000000100", "property": "Net", "value": "GND" } }])).unwrap();
+    let via = |engine: &Engine| super::names::uuid_name(engine, crate::kiid::Kiid::parse("cccccccc-0000-4000-8000-000000000100").unwrap());
+    assert_eq!(edit(&mut engine, &named, false, crate::core::Author::Human).unwrap().warnings, Vec::<String>::new());
+    assert_eq!(via(&engine), "via GND");
+    assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
+    assert_eq!(via(&engine), "via VCC");
+}
+
+#[test]
+fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.swap_pad_nets", "args": { "ids": ["R1.1", "R1.2"], "connected_pads": "ignore" } }])).unwrap();
+    let swapped = edit(&mut engine, &calls, false, crate::core::Author::Human).unwrap();
+    assert!(swapped.items.iter().any(|item| item.kind == "segment"), "{:?}", swapped.items);
+    assert_eq!(swapped.warnings, Vec::<String>::new());
+    assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
+}

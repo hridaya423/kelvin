@@ -318,6 +318,7 @@ impl Host<'_> {
         }
         let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
         let mark = self.state.draft.mark();
+        let old = self.engine.design().board.as_ref().map(|(_, board)| board.clone());
         let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {
             let cause = error.error.to_string();
             let given = apply.calls.get(error.index).map_or(&Value::Null, |call| &call.args);
@@ -328,13 +329,18 @@ impl Host<'_> {
             });
             Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), cause, hint)
         })?;
+        let warnings = old.map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(&old, self.engine, &applied.diff, &calls));
         if apply.preview {
             self.engine.rewind_draft(&mut self.state.draft, mark);
         } else if let Err(denied) = self.state.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
             self.engine.rewind_draft(&mut self.state.draft, mark);
             return Err(denied);
         }
-        Ok(serde_json::to_value(applied).expect("engine results serialize"))
+        let mut value = serde_json::to_value(applied).expect("engine results serialize");
+        if !warnings.is_empty() {
+            value["warnings"] = json!(warnings);
+        }
+        Ok(value)
     }
 
     fn commands(&self, filter: &str) -> Value {

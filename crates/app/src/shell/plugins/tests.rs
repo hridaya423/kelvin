@@ -170,3 +170,60 @@ fn an_attached_agent_uses_the_shared_plugin_tool() {
     let unchanged = ask(&mut s, json!({ "action": "test", "id": "mover", "params": { "refs": "R1" } }));
     assert_eq!(settled(&mut s, unchanged).unwrap()["png_base64"].as_array().map(Vec::len), Some(0));
 }
+
+const MOVE_THEN_BOM: &str = "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); return kelvin.export.ibom().file";
+
+fn writes_files(s: &mut State, plugin: &std::path::Path) -> PathBuf {
+    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
+    std::fs::write(plugin.join("kelvin-plugin.toml"), manifest.replace("\"board.write\"]", "\"board.write\", \"files.write\"]")).unwrap();
+    let project = plugin.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+    let registry = kelvin_plugins::Registry::new(Some(&project));
+    s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
+    project.join("t-bom.html")
+}
+
+fn attached(s: &mut State, tool: &str, args: Value) -> Result<Value, String> {
+    let (reply, answer) = channel();
+    s.plugin_agent_call(1, tool, &args, reply);
+    finish(s);
+    answer.try_recv().expect("the call is answered without the user")
+}
+
+#[test]
+fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_change() {
+    let (mut s, plugin) = opened("export-gate", MOVE_THEN_BOM);
+    let bom = writes_files(&mut s, &plugin);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    for (tool, args) in [("execute", json!({ "code": MOVE_THEN_BOM })), ("plugin", json!({ "action": "run", "id": "mover", "params": { "refs": "R1" } }))] {
+        let refused = attached(&mut s, tool, args).unwrap_err();
+        assert!(refused.contains("not accepted") && refused.contains("call execute again") && refused.contains("changed: nothing"), "{tool}: {refused}");
+        assert!(!bom.exists() && s.agents.pending.is_none() && x(&s) == 110_130_000, "{tool}");
+    }
+    let previewed = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().file", "preview": true })).unwrap_err();
+    assert!(previewed.contains("preview cannot perform side effects") && !bom.exists(), "{previewed}");
+    let written = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().file" })).unwrap();
+    assert!(written["text"].as_str().unwrap().contains("t-bom.html") && bom.is_file(), "{written}");
+}
+
+#[test]
+fn a_run_the_user_starts_writes_its_files_while_its_change_waits_for_review() {
+    let (mut s, plugin) = opened("user-export", MOVE_THEN_BOM);
+    let bom = writes_files(&mut s, &plugin);
+    run(&mut s);
+    assert!(bom.is_file() && s.agents.pending.is_some() && x(&s) == 110_130_000);
+}
+
+#[test]
+fn a_proposal_that_cannot_be_inspected_answers_its_agent() {
+    let (mut s, _) = opened("unseen", MOVE);
+    let engine = s.engine.as_mut().unwrap();
+    let parked = kelvin_plugins::run(engine, kelvin_plugins::Script::agent(MOVE), kelvin_plugins::Mode::Park).parked.unwrap();
+    let edit = Call { command: "item.move".into(), args: json!({ "ids": ["22222222-2222-2222-2222-222222222222"], "dy": 1_000_000 }) };
+    engine.apply_batch(&[edit]).unwrap();
+    let (reply, answer) = channel();
+    let author = kelvin_engine::core::Author::Agent { name: "Probe".into() };
+    s.propose_parked(parked, None, "Agent script".into(), author, 1, Some(reply), None, json!({}));
+    let said = answer.try_recv().expect("the agent is answered").unwrap_err();
+    assert!(said.contains("could not be inspected"), "{said}");
+    assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
+}

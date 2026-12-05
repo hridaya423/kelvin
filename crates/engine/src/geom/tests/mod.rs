@@ -29,6 +29,7 @@ mod test_shape_poly_set_arcs;
 mod test_shape_poly_set_collision;
 mod test_shape_poly_set_split_outlines;
 mod test_shape_poly_set_iterator;
+mod test_pruned_seg_distance;
 mod test_shape_poly_set_distance;
 mod test_shape_rect_corner;
 mod test_transform;

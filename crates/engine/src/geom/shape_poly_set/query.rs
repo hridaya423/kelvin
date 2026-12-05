@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (queries).
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use super::{Polygon, SegmentIterator, ShapePolySet, VertexIndex};
 use crate::geom::box2::Box2I;
 use crate::geom::seg::{Ecoord, Seg};
 use crate::geom::shape::ShapeRef;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_sort::sort_by;
 use crate::geom::util::ki_round_l;
 use crate::geom::vector2d::{ECOORD_MAX, V2, V2D};
@@ -287,6 +289,10 @@ impl ShapePolySet {
             }
             return 0;
         }
+        let contours = self.cpolygon(polygon_index);
+        if contours.iter().map(|chain| chain.segment_count().max(1)).sum::<i32>() >= PRUNED_FROM_SEGMENTS {
+            return squared_distance_pruned(contours, segment, nearest);
+        }
         let mut nearest = nearest;
         let mut it = self.citerate_segments_with_holes_outline(polygon_index);
         let mut min_distance = it.get(self).squared_distance_seg(segment);
@@ -449,4 +455,54 @@ fn has_touching_holes_poly(poly: &Polygon) -> bool {
         }
     }
     false
+}
+
+const PRUNED_FROM_SEGMENTS: i32 = 64;
+const CHUNK_SEGMENTS: i32 = 32;
+
+fn squared_distance_pruned(contours: &[ShapeLineChain], segment: &Seg, nearest: Option<&mut V2>) -> Ecoord {
+    let chunks = || {
+        contours.iter().flat_map(|chain| {
+            let count = chain.segment_count().max(1);
+            (0..count).step_by(CHUNK_SEGMENTS as usize).map(move |start| (chain, start..(start + CHUNK_SEGMENTS).min(count)))
+        })
+    };
+    let query = [segment.a.x.min(segment.b.x), segment.a.y.min(segment.b.y), segment.a.x.max(segment.b.x), segment.a.y.max(segment.b.y)];
+    let gap = |chain: &ShapeLineChain, range: Range<i32>| -> Ecoord {
+        let mut bounds = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+        for index in range {
+            let s = chain.segment(index);
+            bounds = [bounds[0].min(s.a.x).min(s.b.x), bounds[1].min(s.a.y).min(s.b.y), bounds[2].max(s.a.x).max(s.b.x), bounds[3].max(s.a.y).max(s.b.y)];
+        }
+        let axis = |axis: usize| (query[axis] as i128 - bounds[axis + 2] as i128).max(bounds[axis] as i128 - query[axis + 2] as i128).max(0);
+        let (dx, dy) = (axis(0), axis(1));
+        (dx * dx + dy * dy).min(Ecoord::MAX as i128) as Ecoord
+    };
+    let mut min_distance = ECOORD_MAX;
+    for (chain, range) in chunks() {
+        if min_distance == 0 {
+            break;
+        }
+        if gap(chain, range.clone()) > min_distance {
+            continue;
+        }
+        for index in range {
+            min_distance = min_distance.min(chain.segment(index).squared_distance_seg(segment));
+        }
+    }
+    if let Some(n) = nearest {
+        'first: for (chain, range) in chunks() {
+            if gap(chain, range.clone()) > min_distance {
+                continue;
+            }
+            for index in range {
+                let s = chain.segment(index);
+                if s.squared_distance_seg(segment) == min_distance {
+                    *n = s.nearest_point_seg(segment);
+                    break 'first;
+                }
+            }
+        }
+    }
+    if min_distance < 0 { 0 } else { min_distance }
 }

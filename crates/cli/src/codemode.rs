@@ -16,7 +16,7 @@ Do a whole task in one script: read, apply, check (.drc.local), return a short a
 API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .summary(of?), .drc.local({near | box | parts}), \
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, toMm; a failure throws {error, cause, hint}. \
-find, summary and drc take mm. apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
+find, summary and drc take mm or \"87.63mm\" (toMm(x) for a read). apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
 Limits: 5 s of script, 30 s in all. A result over 3 KB comes back with long lists cut.";
 
 pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list: plugins and their params. scaffold {id}: writes a working plugin. \

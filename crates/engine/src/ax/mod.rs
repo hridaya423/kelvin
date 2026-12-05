@@ -33,6 +33,7 @@ pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind
 pub use names::{Names, SymbolAt, id_of};
 pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};
 pub use review::{Finding, Review, ReviewArgs, Severity};
+pub use units::facade_lengths;
 pub use summary::{BoardFacts, Inspected, ItemFacts, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
 
 #[derive(Debug, Default)]

@@ -5,7 +5,8 @@
  * arrow function also works). All calls are synchronous. There are no imports, files, network
  * or timers. All lengths are integers in nanometres: write mm(1.5), read toMm(x).
  * The y axis points down. Every run is one undo step; a script that throws changes nothing.
- * The facade calls (summary, find, near, drc.local) take millimetres and names, as the MCP tools do.
+ * The facade calls (summary, find, near, drc.local) take names and millimetres, as the MCP tools do,
+ * or a string with its unit ("87.63mm"); turn a read into millimetres with toMm(x).
  * apply and query take names and ids; a length there is a whole number of nanometres, mm(1.27),
  * or a string with its unit ("1.27mm"), on a sheet too, where it is a multiple of 100 nm. A
  * fraction is refused.

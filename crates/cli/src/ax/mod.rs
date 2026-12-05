@@ -165,7 +165,7 @@ fn summary(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
 }
 
 fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
-    let query: Query = parse("find", args)?;
+    let query: Query = parse("find", facade::facade_lengths(args)?)?;
     let ax = engine.ax();
     let only_near = Query { near: None, radius: None, limit: None, ..query.clone() } == Query::default();
     if let (Some(place), true) = (&query.near, only_near) {
@@ -177,7 +177,7 @@ fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
 }
 
 fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
-    let args: CheckArgs = parse("check", args)?;
+    let args: CheckArgs = parse("check", facade::facade_lengths(args)?)?;
     let job = engine.ax().check(&args)?;
     let pages: Vec<String> = match (out.syntax, &engine.design().schematic) {
         (Syntax::Shell, Some(schematic)) => schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect(),

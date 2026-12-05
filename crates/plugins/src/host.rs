@@ -157,15 +157,15 @@ impl Host<'_> {
             }
             "find" => {
                 permissions.require(facade::find_needs(&args), "kelvin.find")?;
-                facade::find(self.engine, args)
+                facade::find(self.engine, facade::lengths("kelvin.find", args)?)
             }
             "near" => {
                 permissions.require(Permission::BoardRead, "kelvin.near")?;
-                facade::near(self.engine, parse(op, args)?)
+                facade::near(self.engine, parse(op, facade::lengths("kelvin.near", args)?)?)
             }
             "drc_local" => {
                 permissions.require(Permission::BoardRead, "kelvin.drc.local")?;
-                facade::drc_local(self.engine, parse(op, args)?)
+                facade::drc_local(self.engine, parse(op, facade::lengths("kelvin.drc.local", args)?)?)
             }
             "stitch_plan" => {
                 permissions.require(Permission::BoardRead, "kelvin.board.stitchPlan")?;

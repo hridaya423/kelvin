@@ -434,6 +434,21 @@ fn board_and_schematic_reads_are_separate_permissions() {
 }
 
 #[test]
+fn the_facade_refuses_nanometres_and_takes_lengths_with_their_unit() {
+    let mut engine = engine("facade-units");
+    let at = "const r = kelvin.footprint('R1');";
+    let mut script = |body: &str| go(&mut engine, &format!("{at} {body}"), Mode::Apply);
+    for body in ["return kelvin.find({near: [r.x, r.y], radius: 2})", "return kelvin.near([r.x, r.y], {radius: 2})", "return kelvin.drc.local({box: [r.x - 1e6, r.y - 1e6, r.x + 1e6, r.y + 1e6]})"] {
+        let refused = error(script(body));
+        assert!(refused.contains("looks like nanometres") && refused.contains("toMm("), "{body}: {refused}");
+    }
+    assert_eq!(value(script("return kelvin.find({near: [toMm(r.x) + 'mm', toMm(r.y) + 'mm'], radius: '2mm'}).matches")), json!(1));
+    assert_eq!(value(script("return kelvin.find({near: [toMm(r.x), toMm(r.y)], radius: 2}).matches")), json!(1));
+    let local = value(script("return kelvin.drc.local({box: [(r.x - 1e6) + 'nm', (r.y - 1e6) + 'nm', (r.x + 1e6) + 'nm', (r.y + 1e6) + 'nm']})"));
+    assert!(local["errors"].is_number() && !local["scope"].as_str().unwrap().contains("2147"), "{local}");
+}
+
+#[test]
 fn the_facade_answers_in_names_and_millimetres() {
     let mut engine = engine("facade");
     let found = value(go(&mut engine, "const f = kelvin.find({ref: 'R*'}); return [f.matches, f.parts[0].ref, f.parts[0].x]", Mode::Apply));

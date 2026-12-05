@@ -99,6 +99,39 @@ pub fn length(measure: Measure, name: &str, value: &Value) -> Result<Option<Valu
     }
 }
 
+pub fn facade_lengths(mut args: Value) -> Result<Value, AxError> {
+    let Some(fields) = args.as_object_mut() else { return Ok(args) };
+    for (name, value) in fields.iter_mut().filter(|(name, _)| matches!(name.as_str(), "near" | "place" | "radius" | "box")) {
+        match value {
+            Value::Array(items) => {
+                for item in items {
+                    *item = facade_mm(name, item)?;
+                }
+            }
+            Value::String(_) if name != "radius" => {}
+            other => *other = facade_mm(name, other)?,
+        }
+    }
+    Ok(args)
+}
+
+fn facade_mm(name: &str, value: &Value) -> Result<Value, AxError> {
+    let mm = match value {
+        Value::Number(number) => number.as_f64().unwrap_or(f64::INFINITY),
+        Value::String(text) => nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write millimetres, or a length with its unit such as \"87.63mm\""))? as f64 / 1e6,
+        _ => return Ok(value.clone()),
+    };
+    match value {
+        Value::Number(number) if mm.abs() > LARGEST_MM => Err(AxError::argument(
+            name,
+            format!("{number} mm is larger than any board: a number here is millimetres, and this one looks like nanometres from a read"),
+            format!("write toMm({number}) or \"{number}nm\""),
+        )),
+        _ if mm.abs() > LARGEST_MM => Err(AxError::argument(name, format!("{value} is larger than any board"), "write a length with its unit, such as \"87.63mm\"")),
+        _ => Ok(Value::from(mm)),
+    }
+}
+
 pub fn raw_integer(name: &str, value: &Value) -> Result<Option<Value>, AxError> {
     let Value::String(text) = value else { return Ok(None) };
     match text.trim().parse::<i64>() {

@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_cli::ax::{self, Syntax, TOOLS, Views};
+use kelvin_cli::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_engine::ax::{Doc, engine_docs};
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
@@ -57,6 +57,7 @@ pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
 pub fn agent_tools() -> Vec<Tool<Session>> {
     let mut tools: Vec<Tool<Session>> = TOOLS
         .iter()
+        .filter(|def| !SCRIPTED.contains(&def.name))
         .map(|def| Tool {
             name: def.name.to_owned(),
             description: def.description.to_owned(),
@@ -123,7 +124,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     }
     let mut tools: Vec<Tool<Remote>> = TOOLS
         .iter()
-        .filter(|def| def.name != "open")
+        .filter(|def| def.name != "open" && !SCRIPTED.contains(&def.name))
         .map(|def| {
             let note = if def.name == "edit" { PROPOSAL_NOTE } else { "" };
             Tool { name: def.name.to_owned(), description: format!("{}{note}", def.description), input_schema: (def.schema)(), call: forward }
@@ -321,9 +322,12 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn the_agent_tool_list_stays_within_ten_thousand_bytes() {
-        let listed: Vec<Value> = super::agent_tools().iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
+    fn the_agent_tool_list_is_ten_tools_within_6000_bytes() {
+        let tools = super::agent_tools();
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["summary", "check", "render", "edit", "search", "open", "save", "undo", "execute", "plugin"]);
+        let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
-        assert!(bytes <= 10_000, "tools/list is {bytes} B");
+        assert!(bytes <= 6_000, "tools/list is {bytes} B");
     }
 }

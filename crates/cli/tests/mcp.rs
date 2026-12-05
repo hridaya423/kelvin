@@ -221,7 +221,7 @@ fn an_agent_imports_a_part_and_the_open_project_sees_it() {
     let report = client.text("edit", import("C900001")).unwrap();
     assert!(report.contains("kelvin-parts:R-TEST-10K"), "{report}");
     assert!(dir.join("libs/kelvin-parts.kicad_sym").is_file());
-    let found = client.text("query", json!({ "name": "library.search", "args": { "kind": "symbol", "text": "R-TEST-10K" } })).unwrap();
+    let found = client.text("execute", json!({ "code": "return kelvin.query('library.search', {kind: 'symbol', text: 'R-TEST-10K'})" })).unwrap();
     assert!(found.contains("kelvin-parts:R-TEST-10K"), "{found}");
     let missing = client.text("edit", import("C999999")).unwrap_err();
     assert!(missing.contains("not in the part cache"), "{missing}");

@@ -78,7 +78,7 @@ impl Crawl {
         for hint in next.as_array().into_iter().flatten() {
             self.followed += 1;
             let (tool, args) = (hint["tool"].as_str().expect("a hint names its tool"), &hint["args"]);
-            match self.printed(tool, args) {
+            match self.printed(tool, args).and_then(|(tool, args)| internal(&tool, &args)) {
                 Ok((tool, args)) => self.visit(&label, &tool, &args, depth - 1, true),
                 Err(problem) => self.failures.push(format!("{label}\n  -> {problem}")),
             }
@@ -97,6 +97,26 @@ impl Crawl {
             return Err(format!("the hint {text:?} reads back as {read:?}, not {tool} {args}"));
         }
         Ok(read)
+    }
+}
+
+fn internal(tool: &str, args: &Value) -> Result<(String, Value), String> {
+    if tool != "execute" {
+        return Ok((tool.to_owned(), args.clone()));
+    }
+    let code = args["code"].as_str().ok_or("an execute hint holds code")?;
+    let (name, rest) = code.strip_prefix("return kelvin.").and_then(|rest| rest.split_once('(')).ok_or_else(|| format!("{code:?} is not one kelvin call"))?;
+    let inner = rest.strip_suffix(')').ok_or_else(|| format!("{code:?} is not one kelvin call"))?;
+    let mut flow = Flow { text: inner, at: 0 };
+    let first = flow.value()?;
+    let second = if flow.eat(',') { Some(flow.value()?) } else { None };
+    if !flow.rest().trim().is_empty() {
+        return Err(format!("{code:?} holds more than one call"));
+    }
+    match name {
+        "find" => Ok(("find".to_owned(), first)),
+        "query" => Ok(("query".to_owned(), json!({ "name": first, "args": second.unwrap_or_else(|| json!({})) }))),
+        other => Err(format!("kelvin.{other} is not a call that a hint makes")),
     }
 }
 
@@ -150,7 +170,10 @@ impl Flow<'_> {
                 return Ok(Value::Object(map));
             }
             loop {
-                let key = self.word();
+                let key = match self.quoted()? {
+                    Some(key) => key,
+                    None => self.word(),
+                };
                 if !self.eat(':') {
                     return Err(format!("no colon after {key:?} in {:?}", self.text));
                 }
@@ -174,6 +197,9 @@ impl Flow<'_> {
                 return if self.eat(']') { Ok(Value::Array(items)) } else { Err(unclosed()) };
             }
         }
+        if let Some(text) = self.quoted()? {
+            return Ok(Value::String(text));
+        }
         if self.rest().starts_with('"') {
             let mut stream = serde_json::Deserializer::from_str(self.rest()).into_iter::<Value>();
             let value = stream.next().ok_or("an empty string")?.map_err(|error| error.to_string())?;
@@ -185,6 +211,24 @@ impl Flow<'_> {
             return Err(format!("no value at byte {} of {:?}", self.at, self.text));
         }
         Ok(serde_json::from_str(&word).unwrap_or(Value::String(word)))
+    }
+
+    fn quoted(&mut self) -> Result<Option<String>, String> {
+        self.at += self.rest().len() - self.rest().trim_start().len();
+        let Some(body) = self.rest().strip_prefix('\'') else { return Ok(None) };
+        let mut text = String::new();
+        let mut chars = body.char_indices();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '\\' => text.extend(chars.next().map(|(_, next)| next)),
+                '\'' => {
+                    self.at += at + 2;
+                    return Ok(Some(text));
+                }
+                c => text.push(c),
+            }
+        }
+        Err(format!("an unclosed string in {:?}", self.text))
     }
 
     fn word(&mut self) -> String {
@@ -252,11 +296,14 @@ fn printed_calls_read_back_as_the_same_call() {
         let args = json!({ "near": name, "radius": 0.5, "fields": ["net", "id"], "box": [1.5, -2, 3e-3, 4] });
         for syntax in [Syntax::Mcp, Syntax::Shell] {
             let (tool, read) = reads_back(syntax, hint.clone());
+            let (tool, read) = internal(&tool, &read).unwrap();
             assert!(tool == "find" && same(&read, &args), "{syntax:?} {name}: {read}");
         }
     }
     let (tool, read) = reads_back(Syntax::Mcp, Hint::new("edit", "").arg("calls", json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }])));
     assert_eq!((tool.as_str(), read), ("edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }] })));
+    let (tool, read) = reads_back(Syntax::Mcp, Hint::new("query", "").arg("name", "item.properties").arg("args", json!({ "id": "it's", "Sim.Device": "a\\b" })));
+    assert_eq!(internal(&tool, &read).unwrap(), ("query".to_owned(), json!({ "name": "item.properties", "args": { "id": "it's", "Sim.Device": "a\\b" } })));
 }
 
 #[test]

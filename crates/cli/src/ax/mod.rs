@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 pub use picture::{Drawing, Picture, RenderArgs, Views};
 pub use reply::{Format, Out, Syntax, format_of, parse};
-pub use surface::{TOOLS, ToolDef};
+pub use surface::{SCRIPTED, TOOLS, ToolDef};
 
 const DEFAULT_SEARCH_LIMIT: usize = 8;
 const AROUND_LIMIT: usize = 10;

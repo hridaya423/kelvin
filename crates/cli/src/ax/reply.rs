@@ -64,7 +64,13 @@ impl Out {
             }
             Format::Json if next.is_empty() => serde_json::to_string(body).expect("replies serialize"),
             Format::Json => {
-                let next = next.iter().map(|hint| JsonHint { tool: hint.tool, args: hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(), why: hint.why }).collect();
+                let next = next
+                    .iter()
+                    .map(|hint| match (self.syntax, script_of(hint)) {
+                        (Syntax::Mcp, Some(code)) => JsonHint { tool: "execute", args: [("code".to_owned(), Value::String(code))].into_iter().collect(), why: hint.why },
+                        _ => JsonHint { tool: hint.tool, args: hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(), why: hint.why },
+                    })
+                    .collect();
                 serde_json::to_string(&WithNext { body, next }).expect("replies with hints are maps")
             }
         }
@@ -75,6 +81,10 @@ impl Out {
     }
 
     pub fn call(&self, hint: &Hint) -> String {
+        let script = if self.syntax == Syntax::Mcp { script_of(hint) } else { None };
+        if let Some(code) = script {
+            return format!("execute {{code: {}}}", flow(&Value::String(code)));
+        }
         match self.syntax {
             Syntax::Mcp if hint.args.is_empty() => hint.tool.to_owned(),
             Syntax::Mcp => {
@@ -83,6 +93,31 @@ impl Out {
             }
             Syntax::Shell => shell_call(hint),
         }
+    }
+}
+
+fn script_of(hint: &Hint) -> Option<String> {
+    let arg = |name: &str| hint.args.iter().find(|(key, _)| *key == name).map(|(_, value)| value);
+    match hint.tool {
+        "find" => Some(format!("return kelvin.find({})", js(&Value::Object(hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect())))),
+        "query" => Some(format!("return kelvin.query({}, {})", js(arg("name")?), arg("args").map_or_else(|| "{}".to_owned(), js))),
+        _ => None,
+    }
+}
+
+fn js_string(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+fn js(value: &Value) -> String {
+    match value {
+        Value::String(text) => js_string(text),
+        Value::Array(items) => format!("[{}]", items.iter().map(js).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => {
+            let key = |key: &str| if !key.is_empty() && !key.starts_with(|c: char| c.is_ascii_digit()) && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { key.to_owned() } else { js_string(key) };
+            format!("{{{}}}", map.iter().map(|(name, value)| format!("{}: {}", key(name), js(value))).collect::<Vec<_>>().join(", "))
+        }
+        other => other.to_string(),
     }
 }
 
@@ -173,7 +208,7 @@ mod tests {
         let text = mcp.text(&Body { net: "GND", pads: 4 }, &hints());
         assert_eq!(
             text,
-            "net: GND\npads: 4\nnext[4]{call,why}:\n  \"find {kind: track, net: \\\"/USB Debug, PD/D_P\\\"}\",its tracks\n  \"check {parts: [U1, R2]}\",DRC around it\n  \"summary {of: U1}\",one part\n  \"check {erc: true}\",ERC"
+            "net: GND\npads: 4\nnext[4]{call,why}:\n  \"execute {code: \\\"return kelvin.find({kind: 'track', net: '/USB Debug, PD/D_P'})\\\"}\",its tracks\n  \"check {parts: [U1, R2]}\",DRC around it\n  \"summary {of: U1}\",one part\n  \"check {erc: true}\",ERC"
         );
         let shell = Out { format: Format::Toon, syntax: Syntax::Shell };
         let calls: Vec<String> = hints().iter().map(|hint| shell.call(hint)).collect();

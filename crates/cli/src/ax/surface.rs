@@ -6,10 +6,12 @@ pub struct ToolDef {
     pub schema: fn() -> Value,
 }
 
+pub const SCRIPTED: [&str; 2] = ["find", "query"];
+
 pub const TOOLS: [ToolDef; 10] = [
     ToolDef {
         name: "summary",
-        description: "State of the open design: board size, copper layers, counts of parts, nets and tracks, unrouted connections, DRC and ERC totals, sheets. With `of`, one part (U1), pad (U1.3; U1.#1 for an unnumbered pad), net (GND), symbol or `id:<uuid>` in detail. All lengths are mm. Replies are TOON with `next` hints that run as written.",
+        description: "The open design at a glance: board, layers, counts, unrouted, DRC and ERC totals, sheets. `of` details one part (U1), pad (U1.3), net, symbol or `id:<uuid>`. Lengths are mm; `next` hints run as written.",
         schema: summary_schema,
     },
     ToolDef {
@@ -19,23 +21,23 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).",
+        description: "Runs DRC on the board, a box, the area around `near`, or `parts`; ERC with `erc: true`. Violations come grouped by rule and numbered, with position, items and a fix hint. Scoped checks skip 18 board-wide rules.",
         schema: check_schema,
     },
     ToolDef {
         name: "render",
-        description: "Draws the board or a schematic sheet as a PNG. `focus` crops to a part, pad, net, symbol or `id:<uuid>` and highlights it, `violation` to a numbered violation of the last check and all of its items, `box` to an area. `annotate` draws refs, nets, DRC markers or the ratsnest on the board.",
+        description: "Draws the board or a schematic sheet as a PNG. `focus` crops to a part, pad, net, symbol or `id:<uuid>` and highlights it; `violation` to a numbered violation of the last check; `box` to an area.",
         schema: render_schema,
     },
     ToolDef {
         name: "edit",
-        description: "Applies engine commands as one undoable change. Where a command takes an id, pass a name (U1, U1.3, `id:<uuid>`); a part that is also a symbol means its footprint unless written sch:U1. Lengths are mm as bare numbers, or a string with a unit (\"10mil\", \"0.1in\"). `preview: true` reports the change without making it. `search` finds commands and their arguments.",
+        description: "Runs engine commands that a script cannot, such as ones that write files (part.import, project.create), as one undo step. Names and lengths as in `execute`; `preview: true` changes nothing.",
         schema: edit_schema,
     },
     ToolDef { name: "query", description: "Runs a read-only engine query by name, such as one that `search` lists with `via: query`. Ids and lengths in `args` are read as in `edit`.", schema: query_schema },
     ToolDef {
         name: "search",
-        description: "Finds engine commands (for `edit`) and queries (for `query`) by words: one line each with its call signature. Separate several needs with `;` or `,`. An exact name explains its arguments; `detail: true`, up to 3 hits.",
+        description: "Finds engine commands (for kelvin.apply), queries and the kelvin API of `execute` by words; one line each with its signature. Separate needs with `;` or `,`. An exact name, or `detail: true`, explains the arguments.",
         schema: search_schema,
     },
     ToolDef {
@@ -44,23 +46,20 @@ pub const TOOLS: [ToolDef; 10] = [
         schema: open_schema,
     },
     ToolDef { name: "save", description: "Writes each changed document as KiCad writes it.", schema: save_schema },
-    ToolDef { name: "undo", description: "Takes back the last change; with `redo: true`, makes it again. Attached to the app, only the agent's own last change.", schema: undo_schema },
+    ToolDef { name: "undo", description: "Takes back the last change; with `redo: true`, makes it again.", schema: undo_schema },
 ];
 
-fn format() -> Value {
-    json!({ "enum": ["toon", "json"], "description": "Default toon." })
-}
 
 fn mm_box() -> Value {
-    json!({ "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x1, y1, x2, y2] in mm." })
+    json!({ "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x1, y1, x2, y2] mm." })
 }
 
 fn place() -> Value {
-    json!({ "type": ["string", "array"], "items": { "type": "number" }, "description": "A part, pad, net or `id:<uuid>`, or [x, y] in mm." })
+    json!({ "type": ["string", "array"], "items": { "type": "number" }, "description": "A name, or [x, y] mm." })
 }
 
 fn object(properties: Value, required: &[&str]) -> Value {
-    let mut schema = json!({ "type": "object", "properties": properties, "additionalProperties": false });
+    let mut schema = json!({ "type": "object", "properties": properties });
     if !required.is_empty() {
         schema["required"] = json!(required);
     }
@@ -68,7 +67,7 @@ fn object(properties: Value, required: &[&str]) -> Value {
 }
 
 fn summary_schema() -> Value {
-    object(json!({ "of": { "type": "string", "description": "A part, pad, net, symbol or `id:<uuid>`." }, "format": format() }), &[])
+    object(json!({ "of": { "type": "string", "description": "A part, pad, net, symbol or `id:<uuid>`." } }), &[])
 }
 
 fn find_schema() -> Value {
@@ -84,7 +83,6 @@ fn find_schema() -> Value {
             "box": mm_box(),
             "fields": { "type": "array", "items": { "type": "string" }, "description": "Columns; an unknown name lists the choices." },
             "limit": { "type": "integer", "minimum": 1, "description": "Default 50." },
-            "format": format(),
         }),
         &[],
     )
@@ -93,13 +91,12 @@ fn find_schema() -> Value {
 fn check_schema() -> Value {
     object(
         json!({
-            "erc": { "type": "boolean", "description": "ERC on the schematic instead of DRC." },
+            "erc": { "type": "boolean" },
             "box": mm_box(),
             "near": place(),
             "radius": { "type": "number", "description": "mm around `near`. Default 5." },
-            "parts": { "type": "array", "items": { "type": "string" }, "description": "Parts, pads or `id:<uuid>` items; keeps the violations they take part in." },
-            "per_rule": { "type": "integer", "minimum": 0, "description": "Violations listed per rule. Default 3." },
-            "format": format(),
+            "parts": { "type": "array", "items": { "type": "string" } },
+            "per_rule": { "type": "integer", "minimum": 0, "description": "Default 3." },
         }),
         &[],
     )
@@ -108,11 +105,11 @@ fn check_schema() -> Value {
 fn render_schema() -> Value {
     object(
         json!({
-            "view": { "enum": ["board", "schematic"], "description": "Default board, or the schematic when there is no board." },
-            "focus": { "type": "string", "description": "A part, pad, net, symbol or `id:<uuid>`." },
-            "violation": { "type": "integer", "minimum": 1, "description": "A number from the last check." },
+            "view": { "enum": ["board", "schematic"], "description": "Default board." },
+            "focus": { "type": "string" },
+            "violation": { "type": "integer", "minimum": 1 },
             "box": mm_box(),
-            "sheet": { "type": "string", "description": "Schematic page number. Default the sheet of `focus`, or the root." },
+            "sheet": { "type": "string", "description": "Page number." },
             "annotate": { "type": "array", "items": { "enum": ["refs", "nets", "drc", "ratsnest"] } },
             "size": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Pixels on the long side. Default 1024." },
         }),
@@ -126,21 +123,20 @@ fn edit_schema() -> Value {
             "calls": {
                 "type": "array",
                 "minItems": 1,
-                "items": object(json!({ "command": { "type": "string" }, "args": { "type": "object", "description": "Lengths in mm, or strings with a unit." } }), &["command"]),
+                "items": object(json!({ "command": { "type": "string" }, "args": { "type": "object" } }), &["command"]),
             },
             "preview": { "type": "boolean" },
-            "format": format(),
         }),
         &["calls"],
     )
 }
 
 fn query_schema() -> Value {
-    object(json!({ "name": { "type": "string" }, "args": { "type": "object" }, "limit": { "type": "integer", "minimum": 1, "description": "Items kept per list. Default 50." }, "format": format() }), &["name"])
+    object(json!({ "name": { "type": "string" }, "args": { "type": "object" }, "limit": { "type": "integer", "minimum": 1, "description": "Items kept per list. Default 50." } }), &["name"])
 }
 
 fn search_schema() -> Value {
-    object(json!({ "query": { "type": "string" }, "detail": { "type": "boolean", "description": "List every argument of each result." }, "limit": { "type": "integer", "minimum": 1, "description": "Default 8." }, "format": format() }), &["query"])
+    object(json!({ "query": { "type": "string" }, "detail": { "type": "boolean", "description": "List every argument of each result." }, "limit": { "type": "integer", "minimum": 1, "description": "Default 8." } }), &["query"])
 }
 
 fn open_schema() -> Value {

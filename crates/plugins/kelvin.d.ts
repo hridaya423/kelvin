@@ -5,7 +5,7 @@
  * arrow function also works). All calls are synchronous. There are no imports, files, network
  * or timers. All lengths are integers in nanometres: write mm(1.5), read toMm(x).
  * The y axis points down. Every run is one undo step; a script that throws changes nothing.
- * The facade calls (summary, find, near, drc.local) speak millimetres and names, as the MCP tools do.
+ * The facade calls (summary, find, near, drc.local) and apply speak millimetres and names, as the MCP tools do.
  * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
  * 32 KB of logs. A result over 24 KB comes back cut, with its size.

@@ -11,17 +11,16 @@ use crate::plugin;
 
 pub const TESTS_AT_ONCE: usize = 2;
 
-pub const EXECUTE: &str = "Runs JavaScript against the open design and returns what the script returns. Filter in the script so that only the answer comes back. \
-API (kelvin.d.ts; `search` finds its parts): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .near(place, {radius}), .summary(of?), .drc.local({near | box | parts}), \
-.drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .nets(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
-.selection(), .apply(calls, {preview}), .attempt(fn), .query(name, args), .commands(words), .help(name), .plugin(id, params); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
-Calls take mm and names as edit does (apply reads a whole number >= 1000 as nm); items, footprints and pads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs. A result over 1 KB comes back as its start and a file with all of it. Replies are TOON.";
+pub const EXECUTE: &str = "Runs JavaScript against the open design and returns what the script returns. \
+API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .summary(of?), .drc.local({near | box | parts}), \
+.drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
+.apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
+Calls take mm and names (U1, U1.3, GND, id:<uuid>), and apply reads a whole number >= 1000 as nm; items, footprints and pads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
+Limits per run: 5 s of script, 30 s in all, 20,000 applied commands. A result over 1 KB comes back as its start and a file with all of it.";
 
-pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JavaScript or Python script. \
-list: the installed plugins and their params. scaffold {id}: writes a working plugin to edit. test {id or dir, params}: runs it on a copy of the board, returns errors, the DRC change and a before/after picture. \
-run {id or dir, params}: runs it on the open design as one undo step. reload: reads changed plugins (list, test and run do too). \
-Python runs without a sandbox, also in test; a Python plugin that came with a project runs only after the user runs `kelvin plugin trust DIR`.";
+pub const PLUGIN: &str = "Plugins (a folder with kelvin-plugin.toml and a JS or Python script). list: installed plugins and their params. scaffold {id}: writes a working plugin. test {id or dir, params}: runs it on a copy of the board; gives errors, the DRC change and a before/after picture. \
+run {id or dir, params}: runs it on the open design as one undo step. reload: rereads changed plugins. \
+Python runs without a sandbox, also in test; a project's Python plugin runs only after the user runs `kelvin plugin trust DIR`.";
 
 pub fn execute_schema() -> Value {
     json!({
@@ -29,10 +28,8 @@ pub fn execute_schema() -> Value {
         "properties": {
             "code": { "type": "string", "description": "The body of an async function; `return` the answer." },
             "preview": { "type": "boolean", "description": "Report the changes and keep none." },
-            "format": { "enum": ["toon", "json"], "description": "Default toon." },
         },
         "required": ["code"],
-        "additionalProperties": false,
     })
 }
 
@@ -42,19 +39,17 @@ pub fn plugin_schema() -> Value {
         "properties": {
             "action": { "enum": ["list", "scaffold", "test", "run", "reload"] },
             "id": { "type": "string" },
-            "dir": { "type": "string", "description": "A plugin folder, instead of id." },
-            "params": { "type": "object", "description": "Values by param name; list shows the params." },
-            "preview": { "type": "boolean", "description": "run: report the changes and keep none." },
-            "board": { "type": "string", "description": "test: the design file to copy. Default the open one." },
-            "selection": { "type": "array", "items": { "type": "string" }, "description": "References that @selection stands for." },
-            "name": { "type": "string", "description": "scaffold: the title." },
-            "description": { "type": "string", "description": "scaffold: one line." },
-            "runtime": { "enum": ["js", "python"], "description": "scaffold: default js." },
-            "scope": { "enum": ["project", "user"], "description": "scaffold: default the open project." },
-            "format": { "enum": ["toon", "json"], "description": "Default toon." },
+            "dir": { "type": "string" },
+            "params": { "type": "object" },
+            "preview": { "type": "boolean" },
+            "board": { "type": "string" },
+            "selection": { "type": "array", "items": { "type": "string" } },
+            "name": { "type": "string" },
+            "description": { "type": "string" },
+            "runtime": { "enum": ["js", "python"] },
+            "scope": { "enum": ["project", "user"] },
         },
         "required": ["action"],
-        "additionalProperties": false,
     })
 }
 

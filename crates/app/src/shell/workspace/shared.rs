@@ -146,13 +146,20 @@ pub(super) fn ask(s: &mut State) {
     };
     let mine = unsaved(s);
     let names: Vec<String> = changed.iter().map(|changed| format!("{} (saved in {})", name_of(&changed.file), changed.by)).collect();
-    let file = name_of(&changed[0].file);
-    let by = &changed[0].by;
-    let title = format!("{file} changed in another tab");
+    let files: Vec<String> = changed.iter().map(|changed| name_of(&changed.file)).collect();
+    let mut tabs: Vec<String> = changed.iter().map(|changed| changed.by.clone()).collect();
+    tabs.sort();
+    tabs.dedup();
+    let (file, by) = (listed(&files), listed(&tabs));
+    let title = match files.as_slice() {
+        [one] => format!("{one} changed in another tab"),
+        many => format!("{} files changed in another tab", many.len()),
+    };
     let dirty = s.unsaved_work();
     let message = if dirty {
         let work: Vec<String> = mine.iter().map(|file| name_of(file)).collect();
-        let overwrite = if changed.iter().any(|changed| mine.contains(&changed.file)) { format!("; saving {file} there writes over {by}'s change") } else { String::new() };
+        let over: Vec<String> = changed.iter().filter(|changed| mine.contains(&changed.file)).map(|changed| name_of(&changed.file)).collect();
+        let overwrite = if over.is_empty() { String::new() } else { format!("; saving {} there writes over {by}'s change", listed(&over)) };
         format!("{by} saved {file}, which this tab also holds. This tab has unsaved changes to {}. Reload first asks whether to save them{overwrite}, then loads the project from disk. Keep this copy keeps this tab as it is.", listed(&work))
     } else {
         format!("{by} saved {file}, which this tab also holds. Reload loads the project from disk with that change. Keep this copy keeps the version this tab loaded: its next save of {file} writes over the other tab's change.")

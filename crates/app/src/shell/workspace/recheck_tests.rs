@@ -353,6 +353,11 @@ fn recheck_b2_two_sheets_shared() {
     assert!(activate(&mut s, 1));
     poll(&mut s, 2.0);
     eprintln!("CRITIC two: question {}", shown(&s));
+    let question = confirm::shown_texts(&s).unwrap();
+    let over: Vec<String> = shared::unsaved(&s).iter().filter(|file| s.workspace.tabs[1].changed.iter().any(|changed| &changed.file == *file)).map(|file| file.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(over.len(), 1, "B's unsaved sheet is one of the two that A saved");
+    assert!(question.message.contains(&format!("saving {} there", over[0])), "the question names the sheet whose save writes over A's change: {}", question.message);
+    assert!(question.title.starts_with("2 files"), "{}", question.title);
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
 

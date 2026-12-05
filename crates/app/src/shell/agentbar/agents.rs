@@ -96,12 +96,6 @@ impl fmt::Display for ConfigError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Reach {
-    KelvinOnly,
-    Files(String),
-}
-
 pub struct Ask<'a> {
     pub prompt: &'a str,
     pub session: Option<&'a str>,
@@ -205,15 +199,6 @@ pub fn passed_env(like: Like, vars: impl IntoIterator<Item = (String, String)>) 
     vars.into_iter().filter(|(key, _)| key.starts_with(PASSED_PREFIX) || PASSED_ENV.iter().chain(own.as_ref()).any(|name| name.eq_ignore_ascii_case(key))).collect()
 }
 
-pub fn sets_sandbox_mode(codex_config: &str) -> bool {
-    codex_config.lines().any(|line| line.trim_start().strip_prefix("sandbox_mode").is_some_and(|rest| rest.trim_start().starts_with('=')))
-}
-
-fn codex_config(vars: &[(String, String)]) -> Option<PathBuf> {
-    let var = |name: &str| vars.iter().find(|(key, _)| key == name).map(|(_, value)| PathBuf::from(value));
-    var("CODEX_HOME").or_else(|| var("HOME").or_else(|| var("USERPROFILE")).map(|home| home.join(".codex"))).map(|dir| dir.join("config.toml"))
-}
-
 fn toml_string(text: &str) -> String {
     serde_json::to_string(text).expect("strings serialize")
 }
@@ -225,16 +210,6 @@ fn words(list: &[&str]) -> Vec<String> {
 impl Agent {
     pub fn key(&self) -> String {
         format!("{}|{}", self.name, self.program.display())
-    }
-
-    pub fn reach(&self, vars: &[(String, String)]) -> Reach {
-        match self.like {
-            Like::Codex => match codex_config(vars).and_then(|file| std::fs::read_to_string(&file).ok().filter(|text| sets_sandbox_mode(text)).map(|_| file)) {
-                Some(file) => Reach::Files(format!("{} can read every file on this computer: {} sets sandbox_mode, which replaces Kelvin's limits", self.name, file.display())),
-                None => Reach::KelvinOnly,
-            },
-            Like::Claude | Like::Droid => Reach::KelvinOnly,
-        }
     }
 
     pub fn launch(&self, ask: &Ask, vars: Vec<(String, String)>) -> Launch {
@@ -268,7 +243,7 @@ impl Agent {
                     }
                 }
                 let filesystem = readable.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))).collect::<Vec<_>>().join(",");
-                let mut args = words(&["exec", "--json", "--skip-git-repo-check", "--ignore-rules", "-C", &work]);
+                let mut args = words(&["exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "--ignore-rules", "-C", &work]);
                 for feature in CODEX_OFF {
                     args.extend(words(&["--disable", feature]));
                 }

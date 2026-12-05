@@ -93,13 +93,13 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
         assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
     }
     assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
+    assert!(codex.args.iter().any(|arg| arg == "--ignore-user-config"), "the user's own MCP servers and sandbox_mode stay out: {:?}", codex.args);
     assert!(codex.env.iter().any(|(key, _)| key == "CODEX_HOME"), "Codex finds its own login");
     let fresh = agent(Like::Codex).launch(&ask(None), vars());
     assert!(fresh.stdin.starts_with(agents::BRIEF) && fresh.stdin.ends_with("-5V rail: move U1"), "a new codex session gets the brief with the prompt");
     let droid = agent(Like::Droid).launch(&ask(None), vars());
     assert!(droid.args.windows(2).any(|pair| pair == ["--only-tools", "MCP:kelvin"]) && droid.args.windows(2).any(|pair| pair == ["--cwd", "/w/pic-1"]), "{:?}", droid.args);
     assert_eq!(droid.files[0].0, work.join(".factory").join("mcp.json"));
-    assert!(agents::sets_sandbox_mode("model = \"o3\"\n[profiles.fast]\nsandbox_mode = \"danger-full-access\"\n") && !agents::sets_sandbox_mode("# sandbox_mode is not set\nmodel = \"o3\"\n"));
 }
 
 #[test]

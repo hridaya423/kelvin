@@ -27,7 +27,6 @@ pub struct Home {
     pub store: PathBuf,
     pub work: PathBuf,
     pub config: PathBuf,
-    pub consent: PathBuf,
     pub dirs: Vec<PathBuf>,
     pub kelvin: Option<PathBuf>,
 }
@@ -36,24 +35,11 @@ impl Home {
     pub fn of_this_computer() -> Home {
         let base = kelvin_plugins::config_dir().join("agent");
         let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
-        Home { store: base.join("conversations"), work: base.join("work"), config: base.join("agents.json"), consent: base.join("consent.json"), kelvin: kelvin_cli(&dirs), dirs }
+        Home { store: base.join("conversations"), work: base.join("work"), config: base.join("agents.json"), kelvin: kelvin_cli(&dirs), dirs }
     }
 
     pub fn in_folder(base: &Path, dirs: Vec<PathBuf>, kelvin: Option<PathBuf>) -> Home {
-        Home { store: base.join("store"), work: base.join("work"), config: base.join("agents.json"), consent: base.join("consent.json"), dirs, kelvin }
-    }
-
-    fn consented(&self) -> Vec<String> {
-        std::fs::read_to_string(&self.consent).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
-    }
-
-    fn consent_to(&self, key: String) -> std::io::Result<()> {
-        let mut keys = self.consented();
-        keys.push(key);
-        if let Some(dir) = self.consent.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&self.consent, serde_json::to_string_pretty(&keys).expect("strings serialize") + "\n")
+        Home { store: base.join("store"), work: base.join("work"), config: base.join("agents.json"), dirs, kelvin }
     }
 }
 
@@ -83,7 +69,6 @@ pub struct Bar {
     pub project: Option<PathBuf>,
     pub conversation: Conversation,
     pub running: Option<Running>,
-    pub asked: Option<String>,
     runs: u64,
 }
 
@@ -207,24 +192,8 @@ pub fn submit(s: &mut State) {
         return;
     };
     let work_base = home.work.clone();
-    let consented = home.consented();
     let Some(project) = s.agent_bar.project.clone() else { return };
     let vars: Vec<(String, String)> = std::env::vars().collect();
-    if let agents::Reach::Files(reason) = agent.reach(&vars) {
-        let key = agent.key();
-        if !consented.contains(&key) {
-            if s.agent_bar.asked.as_ref() != Some(&key) {
-                s.agent_bar.asked = Some(key);
-                s.agent_bar.problem = Some(format!("{reason}. Press Return again to run it anyway; Kelvin asks once."));
-                return;
-            }
-            let home = s.agent_bar.home.as_ref().expect("the home is set above");
-            if let Err(error) = home.consent_to(key) {
-                eprintln!("kelvin: the choice to run {} was not saved to {}: {error}", agent.name, home.consent.display());
-            }
-        }
-    }
-    s.agent_bar.asked = None;
     s.agent_bar.runs += 1;
     let run = format!("{}-{}", std::process::id(), s.agent_bar.runs);
     let work = work_base.join(store::key_of(&project));

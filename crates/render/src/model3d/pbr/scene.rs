@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, B_MASK, B_SILKS, F_CU, F_MASK, F_SILKS};
@@ -108,9 +108,11 @@ fn bake_layer<'a>(objects: impl IntoIterator<Item = &'a Object2d>) -> BakeLayer 
     layer
 }
 
-fn side_layers(adapter: &BoardAdapter, as_made: &BoardAdapter, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>, body: BakeLayer) -> [BakeLayer; 4] {
+pub type AsMadeLayers = BTreeMap<PcbLayerId, Vec<Object2d>>;
+
+fn side_layers(adapter: &BoardAdapter, as_made: Option<&AsMadeLayers>, copper: PcbLayerId, mask: PcbLayerId, silk: PcbLayerId, plated: Option<&Vec<Object2d>>, body: BakeLayer) -> [BakeLayer; 4] {
     let copper_objects = adapter.layers.layer_map.get(&copper).into_iter().flatten().chain(plated.into_iter().flatten());
-    let made = |layer: PcbLayerId| as_made.layers.layer_map.get(&layer).into_iter().flatten();
+    let made = |layer: PcbLayerId| as_made.and_then(|made| made.get(&layer)).or_else(|| adapter.layers.layer_map.get(&layer)).into_iter().flatten();
     [bake_layer(copper_objects), bake_layer(made(mask)), bake_layer(made(silk)), body]
 }
 
@@ -173,9 +175,8 @@ pub fn classify(material: &SMaterial, lamp: bool) -> PartMaterial {
 }
 
 impl StudioScene {
-    pub fn new(adapter: &BoardAdapter, scene: &OpenglScene, as_made: Option<&BoardAdapter>) -> StudioScene {
+    pub fn new(adapter: &BoardAdapter, scene: &OpenglScene, as_made: Option<&AsMadeLayers>) -> StudioScene {
         let manufactured = as_made.is_some();
-        let as_made = as_made.unwrap_or(adapter);
         let bbox = &adapter.board_bounding_box;
         let units_per_mm = (adapter.biu_to_3d_units * 1e6) as f32;
         let size_mm = [(bbox.max[0] - bbox.min[0]) / units_per_mm, (bbox.max[1] - bbox.min[1]) / units_per_mm];

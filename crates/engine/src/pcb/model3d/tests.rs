@@ -173,3 +173,43 @@ fn backdrilled_vias_give_polygons_cutouts_and_per_layer_holes_over_their_layer_r
     let per_layer: Vec<(i32, i32)> = layers.layer_hole_od_polys.iter().map(|(layer, polys)| (layer.0, polys.outline_count())).collect();
     assert_eq!(per_layer, [(0, 2), (2, 2), (4, 2), (6, 2), (8, 3), (10, 1), (12, 1), (14, 2), (16, 2), (18, 2)]);
 }
+
+#[test]
+fn the_hidden_mask_and_silk_layers_build_alone_as_a_full_adapter_builds_them() {
+    use std::sync::Arc;
+
+    use crate::geom::box2::Box2I;
+    use crate::pcb::connectivity::ConnectivityData;
+    use crate::pcb::export::Reporter;
+    use crate::pcb::layer::{F_MASK, F_SILKS};
+    use crate::pcb::model3d::viewer::board_adapter::{BoardAdapter, LayerFlags};
+    use crate::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+    use crate::settings::layer_ids::{LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_TOP};
+
+    let text = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) \
+                (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user)) \
+                (gr_rect (start 0 0) (end 20 10) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\")) \
+                (footprint \"R\" (layer \"F.Cu\") (at 10 5) (attr smd) \
+                (fp_line (start -2 -1) (end 2 -1) (stroke (width 0.15) (type solid)) (layer \"F.SilkS\")) \
+                (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\"))))";
+    let board = Arc::new(crate::pcb::parse_board(text).unwrap());
+    let built = |flags: &LayerFlags| {
+        let mut adapter = BoardAdapter::new(board.clone(), Arc::new(ConnectivityData::default()), |_, _| Vec::new(), Eda3dViewerSettings::default());
+        adapter.cfg.current_layer_preset = String::new();
+        adapter.set_visible_layers(flags);
+        adapter.init_settings(&|_| Box2I::default(), &mut Reporter::default()).unwrap();
+        adapter
+    };
+    let shown = BoardAdapter::default_visible_layers();
+    let mut hidden = shown.clone();
+    hidden.set(LAYER_3D_SOLDERMASK_TOP, false);
+    hidden.set(LAYER_3D_SILKSCREEN_TOP, false);
+    let (full, partial) = (built(&shown), built(&hidden));
+    let alone = partial.tech_layer_objects(&[F_MASK, F_SILKS], &shown).unwrap();
+    for layer in [F_MASK, F_SILKS] {
+        let want = &full.layers.layer_map[&layer];
+        assert!(!want.is_empty());
+        assert_ne!(partial.layers.layer_map.get(&layer).map_or(0, Vec::len), want.len());
+        assert_eq!(format!("{:?}", alone[&layer]), format!("{want:?}"));
+    }
+}

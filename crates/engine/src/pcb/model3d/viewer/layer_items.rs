@@ -362,6 +362,67 @@ impl BoardAdapter {
         Ok(layer_poly)
     }
 
+    pub fn tech_layer_objects(&self, layers: &[PcbLayerId], flags: &LayerFlags) -> Result<BTreeMap<PcbLayerId, Vec<Object2d>>, ViewerError> {
+        layers
+            .par_iter()
+            .filter(|&&layer| self.is_3d_layer_enabled(layer, flags))
+            .map(|&layer| {
+                let mut container = Vec::new();
+                self.add_tech_layer_items(layer, flags, &mut container, &mut ItemRuns::default())?;
+                Ok((layer, container))
+            })
+            .collect()
+    }
+
+    fn add_tech_layer_items(&self, layer: PcbLayerId, flags: &LayerFlags, container: &mut Vec<Object2d>, runs: &mut ItemRuns) -> Result<(), ViewerError> {
+        for (index, item) in self.board.drawings.iter().enumerate() {
+            if self.drawing_is_on_layer(index, layer) {
+                runs.mark(container.len(), BoardItemRef::Other);
+                self.add_drawing(item, container, layer)?;
+            }
+        }
+        if is_solder_mask_layer(layer) {
+            for (index, track) in self.board.tracks.iter().enumerate() {
+                if !self.track_is_on_layer(track, layer) {
+                    continue;
+                }
+                let copper_layer = if layer == F_MASK { F_CU } else { B_CU };
+                let mask_expansion = match track {
+                    BoardTrack::Via(_) if !self.via_flash_layer(index, copper_layer) => continue,
+                    BoardTrack::Via(via) => {
+                        let margin = self.board.design.solder_mask_expansion;
+                        if margin < 0 { margin.max(-via.width(F_CU) / 2) } else { margin }
+                    }
+                    BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
+                };
+                runs.mark(container.len(), BoardItemRef::Track(index as u32));
+                self.create_track_with_margin(track, container, layer, mask_expansion);
+            }
+        }
+        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
+            if layer == F_SILKS || layer == B_SILKS {
+                for (pad_index, pad) in footprint.pads.iter().enumerate() {
+                    if pad.is_on_layer(layer) {
+                        runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
+                        self.build_pad_outline_as_segments(pad, layer, container, self.silk_line_width);
+                    }
+                }
+            } else {
+                self.add_pads(fp_index, container, layer, runs);
+            }
+            self.add_footprint_shapes(fp_index, container, layer, flags, runs)?;
+        }
+        if self.cfg.render_show_zones {
+            for (zone_index, zone) in self.board.zones.iter().enumerate() {
+                if zone.layers.contains(layer) {
+                    runs.mark(container.len(), BoardItemRef::Zone(zone_index as u32));
+                    self.add_solid_areas_shapes(zone, container, layer);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I, status: &mut Reporter) -> Result<(), ViewerError> {
         status.report("Create tracks and vias", Severity::Info);
         let mut layers = Layers::default();
@@ -703,7 +764,6 @@ impl BoardAdapter {
                 enabled_flags.set(LAYER_3D_SOLDERMASK_TOP, true);
                 enabled_flags.set(LAYER_3D_SOLDERMASK_BOTTOM, true);
             }
-            let silk_line_width = self.silk_line_width;
             status.report("Build Tech layers", Severity::Info);
             let tech_layers = tech_layer_list();
             let built: Vec<Option<Result<(Vec<Object2d>, ItemRuns, ShapePolySet), ViewerError>>> = tech_layers
@@ -714,51 +774,7 @@ impl BoardAdapter {
                     let mut runs = ItemRuns::default();
                     let mut layer_poly = ShapePolySet::new();
                     if self.is_3d_layer_enabled(layer, &visibility_flags) {
-                        for (index, item) in self.board.drawings.iter().enumerate() {
-                            if self.drawing_is_on_layer(index, layer) {
-                                runs.mark(container.len(), BoardItemRef::Other);
-                                self.add_drawing(item, &mut container, layer)?;
-                            }
-                        }
-                        if is_solder_mask_layer(layer) {
-                            for (index, track) in self.board.tracks.iter().enumerate() {
-                                if !self.track_is_on_layer(track, layer) {
-                                    continue;
-                                }
-                                let copper_layer = if layer == F_MASK { F_CU } else { B_CU };
-                                let mask_expansion = match track {
-                                    BoardTrack::Via(_) if !self.via_flash_layer(index, copper_layer) => continue,
-                                    BoardTrack::Via(via) => {
-                                        let margin = self.board.design.solder_mask_expansion;
-                                        if margin < 0 { margin.max(-via.width(F_CU) / 2) } else { margin }
-                                    }
-                                    BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
-                                };
-                                runs.mark(container.len(), BoardItemRef::Track(index as u32));
-                                self.create_track_with_margin(track, &mut container, layer, mask_expansion);
-                            }
-                        }
-                        for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
-                            if layer == F_SILKS || layer == B_SILKS {
-                                for (pad_index, pad) in footprint.pads.iter().enumerate() {
-                                    if pad.is_on_layer(layer) {
-                                        runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
-                                        self.build_pad_outline_as_segments(pad, layer, &mut container, silk_line_width);
-                                    }
-                                }
-                            } else {
-                                self.add_pads(fp_index, &mut container, layer, &mut runs);
-                            }
-                            self.add_footprint_shapes(fp_index, &mut container, layer, &visibility_flags, &mut runs)?;
-                        }
-                        if self.cfg.render_show_zones {
-                            for (zone_index, zone) in self.board.zones.iter().enumerate() {
-                                if zone.layers.contains(layer) {
-                                    runs.mark(container.len(), BoardItemRef::Zone(zone_index as u32));
-                                    self.add_solid_areas_shapes(zone, &mut container, layer);
-                                }
-                            }
-                        }
+                        self.add_tech_layer_items(layer, &visibility_flags, &mut container, &mut runs)?;
                     }
                     if opengl_thickness || (differentiate && is_solder_mask_layer(layer)) {
                         layer_poly = self.tech_layer_polygon(layer, &visibility_flags)?;

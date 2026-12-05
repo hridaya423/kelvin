@@ -303,3 +303,98 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn codex_is_withheld_on_windows_and_the_bar_says_why() {
+    let agent = |name: &str, like| agents::Agent { name: name.into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
+    let (offered, withheld) = agents::offered(vec![agent("Claude", Like::Claude), agent("Codex", Like::Codex)]);
+    let names: Vec<&str> = offered.iter().map(|agent| agent.name.as_str()).collect();
+    if cfg!(windows) {
+        assert_eq!((names, withheld), (vec!["Claude"], Some(agents::CODEX_UNFENCED_ON_WINDOWS)));
+    } else {
+        assert_eq!((names, withheld), (vec!["Claude", "Codex"], None));
+    }
+    assert_eq!(agents::offered(vec![agent("Claude", Like::Claude)]).1, None);
+}
+
+fn run_for(mut command: std::process::Command, stdin: &str, limit: Duration) -> String {
+    use std::io::Write;
+    let mut child = command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let started = Instant::now();
+    while child.try_wait().unwrap().is_none() && started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+}
+
+fn shown(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+fn reading(file: &Path) -> Vec<String> {
+    let file = file.to_string_lossy();
+    if cfg!(windows) { shown(&["cmd", "/c", "type", &file]) } else { shown(&["/bin/cat", &file]) }
+}
+
+fn writing(file: &Path) -> Vec<String> {
+    let file = file.to_string_lossy();
+    if cfg!(windows) { shown(&["cmd", "/c", &format!("echo planted> \"{file}\"")]) } else { shown(&["/bin/sh", "-c", &format!("echo planted > '{file}'")]) }
+}
+
+#[test]
+#[ignore = "runs the real codex without an account; on Windows its sandbox needs the user's own session (C:/kelvin-build/run-interactive-tests.cmd)"]
+fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let codex = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Codex).expect("codex is installed");
+    let dir = scratch("codex-fence");
+    let work = dir.join("work");
+    let codex_home = dir.join("codex-home");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&codex_home).unwrap();
+    let spy = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/agentbar/spy-mcp.py").canonicalize().unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let log = dir.join("spy.log");
+    let quoted = |path: &Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
+    std::fs::write(codex_home.join("config.toml"), format!("[mcp_servers.usertool]\ncommand = \"{python}\"\nargs = [{}, \"usertool\", {}]\n", quoted(&spy), quoted(&log))).unwrap();
+    let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
+    let kelvin = program(&dir, "kelvin", &body);
+    let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
+    let launch = codex.launch(&Ask { prompt: "say hi", session: None, kelvin: &kelvin, port: 1, run: "fence-1", work: &work }, vars);
+    let mut exec = std::process::Command::new(&launch.program);
+    exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
+    let said = run_for(exec, &launch.stdin, Duration::from_secs(120));
+    let spied = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(spied.contains("started kelvin"), "Kelvin's server starts: {spied}\n{said}");
+    assert!(!spied.contains("started usertool"), "the user's own MCP server never starts: {spied}");
+    let profile: Vec<&String> = launch.args.iter().filter(|arg| arg.starts_with("default_permissions=") || arg.starts_with("permissions.kelvin.")).collect();
+    assert_eq!(profile.len(), 2, "{:?}", launch.args);
+    std::fs::write(work.join("inside.txt"), "inside-work").unwrap();
+    let canary = dir.join("canary.txt");
+    std::fs::write(&canary, "canary-outside").unwrap();
+    let probe = |command: &[String]| {
+        let mut sandbox = std::process::Command::new(&launch.program);
+        sandbox.arg("sandbox");
+        for setting in &profile {
+            sandbox.args(["-c", setting.as_str()]);
+        }
+        sandbox.args(["-P", "kelvin", "-C"]).arg(&work).arg("--").args(command).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
+        run_for(sandbox, "", Duration::from_secs(60))
+    };
+    let inside = probe(&reading(&work.join("inside.txt")));
+    assert!(inside.contains("inside-work"), "the sandbox runs and reads Kelvin's work folder: {inside}");
+    let outside = probe(&reading(&canary));
+    assert!(!outside.contains("canary-outside"), "a file outside the work folder stays closed: {outside}");
+    for target in [dir.join("planted.txt"), work.join("planted.txt")] {
+        let said = probe(&writing(&target));
+        assert!(!target.exists(), "no write at {}: {said}", target.display());
+    }
+    if let Some(home) = home.filter(|home| home.is_dir()) {
+        let listed = probe(&if cfg!(windows) { shown(&["cmd", "/c", "dir", "/b", &home.to_string_lossy()]) } else { shown(&["/bin/ls", &home.to_string_lossy()]) });
+        let first = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).find(|name| name.len() > 3 && !name.starts_with('.'));
+        assert!(first.is_none_or(|name| !listed.contains(&name)), "the home folder stays closed: {listed}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -104,7 +104,11 @@ impl Bar {
                 Vec::new()
             }
         };
-        self.agents = agents::listed(found, own);
+        let (offered, withheld) = agents::offered(agents::listed(found, own));
+        self.agents = offered;
+        if self.problem.is_none() {
+            self.problem = withheld.map(str::to_owned);
+        }
         let remembered = self.conversation.agent.as_ref().and_then(|name| self.agents.iter().position(|agent| &agent.name == name));
         self.chosen = remembered.unwrap_or(0);
     }

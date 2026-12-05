@@ -185,6 +185,15 @@ pub fn configured(file: &Path, dirs: &[PathBuf], lookup: impl Fn(&str) -> Option
     Ok(agents)
 }
 
+pub const CODEX_UNFENCED_ON_WINDOWS: &str = "Codex is not offered on Windows yet: Kelvin has not yet seen Codex's sandbox hold it to Kelvin's tools and folder there.";
+
+pub fn offered(agents: Vec<Agent>) -> (Vec<Agent>, Option<&'static str>) {
+    if !cfg!(windows) || !agents.iter().any(|agent| agent.like == Like::Codex) {
+        return (agents, None);
+    }
+    (agents.into_iter().filter(|agent| agent.like != Like::Codex).collect(), Some(CODEX_UNFENCED_ON_WINDOWS))
+}
+
 pub fn listed(detected: Vec<Agent>, configured: Vec<Agent>) -> Vec<Agent> {
     let mut agents: Vec<Agent> = detected.into_iter().filter(|agent| !configured.iter().any(|own| own.name == agent.name)).collect();
     agents.extend(configured);

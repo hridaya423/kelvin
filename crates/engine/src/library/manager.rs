@@ -25,6 +25,11 @@ struct Cached<T> {
     result: Result<Arc<T>, LibraryError>,
 }
 
+fn loaded<T>(cache: &Cache<T>) -> BTreeMap<String, Cached<T>> {
+    let cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.iter().filter_map(|(nickname, cached)| Some((nickname.clone(), Cached { stamp: cached.stamp, checked: cached.checked, result: Ok(cached.result.as_ref().ok()?.clone()) }))).collect()
+}
+
 const LOAD_THREADS: usize = 8;
 pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
@@ -76,6 +81,10 @@ impl LibraryManager {
             symbols: Mutex::default(),
             footprints: Mutex::default(),
         }
+    }
+
+    pub fn share(&self) -> LibraryManager {
+        LibraryManager { symbols: Mutex::new(loaded(&self.symbols)), footprints: Mutex::new(loaded(&self.footprints)), ..self.fork() }
     }
 
     pub fn forget(&mut self, nickname: &str) {

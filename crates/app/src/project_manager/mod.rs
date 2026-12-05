@@ -196,6 +196,11 @@ impl Manager {
     pub fn project(&self) -> Option<&Path> {
         self.files.as_ref().map(|f| f.project.as_path())
     }
+
+    pub(crate) fn swap_project(&mut self, other: &mut Manager) {
+        std::mem::swap(&mut self.files, &mut other.files);
+        std::mem::swap(&mut self.locks, &mut other.locks);
+    }
 }
 
 pub fn launch(s: &mut State) {
@@ -261,7 +266,7 @@ fn remember(file: &Path) {
     }
 }
 
-fn close_current(s: &mut State) {
+pub(crate) fn close_current(s: &mut State) {
     if let Some(project) = s.manager.project().map(Path::to_path_buf)
         && session()
         && project.extension().is_some_and(|e| e == "kicad_pro")
@@ -285,6 +290,9 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
         s.manager.shown = false;
         return;
     }
+    if crate::shell::workspace::open_project(s, file.clone(), override_foreign) {
+        return;
+    }
     s.before_leaving_the_project(move |s| open_in_place(s, file, override_foreign));
 }
 
@@ -301,13 +309,6 @@ pub(crate) fn open_in_place(s: &mut State, file: PathBuf, override_foreign: bool
     s.manager.load_recent();
 }
 
-pub fn close(s: &mut State) {
-    s.before_leaving_the_project(|s| {
-        close_current(s);
-        s.switch_project(None);
-        start(s);
-    });
-}
 
 pub fn release(s: &mut State, keep_history_open: bool) {
     if keep_history_open {
@@ -363,7 +364,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::CloneProject => repository::show(s),
         Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
         Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
-        Action::CloseProject => close(s),
+        Action::CloseProject => crate::shell::workspace::close_active(s),
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {

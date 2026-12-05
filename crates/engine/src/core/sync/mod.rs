@@ -3,6 +3,9 @@
 // (ReadyToNetlist and the MAIL_SCH_GET_NETLIST request).
 
 mod board_netlist_updater;
+mod check;
+pub(super) use check::pending_updates;
+pub use check::UpdateCheck;
 pub(super) mod exchange;
 mod exchange_footprints;
 mod similarity;
@@ -307,10 +310,14 @@ fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), Command
         return Err(CommandError::Refused("the project has no board".to_string()));
     }
     let netlist = schematic_netlist(commit.design(), commit.project())?;
+    update_board(commit, args, update_options(args), &netlist, Vec::new())
+}
+
+fn update_options(args: &Args) -> UpdateOptions {
     let mut options = options(args, args.opt_bool("relink_footprints") != Some(true));
     options.update_fields = args.opt_bool("update_fields").unwrap_or(true);
     options.remove_extra_fields = args.opt_bool("remove_extra_fields") == Some(true);
-    update_board(commit, args, options, &netlist, Vec::new())
+    options
 }
 
 pub(super) const IMPORT_NETLIST: CommandDef = CommandDef {

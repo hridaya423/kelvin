@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use super::{TEST_LOCKING, close, open};
+use super::{TEST_LOCKING, open};
+use crate::shell::workspace::close_active as close;
 use crate::shell::State;
 
 struct Scratch(PathBuf);

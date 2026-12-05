@@ -1,0 +1,152 @@
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::DocId;
+
+use super::super::confirm::{self, Dialog, Icon, Reply};
+use super::super::open::Opening;
+use super::super::State;
+use super::{opened_file, tabs};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedElsewhere {
+    pub file: PathBuf,
+    pub by: String,
+}
+
+fn canonical(dir: &Path, file: &Path) -> PathBuf {
+    let file = if file.is_relative() { dir.join(file) } else { file.to_path_buf() };
+    file.canonicalize().unwrap_or(file)
+}
+
+fn file_of(s: &State, doc: DocId) -> Option<PathBuf> {
+    let design = s.engine.as_ref()?.design();
+    match doc {
+        DocId::Board => design.board.as_ref().map(|(file, _)| canonical(&design.dir, file)),
+        DocId::Screen(index) => design.schematic.as_ref()?.screens.get(index).map(|loaded| canonical(&design.dir, &loaded.file)),
+        _ => None,
+    }
+}
+
+pub fn held(s: &State) -> Vec<PathBuf> {
+    let Some(engine) = s.engine.as_ref() else { return Vec::new() };
+    let design = engine.design();
+    let screens = design.schematic.as_ref().map_or(0, |schematic| schematic.screens.len());
+    (0..screens).map(DocId::Screen).chain(design.board.is_some().then_some(DocId::Board)).filter_map(|doc| file_of(s, doc)).collect()
+}
+
+pub fn unsaved(s: &State) -> Vec<PathBuf> {
+    let Some(engine) = s.engine.as_ref() else { return Vec::new() };
+    engine.modified().iter().filter_map(|&doc| file_of(s, doc)).collect()
+}
+
+pub fn written(s: &mut State, files: &[PathBuf]) {
+    let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+    s.workspace.written.extend(files.iter().map(|file| canonical(&dir, file)));
+}
+
+fn name_of(file: &Path) -> String {
+    file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+pub(super) fn spread(s: &mut State) -> bool {
+    let active = s.workspace.active;
+    let mut writes: Vec<(usize, String, Vec<PathBuf>)> = Vec::new();
+    if !s.workspace.written.is_empty() {
+        writes.push((active, s.doc.project.clone(), std::mem::take(&mut s.workspace.written)));
+    }
+    for (index, tab) in s.workspace.tabs.iter_mut().enumerate() {
+        if let Some(parked) = tab.parked.as_deref_mut().filter(|parked| !parked.workspace.written.is_empty()) {
+            writes.push((index, parked.doc.project.clone(), std::mem::take(&mut parked.workspace.written)));
+        }
+    }
+    if writes.is_empty() || s.workspace.tabs.len() < 2 {
+        return false;
+    }
+    let holds: Vec<Vec<PathBuf>> = (0..s.workspace.tabs.len()).map(|index| held(s.workspace.tabs[index].parked.as_deref().unwrap_or(s))).collect();
+    for (from, by, files) in writes {
+        for (index, tab) in s.workspace.tabs.iter_mut().enumerate().filter(|(index, _)| *index != from) {
+            for file in files.iter().filter(|file| holds[index].contains(file)) {
+                let changed = ChangedElsewhere { file: file.clone(), by: by.clone() };
+                if !tab.changed.contains(&changed) {
+                    tab.changed.push(changed);
+                }
+            }
+        }
+    }
+    true
+}
+
+pub(super) fn announce(s: &mut State) {
+    let active = s.workspace.active;
+    if s.workspace.tabs.len() < 2 || s.workspace.tabs[active].announced || !matches!(s.opening, Opening::Ready) {
+        return;
+    }
+    s.workspace.tabs[active].announced = true;
+    let mine = held(s);
+    let others: Vec<(String, Vec<PathBuf>)> = s.workspace.tabs.iter().filter_map(|tab| tab.parked.as_deref()).map(|parked| (parked.doc.project.clone(), held(parked))).collect();
+    let shared: Vec<(String, String)> = others.iter().flat_map(|(project, files)| mine.iter().filter(|file| files.contains(file)).map(move |file| (name_of(file), project.clone()))).collect();
+    let Some((file, project)) = shared.first().cloned() else { return };
+    let more = if shared.len() > 1 { format!(" and {} more files are", shared.len() - 1) } else { " is".to_owned() };
+    s.toast("Shared with another tab", format!("{file}{more} also open in {project}. When one tab saves a shared file, the other asks whether to reload."), false);
+}
+
+pub fn holds_back_save(s: &mut State) -> bool {
+    spread(s);
+    let active = s.workspace.active;
+    let Some(tab) = s.workspace.tabs.get(active) else { return false };
+    let mine = unsaved(s);
+    if !tab.changed.iter().any(|changed| mine.contains(&changed.file)) {
+        return false;
+    }
+    ask(s);
+    true
+}
+
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => "other parts of the project".to_owned(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+pub(super) fn ask(s: &mut State) {
+    let active = s.workspace.active;
+    let changed = match s.workspace.tabs.get(active) {
+        Some(tab) if !tab.changed.is_empty() && !s.confirm.is_open() && !super::busy(s) && matches!(s.opening, Opening::Ready) => tab.changed.clone(),
+        _ => return,
+    };
+    let mine = unsaved(s);
+    let names: Vec<String> = changed.iter().map(|changed| format!("{} (saved in {})", name_of(&changed.file), changed.by)).collect();
+    let file = name_of(&changed[0].file);
+    let by = &changed[0].by;
+    let title = format!("{file} changed in another tab");
+    let dirty = s.unsaved_work();
+    let message = if dirty {
+        let work: Vec<String> = mine.iter().map(|file| name_of(file)).collect();
+        let overwrite = if changed.iter().any(|changed| mine.contains(&changed.file)) { format!("; saving {file} there writes over {by}'s change") } else { String::new() };
+        format!("{by} saved {file}, which this tab also holds. This tab has unsaved changes to {}. Reload first asks whether to save them{overwrite}, then loads the project from disk. Keep this copy keeps this tab as it is.", listed(&work))
+    } else {
+        format!("{by} saved {file}, which this tab also holds. Reload loads the project from disk with that change. Keep this copy keeps the version this tab loaded: its next save of {file} writes over the other tab's change.")
+    };
+    let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
+        let active = s.workspace.active;
+        if let Some(tab) = s.workspace.tabs.get_mut(active) {
+            tab.changed.clear();
+        }
+        if answer.reply == Reply::Yes {
+            s.before_leaving_the_project(reload);
+        }
+    })
+    .icon(Icon::Warning)
+    .extra(&names.join("\n"))
+    .buttons(&[(Reply::Yes, "Reload"), (Reply::No, "Keep this copy")], Some(if dirty { Reply::No } else { Reply::Yes }));
+    confirm::show(s, dialog);
+}
+
+fn reload(s: &mut State) {
+    let Some(file) = opened_file(s) else { return };
+    let title = tabs(s).get(s.workspace.active).map(|tab| tab.title.clone()).unwrap_or_default();
+    crate::project_manager::open_in_place(s, file, true);
+    s.toast("Reloaded", format!("{title} now holds the files as they are on disk."), false);
+}

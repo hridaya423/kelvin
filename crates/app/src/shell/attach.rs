@@ -46,12 +46,36 @@ pub struct Agents {
     queued: VecDeque<Event>,
     project: Arc<Mutex<u64>>,
     named: Vec<String>,
+    pub(super) wake_window: Option<Waker>,
 }
 
 pub enum Event {
     Connected { session: u64, name: String },
     Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
     Disconnected { session: u64 },
+}
+
+impl Event {
+    fn session(&self) -> Option<u64> {
+        match self {
+            Event::Connected { .. } => None,
+            Event::Call { session, .. } | Event::Disconnected { session } => Some(*session),
+        }
+    }
+}
+
+impl Agents {
+    pub(crate) fn serves(&self, event: &Event) -> bool {
+        event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
+    }
+
+    pub(crate) fn queue(&mut self, event: Event) {
+        self.queued.push_back(event);
+    }
+
+    pub(crate) fn waits_for_review(&self) -> Option<&str> {
+        self.pending.as_ref().map(|pending| pending.author.as_str())
+    }
 }
 
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
@@ -126,10 +150,12 @@ fn reply_value(reply: Reply) -> Value {
 impl State {
     pub fn agent_events(&mut self) -> bool {
         let mut changed = self.agent_joined(false);
-        if let Some(events) = &self.agents.events {
-            let fresh: Vec<Event> = events.try_iter().collect();
-            changed |= !fresh.is_empty();
-            self.agents.queued.extend(fresh);
+        let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
+        changed |= !fresh.is_empty();
+        for event in fresh {
+            if let Some(event) = super::workspace::route_agent_event(self, event) {
+                self.agents.queued.push_back(event);
+            }
         }
         while self.agents.running.is_none() {
             let Some(event) = self.agents.queued.pop_front() else { break };
@@ -204,6 +230,13 @@ impl State {
         }
     }
 
+    pub(crate) fn hand_sessions_to(&mut self, other: &mut State) {
+        self.agents_forget_project();
+        other.agents.sessions.extend(std::mem::take(&mut self.agents.sessions));
+        other.agents.named.extend(std::mem::take(&mut self.agents.named));
+        other.agents.queued.extend(std::mem::take(&mut self.agents.queued));
+    }
+
     fn agent_name(&self, session: u64) -> String {
         self.agents.sessions.iter().find(|s| s.0 == session).map_or_else(|| "Agent".into(), |s| s.1.clone())
     }
@@ -248,9 +281,12 @@ impl State {
                 Err(error) => Err(error.cause),
             },
             "save" => {
-                let written = engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string());
+                let saved = engine.save();
+                if let Ok(files) = &saved {
+                    super::workspace::shared::written(self, files);
+                }
                 self.refresh(BoardChange::None);
-                written
+                saved.map(|files| json!({ "written": files })).map_err(|error| error.to_string())
             }
             _ => match calls_of(tool, args) {
                 Ok(Some(calls)) => return self.propose(session, calls, None, reply),
@@ -301,7 +337,11 @@ impl State {
                 }
             }
             "save" => {
+                let before = super::workspace::shared::unsaved(self);
                 self.agent_start(tool, args, reply);
+                let after = super::workspace::shared::unsaved(self);
+                let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
+                super::workspace::shared::written(self, &saved);
                 self.refresh(BoardChange::None);
                 return;
             }
@@ -322,7 +362,7 @@ impl State {
             Started::Away(job) => job,
         };
         let mut views = std::mem::take(&mut self.agents.views);
-        let waker = self.waker.clone();
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let project = self.agents.project.clone();
         let started_on = *project.lock().unwrap_or_else(PoisonError::into_inner);
         let running = std::thread::Builder::new()

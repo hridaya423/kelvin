@@ -248,7 +248,11 @@ impl State {
     }
 
     pub fn selection_bounds(&self) -> Option<(V2, V2)> {
-        match (self.ui.view, &self.sheets, &self.pcb) {
+        self.selection_bounds_in(self.ui.view)
+    }
+
+    pub(super) fn selection_bounds_in(&self, view: View) -> Option<(V2, V2)> {
+        match (view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.bounds(&self.canvases[SHEET].scene, &self.selected),
             (View::Board, _, Some(pcb)) => pcb.bounds(&self.canvases[BOARD].scene, &self.selected),
             _ => None,
@@ -330,14 +334,18 @@ impl State {
     }
 
     fn probe_with(&mut self, lo: V2, hi: V2, animate: bool, zoom: bool) {
+        self.probe_in(self.ui.view, lo, hi, animate, zoom);
+    }
+
+    pub(super) fn probe_in(&mut self, view: View, lo: V2, hi: V2, animate: bool, zoom: bool) {
         if hi.x <= lo.x || hi.y <= lo.y {
             return;
         }
-        let insets = self.panel_insets(self.ui.view);
-        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let insets = self.panel_insets(view);
+        let canvas = &mut self.canvases[index_of(view)];
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
-        let editor = if self.ui.view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
+        let editor = if view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
         let scale = editor.ratio(lo, hi, screen).filter(|_| zoom).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
         let target = (canvas.centring(lo, hi, insets, scale), scale);
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
@@ -377,6 +385,11 @@ impl State {
         };
         let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && !matches!(view, View::Footprint | View::Symbol)) || (self.ui.inspector_open && self.doc.selection.is_some() && view != View::Footprint) || (view == View::Symbol && self.symbol_editor.open.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
+        let (left_open, right_open) = match view {
+            View::Schematic if super::workspace::split::showing_both(self) => (left_open && self.ui.view == view, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::showing_both(self) => (false, right_open && self.ui.view == view),
+            _ => (left_open, right_open),
+        };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
@@ -484,8 +497,16 @@ pub(crate) fn slot(s: &State, index: usize) -> El {
     slot_with_cursor(index, tools::cursor_shape(s))
 }
 
+fn primary_for(index: usize) -> fn(&mut State, &rune::Drag, &mut Tx) {
+    match index {
+        BOARD => super::workspace::split::primary_at::<BOARD>,
+        SHEET => super::workspace::split::primary_at::<SHEET>,
+        _ => tools::primary,
+    }
+}
+
 fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
-    canvas::slot_scrolling(index, canvases, tools::primary, scroll, tools::touched)
+    canvas::slot_scrolling(index, canvases, primary_for(index), scroll, tools::touched)
         .key(format!("canvas{index}"))
         .label("Canvas")
         .focusable(true)
@@ -497,12 +518,16 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
             if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
                 canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
             }
+            if !super::workspace::split::takes_pointer(s, index) {
+                tx.live_only();
+                return;
+            }
             auto_pan(s, index, [e.x, e.y]);
             let window = e.window();
             s.ui.pointer_window = Some([window.x, window.y]);
             tools::moved(s, [e.x, e.y], tx)
         })
-        .on_secondary_press_local(tools::secondary)
+        .on_secondary_press_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| super::workspace::split::secondary_at(s, index, e, tx))
         .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
                 tools::hover::clear(s);
@@ -593,6 +618,7 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Footprint) => footprint_editor::stage(s),
         (Opening::Ready, View::Symbol) => symbol_editor::stage(s),
+        (Opening::Ready, View::Board | View::Schematic) if super::workspace::split::active(s) => super::workspace::split::view(s),
         (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(s, SHEET).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(s, BOARD).secondary_on_down(menu_on_press(s)),
@@ -610,7 +636,19 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board) => s.board_drawn(),
         _ => false,
     };
-    area.children(tools::grid(s)).children(tools::cursor(s).filter(|_| canvas_shown)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
+    if super::workspace::split::active(s) {
+        return area;
+    }
+    area.children(canvas_overlays(s, canvas_shown))
+}
+
+pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
+    let mut out: Vec<El> = tools::grid(s).into_iter().collect();
+    out.extend(tools::cursor(s).filter(|_| canvas_shown));
+    out.extend(s.ui.marquee.map(|m| marquee(s, m)));
+    out.extend(tools::overlay(s));
+    out.extend(super::autoplace::overlay(s));
+    out
 }
 
 #[cfg(test)]

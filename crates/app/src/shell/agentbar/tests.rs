@@ -455,3 +455,56 @@ fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() 
     drop(s);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+fn recheck_joined(s: &State) -> (Vec<u64>, Option<Vec<u64>>, Vec<u64>, Vec<u64>) {
+    let parked = s.workspace.parked().next().unwrap();
+    (
+        s.agent_bar.running.as_ref().map(|running| running.sessions.clone()).unwrap_or_default(),
+        parked.agent_bar.running.as_ref().map(|running| running.sessions.clone()),
+        s.agents.sessions.iter().map(|known| known.0).collect(),
+        parked.agents.sessions.iter().map(|known| known.0).collect(),
+    )
+}
+
+fn recheck_poll_for(s: &mut State, seconds: u64) -> bool {
+    let started = Instant::now();
+    let mut proposed = false;
+    while started.elapsed() < Duration::from_secs(seconds) {
+        s.agent_events();
+        poll(s);
+        proposed |= s.agents.pending.is_some();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    proposed
+}
+
+#[test]
+fn recheck_two_tabs_two_runs_each_agent_joins_its_own_tab() {
+    let (mut s, dir) = with_bar("recheck-two-runs");
+    ask(&mut s, "move U1 by 2 mm");
+    let first_run = s.agent_bar.running.as_ref().unwrap().run.clone();
+    crate::shell::workspace::park_and_add(&mut s);
+    s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
+    s.agent_bar.home = Some(Home::in_folder(&dir, vec![dir.join("bin")], Some(dir.join("no-kelvin-here"))));
+    agentbar_toggle(&mut s);
+    ask(&mut s, "move U1 by 2 mm");
+    let second_run = s.agent_bar.running.as_ref().unwrap().run.clone();
+    eprintln!("RECHECK runs: first tab {first_run}, second tab {second_run}");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(30) {
+        s.agent_events();
+        poll(&mut s);
+        let (front, parked, _, _) = recheck_joined(&s);
+        if front.len() + parked.map_or(0, |p| p.len()) >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let joined = recheck_joined(&s);
+    eprintln!("RECHECK joined: front run {:?}, parked run {:?}, front attached {:?}, parked attached {:?}", joined.0, joined.1, joined.2, joined.3);
+    let ok = joined.0.len() == 1 && joined.1.as_ref().map(Vec::len) == Some(1);
+    stop(&mut s);
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(ok, "each tab's run owns exactly its own agent");
+}

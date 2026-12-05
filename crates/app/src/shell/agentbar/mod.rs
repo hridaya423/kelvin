@@ -69,7 +69,6 @@ pub struct Bar {
     pub project: Option<PathBuf>,
     pub conversation: Conversation,
     pub running: Option<Running>,
-    runs: u64,
 }
 
 impl Bar {
@@ -179,6 +178,11 @@ pub fn new_conversation(s: &mut State) {
     bar.save();
 }
 
+fn run_id() -> String {
+    let half = || std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), std::time::SystemTime::now());
+    format!("{:016x}{:016x}", half(), half())
+}
+
 pub fn submit(s: &mut State) {
     let prompt = s.agent_bar.edit.text.trim().to_owned();
     if prompt.is_empty() || s.agent_bar.running.is_some() || s.engine.is_none() {
@@ -198,8 +202,7 @@ pub fn submit(s: &mut State) {
     let work_base = home.work.clone();
     let Some(project) = s.agent_bar.project.clone() else { return };
     let vars: Vec<(String, String)> = std::env::vars().collect();
-    s.agent_bar.runs += 1;
-    let run = format!("{}-{}", std::process::id(), s.agent_bar.runs);
+    let run = run_id();
     let work = work_base.join(store::key_of(&project));
     let session = s.agent_bar.conversation.sessions.get(&agent.name).cloned();
     let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, run: &run, work: &work }, vars);

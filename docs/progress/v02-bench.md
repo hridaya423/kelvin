@@ -177,6 +177,10 @@ The hub leg of task 6, traced on the Mac (2026-12-05, orchestrator's order: no r
 
 Bug fixed in the command (same commit): the head check used the placer's `fit_ok`, which stays true after an empty walk, so a waypoint the head could not reach was skipped and the pair could commit without passing it or its via. The check is now `FixRoute`'s own precondition (fit and both traces with a segment). The refusal gives the fixed point, the target, the blocking item, and, for that heading, the reason and what to do. The hub leg is refused at its first leg: the via pair at (146.7, 108.6) does not fit beside the diodes. Route tests 51 passed (Mac).
 
+Merge of v02 after the outage (e403c958a, ax rounds 7-8): one conflict, `crates/plugins/src/host.rs`. v02 added net-change warnings to `kelvin.apply`; this lane resolves the calls first (B1). The warnings now read the resolved calls, since `Named::of` reads item ids as uuids.
+
+Passes run10-run13 (script `~/kelvin-build/tmp-bench/passes-10-13.sh`): each binary is the merged HEAD with the later levers reverted, so all four passes share the hardened checks and differ by one lever: run10 a; run11 a+b; run12 a+b+c; run13 a+b+c+d. They are not comparable one-to-one with run3-run9, whose checks were softer (I1).
+
 Measurement owed: a dev and a held-out Kelvin pass after each lever (run10 to run13), `schema-tokens.sh` and `toolsizes.py`. All need the PC (KiCad and the oracle run only there); it has been down since about 08:00Z (power outage).
 
 On the merge of v02 (33f665bad, Mac): the ax lane's new tests and its edit tools (`tools/ax/region_gate.py`, `edit_memory.py`, `edit_cpu.py`, `region_cpu.py`) sent mm as bare numbers; they now send unit strings, which read the same (both round mm x 1e6). `ax::` 47 passed, `kelvin-plugins` 34 passed, `kelvin-cli --lib` 45 passed (1 fails on the Mac only: a ray tracer test reads `D:/kelvin/ref`), `cargo check --workspace --all-targets` exit 0, `xtask comments` 0, `kicad-cli-check` 0. App tests wait for the PC (one app test binary opens a window, and the MacBook is the user's screen).

@@ -128,6 +128,13 @@ One commit each, on top of `fde8fed89` (which closes I-4):
 - Minor 8: merge of v02 `ab5afcf84` (renderer conflict: v02's `upload.rs` keeps setting `scene_id` on adopt and on upload, the lane keeps only `scene_id()`); `3252a27c9`: a tab switch takes a lent route back before the tab is parked (`tools::route::give_back_now` in `settle`). Test `a_tab_switch_while_the_router_works_gives_the_route_back_first` (fails without the change).
 - Follow-up rows, not done: minor 4 (circuit.paste and the BOM refresh run on the frame; moving them to the engine thread is a larger change); minor 5 (a shared sheet's `_autosave-` file with local history off: a parked State cannot see which other tab still holds the sheet unsaved, so a correct fix needs autosave ownership across tabs; KiCad 10's default, history on, avoids the shared name).
 
+Test runs of the final critic round (PC, release, drive C):
+
+- Full `cargo test -p kelvin-app --bin kelvin-app` at `9c191bae0`: 1,779 passed, 2 failed, 33 ignored. The two: `workspace::tests::a_save_of_a_sheet_...` panicked only at its last line, `remove_dir_all(&root).unwrap()` (Windows error 32, a file still open; fixed in `2928720e4` by ignoring the cleanup error); `api_host::tests::a_move_that_a_client_starts_...` (v02's test, unchanged by the lane) could not start its IPC server in the parallel run and passes alone.
+- At `2928720e4`: `workspace::`, `route::worker_tests`, `no_tab_switch`: 43 passed; the api_host test alone: 1 passed; engine `core::sync core::circuit`: 7 passed.
+- Mac: `xtask comments` 0 forbidden; `cargo check --workspace --all-targets` passes on the merged tree.
+- Renders (PC release): all 32 at `fb31a43d6` (`~/kelvin-build/tmp-workspace/snaps-r6/`), then bom, split and sync-split again at `9c191bae0` (`snaps-r7/`), judged: at 960 the split inspector sits at the window edge and the selected U3 shows in the schematic pane; the BOM drawer spans the window and the inspector ends above it; the split sync panel keeps its gutter; tab titles read "pi…er", "ec…pp", "CM…_3". 1440 is unchanged.
+
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 
 - `lane-cargo workspace test -p kelvin-app`: 1,735 passed, 1 failed (`stack_tests::state_stays_small_...`, older than this lane, see above), 18 ignored.

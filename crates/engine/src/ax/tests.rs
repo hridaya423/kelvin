@@ -531,3 +531,28 @@ fn an_updated_scene_equals_a_full_one_on_large_boards() {
     updated_equals_full("cm5_minima", "CM5_MINIMA_3", ["U405", "R704"]);
     updated_equals_full("openair-max", "One-Air-Max", ["C13", "NTC1"]);
 }
+
+#[test]
+fn an_updated_scene_checks_again_the_items_that_its_own_net_update_moved_to_another_net() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue23550", "issue23550", "qa-issue23550")).unwrap();
+    let steps = serde_json::json!([
+        [{ "command": "item.move", "args": { "ids": ["id:bcb0a3ef-105a-4bff-817d-e550b26f9f58"], "dx": -0.571, "dy": 0.855 } }],
+        [{ "command": "item.move", "args": { "ids": ["id:72e41427-c38b-4d4d-a904-f2a7c4ede6e4"], "dx": -0.481, "dy": 0.595 } }, { "command": "zone.fill_dirty", "args": {} }],
+        [{ "command": "item.set", "args": { "id": "id:694f0df2-9740-43b3-90dd-69d7b5373889", "property": "Layer", "value": "B.Cu" } }]
+    ]);
+    let without_outline = |scene: &Scene| {
+        let mut found = markers(scene);
+        found.retain(|marker| marker.0 != "invalid_outline");
+        found
+    };
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    for (step, calls) in steps.as_array().unwrap().iter().enumerate() {
+        edited(&mut engine, calls.clone());
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "step {step}: the scene was rebuilt whole");
+        assert_eq!(without_outline(&updated), without_outline(&full), "step {step}");
+        base = updated;
+    }
+}

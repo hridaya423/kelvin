@@ -21,6 +21,7 @@ use crate::pcb::zone::Zone;
 
 use super::Slots;
 use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
+use super::find::net_of;
 use super::names::Names;
 use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
 
@@ -220,8 +221,9 @@ impl Scene {
         let ((global, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
-        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
-        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid));
+        let renetted: Vec<(Kiid, Box2I)> = renetted(&base.source, &base.board).into_iter().chain(renetted(&prepared, &propagated)).collect();
+        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(renetted.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
+        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || renetted.iter().any(|(id, _)| id == uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, |context, checker, violations| collect(context, checker, violations, board, names, items));
@@ -303,6 +305,16 @@ fn outline_layer(layer: PcbLayerId) -> bool {
 fn footprint_change(board: &Board, footprint: &Footprint) -> (Box2I, bool) {
     let outline = footprint.drawings.iter().any(|drawing| outline_layer(drawing.layer())) || footprint.zones.iter().any(|zone| zone.is_rule_area);
     (footprint_bbox(board, &BoardVisibility::default(), footprint, true), outline)
+}
+
+fn renetted(source: &Board, propagated: &Board) -> Vec<(Kiid, Box2I)> {
+    let shape_net = |drawing: &Drawing| match drawing {
+        Drawing::Shape(shape) => Some(shape.net),
+        _ => None,
+    };
+    let tracks = source.tracks.iter().zip(propagated.tracks.iter()).filter(|(was, now)| net_of(was) != net_of(now)).map(|(_, now)| (now.uuid(), track_bbox(propagated, now)));
+    let drawings = source.drawings.iter().zip(propagated.drawings.iter()).filter(|(was, now)| shape_net(was) != shape_net(now)).filter_map(|(_, now)| Some((now.uuid(), drawing_bbox(propagated, None, now)?)));
+    tracks.chain(drawings).collect()
 }
 
 fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {

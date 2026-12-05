@@ -456,6 +456,21 @@ fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
 }
 
 #[test]
+fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_meanwhile() {
+    use super::scene::{Scene, State};
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
+    let mut state = State::default();
+    let taken = state.stores();
+    state.store(8, scene.clone());
+    state.store_unless_stored_since(taken, 7, scene.clone());
+    assert_eq!(state.built_revision(), Some(8));
+    let taken = state.stores();
+    state.store_unless_stored_since(taken, 9, scene);
+    assert_eq!(state.built_revision(), Some(9));
+}
+
+#[test]
 fn an_updated_scene_equals_a_full_one() {
     updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
 }

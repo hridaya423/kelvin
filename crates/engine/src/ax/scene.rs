@@ -63,11 +63,12 @@ impl std::fmt::Debug for Scenes {
 }
 
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     built: Option<(u64, Arc<Scene>)>,
     building: Option<u64>,
     pending: Option<Input>,
     working: bool,
+    stores: u64,
 }
 
 impl State {
@@ -75,8 +76,24 @@ impl State {
         self.built.as_ref().is_some_and(|(built, _)| *built == revision) || self.building == Some(revision) || self.pending.as_ref().is_some_and(|input| input.revision == revision)
     }
 
-    fn store(&mut self, revision: u64, scene: Arc<Scene>) {
+    pub(super) fn store(&mut self, revision: u64, scene: Arc<Scene>) {
         self.built = Some((revision, scene));
+        self.stores += 1;
+    }
+
+    pub(super) fn store_unless_stored_since(&mut self, stores: u64, revision: u64, scene: Arc<Scene>) {
+        if self.stores == stores {
+            self.store(revision, scene);
+        }
+    }
+
+    pub(super) fn stores(&self) -> u64 {
+        self.stores
+    }
+
+    #[cfg(test)]
+    pub(super) fn built_revision(&self) -> Option<u64> {
+        self.built.as_ref().map(|(revision, _)| *revision)
     }
 }
 
@@ -106,21 +123,21 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
 fn work(slots: &Slots) {
     let scenes = &slots.scenes;
     loop {
-        let (input, base) = {
+        let (input, base, stores) = {
             let mut state = scenes.state();
             let Some(input) = state.pending.take() else {
                 state.working = false;
                 return;
             };
             state.building = Some(input.revision);
-            (input, state.built.as_ref().map(|(_, scene)| scene.clone()))
+            (input, state.built.as_ref().map(|(_, scene)| scene.clone()), state.stores())
         };
         let revision = input.revision;
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Scene::of(input, base.as_deref())));
         let mut state = scenes.state();
         state.building = None;
         if let Ok(scene) = built {
-            state.store(revision, Arc::new(scene));
+            state.store_unless_stored_since(stores, revision, Arc::new(scene));
         }
         scenes.done.notify_all();
     }

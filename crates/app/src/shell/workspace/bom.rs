@@ -297,7 +297,7 @@ pub fn view(s: &State) -> Option<El> {
             .role("region")
             .label("Bill of materials")
             .w_full()
-            .max_w(size::DRAWER_W)
+            .max_w(if super::super::hud::compact() { rune::memo::layout_size("shell").map_or(size::DRAWER_W, |[w, _]| w) } else { size::DRAWER_W })
             .h(size::DRAWER_H)
             .clip_rounded(radius::PANEL)
             .transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))

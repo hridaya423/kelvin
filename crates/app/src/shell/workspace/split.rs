@@ -65,7 +65,7 @@ pub fn full_width(s: &mut State) {
 pub fn beside_focused(s: &State) -> f32 {
     let board = rune::memo::layout_size(&format!("pane-{}", View::Board.name()));
     match board {
-        Some([width, _]) if showing_both(s) && s.ui.view == View::Schematic => width + DIVIDER,
+        Some([width, _]) if showing_both(s) && s.ui.view == View::Schematic && !super::super::hud::compact() => width + DIVIDER,
         _ => 0.0,
     }
 }
@@ -109,7 +109,7 @@ fn pane(s: &State, view: View, share: Option<f32>) -> El {
     };
     let body = if focused { body.children(stage::canvas_overlays(s, true)) } else { body };
     let sync = (view == View::Board).then(|| super::sync::view(s)).flatten();
-    body.children(sync.map(|badge| row().key("sync-row").pin(Some(0.0), Some(SYNC_TOP), Some(0.0), None).justify_center().child(badge)))
+    body.children(sync.map(|badge| row().key("sync-row").pin(Some(space::EDGE), Some(SYNC_TOP), Some(space::EDGE), None).justify_center().child(badge)))
 }
 
 fn divider(s: &State) -> El {

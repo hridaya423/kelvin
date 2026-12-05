@@ -51,7 +51,7 @@ fn tab(s: &State, c: &Colors, tab: &TabInfo, closable: bool, width: f32) -> El {
         (None, true) => Some(el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.ink_muted).a11y_hidden()),
         (None, false) => None,
     };
-    let name = text(tab.title.clone()).font(ty::LABEL_STRONG).color(ink).truncate().min_w(0.0).motion(motion::AT_ONCE);
+    let name = text(tab.title.clone()).font(ty::LABEL_STRONG).color(ink).truncate_middle().min_w(0.0).motion(motion::AT_ONCE);
     let mut body = row().key(format!("tab-{index}"))
         .h(space::ROW_H)
         .max_w(width)

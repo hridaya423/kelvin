@@ -3,6 +3,8 @@
 // pcbnew/router/pns_diff_pair_placer.cpp.
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::board::Board;
 use crate::router::pns_kicad_iface::DiffPairSize;
 use crate::router::pns_via::ViaType;
@@ -46,7 +48,16 @@ fn anchor_point(board: &Board, name: &str, anchor: &Anchor) -> Result<V2, Comman
             _ => Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board coordinate range"))),
         },
         Anchor::Pin { symbol, pin } => {
-            let footprint = board.footprints.iter().find(|footprint| footprint.reference() == symbol).ok_or_else(|| CommandError::argument(name, format!("the board has no footprint {symbol}")))?;
+            let uuid = Kiid::parse(symbol).filter(|_| symbol.len() == 36);
+            let named: Vec<&Footprint> = board.footprints.iter().map(|footprint| &**footprint).filter(|footprint| footprint.reference() == symbol || Some(footprint.uuid) == uuid).collect();
+            let footprint = match named.as_slice() {
+                [one] => one,
+                [] => return Err(CommandError::argument(name, format!("the board has no footprint {symbol}"))),
+                many => {
+                    let uuids: Vec<String> = many.iter().map(|footprint| footprint.uuid.to_string()).collect();
+                    return Err(CommandError::argument(name, format!("{} footprints have the reference {symbol} ({}): name one by its uuid, such as \"{}:{pin}\"", many.len(), uuids.join(", "), uuids[0])));
+                }
+            };
             footprint.pads.iter().find(|pad| pad.number == *pin).map(|pad| pad.pos).ok_or_else(|| CommandError::argument(name, format!("{symbol} has no pad {pin}")))
         }
     }

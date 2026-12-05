@@ -177,7 +177,7 @@ fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], si
             ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors => match measure(about, arg, side == Side::Schematic) {
                 Measure::Raw if arg.kind == ArgKind::Integer => raw_integer(arg.name, value)?,
                 Measure::Raw => None,
-                unit => anchored_length(unit, arg.name, value)?,
+                unit => anchored_length(engine, names, side, unit, arg.name, value)?,
             },
             _ => None,
         };
@@ -210,14 +210,29 @@ fn pad_anchor(text: &str) -> Option<String> {
     (nm_of(text).is_none() && reference.starts_with(|c: char| c.is_alphabetic()) && !pin.is_empty()).then(|| format!("{reference}:{pin}"))
 }
 
-fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
+fn board_pad(engine: &Engine, names: &Names, text: &str) -> Result<Option<String>, AxError> {
+    let Some((_, board)) = engine.design().board.as_ref() else { return Ok(None) };
+    let named = match text.strip_prefix("id:") {
+        Some(rest) => rest.find(['.', ':']).map(|at| (&text[..3 + at], &rest[at + 1..])),
+        None => text.rsplit_once(':').or_else(|| pad_anchor(text).and(text.rsplit_once('.'))),
+    };
+    let Some((part, pin)) = named.filter(|(_, pin)| !pin.is_empty()) else { return Ok(None) };
+    Ok(Some(format!("{}:{pin}", board.footprints[names.part(part)? as usize].uuid)))
+}
+
+fn anchored_length(engine: &Engine, names: &Names, side: Side, unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
+    if let (Value::String(text), Side::Board) = (value, side)
+        && let Some(pad) = board_pad(engine, names, text)?
+    {
+        return Ok(Some(Value::String(pad)));
+    }
     match value {
         Value::String(text) if text.contains(':') => Ok(None),
         Value::String(text) if pad_anchor(text).is_some() => Ok(pad_anchor(text).map(Value::String)),
-        Value::Array(items) if items.iter().any(|item| item.as_str().is_some_and(|text| text.contains(':') || pad_anchor(text).is_some())) => {
+        Value::Array(items) if items.iter().any(Value::is_string) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
-                out.push(anchored_length(unit, name, item)?.unwrap_or_else(|| item.clone()));
+                out.push(anchored_length(engine, names, side, unit, name, item)?.unwrap_or_else(|| item.clone()));
             }
             Ok(Some(Value::Array(out)))
         }

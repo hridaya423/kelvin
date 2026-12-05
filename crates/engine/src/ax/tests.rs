@@ -723,9 +723,29 @@ fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
 #[test]
 fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.route_diff_pair", "args": { "from": "U1.3", "to": "U1:4", "waypoints": ["U2.8", ["10mm", "20mm"]] } }])).unwrap();
+    let uuid = |reference: &str| engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part(reference).unwrap() as usize].uuid;
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.route_diff_pair", "args": { "from": "U1.3", "to": format!("id:{}.4", uuid("U1")), "waypoints": ["U2:8", ["10mm", "20mm"]] } }])).unwrap();
     let args = &engine.ax().resolve(&calls).unwrap()[0].args;
-    assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&serde_json::json!("U1:3"), &serde_json::json!("U1:4"), &serde_json::json!(["U2:8", [10_000_000, 20_000_000]])));
+    let expected = (serde_json::json!(format!("{}:3", uuid("U1"))), serde_json::json!(format!("{}:4", uuid("U1"))), serde_json::json!([format!("{}:8", uuid("U2")), [10_000_000, 20_000_000]]));
+    assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&expected.0, &expected.1, &expected.2));
+}
+
+#[test]
+fn a_pad_anchor_on_a_reference_that_two_footprints_hold_is_refused_with_both() {
+    let board = copied("pic_programmer", "pic_programmer");
+    let text = std::fs::read_to_string(&board).unwrap().replacen("\"Reference\" \"U2\"", "\"Reference\" \"U1\"", 1);
+    std::fs::write(&board, text).unwrap();
+    let engine = Engine::open(&board).unwrap();
+    let route = |from: &str| vec![Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": from, "to": [10_000_000, 20_000_000] }) }];
+    let refused = engine.ax().resolve(&route("U1.3")).unwrap_err();
+    assert_eq!(refused.error, Fault::Ambiguous, "{refused:?}");
+    assert_eq!(refused.choices.len(), 2, "{refused:?}");
+    let first = refused.choices[0].clone();
+    let picked = engine.ax().resolve(&route(&format!("{first}.3"))).unwrap();
+    assert_eq!(picked[0].args["from"], serde_json::json!(format!("{}:3", first.trim_start_matches("id:"))));
+    let mut engine = engine;
+    let direct = engine.apply_batch(&[Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": "U1:3", "to": [10_000_000, 20_000_000] }) }]).unwrap_err();
+    assert!(format!("{direct:?}").contains("2 footprints have the reference U1"), "{direct:?}");
 }
 
 fn shaped(kind: crate::core::ArgKind, n: i64) -> serde_json::Value {

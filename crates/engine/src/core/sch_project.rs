@@ -95,8 +95,7 @@ impl Engine {
     }
 
     pub fn save_drops_bus_aliases(&self, editor: super::Editor) -> Vec<String> {
-        let writes_a_sheet = self.upgrades_sheets(editor) || self.modified.iter().any(|doc| matches!(doc, super::DocId::Screen(_)));
-        if writes_a_sheet { self.bus_aliases_lost_without_project() } else { Vec::new() }
+        if self.writes_every_sheet(editor) { self.bus_aliases_lost_without_project() } else { Vec::new() }
     }
 
     pub fn save_warning(&self, written: &[PathBuf]) -> Option<String> {

@@ -1874,7 +1874,7 @@ impl State {
             &format!("Save changes to \"{name}\" before closing?"),
             move |s| {
                 if project_less_save::drops_bus_aliases(s) {
-                    project_less_save::save_then(s, move |s| {
+                    project_less_save::save_then(s, kelvin_engine::core::Editor::Board, move |s| {
                         s.save_now();
                         if s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine)) {
                             close(s);

@@ -65,10 +65,10 @@ impl Engine {
         self.save_writing_board(false, editor)
     }
 
-    pub(super) fn upgrades_sheets(&self, editor: Editor) -> bool {
+    pub(super) fn writes_every_sheet(&self, editor: Editor) -> bool {
         let Some(schematic) = &self.design.schematic else { return false };
-        schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
-            && (self.design.board.is_none() || editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))))
+        let older = schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION;
+        editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) || (older && self.design.board.is_none())
     }
 
     pub fn mark_unsaved(&mut self, doc: DocId) {
@@ -80,7 +80,7 @@ impl Engine {
 
     fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_allowed()?;
-        if self.upgrades_sheets(editor)
+        if self.writes_every_sheet(editor)
             && let Some(schematic) = &self.design.schematic
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));

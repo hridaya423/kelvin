@@ -65,3 +65,31 @@ fn an_unedited_older_format_schematic_is_upgraded_by_a_save_from_the_schematic_e
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_schematic_save_writes_every_sheet_and_upgrades_an_older_subsheet_under_a_current_root() {
+    let dir = pic_programmer("older-subsheet");
+    let older = fs::read(dir.join(SHEETS[1])).unwrap();
+    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
+    if let Some(later) = engine.save_board_later(super::Editor::Schematic).unwrap().1 {
+        later.write().unwrap();
+    }
+    fs::write(dir.join(SHEETS[1]), &older).unwrap();
+    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
+    let version = format!("(version {})", crate::sch::SEXPR_SCHEMATIC_FILE_VERSION);
+    assert!(fs::read_to_string(dir.join(SHEETS[0])).unwrap().contains(&version) && !fs::read_to_string(dir.join(SHEETS[1])).unwrap().contains(&version));
+    assert!(engine.save().unwrap().is_empty(), "nothing changed and pcbnew's save writes no sheet");
+    let root = engine.design().schematic.as_ref().unwrap().top_levels[0].screen;
+    engine.mark_unsaved(DocId::Screen(root));
+    let mut written = engine.save().unwrap();
+    written.sort();
+    assert_eq!(written, SHEETS.iter().map(|sheet| dir.join(sheet)).collect::<Vec<_>>(), "a change to one sheet writes every sheet, as eeschema's SaveProject does");
+    assert!(fs::read_to_string(dir.join(SHEETS[1])).unwrap().contains(&version), "the older subsheet is upgraded");
+    let (mut written, later) = engine.save_board_later(super::Editor::Schematic).unwrap();
+    if let Some(later) = later {
+        later.write().unwrap();
+    }
+    written.sort();
+    assert_eq!(written, SHEETS.iter().map(|sheet| dir.join(sheet)).collect::<Vec<_>>(), "eeschema's save writes every sheet with nothing changed, since its virtual root screen has no version");
+    let _ = fs::remove_dir_all(&dir);
+}

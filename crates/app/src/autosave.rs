@@ -13,7 +13,7 @@ use kelvin_engine::project::backup::AutoBackup;
 use kelvin_engine::project::platform::{LocalTime, local_time};
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
-use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, project_file_names};
+use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, SaveJournal, project_file_names};
 
 use rune::Waker;
 
@@ -203,7 +203,12 @@ fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_wri
     let Some(((title, tag), more)) = tags.split_first().map(|(first, more)| (*first, more)) else { return false };
     let committed = manager.run_registered_savers_and_commit(title, tag);
     let history = LocalHistory::with_config(dir, config);
-    committed && more.iter().all(|(_, tag)| history.tag_save(tag))
+    let marked = committed && more.iter().all(|(_, tag)| history.tag_save(tag));
+    if marked {
+        manager.wait_for_pending_save();
+        history.drop_save_journal();
+    }
+    marked
 }
 
 fn after_crash(s: &mut State, history: LocalHistory, offer: RecoveryOffer, then: impl FnOnce(&mut State) + 'static) {
@@ -334,6 +339,14 @@ impl State {
             }
             Some(_) => false,
         }
+    }
+
+    pub fn save_journal<'a>(&mut self, files: &[PathBuf], later: impl Iterator<Item = &'a Path>) -> Option<SaveJournal> {
+        self.autosave.finish();
+        let engine = self.engine.as_ref()?;
+        let later: Vec<&Path> = later.collect();
+        let written: Vec<PathBuf> = files.iter().filter(|file| !later.contains(&file.as_path())).cloned().collect();
+        LocalHistory::with_config(&engine.design().dir, HistoryConfig::load()).start_save_journal(&written)
     }
 
     pub fn autosave_saved(&mut self, saved: &[PathBuf]) {
@@ -1076,6 +1089,35 @@ mod tests {
         let blob = history_git(&directory, &["hash-object", "--no-filters", SCHEMATIC]).unwrap();
         assert_eq!(history_git(&directory, &["cat-file", "blob", &blob]).as_deref(), Some(as_found.trim()), "the store holds the sheet as the open found it");
         assert_eq!(history_git(&directory, &["rev-parse", "--verify", "-q", "HEAD"]), None, "an open commits nothing");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_crash_between_the_writes_of_a_save_keeps_what_was_written_and_offers_the_rest() {
+        let directory = copied_pic("mid-save");
+        let mut s = opened(&directory);
+        retitle(&mut s, "An earlier save, so that the first-save backup is taken");
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        retitle(&mut s, "Sheet before the save");
+        board_retitled(&mut s, "Board not yet written");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        retitle(&mut s, "Sheet the save wrote");
+        let board = directory.join("pic_programmer.kicad_pcb");
+        let writable = std::fs::metadata(&board).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&board, read_only).unwrap();
+        assert!(!s.save_now());
+        assert!(schematic(&directory).contains("Sheet the save wrote"));
+        std::mem::forget(s);
+        std::fs::set_permissions(&board, writable).unwrap();
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the board that the save did not reach is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert!(schematic(&directory).contains("Sheet the save wrote"));
+        assert!(std::fs::read_to_string(&board).unwrap().contains("Board not yet written"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

@@ -212,12 +212,21 @@ impl LaterWrites {
         self.writes.iter().map(|(doc, _, _)| *doc).collect()
     }
 
+    pub fn files(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.writes.iter().map(|(_, path, _)| path.as_path())
+    }
+
     pub fn write(&self) -> Result<(), SaveError> {
+        self.write_noting(|_, _| {})
+    }
+
+    pub fn write_noting(&self, mut note: impl FnMut(&std::path::Path, &str)) -> Result<(), SaveError> {
         for (_, path, write) in &self.writes {
             let text = match write {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
+            note(path, &text);
             crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
         }
         Ok(())

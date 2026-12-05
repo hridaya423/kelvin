@@ -87,8 +87,15 @@ impl State {
             Ok((files, Some(writes))) => {
                 let waker = self.waker.clone();
                 let documents = writes.documents();
+                let mut journal = self.save_journal(&files, writes.files());
                 let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
-                    let written = writes.write().map_err(|error| error.to_string());
+                    let written = writes
+                        .write_noting(|file, text| {
+                            if let Some(journal) = journal.as_mut() {
+                                journal.note(file, text);
+                            }
+                        })
+                        .map_err(|error| error.to_string());
                     if let Some(waker) = waker {
                         waker();
                     }

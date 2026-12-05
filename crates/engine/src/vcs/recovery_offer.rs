@@ -1,12 +1,40 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::local_history::{HistoryLock, collect_project_files, is_project_directory};
+use super::sha256::hash256_hex_string;
 use super::{LocalHistory, SnapshotResult};
 
 const VIEW_STATE_EXTENSION: &str = ".kicad_prl";
 const OPENED: &str = "open";
 const DISK_UNDER_AUTOSAVE: &str = "kelvin-disk-under-autosave";
+const SAVE_JOURNAL: &str = "kelvin-save-journal";
+
+pub struct SaveJournal {
+    journal: PathBuf,
+    project: PathBuf,
+    record: String,
+}
+
+impl SaveJournal {
+    pub fn note(&mut self, file: &Path, text: &str) {
+        let mut bytes = Vec::with_capacity(text.len());
+        if crate::richio::write_text_mode(&mut bytes, text.as_bytes()).is_ok() {
+            self.add(file, &bytes);
+        }
+    }
+
+    fn add(&mut self, file: &Path, bytes: &[u8]) {
+        let Ok(relative) = file.strip_prefix(&self.project) else { return };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if relative.ends_with(VIEW_STATE_EXTENSION) {
+            return;
+        }
+        self.record.push_str(&format!("{}\t{relative}\n", hash256_hex_string(bytes)));
+        let _ = crate::atomic_file::write(&self.journal, self.record.as_bytes());
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryOffer {
@@ -92,6 +120,38 @@ impl LocalHistory {
         (on_disk, opened)
     }
 
+    pub fn start_save_journal(&self, written: &[PathBuf]) -> Option<SaveJournal> {
+        let head = self.head_hash();
+        if !self.config.enabled || head.is_empty() {
+            return None;
+        }
+        let mut journal = SaveJournal { journal: self.history.join(SAVE_JOURNAL), project: self.project.clone(), record: format!("{head}\n") };
+        let _ = crate::atomic_file::write(&journal.journal, journal.record.as_bytes());
+        for file in written {
+            if let Ok(bytes) = std::fs::read(file) {
+                journal.add(file, &bytes);
+            }
+        }
+        Some(journal)
+    }
+
+    pub fn drop_save_journal(&self) {
+        let _ = std::fs::remove_file(self.history.join(SAVE_JOURNAL));
+    }
+
+    fn written_by_an_unfinished_save(&self, held: &BTreeMap<String, String>) -> (HashSet<String>, HashSet<String>) {
+        let record = std::fs::read_to_string(self.history.join(SAVE_JOURNAL)).unwrap_or_default();
+        let mut lines = record.lines();
+        let Some(before) = lines.next().and_then(|head| self.blobs(head)) else { return Default::default() };
+        let written: HashSet<String> = lines
+            .filter_map(|line| line.split_once('\t'))
+            .take_while(|(hash, path)| std::fs::read(self.project.join(path)).is_ok_and(|bytes| hash256_hex_string(&bytes) == *hash))
+            .map(|(_, path)| path.to_owned())
+            .collect();
+        let nothing_newer = written.iter().filter(|path| held.get(*path) == before.get(*path)).cloned().collect();
+        (written, nothing_newer)
+    }
+
     pub fn recovery_offer(&self) -> Option<RecoveryOffer> {
         let head = self.head_hash();
         if head.is_empty() {
@@ -105,17 +165,18 @@ impl LocalHistory {
         let (held, saved_then) = (self.blobs(&head)?, self.blobs(&mark)?);
         let on_disk = self.blobs_on_disk(held.keys())?;
         let replaced: Vec<&String> = held.iter().filter(|(path, blob)| on_disk.get(path.as_str()) != Some(blob)).map(|(path, _)| path).collect();
-        let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path)).collect();
+        let (own, nothing_newer) = self.written_by_an_unfinished_save(&held);
+        let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path) && !nothing_newer.contains(*path)).collect();
         let (under, opened) = self.under_autosave(&head);
-        let written_over_since = |path: &String| on_disk.get(path.as_str()).zip(under.get(path)).is_some_and(|(now, then)| now != then);
+        let written_over_since = |path: &String| !own.contains(path) && on_disk.get(path.as_str()).zip(under.get(path)).is_some_and(|(now, then)| now != then);
         if unsaved.is_empty() || unsaved.iter().all(|path| written_over_since(path)) {
             return None;
         }
         let was_there = |path: &str| opened.is_empty() || opened.contains(path);
-        let left_alone: Vec<String> = held.iter().filter(|(path, blob)| !was_there(path) && saved_then.get(*path) == Some(*blob)).map(|(path, _)| path.clone()).collect();
+        let left_alone: Vec<String> = held.iter().filter(|(path, blob)| nothing_newer.contains(*path) || (!was_there(path) && saved_then.get(*path) == Some(*blob))).map(|(path, _)| path.clone()).collect();
         let changed_since: Vec<(String, Option<SystemTime>)> = replaced
             .iter()
-            .filter(|path| !left_alone.contains(path))
+            .filter(|path| !left_alone.contains(path) && !own.contains(**path))
             .filter(|path| match on_disk.get(path.as_str()) {
                 None => was_there(path) && saved_then.contains_key(path.as_str()),
                 now => !path.ends_with(VIEW_STATE_EXTENSION) && now != saved_then.get(path.as_str()),

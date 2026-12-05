@@ -40,7 +40,7 @@ pub use history_savers::{HistoryFileData, HistoryManager, Saver, collect_autosav
 pub use index::{CommitError, IndexChange, UserConfig};
 pub use integration::{git_enabled, integration_disabled, set_integration_disabled};
 pub use init::{InitResult, initialize_repository, is_repository, remove_vcs};
-pub use local_history::{LocalHistory, Snapshot, SnapshotResult, project_files_as_they_are};
+pub use local_history::{LocalHistory, Snapshot, SnapshotResult, project_file_names};
 pub use recovery_offer::RecoveryOffer;
 pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, merge_boards, merge_pcb_text};
 pub use preferences::{GitPreferences, UPDATE_INTERVAL_MAX, default_git_author, default_ssh_key, git_preferences, repositories, repository_problem, repository_ssh_key, save_repositories, set_git_preferences, set_repository_login, Repository};

@@ -80,12 +80,8 @@ fn is_kicad_project_file(name: &str) -> bool {
     name.rfind('.').filter(|dot| *dot > 0).is_some_and(|dot| name[dot + 1..].starts_with("kicad_"))
 }
 
-pub fn project_files_as_they_are(project: &Path, extensions: &[&str]) -> Vec<(String, Vec<u8>)> {
-    collect_project_files(project)
-        .into_iter()
-        .filter(|file| file.extension().is_some_and(|extension| extensions.iter().any(|wanted| extension == *wanted)))
-        .filter_map(|file| Some((file.strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/"), std::fs::read(&file).ok()?)))
-        .collect()
+pub fn project_file_names(project: &Path) -> Vec<String> {
+    collect_project_files(project).iter().filter_map(|file| Some(file.strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/"))).collect()
 }
 
 pub(super) fn collect_project_files(project: &Path) -> Vec<PathBuf> {
@@ -394,6 +390,10 @@ impl LocalHistory {
     }
 
     pub fn restore_commit(&self, hash: &str) -> Result<(), String> {
+        self.restore_commit_leaving(hash, &[])
+    }
+
+    pub fn restore_commit_leaving(&self, hash: &str, left_alone: &[String]) -> Result<(), String> {
         let locked = self.locked_files();
         if !locked.is_empty() {
             let list: String = locked.iter().map(|file| format!("\n  - {}", file.display())).collect();
@@ -415,6 +415,9 @@ impl LocalHistory {
         if !self.extract_commit(hash, &temp) {
             let _ = crate::fs_retry::remove_dir_all(&temp);
             return Err("Extraction failed".to_string());
+        }
+        for path in left_alone {
+            let _ = std::fs::remove_file(temp.join(path));
         }
         let now = unix_now();
         let stamp = format!("{}-{:03}", format_commit_date(now.as_secs() as i64).replace(' ', "T").replace(':', "-"), now.subsec_millis());

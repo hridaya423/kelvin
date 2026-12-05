@@ -5,6 +5,7 @@ use super::local_history::{HistoryLock, collect_project_files, is_project_direct
 use super::{LocalHistory, SnapshotResult};
 
 const VIEW_STATE_EXTENSION: &str = ".kicad_prl";
+const OPENED: &str = "open";
 const DISK_UNDER_AUTOSAVE: &str = "kelvin-disk-under-autosave";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +14,7 @@ pub struct RecoveryOffer {
     pub autosaved: SystemTime,
     pub saved: SystemTime,
     pub changed_since: Vec<(String, Option<SystemTime>)>,
+    pub left_alone: Vec<String>,
 }
 
 fn at(seconds: u64) -> SystemTime {
@@ -59,21 +61,30 @@ impl LocalHistory {
         std::fs::metadata(self.project.join(path)).and_then(|meta| meta.modified()).ok().map(seconds)
     }
 
-    pub fn note_the_files_under_the_autosave(&self) {
+    pub fn note_the_files_under_the_autosave(&self, opened: &[String]) {
         let head = self.head_hash();
         let Some(held) = self.blobs(&head) else { return };
         let Some(on_disk) = self.blobs_on_disk(held.keys()) else { return };
-        let record: String = std::iter::once(format!("{head}\n")).chain(on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"))).collect();
+        let on_disk = on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"));
+        let opened = opened.iter().map(|path| format!("{OPENED}\t{path}\n"));
+        let record: String = std::iter::once(format!("{head}\n")).chain(on_disk).chain(opened).collect();
         let _ = crate::atomic_file::write(&self.history.join(DISK_UNDER_AUTOSAVE), record.as_bytes());
     }
 
-    fn disk_under_autosave(&self, head: &str) -> HashMap<String, String> {
+    fn under_autosave(&self, head: &str) -> (HashMap<String, String>, HashSet<String>) {
         let record = std::fs::read_to_string(self.history.join(DISK_UNDER_AUTOSAVE)).unwrap_or_default();
+        let (mut on_disk, mut opened) = (HashMap::new(), HashSet::new());
         let mut lines = record.lines();
-        if lines.next() != Some(head) {
-            return HashMap::new();
+        if lines.next() == Some(head) {
+            for (what, path) in lines.filter_map(|line| line.split_once('\t')) {
+                if what == OPENED {
+                    opened.insert(path.to_owned());
+                } else {
+                    on_disk.insert(path.to_owned(), what.to_owned());
+                }
+            }
         }
-        lines.filter_map(|line| line.split_once('\t')).map(|(blob, path)| (path.to_owned(), blob.to_owned())).collect()
+        (on_disk, opened)
     }
 
     pub fn recovery_offer(&self) -> Option<RecoveryOffer> {
@@ -90,21 +101,24 @@ impl LocalHistory {
         let on_disk = self.blobs_on_disk(held.keys())?;
         let replaced: Vec<&String> = held.iter().filter(|(path, blob)| on_disk.get(path.as_str()) != Some(blob)).map(|(path, _)| path).collect();
         let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path)).collect();
-        let under = self.disk_under_autosave(&head);
+        let (under, opened) = self.under_autosave(&head);
         let written_over_since = |path: &String| on_disk.get(path.as_str()).zip(under.get(path)).is_some_and(|(now, then)| now != then);
         if unsaved.is_empty() || unsaved.iter().all(|path| written_over_since(path)) {
             return None;
         }
+        let was_there = |path: &str| opened.is_empty() || opened.contains(path);
+        let left_alone: Vec<String> = held.iter().filter(|(path, blob)| !was_there(path) && saved_then.get(*path) == Some(*blob)).map(|(path, _)| path.clone()).collect();
         let changed_since: Vec<(String, Option<SystemTime>)> = replaced
             .iter()
+            .filter(|path| !left_alone.contains(path))
             .filter(|path| match on_disk.get(path.as_str()) {
-                None => saved_then.contains_key(path.as_str()),
+                None => was_there(path) && saved_then.contains_key(path.as_str()),
                 now => !path.ends_with(VIEW_STATE_EXTENSION) && now != saved_then.get(path.as_str()),
             })
             .map(|path| ((*path).clone(), self.modified_seconds(path).map(at)))
             .collect();
         let saved = replaced.iter().filter_map(|path| self.modified_seconds(path)).max().or_else(|| self.commit_time(&mark))?;
-        Some(RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since })
+        Some(RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since, left_alone })
     }
 
     pub fn is_locked(&self) -> bool {

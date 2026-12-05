@@ -10,7 +10,9 @@ import sys
 import tempfile
 
 usage = """region_gate.py KELVIN PROJECT '{"windows": 40, "seed": 7}' | '{"around": 0.3, "max": 300}' | '{"edits": 40, "seed": 7}' [FIXED_BOXES]
-The edits mode sets KELVIN_SCENE_AUDIT: each scene built from a base is also built in full with empty run caches and compared, so a
+Edit kinds: part, track and via moves, track deletes, undo, redo and undo chains, zone refills, execute previews, rule edits, added vias and
+tracks, vias and parts by large holes, flips, rotations, pad numbers, track nets and layers, zone priority, moves and names, references,
+duplicates and part deletes. The edits mode sets KELVIN_SCENE_AUDIT: each scene built from a base is also built in full with empty run caches and compared, so a
 check takes about as long as a full check plus the updated scene; its timings say nothing about the speed of the updated path."""
 if len(sys.argv) < 4:
     raise SystemExit(usage)
@@ -86,7 +88,9 @@ def edit_gate(steps, seed):
     single = lambda ref: pad_counts.get(ref) == {1}
     candidates = [row for row in pads if row["type"] == "npth" or (row["type"] == "pth" and single(row["pad"].split(".")[0]))]
     holes = [(row["pad"], row["x"], row["y"], drill / 2) for row in candidates for drill in [(answer("summary", {"of": "id:" + row["id"] if row.get("id") else row["pad"]}) or {}).get("drill_mm") or 0] if drill >= 1.5]
+    nets = [row["net"] for row in call("find", {"kind": "net", "fields": ["net"], "limit": 100000}).get("nets", []) if row.get("net")]
     kinds = ["part", "part", "track", "via", "delete", "undo", "redo", "refill", "preview", "rule", "undo chain", "add"] + (["via by a hole", "part onto a hole"] if holes else [])
+    kinds += ["flip", "rotate", "pad number", "track net", "track layer", "zone priority", "zone move", "zone name", "reference", "duplicate", "delete part"]
     nm = lambda low, high: int(chance.uniform(low, high) * 1e6)
     rule_edits = [
         lambda: {"command": "constraints.set", "args": {"min_clearance": round(chance.uniform(0.05, 0.3), 3)}},
@@ -100,6 +104,8 @@ def edit_gate(steps, seed):
         kind = chance.choice(kinds)
         parts = call("find", {"kind": "part", "fields": ["ref", "x", "y", "id"], "limit": 100000})["parts"]
         part_id = lambda part: "id:" + part["id"]
+        zones = ids("zone") if kind.startswith("zone ") else []
+        setting = lambda target, prop, value: [{"command": "item.set", "args": {"id": target, "property": prop, "value": value}}]
         move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": round(at[0] if at else chance.uniform(-reach, reach), 3), "dy": round(at[1] if at else chance.uniform(-reach, reach), 3)}}
         if kind == "part" and parts:
             calls = [move(part_id(chance.choice(parts)), 2)]
@@ -126,6 +132,32 @@ def edit_gate(steps, seed):
             calls = [move(part_id(chance.choice(parts)) if parts else "id:" + chance.choice(tracks), 1), {"command": "zone.fill_dirty", "args": {}}]
         elif kind == "rule":
             calls = [chance.choice(rule_edits)()]
+        elif kind == "flip" and parts:
+            calls = [{"command": "board_item.flip", "args": {"ids": [part_id(chance.choice(parts))], "direction": chance.choice(["left_right", "top_bottom"])}}]
+        elif kind == "rotate" and parts:
+            calls = [{"command": "board_item.rotate", "args": {"ids": [part_id(chance.choice(parts))], "angle": chance.choice([90.0, 180.0, 45.0])}}]
+        elif kind == "pad number" and parts:
+            ref = chance.choice(parts)["ref"]
+            numbered = [row for row in (answer("find", {"kind": "pad", "ref": ref, "fields": ["pad", "id"], "limit": 100000}) or {}).get("pads", []) if row.get("id")] if ref else []
+            pair = chance.sample(numbered, 2) if len(numbered) >= 2 else None
+            calls = setting("id:" + pair[0]["id"], "Pad Number", pair[1]["pad"].split(".")[-1]) if pair else None
+        elif kind == "track net" and tracks and nets:
+            calls = setting("id:" + chance.choice(tracks), "Net", chance.choice(nets))
+        elif kind == "track layer" and tracks:
+            calls = setting("id:" + chance.choice(tracks), "Layer", chance.choice(["F.Cu", "B.Cu"]))
+        elif kind == "zone priority" and zones:
+            calls = setting("id:" + chance.choice(zones), "Priority", chance.randrange(6))
+        elif kind == "zone move" and zones:
+            calls = [move("id:" + chance.choice(zones), 1)] + ([{"command": "zone.fill_dirty", "args": {}}] if chance.random() < 0.5 else [])
+        elif kind == "zone name" and zones:
+            calls = setting("id:" + chance.choice(zones), "Name", f"gate{step}")
+        elif kind == "reference" and parts:
+            part = chance.choice(parts)
+            calls = setting(part_id(part), "Reference", part["ref"] + "X")
+        elif kind == "duplicate" and parts:
+            calls = [{"command": "board_item.duplicate", "args": {"ids": [part_id(chance.choice(parts))]}}]
+        elif kind == "delete part" and parts:
+            calls = [{"command": "item.delete", "args": {"ids": [part_id(chance.choice(parts))]}}]
         elif kind == "add":
             x, y = round(chance.uniform(x1, x2), 3), round(chance.uniform(y1, y2), 3)
             if chance.random() < 0.5:

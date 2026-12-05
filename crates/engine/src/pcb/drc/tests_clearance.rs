@@ -71,6 +71,23 @@ fn physical_clearance_not_inflated_by_conditional_rules() {
 }
 
 #[test]
+fn parallel_callers_of_the_item_layers_do_not_wait_on_their_own_thread() {
+    use rayon::prelude::*;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let drc = qa_board("issue5102");
+        for _ in 0..20 {
+            let board = drc.expr_board();
+            (0..256).into_par_iter().for_each(|_| {
+                board.item_layers();
+            });
+        }
+        sender.send(()).unwrap();
+    });
+    assert!(receiver.recv_timeout(std::time::Duration::from_secs(120)).is_ok(), "a rayon job waits on the item layers that its own thread builds");
+}
+
+#[test]
 fn arc_arc_edge_clearance_internal_containment() {
     let mut drc = qa_board("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance");
     let violations = only(&mut drc, DrcCode::EdgeClearance);

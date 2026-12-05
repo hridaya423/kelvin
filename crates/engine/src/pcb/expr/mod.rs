@@ -278,7 +278,6 @@ impl<'a> ExprBoard<'a> {
                 drawings: sets(board.drawings.len(), &ItemId::Drawing),
                 zones: sets(board.zones.len(), &ItemId::Zone),
                 footprints: (0..board.footprints.len() as u32)
-                    .into_par_iter()
                     .map(|footprint| {
                         let fp = &board.footprints[footprint as usize];
                         FootprintLayers {

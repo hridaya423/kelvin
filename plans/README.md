@@ -69,7 +69,8 @@ WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
 | 012 | [Press scale, reduced motion, a11y, Split 3D/Auto-Sync, copy & theme ratchet](012-ux-press-scale-a11y-tokens-and-split-polish.md) | 2 | P1 | L | LOW | ux | 011 | in progress (lane p012) |
 | 006 | [UI-thread offloading (preview/ghost/1.5 ms step) & drag snap/spatial caches](006-ui-thread-offloading-and-drag-snap-cache.md) | 3 | P1 | M | MED | perf | 001, 009, 011, 012 | not started |
 | 010 | [StickHub QFN diff-pair, CommandDef/QueryDef capabilities & 9-tool MCP](010-ax-tokens-diff-pair-and-9-tool-mcp.md) | 3 | P1 | L | HIGH | reliability | 001, 009 | not started |
-| 013 | [Extract kelvin-ax, unify png 0.18, AppGlobal/TabState & spawn/drop cleanup](013-architecture-cleanup-and-workspace-hygiene.md) | 4 | P2 | L | MED | refactor | 001–012 | not started |
+| 013 | [Extract kelvin-ax, unify png 0.18, AppGlobal/TabState & spawn/drop cleanup](013-architecture-cleanup-and-workspace-hygiene.md) | 4 | P2 | L | MED | refactor | 001–012, 014 | not started |
+| 014 | [Per-layer coverage tile store (502 MB to under 100 MB on jetson, same pixels)](014-2d-coverage-tile-store.md) | 2 (after the 004 follow-up) | P1 | L | HIGH | perf | 004 | not started (written 2026-12-05; lane p014 starts when the p004 follow-up merges: same files) |
 
 ## Expected Quantitative Impact
 

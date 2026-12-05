@@ -201,7 +201,7 @@ impl State {
             Author::Agent { name } => name.clone(),
             Author::Human => "a plugin".to_string(),
         };
-        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report) });
+        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report), files: 0 });
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());

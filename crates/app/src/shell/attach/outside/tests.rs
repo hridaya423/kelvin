@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use super::super::State;
 use crate::shell::open;
 
-fn opened() -> (State, PathBuf) {
+fn opened(name: &str) -> (State, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-attach-outside-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kelvin-attach-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
@@ -38,7 +38,7 @@ fn ask(s: &mut State, tool: &str, args: Value) -> String {
 
 #[test]
 fn an_attached_call_writes_outside_the_design_only_alone_and_inside_the_project() {
-    let (mut s, dir) = opened();
+    let (mut s, dir) = opened("outside");
     let outside = dir.with_file_name(format!("kelvin-attach-outside-victim-{}", std::process::id()));
     std::fs::create_dir_all(&outside).unwrap();
     let victim = outside.join("victim.txt");
@@ -94,5 +94,86 @@ fn an_attached_call_writes_outside_the_design_only_alone_and_inside_the_project(
         assert!(said.contains("copy_models writes model files"), "{tool}: {said}");
     }
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn an_attached_query_runs_no_simulator() {
+    let (mut s, dir) = opened("sim");
+    let made = |name: &str| dir.join(name);
+    let at = |name: &str| made(name).display().to_string();
+    let shell = |what: String| format!(".tran 1u 1m\n.control\n{what}\n.endc");
+    let library = made("marker.dll");
+    std::fs::write(&library, "not a library").unwrap();
+    for (tool, args) in [
+        ("query", json!({ "name": "sim.run", "args": { "command": shell(format!("shell mkdir {}", at("made-a"))) } })),
+        ("query", json!({ "name": "sim.run", "args": { "ngspice": library.display().to_string(), "command": ".tran 1u 1m" } })),
+        ("sim_signals", json!({ "command": shell(format!("shell echo ran> {}", at("shell-ran.txt"))) })),
+        ("sim_run", json!({})),
+    ] {
+        let said = ask(&mut s, tool, args);
+        assert!(said.contains("the simulator runs commands and loads libraries"), "{tool}: {said}");
+    }
+    assert!(!made("made-a").exists() && !made("shell-ran.txt").exists());
+    for (name, args) in [("lib_pin.parse_table", json!({ "library": "4xxx", "symbol": "4001", "path": at("marker.dll") })), ("footprint.auto_associate", json!({ "equivalence_files": [at("marker.dll")] }))] {
+        let said = ask(&mut s, "query", json!({ "name": name, "args": args }));
+        assert!(said.contains("reads no files through a query"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn a_lone_staged_write_offers_no_undo_of_the_users_own_edit() {
+    let (mut s, dir) = opened("undo");
+    let board = |s: &State| s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let before = board(&s);
+    let moved: Vec<kelvin_engine::core::Call> = serde_json::from_value(json!([{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "5mm" } }])).unwrap();
+    let engine = s.engine.as_mut().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.apply_batch(&calls).unwrap();
+    let after = board(&s);
+    assert_ne!(before, after);
+    let said = ask(&mut s, "edit", json!({ "calls": [{ "command": "sheet.save_copy", "args": { "document": "pic_programmer.kicad_sch", "path": "copy" } }] }));
+    assert!(dir.join("copy.kicad_sch").is_file() && !said.contains("undo"), "{said}");
+    let toast = s.ui.toasts.iter().find(|toast| toast.title == "Run for an agent").unwrap();
+    assert!(!toast.undo);
+    assert_eq!(board(&s), after);
+}
+
+#[test]
+fn an_attached_edit_writes_a_staged_file_only_inside_the_project_and_shows_its_path() {
+    let (mut s, dir) = opened("staged");
+    let outside = dir.with_file_name(format!("kelvin-attach-staged-outside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    let target = outside.join("written-outside.kicad_sch");
+    let nudge = json!({ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } });
+    let sheet = |file: String| json!({ "command": "sheet.add_from_file", "args": { "document": "pic_programmer.kicad_sch", "source": "pic_sockets.kicad_sch", "file": file, "name": "copy", "at": [254000, 254000], "size": [254000, 254000] } });
+    let edit = |file: String| json!({ "calls": [nudge, nudge, nudge, nudge, sheet(file)] });
+    for call in [
+        edit(target.display().to_string()),
+        edit(format!("../{}/written-outside.kicad_sch", outside.file_name().unwrap().to_string_lossy())),
+        json!({ "calls": [{ "command": "symbol_library.create", "args": { "path": outside.join("made.kicad_sym").display().to_string() } }] }),
+        json!({ "calls": [nudge, { "command": "footprint_library.create", "args": { "path": outside.join("made.pretty").display().to_string() } }] }),
+    ] {
+        let said = ask(&mut s, "edit", call);
+        assert!(said.contains("bad output path"), "{said}");
+        assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
+    }
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+    let (reply, answer) = channel();
+    s.agent_call(1, "edit", &edit("inside-copy.kicad_sch".into()), reply);
+    let started = std::time::Instant::now();
+    while s.doc.agent.proposal.is_none() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", answer.try_recv());
+        s.agent_events();
+        std::thread::yield_now();
+    }
+    let proposal = s.doc.agent.proposal.clone().unwrap();
+    assert_eq!(proposal.files, 1, "{:?}", proposal.commands);
+    assert!(proposal.commands[0].starts_with("sheet.add_from_file") && proposal.commands[0].contains("inside-copy.kicad_sch") && proposal.commands[0].contains("pic_sockets.kicad_sch"), "{:?}", proposal.commands);
+    assert_eq!(proposal.commands.last().unwrap(), "and 1 more");
+    s.settle_proposal(true);
+    assert!(dir.join("inside-copy.kicad_sch").is_file());
     std::fs::remove_dir_all(outside).unwrap();
 }

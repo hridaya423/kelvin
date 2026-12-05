@@ -316,7 +316,7 @@ pub fn covered_below(s: &State) -> f32 {
 
 pub fn covered_above(s: &State) -> f32 {
     let Some(proposal) = s.doc.agent.proposal.as_ref().filter(|_| s.agent_bar.open && waiting(s)) else { return 0.0 };
-    space::EDGE + space::CONTROL + space::BUTTON_GAP + PROPOSAL_CARD_H + PROPOSAL_LINE_H * proposal.commands.len() as f32
+    space::EDGE + space::CONTROL + space::BUTTON_GAP + PROPOSAL_CARD_H + PROPOSAL_LINE_H * super::agent::proposal_lines(proposal).min(super::agent::LINES_SHOWN) as f32
 }
 
 pub fn joined(s: &mut State, session: u64, run: Option<&str>) {

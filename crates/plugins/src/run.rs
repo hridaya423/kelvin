@@ -220,6 +220,12 @@ impl Session {
             "" => Ok(None),
             text => serde_json::from_str(text).map(Some).map_err(|error| Failure::new("unreadable result", &self.file, error.to_string(), "return plain data")),
         });
+        let result = result.and_then(|value| {
+            if self.mode != Mode::Preview && self.state.for_agent() {
+                crate::outside::staged_inside(engine, &self.label, &engine.draft_targets(&self.state.draft))?;
+            }
+            Ok(value)
+        });
         let result = result.map_err(|mut failure| {
             if let Some(withdrawn) = self.state.outputs.withdraw() {
                 failure.cause = format!("{}\n{withdrawn}", failure.cause);

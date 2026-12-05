@@ -5,19 +5,20 @@ use serde_json::Value;
 
 use crate::error::Failure;
 use crate::outputs;
+use crate::policy;
 
 #[derive(Clone, Copy)]
 enum Effect {
-    File(&'static str),
+    File(&'static str, &'static str),
     Pictures,
     Download,
 }
 
 const COMMANDS: [(&str, Effect); 6] = [
-    ("table.export_csv", Effect::File(".csv")),
-    ("board.export_table_csv", Effect::File(".csv")),
-    ("lib_symbol.export", Effect::File("")),
-    ("sheet.save_copy", Effect::File(".kicad_sch")),
+    ("table.export_csv", Effect::File(".csv", "csv")),
+    ("board.export_table_csv", Effect::File(".csv", "csv")),
+    ("lib_symbol.export", Effect::File("", "kicad_sym")),
+    ("sheet.save_copy", Effect::File(".kicad_sch", "kicad_sch")),
     ("lib_symbol.export_svg", Effect::Pictures),
     ("part.import", Effect::Download),
 ];
@@ -36,9 +37,20 @@ pub fn runs_alone(calls: &[Call]) -> bool {
     matches!(calls, [call] if effect(&call.command).is_some())
 }
 
-pub fn query_writes(name: &str, args: &Value) -> Option<Failure> {
-    (name == "board.export_vrml" && args["copy_models"] == Value::Bool(true))
-        .then(|| Failure::new("not allowed for an attached agent", name, "copy_models writes model files", "leave copy_models out; the reply holds the VRML text"))
+pub fn barred_query(name: &str, args: &Value) -> Option<Failure> {
+    let refused = |cause: String, hint: &str| Some(Failure::new("not allowed for an attached agent", name, cause, hint));
+    if name.starts_with("sim.") {
+        return refused("the simulator runs commands and loads libraries on the user's computer".to_string(), "ask the user to run the simulation in Kelvin");
+    }
+    if name == "board.export_vrml" && args["copy_models"] == Value::Bool(true) {
+        return refused("copy_models writes model files".to_string(), "leave copy_models out; the reply holds the VRML text");
+    }
+    let arg = policy::operation(name).and_then(|op| policy::wire_file_argument(&op, args))?;
+    refused(format!("`{arg}` names a file, and an attached agent reads no files through a query"), "pass the text itself where the query takes it")
+}
+
+pub fn staged_inside(engine: &Engine, op: &str, targets: &[PathBuf]) -> Result<(), Failure> {
+    targets.iter().try_for_each(|target| outputs::staged(engine, op, target))
 }
 
 pub fn refused_in_preview(calls: &[Call]) -> Result<(), Failure> {
@@ -66,7 +78,7 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
             let root = outputs::project_dir(engine, op)?;
             PARTS_PLACES.iter().try_for_each(|place| outputs::confined(engine, op, &root.join(place)))
         }
-        Effect::File(suffix) => {
+        Effect::File(suffix, writes) => {
             let mut named = text(args, "path");
             if named.is_empty() {
                 return Ok(());
@@ -78,21 +90,21 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
                 named.push_str(suffix);
             }
             let relative = in_project(engine, op, &named)?;
-            args["path"] = Value::String(outputs::target(engine, op, &relative)?.display().to_string());
+            args["path"] = Value::String(outputs::target(engine, op, &relative, writes)?.display().to_string());
             Ok(())
         }
         Effect::Pictures => {
             let (file, folder) = (text(args, "file"), text(args, "directory"));
             if !file.is_empty() {
                 let relative = in_project(engine, op, &file)?;
-                args["file"] = Value::String(outputs::target(engine, op, &relative)?.display().to_string());
+                args["file"] = Value::String(outputs::target(engine, op, &relative, "svg")?.display().to_string());
             } else if !folder.is_empty() {
                 let relative = in_project(engine, op, &folder)?;
                 let full = outputs::inside(engine, op, &relative)?;
                 for entry in std::fs::read_dir(&full).into_iter().flatten().flatten() {
                     if entry.path().is_symlink() {
                         outputs::confined(engine, op, &entry.path())?;
-                        outputs::replaceable(engine, op, &entry.path())?;
+                        outputs::replaceable(engine, op, &entry.path(), "svg")?;
                     }
                 }
                 args["directory"] = Value::String(full.display().to_string());

@@ -177,9 +177,9 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, may_start: bool, written: 
     }
     let rig = model.with_file_name(format!("{}-blender.py", outputs::stem(&model)));
     let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
-    for file in [&rig, &picture, &picture.with_extension("log")] {
+    for (file, writes) in [(&rig, "py"), (&picture, "png"), (&picture.with_extension("log"), "log")] {
         outputs::confined(engine, OP, file)?;
-        outputs::replaceable(engine, OP, file)?;
+        outputs::replaceable(engine, OP, file, writes)?;
     }
     outputs::write(OP, &rig, script(&model, &args).as_bytes())?;
     written.record(&rig);

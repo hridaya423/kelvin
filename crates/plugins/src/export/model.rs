@@ -40,7 +40,7 @@ pub(crate) fn model(engine: &Engine, reach: &Reach, written: &mut Outputs, args:
     };
     let file = if args.file.is_empty() { format!("3d/{}.{extension}", outputs::stem(&board)) } else { args.file.clone() };
     let root = outputs::project_dir(engine, OP)?;
-    let target = outputs::target(engine, OP, &file)?;
+    let target = outputs::target(engine, OP, &file, extension)?;
     if reach.dry {
         return Ok(json!({ "would_write": file }));
     }

@@ -285,7 +285,8 @@ pub(crate) fn write(engine: &mut Engine, reach: &Reach, written: &mut Outputs, a
     for file in &files[1..] {
         outputs::confined(engine, OP, file)?;
         if !replacing || file.is_symlink() {
-            outputs::replaceable(engine, OP, file)?;
+            let writes = file.extension().map_or_else(String::new, |extension| extension.to_string_lossy().into_owned());
+            outputs::replaceable(engine, OP, file, &writes)?;
         }
     }
     for file in &files {

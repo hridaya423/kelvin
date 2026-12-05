@@ -831,3 +831,114 @@ fn a_run_the_user_starts_and_a_headless_run_write_beside_their_changes() {
     value(go(&mut engine, "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.export.ibom()", Mode::Apply));
     assert!(folder.join("t-bom.html").is_file());
 }
+
+#[test]
+fn an_export_creates_no_design_file_or_table_that_is_missing() {
+    let mut engine = engine("keep-missing");
+    let folder = engine.design().dir.clone();
+    let mut names = vec!["t.kicad_pro", "t.kicad_dru", "t.kicad_sch", "fp-lib-table", "sym-lib-table", "design-block-lib-table", "T.KICAD_PRO", "libs/x.kicad_mod"];
+    if cfg!(windows) {
+        names.extend(["t.kicad_pro.", "fp-lib-table ", "t.kicad_sch . "]);
+    }
+    for name in names {
+        for call in [format!("kelvin.export.ibom({{file: '{name}'}})"), format!("kelvin.export.model({{format: 'glb', file: '{name}'}})")] {
+            let text = error(go(&mut engine, &call, Mode::Apply));
+            assert!(text.contains("choose another name"), "{call}: {text}");
+        }
+    }
+    assert_eq!(listed(&folder), ["t.kicad_pcb"]);
+    Engine::open(&folder.join("t.kicad_pcb")).unwrap();
+}
+
+#[test]
+fn an_export_replaces_only_a_file_of_its_own_kind_and_nothing_in_git() {
+    let mut engine = engine("keep-others");
+    let folder = engine.design().dir.clone();
+    let others = [".git/HEAD", ".git/config", "notes.txt", "libs/x.3dshapes/part.step", ".history/old.html"];
+    for name in others {
+        std::fs::create_dir_all(folder.join(name).parent().unwrap()).unwrap();
+        std::fs::write(folder.join(name), "kept").unwrap();
+    }
+    link(&folder.join(".git"), &folder.join("linked"));
+    let mut names: Vec<&str> = others.into_iter().chain([".git/new.html", ".GIT/new.html", "linked/new.html", "linked/HEAD"]).collect();
+    if cfg!(windows) {
+        names.extend([".git./config", ".Git /HEAD"]);
+    }
+    for name in names {
+        let call = format!("kelvin.export.ibom({{file: '{name}'}})");
+        let text = error(go(&mut engine, &call, Mode::Apply));
+        assert!(text.contains("choose another name") || text.contains("version control or history folder"), "{call}: {text}");
+    }
+    for name in others {
+        assert_eq!(std::fs::read_to_string(folder.join(name)).unwrap(), "kept", "{name}");
+    }
+    assert!(!folder.join(".git/new.html").exists() && !folder.join(".git/new.glb").exists());
+    for _ in 0..2 {
+        value(go(&mut engine, "return kelvin.export.ibom({file: 'bom.html'})", Mode::Apply));
+    }
+}
+
+#[test]
+fn an_export_through_a_hard_link_leaves_the_other_name_as_it_was() {
+    let mut engine = engine("keep-hard-link");
+    let folder = engine.design().dir.clone();
+    let outside = scratch("keep-hard-link-outside").join("victim.html");
+    std::fs::write(&outside, "kept").unwrap();
+    std::fs::hard_link(&outside, folder.join("hard.html")).unwrap();
+    value(go(&mut engine, "return kelvin.export.ibom({file: 'hard.html'})", Mode::Apply));
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "kept");
+    assert!(std::fs::read_to_string(folder.join("hard.html")).unwrap().starts_with("<!doctype html>"));
+}
+
+#[test]
+fn a_script_names_no_file_for_a_command_or_query_to_read() {
+    let mut engine = engine("keep-reads");
+    let outside = scratch("keep-reads-outside").join("secret.equ");
+    std::fs::write(&outside, "#Cmp\nBeginCmp\nReference = D1;\nIdModule  = SECRETLIB:SECRET_VALUE;\nEndCmp\n").unwrap();
+    let at = outside.display().to_string().replace('\\', "/");
+    let calls = [
+        format!("kelvin.query('footprint.auto_associate', {{equivalence_files: ['{at}']}})"),
+        format!("kelvin.query('board.migrate_3d_models_missing', {{directories: ['{at}']}})"),
+        format!("kelvin.query('board.import_layers', {{input: '{at}'}})"),
+        format!("kelvin.apply('symbol.auto_assign_footprints', {{equivalence_files: ['{at}']}})"),
+        format!("kelvin.apply('footprint.set_equivalence_files', {{files: ['{at}']}})"),
+        format!("kelvin.apply('board.set_page_settings', {{drawing_sheet_embed: '{at}'}})"),
+        format!("kelvin.apply('board.import_netlist', {{netlist: '{at}'}})"),
+    ];
+    for call in &calls {
+        let text = error(go(&mut engine, call, Mode::Park));
+        assert!(text.contains("scripts have no file system") && !text.contains("SECRET"), "{call}: {text}");
+    }
+    value(go(&mut engine, "return kelvin.query('board.migrate_3d_models_missing', {})", Mode::Park));
+    let embedded = error(go(&mut engine, "kelvin.apply('board.set_embedded_files', {files: [{name: 'a', type: 'other', data: '', data_hash: ''}]})", Mode::Park));
+    assert!(!embedded.contains("scripts have no file system"), "{embedded}");
+}
+
+#[test]
+fn a_script_parks_no_change_that_would_be_saved_outside_the_project() {
+    let dir = scratch("keep-library");
+    let outside = scratch("keep-library-outside").join("out.kicad_sym");
+    std::fs::write(&outside, "(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (generator_version \"10.0\"))\n").unwrap();
+    let uri = outside.display().to_string().replace('\\', "/");
+    let table = format!("(sym_lib_table (version 7) (lib (name \"Out\")(type \"KiCad\")(uri \"{uri}\")(options \"\")(descr \"\")) (lib (name \"In\")(type \"KiCad\")(uri \"${{KIPRJMOD}}/in.kicad_sym\")(options \"\")(descr \"\")))\n");
+    std::fs::write(dir.join("sym-lib-table"), table).unwrap();
+    std::fs::copy(&outside, dir.join("in.kicad_sym")).unwrap();
+    std::fs::write(dir.join("t.kicad_pcb"), BOARD).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pcb")).unwrap();
+    let create = |library: &str| format!("kelvin.apply('lib_symbol.create', {{library: '{library}', name: 'X'}})");
+    let refused = go(&mut engine, &create("Out"), Mode::Park);
+    assert!(refused.parked.is_none());
+    let text = error(refused);
+    assert!(text.contains("outside the project folder"), "{text}");
+    assert!(go(&mut engine, &create("In"), Mode::Park).parked.is_some());
+    assert!(from_user(&mut engine, &create("Out"), Mode::Park).parked.is_some());
+}
+
+#[test]
+fn a_3d_migration_query_without_a_board_is_refused_and_does_not_fault() {
+    let dir = scratch("no-board");
+    std::fs::write(dir.join("t.kicad_sch"), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"aaaaaaaa-0000-4000-8000-000000000001\") (paper \"A4\"))\n").unwrap();
+    let engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    let said = engine.query("board.migrate_3d_models_missing", &json!({})).unwrap_err().to_string();
+    assert!(said.contains("no board"), "{said}");
+}

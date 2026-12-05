@@ -1,5 +1,6 @@
-use kelvin_engine::core::{ArgDef, COMMANDS, Diff, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES};
+use kelvin_engine::core::{ArgDef, ArgKind, COMMANDS, Diff, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::error::Failure;
 
@@ -123,6 +124,34 @@ pub fn reads(query: &str) -> Option<Permission> {
 }
 
 const FILE_ARGS: &[&str] = &["path", "file", "directory", "dir", "output"];
+const READ_ARGS: &[&str] = &["equivalence_files", "input", "directories", "files", "netlist", "drawing_sheet_embed"];
+const PLACE_ARGS: &[&str] = &["source", "drawing_sheet", "output_directory", "models_dir", "dest", "archive"];
+const NAME_ONLY: &[&str] = &["board.export_vrml", "board.export_specctra_dsn"];
+
+fn given<'a>(args: &'a Value, def: &ArgDef) -> Option<&'a Value> {
+    let embedded_data = def.name == "files" && def.kind == ArgKind::Json;
+    args.get(def.name).filter(|_| !embedded_data).filter(|value| match value {
+        Value::Null => false,
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        _ => true,
+    })
+}
+
+pub fn read_argument(op: &Operation, args: &Value) -> Option<&'static str> {
+    op.args.iter().find(|def| READ_ARGS.contains(&def.name) && given(args, def).is_some()).map(|def| def.name)
+}
+
+pub fn wire_file_argument(op: &Operation, args: &Value) -> Option<&'static str> {
+    let named = op.args.iter().find(|def| FILE_ARGS.contains(&def.name) && given(args, def).is_some()).map(|def| def.name);
+    named.filter(|_| !NAME_ONLY.contains(&op.name)).or_else(|| read_argument(op, args))
+}
+
+pub fn file_arguments<'a>(command: &str, args: &'a Value) -> Vec<(&'static str, &'a Value)> {
+    let Some(op) = operation(command) else { return Vec::new() };
+    let lists = [FILE_ARGS, READ_ARGS, PLACE_ARGS];
+    op.args.iter().filter(|def| lists.iter().any(|list| list.contains(&def.name))).filter_map(|def| given(args, def).map(|value| (def.name, value))).collect()
+}
 
 pub fn refusal(name: &str, args: &[ArgDef]) -> Option<&'static str> {
     if name.starts_with("sim.") {

@@ -43,7 +43,8 @@ fn links_stay_harmless(engine: &Engine, out: &Path) -> Result<(), Failure> {
             let written = folder != out || BUNDLE_ENDS.iter().any(|end| name.ends_with(end));
             if written && entry.path().is_symlink() {
                 outputs::confined(engine, OP, &entry.path())?;
-                outputs::replaceable(engine, OP, &entry.path())?;
+                let writes = Path::new(&name).extension().map_or_else(String::new, |extension| extension.to_string_lossy().into_owned());
+                outputs::replaceable(engine, OP, &entry.path(), &writes)?;
             }
         }
     }

@@ -16,11 +16,42 @@ pub(super) fn said(failure: &Failure, named: Option<Out>) -> String {
     }
 }
 
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(|item| item.as_str().map_or_else(|| item.to_string(), str::to_owned)).collect::<Vec<_>>().join(" "),
+        other => other.to_string(),
+    }
+}
+
+fn shown_call(call: &Call) -> String {
+    match &call.args {
+        Value::Object(map) if !map.is_empty() => format!("{}  {}", call.command, map.iter().map(|(key, given)| format!("{key} {}", shown(given))).collect::<Vec<_>>().join(", ")),
+        _ => call.command.clone(),
+    }
+}
+
+fn file_line(call: &Call) -> Option<String> {
+    let named = kelvin_plugins::file_arguments(&call.command, &call.args);
+    let line = || format!("{}  {}", call.command, named.iter().map(|(key, given)| format!("{key} {}", shown(given))).collect::<Vec<_>>().join(", "));
+    (!named.is_empty()).then(|| line().chars().map(|c| if c.is_control() { ' ' } else { c }).collect())
+}
+
+pub(super) fn card_lines(asked: &[Call], summary: usize) -> (Vec<String>, usize) {
+    let mut lines: Vec<String> = asked.iter().filter_map(file_line).collect();
+    let files = lines.len();
+    lines.extend(asked.iter().filter(|call| file_line(call).is_none()).take(summary.saturating_sub(files)).map(shown_call));
+    if asked.len() > lines.len() {
+        lines.push(format!("and {} more", asked.len() - lines.len()));
+    }
+    (lines, files)
+}
+
 pub(super) fn barred(tool: &str, args: &Value) -> Option<String> {
     let mcp = Some(Out { format: Default::default(), syntax: Syntax::Mcp });
     let queried = match tool {
-        "query" => args["name"].as_str().and_then(|name| kelvin_plugins::query_writes(name, &args["args"])),
-        _ => QUERIES.iter().find(|def| tool_name(def.name) == tool).and_then(|def| kelvin_plugins::query_writes(def.name, args)),
+        "query" => args["name"].as_str().and_then(|name| kelvin_plugins::barred_query(name, &args["args"])),
+        _ => QUERIES.iter().find(|def| tool_name(def.name) == tool).and_then(|def| kelvin_plugins::barred_query(def.name, args)),
     };
     if let Some(failure) = queried {
         return Some(said(&failure, mcp));
@@ -60,7 +91,7 @@ impl State {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
-                self.toast("Run for an agent", format!("{title}, by {author}."), true);
+                self.toast("Run for an agent", format!("{title}, by {author}."), !applied.diff.is_empty());
                 board
             }
             Err((answer, cause)) => {

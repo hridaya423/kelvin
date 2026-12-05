@@ -1,4 +1,4 @@
-use rune::{El, LoopSpec, col, el, icon, row, spacer, text};
+use rune::{El, LoopSpec, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::State;
@@ -8,6 +8,14 @@ use super::model::{AgentSession, Proposal};
 use crate::theme::{Colors, motion, radius, text as ty};
 
 const CARD_W: f32 = 440.0;
+const LINE_CHARS: usize = 52;
+const LINE_H: f32 = 18.0;
+pub(super) const LINES_SHOWN: usize = 12;
+
+pub(super) fn proposal_lines(p: &Proposal) -> usize {
+    let wrapped: usize = p.commands.iter().take(p.files).map(|line| line.chars().count().div_ceil(LINE_CHARS).max(1)).sum();
+    wrapped + p.commands.len() - p.files.min(p.commands.len())
+}
 
 pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
     let halo = el().key("presence-halo")
@@ -47,12 +55,18 @@ fn button(s: &State, key: &str, label: &str, caps: Vec<String>, primary: bool) -
 
 pub fn proposal(s: &State, p: &Proposal) -> El {
     let c = &s.theme.c;
+    let line = |(index, cmd): (usize, &String)| {
+        let line = text(cmd.clone()).font(ty::MONO);
+        if index < p.files { line.color(c.ink).wrap() } else { line.color(c.ink_muted).max_lines(1).truncate() }
+    };
     let commands = col()
+        .key("proposal-lines")
         .padding(10.0)
         .gap(2.0)
         .radius(radius::ROW)
         .fill(c.well)
-        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted).max_lines(1).truncate()));
+        .children(p.commands.iter().enumerate().map(line));
+    let commands = if proposal_lines(p) > LINES_SHOWN { commands.max_h(LINE_H * LINES_SHOWN as f32).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(LINE_H) } else { commands };
     surface(c)
         .key("proposal")
         .w(CARD_W)

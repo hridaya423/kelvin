@@ -24,6 +24,7 @@ mod wire;
 pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
 
 const SUMMARY_COMMANDS: usize = 4;
+type Previewed = Result<(kelvin_engine::core::Diff, HashSet<Kiid>, Vec<std::path::PathBuf>), kelvin_engine::core::BatchError>;
 const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +76,7 @@ pub(super) struct Proposing {
     named: Option<Out>,
     reply: Sender<Result<Value, String>>,
     revision: u64,
-    preview: JoinHandle<Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>>,
+    preview: JoinHandle<Previewed>,
 }
 
 pub(super) struct GhostJob {
@@ -455,7 +456,7 @@ impl State {
         let preview = std::thread::Builder::new()
             .name("kelvin-proposal".into())
             .spawn(move || {
-                let preview = aside.preview_batch_with(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
+                let preview = aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
                 if let Some(wake) = waker {
                     wake();
                 }
@@ -488,16 +489,24 @@ impl State {
         }
     }
 
-    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>) {
+    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Previewed) {
         let engine = self.engine.as_ref().expect("a proposal is made only with a project open");
         let sheets = self.sheets.as_ref();
-        let preview = preview.map(|(diff, changed)| {
+        let preview = preview.map(|(diff, changed, targets)| {
             let sheet = engine.design().schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
-            (diff, (changed, sheet))
+            (diff, (changed, sheet), targets)
         });
         let (diff, (changed, sheet)) = match preview {
-            Ok((diff, _)) if diff.is_empty() => return self.nothing_to_review(session, calls, named, reply, diff),
-            Ok(preview) => preview,
+            Ok((diff, seen, targets)) => {
+                if let Err(failure) = kelvin_plugins::staged_inside(engine, &describe(&calls), &targets) {
+                    let _ = reply.send(Err(outside::said(&failure, named)));
+                    return;
+                }
+                if diff.is_empty() {
+                    return self.nothing_to_review(session, calls, named, reply, diff);
+                }
+                (diff, seen)
+            }
             Err(error) => {
                 let _ = reply.send(Err(match named {
                     Some(out) => out.error(&batch_error(error)),
@@ -509,15 +518,13 @@ impl State {
         let revision = engine.revision();
         let asked = asked.unwrap_or_else(|| calls.clone());
         let author = self.agent_name(session);
-        let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
-        if asked.len() > SUMMARY_COMMANDS {
-            commands.push(format!("and {} more", asked.len() - SUMMARY_COMMANDS));
-        }
+        let (commands, files) = outside::card_lines(&asked, SUMMARY_COMMANDS);
         self.doc.agent.proposal = Some(Proposal {
             title: describe(&calls),
             author: author.clone(),
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
+            files,
         });
         self.agents.ghost = None;
         self.agents.ghost_for = None;
@@ -679,7 +686,7 @@ impl State {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
-                self.toast("Proposal accepted", format!("{title}, by {author}."), true);
+                self.toast("Proposal accepted", format!("{title}, by {author}."), !applied.diff.is_empty());
                 board
             }
             Err((answer, cause)) => {
@@ -690,18 +697,6 @@ impl State {
             }
         };
         self.refresh(board);
-    }
-}
-
-fn shown_call(call: &Call) -> String {
-    let value = |value: &Value| match value {
-        Value::String(text) => text.clone(),
-        Value::Array(items) => items.iter().map(|item| item.as_str().map_or_else(|| item.to_string(), str::to_owned)).collect::<Vec<_>>().join(" "),
-        other => other.to_string(),
-    };
-    match &call.args {
-        Value::Object(map) if !map.is_empty() => format!("{}  {}", call.command, map.iter().map(|(key, given)| format!("{key} {}", value(given))).collect::<Vec<_>>().join(", ")),
-        _ => call.command.clone(),
     }
 }
 

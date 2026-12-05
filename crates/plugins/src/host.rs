@@ -61,6 +61,10 @@ impl HostState {
             clean,
         })
     }
+
+    pub(crate) fn for_agent(&self) -> bool {
+        !self.by_user && (self.mode == Mode::Park || self.attached)
+    }
 }
 
 pub(crate) struct Host<'a> {
@@ -133,6 +137,13 @@ fn no_preview_download(target: &str) -> Failure {
     )
 }
 
+fn no_file_read(op: &policy::Operation, args: &Value, target: &str) -> Result<(), Failure> {
+    match policy::read_argument(op, args) {
+        Some(arg) => Err(Failure::new("not allowed in a script", target, format!("`{arg}` names a file, and scripts have no file system"), format!("leave `{arg}` out"))),
+        None => Ok(()),
+    }
+}
+
 fn unknown(name: &str, kind: &str) -> Failure {
     let near = policy::similar(name, 5);
     let hint = match near.is_empty() {
@@ -143,16 +154,12 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
-    fn for_agent(&self) -> bool {
-        !self.state.by_user && (self.state.mode == Mode::Park || self.state.attached)
-    }
-
     fn gate(&self, op: &str) -> Result<(), Failure> {
         let Some(target) = writes_or_starts(op) else { return Ok(()) };
         if self.state.mode == Mode::Preview {
             return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
         }
-        if self.for_agent() && self.state.draft.mark() != self.state.clean {
+        if self.state.for_agent() && self.state.draft.mark() != self.state.clean {
             return Err(Failure::new(
                 "the design changes of this run are not accepted",
                 target,
@@ -281,7 +288,7 @@ impl Host<'_> {
                 permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
                 permissions.require(Permission::FilesWrite, "kelvin.blender.open")?;
                 let args = parse(op, args)?;
-                let may_start = !self.for_agent();
+                let may_start = !self.state.for_agent();
                 export::blender(self.engine, &self.state.reach, may_start, &mut self.state.outputs, args)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
@@ -335,6 +342,7 @@ impl Host<'_> {
         }
         let given = if query.args.is_null() { json!({}) } else { query.args };
         let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;
+        no_file_read(&op, &args, op.name)?;
         let value = self.engine.query(op.name, &args).map_err(|error| {
             let cause = error.to_string();
             let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
@@ -371,6 +379,11 @@ impl Host<'_> {
             }
         }
         let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
+        for (index, call) in calls.iter().enumerate() {
+            if let Some(op) = policy::operation(&call.command) {
+                no_file_read(&op, &call.args, &format!("calls[{index}] {}", call.command))?;
+            }
+        }
         let mark = self.state.draft.mark();
         let old = self.engine.design().board.as_ref().map(|(_, board)| board.clone());
         let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {

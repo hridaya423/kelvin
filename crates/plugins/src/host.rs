@@ -34,7 +34,7 @@ pub(crate) struct HostState {
     pub(crate) outputs: Outputs,
     mode: Mode,
     pub(crate) by_user: bool,
-    pub(crate) no_programs: bool,
+    pub(crate) attached: bool,
     clean: DraftMark,
 }
 
@@ -57,7 +57,7 @@ impl HostState {
             outputs: Outputs::default(),
             mode,
             by_user: false,
-            no_programs: false,
+            attached: false,
             clean,
         })
     }
@@ -143,21 +143,16 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
+    fn for_agent(&self) -> bool {
+        !self.state.by_user && (self.state.mode == Mode::Park || self.state.attached)
+    }
+
     fn gate(&self, op: &str) -> Result<(), Failure> {
         let Some(target) = writes_or_starts(op) else { return Ok(()) };
         if self.state.mode == Mode::Preview {
             return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
         }
-        let for_agent = self.state.mode == Mode::Park && !self.state.by_user;
-        if op == "blender_open" && (for_agent || self.state.no_programs) {
-            return Err(Failure::new(
-                "not allowed for an attached agent",
-                target,
-                "it starts a program on the user's computer",
-                "write the model file with kelvin.export.model({format: \"pcb3d\"}) and ask the user to open it in Blender",
-            ));
-        }
-        if for_agent && self.state.draft.mark() != self.state.clean {
+        if self.for_agent() && self.state.draft.mark() != self.state.clean {
             return Err(Failure::new(
                 "the design changes of this run are not accepted",
                 target,
@@ -286,7 +281,8 @@ impl Host<'_> {
                 permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
                 permissions.require(Permission::FilesWrite, "kelvin.blender.open")?;
                 let args = parse(op, args)?;
-                export::blender(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                let may_start = !self.for_agent();
+                export::blender(self.engine, &self.state.reach, may_start, &mut self.state.outputs, args)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),

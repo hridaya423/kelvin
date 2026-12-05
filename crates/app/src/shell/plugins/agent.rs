@@ -98,7 +98,7 @@ impl State {
                 if self.native.tests.len() >= TESTS_AT_ONCE {
                     return Err(format!("{TESTS_AT_ONCE} tests run; try again when one ends"));
                 }
-                let found = codemode::tested(&registry, &args, out)?;
+                let found = codemode::runnable(&registry, &args, out)?;
                 let (board, unsaved) = match &args.board {
                     Some(board) => (board.clone(), false),
                     None => codemode::open_design(self.engine.as_ref(), out)?,
@@ -111,7 +111,7 @@ impl State {
                 std::thread::Builder::new()
                     .name("kelvin-plugin-test".into())
                     .spawn(move || {
-                        let mut runner = Runner { no_programs: true, ..Runner::default() };
+                        let mut runner = Runner { attached: true, ..Runner::default() };
                         let tested = codemode::test(&mut runner, &found, &board, unsaved, &args, out)
                             .map(|reply| json!({ "text": reply.text, "png_base64": reply.images.iter().map(|png| base64(png)).collect::<Vec<_>>() }));
                         let _ = send.send(tested);

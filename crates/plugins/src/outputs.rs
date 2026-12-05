@@ -94,10 +94,17 @@ pub(crate) fn confined(engine: &Engine, op: &str, full: &Path) -> Result<(), Fai
     Ok(())
 }
 
+fn device_name(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|rest| matches!(rest, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}"));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
+}
+
 pub(crate) fn inside(engine: &Engine, op: &str, relative: &str) -> Result<PathBuf, Failure> {
     let path = Path::new(relative);
     let plain = path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
-    if relative.is_empty() || !plain || (cfg!(windows) && relative.contains(':')) {
+    let reserved = cfg!(windows) && (relative.contains(':') || path.components().any(|part| device_name(&part.as_os_str().to_string_lossy())));
+    if relative.is_empty() || !plain || reserved {
         return Err(refused_path(op, format!("{relative:?} does not stay inside the project folder")));
     }
     let full = project_dir(engine, op)?.join(path);

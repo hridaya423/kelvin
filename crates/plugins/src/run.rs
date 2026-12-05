@@ -151,8 +151,8 @@ impl Session {
         self.state.by_user = true;
     }
 
-    pub(crate) fn start_no_programs(&mut self) {
-        self.state.no_programs = true;
+    pub(crate) fn attached(&mut self) {
+        self.state.attached = true;
     }
 
     pub fn elapsed(&self) -> Duration {
@@ -223,6 +223,10 @@ impl Session {
         let result = result.map_err(|mut failure| {
             if let Some(withdrawn) = self.state.outputs.withdraw() {
                 failure.cause = format!("{}\n{withdrawn}", failure.cause);
+            }
+            if !self.state.outputs.files.is_empty() {
+                let kept: Vec<String> = self.state.outputs.files.iter().map(|file| file.path.display().to_string()).collect();
+                failure.cause = format!("{}\nThe run failed, but these files it wrote stay: {}", failure.cause, kept.join(", "));
             }
             failure
         });

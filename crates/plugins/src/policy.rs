@@ -131,6 +131,9 @@ pub fn refusal(name: &str, args: &[ArgDef]) -> Option<&'static str> {
     if name.starts_with("vcs.") {
         return Some("it runs Git on the project folder");
     }
+    if crate::outside::downloads(name) {
+        return Some("it downloads a part from the network; use kelvin.parts.import");
+    }
     if args.iter().any(|def| FILE_ARGS.contains(&def.name)) {
         return Some("it reads or writes a file, and scripts have no file system");
     }

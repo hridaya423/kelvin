@@ -137,7 +137,7 @@ pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, 
 #[derive(Default)]
 pub struct Runner {
     pub python: Python,
-    pub no_programs: bool,
+    pub attached: bool,
 }
 
 pub fn asks_to_open(params: &Map<String, Value>) -> bool {
@@ -188,8 +188,8 @@ impl Runner {
                 Session::over(state, script, mode, clock, heap, guest)
             }
         };
-        if self.no_programs {
-            session.start_no_programs();
+        if self.attached {
+            session.attached();
         }
         Ok(session)
     }

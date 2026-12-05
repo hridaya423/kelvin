@@ -14,6 +14,11 @@ mod tests;
 pub use colors::{Appearance, Colors};
 pub use layers::LayerPalette;
 
+pub fn srgb([r, g, b]: [f32; 3]) -> rune::Color {
+    let [r, g, b] = [r, g, b].map(rune::color::srgb_decode);
+    rune::Color { r, g, b, a: 1.0 }
+}
+
 pub mod radius {
     pub const INSET: f32 = 4.0;
     pub const PANEL: f32 = 12.0;

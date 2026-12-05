@@ -7,7 +7,7 @@ use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, TextArea};
 use super::{AFTER, BEFORE, CHANGES, Compare, End, Mode, NOTE_KEY, PANEL_W, Tab, colors, panel_width};
 use crate::shell::chrome::{caps, group_label, icon_button, pill, surface};
 use crate::shell::{State, icons};
-use crate::theme::{Colors, kit, motion, radius, space, text as ty};
+use crate::theme::{self, Colors, kit, motion, radius, space, text as ty};
 
 const PAD: f32 = 12.0;
 const PIN: f32 = 22.0;
@@ -17,18 +17,12 @@ const MENU_W: f32 = 380.0;
 const WIDE_HEADER: f32 = 1280.0;
 const SHORT_HEADER: f32 = 1080.0;
 
-fn linear(channel: f32) -> f32 {
-    if channel <= 0.040_45 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
-}
-
 fn tint(s: &State, status: Status) -> Color {
-    let [r, g, b] = colors(s.theme.c.appearance).of(status);
-    Color { r: linear(r), g: linear(g), b: linear(b), a: 1.0 }
+    theme::srgb(colors(s.theme.c.appearance).of(status))
 }
 
 fn surface_ground(s: &State) -> Color {
-    let [r, g, b] = colors(s.theme.c.appearance).ground;
-    Color { r: linear(r), g: linear(g), b: linear(b), a: 1.0 }
+    theme::srgb(colors(s.theme.c.appearance).ground)
 }
 
 fn plate(s: &State, slot: usize) -> El {

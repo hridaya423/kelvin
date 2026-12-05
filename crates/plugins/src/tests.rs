@@ -221,7 +221,7 @@ fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
     assert_eq!(value(edited), json!("edited"));
     for (body, said) in [
         ("    while True: pass", "time"),
-        ("    import os\n    os._exit(3)", "exit status: 3"),
+        ("    import os\n    os._exit(3)", if cfg!(windows) { "exit code: 3" } else { "exit status: 3" }),
         ("    import sys\n    sys.exit(4)", "exit(4)"),
         ("    raise ValueError('boom')", "ValueError (plugin.py:"),
         ("    kelvin.footprint('R9')", "plugin.py:"),

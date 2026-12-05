@@ -181,6 +181,8 @@ Merge of v02 after the outage (e403c958a, ax rounds 7-8): one conflict, `crates/
 
 Checks on the merged tree (e403c958a, PC, 2026-12-05 ~10:00Z): `cargo check --workspace --all-targets` exit 0; `kelvin-plugins` 35 passed; `kelvin-cli --lib` 45 passed; engine `ax::`, `route_tests::`, `pcb_tests::place`, `save_tests` 106 passed, 1 ignored; `kelvin-app` 1,811 passed, 1 failed, 35 ignored; `bench_ax` 14 passed; `xtask comments` 0; `kicad-cli-check` 0; `network-check` 0 attempts (after clearing stale `example.com` lines from an older run in this stream's record). The app failure is v02's: `theme::tests::radii_type_sizes_and_colours_come_from_the_theme` flags literal radii at `crates/app/src/shell/plugins/assembly.rs:290` and `:401` (flagship lane, cd342636a); this lane changes no app UI.
 
+run10 result (PC, 10:25Z, binaries at 1e48decdc): 12/12 under the hardened checks. Dev 3,475,790 tokens, 1,067,350 cost-weighted, 180 calls ($2.13): 1.16x KiCad run1. Held-out 798,834 tokens, 255,000 cost-weighted, 60 calls ($0.51): 1.11x. One run under load. Per task (tokens/calls): t1 227k/17, t2 347k/23, t3 170k/16, t4 899k/37, t5 102k/7, t6 1,269k/41, t7 267k/15, t8 191k/24, t9 202k/17, t10 227k/16, t11 241k/16, t12 127k/11. From the transcripts: 15 `execute` replies came back compacted and no result file was read back (run9: 6 read-backs); 11 of 15 renders asked for exactly 1,000 px, the cap; `place_footprint` was called 8 times with its new arguments; task 6's agent tried `board.route_diff_pair`, first with `D23.2` (refused as "not a length", fixed in 9e11deed5: anchors take `REF.PIN`), then the hub legs, which were refused with the blocking pad, and finished with other tools (12 `Bash` calls, image analysis in Python). The three route attempts took 22 s of engine time on StickHub.
+
 Pass run10 (orchestrator's change of plan, 2026-12-05 ~09:50Z): one combined Kelvin pass of the merged HEAD with all four levers, dev 1-8 and held-out 9-12, a single run under load. Per-lever passes cannot rank one lever against another: the critic saw a 5.3x against 2.4x swing on one task between identical runs. Its checks are the hardened ones (I1), so it does not compare one-to-one with run3-run9. The real comparison is three repeats per arm on the cleaned machines after the code phase.
 
 Measurement owed: a dev and a held-out Kelvin pass after each lever (run10 to run13), `schema-tokens.sh` and `toolsizes.py`. All need the PC (KiCad and the oracle run only there); it has been down since about 08:00Z (power outage).
@@ -230,6 +232,6 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 
 ## State
 
-Final critic: B1, I1-I5, step 5 (m1, m2) and levers a-d committed and tested; their measured passes wait for the PC.
+Final critic: B1, I1-I5, step 5 (m1, m2) and levers a-d committed and tested; one combined pass run10, 12/12.
 
 Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Token plan items 1-6 committed; passes run5-run9 measure them (table above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and the rows under "Follow-up rows and proposals".

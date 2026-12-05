@@ -169,6 +169,7 @@ fn component_classes_assigned_by_reference_follow_the_renamed_footprints() {
     assert_eq!(panel.rules.as_deref(), Some(rules.as_str()));
     let assigned = panel.project.get("component_class_settings.assignments").expect("assignments");
     assert_eq!(assigned[0]["conditions"]["REFERENCE"]["primary"], "R1_*");
+    assert_eq!(panel.project.get("net_settings.netclass_patterns"), Some(&serde_json::json!([])), "the panel's nets have their classes by name");
     assert!(panel.notes.iter().all(|note| !note.contains("component class")), "{:?}", panel.notes);
     let error = run(&classed("{\"ROTATION\":{\"primary\":\"0\"}}"), 1).err().expect("turned copies leave the class");
     assert!(error.contains("custom rule \"r\"") && error.contains("RES"), "{error}");

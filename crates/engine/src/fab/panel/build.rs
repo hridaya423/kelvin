@@ -308,6 +308,7 @@ fn merged(sources: &[Source], plan: &Plan, notes: &mut Vec<String>) -> Result<Pr
     if !table.is_empty() {
         project.set("net_settings.classes", Value::Array(table));
     }
+    project.set("net_settings.netclass_patterns", json!([]));
     if !assignments.is_empty() {
         project.set("net_settings.netclass_assignments", Value::Object(assignments));
     }

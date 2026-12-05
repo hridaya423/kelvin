@@ -161,10 +161,18 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
     if !(16..=7680).contains(&args.resolution[0]) || !(16..=4320).contains(&args.resolution[1]) || !(1..=4096).contains(&args.samples) {
         return Err(Failure::new("bad arguments", OP, "resolution is 16x16 to 7680x4320 and samples 1 to 4096", ""));
     }
+    if reach.dry {
+        return Ok(json!({ "would_open": args.model }));
+    }
     if !model.is_file() {
         return Err(Failure::new("no such model", OP, format!("{} does not exist", args.model), "write it first with kelvin.export.model"));
     }
     let rig = model.with_file_name(format!("{}-blender.py", outputs::stem(&model)));
+    let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
+    for file in [&rig, &picture, &picture.with_extension("log")] {
+        outputs::confined(engine, OP, file)?;
+        outputs::replaceable(engine, OP, file)?;
+    }
     outputs::write(OP, &rig, script(&model, &args).as_bytes())?;
     written.record(&rig);
     let found = installed();
@@ -174,7 +182,6 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
         return Ok(reply);
     };
     if args.render {
-        let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
         let gltf = model.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("glb"));
         let device = render(&program, &rig, &picture, gltf)?;
         written.record(&picture);

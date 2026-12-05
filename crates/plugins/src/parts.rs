@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::Engine;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::parts::datasheet::{Hint, read};
-use kelvin_engine::parts::{Fetcher, ImportOptions, PartError, PartLibrary, PartNumber, create_part, parse_spec, plan_import, prepare_import, write_all};
+use kelvin_engine::parts::{Fetcher, FileWrite, ImportOptions, PartError, PartLibrary, PartNumber, parse_spec, plan_import, plan_part, prepare_import, write_all};
 use kelvin_render::library::{Preview, footprint_preview, symbol_preview};
 use kelvin_render::pcb::Palette;
 use kelvin_render::render_rgba;
@@ -68,6 +68,10 @@ fn library(engine: &Engine, op: &str) -> Result<PartLibrary, Failure> {
     PartLibrary::open(&outputs::project_dir(engine, op)?).map_err(|error| refused(op, error))
 }
 
+fn confined(engine: &Engine, op: &str, writes: &[FileWrite]) -> Result<(), Failure> {
+    writes.iter().try_for_each(|write| outputs::confined(engine, op, &write.path))
+}
+
 fn added<T: serde::Serialize>(engine: &mut Engine, written: &mut Outputs, report: &T, files: &[PathBuf]) -> Value {
     engine.reread_parts_library();
     for file in files {
@@ -88,17 +92,24 @@ pub(crate) fn import(engine: &mut Engine, written: &mut Outputs, args: ImportArg
     library.check_tables().map_err(|error| refused(OP, error))?;
     let prepared = prepare_import(&Fetcher::for_user(), &number).map_err(|error| refused(OP, error))?;
     let planned = plan_import(&library, prepared, ImportOptions { replace: args.replace }).map_err(|error| refused(OP, error))?;
+    confined(engine, OP, &planned.writes)?;
     let files = write_all(&planned.writes).map_err(|error| refused(OP, error))?;
     let mut report = planned.report;
     report.written = files.clone();
     Ok(added(engine, written, &report, &files))
 }
 
-pub(crate) fn create(engine: &mut Engine, written: &mut Outputs, args: CreateArgs) -> Result<Value, Failure> {
+pub(crate) fn create(engine: &mut Engine, reach: &Reach, written: &mut Outputs, args: CreateArgs) -> Result<Value, Failure> {
     const OP: &str = "kelvin.parts.create";
     let library = library(engine, OP)?;
     let spec = parse_spec(&args.spec.to_string()).map_err(|error| refused(OP, error))?;
-    let report = create_part(&library, &spec, args.replace).map_err(|error| refused(OP, error))?;
+    let planned = plan_part(&library, &spec, args.replace).map_err(|error| refused(OP, error))?;
+    confined(engine, OP, &planned.writes)?;
+    if reach.dry {
+        return Ok(serde_json::to_value(planned.report).expect("a part report serializes"));
+    }
+    let mut report = planned.report;
+    report.written = write_all(&planned.writes).map_err(|error| refused(OP, error))?;
     Ok(added(engine, written, &report, &report.written))
 }
 

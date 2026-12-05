@@ -6,6 +6,12 @@ use serde::Serialize;
 use crate::error::Failure;
 use crate::testing::{Scratch, copy_design};
 
+const DESIGN_EXTENSIONS: [&str; 18] = [
+    "kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod", "kicad_wks", "kicad_dbl", "kicad_httplib", "kicad_pro", "kicad_prl", "kicad_dru", "kicad_jobset", "kicad_block",
+    "pro", "sch", "lib", "dcm", "brd", "mod",
+];
+const LIBRARY_TABLES: [&str; 3] = ["sym-lib-table", "fp-lib-table", "design-block-lib-table"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Written {
     pub path: PathBuf,
@@ -22,6 +28,7 @@ pub struct Outputs {
 #[derive(Debug, Clone)]
 pub(crate) struct Reach {
     pub external: bool,
+    pub dry: bool,
     pub reads: Vec<PathBuf>,
 }
 
@@ -73,19 +80,49 @@ pub(crate) fn project_dir(engine: &Engine, op: &str) -> Result<PathBuf, Failure>
     }
 }
 
-pub(crate) fn inside(engine: &Engine, op: &str, relative: &str) -> Result<PathBuf, Failure> {
-    let refused = |cause: String| Failure::new("bad output path", op, cause, "name a path inside the project folder, such as \"fab/jlcpcb\"");
-    let path = Path::new(relative);
-    if relative.is_empty() || !path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir)) {
-        return Err(refused(format!("{relative:?} does not stay inside the project folder")));
-    }
+fn refused_path(op: &str, cause: String) -> Failure {
+    Failure::new("bad output path", op, cause, "name a path inside the project folder, such as \"fab/jlcpcb\"")
+}
+
+pub(crate) fn confined(engine: &Engine, op: &str, full: &Path) -> Result<(), Failure> {
     let root = project_dir(engine, op)?;
-    let full = root.join(path);
-    let existing = full.ancestors().find(|ancestor| ancestor.exists()).unwrap_or(&root);
-    let real = |path: &Path| std::fs::canonicalize(path).map_err(|error| refused(format!("{}: {error}", path.display())));
+    let existing = full.ancestors().find(|ancestor| ancestor.symlink_metadata().is_ok()).unwrap_or(&root);
+    let real = |path: &Path| std::fs::canonicalize(path).map_err(|error| refused_path(op, format!("{} is a link that cannot be followed: {error}", path.display())));
     if !real(existing)?.starts_with(real(&root)?) {
-        return Err(refused(format!("{relative:?} leaves the project folder through a link")));
+        return Err(refused_path(op, format!("{} leaves the project folder through a link", full.display())));
     }
+    Ok(())
+}
+
+pub(crate) fn inside(engine: &Engine, op: &str, relative: &str) -> Result<PathBuf, Failure> {
+    let path = Path::new(relative);
+    let plain = path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    if relative.is_empty() || !plain || (cfg!(windows) && relative.contains(':')) {
+        return Err(refused_path(op, format!("{relative:?} does not stay inside the project folder")));
+    }
+    let full = project_dir(engine, op)?.join(path);
+    confined(engine, op, &full)?;
+    Ok(full)
+}
+
+pub(crate) fn replaceable(engine: &Engine, op: &str, target: &Path) -> Result<(), Failure> {
+    let real = match std::fs::canonicalize(target) {
+        Ok(real) => real,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(Failure::new("cannot replace the file", op, format!("{}: {error}", target.display()), "")),
+    };
+    let lower = |part: Option<&std::ffi::OsStr>| part.map(|part| part.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let design = engine.design();
+    let open = design.documents().into_iter().filter(|doc| !matches!(doc, DocId::Footprint(_))).any(|doc| std::fs::canonicalize(design.file(doc)).is_ok_and(|file| file == real));
+    if open || LIBRARY_TABLES.contains(&lower(real.file_name()).as_str()) || DESIGN_EXTENSIONS.contains(&lower(real.extension()).as_str()) {
+        return Err(Failure::new("the file belongs to a design", op, format!("{} is a design or library file, and an export never replaces one", target.display()), "choose another name"));
+    }
+    Ok(())
+}
+
+pub(crate) fn target(engine: &Engine, op: &str, relative: &str) -> Result<PathBuf, Failure> {
+    let full = inside(engine, op, relative)?;
+    replaceable(engine, op, &full)?;
     Ok(full)
 }
 

@@ -199,8 +199,8 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
         assert!(refused.contains("not accepted") && refused.contains("call execute again") && refused.contains("changed: nothing"), "{tool}: {refused}");
         assert!(!bom.exists() && s.agents.pending.is_none() && x(&s) == 110_130_000, "{tool}");
     }
-    let previewed = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().file", "preview": true })).unwrap_err();
-    assert!(previewed.contains("preview cannot perform side effects") && !bom.exists(), "{previewed}");
+    let previewed = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().would_write", "preview": true })).unwrap();
+    assert!(previewed["text"].as_str().unwrap().contains("t-bom.html") && !bom.exists(), "{previewed}");
     let written = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().file" })).unwrap();
     assert!(written["text"].as_str().unwrap().contains("t-bom.html") && bom.is_file(), "{written}");
 }

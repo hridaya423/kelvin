@@ -338,6 +338,7 @@ pub struct ScopedDrc {
     rules: Option<String>,
     rules_file: String,
     run_caches: Arc<RunCaches>,
+    board_uuid: Kiid,
 }
 
 impl DrcInput {
@@ -351,7 +352,7 @@ impl DrcInput {
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let settings = BoardSettings::for_board(&path, &board, project.as_ref());
-        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default() }, board)
+        (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default(), board_uuid: Kiid::random() }, board)
     }
 }
 
@@ -364,6 +365,14 @@ impl ScopedDrc {
         self.run_caches.clone()
     }
 
+    pub fn board_uuid(&self) -> Kiid {
+        self.board_uuid
+    }
+
+    pub fn keep_board_uuid(&mut self, board_uuid: Kiid) {
+        self.board_uuid = board_uuid;
+    }
+
     pub fn same_source(&self, other: &ScopedDrc) -> bool {
         self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
     }
@@ -371,6 +380,7 @@ impl ScopedDrc {
     pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData) {
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
+        drc.state.board_uuid = self.board_uuid;
         if whole {
             drc.find_isolated_islands();
         }

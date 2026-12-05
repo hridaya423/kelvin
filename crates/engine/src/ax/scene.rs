@@ -170,17 +170,20 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
 impl Scene {
     pub fn of(input: Input, base: Option<&Scene>) -> Scene {
         let audit = base.and(std::env::var_os("KELVIN_SCENE_AUDIT")).map(|path| (path, input.clone()));
-        let scene = Scene::build(input, base);
+        let scene = Scene::build(input, base, base.map(|base| base.scoped.board_uuid()));
         if let Some((path, reference)) = audit {
             audit_against_full(&path, &scene, reference);
         }
         scene
     }
 
-    fn build(input: Input, base: Option<&Scene>) -> Scene {
+    fn build(input: Input, base: Option<&Scene>, board_uuid: Option<Kiid>) -> Scene {
         let Input { template, board, names, items, .. } = input;
         let reach = RuleReach::of(template.rules_text());
         let (mut scoped, prepared) = template.scoped();
+        if let Some(board_uuid) = board_uuid {
+            scoped.keep_board_uuid(board_uuid);
+        }
         if let Some(base) = base {
             scoped.share_run_caches(base.scoped.run_caches());
         }
@@ -236,7 +239,7 @@ impl Scene {
 fn audit_against_full(path: &std::ffi::OsStr, scene: &Scene, reference: Input) {
     use std::io::Write;
     let revision = reference.revision;
-    let full = Scene::build(reference, None);
+    let full = Scene::build(reference, None, Some(scene.scoped.board_uuid()));
     let listed = |scene: &Scene| -> Vec<String> {
         let found = scene.global.iter().chain(&scene.local);
         found.map(|found| serde_json::json!([found.code, found.position.x, found.position.y, found.uuids.iter().map(Kiid::to_string).collect::<Vec<_>>(), found.detail]).to_string()).collect()

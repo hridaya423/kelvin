@@ -456,6 +456,21 @@ fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
 }
 
 #[test]
+fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&qa("component_classes")).unwrap();
+    let outline = |scene: &Scene| -> Vec<Vec<crate::kiid::Kiid>> { scene.global.iter().chain(&scene.local).filter(|found| found.code == "invalid_outline").map(|found| found.uuids.clone()).collect() };
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert_eq!(outline(&base).len(), 1);
+    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["R3"], "dx": 0.3, "dy": 0.2 } }]));
+    let moved = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+    assert_eq!(outline(&moved), outline(&base));
+    edited(&mut engine, serde_json::json!([{ "command": "constraints.set", "args": { "min_clearance": 0.15 } }]));
+    let ruled = Scene::of(engine.ax().scene_input().unwrap(), Some(&moved));
+    assert_eq!(outline(&ruled), outline(&base));
+}
+
+#[test]
 fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_meanwhile() {
     use super::scene::{Scene, State};
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();

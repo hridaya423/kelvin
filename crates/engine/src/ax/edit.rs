@@ -217,7 +217,11 @@ fn board_pad(engine: &Engine, names: &Names, text: &str) -> Result<Option<String
         None => text.rsplit_once(':').or_else(|| pad_anchor(text).and(text.rsplit_once('.'))),
     };
     let Some((part, pin)) = named.filter(|(_, pin)| !pin.is_empty()) else { return Ok(None) };
-    Ok(Some(format!("{}:{pin}", board.footprints[names.part(part)? as usize].uuid)))
+    let index = names.part(part).map_err(|error| match error.choices.first() {
+        Some(first) => AxError { hint: format!("name the pad on one of them as id:UUID.{pin}, such as \"{first}.{pin}\""), ..error },
+        None => error,
+    })?;
+    Ok(Some(format!("{}:{pin}", board.footprints[index as usize].uuid)))
 }
 
 fn anchored_length(engine: &Engine, names: &Names, side: Side, unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {

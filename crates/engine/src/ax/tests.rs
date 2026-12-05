@@ -743,6 +743,7 @@ fn a_pad_anchor_on_a_reference_that_two_footprints_hold_is_refused_with_both() {
     let refused = engine.ax().resolve(&route("U1.3")).unwrap_err();
     assert_eq!(refused.error, Fault::Ambiguous, "{refused:?}");
     assert_eq!(refused.choices.len(), 2, "{refused:?}");
+    assert!(refused.hint.contains(&format!("{}.3", refused.choices[0])), "{refused:?}");
     let first = refused.choices[0].clone();
     let picked = engine.ax().resolve(&route(&format!("{first}.3"))).unwrap();
     assert_eq!(picked[0].args["from"], serde_json::json!(format!("{}:3", first.trim_start_matches("id:"))));

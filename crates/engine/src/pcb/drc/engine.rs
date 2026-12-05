@@ -109,6 +109,7 @@ pub struct DrcEngine {
     keepout_zones: HashMap<usize, ItemId>,
     silk_carry: Option<super::silk_clearance::SilkCarry>,
     silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
+    board_max_clearance: Option<i32>,
 }
 
 impl DrcEngine {
@@ -139,6 +140,7 @@ impl DrcEngine {
             keepout_zones: HashMap::new(),
             silk_carry: None,
             silk_hits: None,
+            board_max_clearance: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -375,6 +377,14 @@ impl DrcEngine {
 
     pub fn run_caches(&self) -> Option<Arc<super::cache::RunCaches>> {
         self.run_caches.clone()
+    }
+
+    pub fn use_board_max_clearance(&mut self, value: Option<i32>) {
+        self.board_max_clearance = value;
+    }
+
+    pub(crate) fn board_max_clearance(&self) -> Option<i32> {
+        self.board_max_clearance
     }
 
     pub fn keep_silk_hits(&mut self, carry: Option<super::silk_clearance::SilkCarry>) {

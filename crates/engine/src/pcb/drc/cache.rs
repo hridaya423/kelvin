@@ -270,7 +270,7 @@ pub fn max_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
 impl DrcCaches {
     pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
         let pcb = board.board;
-        let mut largest_clearance = max_clearance_value(engine, board);
+        let mut largest_clearance = engine.board_max_clearance().unwrap_or_else(|| max_clearance_value(engine, board));
         let mut largest_physical = 0;
         if let Some(worst) = engine.query_worst_constraint(DrcConstraintType::PhysicalClearance, true) {
             largest_physical = worst.value.min();

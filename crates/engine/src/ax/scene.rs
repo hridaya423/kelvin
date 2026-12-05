@@ -22,6 +22,7 @@ use crate::pcb::zone::Zone;
 use super::Slots;
 use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
 use super::find::net_of;
+use crate::pcb::drc::cache::max_clearance_value;
 use super::names::Names;
 use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
 
@@ -205,7 +206,7 @@ impl Scene {
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
         let frame = frame(&prepared);
-        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
         Scene { global, local, named: reach.named(&propagated), scoped, source: prepared, board: propagated, frame, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk }
@@ -218,7 +219,10 @@ impl Scene {
         let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
         let changed: Arc<HashSet<Kiid>> = Arc::new(changes.iter().flat_map(|change| change.items.iter().copied()).collect());
         let silk = base.silk.clone().map(|hits| SilkCarry { hits, changed: changed.clone() });
-        let ((global, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board)));
+        let ((global, needed, max_clearance), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, |context, checker, violations| {
+            let max_clearance = max_clearance_value(checker, context.board);
+            (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance), max_clearance)
+        });
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
         let renetted: Vec<(Kiid, Box2I)> = renetted(&base.source, &base.board).into_iter().chain(renetted(&prepared, &propagated)).collect();
@@ -226,7 +230,7 @@ impl Scene {
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || renetted.iter().any(|(id, _)| id == uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
         let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
-        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(max_clearance), |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
         Scene { global, local, named, scoped, source: prepared, board: propagated, frame, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk }
     }

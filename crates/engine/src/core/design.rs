@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::geom::V2;
@@ -261,8 +262,8 @@ impl LiveConnectivity {
 
     fn get(&self) -> &ConnectivityData {
         self.ready.get_or_init(|| {
-            let computing = self.computing.lock().expect("the ratsnest thread handle is not poisoned").take();
-            computing.expect("connectivity is ready or computing").join().expect("the ratsnest thread ends")
+            let computing = self.computing.lock().unwrap_or_else(PoisonError::into_inner).take();
+            computing.expect("connectivity is ready or computing").join().expect("a connectivity builds from its board")
         })
     }
 
@@ -272,21 +273,42 @@ impl LiveConnectivity {
     }
 
     fn rebuild_ratsnest_later(&mut self, board: Arc<Board>, stale: crate::pcb::connectivity::StaleNetRefs) {
-        self.get();
-        let mut data = self.ready.take().expect("connectivity is ready");
-        let computing = std::thread::Builder::new()
-            .name("kelvin-ratsnest".into())
-            .spawn(move || {
-                ratsnest_pool().install(|| {
-                    let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &board, wrote: false };
-                    data.rebuild_ratsnest_after(stale, &mut shared);
-                    assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
-                });
-                data
-            })
-            .expect("the ratsnest thread starts");
-        *self.computing.get_mut().expect("the ratsnest thread handle is not poisoned") = Some(computing);
+        self.compute_later(board, move |mut data, board| {
+            let mut shared = crate::pcb::connectivity::algo::ReadOnly { board, wrote: false };
+            data.rebuild_ratsnest_after(stale, &mut shared);
+            assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
+            data
+        });
     }
+
+    fn compute_later(&mut self, board: Arc<Board>, rebuild: impl FnOnce(ConnectivityData, &Board) -> ConnectivityData + Send + 'static) {
+        self.get();
+        let data = self.ready.take().expect("connectivity is ready");
+        let source = board.clone();
+        let computing = std::thread::Builder::new().name("kelvin-ratsnest".into()).spawn(move || {
+            ratsnest_pool().install(|| {
+                std::panic::catch_unwind(AssertUnwindSafe(|| rebuild(data, &source))).unwrap_or_else(|_| {
+                    eprintln!("kelvin: the ratsnest rebuild panicked; building the connectivity again from the board");
+                    connectivity_from_board(&source)
+                })
+            })
+        });
+        match computing {
+            Ok(computing) => *self.computing.get_mut().unwrap_or_else(PoisonError::into_inner) = Some(computing),
+            Err(error) => {
+                eprintln!("kelvin: the ratsnest thread did not start ({error}); building the connectivity now");
+                self.ready = std::sync::OnceLock::from(ratsnest_pool().install(|| connectivity_from_board(&board)));
+            }
+        }
+    }
+}
+
+fn connectivity_from_board(board: &Board) -> ConnectivityData {
+    let mut shared = crate::pcb::connectivity::algo::ReadOnly { board, wrote: false };
+    let (mut data, stale) = ConnectivityData::build_before_ratsnest(&mut shared);
+    data.rebuild_ratsnest_after(stale, &mut shared);
+    data.algo.net_changes.clear();
+    data
 }
 
 fn ratsnest_pool() -> &'static rayon::ThreadPool {

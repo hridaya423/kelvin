@@ -62,6 +62,9 @@ pub mod size {
     pub const TAB_CLOSE: f32 = 18.0;
     pub const DRAWER_H: f32 = 264.0;
     pub const DRAWER_W: f32 = 820.0;
+    pub const TRANSCRIPT_H: f32 = 360.0;
+    pub const TRANSCRIPT_REVIEW_H: f32 = 144.0;
+    pub const TRANSCRIPT_REVIEW_MIN_H: f32 = 64.0;
     pub const GRIP_W: f32 = 4.0;
     pub const GRIP_H: f32 = 28.0;
     pub const COLUMN_XS: f32 = 40.0;

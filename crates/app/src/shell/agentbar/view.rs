@@ -1,13 +1,14 @@
-use rune::{Cursor, El, Key, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
 use super::super::State;
 use super::super::agent::presence_dot;
-use super::super::chrome::{caps, surface};
+use super::super::chrome::{Weight, button_caps, caps, surface};
 use super::super::keymap::Action;
+use super::super::open::Opening;
 use super::store::{Outcome, Turn};
 use super::{choose_next, close, new_conversation, shown_path, submit};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, size, space, text as ty};
 
 pub const WIDTH: f32 = 640.0;
 const SHOWN_TURNS: usize = 3;
@@ -18,7 +19,19 @@ const INDENT: f32 = SPEAKER + 8.0;
 const SURFACE_PAD: f32 = 4.0;
 const INPUT_H: f32 = space::CONTROL + space::ROW_PAD;
 const WAITING_PAD: f32 = 10.0;
+const TRANSCRIPT_TOP: f32 = 10.0;
+const TRANSCRIPT_BOTTOM: f32 = 12.0;
+const TURN_GAP: f32 = 14.0;
 pub const WAITING_H: f32 = 2.0 * SURFACE_PAD + 2.0 * WAITING_PAD + space::ROW_H + 1.0 + INPUT_H;
+const ROOM_BESIDE_REVIEW: f32 = 560.0;
+
+fn review_turns_h(s: &State) -> f32 {
+    (s.canvases[s.ui.view.canvas()].viewport()[1] as f32 - ROOM_BESIDE_REVIEW).clamp(size::TRANSCRIPT_REVIEW_MIN_H, size::TRANSCRIPT_REVIEW_H)
+}
+
+pub fn review_transcript_h(s: &State) -> f32 {
+    TRANSCRIPT_TOP + review_turns_h(s) + TRANSCRIPT_BOTTOM
+}
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar));
@@ -56,17 +69,16 @@ fn waiting_row(s: &State, k: usize) -> El {
     row().key(format!("agent-waiting-{k}"))
         .gap(space::ROW_PAD)
         .items_center()
-        .px(space::ROW_PAD)
+        .pl(space::ROW_PAD)
+        .pr(space::STRIP_GAP)
         .h(space::ROW_H)
-        .radius(radius::ROW)
+        .radius(radius::CONTROL)
         .fill(c.accent_wash)
         .child(icon(&glyphs::SPARKLE, 14.0).color(c.accent))
-        .child(text("The proposal is on the canvas above").font(ty::LABEL_STRONG).color(c.ink))
+        .child(text("The proposal is on the canvas above").font(ty::LABEL_STRONG).color(c.ink).max_lines(1).truncate().shrink())
         .child(spacer())
-        .child(text("Accept").font(ty::LABEL).color(c.ink_muted))
-        .child(caps(c, &s.keymap.caps(Action::AcceptProposal)))
-        .child(text("Reject").font(ty::LABEL).color(c.ink_muted))
-        .child(caps(c, &s.keymap.caps(Action::RejectProposal)))
+        .child(button(s, "agent-reject", "Reject", Action::RejectProposal, false))
+        .child(button(s, "agent-accept", "Accept", Action::AcceptProposal, false))
 }
 
 fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
@@ -119,8 +131,8 @@ fn chip(s: &State) -> El {
         .on_press(choose_next)
 }
 
-fn button(s: &State, key: &str, label: &str, action: Action) -> El {
-    super::super::chrome::button_caps(&s.theme.kit, &s.theme.c, key, label, s.keymap.caps(action), super::super::chrome::Weight::of(false)).on_press(move |s: &mut State| s.run(action))
+fn button(s: &State, key: &str, label: &str, action: Action, primary: bool) -> El {
+    button_caps(&s.theme.kit, &s.theme.c, key, label, s.keymap.caps(action), Weight::of(primary)).press_scale(motion::PRESS_SCALE).on_press(move |s: &mut State| s.run(action))
 }
 
 fn input_row(s: &State) -> El {
@@ -136,24 +148,47 @@ fn input_row(s: &State) -> El {
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(if running.is_some() { format!(" {name} is working; Stop ends the run") } else { format!(" Ask {name} to check or change the design") }, c.ink_muted)
+        .placeholder(if running.is_some() { format!("{name} is working; Stop ends the run") } else { format!("Ask {name} to check or change the design") }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
     let trailing = match running {
-        Some(run) => row().gap(8.0).items_center().child(text(elapsed((s.ui.now - run.started).max(0.0) as u32)).font(ty::FIGURE).color(c.ink_muted)).child(button(s, "agent-stop", "Stop", Action::StopAgent)),
+        Some(run) => row().gap(8.0).items_center().child(text(elapsed((s.ui.now - run.started).max(0.0) as u32)).font(ty::FIGURE).color(c.ink_muted)).child(button(s, "agent-stop", "Stop", Action::StopAgent, false)),
         None => row().gap(6.0).items_center().child(text("Send").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &["Enter".into()])),
     };
     row().h(INPUT_H).px(space::ROW_PAD).gap(space::ROW_PAD).items_center().child(chip(s)).child(input).child(trailing)
 }
 
+fn card(key: &'static str) -> El {
+    col().key(key).px(space::DIALOG_PAD).py(14.0).gap(6.0).autofocus()
+}
+
+fn close_hint(c: &Colors) -> El {
+    row().gap(6.0).items_center().child(text("Close").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &["Esc".into()]))
+}
+
+fn no_project(s: &State) -> El {
+    let c = &s.theme.c;
+    let loading = matches!(s.opening, Opening::Loading { .. });
+    let (title, words) = if loading { ("The project is still opening", "Ask again when the board or schematic shows.") } else { ("Open a project first", "The agent bar works on the schematic or board that is open.") };
+    let open = (!loading).then(|| {
+        button_caps(&s.theme.kit, c, "agent-open", "Open project\u{2026}", s.keymap.caps(Action::OpenProject), Weight::Primary)
+            .press_scale(motion::PRESS_SCALE)
+            .on_press(|s: &mut State| {
+                close(s);
+                s.run(Action::OpenProject);
+            })
+    });
+    card("agent-no-project")
+        .child(text(title).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(words).font(ty::BODY).color(c.ink_muted).max_lines(3))
+        .child(row().pt(6.0).gap(6.0).items_center().children(open).child(spacer()).child(close_hint(c)))
+}
+
 fn no_agent(s: &State) -> El {
     let c = &s.theme.c;
     let config = s.agent_bar.home.as_ref().map(|home| shown_path(&home.config)).unwrap_or_default();
-    col().key("agent-none")
-        .px(space::DIALOG_PAD)
-        .py(14.0)
-        .gap(6.0)
+    card("agent-none")
         .child(text("No agent found on this computer").font(ty::BODY_STRONG).color(c.ink))
         .child(text("Kelvin hands your request to Claude Code, Codex or Droid when one is installed, or to an agent you list in").font(ty::BODY).color(c.ink_muted).max_lines(3))
         .child(text(config).font(ty::MONO).color(c.ink).max_lines(3))
@@ -178,9 +213,47 @@ fn no_agent(s: &State) -> El {
                         .on_press(|s: &mut State| s.agent_bar.scan()),
                 )
                 .child(spacer())
-                .child(text("Close").font(ty::LABEL).color(c.ink_muted))
-                .child(caps(c, &["Esc".into()])),
+                .child(close_hint(c)),
         )
+}
+
+fn transcript(s: &State, waiting: bool) -> El {
+    let c = &s.theme.c;
+    let bar = &s.agent_bar;
+    let turns = &bar.conversation.turns;
+    let earlier = turns.len().saturating_sub(SHOWN_TURNS);
+    let header = (!waiting).then(|| row()
+        .gap(8.0)
+        .items_center()
+        .child(text(if earlier > 0 { format!("{earlier} earlier requests") } else { "This project".to_owned() }).font(ty::LABEL).color(c.ink_muted))
+        .child(spacer())
+        .children(bar.running.is_none().then(|| {
+            row().key("agent-new")
+                .h(24.0)
+                .px(8.0)
+                .items_center()
+                .radius(radius::ROW)
+                .hover(c.hover)
+                .press(c.pressed)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .role("button")
+                .label("Start a new conversation")
+                .child(text("New conversation").font(ty::LABEL).color(c.ink_muted))
+                .on_press(new_conversation)
+        })));
+    let shown = col()
+        .key("agent-turns")
+        .max_h(if waiting { review_turns_h(s) } else { size::TRANSCRIPT_H })
+        .min_h(0.0)
+        .gap(TURN_GAP)
+        .scroll(ScrollSpec { stick_bottom: true })
+        .scroll_edge_fade(2.0 * space::ROW_PAD)
+        .focusable(true)
+        .role("region")
+        .label("Conversation")
+        .children(turns.iter().enumerate().skip(earlier).map(|(k, turn)| turn_view(s, k, turn, k + 1 == turns.len())));
+    col().key("agent-transcript").px(12.0).pt(TRANSCRIPT_TOP).pb(TRANSCRIPT_BOTTOM).gap(TURN_GAP).children(header).child(shown)
 }
 
 pub fn view(s: &State) -> Option<El> {
@@ -190,51 +263,38 @@ pub fn view(s: &State) -> Option<El> {
     }
     let c = &s.theme.c;
     let turns = &bar.conversation.turns;
-    let earlier = turns.len().saturating_sub(SHOWN_TURNS);
+    let project = s.engine.is_some();
     let waiting = super::waiting(s);
-    let transcript = (!turns.is_empty() && !waiting).then(|| {
-        col().key("agent-transcript")
-            .px(12.0)
-            .pt(10.0)
-            .pb(12.0)
-            .gap(14.0)
-            .child(
-                row().gap(8.0)
-                    .items_center()
-                    .child(text(if earlier > 0 { format!("{earlier} earlier requests") } else { "This project".to_owned() }).font(ty::LABEL).color(c.ink_muted))
-                    .child(spacer())
-                    .children(bar.running.is_none().then(|| {
-                        row().key("agent-new")
-                            .h(24.0)
-                            .px(8.0)
-                            .items_center()
-                            .radius(radius::ROW)
-                            .hover(c.hover)
-                            .press(c.pressed)
-                            .cursor(Cursor::Pointer)
-                            .focusable(true)
-                            .role("button")
-                            .label("Start a new conversation")
-                            .child(text("New conversation").font(ty::LABEL).color(c.ink_muted))
-                            .on_press(new_conversation)
-                    })),
-            )
-            .children(turns.iter().enumerate().skip(earlier).map(|(k, turn)| turn_view(s, k, turn, k + 1 == turns.len())))
-    });
-    let problem = bar.problem.as_ref().filter(|_| !waiting).map(|problem| row().key("agent-problem").px(space::DIALOG_PAD).py(8.0).gap(8.0).items_start().child(icon(&glyphs::CIRCLE_X, 14.0).color(c.warning)).child(text(problem.clone()).font(ty::LABEL).color(c.ink).max_lines(3).shrink()));
-    let body = if bar.agents.is_empty() { no_agent(s) } else { input_row(s) };
-    Some(
-        surface(c)
-            .key("agent-bar")
-            .w(WIDTH)
-            .padding(SURFACE_PAD)
-            .transition(motion::at_once())
-            .role("dialog")
-            .label("Ask an agent")
-            .children(transcript)
-            .children(waiting.then(|| col().key("agent-waiting").px(WAITING_PAD).py(WAITING_PAD).child(waiting_row(s, turns.len().saturating_sub(1)))))
-            .children((!turns.is_empty()).then(|| el().h(1.0).mx(space::ROW_PAD).fill(c.rule)))
-            .children(problem)
-            .child(body),
-    )
+    let talked = project && !turns.is_empty();
+    let problem = bar.problem.as_ref().filter(|_| project).map(|problem| row().key("agent-problem").px(space::DIALOG_PAD).py(8.0).gap(8.0).items_start().child(icon(&glyphs::CIRCLE_X, 14.0).color(c.warning)).child(text(problem.clone()).font(ty::LABEL).color(c.ink).max_lines(3).shrink()));
+    let (body, card) = match (project, bar.agents.is_empty()) {
+        (false, _) => (no_project(s), true),
+        (true, true) => (no_agent(s), true),
+        (true, false) => (input_row(s), false),
+    };
+    let mut panel = surface(c)
+        .key("agent-bar")
+        .w(WIDTH)
+        .min_w(0.0)
+        .shrink()
+        .padding(SURFACE_PAD)
+        .transition(motion::at_once())
+        .role("dialog")
+        .label("Ask an agent")
+        .children(talked.then(|| transcript(s, waiting)))
+        .children(waiting.then(|| col().key("agent-waiting").px(WAITING_PAD).py(WAITING_PAD).child(waiting_row(s, turns.len().saturating_sub(1)))))
+        .children(talked.then(|| el().h(1.0).mx(space::ROW_PAD).fill(c.rule)))
+        .children(problem)
+        .child(body);
+    if card {
+        panel = panel.on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+            let closes = ev.key == Key::Escape;
+            if closes {
+                tx.instant();
+                close(s);
+            }
+            closes
+        });
+    }
+    Some(row().w_full().px(space::EDGE).justify_center().child(panel))
 }

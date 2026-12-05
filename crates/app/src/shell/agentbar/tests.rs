@@ -7,7 +7,9 @@ use super::agents::{self, Ask, Like};
 use super::run::{Said, read_line};
 use super::store::Outcome;
 use super::*;
+use crate::shell::layout_tests::{rect_of, runtime, tab_and_return};
 use crate::shell::{State, open};
+use crate::theme::space;
 
 fn scratch(test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kelvin-agentbar-{test}-{}", std::process::id()));
@@ -581,4 +583,126 @@ fn recheck_a_closed_tabs_agent_does_not_reach_the_next_tab() {
     drop(s);
     let _ = std::fs::remove_dir_all(dir);
     assert!(!proposed, "the closed tab's agent does not propose on another project");
+}
+
+fn frames(rt: &mut rune::Runtime<State>, count: usize) {
+    for _ in 0..count {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn on_screen(rt: &rune::Runtime<State>, key: &str) -> bool {
+    rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+}
+
+#[test]
+fn with_no_project_a_narrow_bar_says_so_fits_the_window_and_closes_on_escape() {
+    let dir = scratch("no-project");
+    let mut rt = runtime(640.0, 700.0);
+    rt.update(|s: &mut State, _| {
+        s.agent_bar.home = Some(Home::in_folder(&dir, Vec::new(), None));
+        toggle(s);
+        s.agent_bar.edit = rune::TextEdit::new("move U1");
+        submit(s);
+    });
+    frames(&mut rt, 5);
+    assert_eq!(rt.state.agent_bar.problem.as_deref(), Some("Open a project before asking an agent."));
+    assert!(on_screen(&rt, "agent-no-project"));
+    assert!(!on_screen(&rt, "agent-input") && !on_screen(&rt, "agent-problem"));
+    let [x, _, width, _] = rect_of(&rt, "agent-bar");
+    assert!(x >= space::EDGE - 0.5 && x + width <= 640.0 - space::EDGE + 0.5, "the bar spans {x} to {} of 640", x + width);
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("agent-open") && e.focused), "the keyboard starts on Open project");
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    frames(&mut rt, 2);
+    assert!(!rt.state.agent_bar.open);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn u2_x(s: &State) -> i32 {
+    let engine = s.engine.as_ref().unwrap();
+    let index = engine.ax().names().part("U2").unwrap() as usize;
+    engine.design().board.as_ref().unwrap().1.footprints[index].pos.x
+}
+
+fn waiting_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<State> {
+    let mut rt = runtime(width, height);
+    rt.update(|s: &mut State, _| {
+        let path = crate::test_ref::demo_for(owner, "pic_programmer/pic_programmer.kicad_pro");
+        s.install(open::open(Path::new(path), s.look(), None).unwrap());
+        s.manager.shown = false;
+    });
+    frames(&mut rt, 10);
+    rt.update(|s: &mut State, _| {
+        for canvas in &mut s.canvases {
+            canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
+        }
+        super::scenes::waiting(s);
+    });
+    let started = Instant::now();
+    while !waiting(&rt.state) {
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for the proposal");
+        rt.update(|s: &mut State, _| {
+            s.agent_events();
+        });
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    while rt.state.agents.ghost.is_none() {
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for the ghost");
+        rt.update(|s: &mut State, _| {
+            s.agent_events();
+        });
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    frames(&mut rt, 90);
+    rt
+}
+
+#[test]
+fn the_keyboard_alone_reaches_accept_and_presses_it() {
+    let mut rt = waiting_in_a_window("keys", 1440.0, 900.0);
+    let start = u2_x(&rt.state);
+    tab_and_return(&mut rt, "agent-accept");
+    assert!(rt.state.agents.pending.is_none());
+    assert_eq!(u2_x(&rt.state) - start, 3_000_000);
+    rt.update(|s: &mut State, _| stop(s));
+}
+
+#[test]
+fn the_waiting_ghost_is_framed_between_the_proposal_card_and_the_bar() {
+    for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
+        let mut rt = waiting_in_a_window(&format!("framed-{height}"), width, height);
+        let [_, card_y, _, card_h] = rect_of(&rt, "proposal");
+        let [_, bar_y, _, _] = rect_of(&rt, "agent-bar");
+        let [_, top, _, bottom] = rt.state.panel_insets(crate::shell::View::Board);
+        let free = (top as f32, (rt.state.canvases[crate::shell::BOARD].viewport()[1] - bottom) as f32);
+        assert!(free.0 >= card_y + card_h && free.1 <= bar_y && free.1 - free.0 >= space::CONTROL, "at {width}x{height} the framed band {free:?} leaves the room from {} to {bar_y}", card_y + card_h);
+        rt.update(|s: &mut State, _| stop(s));
+    }
+}
+
+#[test]
+fn a_waiting_proposal_keeps_the_talk_and_takes_a_click_on_accept_or_reject() {
+    for (key, label, moved) in [("agent-accept", "Accept", 3_000_000), ("agent-reject", "Reject", 0)] {
+        let mut rt = waiting_in_a_window(key, 1440.0, 900.0);
+        assert!(on_screen(&rt, "agent-transcript") && on_screen(&rt, "agent-turns"));
+        let [_, _, _, height] = rect_of(&rt, "agent-bar");
+        assert!(height <= covered_below(&rt.state) - 2.0 * space::EDGE - LIFT + 0.5, "the framing leaves room for a bar {height} high");
+        let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect("the button is shown");
+        assert_eq!((button.role, button.label.as_deref(), button.focusable), ("button", Some(label), true));
+        let start = u2_x(&rt.state);
+        let [x, y, w, h] = button.rect;
+        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
+        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
+        rt.frame(1.0 / 60.0);
+        let started = Instant::now();
+        while rt.state.agents.pending.is_some() {
+            assert!(started.elapsed() < Duration::from_secs(60), "{label} did not settle the proposal");
+            rt.update(|s: &mut State, _| {
+                s.agent_events();
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(u2_x(&rt.state) - start, moved, "{label}");
+        rt.update(|s: &mut State, _| stop(s));
+    }
 }

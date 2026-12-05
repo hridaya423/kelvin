@@ -22,6 +22,8 @@ use store::{Conversation, Outcome, Turn};
 
 const STEP_WORDS: usize = 64;
 pub const LIFT: f32 = space::CONTROL + 16.0;
+const PROPOSAL_CARD_H: f32 = 160.0;
+const PROPOSAL_LINE_H: f32 = 18.0;
 
 pub struct Home {
     pub store: PathBuf,
@@ -185,7 +187,11 @@ fn run_id() -> String {
 
 pub fn submit(s: &mut State) {
     let prompt = s.agent_bar.edit.text.trim().to_owned();
-    if prompt.is_empty() || s.agent_bar.running.is_some() || s.engine.is_none() {
+    if prompt.is_empty() || s.agent_bar.running.is_some() {
+        return;
+    }
+    if s.engine.is_none() {
+        s.agent_bar.problem = Some("Open a project before asking an agent.".to_owned());
         return;
     }
     follow_project(s);
@@ -301,7 +307,16 @@ pub fn waiting(s: &State) -> bool {
 }
 
 pub fn covered_below(s: &State) -> f32 {
-    if s.agent_bar.open && waiting(s) { space::EDGE + LIFT + view::WAITING_H + space::EDGE } else { 0.0 }
+    if !s.agent_bar.open || !waiting(s) {
+        return 0.0;
+    }
+    let transcript = if s.agent_bar.conversation.turns.is_empty() { 0.0 } else { view::review_transcript_h(s) };
+    space::EDGE + LIFT + view::WAITING_H + transcript + space::EDGE
+}
+
+pub fn covered_above(s: &State) -> f32 {
+    let Some(proposal) = s.doc.agent.proposal.as_ref().filter(|_| s.agent_bar.open && waiting(s)) else { return 0.0 };
+    space::EDGE + space::CONTROL + space::BUTTON_GAP + PROPOSAL_CARD_H + PROPOSAL_LINE_H * proposal.commands.len() as f32
 }
 
 pub fn joined(s: &mut State, session: u64, run: Option<&str>) {

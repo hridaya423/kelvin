@@ -184,6 +184,7 @@ pub struct ConnectivityAlgo {
     settled: bool,
     unsettled: Vec<ItemId>,
     zone_nets_for_every_via: bool,
+    pairs_as_built: bool,
 }
 
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
@@ -621,6 +622,10 @@ impl ConnectivityAlgo {
 
     fn link(&self, board: &Board, item: ItemId, candidate: ItemId) -> Option<Link> {
         let items = &self.list.items;
+        let (item, candidate) = match self.pairs_as_built && candidate < item && !items[candidate].dirty() {
+            true => (candidate, item),
+            false => (item, candidate),
+        };
         let (ci, mi) = (&items[candidate], &items[item]);
         if !ci.valid() || !mi.valid() {
             return None;
@@ -816,6 +821,7 @@ impl ConnectivityAlgo {
         self.net_changes.clear();
         self.settled = false;
         self.zone_nets_for_every_via = true;
+        self.pairs_as_built = true;
     }
 
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {

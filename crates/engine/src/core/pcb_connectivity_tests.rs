@@ -188,6 +188,7 @@ fn carry_through(mut engine: Engine, steps: Vec<Option<Vec<Call>>>) {
         let mut fresh_board = source.clone();
         let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
         assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "step {step}");
+        assert_eq!(dangling(&data, &carried_board), dangling(&fresh, &fresh_board), "step {step}");
         assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "step {step}");
         old = source;
     }
@@ -229,6 +230,14 @@ fn a_short_left_without_pads_takes_in_a_carried_connectivity_the_net_a_fresh_bui
         None,
         None,
     ];
+    carry_through(engine, steps);
+}
+
+#[test]
+fn an_arc_moved_onto_the_end_of_another_connects_in_a_carried_connectivity_as_in_a_fresh_build() {
+    let engine = corpus_board("qa/data/pcbnew/issue8407.kicad_pcb");
+    let arc = json!(["f54da3ac-419d-443a-95ad-3a8dcb7023ba"]);
+    let steps = vec![Some(vec![call("item.move", json!({ "ids": arc, "dx": -2_000_000, "dy": 1_000_000 }))]), None];
     carry_through(engine, steps);
 }
 

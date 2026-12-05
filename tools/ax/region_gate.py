@@ -55,12 +55,16 @@ def crosses(part, names):
     return part in names or (part.startswith("zone ") and any(part.startswith(name + " ") for name in names if name.startswith("zone ")))
 
 
-def attempt(name, args):
+def answer(name, args):
     sent[0] += 1
     server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": sent[0], "method": "tools/call", "params": {"name": name, "arguments": {**args, "format": "json"}}}) + "\n")
     server.stdin.flush()
     result = json.loads(server.stdout.readline())["result"]
-    return not result.get("isError")
+    return None if result.get("isError") else json.loads("".join(block["text"] for block in result["content"] if block["type"] == "text"))
+
+
+def attempt(name, args):
+    return answer(name, args) is not None
 
 
 def audited_since(seen):
@@ -75,10 +79,13 @@ def edit_gate(steps, seed):
     whole = [x1 - 5, y1 - 5, x2 + 5, y2 + 5]
     ids = lambda kind: [row["id"] for row in call("find", {"kind": kind, "fields": ["id"], "limit": 100000}).get(kind + "s", [])]
     tracks, vias = ids("track"), ids("via")
-    pads = call("find", {"kind": "pad", "fields": ["pad", "x", "y", "type"], "limit": 100000}).get("pads", [])
-    pads_of = collections.Counter(row["pad"].split(".")[0] for row in pads)
-    candidates = [row for row in pads if row["type"] == "npth" or (row["type"] == "pth" and pads_of[row["pad"].split(".")[0]] == 1)]
-    holes = [(row["pad"], row["x"], row["y"], drill / 2) for row in candidates for drill in [call("summary", {"of": row["pad"]}).get("drill_mm") or 0] if drill >= 1.5]
+    pads = call("find", {"kind": "pad", "fields": ["pad", "x", "y", "type", "id"], "limit": 100000}).get("pads", [])
+    pad_counts = collections.defaultdict(set)
+    for row in call("find", {"kind": "part", "fields": ["ref", "pads"], "limit": 100000}).get("parts", []):
+        pad_counts[row["ref"]].add(row["pads"])
+    single = lambda ref: pad_counts.get(ref) == {1}
+    candidates = [row for row in pads if row["type"] == "npth" or (row["type"] == "pth" and single(row["pad"].split(".")[0]))]
+    holes = [(row["pad"], row["x"], row["y"], drill / 2) for row in candidates for drill in [(answer("summary", {"of": "id:" + row["id"] if row.get("id") else row["pad"]}) or {}).get("drill_mm") or 0] if drill >= 1.5]
     kinds = ["part", "part", "track", "via", "delete", "undo", "redo", "refill", "preview", "rule", "undo chain", "add"] + (["via by a hole", "part onto a hole"] if holes else [])
     nm = lambda low, high: int(chance.uniform(low, high) * 1e6)
     rule_edits = [
@@ -91,10 +98,11 @@ def edit_gate(steps, seed):
     seen, tally, differing = len(audited_since(0)), collections.Counter(), 0
     for step in range(steps):
         kind = chance.choice(kinds)
-        parts = call("find", {"kind": "part", "fields": ["ref", "x", "y"], "limit": 100000})["parts"]
+        parts = call("find", {"kind": "part", "fields": ["ref", "x", "y", "id"], "limit": 100000})["parts"]
+        part_id = lambda part: "id:" + part["id"]
         move = lambda target, reach, at=None: {"command": "item.move", "args": {"ids": [target], "dx": round(at[0] if at else chance.uniform(-reach, reach), 3), "dy": round(at[1] if at else chance.uniform(-reach, reach), 3)}}
         if kind == "part" and parts:
-            calls = [move(chance.choice(parts)["ref"], 2)]
+            calls = [move(part_id(chance.choice(parts)), 2)]
         elif kind == "track" and tracks:
             calls = [move("id:" + chance.choice(tracks), 0.5)]
         elif kind == "via" and vias:
@@ -107,11 +115,15 @@ def edit_gate(steps, seed):
             calls = [{"command": "board.add_via", "args": {"at": [round(x + reach * math.cos(angle), 3), round(y + reach * math.sin(angle), 3)], "allow_drc_violations": True, "diameter": 0.6, "drill": 0.3}}]
         elif kind == "part onto a hole":
             pad, x, y, radius = chance.choice(holes)
-            part = chance.choice([part for part in parts if part["ref"] != pad.split(".")[0]])
-            reach, angle = radius + chance.uniform(0.5, 4), chance.uniform(0, 2 * math.pi)
-            calls = [move(part["ref"], 0, (x + reach * math.cos(angle) - part["x"], y + reach * math.sin(angle) - part["y"]))]
+            others = [part for part in parts if part["ref"] != pad.split(".")[0]]
+            if others:
+                part = chance.choice(others)
+                reach, angle = radius + chance.uniform(0.5, 4), chance.uniform(0, 2 * math.pi)
+                calls = [move(part_id(part), 0, (x + reach * math.cos(angle) - part["x"], y + reach * math.sin(angle) - part["y"]))]
+            else:
+                calls = None
         elif kind == "refill" and (parts or tracks):
-            calls = [move(chance.choice(parts)["ref"] if parts else "id:" + chance.choice(tracks), 1), {"command": "zone.fill_dirty", "args": {}}]
+            calls = [move(part_id(chance.choice(parts)) if parts else "id:" + chance.choice(tracks), 1), {"command": "zone.fill_dirty", "args": {}}]
         elif kind == "rule":
             calls = [chance.choice(rule_edits)()]
         elif kind == "add":
@@ -130,8 +142,8 @@ def edit_gate(steps, seed):
             forward = sum(attempt("undo", {"redo": True}) for _ in range(chance.randint(0, back)))
             done = back + forward > 0
         elif kind == "preview" and parts:
-            ref, dx, dy = chance.choice(parts)["ref"], round(chance.uniform(-1, 1), 3), round(chance.uniform(-1, 1), 3)
-            code = f"kelvin.apply('item.move', {{ids: [kelvin.footprint('{ref}').id], dx: mm({dx}), dy: mm({dy})}});\nreturn kelvin.drc.local({{near: '{ref}', radius: 3}}).took_ms"
+            part, dx, dy = chance.choice(parts), round(chance.uniform(-1, 1), 3), round(chance.uniform(-1, 1), 3)
+            code = f"kelvin.apply('item.move', {{ids: ['{part['id']}'], dx: mm({dx}), dy: mm({dy})}});\nreturn kelvin.drc.local({{near: [{round(part['x'] + dx, 4)}, {round(part['y'] + dy, 4)}], radius: 3}}).took_ms"
             done = attempt("execute", {"code": code, "preview": True})
         elif calls:
             done = attempt("edit", {"calls": calls})

@@ -59,10 +59,13 @@ Zone fill loop (add, fill, undo; `leak3.py fill`): i6 31, 165, 409, 771, 1,226 M
 | scenes from a base, each audited against a full scene | 44,502 |
 | differing | **0** |
 | runs at the 30-minute limit | 4 (demos vme-wren; seed 3 ran: 40 scenes, 0 differing) |
-| runs that the gate script could not drive | 48 on 10 boards: 5 boards with nothing to edit, 2 schematic-only files, `fakeboard` (does not load), and 2 boards whose parts share `REF**` or have no reference, which the name check refuses as ambiguous (Minor 2) |
+| runs that the gate script could not drive | 48 on 10 boards: 15 on 3 files that are no board (2 schematic-only files, and `fakeboard`, which does not load), and 33 on 7 boards that the script itself broke on (below) |
+| the 7 boards rerun after the script fix | 35 runs, 1,242 scenes from a base, **0** differing (`corpus-i16-fix`: issue18203, soldermask_bridge_all_tracks, issue24543, issue24286, issue24355, 25 runs, 870 scenes; `corpus-i16-fix2`: issue832, issue23467, 10 runs, 372 scenes) |
 | still running at the time of writing | 15 (jetson, qa vme-wren and VCU118, one after another, up to 30 minutes each) |
 
 Directory `~/kelvin-build/tmp-v02-ax/work/corpus-i16` on the mini (`runs/`, the log `corpus-i16.log`; `table.json` when the last heavy run ends).
+
+The 33 broken runs were faults of `region_gate.py`, not of the engine. On 5 boards whose only part owns the targeted hole, "part onto a hole" chose from an empty list (`IndexError`, line 110); it now skips the edit when no other part exists. On issue832 (4 parts named `REF**`) and issue23467 (parts without a reference) the script named parts by reference, which the name check refuses as ambiguous; it now names parts by `id:` in every move and preview. The hole search took each pad's drill from `summary`, which refuses those boards even for `id:` of a pad: `summary` turns a pad's id into its label (`REF**.1`, `.#1`) and resolves the label again (`ax/summary.rs:342`), so it fails on a shared or empty reference. The script skips such a pad (no drill read, no hole). The engine's `summary` of a pad by id is a follow-up row below.
 
 ### Speed: the connectivity build of the scene pass (round-6 order, step 2)
 - `ba08af9a9`: a scoped run propagates nets and stops; no DRC provider reads the ratsnest (the unconnected list is filled only by `rebuild_connectivity`, which a scoped run skips, and the islands search runs its own cluster search).
@@ -101,6 +104,9 @@ Each is a lead, not a measurement on a clean machine. Every one must keep each o
 | Item layer table (`item_layers`) | 801 | Built per run for every item; could carry unchanged footprints from the base scene. |
 | Text shown-text lookups (`shown_text` in the text shape cache) | 426 | The cache key computes the shown text of every text on every run. |
 | Board outline (`build_board_outlines_reporting`) | 412 | Built on every scene; the outline changes only with Edge.Cuts items. |
+
+### Follow-up row: `summary` of a pad by id (found by the gate, not fixed: the order was gate only)
+`summary` with `of: "id:<pad uuid>"` turns the id into the pad's label and resolves the label again (`ax/summary.rs:342`). On a board whose parts share `REF**` (issue832) it answers `ambiguous`, and on parts without a reference (issue23467) `bad_argument`, although the id names one pad. The id should resolve to the pad itself.
 
 ### Benchmark commands (round 6)
 - Memory, the critic's loop: `python leak2.py KELVIN pic_programmer.kicad_pro zone 120`; the fill loop and its splits: `python leak3.py KELVIN pic_programmer.kicad_pro fill|check|zone 120` (both in `~/kelvin-build/tmp-ax/`, with `mcp.py`); long session: `python tools/ax/edit_memory.py KELVIN JETSON.kicad_pro 200`.

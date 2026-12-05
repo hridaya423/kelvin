@@ -245,7 +245,7 @@ fn the_library_folder_is_found_in_the_order_of_kicad() {
     for folder in [&local, &roaming, &documents, &schematic.parent().expect("a folder").to_path_buf()] {
         fs::create_dir_all(folder).expect("create a folder");
     }
-    let lookup = || find_data_dir_in(&schematic, Some(local.clone()), Some(roaming.clone()), Some(documents.clone()));
+    let lookup = || find_data_dir_in(&schematic, Some(local.clone()), Some(roaming.clone()), None, Some(documents.clone()));
 
     let (missing, warning) = lookup();
     assert_eq!(missing, roaming.join("LTspice").join("lib"));

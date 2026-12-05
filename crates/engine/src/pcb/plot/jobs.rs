@@ -491,7 +491,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             Some(mut plotter) => {
                 plot_board_layers(&mut plotter, &ctx, &plan.plot_sequence, &plan.plot_opts);
                 plotter.p().end_plot();
-                (true, fs::write(&plan.path, plotter.take_output()).is_ok())
+                (true, plotter.write_output(&plan.path).is_ok())
             }
             None => (false, false),
         })

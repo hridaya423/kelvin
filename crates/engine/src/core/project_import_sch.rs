@@ -22,14 +22,16 @@ use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
 use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
+use crate::sch::bus_aliases::{project_bus_aliases, schematic_bus_aliases};
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::Schematic;
+use crate::sch::items::BusAlias;
 use crate::sch::screen::SchItem;
 use crate::sch::{SymbolLib, write_screen, write_symbol_lib};
 
 use super::commit::Commit;
 use super::design::{Design, DocId};
-use super::project_import::{kicad_row, project_table, refused, write};
+use super::project_import::{kicad_row, project_table, refused, write, write_text};
 use super::{CommandError, sch_wire};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -279,12 +281,12 @@ pub(super) fn import_schematic(
     let library_file = match &imported.library {
         Some((name, library)) => {
             let file = dir.join(format!("{name}.kicad_sym"));
-            write(&file, &write_symbol_lib(library))?;
+            write_text(&file, &write_symbol_lib(library))?;
             let (table_file, mut table) = project_table(dir, LibraryTableType::Symbol)?;
             if table.row(name).is_none() {
                 table.rows.push(kicad_row(name, &format!("{name}.kicad_sym"), ""));
             }
-            write(&table_file, &table.write())?;
+            write_text(&table_file, &table.write())?;
             Some(file)
         }
         None => None,
@@ -295,7 +297,7 @@ pub(super) fn import_schematic(
         if loaded.file.as_os_str().is_empty() {
             continue;
         }
-        write(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
+        write_text(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
         files.push(loaded.file.clone());
     }
     let top_levels: Vec<Value> = schematic
@@ -314,10 +316,16 @@ pub(super) fn import_schematic(
         variables.extend(imported.text_variables);
         project.set_text_variables(&variables);
     }
-    if !imported.bus_aliases.is_empty() {
-        let mut aliases = project.bus_aliases();
-        aliases.extend(imported.bus_aliases);
-        project.set("schematic.bus_aliases", json!(aliases));
+    let loaded_aliases: Vec<BusAlias> = imported
+        .bus_aliases
+        .into_iter()
+        .map(|(name, members)| BusAlias { name, members })
+        .chain(schematic.bus_aliases.iter().cloned())
+        .chain(schematic.screens.iter().flat_map(|loaded| loaded.screen.bus_aliases.iter().cloned()))
+        .collect();
+    if !loaded_aliases.is_empty() {
+        let aliases = schematic_bus_aliases(&project.bus_aliases(), loaded_aliases);
+        project.set("schematic.bus_aliases", json!(project_bus_aliases(&aliases)));
     }
     if imported.default_line_widths != (None, None) {
         let mut settings = project.net_settings();

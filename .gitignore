@@ -1,4 +1,5 @@
 /target
 /corpus/cache
 *.png.new
+__pycache__/
 /crates/app/D:/

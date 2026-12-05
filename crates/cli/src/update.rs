@@ -58,7 +58,7 @@ pub fn run(args: &[String]) -> Outcome {
         }
     }
     if !dry_run && engine.modified().contains(&DocId::Board) {
-        if let Err(error) = engine.backup_before_first_save().map_err(|failed| failed.error).and_then(|()| kelvin_engine::atomic_file::write(Path::new(board), engine.design().render(DocId::Board).as_bytes())) {
+        if let Err(error) = engine.backup_before_first_save().map_err(|failed| failed.error).and_then(|()| kelvin_engine::atomic_file::write_text(Path::new(board), &engine.design().render(DocId::Board))) {
             return Outcome { code: 1, stdout, stderr: format!("{board}: {error}\n"), ..Outcome::default() };
         }
         stdout.push_str(&format!("Saved {board}\n"));

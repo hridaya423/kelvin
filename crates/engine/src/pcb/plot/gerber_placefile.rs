@@ -174,7 +174,7 @@ impl<'a> PlacefileGerberWriter<'a> {
             }
         }
         out.p().end_plot();
-        std::fs::write(full_filename, out.take_output()).ok()?;
+        out.write_output(full_filename.as_ref()).ok()?;
         Some(cmp_count)
     }
 

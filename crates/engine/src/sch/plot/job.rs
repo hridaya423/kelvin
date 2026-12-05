@@ -632,20 +632,6 @@ fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
-    if !cfg!(windows) {
-        return data;
-    }
-    let mut out = Vec::with_capacity(data.len() + data.len() / 16);
-    for byte in data {
-        if byte == b'\n' {
-            out.push(b'\r');
-        }
-        out.push(byte);
-    }
-    out
-}
-
 pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
     run_export_in(job, DxfUnits::Mm)
 }
@@ -691,12 +677,12 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
             .map(|&index| {
                 let name = session.unique_file_name(index);
                 let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
-                let data = text_mode(plot_one(&session, index, &file));
+                let data = plot_one(&session, index, &file);
                 (file, data)
             })
             .collect();
         for (file, data) in outputs {
-            std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+            crate::richio::write_text(&file, &data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
             plotted.push(native(&file));
         }
     }

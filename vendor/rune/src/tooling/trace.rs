@@ -35,6 +35,8 @@ pub(crate) struct FrameTiming {
     pub drawable: Option<u64>,
     /// The previous frame asked for this one right away (it wasn't idle).
     pub continuous: bool,
+    /// CPU time the frame's own thread spent on it, which a busy machine does not inflate.
+    pub thread_cpu_ms: Option<f64>,
 }
 
 pub(super) fn r2(v: f32) -> f64 {
@@ -224,7 +226,7 @@ impl Trace {
         let (edges, position_error) = rt.scene.sampling_error();
         let retarget = rt.scene.store_mut().take_retarget_audit();
         line["quality"] = json!({
-            "cpu_ms": cpu_ms, "scene_edges": edges, "position_error_px": position_error,
+            "cpu_ms": cpu_ms, "thread_cpu_ms": timing.thread_cpu_ms, "scene_edges": edges, "position_error_px": position_error,
             "retarget_lanes": retarget.lanes, "velocity_error_pt_s": retarget.max_velocity_error,
             "animating": rt.animating,
             "why": crate::runtime::AnimSource::names(if rt.animating { rt.anim_sources } else { 0 }),

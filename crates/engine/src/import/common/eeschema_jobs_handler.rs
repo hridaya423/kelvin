@@ -2,7 +2,6 @@
 // eeschema/sch_io/sch_io_mgr.cpp (ConvertLibrary). Each importer that reads symbol libraries adds one row to
 // SYMBOL_LIBRARY_PLUGINS, in KiCad's registry order.
 
-use std::fs;
 use std::path::Path;
 
 use crate::font::strings::{escape_string, EscapeContext};
@@ -120,5 +119,5 @@ pub(crate) fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new
         generator_version: GENERATOR_VERSION.to_string(),
         symbols: converted,
     };
-    fs::write(new_path, write_symbol_lib(&library)).is_ok()
+    crate::atomic_file::write_text(Path::new(&new_path), &write_symbol_lib(&library)).is_ok()
 }

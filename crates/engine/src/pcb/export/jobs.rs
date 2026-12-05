@@ -217,7 +217,7 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if fs::write(&out_path, write_gencad(&mut board, &connectivity, &job.filename, &options)).is_err() {
+    if crate::richio::write_text(out_path.as_ref(), write_gencad(&mut board, &connectivity, &job.filename, &options).as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
@@ -367,7 +367,7 @@ fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if fs::write(&out_path, report).is_err() {
+    if crate::richio::write_text(&out_path, report.as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", native(&out_path)), Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
@@ -417,7 +417,7 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             job.negate_bottom_x,
         );
         exporter.set_variant(&job.variant);
-        fs::write(path, exporter.gen_position_data()).is_ok()
+        crate::richio::write_text(path.as_ref(), exporter.gen_position_data().as_bytes()).is_ok()
     };
     if job.side == PosSide::Both && !job.single_file {
         for (front, back, label) in [(true, false, "front"), (false, true, "back")] {

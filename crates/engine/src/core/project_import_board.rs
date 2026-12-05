@@ -24,7 +24,7 @@ use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::{write_board, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 
-use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write};
+use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write_text};
 use super::project_import_settings::store_loaded_settings;
 use super::project_import_sch::SchematicFormat;
 use super::args::{ArgDef, ArgKind};
@@ -61,7 +61,7 @@ fn write_and_register_cache(dir: &Path, cache: &str, definitions: &BTreeMap<Stri
             let mut copy = saved_footprint(copy);
             fill_footprint_render_caches(&Board::default(), &mut copy);
             let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&copy.fpid.item, '_'));
-            fs::write(temporary.join(file), write_footprint(&copy)).is_ok()
+            crate::atomic_file::write_text(&temporary.join(file), &write_footprint(&copy)).is_ok()
         });
     if !written {
         report(reports, "error", format!("Error writing imported footprint cache '{cache}'."));
@@ -87,7 +87,7 @@ fn write_and_register_cache(dir: &Path, cache: &str, definitions: &BTreeMap<Stri
         Some(known) => *known = row,
         None => table.rows.push(row),
     }
-    write(&table_file, &table.write())?;
+    write_text(&table_file, &table.write())?;
     Ok(Some(final_dir))
 }
 
@@ -169,7 +169,7 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     if format == SchematicFormat::Pads {
         store_loaded_settings(project_file, &mut board)?;
         let file = dir.join(format!("{project_name}.kicad_pcb"));
-        write(&file, &write_board(&board))?;
+        write_text(&file, &write_board(&board))?;
         return Ok(BoardResult { file, library_dir: None, saved_to_cache: 0, linked_to_cache: 0, linked_to_source: 0, unresolved: 0, reports: Vec::new(), log: log.lines });
     }
 
@@ -233,7 +233,7 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     let saved_to_cache = if library_dir.is_some() { definitions.len() } else { 0 };
     store_loaded_settings(project_file, &mut board)?;
     let file = dir.join(format!("{project_name}.kicad_pcb"));
-    write(&file, &write_board(&board))?;
+    write_text(&file, &write_board(&board))?;
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })
 }
 
@@ -303,7 +303,7 @@ pub(super) fn import_into_project(input: &Path, project_file: &Path, chosen: Opt
     }
     store_loaded_settings(project_file, &mut board)?;
     let file = project_file.with_extension("kicad_pcb");
-    write(&file, &write_board(&board))?;
+    write_text(&file, &write_board(&board))?;
     Ok(json!({ "project": project_file, "board": file, "format": plugin.name, "log": log.lines, "log_text": log.lines.join("
 ") }))
 }

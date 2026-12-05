@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::import::common::wx_log::WxLog;
 use crate::project::library_table::{LibraryTableRow, LibraryTableType};
 
-use super::project_import::{project_table, write};
+use super::project_import::{project_table, write_text};
 use super::CommandError;
 
 const SYMBOL_LIBRARY_TYPE: &str = "Altium";
@@ -66,7 +66,7 @@ pub(super) fn add_local_libraries(
         }
     }
     if added {
-        write(&table_file, &table.write())?;
+        write_text(&table_file, &table.write())?;
     }
     Ok(())
 }

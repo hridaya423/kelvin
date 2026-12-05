@@ -67,7 +67,7 @@ mod pick;
 mod reference;
 mod measure;
 mod probe;
-mod route;
+pub(crate) mod route;
 mod route_hud;
 #[cfg(test)]
 mod rubber_tests;
@@ -184,6 +184,7 @@ pub struct Tools {
     pub press: Option<Drag>,
     pub keyed: Option<[f32; 2]>,
     pub hint: hint::Hint,
+    router: Option<route::Worker>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -232,7 +233,10 @@ pub fn world(s: &State, point: [f32; 2]) -> V2 {
 }
 
 pub fn screen(s: &State, at: V2) -> [f32; 2] {
-    let c = canvas(s);
+    screen_on(canvas(s), at)
+}
+
+fn screen_on(c: &Canvas, at: V2) -> [f32; 2] {
     let viewport = c.viewport();
     [
         ((f64::from(at.x) - c.center[0]) * c.points_per_nm + viewport[0] / 2.0) as f32,
@@ -1451,6 +1455,8 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx);
+    let routed = route::take_moved(s);
+    route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
     let expired = select::poll(s, now) || accepted;
     if let Some(due) = s.tools.select.press_due() {
@@ -1467,7 +1473,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let camera = shown.then_some((index, c.center, c.points_per_nm));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
-    expired | moved | flash_ended | hint::watch(s)
+    routed | expired | moved | flash_ended | hint::watch(s)
 }
 
 pub fn grid(s: &State) -> Option<El> {

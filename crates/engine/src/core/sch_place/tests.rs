@@ -140,7 +140,7 @@ fn save_copy_writes_the_document_under_a_kicad_sch_name() {
     for (given, written) in [("copy", "copy.kicad_sch"), ("v1.1", "v1.1.kicad_sch"), ("Upper.KICAD_SCH", "Upper.KICAD_SCH")] {
         run(&mut engine, "sheet.save_copy", json!({ "path": given })).unwrap();
         let design = engine.design();
-        assert_eq!(std::fs::read_to_string(dir.join(written)).unwrap(), design.render(design.documents()[0]));
+        assert_eq!(std::fs::read_to_string(dir.join(written)).unwrap(), crate::richio::text_mode(&design.render(design.documents()[0])));
     }
     assert!(!std::fs::read_to_string(dir.join("t.kicad_sch")).unwrap().contains("rule_area"));
 }

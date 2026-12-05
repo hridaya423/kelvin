@@ -295,7 +295,8 @@ struct SearchArgs {
 }
 
 const DETAIL_HITS: usize = 3;
-const DETAIL_BYTES: usize = 1500;
+const DETAIL_HITS_MOST: usize = 6;
+const DETAIL_BYTES_PER_HIT: usize = 500;
 const DETAIL_ENVELOPE_BYTES: usize = 100;
 
 #[derive(Serialize)]
@@ -369,13 +370,15 @@ fn explained(doc: &Doc) -> Explained {
     Explained { name: doc.name.clone(), via: doc.via, about, args }
 }
 
-fn within_detail_budget(docs: &[&Doc]) -> Vec<Explained> {
+fn within_detail_budget(docs: &[&Doc], needs: usize) -> Vec<Explained> {
+    let hits = needs.clamp(DETAIL_HITS, DETAIL_HITS_MOST);
+    let budget = hits * DETAIL_BYTES_PER_HIT - DETAIL_ENVELOPE_BYTES;
     let mut kept: Vec<Explained> = Vec::new();
     let mut bytes = 0;
-    for doc in docs.iter().take(DETAIL_HITS) {
+    for doc in docs.iter().take(hits) {
         let one = explained(doc);
         let size = serde_json::to_string(&one).map_or(0, |text| text.len());
-        if !kept.is_empty() && bytes + size > DETAIL_BYTES - DETAIL_ENVELOPE_BYTES {
+        if !kept.is_empty() && bytes + size > budget {
             break;
         }
         bytes += size;
@@ -398,7 +401,8 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
         return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![explained(doc)] }, &[])));
     }
     if args.detail {
-        let results = within_detail_budget(&results);
+        let needs = args.query.split([';', ',']).filter(|need| !need.trim().is_empty()).count();
+        let results = within_detail_budget(&results, needs);
         let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
         return Ok(Reply::text(out.text(&Detailed { matches, showing, results }, &[])));
     }

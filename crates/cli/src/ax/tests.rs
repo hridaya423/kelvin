@@ -443,6 +443,9 @@ fn a_search_reply_gives_one_signature_line_per_hit_and_detail_stays_within_its_b
         assert!(!results.is_empty() && results.len() <= 3, "{query}: {} hits", results.len());
         assert!(bytes <= 1500 || results.len() == 1, "{query}: {bytes} B with {} hits", results.len());
     }
+    let (bytes, many) = ask(json!({ "query": "add footprint from library; flip footprint; assign pad net; add track; add via; refill zones", "detail": true }));
+    let results = many["results"].as_array().unwrap();
+    assert!(results.len() > 3 && results.len() <= 6 && bytes <= 3000, "{} hits, {bytes} B", results.len());
     let (_, exact) = ask(json!({ "query": "zone.fill" }));
     assert_eq!(exact["results"].as_array().map(Vec::len), Some(1), "{exact}");
 }

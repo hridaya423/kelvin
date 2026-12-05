@@ -37,7 +37,7 @@ pub const TOOLS: [ToolDef; 10] = [
     ToolDef { name: "query", description: "Runs a read-only engine query by name, such as one that `search` lists with `via: query`. Ids and lengths in `args` are read as in `edit`.", schema: query_schema },
     ToolDef {
         name: "search",
-        description: "Finds engine commands (for kelvin.apply), queries and the kelvin API of `execute` by words; one line each with its signature. Separate needs with `;` or `,`. An exact name, or `detail: true`, explains the arguments.",
+        description: "Finds engine commands (for kelvin.apply), queries and the kelvin API of `execute` by words; one line each with its signature. Separate needs with `;` or `,`. An exact name, or `detail: true` (a hit per need), explains the arguments.",
         schema: search_schema,
     },
     ToolDef {

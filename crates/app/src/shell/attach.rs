@@ -46,6 +46,7 @@ pub struct Agents {
     queued: VecDeque<Event>,
     project: Arc<Mutex<u64>>,
     named: Vec<String>,
+    pub(super) wake_window: Option<Waker>,
 }
 
 pub enum Event {
@@ -361,7 +362,7 @@ impl State {
             Started::Away(job) => job,
         };
         let mut views = std::mem::take(&mut self.agents.views);
-        let waker = self.waker.clone();
+        let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let project = self.agents.project.clone();
         let started_on = *project.lock().unwrap_or_else(PoisonError::into_inner);
         let running = std::thread::Builder::new()

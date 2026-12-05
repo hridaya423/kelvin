@@ -118,6 +118,8 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
     from.manager.swap_project(&mut to.manager);
     std::mem::swap(&mut from.agents, &mut to.agents);
     to.agents.events = from.agents.events.take();
+    to.agents.wake_window = None;
+    from.agents.wake_window = to.waker.clone();
     std::mem::swap(&mut from.palette.form, &mut to.palette.form);
     std::mem::swap(&mut from.palette.form_from_list, &mut to.palette.form_from_list);
     std::mem::swap(&mut from.palette.import_layers, &mut to.palette.import_layers);

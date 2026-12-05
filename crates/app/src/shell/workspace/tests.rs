@@ -635,3 +635,28 @@ fn a_toast_raised_in_a_parked_tab_shows_when_the_tab_returns() {
     let ids: std::collections::HashSet<u64> = s.ui.toasts.iter().map(|toast| toast.id).collect();
     assert_eq!(ids.len(), s.ui.toasts.len(), "toast ids stay unique");
 }
+
+#[test]
+fn an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends() {
+    let (mut s, _, _) = two_projects("agent-wake");
+    assert!(activate(&mut s, 0));
+    let woken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = woken.clone();
+    s.waker = Some(std::sync::Arc::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+    let (send, events) = std::sync::mpsc::channel();
+    s.agents.events = Some(events);
+    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into() }).unwrap();
+    s.agent_events();
+    assert!(activate(&mut s, 1));
+    let (reply, answer) = std::sync::mpsc::channel();
+    send.send(super::super::attach::Event::Call { session: 1, tool: "check".into(), args: json!({ "erc": true }), reply }).unwrap();
+    s.agent_events();
+    assert!(answer.recv().unwrap().is_ok(), "the parked tab runs the check");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while woken.load(std::sync::atomic::Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(woken.load(std::sync::atomic::Ordering::SeqCst) > 0, "the window wakes to take the job's result");
+}

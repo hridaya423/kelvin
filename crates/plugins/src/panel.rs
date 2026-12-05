@@ -269,10 +269,6 @@ pub(crate) fn write(engine: &mut Engine, reach: &Reach, written: &mut Outputs, a
     let sources = job.sources(engine);
     let found = plan(&sources, &job.spec).map_err(|error| refused(OP, error))?;
     let mut report = geometry(&found, &job.spec);
-    if reach.dry {
-        report["board"] = json!(path.display().to_string());
-        return Ok(report);
-    }
     let mut panel = build(&sources, &job.spec, &found, &job.path).map_err(|error| refused(OP, error))?;
     drop(sources);
     let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();

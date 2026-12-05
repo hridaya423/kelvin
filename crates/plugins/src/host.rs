@@ -32,11 +32,15 @@ pub(crate) struct HostState {
     pub(crate) changes: usize,
     pub(crate) reach: Reach,
     pub(crate) outputs: Outputs,
+    mode: Mode,
+    pub(crate) by_user: bool,
+    clean: DraftMark,
 }
 
 impl HostState {
     pub(crate) fn new(engine: &mut Engine, script: &Script, mode: Mode, logs: LogSink) -> Result<HostState, Failure> {
         let draft = engine.begin_draft().map_err(|busy| Failure::new("the design is busy", &script.label, busy.to_string(), "run it again when the other run ends"))?;
+        let clean = draft.mark();
         Ok(HostState {
             draft,
             permissions: script.permissions.clone(),
@@ -48,8 +52,11 @@ impl HostState {
             limits: script.limits,
             calls: 0,
             changes: 0,
-            reach: Reach { external: script.external, dry: mode == Mode::Preview, reads: script.reads.clone() },
+            reach: Reach { external: script.external, reads: script.reads.clone() },
             outputs: Outputs::default(),
+            mode,
+            by_user: false,
+            clean,
         })
     }
 }
@@ -102,6 +109,23 @@ fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Result<T, Fai
     serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))
 }
 
+fn side_effect(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "export_fab" => "kelvin.export.fab",
+        "export_ibom" => "kelvin.export.ibom",
+        "export_model" => "kelvin.export.model",
+        "panel_write" => "kelvin.panel.write",
+        "part_import" => "kelvin.parts.import",
+        "part_create" => "kelvin.parts.create",
+        "blender_open" => "kelvin.blender.open",
+        _ => return None,
+    })
+}
+
+fn no_preview(target: &str) -> Failure {
+    Failure::new("preview cannot perform side effects", target, "preview mode does not write files, fetch from the network, or launch programs", "run without preview: true to perform this action")
+}
+
 fn unknown(name: &str, kind: &str) -> Failure {
     let near = policy::similar(name, 5);
     let hint = match near.is_empty() {
@@ -112,7 +136,28 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
+    fn gate(&self, op: &str) -> Result<(), Failure> {
+        let Some(target) = side_effect(op) else { return Ok(()) };
+        match self.state.mode {
+            Mode::Preview => Err(no_preview(target)),
+            Mode::Park if !self.state.by_user && op == "blender_open" => Err(Failure::new(
+                "not allowed for an attached agent",
+                target,
+                "it starts a program on the user's computer",
+                "write the model file with kelvin.export.model({format: \"pcb3d\"}) and ask the user to open it in Blender",
+            )),
+            Mode::Park if !self.state.by_user && self.state.draft.mark() != self.state.clean => Err(Failure::new(
+                "the design changes of this run are not accepted",
+                target,
+                "a file written now would show a design the user has not accepted",
+                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
+            )),
+            Mode::Park | Mode::Apply => Ok(()),
+        }
+    }
+
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
+        self.gate(op)?;
         let permissions = &self.state.permissions;
         match op {
             "query" => self.query(parse(op, args)?),
@@ -180,19 +225,19 @@ impl Host<'_> {
                 permissions.require(Permission::BoardRead, "kelvin.export.fab")?;
                 permissions.require(Permission::FilesWrite, "kelvin.export.fab")?;
                 let args = parse(op, args)?;
-                export::fab(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                export::fab(self.engine, &mut self.state.outputs, args)
             }
             "export_ibom" => {
                 permissions.require(Permission::BoardRead, "kelvin.export.ibom")?;
                 permissions.require(Permission::FilesWrite, "kelvin.export.ibom")?;
                 let args = parse(op, args)?;
-                export::ibom(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                export::ibom(self.engine, &mut self.state.outputs, args)
             }
             "export_model" => {
                 permissions.require(Permission::BoardRead, "kelvin.export.model")?;
                 permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
                 let args = parse(op, args)?;
-                export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                export::model(self.engine, &mut self.state.outputs, args)
             }
             "panel_plan" => {
                 permissions.require(Permission::BoardRead, "kelvin.panel.plan")?;
@@ -218,12 +263,12 @@ impl Host<'_> {
                 permissions.require(Permission::Network, "kelvin.parts.import")?;
                 permissions.require(Permission::FilesWrite, "kelvin.parts.import")?;
                 let args = parse(op, args)?;
-                parts::import(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                parts::import(self.engine, &mut self.state.outputs, args)
             }
             "part_create" => {
                 permissions.require(Permission::FilesWrite, "kelvin.parts.create")?;
                 let args = parse(op, args)?;
-                parts::create(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                parts::create(self.engine, &mut self.state.outputs, args)
             }
             "blender_open" => {
                 permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
@@ -279,6 +324,9 @@ impl Host<'_> {
         }
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
+        }
+        if self.state.mode == Mode::Preview && policy::reads(op.name) == Some(Permission::Network) {
+            return Err(no_preview(op.name));
         }
         let given = if query.args.is_null() { json!({}) } else { query.args };
         let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;

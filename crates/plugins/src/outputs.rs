@@ -22,7 +22,6 @@ pub struct Outputs {
 #[derive(Debug, Clone)]
 pub(crate) struct Reach {
     pub external: bool,
-    pub dry: bool,
     pub reads: Vec<PathBuf>,
 }
 

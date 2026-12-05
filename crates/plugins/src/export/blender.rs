@@ -161,9 +161,6 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
     if !(16..=7680).contains(&args.resolution[0]) || !(16..=4320).contains(&args.resolution[1]) || !(1..=4096).contains(&args.samples) {
         return Err(Failure::new("bad arguments", OP, "resolution is 16x16 to 7680x4320 and samples 1 to 4096", ""));
     }
-    if reach.dry {
-        return Ok(json!({ "would_open": args.model }));
-    }
     if !model.is_file() {
         return Err(Failure::new("no such model", OP, format!("{} does not exist", args.model), "write it first with kelvin.export.model"));
     }

@@ -587,3 +587,83 @@ fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
     let applied = value(go(&mut engine, "return kelvin.apply('item.set', {id: 'cccccccc-0000-4000-8000-0000000000a1', property: 'Name', value: 'renamed'})", Mode::Apply));
     assert_eq!(applied["warnings"], json!(["via GND (id:cccccccc-0000-4000-8000-0000000000a3) changed net from GND to VCC, though no call named it"]));
 }
+
+const SIDE_EFFECTS: [&str; 7] = [
+    "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false})",
+    "kelvin.export.ibom()",
+    "kelvin.export.model({format: 'glb'})",
+    "kelvin.panel.write({rows: 1, columns: 2, drc: false})",
+    "kelvin.parts.import({number: 'C25804'})",
+    "kelvin.parts.create({spec: {}})",
+    "kelvin.blender.open({model: 't.glb'})",
+];
+
+fn listed(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+fn from_user(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
+    let mut session = Session::start(engine, Script::agent(source), mode).unwrap();
+    session.started_by_user();
+    session.drive(engine)
+}
+
+#[test]
+fn a_preview_refuses_every_side_effect_for_every_author() {
+    let mut engine = engine("gate-preview");
+    let folder = engine.design().dir.clone();
+    let before = listed(&folder);
+    for call in SIDE_EFFECTS.into_iter().chain(["kelvin.parts.search('10k')"]) {
+        for text in [error(go(&mut engine, call, Mode::Preview)), error(from_user(&mut engine, call, Mode::Preview))] {
+            assert!(text.contains("preview cannot perform side effects") && text.contains("without preview: true"), "{call}: {text}");
+        }
+    }
+    assert_eq!(listed(&folder), before);
+}
+
+#[test]
+fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
+    let mut engine = engine("gate-park");
+    let folder = engine.design().dir.clone();
+    let clean = go(&mut engine, "return kelvin.export.ibom().file", Mode::Park);
+    assert_eq!(value(clean), json!("t-bom.html"));
+    assert!(folder.join("t-bom.html").is_file());
+    std::fs::remove_file(folder.join("t-bom.html")).unwrap();
+
+    let before = listed(&folder);
+    let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", "kelvin.apply('board.set_page_settings', {title: 'Not accepted'})"];
+    for edit in edits {
+        for call in &SIDE_EFFECTS[..6] {
+            let outcome = go(&mut engine, &format!("{edit}; {call}"), Mode::Park);
+            assert!(outcome.parked.is_none() && outcome.outputs.files.is_empty(), "{call}");
+            let text = error(outcome);
+            assert!(text.contains("not accepted") && text.contains("call execute again"), "{edit}; {call}: {text}");
+        }
+    }
+    let blender = error(go(&mut engine, SIDE_EFFECTS[6], Mode::Park));
+    assert!(blender.contains("not allowed for an attached agent") && blender.contains("kelvin.export.model"), "{blender}");
+    assert_eq!(listed(&folder), before);
+    assert_eq!(value(go(&mut engine, "return kelvin.footprint('R1').x", Mode::Apply)), json!(110_130_000));
+
+    let taken_back = "try { kelvin.attempt(() => { kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); throw new Error('back') }) } catch {} \
+                      kelvin.apply({command: 'item.move', args: {ids: ['R1'], dx: mm(1)}}, {preview: true}); return kelvin.export.ibom().file";
+    assert_eq!(value(go(&mut engine, taken_back, Mode::Park)), json!("t-bom.html"));
+}
+
+#[test]
+fn a_run_the_user_starts_and_a_headless_run_write_beside_their_changes() {
+    let mut engine = engine("gate-user");
+    let folder = engine.design().dir.clone();
+    let source = "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); const model = kelvin.export.model({format: 'glb', components: false}); \
+                  kelvin.export.ibom(); return kelvin.blender.open({model: model.file, open: false, render: false}).script";
+    let outcome = from_user(&mut engine, source, Mode::Park);
+    assert!(outcome.parked.is_some());
+    assert!(value(outcome).as_str().is_some_and(|script| script.ends_with("t-blender.py")));
+    assert!(folder.join("t-bom.html").is_file() && folder.join("3d/t.glb").is_file() && folder.join("3d/t-blender.py").is_file());
+
+    std::fs::remove_file(folder.join("t-bom.html")).unwrap();
+    value(go(&mut engine, "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.export.ibom()", Mode::Apply));
+    assert!(folder.join("t-bom.html").is_file());
+}

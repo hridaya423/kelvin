@@ -147,6 +147,10 @@ impl Session {
         Session { state, frames, clock, heap, held: None, result, mode, label: script.label, author: script.author, file: script.file }
     }
 
+    pub fn started_by_user(&mut self) {
+        self.state.by_user = true;
+    }
+
     pub fn elapsed(&self) -> Duration {
         self.clock.total()
     }

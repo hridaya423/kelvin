@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::Failure;
-use crate::outputs::{self, Outputs, Reach};
+use crate::outputs::{self, Outputs};
 
 const OP: &str = "kelvin.export.model";
 
@@ -32,7 +32,7 @@ fn yes() -> bool {
     true
 }
 
-pub(crate) fn model(engine: &Engine, reach: &Reach, written: &mut Outputs, args: ModelArgs) -> Result<Value, Failure> {
+pub(crate) fn model(engine: &Engine, written: &mut Outputs, args: ModelArgs) -> Result<Value, Failure> {
     let board = outputs::board_path(engine, OP)?;
     let extension = match args.format {
         Format::Glb => "glb",
@@ -41,9 +41,6 @@ pub(crate) fn model(engine: &Engine, reach: &Reach, written: &mut Outputs, args:
     let file = if args.file.is_empty() { format!("3d/{}.{extension}", outputs::stem(&board)) } else { args.file.clone() };
     let root = outputs::project_dir(engine, OP)?;
     let target = outputs::inside(engine, OP, &file)?;
-    if reach.dry {
-        return Ok(json!({ "would_write": file }));
-    }
     let name = board.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let input = Input { board: engine.design().pcb(), project: engine.project.as_ref(), file: &board, name: &name };
     let options = Options { components: args.components, ..Options::default() };

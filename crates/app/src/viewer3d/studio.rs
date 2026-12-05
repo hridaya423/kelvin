@@ -8,6 +8,7 @@ use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
+use kelvin_render::model3d::turntable::turntable_camera;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
 use serde_json::{Value, json};
 
@@ -162,6 +163,7 @@ fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, d
         std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
         return Ok(path.display().to_string());
     }
+    camera = turntable_camera(camera, job.scene.bounds_min, job.scene.bounds_max, TURNTABLE_FRAMES);
     let folder = free_path(dir, &format!("{stem}-turntable"), "frames");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     for frame in 0..TURNTABLE_FRAMES {
@@ -246,6 +248,7 @@ impl State {
             Action::V3dClassicLook => self.set_look(Look { studio: false, ..look }),
             Action::V3dCaptureStill => self.start_studio_capture(Shot::Still),
             Action::V3dCaptureTurntable => self.start_studio_capture(Shot::Turntable),
+            Action::V3dFetchModels => self.fetch_stock_models(),
             _ => match preset_of(action) {
                 Some(preset) => self.set_look(Look { studio: true, preset }),
                 None => return false,

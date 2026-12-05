@@ -111,7 +111,7 @@ fn render_schema() -> Value {
             "box": mm_box(),
             "sheet": { "type": "string", "description": "Page number." },
             "annotate": { "type": "array", "items": { "enum": ["refs", "nets", "drc", "ratsnest"] } },
-            "size": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Pixels on the long side. Default 1024." },
+            "size": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Long side in px. Default 800." },
         }),
         &[],
     )

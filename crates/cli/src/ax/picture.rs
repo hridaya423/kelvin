@@ -19,7 +19,7 @@ use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, She
 use kelvin_render::{Camera, Emphasis, Handle, Headless, LayerId, LayerStyle, Scene, Shape};
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_SIZE: u32 = 1024;
+const DEFAULT_SIZE: u32 = 800;
 const MARGIN: f64 = 0.15;
 const MIN_SPAN_MM: f64 = 4.0;
 const SPOT_SPAN_MM: f64 = 6.0;
@@ -153,7 +153,7 @@ enum Spots {
 pub fn start(engine: &Engine, views: &mut Views, args: RenderArgs) -> Result<Drawing, AxError> {
     let size = args.size.unwrap_or(DEFAULT_SIZE);
     if !(64..=4096).contains(&size) {
-        return Err(AxError::argument("size", format!("{size} is outside 64 to 4096"), "leave it out for 1024 pixels"));
+        return Err(AxError::argument("size", format!("{size} is outside 64 to 4096"), "leave it out for 800 pixels"));
     }
     let design = engine.design();
     let spot = args.violation.map(|n| engine.ax().violation(n)).transpose()?;

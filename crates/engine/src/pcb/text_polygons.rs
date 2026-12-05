@@ -6,7 +6,7 @@ use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::V2;
@@ -94,7 +94,7 @@ fn glyph_poly_set(polygons: impl IntoIterator<Item = Vec<Vec<V2>>>) -> ShapePoly
 }
 
 fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
-    glyph.cache_triangulation(false, false);
+    glyph.cache_triangulation_with(false, false, Threads::Caller);
     for poly in 0..glyph.triangulated_poly_count() as i32 {
         let triangles = glyph.triangulated_polygon(poly);
         for index in 0..triangles.get_triangle_count() {

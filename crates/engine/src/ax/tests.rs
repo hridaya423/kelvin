@@ -622,6 +622,26 @@ fn an_updated_scene_pairs_pads_as_far_as_the_whole_board_reaches() {
 }
 
 #[test]
+fn a_board_part_without_the_barcode_keeps_the_physical_reach_of_the_whole_board() {
+    use super::region::{frame, Region, RuleReach, EXACT_REACH};
+    use crate::geom::{box2::Box2I, V2};
+    use crate::pcb::drc::cache::{max_clearances, DrcCaches};
+    use crate::pcb::drc::code::DrcCode;
+    let barcode = r#"(barcode (at 220 130 0) (layer "F.SilkS") (size 10 10) (text "kelvin") (text_height 1) (type qr) (ecc_level L) (uuid "cccccccc-0000-4000-8000-0000000000b1"))"#;
+    let engine = Engine::open(&changed(&copied("pic_programmer", "pic_programmer"), "barcode-reach", barcode, "(version 1)\n")).unwrap();
+    let ax = engine.ax();
+    let board = ax.board().unwrap();
+    let area = Box2I::by_corners(V2::new(90_000_000, 50_000_000), V2::new(100_000_000, 60_000_000));
+    let sub = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
+    let (scoped, prepared) = ax.scene_input().unwrap().template.scoped();
+    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |context, checker, _| max_clearances(checker, context.board));
+    assert_eq!(whole.physical, 1_000_000);
+    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
+    assert_eq!(reach(None), 0);
+    assert_eq!(reach(Some(whole)), 1_000_000);
+}
+
+#[test]
 fn a_preview_an_undo_and_a_redo_warn_of_the_net_changes_that_no_call_named() {
     let mut engine = Engine::open(&zone_pair_with_vias("paths", &[(307.0, 25.0)])).unwrap();
     let line = |from: &str, to: &str| vec![format!("via {from} (id:cccccccc-0000-4000-8000-000000000100) changed net from {from} to {to}, though no call named it")];

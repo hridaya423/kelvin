@@ -22,7 +22,7 @@ use rayon::prelude::*;
 use crate::geom::box2::Box2I;
 use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
-use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::stl_sort;
 use crate::progress_reporter::ProgressReporter;
 use crate::project::local_settings::LocalSettings;
@@ -153,7 +153,7 @@ impl ZoneInfo<'_> {
     pub fn outline(&self) -> &ShapePolySet {
         self.outline.get_or_init(|| {
             let mut poly = zone_outline_poly_set(self.zone);
-            poly.cache_triangulation(false, false);
+            poly.cache_triangulation_with(false, false, Threads::Caller);
             poly
         })
     }

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rayon::prelude::*;
 
-use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::V2;
 use crate::geom::stl_sort;
 
@@ -213,10 +213,10 @@ impl std::fmt::Debug for ZoneTriangulations {
 }
 
 pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
-    zone_fill_entry(board, zone, layer).0
+    zone_fill_entry(board, zone, layer, Threads::Caller).0
 }
 
-fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapePolySet>, ZoneLayers) {
+fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threads) -> (Arc<ShapePolySet>, ZoneLayers) {
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.0;
     let cached = cache
@@ -229,7 +229,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
         return entry;
     }
     let mut poly = board.zones[zone].fill_poly_set(layer);
-    poly.cache_triangulation(true, false);
+    poly.cache_triangulation_with(true, false, threads);
     let entry = (Arc::new(poly), ZoneLayers::default());
     cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
     entry
@@ -237,7 +237,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
 
 fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<ZoneLayer>> {
     let teardrop = is_teardrop(&board.zones[zone]);
-    let (fill, layers) = zone_fill_entry(board, zone, layer);
+    let (fill, layers) = zone_fill_entry(board, zone, layer, Threads::Pool);
     let build = || (0..fill.outline_count()).map(|j| Arc::new(ZoneLayer::new(&fill, layer, j, teardrop))).collect::<Vec<_>>();
     let (built_for_teardrop, built) = layers.get_or_init(|| (teardrop, build()));
     if *built_for_teardrop == teardrop { built.clone() } else { build() }

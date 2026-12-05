@@ -214,3 +214,4 @@ Started 2026-12-03 on the MacBook. The user's order: implement every pillar of `
 - 2026-12-05: PC cargo check --workspace --all-targets on v02 f2a4a9ce7 (final ax): EXIT=0.
 - 2026-12-05: ax closing minors (c175a6491 render hit index, 9379d6418 ratsnest rebuild in its own pool, both with hang tests; barcode boards: api_kitchen_sink 41 scenes 0 differing, issue24525 scripted probe 12 scenes 0 differing). Merged into v02 (24a070658). ax lane closed, agent cancelled, mini build dir removed (gate evidence in tmp-v02-ax kept). PC check running.
 - 2026-12-05: PC cargo check --workspace --all-targets on v02 24a070658 (ax closed): EXIT=0.
+- 2026-12-05 watchdog: Mac at 11 GB (floor 12); removed the closed workspace lane's Mac build dir; bench running; mini 25 GB, C 57 GB, D 40 GB.

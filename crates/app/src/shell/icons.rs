@@ -31,6 +31,7 @@ glyph!(SHEETS, "kelvin-sheets", r#"<rect x="3.5" y="2.5" width="9" height="11" r
 glyph!(SIDEBAR, "kelvin-sidebar", r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3V13"/>"#);
 glyph!(PANEL_HIDE, "kelvin-panel-hide", r#"<path d="M4 8H12"/>"#);
 glyph!(PLUS, "kelvin-plus", r#"<path d="M4 8H12M8 4V12"/>"#);
+glyph!(SPLIT, "kelvin-split", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M8 3.5V12.5"/>"#);
 glyph!(POINTER, "kelvin-pointer", r#"<path d="M4.5 2.5V12.5L7 10L8.75 13.5L10.25 12.75L8.5 9.25H12Z"/>"#);
 glyph!(LINE, "kelvin-line", r#"<path d="M4.5 11.5L11.5 4.5"/><circle cx="3.5" cy="12.5" r="1.25"/><circle cx="12.5" cy="3.5" r="1.25"/>"#);
 glyph!(RECTANGLE, "kelvin-rectangle", r#"<rect x="2.5" y="4" width="11" height="8" rx="0.75"/>"#);
@@ -105,3 +106,5 @@ glyph!(ROTATE_Z_CCW, "kelvin-rotate-z-ccw", r#"<path d="M3.5 8A4.5 4.5 0 1 0 4.8
 glyph!(REDRAW, "kelvin-redraw", r#"<rect x="3" y="3" width="10" height="10" rx="1.5" stroke-dasharray="2 2"/><path d="M6 8H10M8 6V10"/>"#);
 glyph!(PAD, "kelvin-pad", r#"<rect x="2.5" y="5" width="11" height="6" rx="3"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/>"#);
 glyph!(MORE, "kelvin-more", r#"<circle cx="4" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/>"#);
+glyph!(DOWNLOAD, "kelvin-download", r#"<path d="M8 2.75V9.75M5.25 7L8 9.75L10.75 7"/><path d="M3 11V13H13V11"/>"#);
+glyph!(STOP, "kelvin-stop", r#"<rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1"/>"#);

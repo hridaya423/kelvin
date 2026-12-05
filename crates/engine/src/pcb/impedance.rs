@@ -3,7 +3,7 @@ use crate::geom::V2;
 
 use super::board::Board;
 use super::board_stackup::board_stackup;
-use super::layer::{PcbLayerId, B_CU, F_CU};
+use super::layer::{LayerType, PcbLayerId, B_CU, F_CU};
 use super::polyline::LineChain;
 use super::setup::{Stackup, StackupItemType};
 use super::zone::{TeardropType, Zone};
@@ -52,10 +52,15 @@ struct Section {
     below: Option<Neighbour>,
 }
 
+pub fn typed_power_layers(board: &Board) -> Vec<PcbLayerId> {
+    board.layers.iter().filter(|descr| descr.layer_type == LayerType::Power).filter_map(|descr| PcbLayerId::name_to_layer(&descr.name)).filter(|layer| layer.is_copper()).collect()
+}
+
 pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: Option<i32>, at: V2) -> Result<TrackImpedance, NoImpedance> {
     let planes: Vec<&Zone> = board.zones.iter().filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None).collect();
     let assumed = planes.is_empty();
-    let reference = |other: PcbLayerId, adjacent: bool| if assumed { adjacent } else { planes.iter().any(|zone| covers(zone, other, at)) };
+    let typed = typed_power_layers(board);
+    let reference = |other: PcbLayerId, adjacent: bool| if assumed { adjacent } else { (typed.is_empty() || typed.contains(&other)) && planes.iter().any(|zone| covers(zone, other, at)) };
     let section = section(&board_stackup(board), layer, reference).ok_or(NoImpedance::LayerOutsideStackup)?;
     let metres = |nm: f64| nm * 1e-9;
     let width_m = metres(f64::from(width));
@@ -80,22 +85,16 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                     .z0_ohm
                 }
                 Some(gap) => {
-                    let centred = |between_m: f64| {
-                        coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
-                            epsilon_r: slab.epsilon_r,
-                            frequency_hz: FREQUENCY_HZ,
-                            substrate_height_m: between_m,
-                            conductor_thickness_m: copper_m,
-                            width_m,
-                            spacing_m: metres(f64::from(gap)),
-                            ..coupled_stripline::CoupledStriplineInput::default()
-                        })
-                        .z_diff_ohm
-                    };
-                    let above_m = metres(above.slab.height_nm);
-                    let upper = centred(2.0 * above_m + copper_m);
-                    let lower = centred(2.0 * (plane_m - above_m) - copper_m);
-                    2.0 / (1.0 / upper + 1.0 / lower)
+                    coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
+                        epsilon_r: slab.epsilon_r,
+                        frequency_hz: FREQUENCY_HZ,
+                        substrate_height_m: plane_m,
+                        conductor_thickness_m: copper_m,
+                        width_m,
+                        spacing_m: metres(f64::from(gap)),
+                        ..coupled_stripline::CoupledStriplineInput::default()
+                    })
+                    .z_diff_ohm
                 }
             };
             (ohms, LineModel::Stripline, vec![above.layer, below.layer])

@@ -4,8 +4,9 @@ use crate::fab::stackup::default_planes;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
+use crate::pcb::layer::{LayerType, Lset, PcbLayerId, UNDEFINED_LAYER};
 use crate::pcb::netclass;
+use crate::pcb::track::BoardTrack;
 use crate::project::project_file::NetClass;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -26,10 +27,15 @@ pub(super) const SET: CommandDef = CommandDef {
                   sets it as the tuning profile of the named classes. While routing such a net the router then takes \
                   the width of the layer it is on, also after a layer switch. A class that has its own track width \
                   (diff pair width for a differential target) keeps it and is listed as kept. A layer whose width is under \
-                  the board's minimum track width gets no width and is listed with the reason. Reference planes are \
-                  the inner layers with a netted zone over at least half the board (on a two-layer board, either \
-                  layer), else the second and next to last copper layers of the stackup; the report lists the planes \
-                  that hold no such zone yet, since the widths assume a poured plane there.",
+                  the board's minimum track width gets no width and is listed with the reason. Reference planes are, \
+                  of the inner layers that carry no tracks: the ones typed power in Board Setup, else the ones with a \
+                  netted zone over at least half the board, as long as the second and next to last copper layers are \
+                  among them; else the second and next to last copper layers of the stackup that carry no tracks or hold such a \
+                  zone. On a two-layer board the \
+                  plane is the layer with such a zone. An outer layer is solved only over the copper layer next to it, \
+                  and an inner layer only between planes with one other signal layer between them at most; every \
+                  other layer is listed with the reason. The report lists the planes that hold no such zone yet, since \
+                  the widths assume a poured plane there.",
     args: &[
         ArgDef::new(
             "targets",
@@ -100,17 +106,37 @@ fn covering(board: &Board, layer: PcbLayerId) -> bool {
     })
 }
 
+fn routed(board: &Board, layer: PcbLayerId) -> bool {
+    board.tracks.iter().any(|track| matches!(track, BoardTrack::Track(track) if track.layer == layer))
+}
+
+fn typed_power(board: &Board, layer: PcbLayerId) -> bool {
+    let name = layer.name();
+    board.layers.iter().any(|descr| descr.name == name && descr.layer_type == LayerType::Power)
+}
+
+fn holds_both_outer_layers(stack: &[PcbLayerId], planes: &[PcbLayerId]) -> bool {
+    planes.contains(&stack[1]) && planes.contains(&stack[stack.len() - 2])
+}
+
 pub fn planes(board: &Board) -> Vec<PcbLayerId> {
     let stack = copper(board);
-    let poured: Vec<PcbLayerId> = if stack.len() <= 2 {
-        stack.iter().copied().filter(|layer| covering(board, *layer)).collect()
-    } else {
-        stack[1..stack.len() - 1].iter().copied().filter(|layer| covering(board, *layer)).collect()
-    };
-    if poured.is_empty() || poured.len() == stack.len() {
-        return default_planes(stack.len()).into_iter().map(|index| stack[index]).collect();
+    if stack.len() <= 2 {
+        let poured: Vec<PcbLayerId> = stack.iter().copied().filter(|layer| covering(board, *layer)).collect();
+        return if poured.len() == 1 { poured } else { Vec::new() };
     }
-    poured
+    let inner = &stack[1..stack.len() - 1];
+    let free = |layer: &PcbLayerId| !routed(board, *layer);
+    let typed: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| typed_power(board, *layer) && free(layer)).collect();
+    let poured: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| covering(board, *layer) && free(layer)).collect();
+    [typed, poured]
+        .into_iter()
+        .find(|candidate| holds_both_outer_layers(&stack, candidate))
+        .unwrap_or_else(|| default_planes(stack.len()).into_iter().map(|index| stack[index]).filter(|layer| free(layer) || covering(board, *layer)).collect())
+}
+
+fn between(stack: &[PcbLayerId], from: usize, to: usize) -> Vec<String> {
+    stack[from + 1..to].iter().map(|layer| layer.name()).collect()
 }
 
 fn named_planes(board: &Board, args: &Args) -> Result<Vec<PcbLayerId>, CommandError> {
@@ -141,15 +167,24 @@ pub fn layer_rows(board: &Board, planes: &[PcbLayerId], ohms: f64, gap: Option<i
         if planes.contains(&signal) {
             continue;
         }
-        let above = stack[..index].iter().rev().find(|layer| planes.contains(layer)).copied();
-        let below = stack[index + 1..].iter().find(|layer| planes.contains(layer)).copied();
-        let outer = index == 0 || index == stack.len() - 1;
-        let (top, bottom) = match (outer, above, below) {
-            (true, _, Some(below)) if index == 0 => (None, Some(below)),
-            (true, Some(above), _) if index > 0 => (Some(above), None),
-            (false, Some(above), Some(below)) => (Some(above), Some(below)),
-            _ => {
-                skipped.push(json!({ "layer": signal.name(), "reason": if outer { "no plane on the board side of it" } else { "an inner layer needs a plane above and below it" } }));
+        let above = stack[..index].iter().rposition(|layer| planes.contains(layer));
+        let below = stack[index + 1..].iter().position(|layer| planes.contains(layer)).map(|at| index + 1 + at);
+        let last = stack.len() - 1;
+        let reached = match (index, above, below) {
+            (0, _, Some(1)) => Ok((None, Some(stack[1]))),
+            (0, _, Some(plane)) => Err(format!("{} lie between it and its nearest plane {}, and a width solved through other copper would not hold", between(&stack, 0, plane).join(", "), stack[plane].name())),
+            (at, Some(plane), _) if at == last && plane + 1 == last => Ok((Some(stack[plane]), None)),
+            (at, Some(plane), _) if at == last => Err(format!("{} lie between it and its nearest plane {}, and a width solved through other copper would not hold", between(&stack, plane, last).join(", "), stack[plane].name())),
+            (0, _, None) => Err("no plane on the board side of it".to_owned()),
+            (at, None, _) if at == last => Err("no plane on the board side of it".to_owned()),
+            (_, Some(top), Some(bottom)) if bottom - top <= 3 => Ok((Some(stack[top]), Some(stack[bottom]))),
+            (_, Some(top), Some(bottom)) => Err(format!("{} lie between its planes {} and {}; a stripline holds one other signal layer at most", between(&stack, top, bottom).join(", "), stack[top].name(), stack[bottom].name())),
+            _ => Err("an inner layer needs a plane above and below it".to_owned()),
+        };
+        let (top, bottom) = match reached {
+            Ok(references) => references,
+            Err(reason) => {
+                skipped.push(json!({ "layer": signal.name(), "reason": reason }));
                 continue;
             }
         };

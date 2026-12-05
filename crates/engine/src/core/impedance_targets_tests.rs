@@ -10,6 +10,7 @@ use crate::project::local_settings::LocalSettings;
 
 use super::super::pcb_tests::{board_with_project, call};
 use super::super::Engine;
+use super::{copper, layer_rows};
 
 const HERE: V2 = V2 { x: 20_000_000, y: 15_000_000 };
 
@@ -212,4 +213,54 @@ fn on_pic_programmer_a_track_from_a_pad_takes_the_profile_width_and_holds_the_ta
     let width = pic.route_meter().expect("a route in empty copper").width;
     pic.route_step("route.cancel", &json!({})).unwrap();
     assert_eq!(width, 500_000, "a route started on no item has no net to bind a profile: KiCad's ImportSizes takes the Default class's own width");
+}
+
+fn corpus_targets(name: &str, project: &str, preset: Option<&str>) -> (Engine, Value) {
+    let mut engine = demo(name, project);
+    let mut calls = Vec::new();
+    if let Some(preset) = preset {
+        calls.push(call("board_stackup.apply_preset", json!({ "preset": preset })));
+    }
+    calls.push(call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] })));
+    let report = engine.apply_batch(&calls).unwrap().output.last().cloned().unwrap();
+    (engine, report)
+}
+
+fn planes_of(report: &Value, key: &str) -> Vec<String> {
+    report[key].as_array().unwrap().iter().map(|layer| layer.as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_preset_with_more_layers_takes_the_stackup_planes_and_never_solves_through_other_copper() {
+    for (name, project, preset) in [("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro", "jlcpcb-6-7628"), ("video", "video.kicad_pro", "pcbway-6")] {
+        let (engine, report) = corpus_targets(name, project, Some(preset));
+        assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In4.Cu"], "{name}: the old In2.Cu pour is a signal layer of the new stackup");
+        assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"], "{name}");
+        assert!(report["targets"][0]["layers"].as_array().unwrap().iter().all(|row| row["width"].as_i64().unwrap() < 1_000_000), "{name}: {report}");
+        checked(&engine, &report, &["In1.Cu", "In4.Cu"]);
+    }
+}
+
+#[test]
+fn an_inner_layer_with_tracks_is_a_signal_layer_even_under_a_pour() {
+    let (engine, report) = corpus_targets("cm5_minima", "CM5_MINIMA_3.kicad_pro", None);
+    assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In4.Cu"]);
+    assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
+    checked(&engine, &report, &["In1.Cu", "In4.Cu"]);
+
+    let (engine, report) = corpus_targets("royalblue54L_feather", "RoyalBlue54L-Feather.kicad_pro", None);
+    assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In3.Cu", "In6.Cu"]);
+    assert_eq!(signal_layers(&report), ["F.Cu", "In2.Cu", "In4.Cu", "In5.Cu", "B.Cu"]);
+    checked(&engine, &report, &["In1.Cu", "In3.Cu", "In6.Cu"]);
+}
+
+#[test]
+fn an_outer_layer_is_solved_only_over_the_copper_next_to_it() {
+    let engine = stackup("impedance-outer", "jlcpcb-6-7628", "");
+    let board = engine.design().pcb();
+    let stack = copper(board);
+    let (rows, skipped) = layer_rows(board, &[stack[2], stack[4]], 50.0, None, 0);
+    assert!(rows.iter().all(|row| row["signal_layer"] != "F.Cu"), "{rows:?}");
+    assert_eq!(skipped[0]["layer"], "F.Cu");
+    assert!(skipped[0]["reason"].as_str().unwrap().starts_with("In1.Cu lie between it and its nearest plane In2.Cu"), "{skipped:?}");
 }

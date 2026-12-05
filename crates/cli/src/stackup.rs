@@ -156,7 +156,8 @@ fn impedance_report(output: &serde_json::Value) -> String {
     let mut text = format!("\nimpedance targets (reference planes {}; KiCad's tuning profile calculator, 1 GHz)\n", planes.join(", "));
     let unpoured: Vec<&str> = output["planes_without_zone"].as_array().into_iter().flatten().filter_map(|layer| layer.as_str()).collect();
     if !unpoured.is_empty() {
-        text.push_str(&format!("  {} hold no plane zone yet: pour one there (usually GND) or the tracks will not have these impedances\n", unpoured.join(", ")));
+        let verb = if unpoured.len() == 1 { "holds" } else { "hold" };
+        text.push_str(&format!("  {} {verb} no plane zone yet: pour one there (usually GND) or the tracks will not have these impedances\n", unpoured.join(", ")));
     }
     for target in output["targets"].as_array().into_iter().flatten() {
         let kept = match target["kept_own_width_mm"].as_f64() {
@@ -200,7 +201,9 @@ pub fn run(args: &[String]) -> Outcome {
     }
     if !options.targets.is_empty() {
         let mut args = json!({ "targets": options.targets });
-        if let Some(names) = &options.named_planes {
+        if let Some(preset) = options.preset {
+            args["planes"] = json!(options.planes.iter().map(|&index| preset.layer(index).name()).collect::<Vec<_>>());
+        } else if let Some(names) = &options.named_planes {
             args["planes"] = json!(names.split(',').map(str::trim).collect::<Vec<_>>());
         }
         calls.push(Call { command: "board_stackup.impedance_targets".to_string(), args });

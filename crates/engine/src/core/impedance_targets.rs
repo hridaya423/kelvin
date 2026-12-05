@@ -156,7 +156,11 @@ pub fn pours_on_signal_layers(board: &Board, planes: &[PcbLayerId]) -> Vec<PcbLa
 
 fn lie_between(stack: &[PcbLayerId], from: usize, to: usize, signal: usize) -> String {
     let names: Vec<String> = (from + 1..to).filter(|&at| at != signal).map(|at| stack[at].name()).collect();
-    format!("{} {}", names.join(", "), if names.len() == 1 { "lies" } else { "lie" })
+    match names.len() {
+        1 => format!("{} lies", names[0]),
+        2..=3 => format!("{} lie", names.join(", ")),
+        count => format!("{count} other copper layers lie"),
+    }
 }
 
 fn named_planes(board: &Board, args: &Args) -> Result<Vec<PcbLayerId>, CommandError> {
@@ -257,8 +261,8 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let (rows, skipped) = layer_rows(&board, &planes, target.ohms, gap, minimum);
         if rows.is_empty() {
             let reasons: Vec<String> = skipped.iter().map(|row| format!("{}: {}", row["layer"].as_str().unwrap_or_default(), row["reason"].as_str().unwrap_or_default())).collect();
-            let fix = if typed_power_layers(&board).is_empty() { "; type the board's plane layers power in Board Setup > Board Editor Layers, or name them in planes" } else { "" };
-            return Err(CommandError::Refused(format!("no signal layer of the board can hold {name} ({}){fix}", reasons.join("; "))));
+            let fix = if typed_power_layers(&board).is_empty() { ". Type the board's plane layers power in Board Setup > Board Editor Layers, or name them in planes" } else { "" };
+            return Err(CommandError::Refused(format!("no signal layer of the board can hold {name}{fix}:\n  {}", reasons.join("\n  "))));
         }
         let kept = own_width(class, gap.is_some());
         if kept.is_none() {

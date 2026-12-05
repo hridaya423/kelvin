@@ -321,7 +321,7 @@ pub fn build(sources: &[Source], spec: &Spec, plan: &Plan, beside: &Path) -> Res
     }
     let mut notes = Vec::new();
     let mut dropped = Vec::new();
-    let project = merged(sources, plan, &mut notes)?;
+    let mut project = merged(sources, plan, &mut notes)?;
     let mut board = blank(sources[0].board);
     for source in &sources[1..] {
         board.enabled_layers = board.enabled_layers.or(source.board.enabled_layers);
@@ -351,6 +351,6 @@ pub fn build(sources: &[Source], spec: &Spec, plan: &Plan, beside: &Path) -> Res
     if !plan.scores.is_empty() {
         notes.push("V-score lines are drawn on User.Comments: send that layer to the fab with the Gerbers".to_string());
     }
-    let rules = super::rules::carry(sources, plan, &board, &project)?;
+    let rules = super::rules::carry(sources, plan, &board, &mut project, beside, &mut notes)?;
     Ok(Panel { board, project, rules, dropped, notes })
 }

@@ -422,7 +422,7 @@ impl Comparison for ComponentClassValue {
     }
 }
 
-fn component_class_value(class: Arc<ComponentClass>) -> Value {
+pub(crate) fn component_class_value(class: Arc<ComponentClass>) -> Value {
     Value::from_string(&class.name(), false).with_comparison(Arc::new(ComponentClassValue(class)))
 }
 

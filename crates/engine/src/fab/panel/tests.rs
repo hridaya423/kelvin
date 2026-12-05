@@ -147,3 +147,29 @@ fn mixed_panels_merge_rules_that_stay_on_their_own_board() {
     let error = carried(sources("(version 1)\n(rule \"wide\" (constraint track_width (min 1mm)))\n", "(version 1)\n")).expect_err("one board's general rule");
     assert!(error.contains("\"wide\"") && error.contains("first"), "{error}");
 }
+
+fn classed(conditions: &str) -> ProjectFile {
+    ProjectFile::parse(&format!(
+        "{{\"component_class_settings\":{{\"assignments\":[{{\"component_class\":\"RES\",\"conditions_operator\":\"ALL\",\"conditions\":{conditions}}}],\"meta\":{{\"version\":0}},\"sheet_component_classes\":{{\"enabled\":false}}}},\"net_settings\":{{\"netclass_patterns\":[{{\"netclass\":\"Wide\",\"pattern\":\"*G*\"}}]}}}}"
+    ))
+    .expect("the project parses")
+}
+
+#[test]
+fn component_classes_assigned_by_reference_follow_the_renamed_footprints() {
+    let board = sample(false);
+    let rules = ruled("A.hasComponentClass('RES') && A.ComponentClass == 'RES' && A.memberOfFootprint('${Class:RES}')");
+    let run = |project: &ProjectFile, quarters: u32| {
+        let sources = [Source { name: "sample".to_string(), board: &board, project: Some(project), rules: Some(&rules), copies: 4 }];
+        let spec = Spec { quarters, ..Spec::default() };
+        let found = plan(&sources, &spec).expect("plans");
+        build(&sources, &spec, &found, Path::new("sample.kicad_pcb")).map_err(|error| error.to_string())
+    };
+    let panel = run(&classed("{\"REFERENCE\":{\"primary\":\"R1\"}}"), 0).expect("builds");
+    assert_eq!(panel.rules.as_deref(), Some(rules.as_str()));
+    let assigned = panel.project.get("component_class_settings.assignments").expect("assignments");
+    assert_eq!(assigned[0]["conditions"]["REFERENCE"]["primary"], "R1_*");
+    assert!(panel.notes.iter().all(|note| !note.contains("component class")), "{:?}", panel.notes);
+    let error = run(&classed("{\"ROTATION\":{\"primary\":\"0\"}}"), 1).err().expect("turned copies leave the class");
+    assert!(error.contains("custom rule \"r\"") && error.contains("RES"), "{error}");
+}

@@ -1,12 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
+
+use serde_json::{Value as Json, json};
 
 use crate::libeval::units::wild_compare_string;
 use crate::libeval::value::Value;
 use crate::pcb::board::Board;
+use crate::pcb::component_class::{ComponentClass, ComponentClassSettings, wx_split};
+use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::expr::functions::{in_pair_named, sniff_kiid};
-use crate::pcb::expr::resolver::net_class_value;
+use crate::pcb::expr::resolver::{component_class_value, net_class_value};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::NetClass;
 use crate::project::project_file::ProjectFile;
@@ -25,6 +30,19 @@ enum Domain {
     Footprint,
     Reference,
     Endpoint,
+    HasPartClass,
+    PartClass,
+    PartClassText,
+}
+
+impl Domain {
+    fn names_part_class(self) -> bool {
+        matches!(self, Domain::HasPartClass | Domain::PartClass | Domain::PartClassText)
+    }
+
+    fn names_net_class(self) -> bool {
+        matches!(self, Domain::Class | Domain::HasClass | Domain::ExactClass)
+    }
 }
 
 struct Names {
@@ -32,6 +50,7 @@ struct Names {
     classes: HashMap<String, Arc<NetClass>>,
     footprints: Vec<(String, String)>,
     pads: Vec<(String, String)>,
+    parts: Vec<(String, Arc<ComponentClass>)>,
 }
 
 fn literal(text: &str) -> Value {
@@ -45,13 +64,17 @@ impl Names {
         let classes = nets.iter().map(|net| (net.clone(), Arc::new(settings.effective_net_class(net)))).collect();
         let footprints = board.footprints.iter().map(|fp| (fp.reference().to_string(), fp.fpid.format())).collect();
         let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| (fp.reference().to_string(), pad.number.to_string()))).collect();
-        Names { nets, classes, footprints, pads }
+        Names { nets, classes, footprints, pads, parts: Vec::new() }
     }
 
     fn matched(&self, domain: Domain, pattern: &str) -> BTreeSet<String> {
         let wanted = literal(pattern);
         let nets = |test: &dyn Fn(&str) -> bool| self.nets.iter().filter(|net| test(net)).cloned().collect();
+        let parts = |test: &dyn Fn(&Arc<ComponentClass>) -> bool| self.parts.iter().filter(|(_, class)| test(class)).map(|(reference, _)| reference.clone()).collect();
         match domain {
+            Domain::HasPartClass => parts(&|class| class.contains_class_name(pattern)),
+            Domain::PartClass => parts(&|class| component_class_value(class.clone()).equal_to(&wanted)),
+            Domain::PartClassText => parts(&|class| Value::from_string(&class.name(), false).equal_to(&wanted)),
             Domain::Net => nets(&|net| Value::from_string(net, false).equal_to(&wanted)),
             Domain::Class => nets(&|net| net_class_value(self.classes[net].clone()).equal_to(&wanted)),
             Domain::HasClass => nets(&|net| self.classes[net].contains_netclass_with_name(pattern)),
@@ -80,7 +103,7 @@ impl Names {
 
 fn image(domain: Domain, id: &str, number: usize) -> String {
     match domain {
-        Domain::Footprint | Domain::Reference => format!("{id}_{number}"),
+        Domain::Footprint | Domain::Reference | Domain::HasPartClass | Domain::PartClass | Domain::PartClassText => format!("{id}_{number}"),
         Domain::Endpoint => {
             let (reference, pad) = id.split_once('\t').unwrap_or((id, ""));
             format!("{reference}_{number}\t{pad}")
@@ -112,11 +135,16 @@ impl Carried<'_> {
                 }
             }
         }
-        let present = self.panel.matched(domain, "*");
-        if matches!(domain, Domain::Footprint | Domain::Reference | Domain::Endpoint) {
-            expected.retain(|id| present.contains(id));
-        } else {
-            expected.retain(|id| self.panel.nets.contains(id));
+        match domain {
+            Domain::Endpoint => {
+                let present = self.panel.matched(domain, "*");
+                expected.retain(|id| present.contains(id));
+            }
+            Domain::Footprint | Domain::Reference | Domain::HasPartClass | Domain::PartClass | Domain::PartClassText => {
+                let present: BTreeSet<&String> = self.panel.footprints.iter().map(|(reference, _)| reference).collect();
+                expected.retain(|id| present.contains(id));
+            }
+            _ => expected.retain(|id| self.panel.nets.contains(id)),
         }
         expected
     }
@@ -132,10 +160,13 @@ impl Carried<'_> {
                 Some((head, tail)) => format!("{head}_{number}-{tail}"),
                 None => format!("{pattern}_{number}"),
             },
-            Domain::Class | Domain::HasClass | Domain::ExactClass => pattern.to_string(),
+            _ => pattern.to_string(),
         };
         let mut candidates = vec![vec![pattern.to_string()]];
-        if matches!(domain, Domain::Class | Domain::HasClass | Domain::ExactClass) {
+        if domain.names_part_class() {
+            return candidates;
+        }
+        if domain.names_net_class() {
             let mut aliased = vec![pattern.to_string()];
             aliased.extend(applies.iter().skip_while(|&&source| source == 0).map(|&source| format!("{pattern}_{}", self.sources[source].name)));
             candidates.push(aliased.clone());
@@ -246,6 +277,8 @@ fn property_domain(field: &str) -> Result<Option<Domain>, String> {
         "netname" | "net_name" | "net" => Ok(Some(Domain::Net)),
         "netclass" | "net_class" => Ok(Some(Domain::Class)),
         "reference" => Ok(Some(Domain::Reference)),
+        "componentclass" => Ok(Some(Domain::PartClass)),
+        "component_class" => Ok(Some(Domain::PartClassText)),
         "parent" | "uuid" | "netcode" | "net_code" | "orientation" => Err(format!("the panel changes the property {field}")),
         _ if moved => Err("the panel moves the items, so a position means something else there".to_string()),
         _ => Ok(None),
@@ -292,6 +325,7 @@ fn condition(carried: &Carried, source: &str, applies: &[usize]) -> Result<Rewri
                 "hasexactnetclass" => Domain::ExactClass,
                 "memberoffootprint" | "intersectscourtyard" | "intersectsfrontcourtyard" | "intersectsbackcourtyard" | "insidecourtyard" | "insidefrontcourtyard" | "insidebackcourtyard" => Domain::Footprint,
                 "fromto" => Domain::Endpoint,
+                "hascomponentclass" => Domain::HasPartClass,
                 "insidearea" | "intersectsarea" | "intersectskeepout" | "enclosedbyarea" => {
                     if arguments.iter().any(|argument| sniff_kiid(argument)) {
                         return Err("it names an area by its id, and the panel's areas have new ids".to_string());
@@ -304,10 +338,18 @@ fn condition(carried: &Carried, source: &str, applies: &[usize]) -> Result<Rewri
                     }
                     continue;
                 }
-                "existsonlayer" | "isplated" | "ismicrovia" | "isblindvia" | "isburiedvia" | "isblindburiedvia" | "memberof" | "memberofgroup" | "memberofsheet" | "memberofsheetorchildren" | "iscoupleddiffpair" | "hascomponentclass" => continue,
+                "existsonlayer" | "isplated" | "ismicrovia" | "isblindvia" | "isburiedvia" | "isblindburiedvia" | "memberof" | "memberofgroup" | "memberofsheet" | "memberofsheetorchildren" | "iscoupleddiffpair" => continue,
                 _ => return Err(format!("{field}() is not a function Kelvin knows how to carry")),
             };
-            if domain == Domain::Footprint && arguments.iter().all(|argument| matches!(argument.as_str(), "A" | "B") || argument.to_uppercase().starts_with("${CLASS:")) {
+            if domain == Domain::Footprint && arguments.iter().all(|argument| matches!(argument.as_str(), "A" | "B")) {
+                continue;
+            }
+            if domain == Domain::Footprint
+                && let [argument] = &arguments[..]
+                && argument.to_uppercase().starts_with("${CLASS:")
+            {
+                let class: String = argument.chars().skip(8).take(argument.chars().count().saturating_sub(9)).collect();
+                confining |= !find(Domain::HasPartClass, &class)?.shared_netless;
                 continue;
             }
             let wanted = if domain == Domain::Endpoint { 2 } else { 1 };
@@ -501,16 +543,105 @@ fn rule(carried: &Carried, file: &str, form: &Form, applies: &[usize], mixed: bo
     Ok(written)
 }
 
-pub(super) fn carry(sources: &[Source], plan: &Plan, panel: &Board, project: &ProjectFile) -> Result<Option<String>, FabError> {
-    if sources.iter().all(|source| source.rules.is_none()) {
+const PART_CLASSES: &str = "component_class_settings";
+
+fn assigns_part_classes(project: Option<&ProjectFile>) -> bool {
+    let settings = ComponentClassSettings::load(project);
+    settings.enable_sheet_component_classes || !settings.assignments.is_empty()
+}
+
+fn part_classes(path: &Path, board: &Board, project: Option<&ProjectFile>) -> Vec<(String, Arc<ComponentClass>)> {
+    let references = board.footprints.iter().map(|fp| fp.reference().to_string());
+    if !assigns_part_classes(project) {
+        return references.zip(board.footprints.iter().map(|fp| Arc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))).collect();
+    }
+    let loaded = DrcBoard::new(path, board.clone(), project.cloned());
+    let expressions = loaded.expr_board();
+    references.enumerate().map(|(index, reference)| (reference, expressions.component_class(index))).collect()
+}
+
+fn carried_assignment(carried: &Carried, entry: &Json, applies: &[usize]) -> Json {
+    let mut entry = entry.clone();
+    let Some(conditions) = entry.get_mut("conditions").and_then(Json::as_object_mut) else { return entry };
+    for (key, data) in conditions.iter_mut() {
+        let Some(primary) = data.get("primary").and_then(Json::as_str).map(str::to_string) else { continue };
+        let renamed = match key.split('-').next().unwrap_or_default() {
+            "REFERENCE" => {
+                let patterns: Vec<String> = wx_split(primary.trim(), ',')
+                    .iter()
+                    .flat_map(|reference| carried.rewrite(Domain::Reference, reference, applies).map_or_else(|| vec![reference.clone()], |found| found.patterns))
+                    .map(|pattern| pattern.replace(',', "\\,"))
+                    .collect();
+                patterns.join(",")
+            }
+            "CUSTOM" => condition(carried, &primary, applies).map_or(primary, |rewritten| rewritten.condition),
+            _ => continue,
+        };
+        data["primary"] = json!(renamed);
+    }
+    entry
+}
+
+fn carry_assignments(carried: &Carried, project: &mut ProjectFile) {
+    let listed: Vec<Vec<Json>> = carried
+        .sources
+        .iter()
+        .map(|source| source.project.and_then(|project| project.get(PART_CLASSES)).and_then(|settings| settings.get("assignments")).and_then(Json::as_array).cloned().unwrap_or_default())
+        .collect();
+    let mut written = Vec::new();
+    for (index, entries) in listed.iter().enumerate() {
+        for entry in entries {
+            let applies: Vec<usize> = (0..listed.len()).filter(|&other| listed[other].contains(entry)).collect();
+            if applies.first() == Some(&index) {
+                written.push(carried_assignment(carried, entry, &applies));
+            }
+        }
+    }
+    let sheets = carried.sources.iter().any(|source| ComponentClassSettings::load(source.project).enable_sheet_component_classes);
+    let mut settings = carried.sources.iter().find_map(|source| source.project.and_then(|project| project.get(PART_CLASSES))).cloned().unwrap_or_else(|| json!({ "meta": { "version": 0 } }));
+    settings["assignments"] = Json::Array(written);
+    settings["sheet_component_classes"] = json!({ "enabled": sheets });
+    project.set(PART_CLASSES, settings);
+}
+
+fn moved_part_classes(carried: &Carried) -> BTreeSet<String> {
+    let every: BTreeSet<&String> = carried.own.iter().chain(std::iter::once(&carried.panel)).flat_map(|names| &names.parts).flat_map(|(_, class)| class.constituents()).collect();
+    let all: Vec<usize> = (0..carried.sources.len()).collect();
+    every.into_iter().filter(|class| carried.rewrite(Domain::HasPartClass, class, &all).is_none()).cloned().collect()
+}
+
+pub(super) fn carry(sources: &[Source], plan: &Plan, panel: &Board, project: &mut ProjectFile, beside: &Path, notes: &mut Vec<String>) -> Result<Option<String>, FabError> {
+    let assigned = sources.iter().any(|source| assigns_part_classes(source.project));
+    let ruled = sources.iter().any(|source| source.rules.is_some());
+    if !assigned && !ruled {
         return Ok(None);
     }
-    let carried = Carried {
+    let mut carried = Carried {
         own: sources.iter().map(|source| Names::of(source.board, source.project)).collect(),
         panel: Names::of(panel, Some(project)),
         sources,
         placed: plan.placements.iter().map(|placement| placement.source).collect(),
     };
+    if assigned {
+        carry_assignments(&carried, project);
+    }
+    for (names, source) in carried.own.iter_mut().zip(sources) {
+        names.parts = part_classes(&beside.with_file_name(format!("{}.kicad_pcb", source.name)), source.board, source.project);
+    }
+    let copies: BTreeSet<String> = carried
+        .placed
+        .iter()
+        .enumerate()
+        .flat_map(|(index, &source)| carried.own[source].footprints.iter().map(move |(reference, _)| format!("{reference}_{}", index + 1)))
+        .collect();
+    carried.panel.parts = part_classes(beside, panel, Some(project));
+    carried.panel.parts.retain(|(reference, _)| copies.contains(reference));
+    for class in moved_part_classes(&carried) {
+        notes.push(format!("component class {class} does not hold the same footprints on the panel as on the boards it is made of"));
+    }
+    if !ruled {
+        return Ok(None);
+    }
     let mixed = sources.len() > 1;
     let mut files = Vec::new();
     for source in sources {

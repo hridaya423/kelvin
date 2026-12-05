@@ -421,3 +421,19 @@ fn recheck_i3_locked_footprint_under_default_options_settles_and_paste_goes_thro
     let changes: Vec<String> = s.sync.changes.iter().map(sync::Change::shown).collect();
     assert!(!changes.iter().any(|row| row.starts_with("Remove P1 'Do not place'")), "the badge offers a Remove-DNP row that the update undoes at once: {changes:?}");
 }
+
+#[test]
+fn recheck_i1_agent_edit_while_the_project_is_still_opening() {
+    let mut s = State::blank();
+    open_here(&mut s, &copy_demo("pic_programmer", "early"));
+    eprintln!("CRITIC i1-early: opening ready {}", matches!(s.opening, Opening::Ready));
+    s.set_view(View::Schematic);
+    set_field(&mut s, "R1", "Value", "critic-early");
+    sync::poll(&mut s, 0.0);
+    s.set_view(View::Board);
+    for t in [1.0, 2.0, 3.0, 4.0] {
+        sync::poll(&mut s, t);
+    }
+    eprintln!("CRITIC i1-early: badge pending {} rows {:?}", sync::pending(&s), s.sync.changes);
+    assert_eq!(sync::pending(&s), 1, "an edit made before the first poll is counted too");
+}

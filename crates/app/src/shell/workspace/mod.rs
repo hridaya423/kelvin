@@ -211,7 +211,7 @@ pub fn parked_scenes(s: &State) -> Vec<u64> {
 }
 
 pub fn busy(s: &State) -> bool {
-    s.engine_running() || s.saving.is_some() || super::modal_open(s) || s.confirm.is_open()
+    s.engine_running() || s.saving.is_some() || super::modal_open(s) || s.confirm.is_open() || s.plugin_runs()
 }
 
 fn settle(s: &mut State) {
@@ -249,7 +249,7 @@ pub fn step(s: &mut State, forward: bool) -> bool {
     activate(s, next)
 }
 
-fn park_and_add(s: &mut State) {
+pub(super) fn park_and_add(s: &mut State) {
     s.workspace.ensure_first();
     settle(s);
     let mut fresh = Box::new(State::blank());

@@ -334,6 +334,10 @@ impl State {
         }
     }
 
+    pub(crate) fn plugin_runs(&self) -> bool {
+        self.plugins.running.is_some() || self.plugins.api_run.is_some() || self.native.running()
+    }
+
     pub(crate) fn plugin_locks_board(&self) -> bool {
         self.plugins.running.as_ref().is_some_and(|run| run.live_from_undo_depth.is_some())
     }
@@ -632,6 +636,18 @@ SelectionProbe().register()
         let undone = s.engine.as_mut().unwrap().undo().expect("the entry of the run");
         assert_eq!(undone.description, "Undo Apply Action Script");
         assert_eq!([position(&s, first), position(&s, second), position(&s, unsaved)], before, "one undo takes both edits back and keeps the earlier unsaved change");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn no_tab_switch_while_a_plugin_runs() {
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("plugin-tab");
+        crate::shell::workspace::park_and_add(&mut s);
+        let (_sender, receiver) = channel();
+        s.plugins.running = Some(Running { name: "Plugin".to_owned(), receiver, live_from_undo_depth: None });
+        assert!(!crate::shell::workspace::activate(&mut s, 0), "the plugin's requests stay with the tab that started it");
+        s.plugins.running = None;
+        assert!(crate::shell::workspace::activate(&mut s, 0), "the switch works when the plugin ends");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

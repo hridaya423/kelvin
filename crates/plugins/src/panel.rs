@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::fab::house::House;
-use kelvin_engine::fab::panel::{Checked, Compared, Plan, Rails, Separation, Source, Spec, Weight, build, compare_drc, plan};
+use kelvin_engine::fab::panel::{Added, Checked, Compared, Panel, Plan, Rails, Separation, Source, Spec, Weight, build, compare_drc, plan};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::board::Board;
@@ -114,6 +114,7 @@ struct Other {
     path: PathBuf,
     board: Board,
     project: Option<ProjectFile>,
+    rules: Option<String>,
 }
 
 fn other(engine: &Engine, reach: &Reach, op: &str, named: &str) -> Result<Other, Failure> {
@@ -127,11 +128,22 @@ fn other(engine: &Engine, reach: &Reach, op: &str, named: &str) -> Result<Other,
     let text = std::fs::read_to_string(&path).map_err(|error| unreadable(error.to_string()))?;
     let board = kelvin_engine::pcb::parse_board(&text).map_err(|error| unreadable(error.to_string()))?;
     let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
-    Ok(Other { path, board, project })
+    let rules = rules_beside(op, &path)?;
+    Ok(Other { path, board, project, rules })
+}
+
+fn rules_beside(op: &str, board: &Path) -> Result<Option<String>, Failure> {
+    let path = board.with_extension("kicad_dru");
+    match std::fs::read_to_string(&path) {
+        Ok(rules) => Ok(Some(rules)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Failure::new("cannot read the custom rules", op, format!("{}: {error}", path.display()), "")),
+    }
 }
 
 struct Job {
     path: PathBuf,
+    rules: Option<String>,
     spec: Spec,
     second: Option<Other>,
     main_copies: u32,
@@ -148,13 +160,15 @@ impl Job {
         };
         let second_copies = if second.is_some() { args.also_copies.max(1) } else { 0 };
         let main_copies = total.checked_sub(second_copies).filter(|copies| *copies > 0).ok_or_else(|| bad(op, format!("{second_copies} copies of the second board leave no place for this one in {total} places")))?;
-        Ok(Job { path: outputs::board_path(engine, op)?, spec, second, main_copies, second_copies })
+        let path = outputs::board_path(engine, op)?;
+        let rules = rules_beside(op, &path)?;
+        Ok(Job { path, rules, spec, second, main_copies, second_copies })
     }
 
     fn sources<'a>(&'a self, engine: &'a Engine) -> Vec<Source<'a>> {
-        let mut sources = vec![Source { name: outputs::stem(&self.path), board: engine.design().pcb(), project: engine.project.as_ref().map(|project| &project.file), copies: self.main_copies }];
+        let mut sources = vec![Source { name: outputs::stem(&self.path), board: engine.design().pcb(), project: engine.project.as_ref().map(|project| &project.file), rules: self.rules.as_deref(), copies: self.main_copies }];
         if let Some(second) = &self.second {
-            sources.push(Source { name: outputs::stem(&second.path), board: &second.board, project: second.project.as_ref(), copies: self.second_copies });
+            sources.push(Source { name: outputs::stem(&second.path), board: &second.board, project: second.project.as_ref(), rules: second.rules.as_deref(), copies: self.second_copies });
         }
         sources
     }
@@ -228,17 +242,14 @@ fn target(engine: &Engine, op: &str, job: &Job, args: &PanelArgs) -> Result<Path
     Ok(path)
 }
 
-fn checked(job: &Job, engine: &Engine, path: &Path, board: &Board, project: &ProjectFile) -> Compared {
-    let rules = |path: &Path| std::fs::read_to_string(path.with_extension("kicad_dru")).ok();
-    let panel_rules = rules(path);
-    let own: Vec<(PathBuf, Option<String>)> = std::iter::once(&job.path).chain(job.second.as_ref().map(|second| &second.path)).map(|path| (path.clone(), rules(path))).collect();
+fn checked(job: &Job, engine: &Engine, path: &Path, panel: &Panel) -> Compared {
     let sources: Vec<Checked> = job
         .sources(engine)
         .iter()
-        .zip(&own)
-        .map(|(source, (path, rules))| Checked { path, board: source.board, project: source.project, rules: rules.as_deref(), copies: source.copies })
+        .zip(std::iter::once(&job.path).chain(job.second.as_ref().map(|second| &second.path)))
+        .map(|(source, path)| Checked { path, board: source.board, project: source.project, rules: source.rules, copies: source.copies })
         .collect();
-    compare_drc(&Checked { path, board, project: Some(project), rules: panel_rules.as_deref(), copies: 1 }, &sources)
+    compare_drc(&Checked { path, board: &panel.board, project: Some(&panel.project), rules: panel.rules.as_deref(), copies: 1 }, &sources)
 }
 
 fn picture(path: &Path) -> Option<Vec<u8>> {
@@ -270,20 +281,17 @@ pub(crate) fn write(engine: &mut Engine, reach: &Reach, written: &mut Outputs, a
     let mut files = vec![path.clone(), path.with_extension("kicad_pro")];
     outputs::write(OP, &path, kelvin_engine::pcb::write_board(&panel.board).as_bytes())?;
     outputs::write(OP, &path.with_extension("kicad_pro"), panel.project.write().as_bytes())?;
-    if let Ok(rules) = std::fs::read(job.path.with_extension("kicad_dru")) {
-        if String::from_utf8_lossy(&rules).contains("NetName") {
-            panel.notes.push("the custom rules name nets; the panel's nets are prefixed B1-, B2-, so check those rules".to_string());
-        }
-        outputs::write(OP, &path.with_extension("kicad_dru"), &rules)?;
+    if let Some(rules) = &panel.rules {
+        outputs::write(OP, &path.with_extension("kicad_dru"), rules.as_bytes())?;
         files.push(path.with_extension("kicad_dru"));
     }
     for file in &files {
         written.record(file);
     }
     if args.drc.unwrap_or(true) {
-        let compared = checked(&job, engine, &path, &panel.board, &panel.project);
-        let added: Vec<Value> = compared.added.iter().map(|added| json!({ "title": added.title, "count": added.count, "example": added.example })).collect();
-        report["drc"] = json!({ "panel": compared.panel, "inherited": compared.inherited, "new": compared.new_violations(), "added": added });
+        let compared = checked(&job, engine, &path, &panel);
+        let rows = |list: &[Added]| list.iter().map(|row| json!({ "title": row.title, "count": row.count, "example": row.example })).collect::<Vec<_>>();
+        report["drc"] = json!({ "panel": compared.panel, "inherited": compared.inherited, "new": compared.new_violations(), "added": rows(&compared.added), "lost": compared.lost_violations(), "missing": rows(&compared.lost) });
     }
     written.picture = picture(&path);
     report["board"] = json!(path.display().to_string());

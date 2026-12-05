@@ -35,11 +35,12 @@ const SMALLEST_PIECE: f64 = 1e8;
 pub struct Panel {
     pub board: Board,
     pub project: ProjectFile,
+    pub rules: Option<String>,
     pub dropped: Vec<String>,
     pub notes: Vec<String>,
 }
 
-fn renamed(net: &str, number: usize) -> String {
+pub(super) fn renamed(net: &str, number: usize) -> String {
     if net.is_empty() {
         String::new()
     } else if let Some(rest) = net.strip_prefix("unconnected-(") {
@@ -350,5 +351,6 @@ pub fn build(sources: &[Source], spec: &Spec, plan: &Plan, beside: &Path) -> Res
     if !plan.scores.is_empty() {
         notes.push("V-score lines are drawn on User.Comments: send that layer to the fab with the Gerbers".to_string());
     }
-    Ok(Panel { board, project, dropped, notes })
+    let rules = super::rules::carry(sources, plan, &board, &project)?;
+    Ok(Panel { board, project, rules, dropped, notes })
 }

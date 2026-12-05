@@ -146,11 +146,16 @@ pub struct Compared {
     pub panel: usize,
     pub inherited: usize,
     pub added: Vec<Added>,
+    pub lost: Vec<Added>,
 }
 
 impl Compared {
     pub fn new_violations(&self) -> usize {
         self.added.iter().map(|added| added.count).sum()
+    }
+
+    pub fn lost_violations(&self) -> usize {
+        self.lost.iter().map(|lost| lost.count).sum()
     }
 }
 
@@ -164,11 +169,17 @@ fn violations(checked: &Checked, excluded: bool) -> Vec<Violation> {
     found.into_iter().filter(|violation| (excluded || !violation.excluded) && violation.severity(&examined.board.design) != Severity::Ignore).collect()
 }
 
+fn difference(code: DrcCode, count: usize, sample: &Violation) -> Added {
+    let message = if sample.message.is_empty() { code.title().to_string() } else { sample.message.clone() };
+    let example = format!("{message} at {} {} mm", millimetres(sample.position.x.into()), millimetres(sample.position.y.into()));
+    Added { title: code.title().to_string(), count, example }
+}
+
 pub fn compare_drc(panel: &Checked, sources: &[Checked]) -> Compared {
-    let mut expected: BTreeMap<DrcCode, usize> = BTreeMap::new();
+    let mut expected: BTreeMap<DrcCode, (usize, Violation)> = BTreeMap::new();
     for source in sources {
         for violation in violations(source, true) {
-            *expected.entry(violation.code).or_default() += source.copies as usize;
+            expected.entry(violation.code).or_insert_with(|| (0, violation.clone())).0 += source.copies as usize;
         }
     }
     let found = violations(panel, false);
@@ -177,14 +188,17 @@ pub fn compare_drc(panel: &Checked, sources: &[Checked]) -> Compared {
         counted.entry(violation.code).or_default().push(violation);
     }
     let mut compared = Compared { panel: found.len(), ..Compared::default() };
-    for (code, list) in counted {
-        let known = expected.get(&code).copied().unwrap_or(0);
+    for (&code, list) in &counted {
+        let known = expected.get(&code).map_or(0, |(count, _)| *count);
         compared.inherited += list.len().min(known);
         if list.len() > known {
-            let sample = list[list.len() - 1];
-            let message = if sample.message.is_empty() { code.title().to_string() } else { sample.message.clone() };
-            let example = format!("{message} at {} {} mm", millimetres(sample.position.x.into()), millimetres(sample.position.y.into()));
-            compared.added.push(Added { title: code.title().to_string(), count: list.len() - known, example });
+            compared.added.push(difference(code, list.len() - known, list[list.len() - 1]));
+        }
+    }
+    for (code, (known, sample)) in expected {
+        let kept = counted.get(&code).map_or(0, Vec::len);
+        if known > kept {
+            compared.lost.push(difference(code, known - kept, &sample));
         }
     }
     compared

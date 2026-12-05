@@ -19,8 +19,17 @@ fn sample(rounded: bool) -> Board {
     parse_board(&text).expect("the sample parses")
 }
 
+fn pair() -> Board {
+    let mut text = write_board(&sample(false));
+    text.truncate(text.rfind(')').expect("a closed board"));
+    for (net, y) in [("/USB_P", 113), ("/USB_N", 115)] {
+        text.push_str(&format!("(segment (start 116 {y}) (end 120 {y}) (width 0.25) (layer \"F.Cu\") (net \"{net}\"))"));
+    }
+    parse_board(&format!("{text})")).expect("the pair parses")
+}
+
 fn one(board: &Board, copies: u32) -> [Source<'_>; 1] {
-    [Source { name: "sample".to_string(), board, project: None, copies }]
+    [Source { name: "sample".to_string(), board, project: None, rules: None, copies }]
 }
 
 #[test]
@@ -78,9 +87,63 @@ fn rounded_boards_refuse_v_scores_and_keep_their_arcs_with_tabs() {
 fn a_mix_places_each_source_in_its_own_rows() {
     let first = sample(false);
     let second = sample(true);
-    let sources = [Source { name: "a".to_string(), board: &first, project: None, copies: 2 }, Source { name: "b".to_string(), board: &second, project: None, copies: 1 }];
+    let sources = [Source { name: "a".to_string(), board: &first, project: None, rules: None, copies: 2 }, Source { name: "b".to_string(), board: &second, project: None, rules: None, copies: 1 }];
     let plan = plan(&sources, &Spec { rails: Rails::Frame, ..Spec::default() }).expect("plans");
     assert_eq!(plan.placements.iter().map(|placement| placement.source).collect::<Vec<_>>(), [0, 0, 1]);
     assert_eq!(plan.material.outline_count(), 1);
     assert!(plan.problems.iter().all(|problem| problem.weight != Weight::Fail), "{:?}", plan.problems);
+}
+
+fn carried(board: &Board, copies: u32, rules: &str) -> Result<String, String> {
+    let sources = [Source { name: "sample".to_string(), board, project: None, rules: Some(rules), copies }];
+    let spec = Spec::default();
+    let found = plan(&sources, &spec).expect("plans");
+    build(&sources, &spec, &found, Path::new("sample.kicad_pcb")).map(|panel| panel.rules.expect("rules are carried")).map_err(|error| error.to_string())
+}
+
+fn ruled(condition: &str) -> String {
+    format!("(version 1)\n(rule \"r\"\n  (condition \"{condition}\")\n  (constraint track_width (min 1mm)))\n")
+}
+
+#[test]
+fn rules_follow_the_renamed_nets_and_references() {
+    let board = pair();
+    let same = "(version 1)\n# keep me\n(rule \"all\" (constraint track_width (min 0.1mm)))\n";
+    assert_eq!(carried(&board, 4, same), Ok(same.to_string()));
+    for (before, after) in [
+        ("A.NetName == 'GND'", "A.NetName == 'B*-GND'"),
+        ("A.NetName != '/SIG' && A.Type == 'Track'", "A.NetName != 'B*-/SIG' && A.Type == 'Track'"),
+        ("A.inDiffPair('/USB')", "A.inDiffPair('B*-/USB')"),
+        ("!A.inDiffPair('*')", "!A.inDiffPair('*')"),
+        ("A.memberOfFootprint('R1')", "A.memberOfFootprint('R1_*')"),
+        ("A.fromTo('R1-1', 'R1-*')", "A.fromTo('R1_*-1', 'R1_*-*')"),
+        ("A.NetName == 'nothing'", "A.NetName == 'nothing'"),
+    ] {
+        assert_eq!(carried(&board, 4, &ruled(before)), Ok(ruled(after)), "{before}");
+    }
+    for refused in ["A.Position_X > 10mm", "'GND' == A.NetName", "A.getField('Reference') == 'R1'", "A.newThing('x')"] {
+        let error = carried(&board, 4, &ruled(refused)).expect_err(refused);
+        assert!(error.contains("custom rule \"r\""), "{error}");
+    }
+}
+
+#[test]
+fn mixed_panels_merge_rules_that_stay_on_their_own_board() {
+    let (first, second) = (pair(), sample(false));
+    let sources = |a: &'static str, b: &'static str| {
+        [Source { name: "first".to_string(), board: &first, project: None, rules: Some(a), copies: 2 }, Source { name: "second".to_string(), board: &second, project: None, rules: Some(b), copies: 1 }]
+    };
+    let carried = |sources: [Source; 2]| {
+        let spec = Spec { columns: 3, ..Spec::default() };
+        let found = plan(&sources, &spec).expect("plans");
+        build(&sources, &spec, &found, Path::new("first.kicad_pcb")).map(|panel| panel.rules.expect("rules are carried")).map_err(|error| error.to_string())
+    };
+    let shared = "(rule \"both\" (constraint clearance (min 0.2mm)))";
+    let one: &str = Box::leak(format!("(version 1)\n{shared}\n(rule \"a\" (condition \"A.NetName == 'GND'\") (constraint track_width (min 1mm)))\n").into_boxed_str());
+    let two: &str = Box::leak(format!("(version 1)\n(rule \"b\" (condition \"A.NetName == 'GND'\") (constraint track_width (min 2mm)))\n{shared}\n").into_boxed_str());
+    let merged = carried(sources(one, two)).expect("merges");
+    let expected = "(version 1)\n(rule \"b\" (condition \"A.NetName == 'B3-GND'\") (constraint track_width (min 2mm)))\n(rule \"both\" (constraint clearance (min 0.2mm)))\n(rule \"a\" (condition \"(A.NetName == 'B1-GND' || A.NetName == 'B2-GND')\") (constraint track_width (min 1mm)))\n";
+    assert_eq!(merged, expected);
+    let error = carried(sources("(version 1)\n(rule \"wide\" (constraint track_width (min 1mm)))\n", "(version 1)\n")).expect_err("one board's general rule");
+    assert!(error.contains("\"wide\"") && error.contains("first"), "{error}");
 }

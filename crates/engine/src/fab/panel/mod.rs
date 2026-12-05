@@ -2,6 +2,7 @@ mod build;
 mod check;
 mod features;
 mod outline;
+mod rules;
 mod tabs;
 #[cfg(test)]
 mod tests;
@@ -96,6 +97,7 @@ pub struct Source<'a> {
     pub name: String,
     pub board: &'a Board,
     pub project: Option<&'a ProjectFile>,
+    pub rules: Option<&'a str>,
     pub copies: u32,
 }
 

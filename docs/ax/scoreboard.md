@@ -56,7 +56,7 @@ Each pass is one Kelvin-arm run of all 12 tasks with one more change in the bina
 | run9 | one-script note in `execute` | 8/8 | 1,214,950 | 183 | 4/4 | 270,700 | 70 | 2.97 |
 | KiCad (run1) | | 8/8 | 918,750 | 74 | 4/4 | 229,000 | 21 | 2.30 |
 
-Kelvin now passes every task. Cost-weighted, run9 is 1.32x KiCad on dev tasks (1.56x in run1) and 1.18x on held-out (1.35x). Most of that came from the save fix (run3); the six token items together are not separable from noise in single runs (dev 1.25 M -> 1.21 M, held-out 0.29 M -> 0.27 M).
+Kelvin passes every task in every pass from run3 on. Over the seven passes run3 to run9, its cost-weighted total is 1.26x to 1.53x KiCad's on dev tasks (median 1.34x; run1: 1.56x) and 1.09x to 1.46x on held-out tasks (median 1.18x; run1: 1.35x). The KiCad side is one run (run1), and its task 11 alone varied 1.83x between two runs, so these ratios carry that error too. run1 differs from run3 by three changes at once (the save fix, the stitching via size, and the refinements of `a19119978`), so the run1 to run3 step is not one change's effect, and the six token items together are not separable from noise in single runs.
 
 What the items changed, measured without an agent: `search` replies on the 48 recorded searches 226 KB -> 69 KB; the schema on every call 4,249 -> 2,463 tokens. In the transcripts, the context re-read on every call (system prompt plus tools) fell 15% (2.07 M -> 1.77 M over all 12 tasks, run5 against run9), and `search` results fell from 0.86 M (run1, dev) to about 0.3 M. Three things kept the totals from falling further:
 

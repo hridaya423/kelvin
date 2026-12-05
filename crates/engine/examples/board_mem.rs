@@ -358,6 +358,14 @@ fn clone_times(path: &str) {
     let target = board.footprints.iter().position(|fp| reference(fp) == "U21").unwrap_or(0);
     let track = board.tracks.len() / 2;
     let runs = 7;
+    let before = live();
+    let table = board.zone_triangulations.clone();
+    println!("zone triangulations clone holds {} B", live() - before);
+    drop(table);
+    let before = live();
+    let whole = (*board).clone();
+    println!("whole board clone holds {} B", live() - before);
+    drop(whole);
     println!("whole board: {}", timed(runs, || (*board).clone()));
     println!("footprints ({}): {}", board.footprints.len(), timed(runs, || board.footprints.clone()));
     println!("drawings ({}): {}", board.drawings.len(), timed(runs, || board.drawings.clone()));

@@ -66,6 +66,11 @@ pub fn split_view(s: &mut State) {
     split::follow(s);
 }
 
+pub fn split_board(s: &mut State) {
+    split_view(s);
+    s.set_view(View::Board);
+}
+
 pub fn split_full(s: &mut State) {
     split_view(s);
     split::full_width(s);

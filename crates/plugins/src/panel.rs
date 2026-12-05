@@ -277,10 +277,11 @@ pub(crate) fn write(engine: &mut Engine, reach: &Reach, written: &mut Outputs, a
     drop(sources);
     let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     panel.project.set("meta.filename", json!(name(&path.with_extension("kicad_pro"))));
+    panel.board = kelvin_engine::pcb::parse_board(&kelvin_engine::pcb::write_board(&panel.board)).map_err(|error| Failure::new("the panel cannot be made", OP, format!("it does not read back: {error}"), ""))?;
     panel.board.file_name = path.display().to_string();
     let mut files = vec![path.clone(), path.with_extension("kicad_pro")];
-    outputs::write(OP, &path, kelvin_engine::pcb::write_board(&panel.board).as_bytes())?;
-    outputs::write(OP, &path.with_extension("kicad_pro"), panel.project.write().as_bytes())?;
+    outputs::write_text(OP, &path, &kelvin_engine::pcb::write_board(&panel.board))?;
+    outputs::write_text(OP, &path.with_extension("kicad_pro"), &panel.project.write())?;
     if let Some(rules) = &panel.rules {
         outputs::write(OP, &path.with_extension("kicad_dru"), rules.as_bytes())?;
         files.push(path.with_extension("kicad_dru"));

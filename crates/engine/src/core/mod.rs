@@ -176,6 +176,7 @@ mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
+mod route_loans;
 mod route_steps;
 mod save;
 pub use save::LaterWrites;
@@ -1100,49 +1101,6 @@ impl Engine {
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
         self.route_stepped(name, note)
-    }
-
-    pub fn lend_route_tool(&mut self) -> Option<route_steps::RouteLoan> {
-        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
-        self.route.lend(board)
-    }
-
-    pub fn lend_route_start(&mut self) -> Option<route_steps::RouteLoan> {
-        let board = self.design.board.as_ref().map(|(_, board)| board.clone())?;
-        let inputs = self.router_inputs();
-        self.route.lend_new(board, inputs)
-    }
-
-    pub fn warm_route_tool(&mut self) {
-        let Some(board) = self.design.board.as_ref().map(|(_, board)| board.clone()) else { return };
-        let inputs = self.router_inputs();
-        self.route.warm(&board, inputs);
-    }
-
-    pub fn cool_route_tool(&mut self) {
-        self.route.cool();
-    }
-
-    fn router_inputs(&self) -> pcb_route::RouterInputs {
-        pcb_route::RouterInputs::of(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())
-    }
-
-    pub fn wait_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
-        let ran = self.route.waited()?;
-        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
-    }
-
-    pub fn route_generation(&self) -> u64 {
-        self.route.generation
-    }
-
-    pub fn route_lent(&self) -> bool {
-        self.route.lent.is_some()
-    }
-
-    pub fn take_route_back(&mut self) -> Option<Result<RouteStep, CommandError>> {
-        let ran = self.route.returned()?;
-        Some(ran.and_then(|note| self.route_stepped("route.move", note)))
     }
 
     fn route_stepped(&mut self, name: &str, note: Option<String>) -> Result<RouteStep, CommandError> {

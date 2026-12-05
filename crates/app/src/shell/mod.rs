@@ -984,7 +984,8 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
-        self.doc_board = None;
+        self.doc_board = opened.doc_board;
+        self.net_classes = opened.net_classes;
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
@@ -1295,9 +1296,8 @@ impl State {
         if let Some(change) = self.board_waiting.take() {
             self.rebuild_board(change);
         }
-        if self.rebuilding.is_none() {
-            tools::route::board_installed(self);
-        }
+        let settled = self.rebuilding.is_none();
+        tools::route::board_installed(self, settled);
     }
 
     pub(crate) fn refresh(&mut self, board: BoardChange) {
@@ -1364,8 +1364,8 @@ impl State {
             *old = fresh_sheets(old, schematic, engine.project.as_ref());
         }
         let paths = self.sheet_paths();
-        let components = if sheets { Vec::new() } else { std::mem::take(&mut self.doc.components) };
-        let built = built_document(engine, &paths, self.doc_board.as_deref().filter(|_| !sheets), components, &mut self.net_classes);
+        let (components, nets) = if sheets { (Vec::new(), Vec::new()) } else { (std::mem::take(&mut self.doc.components), std::mem::take(&mut self.doc.nets)) };
+        let built = built_document(engine, &paths, self.doc_board.as_deref().filter(|_| !sheets), components, nets, &mut self.net_classes);
         self.adopt_document(built);
         true
     }
@@ -2802,13 +2802,13 @@ fn board_change(engine: &Engine, diff: &Diff) -> BoardChange {
     ids.map_or(BoardChange::Whole, BoardChange::Items)
 }
 
-fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engine::pcb::board::Board>, components: Vec<model::ComponentEntry>, classes: &mut Option<model::NetClassCache>) -> (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>) {
+fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engine::pcb::board::Board>, components: Vec<model::ComponentEntry>, nets: Vec<model::NetEntry>, classes: &mut Option<model::NetClassCache>) -> (Document, Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>) {
     let board_now = engine.design().board_snapshot();
-    let kept = match (shown, &board_now) {
-        (Some(old), Some(new)) => model::kept_components(old, new, components),
-        _ => None,
+    let (kept, kept_nets) = match (shown, &board_now) {
+        (Some(old), Some(new)) => (model::kept_components(old, new, components), model::kept_nets(old, new, nets)),
+        _ => (None, None),
     };
-    (Document::from_engine_keeping(engine, paths, kept, classes), board_now)
+    (Document::from_engine_keeping(engine, paths, kept, kept_nets, classes), board_now)
 }
 
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {

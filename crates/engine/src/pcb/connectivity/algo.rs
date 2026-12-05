@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rayon::prelude::*;
 
@@ -190,7 +190,7 @@ pub struct ConnectivityAlgo {
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 
 #[derive(Default)]
-pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
+pub struct ZoneTriangulations(RwLock<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
 
 fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
     source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
@@ -202,7 +202,7 @@ fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
 
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
-        ZoneTriangulations(Mutex::new(self.0.lock().expect("no thread panics while it holds the zone triangulations").clone()))
+        ZoneTriangulations(RwLock::new(self.0.read().expect("no thread panics while it holds the zone triangulations").clone()))
     }
 }
 
@@ -220,7 +220,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.0;
     let cached = cache
-        .lock()
+        .read()
         .expect("no thread panics while it holds the zone triangulations")
         .get(&(zone, layer))
         .filter(|(source, _, _)| same_outlines(source, outlines))
@@ -231,7 +231,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapeP
     let mut poly = board.zones[zone].fill_poly_set(layer);
     poly.cache_triangulation(true, false);
     let entry = (Arc::new(poly), ZoneLayers::default());
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
+    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
     entry
 }
 
@@ -245,12 +245,12 @@ fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<Zo
 
 pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>) {
     let cache = &board.zone_triangulations.0;
-    if cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
+    if cache.read().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
         return;
     }
     let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
     poly.cache_triangulation(true, false);
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
+    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
 }
 
 fn is_teardrop(zone: &Zone) -> bool {

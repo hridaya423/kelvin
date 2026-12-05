@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use crate::geom::box2::Box2I;
 use crate::geom::shape::Shape;
@@ -124,7 +124,7 @@ pub struct RunCaches {
     generation: AtomicU64,
     zone_trees: Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>,
     narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
-    text_shapes: Mutex<HashMap<Kiid, Arc<TextShape>>>,
+    text_shapes: RwLock<HashMap<Kiid, Arc<TextShape>>>,
     zone_segments: Mutex<HashMap<(ItemId, Kiid, PcbLayerId), (Arc<ShapePolySet>, Arc<ZoneSegments>)>>,
 }
 
@@ -183,7 +183,7 @@ impl RunCaches {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
-        self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
+        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
         let live = |zone: ItemId| match zone {
             ItemId::Zone(index) => board.zones.get(index as usize),
             ItemId::FpZone { footprint, zone } => board.footprints.get(footprint as usize).and_then(|footprint| footprint.zones.get(zone as usize)),
@@ -194,7 +194,7 @@ impl RunCaches {
     }
 
     fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {
-        let cached = self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).get(&text.uuid).cloned();
+        let cached = self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).get(&text.uuid).cloned();
         if let Some(cached) = cached
             && cached.in_footprint == in_footprint
             && cached.max_error == max_error
@@ -207,7 +207,7 @@ impl RunCaches {
         let shape = Arc::new(draw());
         let used = AtomicU64::new(self.generation.load(Ordering::Relaxed));
         let entry = TextShape { text: text.clone(), shown, in_footprint, max_error, shape: shape.clone(), used };
-        self.text_shapes.lock().unwrap_or_else(PoisonError::into_inner).insert(text.uuid, Arc::new(entry));
+        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).insert(text.uuid, Arc::new(entry));
         shape
     }
 }

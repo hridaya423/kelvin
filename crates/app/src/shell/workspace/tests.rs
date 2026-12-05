@@ -671,3 +671,26 @@ fn a_tab_press_while_the_tab_is_busy_rings_and_says_why() {
     let toast = s.ui.toasts.last().expect("a toast says why");
     assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Not now", "A dialog is open in this tab. Close it first."));
 }
+
+#[test]
+fn the_update_toast_counts_unlinked_footprints_apart_from_changes() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "unlink"));
+    s.set_view(View::Board);
+    sync::poll(&mut s, 0.0);
+    let symbol = |s: &State, reference: &str| s.doc.components.iter().find(|component| component.reference == reference).map(|component| component.symbols[0].id).unwrap();
+    let c2 = symbol(&s, "C2");
+    s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [c2.to_string()] }) });
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
+    for now in [1.0, 2.0, 3.0] {
+        sync::poll(&mut s, now);
+    }
+    assert_eq!(sync::pending(&s), 2, "{:?}", s.sync.changes);
+    sync::apply(&mut s);
+    let toast = s.ui.toasts.last().unwrap();
+    assert_eq!(toast.detail, "1 change applied as one step, and 1 footprint without a symbol loses its link. Undo reverts all of it.");
+    for now in [4.0, 5.0, 6.0] {
+        sync::poll(&mut s, now);
+    }
+    assert_eq!(sync::pending(&s), 0, "{:?}", s.sync.changes);
+}

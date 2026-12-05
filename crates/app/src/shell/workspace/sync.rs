@@ -32,6 +32,7 @@ pub struct Sync {
     options: Map<String, Value>,
     replaces: bool,
     adds: bool,
+    unlinks: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,6 +72,7 @@ pub struct Checked {
     pub problem: Option<String>,
     pub replaces: bool,
     pub adds: bool,
+    pub unlinks: usize,
 }
 
 fn group(groups: &mut Vec<(Kind, String, Change)>, kind: Kind, message: String, reference: Option<&str>) {
@@ -136,6 +138,7 @@ pub fn changes_of(answer: &Value) -> Checked {
         group(&mut groups, Kind::Danger, message, None);
     }
     for orphan in answer["orphans"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        checked.unlinks += 1;
         group(&mut groups, Kind::Notice, format!("{orphan} has no symbol now: it stays on the board with its tracks, unlinked."), Some(orphan));
     }
     groups.sort_by_key(|(kind, _, _)| *kind);
@@ -155,10 +158,11 @@ fn take_result(s: &mut State, result: Result<Value, String>) {
     match result {
         Ok(answer) => {
             let checked = changes_of(&answer);
-            (s.sync.changes, s.sync.problem, s.sync.replaces, s.sync.adds) = (checked.changes, checked.problem, checked.replaces, checked.adds);
+            (s.sync.changes, s.sync.problem, s.sync.replaces, s.sync.adds, s.sync.unlinks) = (checked.changes, checked.problem, checked.replaces, checked.adds, checked.unlinks);
         }
         Err(error) => {
             s.sync.changes.clear();
+            s.sync.unlinks = 0;
             s.sync.problem = Some(error);
         }
     }
@@ -238,12 +242,23 @@ pub fn apply(s: &mut State) {
     if checking(s) {
         return;
     }
-    let count = pending(s);
+    let unlinks = s.sync.unlinks;
+    let count = pending(s).saturating_sub(unlinks);
     let before = s.engine.as_ref().map(Engine::revision);
     s.engine_call(Call { command: COMMAND.into(), args: Value::Object(options) });
     if s.engine.as_ref().map(Engine::revision) != before {
         s.sync.open = false;
-        s.toast("Board updated from the schematic", format!("{count} {} applied as one step. Undo reverts all of them.", if count == 1 { "change" } else { "changes" }), false);
+        s.toast("Board updated from the schematic", applied_words(count, unlinks), false);
+    }
+}
+
+fn applied_words(count: usize, unlinks: usize) -> String {
+    let changes = format!("{count} {}", if count == 1 { "change" } else { "changes" });
+    match (count, unlinks) {
+        (_, 0) => format!("{changes} applied as one step. Undo reverts all of them."),
+        (0, 1) => "1 footprint without a symbol loses its link. Undo reverts it.".to_owned(),
+        (0, many) => format!("{many} footprints without a symbol lose their link. Undo reverts all of it."),
+        (_, unlinks) => format!("{changes} applied as one step, and {}. Undo reverts all of it.", if unlinks == 1 { "1 footprint without a symbol loses its link".to_owned() } else { format!("{unlinks} footprints without a symbol lose their link") }),
     }
 }
 

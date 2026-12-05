@@ -132,7 +132,11 @@ fn natives(s: &State) -> Vec<Runnable> {
         return Vec::new();
     }
     let listed = s.native.listed().map(|plugin| {
-        let meta = if plugin.scope == kelvin_plugins::Scope::Project { "Project plugin" } else { "Plugin" };
+        let meta = match plugin.scope {
+            kelvin_plugins::Scope::Project => "Project plugin",
+            kelvin_plugins::Scope::User => "Plugin",
+            kelvin_plugins::Scope::BuiltIn => "Built-in",
+        };
         Runnable { target: Target::Native(plugin.manifest.id.clone()), label: plugin.manifest.name.clone(), name: None, meta: meta.to_owned() }
     });
     let broken = s.native.broken().iter().map(|broken| Runnable { target: Target::Native(broken.id.clone()), label: broken.id.clone(), name: None, meta: "Plugin with an error".to_owned() });

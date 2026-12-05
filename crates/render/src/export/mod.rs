@@ -5,6 +5,7 @@ mod gltf;
 mod materials;
 mod mesh;
 mod pcb3d;
+mod picture;
 mod quat;
 mod raster;
 mod sanitize;
@@ -21,6 +22,7 @@ use kelvin_engine::project::Project;
 use serde_json::json;
 
 pub use pcb3d::{pcb3d, Pcb3dSummary};
+pub use picture::{studio_picture, Shot};
 
 use gltf::{Document, Node};
 use materials::Materials;

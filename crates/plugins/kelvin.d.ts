@@ -77,6 +77,47 @@ type Place = string | [number, number];
 /** One row of kelvin.find; the fields depend on the kind, such as ref, value, x, y, side for parts (mm). */
 type Row = Record<string, string | number | boolean>;
 
+/**
+ * kelvin.export: file outputs. Each writes inside the project folder, needs files.write, and writes nothing
+ * in a preview. Paths are relative to the project folder. A run that writes files lists them in its reply.
+ */
+interface KelvinExport {
+  /** kelvin.export.fab: Gerbers, drill files, zip, BOM, placement file, preflight sheet (with a 3D view) and report for a board house: "jlcpcb", "pcbway" or "oshpark". */
+  fab(options: { house: string; smd_only?: boolean; drc?: boolean; refill?: boolean; view3d?: boolean; folder?: string }): { house: string; folder: string; files: string[]; bom_lines: number; placements: number; passed: number; warnings: number; failed: number; problems: { level: "warn" | "fail"; check: string; detail: string }[] };
+  /** kelvin.export.ibom: one offline HTML assembly view with its BOM. */
+  ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
+  /** kelvin.export.model: a binary glTF (.glb) or a .pcb3d archive of the board. */
+  model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
+}
+
+/**
+ * kelvin.parts: parts into the project library libs/kelvin-parts. The files are written at once, undo does
+ * not remove them, and a preview writes nothing.
+ */
+interface KelvinParts {
+  /** LCSC search, exact part numbers first. Needs network. */
+  search(query: string, limit?: number): { total: number; exact: boolean; parts: { number: string; mpn: string; manufacturer: string; package: string; stock: number }[]; stale: boolean };
+  /** Symbol, footprint and 3D model of one LCSC part. Needs network and files.write. */
+  import(options: { number: string; replace?: boolean }): any;
+  /**
+   * The pin table and land pattern of a datasheet PDF as a part spec: SOIC and SOT-23 packages, from TI
+   * board layouts, Microchip land pattern tables and suggested pad layout tables. Needs files.read. Check
+   * spec.pins before create.
+   */
+  datasheet(options: { file: string; package?: string; mpn?: string }): { spec: any; package: string; pin_table_page: number; land_pattern_page: number; body_page: number | null; notes: string[] };
+  /** Draws a part spec (`kelvin lib create-part --help` lists the fields). Needs files.write. */
+  create(options: { spec: any; replace?: boolean }): { symbol_id: string; footprint_id: string; verification: any; notes: string[] };
+}
+
+/** A panel of boards in grid order. Sizes and places are in internal units (nm). */
+interface KelvinPanelOptions {
+  /** Defaults: 1 row of 2 columns, "tabs", rails "top-bottom". */
+  rows?: number; columns?: number; separation?: "tabs" | "v-score"; rails?: "none" | "top-bottom" | "left-right" | "frame";
+  rail?: number; gap?: number; tabs?: number; tabWidth?: number; biteDrill?: number; bitePitch?: number;
+  fiducials?: boolean; tooling?: number; quarters?: number; alternate?: boolean; house?: string;
+  also?: string; alsoCopies?: number; output?: string; replace?: boolean; drc?: boolean;
+}
+
 declare namespace kelvin {
 
   /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
@@ -164,7 +205,32 @@ declare namespace kelvin {
 
     /** For each point, the filled copper zones that cover it, one entry per net and layer. */
     function zonesAt(points: [number, number][]): { net: string; layer: string }[][];
+
+    /** The copper zones of a net, one per distinct outline. */
+    function pours(net: string): { id: string; name: string; layers: string[] }[];
+
+    /**
+     * Where board.stitch_vias would try a via, without running DRC: places are [x, y, fits] in nm.
+     * Along the board edge for net, or along the outline of the zone id.
+     */
+    function stitchPlan(options: { net?: string; zone?: string; spacing?: number; offset?: number; diameter?: number; drill?: number }): { places: [number, number, boolean][]; diameter: number; drill: number; offset: number; clearance: number };
   }
+
+  const blender: {
+    /**
+     * Writes a studio lighting and camera script beside a model and, when Blender is installed, renders it in
+     * the background (render) or opens Blender with it (open). Needs files.write and programs.open.
+     */
+    open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string };
+  };
+
+  const parts: KelvinParts;
+
+  /** Panels: plan returns the geometry and the mechanical problems; write saves <board>-panel.kicad_pcb with its project, runs DRC and compares it with the boards it holds. */
+  const panel: {
+    plan(options?: KelvinPanelOptions): { panel: [number, number, number, number]; size: [number, number]; boards: { source: number; rings: [number, number][][]; box: [number, number, number, number] }[]; rails: [number, number, number, number][]; tabs: { box: [number, number, number, number]; bites: [number, number][] }[]; material: [number, number][][]; scores: [number, number][][]; fiducials: [number, number][]; tooling: [number, number][]; biteDrill: number; toolingDrill: number; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
+    write(options: KelvinPanelOptions): { board: string; files: string[]; size: [number, number]; notes: string[]; dropped: string[]; drc?: { panel: number; inherited: number; new: number; added: { title: string; count: number; example: string }[]; lost: number; missing: { title: string; count: number; example: string }[] }; problems: { level: "error" | "warn"; text: string; at?: [number, number] }[] };
+  };
 
   function log(...values: any[]): void;
 }

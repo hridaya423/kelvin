@@ -648,6 +648,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(s.ui.marquee.map(|m| marquee(s, m)));
     out.extend(tools::overlay(s));
     out.extend(super::autoplace::overlay(s));
+    out.extend(super::plugins::overlay(s));
     out
 }
 

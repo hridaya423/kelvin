@@ -1,16 +1,25 @@
+use std::path::{Path, PathBuf};
+
 use kelvin_plugins::{ParamKind, Runtime, Scope};
-use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, row, spacer, text, text_input};
+use rune::{Color, Cursor, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
 use super::super::chrome::{self, Weight, surface};
 use super::super::keymap::Action;
 use super::super::{State, inspector};
 use super::params::Field;
+use crate::project_manager::files;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const NAME_W: f32 = 112.0;
 const UNIT_W: f32 = 20.0;
 const RUN: &str = "plugin-run";
+const WRITTEN: usize = 5;
+const SEGMENT_PAD: f32 = 8.0;
+const SEGMENT_GAP: f32 = 2.0;
+const SEGMENT_CHARACTER: f32 = 6.5;
+const OUTCOME_H: f32 = 280.0;
+const ASSEMBLY: &str = "ibom";
 
 fn field_key(at: usize) -> String {
     format!("plugin-field{at}")
@@ -18,6 +27,15 @@ fn field_key(at: usize) -> String {
 
 impl State {
     pub fn open_plugin(&mut self, id: &str, tx: &mut Tx) {
+        if id == ASSEMBLY && self.native.plugin(id).is_some_and(|plugin| plugin.scope == Scope::BuiltIn) {
+            self.open_assembly(tx);
+            return;
+        }
+        self.open_plugin_form(id, tx);
+    }
+
+    pub(super) fn open_plugin_form(&mut self, id: &str, tx: &mut Tx) {
+        self.close_assembly();
         let panel = super::Panel::of(&self.native, id, self.native.panel.as_ref().filter(|panel| panel.id == id));
         let first = panel.fields.iter().position(|field| field.param.kind != ParamKind::Bool).or_else(|| (!panel.fields.is_empty()).then_some(0));
         let direct = panel.fields.is_empty() && panel.said.is_none();
@@ -60,6 +78,32 @@ impl State {
         });
         if let Some(next) = next {
             field.text = rune::TextEdit::new(next);
+        }
+    }
+
+    fn browse_field(&mut self, at: usize, tx: &mut Tx) {
+        let Some(panel) = self.native.panel.as_ref() else { return };
+        let Some(field) = panel.fields.get(at) else { return };
+        let plugin = panel.id.clone();
+        let name = field.param.name.clone();
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone()).filter(|dir| !dir.as_os_str().is_empty());
+        let mut options = FileDialogOptions { title: field.param.title(), directory, ..FileDialogOptions::default() };
+        if !field.param.extensions.is_empty() {
+            let extensions: Vec<&str> = field.param.extensions.iter().map(String::as_str).collect();
+            options = options.filter(field.param.title(), &extensions);
+        }
+        tx.open_file(options, move |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
+            if let Ok(Some(chosen)) = result {
+                s.fill_field(&plugin, &name, &chosen);
+            }
+        });
+    }
+
+    fn fill_field(&mut self, plugin: &str, name: &str, chosen: &Path) {
+        let Some(panel) = self.native.panel.as_mut().filter(|panel| panel.id == plugin) else { return };
+        if let Some(field) = panel.fields.iter_mut().find(|field| field.param.name == name) {
+            field.text = rune::TextEdit::new(chosen.display().to_string());
+            panel.said = None;
         }
     }
 
@@ -134,11 +178,11 @@ fn control_key(s: &mut State, at: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn input(at: usize, field: &Field, c: &Colors) -> El {
-    let placeholder = match field.param.kind {
+    let placeholder: &str = match field.param.kind {
         ParamKind::Ref => "Selection",
         ParamKind::Net => "Net name",
         ParamKind::Layer => "Layer name",
-        _ => "",
+        _ => &field.param.zero,
     };
     let figure = matches!(field.param.kind, ParamKind::LengthMm | ParamKind::Int);
     let input = text_input(&field.text, if figure { ty::FIGURE } else { ty::MONO })
@@ -177,7 +221,7 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         let pick = choice.clone();
         row().key(format!("plugin-choice{at}-{index}"))
             .h(22.0)
-            .px(8.0)
+            .px(SEGMENT_PAD)
             .items_center()
             .radius(radius::TIP)
             .fill(if on { c.active } else { Color::TRANSPARENT })
@@ -191,14 +235,18 @@ fn segments(at: usize, field: &Field, c: &Colors) -> El {
         .grow(1.0)
         .min_w(0.0)
         .flex_wrap()
-        .justify_end()
-        .gap(2.0)
+        .gap(SEGMENT_GAP)
         .radius(radius::TIP)
         .focusable(true)
         .role("radiogroup")
         .label(format!("{}: {}", field.param.title(), field.text.text))
         .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
         .children(parts)
+}
+
+fn fits_beside(choices: &[String]) -> bool {
+    let room = inspector::WIDTH - NAME_W - 4.0 * space::ROW_PAD;
+    choices.iter().map(|choice| choice.chars().count() as f32 * SEGMENT_CHARACTER + 2.0 * SEGMENT_PAD + SEGMENT_GAP).sum::<f32>() <= room
 }
 
 fn field_row(at: usize, field: &Field, c: &Colors) -> El {
@@ -218,10 +266,19 @@ fn field_row(at: usize, field: &Field, c: &Colors) -> El {
             .on_key(move |s: &mut State, ev, tx| control_key(s, at, ev, tx))
             .child(label(0.0).grow(1.0))
             .child(inspector::switch(Some(field.on), c)),
-        ParamKind::Choice => base.child(label(NAME_W)).child(segments(at, field, c)),
+        ParamKind::Choice if fits_beside(&field.param.choices) => base.child(label(NAME_W)).child(segments(at, field, c).justify_end()),
+        ParamKind::Choice => col().px(space::ROW_PAD).py(4.0).gap(4.0).child(row().child(label(0.0).grow(1.0))).child(row().ml(-SEGMENT_PAD).child(segments(at, field, c))),
         kind => {
             let unit = matches!(kind, ParamKind::LengthMm | ParamKind::Int).then(|| text(if kind == ParamKind::LengthMm { "mm" } else { "" }).font(ty::LABEL).color(c.ink_muted).w(UNIT_W));
-            base.child(label(NAME_W)).child(input(at, field, c)).children(unit)
+            let browse = (kind == ParamKind::File).then(|| {
+                chrome::icon_button(c, format!("plugin-browse{at}"), &glyphs::FOLDER, space::ROW_H, false)
+                    .focusable(true)
+                    .role("button")
+                    .label(format!("Choose the {}", name.to_lowercase()))
+                    .help("Choose a file")
+                    .on_press_tx(move |s: &mut State, tx| s.browse_field(at, tx))
+            });
+            base.child(label(NAME_W)).child(input(at, field, c)).children(unit).children(browse)
         }
     }
 }
@@ -278,10 +335,11 @@ fn report(s: &State, c: &Colors) -> Option<El> {
         return Some(block.child(line("Stopped. The design is as it was.".into(), c.ink_muted, ty::LABEL)));
     }
     let Some(failure) = &said.failure else {
-        if said.lines.is_empty() {
+        if said.summary.is_empty() && said.lines.is_empty() && said.files.is_empty() {
             return Some(block.child(line("The run finished with no changes.".into(), c.ink_muted, ty::LABEL)));
         }
-        return Some(block.children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))));
+        let picture = said.picture.as_ref().map(|picture| row().key("plugin-picture").pb(4.0).child(el().w_full().radius(radius::TIP).border(0.5, c.edge).pixels(picture).role("img").label("The result of the run")));
+        return Some(block.children(said.summary.iter().map(|words| line(words.clone(), c.ink, ty::LABEL))).children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(picture));
     };
     let untrusted = failure.error == "plugin not trusted";
     let mut letters = failure.error.chars();
@@ -306,6 +364,44 @@ fn report(s: &State, c: &Colors) -> Option<El> {
     )
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+fn link(key: String, words: String, target: PathBuf, c: &Colors) -> El {
+    row()
+        .key(key)
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .focusable(true)
+        .role("button")
+        .help(target.display().to_string())
+        .on_press(move |_: &mut State| files::launch(&target))
+        .child(text(words).font(ty::LABEL).color(c.accent).truncate())
+}
+
+fn written(found: &[PathBuf], c: &Colors) -> Option<El> {
+    let folder = found.first()?.parent()?.to_path_buf();
+    let names = found.iter().take(WRITTEN).map(|path| row().child(text(file_name(path)).font(ty::MONO).color(c.ink).truncate()));
+    let more = found.len().saturating_sub(WRITTEN);
+    let openable = found.iter().find(|path| path.extension().is_some_and(|extension| extension == "html")).or_else(|| found.iter().find(|path| path.extension().is_some_and(|extension| extension == "png")));
+    let open = openable.map(|path| link("plugin-open-file".into(), format!("Open {}", file_name(path)), path.clone(), c));
+    Some(
+        col().key("plugin-written")
+            .gap(2.0)
+            .pt(4.0)
+            .child(row().child(text(if found.len() == 1 { "Wrote 1 file".to_string() } else { format!("Wrote {} files", found.len()) }).font(ty::LABEL_STRONG).color(c.ink)))
+            .children(names)
+            .children((more > 0).then(|| row().child(text(format!("and {more} more")).font(ty::LABEL).color(c.ink_muted))))
+            .child(col().pt(4.0).ml(-space::ROW_PAD).items_start().children(open).child(link("plugin-open-folder".into(), "Open folder".into(), folder, c))),
+    )
+}
+
 fn footer(s: &State, known: bool, c: &Colors) -> El {
     let foot = row().px(8.0).py(8.0).gap(8.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
     let status = |words: String| row().pl(4.0).child(text(words).font(ty::FIGURE).color(c.ink_muted));
@@ -325,8 +421,12 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
     let (name, kind, description) = match plugin {
         Some(plugin) => {
             let language = if plugin.manifest.runtime == Runtime::Python { "Python" } else { "JavaScript" };
-            let scope = if plugin.scope == Scope::Project { "Project" } else { "User" };
-            (plugin.manifest.name.clone(), format!("{scope} plugin \u{b7} {language}"), plugin.manifest.description.clone())
+            let kind = match plugin.scope {
+                Scope::BuiltIn => "Built into Kelvin".to_string(),
+                Scope::Project => format!("Project plugin \u{b7} {language}"),
+                Scope::User => format!("User plugin \u{b7} {language}"),
+            };
+            (plugin.manifest.name.clone(), kind, plugin.manifest.description.clone())
         }
         None => (panel.id.clone(), "Plugin".to_string(), String::new()),
     };
@@ -357,19 +457,30 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
             .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
             .children(panel.fields.iter().enumerate().map(|(at, field)| col().key(format!("plugin-row{at}")).child(field_row(at, field, c)).children(selection_hint(s, field, c)).children(suggestions(s, at, c))))
     });
+    let body = col()
+        .key("plugin-body")
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(24.0)
+        .children(about)
+        .children(fields);
+    let outcome = report(s, c)
+        .or_else(|| super::preview::block(s, c))
+        .map(|outcome| col().key("plugin-outcome").max_h(OUTCOME_H).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(outcome));
     Some(
         surface(c)
             .key("plugin")
             .w(inspector::WIDTH)
             .shrink()
+            .min_h(0.0)
             .clip_rounded(radius::PANEL)
             .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
             .role("region")
             .label(format!("Plugin {name}"))
             .child(head)
-            .children(about)
-            .children(fields)
-            .children(report(s, c))
+            .child(body)
+            .children(outcome)
             .child(footer(s, plugin.is_some(), c)),
     )
 }

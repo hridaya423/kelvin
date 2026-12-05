@@ -15,6 +15,14 @@ pub enum Permission {
     SchematicWrite,
     #[serde(rename = "project.write")]
     ProjectWrite,
+    #[serde(rename = "files.read")]
+    FilesRead,
+    #[serde(rename = "files.write")]
+    FilesWrite,
+    #[serde(rename = "network")]
+    Network,
+    #[serde(rename = "programs.open")]
+    ProgramsOpen,
 }
 
 impl Permission {
@@ -25,6 +33,10 @@ impl Permission {
             Permission::SchematicRead => "schematic.read",
             Permission::SchematicWrite => "schematic.write",
             Permission::ProjectWrite => "project.write",
+            Permission::FilesRead => "files.read",
+            Permission::FilesWrite => "files.write",
+            Permission::Network => "network",
+            Permission::ProgramsOpen => "programs.open",
         }
     }
 }
@@ -34,8 +46,8 @@ pub struct Permissions(Vec<Permission>);
 
 impl Permissions {
     pub fn all() -> Permissions {
-        use Permission::{BoardRead, BoardWrite, ProjectWrite, SchematicRead, SchematicWrite};
-        Permissions(vec![BoardRead, BoardWrite, SchematicRead, SchematicWrite, ProjectWrite])
+        use Permission::{BoardRead, BoardWrite, FilesRead, FilesWrite, Network, ProgramsOpen, ProjectWrite, SchematicRead, SchematicWrite};
+        Permissions(vec![BoardRead, BoardWrite, SchematicRead, SchematicWrite, ProjectWrite, FilesRead, FilesWrite, Network, ProgramsOpen])
     }
 
     pub fn of(list: &[Permission]) -> Permissions {
@@ -97,6 +109,9 @@ const SCHEMATIC_GROUPS: &[&str] = &[
 ];
 
 pub fn reads(query: &str) -> Option<Permission> {
+    if query == "part.search" {
+        return Some(Permission::Network);
+    }
     let group = query.split('.').next().unwrap_or_default();
     if BOARD_GROUPS.contains(&group) {
         Some(Permission::BoardRead)

@@ -1,5 +1,6 @@
 pub mod check;
 pub mod create;
+pub mod datasheet;
 pub mod easyeda;
 pub mod fetch;
 mod footprint;
@@ -18,7 +19,7 @@ mod tests;
 use std::fmt;
 use std::path::PathBuf;
 
-pub use create::{CreateReport, create_part, parse_spec, spec_help};
+pub use create::{CreateReport, PlannedPart, create_part, parse_spec, plan_part, spec_help};
 pub use fetch::Fetcher;
 pub use import::{ImportOptions, ImportReport, PlannedImport, Prepared, Supply, commit_import, import_part, plan_import, prepare_import};
 pub use jlc::{PartData, SearchResult, search};
@@ -69,6 +70,7 @@ pub enum PartError {
     NoProject(PathBuf),
     Library { path: PathBuf, message: String },
     Spec(String),
+    Datasheet(String),
 }
 
 impl fmt::Display for PartError {
@@ -87,6 +89,7 @@ impl fmt::Display for PartError {
             PartError::NoProject(dir) => write!(f, "{} holds no KiCad project (.kicad_pro); open or name a project folder", dir.display()),
             PartError::Library { path, message } => write!(f, "{}: {message}", path.display()),
             PartError::Spec(message) => write!(f, "part spec: {message}"),
+            PartError::Datasheet(message) => write!(f, "datasheet: {message}"),
         }
     }
 }

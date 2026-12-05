@@ -118,7 +118,7 @@ mod tests {
         let file = root.join("trust.json");
         std::fs::remove_file(&file).ok();
         let manifest = Manifest::parse("id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        let mut plugin = Plugin { manifest, dir: dir.clone(), scope: Scope::Project, source: String::new(), stamp: Default::default() };
+        let mut plugin = Plugin { manifest, dir: dir.clone(), scope: Scope::Project, source: String::new(), preview: None, stamp: Default::default() };
         assert!(check_in(&file, &plugin).unwrap_err().cause.contains("came with the project"));
         trust_in(&file, &dir).unwrap();
         check_in(&file, &plugin).unwrap();

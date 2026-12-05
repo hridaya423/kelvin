@@ -3506,6 +3506,27 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-failed", plugins::scenes::failed),
     ("plugin-proposal-sheet", plugins::scenes::sheet),
     ("plugin-running", plugins::scenes::running),
+    ("plugin-stitch-preview", plugins::scenes::stitch_preview),
+    ("plugin-panel-preview", plugins::scenes::panel_preview),
+    ("plugin-panel-scored", plugins::scenes::panel_scored),
+    ("plugin-panel-written", plugins::scenes::panel_written),
+    ("plugin-fab-written", plugins::scenes::fab_written),
+    ("plugin-part-form", plugins::scenes::part_form),
+    ("assembly", plugins::scenes::assembly),
+    ("assembly-search", plugins::scenes::assembly_search),
+    ("assembly-nothing", plugins::scenes::assembly_nothing),
+    ("plugin-panel-preview-dark", |s| {
+        plugins::scenes::panel_preview(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("plugin-fab-written-dark", |s| {
+        plugins::scenes::fab_written(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
+    ("assembly-dark", |s| {
+        plugins::scenes::assembly(s);
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("plugin-proposal-dark", |s| {
         plugins::scenes::proposal(s);
         s.show_appearance_of_app(crate::theme::Appearance::Cold);

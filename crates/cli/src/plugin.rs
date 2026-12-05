@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::kiid::Kiid;
-use kelvin_plugins::{FILE_NAME, Failure, Invocation, Mode, Plugin, Registry, Runner, Runtime, Scope, Test, listing, outcome};
+use kelvin_plugins::{FILE_NAME, Failure, Invocation, Mode, Plugin, Registry, Runner, Runtime, Scope, Test, listing, outcome, scope_of};
 use serde_json::{Map, Value, json};
 
 use crate::strip::Camera;
@@ -15,9 +15,11 @@ const USAGE: &str = "usage: kelvin plugin <command>
       [--param NAME=VALUE]... [--select R1,C*] [--png OUT.png]
   run PLUGIN --board FILE                   run on a design and save it
       [--param NAME=VALUE]... [--select R1,C*] [--preview]
+  preview PLUGIN --board FILE               the live preview of a plugin that has one, drawn over the board
+      [--param NAME=VALUE]... [--png OUT.png]
   trust DIR                                 let a Python plugin of a project run
   api                                       the TypeScript declarations of the script API
-PLUGIN is a plugin folder or the id of an installed plugin.";
+PLUGIN is a plugin folder or the id of an installed or built-in plugin.";
 
 pub struct Tested {
     pub report: Value,
@@ -25,27 +27,41 @@ pub struct Tested {
     pub passed: bool,
 }
 
-pub fn test(runner: &mut Runner, dir: &Path, board: &Path, params: &Map<String, Value>, selection: &[String]) -> Result<Tested, Failure> {
+pub fn test(runner: &mut Runner, plugin: &Plugin, board: &Path, params: &Map<String, Value>, selection: &[String]) -> Result<Tested, Failure> {
     let mut before = None;
-    let run = kelvin_plugins::test(runner, dir, board, params, selection, |engine| {
+    let mut previewed = None;
+    let run = kelvin_plugins::test(runner, plugin, board, params, selection, |engine| {
         before = Camera::of(engine).and_then(|camera| camera.picture(engine).map(|picture| (camera, picture, crate::strip::boxes(engine))));
     })?;
+    if plugin.preview.is_some() {
+        let mut engine = open(board)?;
+        let shown = runner.preview(&mut engine, plugin, params, selection)?;
+        previewed = Some((crate::strip::preview(&engine, &shown), shown));
+    }
     let Test { plugin, engine, outcome: ran, drc, erc, .. } = &run;
     let changed: Vec<Kiid> = ran.diff.added.iter().chain(&ran.diff.modified).filter_map(|change| Kiid::parse(&change.id)).collect();
     let schematic_sheet = ran.diff.added.iter().chain(&ran.diff.modified).chain(&ran.diff.removed).find_map(|change| {
         let design = engine.design();
         design.documents().into_iter().find(|doc| matches!(doc, DocId::Screen(_)) && design.name(*doc) == change.document)
     });
-    let png = match (schematic_sheet, ran.result.is_ok() && !ran.diff.is_empty()) {
+    let pair = match (schematic_sheet, ran.result.is_ok() && !ran.diff.is_empty()) {
         (_, false) => None,
         (Some(sheet), true) => crate::strip::sheet_pair(&open(board)?, engine, sheet, &changed),
-        (None, true) => before.and_then(|(camera, picture, old)| camera.picture(engine).map(|after| camera.compare(picture, after, &old, &crate::strip::boxes(engine), &ran.diff))),
+        (None, true) => before.as_ref().and_then(|(camera, picture, old)| camera.picture(engine).map(|after| camera.compare(picture.clone(), after, old, &crate::strip::boxes(engine), &ran.diff))),
     };
+    let overlay = previewed.as_ref().and_then(|(png, _)| png.clone());
+    let png = crate::strip::compose(
+        pair,
+        &[("Preview, before the run", overlay), ("What the run produced", ran.outputs.picture.clone())],
+    )?;
     let new_errors = [drc, erc].into_iter().flatten().any(|delta| delta.rules.iter().any(|rule| rule.severity == "error" && rule.after > rule.before));
     let passed = ran.result.is_ok() && !new_errors;
     let mut report = outcome(ran);
     report["plugin"] = json!(format!("{} {}", plugin.manifest.id, plugin.manifest.version));
     report["passed"] = json!(passed);
+    if let Some((_, shown)) = &previewed {
+        report["preview"] = json!({ "shapes": shown.shapes.len(), "facts": shown.facts, "problems": shown.problems });
+    }
     for (name, delta) in [("drc", drc), ("erc", erc)] {
         if let Some(delta) = delta {
             let rules: Vec<Value> = delta.rules.iter().map(|rule| json!(rule)).collect();
@@ -63,12 +79,12 @@ fn open(board: &Path) -> Result<Engine, Failure> {
     Engine::open(board).map_err(|error| Failure::new("cannot open the design", board.display().to_string(), error.to_string(), ""))
 }
 
-pub fn find(argument: &str, project: Option<&Path>) -> Result<PathBuf, Failure> {
+pub fn find(argument: &str, project: Option<&Path>) -> Result<Plugin, Failure> {
     let path = Path::new(argument);
     if path.join(FILE_NAME).is_file() {
-        return Ok(path.to_path_buf());
+        return Plugin::load(path, scope_of(path));
     }
-    Ok(Registry::new(project).get(argument)?.dir.clone())
+    Ok(Registry::new(project).get(argument)?.clone())
 }
 
 #[derive(Default)]
@@ -154,8 +170,8 @@ fn command(args: &[String]) -> Result<Ran, String> {
         }
         "test" => {
             let board = board()?;
-            let dir = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
-            let mut tested = test(&mut Runner::default(), &dir, &board, &options.params, &options.select).map_err(said)?;
+            let plugin = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
+            let mut tested = test(&mut Runner::default(), &plugin, &board, &options.params, &options.select).map_err(said)?;
             if let Some(png) = &tested.png {
                 let id = tested.report["plugin"].as_str().unwrap_or("plugin").split(' ').next().unwrap_or("plugin").to_string();
                 let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{id}.png")));
@@ -166,11 +182,10 @@ fn command(args: &[String]) -> Result<Ran, String> {
         }
         "run" => {
             let board = board()?;
-            let dir = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
-            let plugin = Plugin::load(&dir, kelvin_plugins::scope_of(&dir)).map_err(said)?;
+            let plugin = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
             let mut engine = open(&board).map_err(said)?;
             let mode = if options.preview { Mode::Preview } else { Mode::Apply };
-            let invocation = Invocation { params: &options.params, selection: &options.select, callable: Vec::new(), mode, limits: None };
+            let invocation = Invocation { params: &options.params, selection: &options.select, callable: Vec::new(), mode, limits: None, external: true };
             let ran = Runner::default().run(&mut engine, &plugin, invocation).map_err(said)?;
             let mut report = outcome(&ran);
             if ran.result.is_ok() && !options.preview && !ran.diff.is_empty() {
@@ -178,6 +193,19 @@ fn command(args: &[String]) -> Result<Ran, String> {
                 report["saved"] = json!(written.iter().map(|path| path.display().to_string()).collect::<Vec<_>>());
             }
             Ok(Ran { stdout: text(&report), code: i32::from(ran.result.is_err()) })
+        }
+        "preview" => {
+            let board = board()?;
+            let plugin = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
+            let mut engine = open(&board).map_err(said)?;
+            let shown = Runner::default().preview(&mut engine, &plugin, &options.params, &options.select).map_err(said)?;
+            let mut report = json!({ "shapes": shown.shapes.len(), "facts": shown.facts, "problems": shown.problems });
+            if let Some(png) = crate::strip::preview(&engine, &shown) {
+                let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{}-preview.png", plugin.manifest.id)));
+                std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
+                report["picture"] = json!(path.display().to_string());
+            }
+            ok(text(&report))
         }
         _ => Err(format!("unknown command {name}\n{USAGE}")),
     }

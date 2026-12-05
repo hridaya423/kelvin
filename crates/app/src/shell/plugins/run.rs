@@ -51,8 +51,9 @@ impl State {
         let selection = self.selected_references();
         let callable = self.native.callable();
         self.settle_tools();
+        let external = self.opens_programs();
         let Some(engine) = self.engine.as_mut() else { return };
-        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None };
+        let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None, external };
         match self.native.runner.start(engine, &plugin, invocation) {
             Ok(session) => {
                 let name = plugin.manifest.name.clone();
@@ -166,7 +167,14 @@ impl State {
                 }
                 match parked {
                     Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, report),
-                    None if ran.result.is_ok() => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
+                    None if ran.result.is_ok() => match ran.outputs.files.first().and_then(|written| written.path.parent()) {
+                        Some(folder) => {
+                            let count = ran.outputs.files.len();
+                            let files = if count == 1 { "1 file".to_string() } else { format!("{count} files") };
+                            self.toast(format!("{} wrote {files}", run.title), format!("In {}", folder.display()), false)
+                        }
+                        None => self.toast(format!("{} changed nothing", run.title), "The design is as it was.", false),
+                    },
                     None => {}
                 }
             }

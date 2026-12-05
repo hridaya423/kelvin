@@ -215,10 +215,10 @@ pub fn callable(registry: &Registry) -> Vec<Plugin> {
     registry.plugins().into_iter().filter(|plugin| plugin.manifest.mounts.contains(&Mount::Mcp)).cloned().collect()
 }
 
-pub fn tested_folder(registry: &Registry, args: &PluginArgs, out: Out) -> Result<PathBuf, String> {
+pub fn tested(registry: &Registry, args: &PluginArgs, out: Out) -> Result<Plugin, String> {
     match &args.dir {
-        Some(dir) => Ok(dir.clone()),
-        None => Ok(registry.get(args.id().map_err(|error| refused(out, error))?).map_err(said(out))?.dir.clone()),
+        Some(dir) => Plugin::load(dir, scope_of(dir)).map_err(said(out)),
+        None => Ok(registry.get(args.id().map_err(|error| refused(out, error))?).map_err(said(out))?.clone()),
     }
 }
 
@@ -232,8 +232,8 @@ pub fn open_design(engine: Option<&Engine>, out: Out) -> Result<(PathBuf, bool),
     Ok((design.file(*doc).to_path_buf(), !engine.modified().is_empty()))
 }
 
-pub fn test(runner: &mut Runner, dir: &Path, board: &Path, unsaved: bool, args: &PluginArgs, out: Out) -> Result<Reply, String> {
-    let tested = plugin::test(runner, dir, board, &args.params, &args.selection).map_err(said(out))?;
+pub fn test(runner: &mut Runner, found: &Plugin, board: &Path, unsaved: bool, args: &PluginArgs, out: Out) -> Result<Reply, String> {
+    let tested = plugin::test(runner, found, board, &args.params, &args.selection).map_err(said(out))?;
     let mut report = tested.report;
     if unsaved {
         report["note"] = json!("the open design has unsaved changes; the test used the files on disk");
@@ -273,6 +273,7 @@ pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value) 
     let engine = engine.ok_or_else(|| refused(out, AxError::new(Fault::NoDesign, None, "no design is open", "open {path: \"board.kicad_pro\"} opens one")))?;
     let mut script = Script::agent(args.code);
     script.callable = callable;
+    script.external = true;
     script.limits = Limits::agent();
     let ran = kelvin_plugins::run(engine, script, if args.preview { Mode::Preview } else { Mode::Apply });
     answer(&ran, args.preview, out).map(|text| Reply { text, images: Vec::new() })
@@ -290,18 +291,18 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
             Ok(text(made))
         }
         Action::Test => {
-            let dir = tested_folder(plugins.refresh(project), &args, out)?;
+            let found = tested(plugins.refresh(project), &args, out)?;
             let (board, unsaved) = match &args.board {
                 Some(board) => (board.clone(), false),
                 None => open_design(engine.as_deref(), out)?,
             };
-            test(&mut plugins.runner, &dir, &board, unsaved, &args, out)
+            test(&mut plugins.runner, &found, &board, unsaved, &args, out)
         }
         Action::Run => {
             let registry = plugins.refresh(project);
             let (found, callable) = (runnable(registry, &args, out)?, callable(registry));
             let engine = engine.as_deref_mut().ok_or_else(|| refused(out, AxError::new(Fault::NoDesign, None, "no design is open", "open {path: \"board.kicad_pro\"} opens one")))?;
-            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None };
+            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None, external: kelvin_plugins::asks_to_open(&args.params) };
             let ran = plugins.runner.run(engine, &found, invocation).map_err(said(out))?;
             answer(&ran, args.preview, out).map(text)
         }

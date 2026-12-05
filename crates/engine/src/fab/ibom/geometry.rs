@@ -122,9 +122,18 @@ fn pad(pad: &Pad, marked: &[&str], max_error: i32) -> Option<Value> {
     Some(value)
 }
 
-pub fn pads(board: &Board, footprint: &Footprint) -> Vec<Value> {
+fn marked_pads(footprint: &Footprint) -> Vec<&str> {
     let numbers: BTreeSet<&str> = footprint.pads.iter().map(|item| item.number.as_str()).collect();
-    let marked = if footprint.pads.len() > 1 { marked_numbers(&numbers) } else { Vec::new() };
+    if footprint.pads.len() > 1 { marked_numbers(&numbers) } else { Vec::new() }
+}
+
+pub fn pin_one(footprint: &Footprint) -> Vec<V2> {
+    let marked = marked_pads(footprint);
+    footprint.pads.iter().filter(|pad| marked.contains(&pad.number.as_str())).map(|pad| pad.pos).collect()
+}
+
+pub fn pads(board: &Board, footprint: &Footprint) -> Vec<Value> {
+    let marked = marked_pads(footprint);
     footprint.pads.iter().filter_map(|item| pad(item, &marked, board.design.max_error)).collect()
 }
 

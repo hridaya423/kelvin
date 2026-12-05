@@ -97,6 +97,25 @@ fn within_board_minimums(design: &BoardDesignSettings, (diameter, drill): (i32, 
     (diameter.max(design.vias_min_size).max(drill + 2 * design.vias_min_annular_width), drill)
 }
 
+fn meets_minimums(design: &BoardDesignSettings, size: (i32, i32)) -> bool {
+    within_board_minimums(design, size) == size
+}
+
+fn predefined_via_sizes(board: &Board, project: Option<&ProjectFile>) -> Vec<(i32, i32)> {
+    let listed: Vec<(i32, i32)> = match project {
+        Some(project) => project.board_design_settings().via_dimensions.iter().map(|size| ((size.diameter * 1e6).round() as i32, (size.drill * 1e6).round() as i32)).collect(),
+        None => board.legacy.via_dimensions.clone(),
+    };
+    listed.into_iter().filter(|&(diameter, drill)| diameter > 0 && drill > 0).collect()
+}
+
+fn default_size(design: &BoardDesignSettings, class: (i32, i32), predefined: &[(i32, i32)]) -> (i32, i32) {
+    if meets_minimums(design, class) {
+        return class;
+    }
+    predefined.iter().copied().find(|&size| meets_minimums(design, size)).unwrap_or_else(|| within_board_minimums(design, class))
+}
+
 fn refill(board: &mut Board, setting: &Setting) {
     if setting.teardrops {
         crate::pcb::zone_fill::fill_board_zones(board, setting.path);
@@ -216,7 +235,7 @@ fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
 pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Stitched, FabError> {
     let design = BoardDesignSettings::load(setting.project, board);
     let nets = NetSettings::load(setting.project, &board.legacy);
-    let (diameter, drill) = request.size.unwrap_or_else(|| within_board_minimums(&design, class_size(&nets, board.net_name(request.net))));
+    let (diameter, drill) = request.size.unwrap_or_else(|| default_size(&design, class_size(&nets, board.net_name(request.net)), &predefined_via_sizes(board, setting.project)));
     if drill <= 0 || diameter <= drill {
         return Err(FabError::Invalid(format!("a via of diameter {diameter} nm needs a smaller drill than {drill} nm")));
     }
@@ -291,6 +310,28 @@ mod tests {
         assert_eq!(blamed(&vias, &[&own, &far], 1_450_000), BTreeSet::from([0]));
         assert_eq!(blamed(&vias, &[&far], 1_450_000), BTreeSet::from([1]));
         assert_eq!(blamed(&vias, &[&own, &beside], 1_450_000), BTreeSet::from([0, 1]));
+    }
+
+    fn corpus_default_size(demo: &str, name: &str, minimum_diameter: Option<i32>) -> (i32, i32) {
+        let dir = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos").join(demo);
+        let engine = crate::core::Engine::open(&dir.join(format!("{name}.kicad_pcb"))).unwrap();
+        let project = ProjectFile::parse(&std::fs::read_to_string(dir.join(format!("{name}.kicad_pro"))).unwrap()).unwrap();
+        let board = engine.design().pcb();
+        let mut design = BoardDesignSettings::load(Some(&project), board);
+        if let Some(minimum) = minimum_diameter {
+            design.vias_min_size = minimum;
+        }
+        let class = class_size(&NetSettings::load(Some(&project), &board.legacy), "GND");
+        default_size(&design, class, &predefined_via_sizes(board, Some(&project)))
+    }
+
+    #[test]
+    fn a_default_via_below_the_board_minimums_gives_way_to_the_first_predefined_size_that_meets_them() {
+        assert_eq!(corpus_default_size("multichannel", "multichannel_mixer", None), (1_500_000, 600_000));
+        assert_eq!(corpus_default_size("pic_programmer", "pic_programmer", None), (1_600_000, 600_000));
+        assert_eq!(corpus_default_size("stickhub", "StickHub", None), (500_000, 300_000));
+        assert_eq!(corpus_default_size("stickhub", "StickHub", Some(550_000)), (600_000, 400_000));
+        assert_eq!(corpus_default_size("stickhub", "StickHub", Some(700_000)), (700_000, 300_000));
     }
 
     #[test]

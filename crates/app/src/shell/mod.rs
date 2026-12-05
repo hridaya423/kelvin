@@ -4075,11 +4075,13 @@ Produce PCB")),
     ("proposal", propose_move),
     ("agent-bar", agentbar::scenes::bar),
     ("agent-bar-empty", agentbar::scenes::empty),
+    ("agent-bar-no-project", agentbar::scenes::no_project),
     ("agent-ghost", agentbar::scenes::ghost),
     ("agent-bar-waiting", agentbar::scenes::waiting),
     ("agent-ghost-added", agentbar::scenes::added),
     ("agent-ghost-removed", agentbar::scenes::removed),
     ("agent-ghost-stale", agentbar::scenes::stale),
+    ("agent-ghost-stale-unplaced", agentbar::scenes::stale_before_the_ghost),
     ("agent-bar-dark", |s| {
         agentbar::scenes::bar(s);
         s.show_appearance_of_app(crate::theme::Appearance::Cold);
@@ -5096,8 +5098,6 @@ Produce PCB")),
     ("3d-dark-lab", |s| turned_3d(s, &[Action::V3dLightingDarkLab])),
     ("3d-warm-desk", |s| turned_3d(s, &[Action::V3dLightingWarmDesk])),
     ("3d-capture", |s| turned_3d(s, &[Action::V3dCaptureStill])),
-    ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
-    ("3d-export-dialog", |s| {
     ("3d-capture-progress", |s| {
         turned_3d(s, &[]);
         s.capture_scene(viewer3d::studio::Shot::Turntable, 37, false);
@@ -5110,6 +5110,8 @@ Produce PCB")),
         turned_3d(s, &[]);
         s.capture_scene(viewer3d::studio::Shot::Turntable, 71, true);
     }),
+    ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-export-dialog", |s| {
         s.run(Action::View3d);
         s.viewer3d.camera.window_size = [1200, 700];
         s.open_export_dialog();

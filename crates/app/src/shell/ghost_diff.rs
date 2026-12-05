@@ -14,7 +14,7 @@ use rune::{El, LineCap, Shape, canvas, el, row, text};
 
 use super::tools::{board as board_tool, screen};
 use super::{State, View};
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{motion, radius, size, space, text as ty};
 
 const ARC_STEPS: usize = 16;
 const CIRCLE_STEPS: usize = 20;
@@ -296,6 +296,11 @@ fn drc_jobs(engine: &mut Engine, calls: &[Call], bounds: Box2I) -> Result<(Check
     Ok((before, after?))
 }
 
+fn unplaced_top() -> f32 {
+    let below_strip = space::TOOL_STRIP_TOP + space::CONTROL + space::STRIP_GAP;
+    rune::memo::layout("proposal").map_or(below_strip, |[_, y, _, h]| (y + h + space::BUTTON_GAP).max(below_strip))
+}
+
 fn to_screen(s: &State, at: V2) -> [f32; 2] {
     screen(s, board_tool::mirror(s, at))
 }
@@ -444,15 +449,13 @@ pub fn overlay(s: &State) -> Vec<El> {
                 .child(text(format!("{} {:.2} mm", now.label, moved)).font(ty::MICRO).color(c.accent_ink)),
         );
     }
-    if let (Some(words), Some(bounds)) = (ghost.stale.clone().map(|cause| format!("No longer applies: {cause}")).or_else(|| ghost.words()), ghost.bounds()) {
-        let (a, b) = (to_screen(s, bounds.origin()), to_screen(s, bounds.end()));
-        let corner = [a[0].min(b[0]), a[1].min(b[1])];
+    if let Some(words) = ghost.stale.clone().map(|cause| format!("No longer applies: {cause}")).or_else(|| ghost.words()) {
         let bad = ghost.stale.is_some() || matches!(&ghost.drc, Drc::Delta { new, .. } if !new.is_empty());
-        out.push(
-            super::chrome::lifted(
-                row().key("ghost-drc")
-                .pin(Some(corner[0].round().max(BADGE_EDGE)), Some((corner[1] - space::ROW_H - space::STRIP_GAP).round().max(BADGE_EDGE)), None, None)
+        let banner = super::chrome::lifted(
+            row().key("ghost-drc")
                 .h(space::ROW_H)
+                .max_w(size::POPOVER_W)
+                .min_w(0.0)
                 .px(space::ROW_PAD)
                 .gap(6.0)
                 .items_center()
@@ -462,11 +465,52 @@ pub fn overlay(s: &State) -> Vec<El> {
                 .transition(motion::at_once())
                 .role("status")
                 .label(words.clone())
-                .child(el().size(6.0, 6.0).radius(radius::FULL).fill(if bad { c.error } else { c.accent }))
-                .child(text(words).font(ty::LABEL).color(c.ink)),
-                c,
-            ),
+                .help(words.clone())
+                .child(el().size(size::DOT, size::DOT).radius(radius::FULL).fill(if bad { c.error } else { c.accent }))
+                .child(text(words).font(ty::LABEL).color(c.ink).truncate().min_w(0.0)),
+            c,
         );
+        out.push(match ghost.bounds() {
+            Some(bounds) => {
+                let (a, b) = (to_screen(s, bounds.origin()), to_screen(s, bounds.end()));
+                let corner = [a[0].min(b[0]), a[1].min(b[1])];
+                banner.pin(Some(corner[0].round().max(BADGE_EDGE)), Some((corner[1] - space::ROW_H - space::STRIP_GAP).round().max(BADGE_EDGE)), None, None)
+            }
+            None => row()
+                .key("ghost-drc-row")
+                .pin(Some(space::EDGE), Some(unplaced_top()), Some(space::EDGE), None)
+                .justify_center()
+                .transition(motion::at_once())
+                .child(banner),
+        });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use crate::shell::layout_tests::runtime;
+    use crate::shell::{State, open};
+
+    #[test]
+    fn a_proposal_that_went_stale_before_it_was_drawn_still_says_why() {
+        let mut rt = runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            let path = crate::test_ref::demo_for("ghost-stale", "pic_programmer/pic_programmer.kicad_pro");
+            s.install(open::open(Path::new(path), s.look(), None).unwrap());
+            s.manager.shown = false;
+            crate::shell::agentbar::scenes::stale_before_the_ghost(s);
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let ghost = rt.state.agents.ghost.as_ref().expect("the stale ghost");
+        assert!(ghost.stale.is_some() && ghost.bounds().is_none());
+        let said = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("ghost-drc")).expect("the banner is on screen");
+        assert_eq!(said.label.as_deref(), Some("No longer applies: U2 no longer exists"));
+        let [x, y, width, height] = said.rect;
+        assert!(width > 0.0 && height > 0.0 && x >= 0.0 && x + width <= 1440.0 && y + height <= 900.0, "{:?}", said.rect);
+    }
 }

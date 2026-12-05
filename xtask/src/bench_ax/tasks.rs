@@ -220,16 +220,30 @@ fn only_footprint_lines_differ(before: &str, after: &str, footprint: &str) -> bo
     before.len() == after.len() && before.iter().zip(&after).all(|(old, new)| old == new || (new.trim_start().starts_with("(property \"Footprint\"") && new.contains(footprint)))
 }
 
+// Forced by KiCad 10.0.8: `kicad-cli sch upgrade` leaves out the root sheet's (embedded_fonts no), which eeschema's save writes.
+const ROOT_EMBEDDED_FONTS: &str = "\t(embedded_fonts no)";
+
+fn without_root_embedded_fonts(text: &str) -> String {
+    text.split_inclusive('\n').filter(|line| line.trim_end() != ROOT_EMBEDDED_FONTS).collect()
+}
+
 fn sheets_back_annotated(checking: &Checking) -> Verdict {
-    let changed: Vec<&str> = ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"]
-        .into_iter()
-        .filter(|sheet| {
-            let read = |dir: &Path| fs::read_to_string(dir.join(sheet)).unwrap_or_default();
-            !only_footprint_lines_differ(&read(&checking.seeded), &read(checking.work), SWAP_FOOTPRINT)
-        })
-        .collect();
-    let detail = if changed.is_empty() { "unchanged, or only C6's footprint field set to the new footprint".to_string() } else { format!("changed beyond C6's footprint field: {}", changed.join(", ")) };
-    Verdict::new("schematic", changed.is_empty(), detail)
+    let sheets = ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"];
+    let read = |dir: &Path, sheet: &str| fs::read_to_string(dir.join(sheet)).unwrap_or_default();
+    let changed = |dir: &Path, upgraded: bool| -> Vec<&str> {
+        let text = |dir: &Path, sheet: &str| if upgraded { without_root_embedded_fonts(&read(dir, sheet)) } else { read(dir, sheet) };
+        sheets.into_iter().filter(|sheet| !only_footprint_lines_differ(&text(dir, sheet), &text(checking.work, sheet), SWAP_FOOTPRINT)).collect()
+    };
+    let from_seed = changed(&checking.seeded, false);
+    if from_seed.is_empty() {
+        return Verdict::new("schematic", true, "unchanged, or only C6's footprint field set to the new footprint");
+    }
+    let run = oracle::Run { project: &checking.seeded, rules: None, scratch: &checking.scratch, label: "upgraded-sheets", kept: None };
+    match oracle::upgraded_sheets(&sheets, &run) {
+        Ok(upgraded) if changed(&upgraded, true).is_empty() => Verdict::new("schematic", true, "KiCad's upgrade of the sheets, with only C6's footprint field set to the new footprint"),
+        Ok(upgraded) => Verdict::new("schematic", false, format!("changed beyond C6's footprint field, also against KiCad's upgrade of each sheet: {}", changed(&upgraded, true).join(", "))),
+        Err(reason) => Verdict::new("schematic", false, format!("changed beyond C6's footprint field: {}; {reason}", from_seed.join(", "))),
+    }
 }
 
 const SWAP_LIBRARY: (&str, &str) = ("Capacitor_THT.pretty", "C_Disc_D7.5mm_W5.0mm_P5.00mm.kicad_mod");

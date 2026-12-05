@@ -137,6 +137,19 @@ pub fn render_top(board_file: &str, at: &Run) -> Result<PathBuf, String> {
     if out.exists() { Ok(out) } else { Err(format!("kicad-cli pcb render ended with {code} and wrote no picture")) }
 }
 
+pub fn upgraded_sheets(sheets: &[&str], at: &Run) -> Result<PathBuf, String> {
+    let copy = copy_project(at.project, at.scratch, at.label)?;
+    for sheet in sheets {
+        let mut command = crate::kicad_cli::command();
+        command.args(["sch", "upgrade", "--force"]).arg(copy.join(sheet)).stdout(Stdio::null()).stderr(Stdio::null());
+        let code = crate::oracle_run::run_child(&mut command, LIMIT)?;
+        if code != 0 {
+            return Err(format!("kicad-cli sch upgrade of {sheet} ended with {code}"));
+        }
+    }
+    Ok(copy)
+}
+
 pub fn pin_nets(nets: &Nets) -> BTreeMap<(String, String), String> {
     nets.iter().flat_map(|(name, nodes)| nodes.iter().map(move |node| (node.clone(), name.clone()))).collect()
 }

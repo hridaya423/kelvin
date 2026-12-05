@@ -140,3 +140,8 @@ Before the timed runs: no other lane builds on the PC, KiCad's 3D models are com
 ## Log
 
 - 2026-12-04 16:01: the Mac disk filled (567 MB free; `target-ax` 8.4 GB, `target-smooth` 7.2 GB, `target-flagship` 6.9 GB, `target-agentbar` 6.6 GB). My release build of `kelvin` failed with "No space left on device"; I stopped my processes. Free space recovered to 5 GB, under the 12 GB floor of `lane-cargo`, so no Mac build until it recovers.
+- 2026-12-05 00:55: merged `v02` (one conflict, `ax/mod.rs` save reply: v02 added `warning`, this lane `upgraded`; both kept). On the merged tree (PC): `ax::reference` 2 passed, `cli::tests` 18 passed, `session` 2 passed, `bench_ax` 5 passed, `xtask comments` 0 forbidden, `kicad-cli-check` 0 places, `cargo check -p kelvin-cli -p kelvin-plugins --all-targets` clean.
+
+## State
+
+Done: harness, 12 tasks with validated checks, run1 (both arms, all pass), refinements from dev tasks, run2 (refined Kelvin on held-out, all pass), scoreboard. Remaining for the benchmark phase: the three-repeat timed runs (command above). Open for other lanes: the Windows wording of `python_reloads_edits_and_a_lost_worker_changes_nothing`, and a differential-pair router (`board.route_diff_pair`).

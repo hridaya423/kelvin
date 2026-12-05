@@ -5098,6 +5098,18 @@ Produce PCB")),
     ("3d-capture", |s| turned_3d(s, &[Action::V3dCaptureStill])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
     ("3d-export-dialog", |s| {
+    ("3d-capture-progress", |s| {
+        turned_3d(s, &[]);
+        s.capture_scene(viewer3d::studio::Shot::Turntable, 37, false);
+    }),
+    ("3d-capture-still", |s| {
+        turned_3d(s, &[]);
+        s.capture_scene(viewer3d::studio::Shot::Still, 0, false);
+    }),
+    ("3d-capture-cancelling", |s| {
+        turned_3d(s, &[]);
+        s.capture_scene(viewer3d::studio::Shot::Turntable, 71, true);
+    }),
         s.run(Action::View3d);
         s.viewer3d.camera.window_size = [1200, 700];
         s.open_export_dialog();

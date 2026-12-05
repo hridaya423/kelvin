@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PLOT_SETTINGS, LayerFlags};
 use kelvin_engine::project::user_settings_dir;
@@ -10,11 +12,14 @@ use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
 use kelvin_render::model3d::turntable::turntable_camera;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
+use rune::{El, row, text};
 use serde_json::{Value, json};
 
 use super::Viewer3d;
 use crate::shell::State;
+use crate::shell::chrome::{Weight, button_if, pill};
 use crate::shell::keymap::Action;
+use crate::theme::{motion, size as sizes, space, text as ty};
 
 const FILE: &str = "kelvin.json";
 pub const STILL_SIZE: (u32, u32) = (3840, 2160);
@@ -97,9 +102,44 @@ pub enum Shot {
     Turntable,
 }
 
+#[derive(Clone, Default)]
+struct Watch {
+    done: Arc<AtomicU32>,
+    cancel: Arc<AtomicBool>,
+    waker: Option<rune::Waker>,
+}
+
+impl Watch {
+    fn done(&self) -> u32 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn advance(&self) {
+        self.done.fetch_add(1, Ordering::Relaxed);
+        if let Some(wake) = &self.waker {
+            wake();
+        }
+    }
+}
+
+type Taken = Result<Option<String>, String>;
+
 pub struct Capture {
     pub shot: Shot,
-    result: Option<Receiver<Result<String, String>>>,
+    watch: Watch,
+    seen: u32,
+    result: Option<Receiver<Taken>>,
+    blocks: bool,
+}
+
+impl Capture {
+    fn waiting(shot: Shot) -> Capture {
+        Capture { shot, watch: Watch::default(), seen: 0, result: None, blocks: false }
+    }
 }
 
 fn preset_of(action: Action) -> Option<Preset> {
@@ -152,41 +192,83 @@ pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
     (((width * scale).round() as u32).max(1), ((height * scale).round() as u32).max(1))
 }
 
-fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, dir: &Path, stem: &str) -> Result<String, String> {
+fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, dir: &Path, stem: &str, watch: &Watch) -> Taken {
     let mut camera = job.camera;
     camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
     let make = || job.instances.clone();
     if shot == Shot::Still {
+        if watch.cancelled() {
+            return Ok(None);
+        }
         let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Clear, selection: job.selection };
         headless.draw(&job.scene, &view, &make);
+        let png = encode_png(&headless.rgba(), size);
+        if watch.cancelled() {
+            return Ok(None);
+        }
         let path = free_path(dir, &format!("{stem}-studio"), "png");
-        std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
-        return Ok(path.display().to_string());
+        std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
+        return Ok(Some(path.display().to_string()));
     }
     camera = turntable_camera(camera, job.scene.bounds_min, job.scene.bounds_max, TURNTABLE_FRAMES);
     let folder = free_path(dir, &format!("{stem}-turntable"), "frames");
-    std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    for frame in 0..TURNTABLE_FRAMES {
+    let mut ffmpeg = std::process::Command::new("ffmpeg");
+    ffmpeg
+        .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
+        .arg(folder.join(format!("{stem}-%04d.png")))
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+        .arg(folder.join(format!("{stem}.mp4")))
+        .stdin(std::process::Stdio::null());
+    quiet(&mut ffmpeg);
+    turntable(&folder, stem, watch, ffmpeg, |frame| {
         if frame > 0 {
             camera.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);
         }
         let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Studio, selection: job.selection };
         headless.draw(&job.scene, &view, &make);
+        encode_png(&headless.rgba(), size)
+    })
+}
+
+fn turntable(folder: &Path, stem: &str, watch: &Watch, encoder: std::process::Command, mut draw: impl FnMut(u32) -> Vec<u8>) -> Taken {
+    let named = |error: std::io::Error| format!("{}: {error}", folder.display());
+    std::fs::create_dir(folder).map_err(named)?;
+    for frame in 0..TURNTABLE_FRAMES {
+        if watch.cancelled() {
+            std::fs::remove_dir_all(folder).map_err(named)?;
+            return Ok(None);
+        }
         let path = folder.join(format!("{stem}-{:04}.png", frame + 1));
-        std::fs::write(&path, encode_png(&headless.rgba(), size)).map_err(|error| format!("{}: {error}", path.display()))?;
+        std::fs::write(&path, draw(frame)).map_err(|error| format!("{}: {error}", path.display()))?;
+        watch.advance();
     }
-    let pattern = folder.join(format!("{stem}-%04d.png"));
-    let mp4 = folder.join(format!("{stem}.mp4"));
-    let mut ffmpeg = std::process::Command::new("ffmpeg");
-    ffmpeg
-        .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
-        .arg(&pattern)
-        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
-        .arg(&mp4)
-        .stdin(std::process::Stdio::null());
-    quiet(&mut ffmpeg);
-    let encoded = ffmpeg.status().is_ok_and(|status| status.success());
-    Ok(if encoded { mp4.display().to_string() } else { folder.display().to_string() })
+    match encode(encoder, watch) {
+        Some(true) => Ok(Some(folder.join(format!("{stem}.mp4")).display().to_string())),
+        Some(false) => Ok(Some(folder.display().to_string())),
+        None => {
+            std::fs::remove_dir_all(folder).map_err(named)?;
+            Ok(None)
+        }
+    }
+}
+
+fn encode(mut encoder: std::process::Command, watch: &Watch) -> Option<bool> {
+    if watch.cancelled() {
+        return None;
+    }
+    let Ok(mut child) = encoder.spawn() else { return Some(false) };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status.success()),
+            Ok(None) if watch.cancelled() => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => return Some(false),
+        }
+    }
 }
 
 impl Viewer3d {
@@ -217,7 +299,7 @@ impl Viewer3d {
 }
 
 enum Launch {
-    Started(Receiver<Result<String, String>>),
+    Started(Receiver<Taken>, Watch),
     Wait,
     Failed(&'static str),
 }
@@ -271,7 +353,21 @@ impl State {
             self.toast("Studio capture", "A capture is still running.", false);
             return;
         }
-        self.viewer3d.capture = Some(Capture { shot, result: None });
+        self.viewer3d.capture = Some(Capture::waiting(shot));
+    }
+
+    pub fn cancel_studio_capture(&mut self) {
+        let Some(capture) = &self.viewer3d.capture else { return };
+        if capture.result.is_some() {
+            capture.watch.cancel.store(true, Ordering::Relaxed);
+            return;
+        }
+        self.viewer3d.capture = None;
+        self.capture_cancelled();
+    }
+
+    fn capture_cancelled(&mut self) {
+        self.toast("Capture cancelled", "Nothing was written.", false);
     }
 
     fn launch_studio_capture(&mut self, shot: Shot) -> Launch {
@@ -289,19 +385,18 @@ impl State {
         let headless = gpu.offscreen(size);
         let job = Job { scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color() };
         let (send, result) = channel();
-        let waker = self.waker.clone();
+        let watch = Watch { waker: self.waker.clone(), ..Watch::default() };
+        let seen = watch.clone();
         let started = std::thread::Builder::new().name("kelvin-studio-capture".into()).spawn(move || {
-            let _ = send.send(shoot(job, headless, size, shot, &dir, &stem));
-            if let Some(waker) = waker {
+            let _ = send.send(shoot(job, headless, size, shot, &dir, &stem, &seen));
+            if let Some(waker) = &seen.waker {
                 waker();
             }
         });
         if started.is_err() {
             return Launch::Failed("The capture thread could not start.");
         }
-        let what = if shot == Shot::Still { "a 4K picture" } else { "a turntable of 120 frames" };
-        self.toast("Studio capture", format!("Rendering {what}\u{2026}"), false);
-        Launch::Started(result)
+        Launch::Started(result, watch)
     }
 
     pub fn take_studio_capture(&mut self) -> bool {
@@ -318,7 +413,7 @@ impl State {
                 return false;
             }
             match self.launch_studio_capture(shot) {
-                Launch::Started(result) => self.viewer3d.capture = Some(Capture { shot, result: Some(result) }),
+                Launch::Started(result, watch) => self.viewer3d.capture = Some(Capture { shot, watch, seen: 0, result: Some(result), blocks: rune::is_headless() }),
                 Launch::Wait => return false,
                 Launch::Failed(reason) => {
                     self.viewer3d.capture = None;
@@ -327,27 +422,165 @@ impl State {
             }
             return true;
         }
-        let Some(result) = &self.viewer3d.capture.as_ref().and_then(|capture| capture.result.as_ref()) else { return false };
-        let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
+        let Some(capture) = &mut self.viewer3d.capture else { return false };
+        let Some(result) = &capture.result else { return false };
+        let received = if capture.blocks { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
         let outcome = match received {
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => {
+                let done = capture.watch.done();
+                return std::mem::replace(&mut capture.seen, done) != done;
+            }
             Err(TryRecvError::Disconnected) => Err("The capture stopped before it finished.".to_owned()),
             Ok(outcome) => outcome,
         };
         self.viewer3d.capture = None;
         match (outcome, shot) {
-            (Ok(path), Shot::Still) => self.toast("Picture saved", path, false),
-            (Ok(path), Shot::Turntable) => self.toast("Turntable saved", path, false),
+            (Ok(Some(path)), Shot::Still) => self.toast("Picture saved", path, false),
+            (Ok(Some(path)), Shot::Turntable) => self.toast("Turntable saved", path, false),
+            (Ok(None), _) => self.capture_cancelled(),
             (Err(message), _) => self.toast("Studio capture failed", message, false),
         }
         true
     }
+
+    pub fn capture_scene(&mut self, shot: Shot, done: u32, cancelling: bool) {
+        let (send, result) = channel();
+        std::mem::forget(send);
+        let watch = Watch { done: Arc::new(AtomicU32::new(done)), cancel: Arc::new(AtomicBool::new(cancelling)), waker: None };
+        self.viewer3d.capture = Some(Capture { shot, watch, seen: done, result: Some(result), blocks: false });
+    }
+}
+
+pub(super) fn progress(s: &State) -> Option<El> {
+    let capture = s.viewer3d.capture.as_ref()?;
+    let c = &s.theme.c;
+    let done = capture.watch.done();
+    let cancelling = capture.watch.cancelled();
+    let (words, fraction) = match capture.shot {
+        _ if cancelling => ("Cancelling\u{2026}".to_owned(), None),
+        _ if capture.result.is_none() => ("Preparing the capture\u{2026}".to_owned(), None),
+        Shot::Still => ("Rendering 4K picture\u{2026}".to_owned(), None),
+        Shot::Turntable if done < TURNTABLE_FRAMES => (format!("Rendering turntable {done} / {TURNTABLE_FRAMES}"), Some(done as f32 / TURNTABLE_FRAMES as f32)),
+        Shot::Turntable => ("Encoding the video\u{2026}".to_owned(), None),
+    };
+    let cancel = button_if(&s.theme.kit, "studio-capture-cancel", "Cancel", Weight::Secondary, !cancelling).press_scale(motion::PRESS_SCALE).on_press(State::cancel_studio_capture);
+    let bar = rune_kit::Progress::new(fraction).build(&s.theme.kit).label("Capture progress").w(sizes::COLUMN_L);
+    let content = pill(c)
+        .key("studio-capture")
+        .pl(space::ROW_PAD + space::STRIP_GAP)
+        .pr(space::STRIP_PAD)
+        .gap(space::ROW_PAD + space::STRIP_GAP)
+        .role("group")
+        .label("Studio capture")
+        .child(text(words).font(ty::FIGURE).color(c.ink).min_w(sizes::COLUMN_XL))
+        .child(bar)
+        .child(cancel);
+    Some(row().key("studio-capture-place").pin(Some(0.0), None, Some(0.0), Some(space::EDGE + space::CONTROL + space::BUTTON_GAP)).justify_center().child(content))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Look, STILL_SIZE, fitted, load, save};
+    use super::{Look, STILL_SIZE, Shot, TURNTABLE_FRAMES, Watch, fitted, load, save, turntable};
+    use crate::shell::State;
     use kelvin_render::model3d::pbr::Preset;
+    use std::process::Command;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    fn fresh_folder(test: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("kelvin-capture-{test}-{}.frames", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder
+    }
+
+    fn sleeper() -> Command {
+        let (program, args): (&str, &[&str]) = if cfg!(windows) { ("powershell", &["-NoProfile", "-Command", "Start-Sleep 60"]) } else { ("sleep", &["60"]) };
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    }
+
+    #[test]
+    fn a_cancelled_turntable_stops_at_the_next_frame_and_leaves_nothing() {
+        let folder = fresh_folder("frames");
+        let watch = Watch::default();
+        let mut drawn = 0;
+        let taken = turntable(&folder, "board", &watch, sleeper(), |frame| {
+            drawn += 1;
+            if frame == 2 {
+                watch.cancel.store(true, Ordering::Relaxed);
+            }
+            vec![0]
+        });
+        assert_eq!((taken, drawn, watch.done()), (Ok(None), 3, 3));
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn cancel_during_encoding_stops_the_encoder_and_leaves_nothing() {
+        let folder = fresh_folder("encode");
+        let watch = Watch::default();
+        let canceller = watch.clone();
+        let cancel = std::thread::spawn(move || {
+            while canceller.done() < TURNTABLE_FRAMES {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            canceller.cancel.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        assert_eq!(turntable(&folder, "board", &watch, sleeper(), |_| vec![0]), Ok(None));
+        assert!(started.elapsed() < Duration::from_secs(30), "the encoder is stopped, not awaited");
+        assert!(!folder.exists());
+        cancel.join().unwrap();
+    }
+
+    #[test]
+    fn the_keyboard_alone_cancels_a_running_capture() {
+        let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            let path = crate::test_ref::demo_for("capture-keys", "pic_programmer/pic_programmer.kicad_pro");
+            s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.run(crate::shell::keymap::Action::View3d);
+            s.capture_scene(Shot::Turntable, 37, false);
+        });
+        let started = Instant::now();
+        while !rt.elements().iter().any(|e| e.key.as_deref() == Some("studio-capture-cancel")) {
+            assert!(started.elapsed() < Duration::from_secs(60), "the 3D view and its capture pill");
+            rt.update(|s: &mut State, _| {
+                s.take_3d_build(0.0);
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        crate::shell::layout_tests::tab_and_return(&mut rt, "studio-capture-cancel");
+        assert!(rt.state.viewer3d.capture.as_ref().is_some_and(|capture| capture.watch.cancelled()));
+    }
+
+    #[test]
+    fn a_cancel_is_reported_once() {
+        let said = |s: &State| s.ui.toasts.iter().filter(|toast| toast.title == "Capture cancelled").count();
+        let mut s = State::blank();
+        s.run_studio(crate::shell::keymap::Action::V3dCaptureTurntable);
+        s.cancel_studio_capture();
+        s.cancel_studio_capture();
+        assert!(!s.viewer3d.capturing());
+        assert_eq!(said(&s), 1);
+
+        let mut s = State::blank();
+        s.capture_scene(Shot::Turntable, 37, false);
+        s.cancel_studio_capture();
+        s.cancel_studio_capture();
+        assert!(s.viewer3d.capturing(), "a running capture stays until its thread has cleaned up");
+        assert_eq!(said(&s), 0);
+        let (send, result) = std::sync::mpsc::channel();
+        send.send(Ok(None)).unwrap();
+        s.viewer3d.capture.as_mut().unwrap().result = Some(result);
+        assert!(s.take_studio_capture());
+        assert!(!s.take_studio_capture());
+        assert_eq!(said(&s), 1);
+    }
 
     #[test]
     fn a_capture_keeps_the_shape_of_the_view_inside_4k() {

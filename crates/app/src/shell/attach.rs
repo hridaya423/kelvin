@@ -139,8 +139,9 @@ pub fn port() -> u16 {
     std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
-pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
+pub fn listen(port: u16, waker: Waker) -> std::io::Result<(u16, Receiver<Event>)> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let port = listener.local_addr()?.port();
     let (send, events) = channel();
     std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
         for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -148,7 +149,7 @@ pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
             let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || serve(n as u64 + 1, stream, &send, &waker));
         }
     })?;
-    Ok(events)
+    Ok((port, events))
 }
 
 fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
@@ -751,6 +752,15 @@ mod tests {
     use super::*;
     use crate::shell::open;
 
+
+    #[test]
+    fn a_listener_asked_for_port_0_serves_on_the_port_that_it_reports() {
+        let (port, events) = listen(0, Arc::new(|| {})).unwrap();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
+        let Event::Connected { name, .. } = events.recv_timeout(std::time::Duration::from_secs(10)).unwrap() else { panic!("expected a connection") };
+        assert_eq!(name, "Probe");
+    }
 
     #[test]
     fn a_connection_sends_hello_then_one_line_per_call() {

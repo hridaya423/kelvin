@@ -67,7 +67,7 @@ impl Workspace {
         self.active
     }
 
-    fn parked(&self) -> impl Iterator<Item = &State> {
+    pub(crate) fn parked(&self) -> impl Iterator<Item = &State> {
         self.tabs.iter().filter_map(|tab| tab.parked.as_deref())
     }
 }
@@ -245,6 +245,7 @@ pub fn show(s: &mut State, index: usize) -> bool {
 }
 
 fn settle(s: &mut State) {
+    tools::route::give_back_now(s);
     tools::selection_tool(s);
     s.finish_edit();
     s.ui.marquee = None;

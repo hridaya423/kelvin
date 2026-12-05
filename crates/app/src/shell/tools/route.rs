@@ -31,7 +31,7 @@ mod action_tests;
 mod worker_tests;
 
 pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
-pub use loan::{keep_warm, run_pending_move, take_moved};
+pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
 pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};
 pub use worker::Worker;

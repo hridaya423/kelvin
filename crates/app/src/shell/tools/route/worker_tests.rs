@@ -413,3 +413,17 @@ fn a_view_switch_while_a_finish_is_away_still_shows_the_committed_route() {
     eprintln!("view switch (lent, job away, committed, document refreshed): {ends:?}");
     assert!(ends.iter().all(|&(lent_path, away, committed, refreshed)| away == lent_path && committed && refreshed), "{ends:?}");
 }
+
+#[test]
+fn a_tab_switch_while_the_router_works_gives_the_route_back_first() {
+    let (mut s, _, to) = routing("tab-switch");
+    let _woken = woken(&mut s);
+    move_to(&mut s, to);
+    assert!(s.engine.as_ref().unwrap().route_lent(), "the move runs on the router thread");
+    crate::shell::workspace::park_and_add(&mut s);
+    let parked = s.workspace.parked().next().unwrap();
+    assert!(!parked.engine.as_ref().unwrap().route_lent(), "the parked tab holds its route tool");
+    assert!(crate::shell::workspace::activate(&mut s, 0));
+    assert!(!s.engine.as_ref().unwrap().route_lent());
+    assert!(route(&mut s).is_none_or(|r| !r.routing), "the switch ended the route");
+}

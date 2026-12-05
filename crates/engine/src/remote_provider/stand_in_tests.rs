@@ -185,6 +185,7 @@ fn start() -> (String, Arc<Mutex<Provider>>) {
 fn browser_approves(authorization_url: String, state_override: Option<&'static str>) {
     std::thread::spawn(move || {
         let (status, _, page) = get_with_headers(&authorization_url, &[], false, 1 << 20).expect("the stand-in authorization page loads");
+        let page = page.expect("the page is under the limit");
         assert_eq!(status, 200);
         let page = String::from_utf8_lossy(&page).into_owned();
         assert!(page.contains("Authorize Acme Parts") && page.contains("openid parts.read"), "{page}");

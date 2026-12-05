@@ -546,3 +546,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Why: the stored value is lost without a word at the next load, and the setup page already reads the default back, so the command would answer "applied" for a change that does not exist.
 - Test: `schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them` in `crates/engine/src/core/setup/tests.rs`.
 - Outputs: every accepted value is stored as KiCad stores it; a refused call writes nothing.
+
+## Lane p003
+
+### A request body is not resent to another server on a redirect
+
+- Lane: p003
+- Reason class: none of the three. The harm is that a secret reaches a server the user did not name; the orchestrator ruled it a deviation.
+- KiCad source: `common/remote_provider_client.cpp` (`defaultHttpHandler`, the POST of the token, revocation and session bootstrap requests), `common/kicad_curl/kicad_curl_easy.cpp` 316 (`CURLOPT_FOLLOWLOCATION`)
+- KiCad does: libcurl follows a 307 or 308 to any scheme, host and port and sends the body again (measured with libcurl 8.7.1; KiCad ships 8.18.0). The body holds the refresh token, the access token, or the authorization code with its verifier.
+- Kelvin does: `crates/engine/src/http_lib/transport.rs` `request` ends such a redirect before it connects to the other server, for every request with a body (the remote provider's requests and the JLC part search of `parts/fetch.rs`). The user sees `refused to resend the request body from <scheme://host:port> to <scheme://host:port>`.
+- Why: one redirect from a provider, or from anyone who answers an `http` request on the way, would hand the account's tokens to another server.
+- Test: `http_lib::transport::tests::a_body_is_never_resent_to_another_server`
+- Outputs: no file that Kelvin writes differs. A redirect that stays on the same server is followed as before.
+- Decided: 2026-12-05, the orchestrator.

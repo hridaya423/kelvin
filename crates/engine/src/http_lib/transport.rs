@@ -17,7 +17,6 @@ const STOP_TICK: Duration = Duration::from_millis(100);
 const MAX_HEADER_LINE: usize = 16 * 1024;
 const MAX_HEADERS: usize = 128;
 const DEFAULT_BODY_LIMIT: u64 = 64 * 1024 * 1024;
-const ERROR_PAGE_LIMIT: u64 = 1024 * 1024;
 const CREDENTIAL_HEADERS: [&str; 3] = ["authorization", "proxy-authorization", "cookie"];
 
 pub const TOO_LARGE: &str = "the server sent more than";
@@ -281,7 +280,9 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, limit: u64, o
 
 pub type Progress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
 
-fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+pub type Reply = (u16, Vec<(String, String)>, Option<Vec<u8>>);
+
+fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, String> {
     for (name, value) in headers {
         refuse_control_characters(name)?;
         refuse_control_characters(value)?;
@@ -320,12 +321,19 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
             received.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
     })?;
-    let success = (200..300).contains(&status);
-    let limit = if success { limit } else { limit.max(ERROR_PAGE_LIMIT) };
-    match read_body(stream.as_mut(), pending, &received, limit, progress) {
-        Ok(body) => Ok((status, received, body)),
-        Err(error) if !success && error.starts_with(TOO_LARGE) => Ok((status, received, Vec::new())),
-        Err(error) => Err(error),
+    let body = match read_body(stream.as_mut(), pending, &received, limit, progress) {
+        Ok(body) => Some(body),
+        Err(error) if error.starts_with(TOO_LARGE) => None,
+        Err(error) => return Err(error),
+    };
+    Ok((status, received, body))
+}
+
+fn status_before_size(status: u16, body: Option<Vec<u8>>, limit: u64) -> Result<Vec<u8>, String> {
+    match body {
+        Some(body) => Ok(body),
+        None if (200..300).contains(&status) => Err(too_large(limit)),
+        None => Ok(Vec::new()),
     }
 }
 
@@ -366,18 +374,21 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
-    get_bytes_with_progress(url, request_headers, DEFAULT_BODY_LIMIT, &mut |_, _| {})
+    let (status, _, body) = request(url, request_headers, None, true, DEFAULT_BODY_LIMIT, &mut |_, _| {})?;
+    Ok((status, status_before_size(status, body, DEFAULT_BODY_LIMIT)?))
 }
 
 pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], limit: u64, progress: Progress) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, None, true, limit, progress).map(|(status, _, body)| (status, body))
+    let (status, _, body) = request(url, request_headers, None, true, limit, progress)?;
+    Ok((status, body.ok_or_else(|| too_large(limit))?))
 }
 
 pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, &mut |_, _| {}).map(|(status, _, body)| (status, body))
+    let (status, _, reply) = request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, &mut |_, _| {})?;
+    Ok((status, status_before_size(status, reply, DEFAULT_BODY_LIMIT)?))
 }
 
-pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<Reply, String> {
     request(url, request_headers, None, follow_redirects, limit, &mut |_, _| {})
 }
 
@@ -390,6 +401,7 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
         }
         let (status, headers, body) = fetch(&current, &[], None, limit, Some(stop), &mut |_, _| {})?;
         let Some((_, location)) = headers.iter().find(|(name, _)| name == "location").filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308)) else {
+            let body = status_before_size(status, body, limit)?;
             return Ok((status, headers, body));
         };
         let next = Url::parse(&current.resolve(location))?;
@@ -401,7 +413,7 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
     Err("Maximum (30) redirects followed".to_string())
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, progress: Progress) -> Result<Reply, String> {
     let mut current = url.to_string();
     let first = Url::parse(url)?;
     let mut sent = request_headers.to_vec();
@@ -634,9 +646,16 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_error_page_keeps_the_package_manager_result() {
-        let (port, _heads) = serve(&page("404 Not Found", "text/html", 30_000));
-        let result = crate::project::pcm::download(&format!("http://127.0.0.1:{port}/repository.json"), 20_480);
+    fn the_package_manager_checks_the_size_before_the_status_as_kicad_does() {
+        let fetched = |status: &str, body: usize| {
+            let (port, _heads) = serve(&page(status, "text/html", body));
+            crate::project::pcm::download(&format!("http://127.0.0.1:{port}/repository.json"), 20_480)
+        };
+        for status in ["404 Not Found", "200 OK"] {
+            let result = fetched(status, 30_000);
+            assert!(matches!(result, Err(crate::project::pcm::PcmError::TooLarge(_))), "{status}: {result:?}");
+        }
+        let result = fetched("404 Not Found", 100);
         assert!(matches!(result, Err(crate::project::pcm::PcmError::Download(_))), "{result:?}");
     }
 
@@ -668,6 +687,19 @@ mod tests {
     fn an_oversized_error_page_keeps_the_asset_download_result() {
         let (port, _heads) = serve(&page("404 Not Found", "text/html", 2 << 20));
         assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
+    }
+
+    #[test]
+    fn an_asset_download_checks_the_type_before_the_size_as_kicad_does() {
+        let said = |content_type: &str, body: usize| {
+            let (port, _heads) = serve(&page("200 OK", content_type, body));
+            asset_from(port, 10).unwrap_err()
+        };
+        for body in [11, 2 << 20] {
+            assert_eq!(said("text/html", body), "Remote asset content type did not match the manifest.", "{body}");
+            assert_eq!(said("model/step", body), "Remote asset size did not match the manifest.", "{body}");
+        }
+        assert_eq!(said("text/html", 10), "Remote asset content type did not match the manifest.");
     }
 
     #[test]

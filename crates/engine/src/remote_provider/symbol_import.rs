@@ -8,7 +8,7 @@ use super::metadata::RemoteProviderMetadata;
 use super::models::{PartAsset, PartManifest};
 use super::settings::RemoteProviderSettings;
 use super::utils::{normalized_url_origin, validate_remote_url_security};
-use crate::http_lib::transport::{TOO_LARGE, get_with_headers};
+use crate::http_lib::transport::get_with_headers;
 use crate::jobs::expand_env_substitutions;
 use crate::project::backup::sha256_hex;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
@@ -38,11 +38,10 @@ pub struct SymbolDownloadManager {
 
 const ASSET_LIMIT: u64 = 1 << 30;
 
-const SIZE_MISMATCH: &str = "Remote asset size did not match the manifest.";
-
 fn default_fetch(url: &str, declared_size: u64) -> Result<FetchResponse, String> {
     let headers = [("User-Agent".to_owned(), "KiCad-RemoteProvider/1.0".to_owned())];
-    let (status_code, received, payload) = get_with_headers(url, &headers, false, declared_size.min(ASSET_LIMIT)).map_err(|error| if error.starts_with(TOO_LARGE) { SIZE_MISMATCH.to_owned() } else { error })?;
+    let (status_code, received, within_limit) = get_with_headers(url, &headers, false, declared_size.min(ASSET_LIMIT))?;
+    let payload = within_limit.unwrap_or_default();
     let content_type = received.iter().find(|(name, _)| name == "content-type").map(|(_, value)| value.clone()).unwrap_or_default();
     Ok(FetchResponse { status_code, content_type, payload })
 }
@@ -92,7 +91,7 @@ impl SymbolDownloadManager {
             return Err("Remote asset content type did not match the manifest.".to_owned());
         }
         if response.payload.len() as i64 != asset.size_bytes {
-            return Err(SIZE_MISMATCH.to_owned());
+            return Err("Remote asset size did not match the manifest.".to_owned());
         }
         if remaining_budget >= 0 && response.payload.len() as i64 > remaining_budget {
             return Err("Remote asset exceeds the remaining download limit.".to_owned());

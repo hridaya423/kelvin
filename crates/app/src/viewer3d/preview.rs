@@ -158,13 +158,12 @@ impl State {
         }
         let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), palette.solid(viewer.color_settings.clone()));
-        let synthesized = parts.synthesized();
         let (send, result) = channel();
         let waker = self.waker.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-3d".into())
             .spawn(move || {
-                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, synthesized, &AtomicU8::new(0)));
+                let _ = send.send(build(Arc::new(board), project, cfg, colors, chrome, &cache, parts, &AtomicU8::new(0)));
                 if let Some(waker) = waker {
                     waker();
                 }

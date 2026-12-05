@@ -1,0 +1,130 @@
+use std::path::PathBuf;
+
+use kelvin_engine::core::Call;
+use serde_json::json;
+
+use super::super::{State, View, open};
+use super::{activate, bom, circuit, park_and_add, split, sync};
+
+fn copy_of(name: &str) -> Option<PathBuf> {
+    let source = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos").join(name);
+    let copy = std::env::temp_dir().join(format!("kelvin-scene-{name}"));
+    let _ = std::fs::remove_dir_all(&copy);
+    std::fs::create_dir_all(&copy).ok()?;
+    for entry in std::fs::read_dir(&source).ok()?.flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), copy.join(entry.file_name())).ok()?;
+        }
+    }
+    open::project_file(&copy).ok()
+}
+
+fn add_tab(s: &mut State, name: &str) -> bool {
+    let Some(file) = copy_of(name) else {
+        s.toast("Scene", format!("KELVIN_REF holds no demo {name}"), false);
+        return false;
+    };
+    park_and_add(s);
+    match open::open(&file, s.look(), None) {
+        Ok(opened) => {
+            s.install(opened);
+            true
+        }
+        Err(message) => {
+            s.toast("Scene", message, false);
+            false
+        }
+    }
+}
+
+pub fn tabs(s: &mut State) {
+    s.set_view(View::Board);
+    let id = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.uuid));
+    if let Some(id) = id {
+        s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [id.to_string()] }) });
+    }
+    if add_tab(s, "ecc83") {
+        add_tab(s, "cm5_minima");
+        activate(s, 1);
+        s.set_view(View::Board);
+    }
+}
+
+fn select_reference(s: &mut State, reference: &str) {
+    let ids = s.doc.components.iter().find(|component| component.reference == reference).map(|component| component.symbols.iter().map(|symbol| symbol.id).chain(component.footprint_id).collect());
+    if let Some(ids) = ids {
+        s.set_selection(ids);
+        s.probe_other = true;
+    }
+}
+
+pub fn split_view(s: &mut State) {
+    s.set_view(View::Schematic);
+    split::toggle(s);
+    select_reference(s, "U3");
+    s.cross_probe(false);
+    split::follow(s);
+}
+
+pub fn split_full(s: &mut State) {
+    split_view(s);
+    split::full_width(s);
+}
+
+fn change_schematic(s: &mut State) {
+    s.set_view(View::Board);
+    sync::poll(s, 0.0);
+    let edits = json!([{ "reference": "R1", "field": "Value", "value": "4k7" }, { "reference": "C2", "field": "Footprint", "value": "Capacitor_SMD:C_0805_2012Metric" }]);
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) });
+    sync::poll(s, 1.0);
+    sync::poll(s, 2.0);
+}
+
+pub fn board_edits(s: &mut State) {
+    s.set_view(View::Board);
+    sync::poll(s, 0.0);
+    let id = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.reference().starts_with('R')).map(|footprint| footprint.uuid));
+    s.set_selection(id.into_iter().collect());
+}
+
+pub fn sync_badge(s: &mut State) {
+    change_schematic(s);
+}
+
+pub fn sync_open(s: &mut State) {
+    change_schematic(s);
+    s.sync.open = true;
+}
+
+pub fn sync_split(s: &mut State) {
+    change_schematic(s);
+    s.set_view(View::Schematic);
+    split::toggle(s);
+    s.sync.open = true;
+}
+
+pub fn bom_panel(s: &mut State) {
+    s.set_view(View::Board);
+    bom::toggle(s);
+    select_reference(s, "R1");
+    let picked = s.selected.clone();
+    let line = s.workspace.bom.lines().iter().find(|line| line.symbols.iter().any(|id| picked.contains(id))).map(|line| line.symbols.clone());
+    if let Some(symbols) = line {
+        s.set_selection(symbols.into_iter().collect());
+    }
+}
+
+pub fn circuit_pasted(s: &mut State) {
+    s.set_view(View::Schematic);
+    let ids: Vec<_> = ["U3", "C4", "C5", "R1"].into_iter().flat_map(|reference| s.doc.components.iter().filter(move |component| component.reference == reference).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id))).collect();
+    s.set_selection(ids.into_iter().collect());
+    circuit::copy(s);
+    if add_tab(s, "ecc83") {
+        s.set_view(View::Board);
+        s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+        s.set_view(View::Schematic);
+        circuit::paste(s);
+        s.set_view(View::Board);
+        s.zoom_to_selection(false);
+    }
+}

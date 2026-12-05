@@ -362,6 +362,10 @@ impl Scene {
         self.layers.len()
     }
 
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub(crate) fn renew_id(&mut self) {
         self.id = next_id();
     }

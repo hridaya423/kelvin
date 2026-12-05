@@ -157,6 +157,13 @@ fn send(s: &mut State, waker: rune::Waker, job: Job) {
     }
 }
 
+pub fn give_back_now(s: &mut State) {
+    while lent(s) {
+        let Some(result) = s.engine.as_mut().and_then(|engine| engine.wait_route_back()) else { break };
+        came_back(s, result);
+    }
+}
+
 pub fn take_moved(s: &mut State) -> bool {
     let reset = forget_ended(s);
     let Some(engine) = s.engine.as_mut() else { return reset };

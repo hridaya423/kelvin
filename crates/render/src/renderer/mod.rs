@@ -560,6 +560,10 @@ impl Renderer {
         }
     }
 
+    pub fn scene_id(&self) -> u64 {
+        self.scene_id
+    }
+
     pub fn frame_overhead(&mut self, ui_ms: f32) {
         self.ui_ms[self.ui_at % self.ui_ms.len()] = ui_ms;
         self.ui_at += 1;

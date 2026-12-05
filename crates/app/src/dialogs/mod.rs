@@ -239,6 +239,16 @@ pub(crate) fn write_app_settings<T: Params + Default + Clone>(new: fn() -> JsonS
     settings.save_to_file(Some(dir), false);
 }
 
+pub(crate) fn remembered_values(s: &mut State, dialog: &'static Dialog) -> Option<Values> {
+    let mut form = Form::of_dialog(s, dialog)?;
+    (dialog.changed)(&mut form, "");
+    let key = (dialog.key)(&form);
+    if let Some(saved) = memory(s).get(&key) {
+        form.restore(saved);
+    }
+    Some((dialog.args)(&form.values(), &form))
+}
+
 fn memory(s: &mut State) -> &mut HashMap<String, Values> {
     s.palette.dialogs.get_or_insert_with(|| if rune::is_headless() || cfg!(test) { HashMap::new() } else { read_settings() })
 }

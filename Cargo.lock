@@ -2338,6 +2338,7 @@ dependencies = [
  "kelvin-engine",
  "kelvin-plugins",
  "kelvin-render",
+ "libc",
  "png 0.18.1",
  "rfd",
  "rune",

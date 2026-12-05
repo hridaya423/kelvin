@@ -435,7 +435,7 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     open_here(&mut s, &reopened);
     let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
     assert!(netlist["text"].as_str().unwrap().contains("from-B"), "Reload takes B's version");
-    std::fs::remove_dir_all(&root).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn agent_ask(s: &mut State, send: &std::sync::mpsc::Sender<super::super::attach::Event>, tool: &str, args: serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>> {
@@ -554,7 +554,7 @@ fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work()
     assert_eq!(footprint_count(&s), before - 1, "the board edit was saved, not dropped");
     let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
     assert!(netlist["text"].as_str().unwrap().contains("from-A"), "the reload takes A's sheet");
-    std::fs::remove_dir_all(&root).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

@@ -170,3 +170,7 @@ The merge of `v02` (commit `1d563bea5`, which brings `lane/diff`) conflicted in 
 - Real-agent runs were not made: `claude`, `codex` and `droid` are installed here, but a run would use the user's accounts; every run used the stand-in. The flags were checked against each CLI's `--help`.
 - The ghost and its DRC delta are computed on the UI thread (critic m7): 0.4 to 16.6 ms on video, 29 to 164 ms on stickhub, per revision while a proposal waits.
 - `lane/workspace` is not merged here: the section "What `lane/workspace` must keep" lists what its merge must keep.
+
+## State after the merge of `v02` (2026-12-05, `fc4bc91fc`)
+
+`v02` brought 97 commits (lane/parity, lane/smooth). One conflict, the import lines of `crates/cli/src/ax/mod.rs` (both sides kept: `ReviewArgs` and `CREATE_PROJECT_CALL`). On the PC: `cargo check --workspace --all-targets` passes (4 min 28 s; the unused-import warnings are in other lanes' files); app tests `shell::agentbar shell::attach` 19 passed; engine `ax::review` 5 passed; `the_agent_tool_list_stays_within_ten_thousand_bytes` passes; `cargo xtask comments`: 0 forbidden.

@@ -65,7 +65,7 @@ impl Engine {
         self.save_writing_board(false, editor)
     }
 
-    pub(super) fn writes_every_sheet(&self, editor: Editor) -> bool {
+    pub fn writes_every_sheet(&self, editor: Editor) -> bool {
         let Some(schematic) = &self.design.schematic else { return false };
         let older = schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION;
         editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) || (older && self.design.board.is_none())
@@ -212,12 +212,21 @@ impl LaterWrites {
         self.writes.iter().map(|(doc, _, _)| *doc).collect()
     }
 
+    pub fn files(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.writes.iter().map(|(_, path, _)| path.as_path())
+    }
+
     pub fn write(&self) -> Result<(), SaveError> {
+        self.write_noting(|_, _| {})
+    }
+
+    pub fn write_noting(&self, mut note: impl FnMut(&std::path::Path, &str)) -> Result<(), SaveError> {
         for (_, path, write) in &self.writes {
             let text = match write {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
+            note(path, &text);
             crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
         }
         Ok(())

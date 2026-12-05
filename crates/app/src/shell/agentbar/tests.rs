@@ -117,10 +117,6 @@ fn claude_and_codex_streams_give_the_session_and_the_answer() {
     assert_eq!(step_words("check", &json!({ "review": true, "format": "toon" })), "check  review");
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()
-}
-
 fn pic_programmer(dir: &Path) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
     let project = dir.join("pic_programmer");
@@ -140,8 +136,8 @@ fn with_bar(test: &str) -> (State, PathBuf) {
     stand_in(&bin);
     let mut s = State::blank();
     s.install(open::open(&pic_programmer(&dir), s.look(), None).unwrap());
-    let port = free_port();
-    s.agents.events = Some(crate::shell::attach::listen(port, std::sync::Arc::new(|| {})).unwrap());
+    let (port, events) = crate::shell::attach::listen(0, std::sync::Arc::new(|| {})).unwrap();
+    s.agents.events = Some(events);
     s.agents.port = Some(port);
     s.agent_bar.home = Some(Home::in_folder(&dir, vec![bin], Some(dir.join("no-kelvin-here"))));
     agentbar_toggle(&mut s);
@@ -322,7 +318,7 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
     assert_eq!(now.0.x - was.0.x, 25_400, "the box moves 2.54 mm right: {was:?} to {now:?}");
     assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

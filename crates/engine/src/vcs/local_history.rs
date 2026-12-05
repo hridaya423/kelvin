@@ -80,6 +80,10 @@ fn is_kicad_project_file(name: &str) -> bool {
     name.rfind('.').filter(|dot| *dot > 0).is_some_and(|dot| name[dot + 1..].starts_with("kicad_"))
 }
 
+pub fn project_file_names(project: &Path) -> Vec<String> {
+    collect_project_files(project).iter().filter_map(|file| Some(file.strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/"))).collect()
+}
+
 pub(super) fn collect_project_files(project: &Path) -> Vec<PathBuf> {
     fn collect(path: &Path, top_level: bool, files: &mut Vec<PathBuf>) {
         if !top_level && is_project_directory(path) {
@@ -168,6 +172,14 @@ impl LocalHistory {
     }
 
     pub(super) fn commit_snapshot_locked(&self, files: &[PathBuf], title: &str) -> SnapshotResult {
+        self.commit_holding_locked(files, &[], title)
+    }
+
+    fn stage_blob(&self, path: &str, blob: &str) -> Result<(), VcsError> {
+        self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{path}")]).map(drop)
+    }
+
+    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> SnapshotResult {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -176,7 +188,7 @@ impl LocalHistory {
                 wanted.push(relative);
             }
         }
-        if wanted.is_empty() {
+        if wanted.is_empty() && held.is_empty() {
             return SnapshotResult::NoChanges;
         }
         let existing: Vec<&str> = wanted.iter().map(String::as_str).filter(|path| self.project.join(path).is_file()).collect();
@@ -186,6 +198,9 @@ impl LocalHistory {
             if self.git.run(&args).is_err() {
                 return SnapshotResult::Error;
             }
+        }
+        if held.iter().any(|(path, blob)| self.stage_blob(path, blob).is_err()) {
+            return SnapshotResult::Error;
         }
         let Ok(parent_tree) = self.head_tree() else { return SnapshotResult::Error };
         let Ok(numstat) = self.git.run(&["diff", "--cached", "--numstat", "-z", "--no-renames", &parent_tree]) else { return SnapshotResult::Error };
@@ -374,6 +389,10 @@ impl LocalHistory {
     }
 
     pub fn restore_commit(&self, hash: &str) -> Result<(), String> {
+        self.restore_commit_leaving(hash, &[])
+    }
+
+    pub fn restore_commit_leaving(&self, hash: &str, left_alone: &[String]) -> Result<(), String> {
         let locked = self.locked_files();
         if !locked.is_empty() {
             let list: String = locked.iter().map(|file| format!("\n  - {}", file.display())).collect();
@@ -395,6 +414,9 @@ impl LocalHistory {
         if !self.extract_commit(hash, &temp) {
             let _ = crate::fs_retry::remove_dir_all(&temp);
             return Err("Extraction failed".to_string());
+        }
+        for path in left_alone {
+            let _ = std::fs::remove_file(temp.join(path));
         }
         let now = unix_now();
         let stamp = format!("{}-{:03}", format_commit_date(now.as_secs() as i64).replace(' ', "T").replace(':', "-"), now.subsec_millis());

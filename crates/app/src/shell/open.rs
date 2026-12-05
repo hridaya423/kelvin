@@ -21,6 +21,7 @@ use super::sheets::Sheets;
 
 pub struct Opened {
     pub engine: Engine,
+    pub as_opened: crate::autosave::AsOpened,
     pub sheets: Option<Sheets>,
     pub sheet_scene: Option<Scene>,
     pub pcb: Option<(Pcb, Scene)>,
@@ -76,6 +77,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
 
 fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<GpuParts>>) -> Result<Opened, String> {
     let started = Instant::now();
+    let in_the_app = waker.is_some();
     let (board_renderer, sheet_renderer) = match gpu {
         Some(parts) => {
             let ((board_send, board_renderer), (sheet_send, sheet_renderer)) = (channel(), channel());
@@ -116,6 +118,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     })
     .map_err(|error| error.to_string())?;
     let (early_scene, early_sheets) = early.unwrap_or((None, None));
+    let mut as_opened = crate::autosave::as_opened(&engine, in_the_app);
     engine.prepare_board_lookups_later();
     let built = engine.design().board.as_ref().zip(engine.design().connectivity());
     let connecting = match built {
@@ -180,7 +183,8 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     });
     let (pcb, board_ready, board_ms) = board_side;
     let doc_board = engine.design().board_snapshot();
-    Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
+    as_opened.wait_until_read();
+    Ok(Opened { engine, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 
 pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {

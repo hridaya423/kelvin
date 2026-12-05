@@ -1,4 +1,5 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -7,7 +8,7 @@ use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, QUERIES, Transaction, describe};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -133,14 +134,45 @@ impl Agents {
     }
 }
 
+struct AboutToWrite {
+    documents: Vec<(DocId, PathBuf)>,
+    rules: Option<PathBuf>,
+    project: Option<PathBuf>,
+}
+
+fn about_to_write(engine: &Engine) -> AboutToWrite {
+    let design = engine.design();
+    let mut docs: BTreeSet<DocId> = engine.modified().clone();
+    if let Some(schematic) = design.schematic.as_ref().filter(|_| engine.writes_every_sheet(Editor::Board)) {
+        docs.extend((0..schematic.screens.len()).map(DocId::Screen));
+    }
+    let file = |doc: DocId| match doc {
+        DocId::Footprint(index) => design.library_footprints[index].file(),
+        _ => design.file(doc).to_path_buf(),
+    };
+    AboutToWrite {
+        documents: docs.into_iter().map(|doc| (doc, file(doc))).collect(),
+        rules: design.drc_rules_file().filter(|_| engine.drc_rules_modified()),
+        project: engine.project.as_ref().filter(|_| engine.project_modified()).map(|project| project.path.clone()),
+    }
+}
+
+fn written_of(engine: &Engine, writing: AboutToWrite) -> Vec<PathBuf> {
+    let documents = writing.documents.into_iter().filter(|(doc, _)| !engine.modified().contains(doc)).map(|(_, file)| file);
+    let rules = writing.rules.filter(|_| !engine.drc_rules_modified());
+    let project = writing.project.filter(|_| !engine.project_modified());
+    documents.chain(rules).chain(project).collect()
+}
+
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
 
 pub fn port() -> u16 {
     std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
-pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
+pub fn listen(port: u16, waker: Waker) -> std::io::Result<(u16, Receiver<Event>)> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let port = listener.local_addr()?.port();
     let (send, events) = channel();
     std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
         for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -148,7 +180,7 @@ pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
             let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || serve(n as u64 + 1, stream, &send, &waker));
         }
     })?;
-    Ok(events)
+    Ok((port, events))
 }
 
 fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
@@ -409,11 +441,16 @@ impl State {
                 }
             }
             "save" => {
+                let writing = about_to_write(engine);
                 let before = super::workspace::shared::unsaved(self);
                 self.agent_start(tool, args, reply);
                 let after = super::workspace::shared::unsaved(self);
                 let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
                 super::workspace::shared::written(self, &saved);
+                let written = self.engine.as_ref().map(|engine| written_of(engine, writing)).unwrap_or_default();
+                if !written.is_empty() {
+                    self.autosave_saved(&written);
+                }
                 self.refresh(BoardChange::None);
                 return;
             }
@@ -748,6 +785,15 @@ mod tests {
 
 
     #[test]
+    fn a_listener_asked_for_port_0_serves_on_the_port_that_it_reports() {
+        let (port, events) = listen(0, Arc::new(|| {})).unwrap();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
+        let Event::Connected { name, .. } = events.recv_timeout(std::time::Duration::from_secs(10)).unwrap() else { panic!("expected a connection") };
+        assert_eq!(name, "Probe");
+    }
+
+    #[test]
     fn a_connection_sends_hello_then_one_line_per_call() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -811,6 +857,32 @@ mod tests {
         let engine = s.engine.as_ref().unwrap();
         let index = engine.ax().names().part("U1").unwrap() as usize;
         engine.design().board.as_ref().unwrap().1.footprints[index].pos.x
+    }
+
+    #[test]
+    fn a_save_by_an_agent_is_a_saved_state_and_not_a_change_from_outside() {
+        let project = pic_programmer(&format!("agent-save-{}", std::process::id()));
+        let directory = project.parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(directory.join(".history"));
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        let history = kelvin_engine::vcs::HistoryConfig::load();
+        let retitle = |s: &mut State, title: &str| {
+            s.engine.as_mut().unwrap().apply_batch(&[Call { command: "schematic.set_page_settings".into(), args: json!({ "title": title }) }]).unwrap();
+        };
+        retitle(&mut s, "First edit");
+        assert!(s.run_autosave(&history));
+        text(&ask(&mut s, "save", json!({})));
+        s.finish_autosave_for_test();
+        retitle(&mut s, "Edited after the agent's save");
+        assert!(s.run_autosave(&history));
+        std::mem::forget(s);
+        let mut s = State::blank();
+        s.check_autosave(&directory, |_, _| {});
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the edit is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

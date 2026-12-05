@@ -4,14 +4,15 @@ use super::keymap::Action;
 use super::sch_highlight::{clear, set_connection};
 use super::{State, View, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn opened() -> Option<State> {
-    Path::new(PIC).is_file().then_some(())?;
+fn opened() -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Schematic);
-    Some(s)
+    s
 }
 
 fn highlighted(s: &State) -> (String, bool) {
@@ -21,7 +22,7 @@ fn highlighted(s: &State) -> (String, bool) {
 
 #[test]
 fn a_second_highlight_of_the_same_connection_toggles_the_bus_members_and_another_connection_resets_them() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     set_connection(&mut s, "/PC-DATA-OUT".into());
     assert_eq!(highlighted(&s), ("/PC-DATA-OUT".into(), false));
     set_connection(&mut s, "/PC-DATA-OUT".into());
@@ -32,9 +33,9 @@ fn a_second_highlight_of_the_same_connection_toggles_the_bus_members_and_another
 
 #[test]
 fn a_highlight_of_the_sheet_highlights_the_net_of_the_board_and_a_clear_removes_both() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let net = s.doc.nets.iter().find(|net| net.code > 0 && net.name.starts_with('/')).map(|net| (net.code, net.name.clone()));
-    let Some((code, name)) = net else { return crate::test_skip::skipped() };
+    let (code, name) = net.expect("the board has the net");
     set_connection(&mut s, name);
     assert_eq!(s.net, Some(code));
     s.run(Action::SchClearHighlight);
@@ -43,9 +44,9 @@ fn a_highlight_of_the_sheet_highlights_the_net_of_the_board_and_a_clear_removes_
 
 #[test]
 fn the_board_follows_a_schematic_highlight_only_while_auto_highlight_of_the_board_is_on_and_a_clear_always_reaches_it() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     let net = s.doc.nets.iter().find(|net| net.code > 0 && net.name.starts_with('/')).map(|net| (net.code, net.name.clone()));
-    let Some((code, name)) = net else { return crate::test_skip::skipped() };
+    let (code, name) = net.expect("the board has the net");
     s.ui.pcbnew.base.params.cross_probing_auto_highlight = false;
     set_connection(&mut s, name.clone());
     assert_eq!((s.net, highlighted(&s).0), (None, name.clone()), "the sheet highlights, the board does not");
@@ -59,7 +60,7 @@ fn the_board_follows_a_schematic_highlight_only_while_auto_highlight_of_the_boar
 
 #[test]
 fn the_clear_action_and_a_miss_remove_the_highlight_and_escape_does_too() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     set_connection(&mut s, "/PC-DATA-OUT".into());
     s.run(Action::SchClearHighlight);
     assert_eq!(highlighted(&s).0, "");
@@ -81,7 +82,7 @@ fn first_item_at(s: &State, net: &str) -> Option<[i64; 2]> {
 
 #[test]
 fn the_highlight_tool_stays_active_after_a_click_and_each_click_picks_the_connection_under_it_until_escape() {
-    let Some(mut s) = opened() else { return crate::test_skip::skipped() };
+    let mut s = opened();
     s.run(Action::SchHighlightNets);
     assert!(super::tools::highlighting_nets(&s));
     assert!(super::tools::status(&s).is_some_and(|hint| hint.contains("highlight its net")));

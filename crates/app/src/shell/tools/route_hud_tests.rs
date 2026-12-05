@@ -23,7 +23,7 @@ fn distance(a: V2, b: V2) -> f64 {
 
 #[test]
 fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
-    let Some(mut s) = pic("route-hud") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud");
     route::scene(&mut s, "head");
     let (start, head) = match &s.tools.active {
         Some(Active::Route(r)) => (r.start_point().unwrap(), r.cursor_point().unwrap()),
@@ -68,7 +68,7 @@ fn the_meter_follows_the_head_and_names_the_copper_it_comes_near() {
 
 #[test]
 fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
-    let Some(mut s) = pic("route-hud-pair") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud-pair");
     route::scene(&mut s, "pair");
     let meter = hud(&s).meter().expect("routing a pair has a meter").clone();
     assert!(meter.skew.is_some() && meter.pair_gap.is_some());
@@ -84,7 +84,7 @@ fn a_differential_pair_reads_skew_and_does_not_ring_its_own_partner() {
 
 #[test]
 fn a_pair_continued_from_its_own_stubs_counts_them_in_both_net_lengths() {
-    let Some(mut s) = pic("route-hud-stubs") else { return crate::test_skip::skipped() };
+    let mut s = pic("route-hud-stubs");
     route::scene(&mut s, "pair");
     let first = hud(&s).meter().expect("routing a pair has a meter").clone();
     let end = first.head_end;
@@ -106,4 +106,45 @@ fn a_pair_continued_from_its_own_stubs_counts_them_in_both_net_lengths() {
         assert!(*stub > 0 && net.length > stub + 1_000_000, "{}: {} with {stub} already there", net.name, net.length);
     }
     assert_eq!(then.skew, Some(then.nets[0].length - then.nets[1].length));
+}
+
+fn scene_pads(s: &State, meter: &RouteMeter, cursor: V2) -> (Vec<Rect>, Vec<Rect>) {
+    let host = board::host(s).unwrap();
+    let scene = &s.canvases[host.canvas].scene;
+    let [x, y] = on_screen(s, cursor);
+    let (a, b) = (world(s, [x - PADS_WITHIN, y - PADS_WITHIN]), world(s, [x + PADS_WITHIN, y + PADS_WITHIN]));
+    let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    let near = |(from, to): (V2, V2)| from.x <= hi.x && to.x >= lo.x && from.y <= hi.y && to.y >= lo.y;
+    let (mut targets, mut pads) = (Vec::new(), Vec::new());
+    for (f, footprint) in host.board.footprints.iter().enumerate().filter(|&(f, _)| board::footprint_shown(&host, f)) {
+        for (p, pad) in footprint.pads.iter().enumerate() {
+            let handles = host.pcb.handles(kelvin_render::pcb::ItemId::FpPad(f, p));
+            let Some(bounds) = crate::shell::sheets::box_of(scene, handles).filter(|&bounds| near(bounds)) else { continue };
+            let rect = spanned(screen(s, bounds.0), screen(s, bounds.1));
+            if meter.nets.iter().any(|net| net.code > 0 && net.code == pad.net) { targets.push(rect) } else { pads.push(rect) }
+        }
+    }
+    (targets, pads)
+}
+
+#[test]
+fn the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_neighbourhood() {
+    let mut s = pic("route-hud-pads");
+    route::scene(&mut s, "head");
+    let cursor = match &s.tools.active {
+        Some(Active::Route(r)) => r.cursor_point().unwrap(),
+        _ => panic!("the scene starts a route"),
+    };
+    let meter = hud(&s).meter().unwrap().clone();
+    let got = around(&s, hud(&s), &meter, cursor, &[]);
+    let (targets, pads) = scene_pads(&s, &meter, cursor);
+    assert!(!got.pads.is_empty() && !got.targets.is_empty(), "the head starts on a pad among others: {} {}", got.pads.len(), got.targets.len());
+    let same = |a: &[Rect], b: &[Rect]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.iter().zip(b).all(|(p, q)| (p - q).abs() <= 1.0));
+    assert!(same(&got.targets, &targets) && same(&got.pads, &pads), "the pads of the model are the pads drawn:\n{:?}\n{:?}\n{:?}\n{:?}", got.targets, targets, got.pads, pads);
+
+    let read = hud(&s).pads.borrow().around;
+    around(&s, hud(&s), &meter, V2::new(cursor.x + 1_000, cursor.y), &[]);
+    assert_eq!(hud(&s).pads.borrow().around, read, "a step inside the neighbourhood reads no pads again");
+    around(&s, hud(&s), &meter, V2::new(cursor.x + 100_000_000, cursor.y), &[]);
+    assert_ne!(hud(&s).pads.borrow().around, read, "a new neighbourhood reads the pads near it");
 }

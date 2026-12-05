@@ -143,9 +143,9 @@ fn light(s: &mut State, names: &[String]) {
     let Some(schematic) = engine.design().schematic.as_ref() else { return };
     if names.is_empty() {
         let current = sheets.highlighted.clone();
-        sheets.highlight(schematic, engine.project.as_ref(), current);
+        sheets.highlight(schematic, current);
     } else {
-        sheets.highlight_matches(schematic, engine.project.as_ref(), names);
+        sheets.highlight_matches(schematic, names);
     }
     s.rebuild_sheet();
 }

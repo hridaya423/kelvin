@@ -21,7 +21,7 @@ use crate::pcb::drc::inspection::Inspector;
 use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schematic_netlist};
-use crate::pcb::drc::marker_list::drc_lists;
+use crate::pcb::drc::marker_list::{DrcMarkers, drc_lists};
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::run::run_tests;
@@ -448,12 +448,26 @@ impl DrcInput {
         use_inspector(&inspector)
     }
 
-    pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {
-        self.run(options, progress, |context, _, violations, _| {
-            let providers = Providers::new(violations, context.board.design, severities);
-            if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) }
-        })
+    pub fn marker_report(self, markers: &DrcMarkers, units: EdaUnits, severities: i32, json: bool) -> String {
+        let DrcInput { path, mut board, project, .. } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let mut drc = DrcBoard::new(&path, board, project);
+        drc.rebuild_connectivity();
+        let expr = drc.expr_board();
+        let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
+        let violations = markers.violations();
+        report_text(&context, &violations, severities, json)
     }
+
+    pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {
+        self.run(options, progress, |context, _, violations, _| report_text(context, violations, severities, json))
+    }
+}
+
+fn report_text(context: &ReportContext, violations: &[Violation], severities: i32, json: bool) -> String {
+    let providers = Providers::new(violations, context.board.design, severities);
+    if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) }
 }
 
 pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, show_all_errors: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {

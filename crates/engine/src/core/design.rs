@@ -301,7 +301,16 @@ pub(super) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, c
 
 type UuidSlots = std::collections::HashMap<Kiid, Vec<Slot>>;
 
-fn forget_child(children: &mut std::collections::HashMap<Kiid, u32>, child: Kiid) {
+pub(super) fn board_child_counts(board: &Board) -> rustc_hash::FxHashMap<Kiid, u32> {
+    let mut children = rustc_hash::FxHashMap::default();
+    let parents = board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint)).chain(board.drawings.iter().map(BoardRef::Drawing));
+    for parent in parents {
+        pcb_item::each_child_id(parent, |child| *children.entry(child).or_default() += 1);
+    }
+    children
+}
+
+fn forget_child(children: &mut rustc_hash::FxHashMap<Kiid, u32>, child: Kiid) {
     let count = children.get_mut(&child).expect("an indexed child id is counted");
     *count -= 1;
     if *count == 0 {
@@ -312,7 +321,7 @@ fn forget_child(children: &mut std::collections::HashMap<Kiid, u32>, child: Kiid
 #[derive(Debug, Default)]
 struct UuidIndex {
     board: Option<BoardSlots>,
-    board_children: Option<std::collections::HashMap<Kiid, u32>>,
+    board_children: Option<rustc_hash::FxHashMap<Kiid, u32>>,
     screens: std::collections::HashMap<usize, UuidSlots>,
 }
 
@@ -422,7 +431,6 @@ pub struct Design {
     pub autoplace_options: AutoplaceOptions,
     pub text_vars: BTreeMap<String, String>,
     pub drc_rules: Option<String>,
-    pub bus_aliases: BTreeMap<String, Vec<String>>,
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
     pub keep_nets_on_commit: bool,
@@ -471,7 +479,6 @@ impl Design {
             text_vars: BTreeMap::new(),
             net_settings: None,
             drc_rules: None,
-            bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
             keep_nets_on_commit: false,
@@ -644,7 +651,7 @@ impl Design {
         if let Some(footprint) = entry.footprint.as_ref().filter(|_| in_library)
             && entry.on_disk.as_ref().is_none_or(|(file, saved)| *file != target || saved != footprint)
         {
-            crate::atomic_file::write(&target, crate::pcb::write_footprint(footprint).as_bytes())?;
+            crate::atomic_file::write_text(&target, &crate::pcb::write_footprint(footprint))?;
             written.push(target.clone());
         }
         let same_file = |file: &Path| file == target || (cfg!(windows) && file.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase());
@@ -795,15 +802,21 @@ impl Design {
         };
         let resolved = |board: &BoardSlots| board.slots.keys().map(|&id| (id, board.get(id))).collect::<UuidSlots>();
         let children_current = index.board_children.as_ref().is_none_or(|children| {
-            let mut scanned = std::collections::HashMap::new();
+            let mut scanned = rustc_hash::FxHashMap::default();
             for (_, item) in self.board_items() {
-                for child in &pcb_item::ids(item)[1..] {
-                    *scanned.entry(*child).or_insert(0u32) += 1;
-                }
+                pcb_item::each_child_id(item, |child| *scanned.entry(child).or_insert(0u32) += 1);
             }
             *children == scanned
         });
         children_current && index.board.as_ref().is_none_or(|slots| resolved(slots) == scanned(DocId::Board)) && index.screens.iter().all(|(&screen, slots)| *slots == scanned(DocId::Screen(screen)))
+    }
+
+    pub(super) fn knows_board_children(&self) -> bool {
+        self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner).board_children.is_some()
+    }
+
+    pub(super) fn adopt_board_children(&mut self, children: rustc_hash::FxHashMap<Kiid, u32>) {
+        self.uuid_index_mut().board_children.get_or_insert(children);
     }
 
     pub fn board_snapshot(&self) -> Option<std::sync::Arc<Board>> {
@@ -910,6 +923,11 @@ impl Design {
             return self.indexed_slots(doc, id).first().copied();
         }
         self.uuids(doc).find(|(_, uuid)| *uuid == id).map(|(slot, _)| slot)
+    }
+
+    pub fn locate_near(&self, doc: DocId, id: Kiid, slot: Slot) -> Option<Slot> {
+        let found = self.slots_of(doc, id);
+        found.iter().find(|candidate| **candidate == slot).or_else(|| found.iter().find(|candidate| candidate.list == slot.list)).or_else(|| found.first()).copied()
     }
 
     pub fn get(&self, doc: DocId, slot: Slot) -> Item {
@@ -1230,15 +1248,7 @@ impl Design {
         if doc == DocId::Board {
             let top: Vec<bool> = wanted.iter().map(|&id| !self.indexed_slots(doc, id).is_empty()).collect();
             let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let children = index.board_children.get_or_insert_with(|| {
-                let mut children = std::collections::HashMap::new();
-                for (_, item) in self.board_items() {
-                    for child in &pcb_item::ids(item)[1..] {
-                        *children.entry(*child).or_default() += 1;
-                    }
-                }
-                children
-            });
+            let children = index.board_children.get_or_insert_with(|| board_child_counts(self.pcb()));
             return wanted.iter().zip(top).filter(|(id, top)| *top || children.contains_key(id)).map(|(id, _)| *id).collect();
         }
         let wanted: std::collections::HashSet<Kiid> = wanted.iter().copied().collect();
@@ -1327,6 +1337,10 @@ impl Design {
             page: std::mem::replace(&mut board.page, settings.page),
             properties: std::mem::replace(&mut board.properties, settings.properties),
         }
+    }
+
+    pub(super) fn swap_bus_aliases(&mut self, aliases: Vec<crate::sch::items::BusAlias>) -> Vec<crate::sch::items::BusAlias> {
+        std::mem::replace(&mut self.schematic_mut().bus_aliases, aliases)
     }
 
     pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {

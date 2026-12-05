@@ -17,7 +17,9 @@ use super::super::props;
 use super::edit;
 use super::value::{self, Doc};
 
-const VIDEO: &str = "D:/kelvin/ref/kicad/demos/video/video.kicad_pro";
+fn video_path() -> &'static str {
+    crate::test_ref::demo("video/video.kicad_pro")
+}
 
 enum Input {
     Typed(&'static str),
@@ -117,11 +119,8 @@ fn through_kelvin(engine: &mut Engine, case: &Case) {
 
 #[test]
 fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
-    if !Path::new(VIDEO).exists() {
-        return crate::test_skip::skipped();
-    }
-    let mut inspector = Engine::open(Path::new(VIDEO)).unwrap();
-    let mut kelvin = Engine::open(Path::new(VIDEO)).unwrap();
+    let mut inspector = Engine::open(Path::new(video_path())).unwrap();
+    let mut kelvin = Engine::open(Path::new(video_path())).unwrap();
     let cases = cases(&inspector);
     assert_eq!(cases.len(), 20);
     for case in &cases {
@@ -136,10 +135,7 @@ fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
 
 #[test]
 fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
-    let path = Path::new("D:/kelvin/ref/kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
-    if !path.exists() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
     let engine = Engine::open(path).unwrap();
     let schematic = engine.design().schematic.as_ref().unwrap();
     let label = |items: &[SchItem], kind: LabelKind| items.iter().find(|i| matches!(i, SchItem::Label(l) if l.kind == kind)).map(SchItem::uuid);
@@ -160,10 +156,7 @@ fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
 
 #[test]
 fn footprint_fields_show_as_rows_after_the_reference() {
-    if !Path::new(VIDEO).exists() {
-        return crate::test_skip::skipped();
-    }
-    let engine = Engine::open(Path::new(VIDEO)).unwrap();
+    let engine = Engine::open(Path::new(video_path())).unwrap();
     let (_, board) = engine.design().board.as_ref().unwrap();
     let footprint = super::scenes::lone_footprint(board, engine.design().schematic.as_ref()).unwrap();
     let other = board.footprints.iter().find(|f| f.uuid != footprint && f.value() != board.footprints.iter().find(|g| g.uuid == footprint).unwrap().value()).unwrap().uuid;
@@ -182,10 +175,7 @@ fn footprint_fields_show_as_rows_after_the_reference() {
 
 #[test]
 fn a_mixed_edit_is_one_undo_step() {
-    if !Path::new(VIDEO).exists() {
-        return crate::test_skip::skipped();
-    }
-    let mut engine = Engine::open(Path::new(VIDEO)).unwrap();
+    let mut engine = Engine::open(Path::new(video_path())).unwrap();
     let widths = |engine: &Engine, ids: &[Kiid]| -> Vec<i32> {
         let (_, board) = engine.design().board.as_ref().unwrap();
         ids.iter().map(|id| board.tracks.iter().find_map(|t| if let BoardTrack::Track(t) = t { (t.uuid == *id).then_some(t.width) } else { None }).unwrap()).collect()

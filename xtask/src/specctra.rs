@@ -66,7 +66,7 @@ fn cases(filter: Option<&str>) -> Vec<Case> {
 fn project_of(board: &Path) -> Option<ProjectFile> {
     match fs::read_to_string(board.with_extension("kicad_pro")) {
         Ok(text) => ProjectFile::parse(&text).ok(),
-        Err(_) => fs::read_to_string(board.with_extension("pro")).ok().map(|text| ProjectFile::migrate_from_legacy(&text)),
+        Err(_) => fs::read_to_string(board.with_extension("pro")).ok().map(|text| ProjectFile::migrate_from_legacy(&text, &board.with_extension("pro"))),
     }
 }
 

@@ -1,14 +1,7 @@
-use std::path::Path;
-
-const ROOT: &str = "D:/kelvin/ref/kicad";
 const ACTION_FILES: [&str; 3] = ["common/tool/actions.cpp", "gerbview/tools/gerbview_actions.cpp", "3d-viewer/3d_viewer/tools/eda_3d_actions.cpp"];
 
-pub fn has(file: &str) -> bool {
-    Path::new(ROOT).join(file).is_file()
-}
-
 pub fn read(file: &str) -> String {
-    std::fs::read_to_string(Path::new(ROOT).join(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
+    std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{file}"))).unwrap_or_else(|error| panic!("{file}: {error}"))
 }
 
 pub fn action_id(identifier: &str) -> String {

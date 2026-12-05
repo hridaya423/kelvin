@@ -25,6 +25,7 @@ pub mod project_file;
 pub mod start_wizard;
 pub mod template;
 pub mod tree;
+pub mod wx_file_config;
 pub mod zip;
 #[cfg(test)]
 mod manager_tests;

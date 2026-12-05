@@ -351,7 +351,7 @@ fn a_linked_block_updates_from_the_selection_the_sheet_and_the_board() {
 
     engine.apply_batch(&[call("design_block.save_board", json!({ "library": "Blocks" }))]).unwrap();
     let board = std::fs::read_to_string(block_dir(&dir, "p").join("p.kicad_pcb")).unwrap();
-    assert_eq!(board, engine.design().render(super::super::DocId::Board));
+    assert_eq!(board, crate::richio::text_mode(&engine.design().render(super::super::DocId::Board)));
 }
 
 fn shown_references(engine: &Engine) -> Vec<String> {

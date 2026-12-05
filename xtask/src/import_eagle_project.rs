@@ -14,6 +14,7 @@ use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::parse_schematic;
 use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sexpr;
 
 use crate::import_compare::{canonical_children, multiset_difference, shorten};
 use crate::import_eagle::{kicad_resave, ref_root, safe_name, work_root, CORPUS_DIRS};
@@ -44,7 +45,26 @@ fn read_text(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
-const UNDEFINED_LAYER_ITEM: &str = "(layer \"UNDEFINED\")";
+fn undefined_spans(list: &sexpr::List, spans: &mut Vec<std::ops::Range<usize>>) {
+    for child in list.children() {
+        if child.children().any(|inner| inner.name() == "layer" && inner.atom(0).is_some_and(|atom| atom.text() == "UNDEFINED")) {
+            spans.push(child.span.clone());
+        } else {
+            undefined_spans(child, spans);
+        }
+    }
+}
+
+fn without_undefined_items(text: &str) -> String {
+    let Ok(root) = sexpr::parse(text) else { return text.to_string() };
+    let mut spans = Vec::new();
+    undefined_spans(&root, &mut spans);
+    let mut kept = text.to_string();
+    for span in spans.into_iter().rev() {
+        kept.replace_range(span, "");
+    }
+    kept
+}
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(600);
 
@@ -71,9 +91,6 @@ fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     for file in &files {
         let name = file.file_name().expect("a file has a name").to_string_lossy().into_owned();
         let text = read_text(file);
-        if text.contains(UNDEFINED_LAYER_ITEM) {
-            continue;
-        }
         match parse_footprint(&text) {
             Ok(footprint) => read_back += usize::from(write_footprint(&footprint) == text),
             Err(error) => problems.push(format!("Kelvin cannot read {name}: {error}")),
@@ -97,7 +114,7 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
         return Some(format!("kicad-cli pcb import: {reason}"));
     }
     let ours = ours.replace(&format!("(footprint \"{cache}:"), "(footprint \"");
-    let (only_theirs, only_ours) = multiset_difference(&canonical_children(&read_text(&theirs)), &canonical_children(&ours));
+    let (only_theirs, only_ours) = multiset_difference(&canonical_children(&without_undefined_items(&read_text(&theirs))), &canonical_children(&ours));
     if only_theirs.is_empty() && only_ours.is_empty() {
         return None;
     }
@@ -188,7 +205,6 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         if let Some((_, text)) = &board_text {
             problems.extend(board_difference(&input.with_extension("brd"), text, cache, &resave.join("pcb")));
         }
-        let undefined_layers = board_text.as_ref().is_some_and(|(_, text)| text.contains(UNDEFINED_LAYER_ITEM));
         let (mut cache_files, mut normalized) = (0, 0);
         if let Some(library) = result["footprint_library"].as_str() {
             let (read_back, changed, fp_problems) = fp_check(Path::new(library), &resave.join("fp"));
@@ -230,18 +246,12 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         }
 
         match Engine::open(&project_file) {
-            Ok(engine) => problems.extend(
-                engine
-                    .load_errors()
-                    .into_iter()
-                    .filter(|error| !(undefined_layers && error.contains("found on undefined layers")))
-                    .map(|error| format!("Kelvin opens the project with an error: {error}")),
-            ),
+            Ok(engine) => problems.extend(engine.load_errors().into_iter().map(|error| format!("Kelvin opens the project with an error: {error}"))),
             Err(error) => problems.push(format!("Kelvin cannot open the project: {error}")),
         }
 
-        let mut parity = if undefined_layers { "not run, items on UNDEFINED".to_string() } else { "not run".to_string() };
-        if let (false, true, Some((board, _))) = (undefined_layers, !page_files.is_empty(), &board_text) {
+        let mut parity = "not run".to_string();
+        if let (true, Some((board, _))) = (!page_files.is_empty(), &board_text) {
             match parity_counts(board, &resave) {
                 Ok(counts) => {
                     for kind in ["lib_footprint_issues", "footprint_link_issues"] {

@@ -206,7 +206,7 @@ pub fn tools() -> Vec<Tool<Session>> {
         ),
         tool(
             "save",
-            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written.",
+            "Writes each document that a change touched since the last save, as KiCad writes it, and returns the documents written. A schematic without a project file loses its bus aliases on the save, as in KiCad; `warnings` names them and the command that keeps them.",
             no_args(),
             save,
         ),
@@ -257,7 +257,11 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     let dir = engine.design().dir.clone();
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    output(json!({ "written": names }))
+    let mut reply = json!({ "written": names });
+    if let Some(warning) = engine.save_warning(&written) {
+        reply["warnings"] = json!([warning]);
+    }
+    output(reply)
 }
 
 fn render(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {

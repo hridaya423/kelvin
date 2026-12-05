@@ -4,17 +4,16 @@ use super::super::keymap::Action;
 use super::super::{State, View, open, select_footprints};
 use super::{Active, measure, offset_pending};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    let path = std::path::Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board() -> State {
+    let path = std::path::Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
-    Some(s)
+    s
 }
 
 fn position(s: &State, reference: &str) -> (i32, i32) {
@@ -24,7 +23,7 @@ fn position(s: &State, reference: &str) -> (i32, i32) {
 
 #[test]
 fn the_offset_tool_takes_two_points_asks_for_the_offset_and_moves_the_selection_by_the_changed_vector() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.run(Action::InteractiveOffset);
     assert!(s.tools.active.is_none(), "an empty selection starts nothing");
     select_footprints(&mut s, &["U1"]);
@@ -58,7 +57,7 @@ fn the_offset_tool_takes_two_points_asks_for_the_offset_and_moves_the_selection_
 
 #[test]
 fn a_dialog_left_with_the_measured_vector_moves_nothing() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     select_footprints(&mut s, &["U1"]);
     let before = position(&s, "U1");
     s.run(Action::InteractiveOffset);
@@ -71,7 +70,7 @@ fn a_dialog_left_with_the_measured_vector_moves_nothing() {
 
 #[test]
 fn a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.canvases[super::super::BOARD].set_viewport([1200.0, 800.0]);
     s.ui.pointer = Some([600.0, 400.0]);
     s.run(Action::Measure);

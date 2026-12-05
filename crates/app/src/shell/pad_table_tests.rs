@@ -5,18 +5,17 @@ use rune::Tx;
 use super::keymap::Action;
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn footprint_editor() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn footprint_editor() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);
-    Some(s)
+    s
 }
 
 fn pads(s: &State) -> Vec<(String, i32, i32)> {
@@ -26,7 +25,7 @@ fn pads(s: &State) -> Vec<(String, i32, i32)> {
 
 #[test]
 fn the_pad_table_action_lists_the_pads_and_ok_writes_the_edits_as_one_undo_step() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     let before = pads(&s);
     s.run(Action::PadTable);
     assert_eq!(s.pad_table.as_ref().map(|t| t.rows.len()), Some(before.len()));
@@ -47,7 +46,7 @@ fn the_pad_table_action_lists_the_pads_and_ok_writes_the_edits_as_one_undo_step(
 
 #[test]
 fn a_duplicate_number_is_marked_and_cancel_changes_nothing() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     let before = pads(&s);
     s.run(Action::PadTable);
     let mut tx = Tx::default();
@@ -62,7 +61,7 @@ fn a_duplicate_number_is_marked_and_cancel_changes_nothing() {
 
 #[test]
 fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let mut tx = Tx::default();
     s.pad_table_begin(0, 1, None, &mut tx);
@@ -73,7 +72,7 @@ fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
 
 #[test]
 fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let mut tx = Tx::default();
     for (typed, nm) in [("0.9mm", "900000"), ("40 mil", "1016000"), ("0.04 in", "1016000"), ("0.5+0.4", "900000")] {
@@ -88,7 +87,7 @@ fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows
 
 #[test]
 fn a_pasted_text_goes_through_the_rules_of_the_cell_and_cut_empties_a_cell_that_can_be_empty() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let mut tx = Tx::default();
     let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
@@ -114,7 +113,7 @@ fn a_pasted_text_goes_through_the_rules_of_the_cell_and_cut_empties_a_cell_that_
 #[test]
 fn control_x_and_control_c_reach_the_cell_and_control_v_asks_for_the_clipboard() {
     use rune::{Key, KeyEvent, Mods};
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let mut tx = Tx::default();
     s.pad_table.as_mut().unwrap().active = (1, 7);
@@ -129,7 +128,7 @@ fn control_x_and_control_c_reach_the_cell_and_control_v_asks_for_the_clipboard()
 
 #[test]
 fn the_pad_of_the_active_row_is_brightened_on_the_canvas_and_the_brightening_ends_with_the_table() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     let lit = |s: &State| s.footprint_editor.pcb.as_ref().unwrap().highlighted_count();
     assert_eq!(lit(&s), 0);
     s.run(Action::PadTable);
@@ -145,7 +144,7 @@ fn the_pad_of_the_active_row_is_brightened_on_the_canvas_and_the_brightening_end
 
 #[test]
 fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_the_table_are_dropped() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
     let count = s.pad_table.as_ref().unwrap().rows.len();
@@ -167,7 +166,7 @@ fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_th
 
 #[test]
 fn a_delay_typed_with_its_unit_is_picoseconds_and_the_cell_shows_the_unit() {
-    let Some(mut s) = footprint_editor() else { return crate::test_skip::skipped() };
+    let mut s = footprint_editor();
     s.run(Action::PadTable);
     let mut tx = Tx::default();
     for (typed, ps) in [("12", "12"), ("12 ps", "12"), ("3000 fs", "3"), ("1.5+1.5 ps", "3")] {

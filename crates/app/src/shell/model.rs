@@ -301,6 +301,14 @@ pub fn kept_components(old: &Board, new: &Board, mut kept: Vec<ComponentEntry>) 
     Some(kept)
 }
 
+pub fn kept_nets(old: &Board, new: &Board, kept: Vec<NetEntry>) -> Option<Vec<NetEntry>> {
+    (old.nets == new.nets && pad_nets(old).eq(pad_nets(new))).then_some(kept)
+}
+
+fn pad_nets(board: &Board) -> impl Iterator<Item = i32> + '_ {
+    board.footprints.iter().flat_map(|footprint| &footprint.pads).map(|pad| pad.net)
+}
+
 pub fn layer_rows(engine: &Engine) -> (Vec<LayerRow>, LayerId) {
     layer_rows_of(&query(engine, "layers"))
 }
@@ -326,10 +334,10 @@ pub fn layer_rows_of(layer_info: &Value) -> (Vec<LayerRow>, LayerId) {
 
 impl Document {
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
-        Document::from_engine_keeping(engine, hierarchy, None, &mut None)
+        Document::from_engine_keeping(engine, hierarchy, None, None, &mut None)
     }
 
-    pub fn from_engine_keeping(engine: &Engine, hierarchy: &[String], kept: Option<Vec<ComponentEntry>>, classes: &mut Option<NetClassCache>) -> Document {
+    pub fn from_engine_keeping(engine: &Engine, hierarchy: &[String], kept: Option<Vec<ComponentEntry>>, kept_nets: Option<Vec<NetEntry>>, classes: &mut Option<NetClassCache>) -> Document {
         let design = engine.design();
         let directory = design.dir.to_string_lossy();
         let project = engine.project.as_ref().map(|project| project.name.clone()).unwrap_or_else(|| {
@@ -337,7 +345,7 @@ impl Document {
         });
         let (layers, active_layer) = layer_rows(engine);
         let stackup = layers.iter().filter(|l| stackup_rank(l.id).0 == 0).count();
-        let nets = nets(engine, classes);
+        let nets = nets(engine, classes, kept_nets);
         let components = kept.unwrap_or_else(|| components(engine, hierarchy));
         Document {
             project,
@@ -362,19 +370,25 @@ pub struct NetClassCache {
     names: HashMap<String, String>,
 }
 
-fn nets(engine: &Engine, cache: &mut Option<NetClassCache>) -> Vec<NetEntry> {
+fn nets(engine: &Engine, cache: &mut Option<NetClassCache>, kept: Option<Vec<NetEntry>>) -> Vec<NetEntry> {
     let Some((_, board)) = engine.design().board.as_ref() else { return Vec::new() };
+    let settings = engine.project.as_ref().map(|project| project.file.net_settings());
+    let same_classes = match settings {
+        Some(settings) if cache.as_ref().is_some_and(|cache| cache.settings == settings) => true,
+        Some(settings) => {
+            *cache = Some(NetClassCache { classes: NetClasses::new(&settings, BTreeMap::new()), settings, names: HashMap::new() });
+            false
+        }
+        None => cache.take().is_none(),
+    };
+    if let (true, Some(kept)) = (same_classes, kept) {
+        return kept;
+    }
     let mut pads = vec![0u32; board.nets.len()];
     for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads) {
         if let Some(count) = usize::try_from(pad.net).ok().and_then(|code| pads.get_mut(code)) {
             *count += 1;
         }
-    }
-    let settings = engine.project.as_ref().map(|project| project.file.net_settings());
-    match settings {
-        Some(settings) if cache.as_ref().is_some_and(|cache| cache.settings == settings) => {}
-        Some(settings) => *cache = Some(NetClassCache { classes: NetClasses::new(&settings, BTreeMap::new()), settings, names: HashMap::new() }),
-        None => *cache = None,
     }
     let mut cache = cache.as_mut().map(|cache| (&cache.classes, &mut cache.names));
     board

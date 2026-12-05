@@ -690,7 +690,7 @@ fn mask_odb_feature_ids(text: &str) -> String {
 
 // Forced by KiCad: the output names the folder of the run and KiCad's build version.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
-    let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    let mut text = String::from_utf8_lossy(bytes).into_owned();
     for path in paths {
         text = replace_path(&text, &path.to_string_lossy());
     }

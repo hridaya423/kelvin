@@ -57,7 +57,7 @@ pub fn create_global_table(settings_dir: &Path, environment: &Environment, table
     if populate_default_libraries {
         table.rows.push(chained_row(&stock_table_path(environment, table_type).to_string_lossy()));
     }
-    fs::create_dir_all(settings_dir).is_ok() && crate::atomic_file::write(&default_global_table_path(settings_dir, table_type), table.write().as_bytes()).is_ok()
+    fs::create_dir_all(settings_dir).is_ok() && crate::atomic_file::write_text(&default_global_table_path(settings_dir, table_type), &table.write()).is_ok()
 }
 
 fn wildcard_matches(mask: &str, text: &str) -> bool {
@@ -122,7 +122,7 @@ pub fn finish_libraries(settings_dir: &Path, environment: &Environment, mode: Li
             let stock_path = stock_table_path(environment, table_type);
             let Ok(mut table) = LibraryTable::read(&table_path, table_type) else { continue };
             if is_table_valid(&table_path) && migrate_built_in_libraries(&mut table, &stock_path.to_string_lossy(), is_table_valid(&stock_path)) {
-                let _ = crate::atomic_file::write(&table_path, table.write().as_bytes());
+                let _ = crate::atomic_file::write_text(&table_path, &table.write());
             }
         }
     }

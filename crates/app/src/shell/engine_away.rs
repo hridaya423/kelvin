@@ -14,7 +14,7 @@ use kelvin_render::{Handle, Scene, Stager};
 use serde_json::json;
 
 use super::keymap::Action;
-use super::model::{ComponentEntry, Document, NetClassCache};
+use super::model::{ComponentEntry, Document, NetClassCache, NetEntry};
 use super::pcb::{Carry, Pcb};
 use super::plugins::{Seen, Settled};
 use super::sheets::Sheets;
@@ -92,6 +92,7 @@ pub(super) struct Shown {
     paths: Vec<String>,
     doc_board: Option<Arc<Board>>,
     components: Vec<ComponentEntry>,
+    nets: Vec<NetEntry>,
     classes: Option<NetClassCache>,
 }
 
@@ -130,7 +131,7 @@ pub(super) struct Back {
 
 impl Shown {
     fn prepare(self, engine: &Engine, returned: &Returned) -> Back {
-        let Shown { mut board, mut sheet, preview, paths, doc_board, components, mut classes } = self;
+        let Shown { mut board, mut sheet, preview, paths, doc_board, components, nets, mut classes } = self;
         if let Some((pcb, scene)) = board.as_mut() {
             match preview {
                 Preview::None => {}
@@ -158,7 +159,7 @@ impl Shown {
                     }
                     (fresh, scene)
                 });
-                prepared.document = Some(built_document(engine, &paths, None, Vec::new(), &mut classes));
+                prepared.document = Some(built_document(engine, &paths, None, Vec::new(), Vec::new(), &mut classes));
                 let (fresh, scene) = building.join().expect("the sheet scene build ends");
                 prepared.sheet = Some(PreparedSheet { sheets: fresh, zoom, scene: Some(scene) });
             });
@@ -174,7 +175,7 @@ impl Shown {
                     })),
                     _ => None,
                 };
-                prepared.document = Some(built_document(engine, &paths, doc_board.as_deref(), components, &mut classes));
+                prepared.document = Some(built_document(engine, &paths, doc_board.as_deref(), components, nets, &mut classes));
                 prepared.carried = carrying.map(|carrying| carrying.join().expect("the carry of the shown board ends"));
             });
         }
@@ -331,7 +332,7 @@ impl State {
             eeschema: self.ui.eeschema.clone(),
             stager: self.canvases[SHEET].stager.clone(),
         });
-        let shown = Shown { board, sheet, preview, paths, doc_board: self.doc_board.clone(), components: self.doc.components.clone(), classes: self.net_classes.take() };
+        let shown = Shown { board, sheet, preview, paths, doc_board: self.doc_board.clone(), components: self.doc.components.clone(), nets: self.doc.nets.clone(), classes: self.net_classes.take() };
         if let Err(SendError(shown)) = hand.send(shown) {
             self.net_classes = shown.classes;
             if let Some((pcb, scene)) = shown.board {

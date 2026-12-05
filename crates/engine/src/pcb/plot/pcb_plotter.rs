@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_plotter.cpp.
 
-use std::fs;
 use std::path::Path;
 
 use crate::font::strings::{expand_text_vars, ExpandFlags};
@@ -354,7 +353,7 @@ fn plot_layers(
         if separate_files || i == all_layers_to_plot.len() - 1 || page_num == final_page_count {
             let mut done = plotter.take().expect("the plotter is open");
             done.p().end_plot();
-            if fs::write(&path, done.take_output()).is_ok() {
+            if done.write_output(&path).is_ok() {
                 reporter.report(format!("Plotted to '{}'.", native(&path)), Severity::Action);
             } else {
                 reporter.report(format!("Failed to create file '{}'.", native(&path)), Severity::Error);

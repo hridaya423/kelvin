@@ -50,6 +50,7 @@ pub fn load_schematic_file(path: &Path, project_name: &str, properties: BTreeMap
         embedded_fonts: false,
         embedded_files: EmbeddedFiles::default(),
         errors: Vec::new(),
+        bus_aliases: Vec::new(),
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();

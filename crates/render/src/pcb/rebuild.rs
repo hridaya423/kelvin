@@ -1,6 +1,6 @@
-use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -82,14 +82,14 @@ impl Remap {
 
 struct Plan {
     remap: Remap,
-    released: HashSet<ItemId>,
-    painted: HashSet<ItemId>,
-    again: HashMap<ItemId, ItemId>,
+    released: FxHashSet<ItemId>,
+    painted: FxHashSet<ItemId>,
+    again: FxHashMap<ItemId, ItemId>,
 }
 
 struct Pairing<'a> {
-    wanted: &'a HashSet<Kiid>,
-    found: HashSet<Kiid>,
+    wanted: &'a FxHashSet<Kiid>,
+    found: FxHashSet<Kiid>,
     plan: Plan,
 }
 
@@ -103,8 +103,8 @@ impl Pairing<'_> {
     }
 
     fn pair(&mut self, kind: usize, old: &[Kiid], new: &[Kiid], item: fn(usize) -> ItemId) -> Option<()> {
-        let at: HashMap<Kiid, usize> = old.iter().enumerate().map(|(i, &uuid)| (uuid, i)).collect();
-        let fresh: HashSet<Kiid> = new.iter().copied().collect();
+        let at: FxHashMap<Kiid, usize> = old.iter().enumerate().map(|(i, &uuid)| (uuid, i)).collect();
+        let fresh: FxHashSet<Kiid> = new.iter().copied().collect();
         if at.len() != old.len() || fresh.len() != new.len() {
             return None;
         }
@@ -136,8 +136,8 @@ impl Pairing<'_> {
     }
 
     fn pair_footprints(&mut self, old: &Board, new: &Board) -> Option<()> {
-        let at: HashMap<Kiid, usize> = old.footprints.iter().enumerate().map(|(i, fp)| (fp.uuid, i)).collect();
-        let fresh: HashSet<Kiid> = new.footprints.iter().map(|fp| fp.uuid).collect();
+        let at: FxHashMap<Kiid, usize> = old.footprints.iter().enumerate().map(|(i, fp)| (fp.uuid, i)).collect();
+        let fresh: FxHashSet<Kiid> = new.footprints.iter().map(|fp| fp.uuid).collect();
         if at.len() != old.footprints.len() || fresh.len() != new.footprints.len() {
             return None;
         }
@@ -193,7 +193,7 @@ impl BoardScene {
         self.pixels_per_nm = pixels_per_nm;
         self.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         self.scene.faint_alpha = self.settings.faint_text_alpha as f32;
-        let again: HashMap<ItemId, ItemId> = plan.again.iter().map(|(&old, &new)| (new, old)).collect();
+        let again: FxHashMap<ItemId, ItemId> = plan.again.iter().map(|(&old, &new)| (new, old)).collect();
         let order: Vec<ItemId> = board_items(board).into_iter().filter(|item| plan.painted.contains(item) || again.contains_key(item)).collect();
         let painted: Vec<Painted> = order.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         let mut placed = Vec::new();
@@ -267,9 +267,9 @@ impl BoardScene {
         if !same_painting(&built.view, view) || built.uuids != top_uuids(old) {
             return None;
         }
-        let wanted: HashSet<Kiid> = changed.iter().copied().collect();
-        let plan = Plan { remap: Remap::default(), released: HashSet::new(), painted: HashSet::new(), again: HashMap::new() };
-        let mut pairing = Pairing { wanted: &wanted, found: HashSet::new(), plan };
+        let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
+        let plan = Plan { remap: Remap::default(), released: FxHashSet::default(), painted: FxHashSet::default(), again: FxHashMap::default() };
+        let mut pairing = Pairing { wanted: &wanted, found: FxHashSet::default(), plan };
         let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
         let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();
         let zones = |b: &Board| b.zones.iter().map(|z| z.uuid).collect::<Vec<Kiid>>();

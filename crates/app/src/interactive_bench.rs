@@ -4,7 +4,6 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 const DEFAULT_APP: &str = "C:/kelvin-build/interactive-bin/kelvin-app.exe";
-const DEFAULT_BOARD: &str = "C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard";
 const ADAPTERS: [&str; 2] = ["4070", "UHD"];
 const RUNS: usize = 3;
 
@@ -70,7 +69,7 @@ fn open_window(app: &str, project: Option<&PathBuf>, adapter: &str) -> Opened {
 #[ignore = "opens kelvin-app windows on the desktop: run from the user's session (run-interactive-tests.cmd one interactive_bench)"]
 fn interactive_bench_first_presented_frame_on_both_adapters() {
     let app = std::env::var("KELVIN_BENCH_APP").unwrap_or_else(|_| DEFAULT_APP.to_owned());
-    let board = PathBuf::from(std::env::var("KELVIN_BENCH_BOARD").unwrap_or_else(|_| DEFAULT_BOARD.to_owned()));
+    let board = std::env::var_os("KELVIN_BENCH_BOARD").map_or_else(|| PathBuf::from(crate::test_ref::demo("jetson-agx-thor-baseboard")), PathBuf::from);
     let scratch = std::env::temp_dir().join(format!("kelvin-interactive-bench-{}", std::process::id()));
     let project = copy_board(&board, &scratch.join("board"));
     let present = std::env::var("RUNE_PRESENT_MODE").unwrap_or_else(|_| "unset (AutoVsync)".to_owned());

@@ -8,16 +8,15 @@ use super::palette::form::Form;
 use super::tools::{Modifiers, editor};
 use super::{State, open};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
-fn board() -> Option<State> {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return None;
-    }
+fn board() -> State {
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
-    Some(s)
+    s
 }
 
 fn anchor_count(s: &State) -> usize {
@@ -27,7 +26,7 @@ fn anchor_count(s: &State) -> usize {
 
 #[test]
 fn the_rotate_and_flip_forms_start_from_the_editing_options() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let args = |s: &State, name: &str| Form::new(s, find_command(name).unwrap()).call().args;
     assert_eq!(args(&s, "board_item.rotate")["angle"].as_f64(), Some(90.0), "the stock angle is 90 degrees");
     assert_eq!(args(&s, "board_item.flip")["direction"], "top_bottom");
@@ -75,7 +74,7 @@ fn ctrl_click_highlights_the_net_only_when_the_option_is_on() {
 
 #[test]
 fn pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let stock = anchor_count(&s);
     s.ui.pcbnew.editing_magnetic_pads = 2;
     let pads = anchor_count(&s);
@@ -89,7 +88,7 @@ fn pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always() 
 
 #[test]
 fn snap_points_come_from_the_active_layer_unless_the_all_layers_flag_is_set() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.ui.pcbnew.editing_magnetic_tracks = 2;
     let on = |s: &mut State, name: &str| s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == name).unwrap().id;
     on(&mut s, "top_layer");
@@ -126,7 +125,7 @@ fn escape_clears_the_net_highlight_only_when_the_editor_option_is_on() {
 #[test]
 fn a_cursor_near_the_horizontal_line_of_a_snapped_anchor_snaps_to_that_line() {
     use super::tools::grid::{Snapper, align, best_snap};
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.ui.pcbnew.editing_magnetic_pads = 2;
     let big = V2::new(1_000_000_000, 1_000_000_000);
     let anchors = editor(&s).anchors(&s, V2::new(-big.x, -big.y), big, &|_| true);
@@ -158,7 +157,7 @@ fn without_the_grid_the_cursor_near_a_line_snaps_onto_it_and_with_the_grid_it_do
     use super::tools::grid::{Snapper, best_snap};
     use kelvin_engine::core::Call;
     use kelvin_engine::geom::point_types::PT_ON_ELEMENT;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Board);
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
@@ -180,7 +179,7 @@ fn without_the_grid_the_cursor_near_a_line_snaps_onto_it_and_with_the_grid_it_do
 #[test]
 fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag_is_move_is_on() {
     use kelvin_engine::sch::screen::SchItem;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Schematic);
     s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
     let symbol = {
@@ -208,7 +207,7 @@ fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extensi
     use super::tools::grid::{Snapper, best_snap_at};
     use kelvin_engine::core::Call;
     use kelvin_engine::geom::point_types::PT_INTERSECTION;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Board);
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
@@ -237,7 +236,7 @@ fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extensi
 
 #[test]
 fn an_edit_hands_the_autoplace_options_of_the_editor_to_the_engine() {
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Schematic);
     s.ui.eeschema.autoplace_fields_allow_rejustify = false;
     s.ui.eeschema.autoplace_fields_align_to_grid = false;
@@ -250,7 +249,7 @@ fn an_edit_hands_the_autoplace_options_of_the_editor_to_the_engine() {
 #[test]
 fn an_engine_form_shows_the_names_of_the_selected_items_and_sends_their_ids() {
     use super::palette::form::Input;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     let (id, reference) = {
         let footprint = &s.engine.as_ref().unwrap().design().pcb().footprints[0];
         (footprint.uuid.to_string(), footprint.reference().to_owned())
@@ -272,7 +271,7 @@ fn footprint_id(s: &State) -> kelvin_engine::kiid::Kiid {
 #[test]
 fn a_camera_flight_that_a_key_starts_lands_at_once_and_one_that_the_pointer_starts_flies() {
     use super::keymap::Action;
-    let Some(mut s) = board() else { return crate::test_skip::skipped() };
+    let mut s = board();
     s.set_view(super::View::Board);
     s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
     s.canvases[super::BOARD].jump_to(([0.0, 0.0], 1e-5));

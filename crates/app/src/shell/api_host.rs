@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn run_action_runs_the_action_of_the_name_and_interactive_move_starts_the_move_tool_on_the_items() {
-        let Some((directory, mut s)) = board_copy("api-actions") else { return crate::test_skip::skipped() };
+        let (directory, mut s) = board_copy("api-actions");
         let grid = crate::shell::tools::grid_shown(&s);
         s.run_app_request(AppRequest::RunAction("common.Control.toggleGrid".to_owned()));
         assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the name ran");
@@ -215,14 +215,11 @@ mod tests {
         use kelvin_api::kiapi::common::types as ct;
         use kelvin_api::nng::RequestClient;
         use kelvin_api::server::{request_bytes, response_status_code};
-        let Some((directory, mut s)) = board_copy("api-socket-actions") else { return crate::test_skip::skipped() };
+        let (directory, mut s) = board_copy("api-socket-actions");
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
-        let Some(socket) = s.api_socket() else {
-            let _ = std::fs::remove_dir_all(&directory);
-            return crate::test_skip::skipped();
-        };
+        let socket = s.api_socket().expect("the API server of the app starts");
         let token = s.api_token().expect("the session has a token");
         let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
         let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
@@ -255,14 +252,11 @@ mod tests {
         use kelvin_api::kiapi::common::types as ct;
         use kelvin_api::nng::RequestClient;
         use kelvin_api::server::{request_bytes, response_status_code};
-        let Some((directory, mut s)) = board_copy("api-staged-move") else { return crate::test_skip::skipped() };
+        let (directory, mut s) = board_copy("api-staged-move");
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
-        let Some(socket) = s.api_socket() else {
-            let _ = std::fs::remove_dir_all(&directory);
-            return crate::test_skip::skipped();
-        };
+        let socket = s.api_socket().expect("the API server of the app starts");
         let token = s.api_token().expect("the session has a token");
         let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
         let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {

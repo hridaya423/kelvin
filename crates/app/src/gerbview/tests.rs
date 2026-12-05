@@ -10,10 +10,8 @@ use super::{Dialog, dialog_options};
 use super::super::keymap::Action;
 use super::super::{State, View};
 
-const CORPUS: &str = "D:/kelvin/ref/kicad/qa/data/gerbview";
-
-fn corpus(name: &str) -> Option<PathBuf> {
-    Some(Path::new(CORPUS).join(name)).filter(|path| path.is_file())
+fn corpus(name: &str) -> PathBuf {
+    PathBuf::from(crate::test_ref::corpus(&format!("kicad/qa/data/gerbview/{name}")))
 }
 
 fn scratch(tag: &str) -> PathBuf {
@@ -110,7 +108,7 @@ fn each_open_command_asks_for_the_kind_of_file_that_it_names_and_the_dialog_offe
 
 #[test]
 fn a_gerber_file_a_drill_file_and_a_file_of_an_unknown_name_each_open_on_a_new_layer_and_a_file_that_is_neither_is_refused() {
-    let (Some(plot), Some(drill)) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl")) else { return crate::test_skip::skipped() };
+    let (plot, drill) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl"));
     let directory = scratch("open-list");
     let unknown = directory.join("plot.dat");
     std::fs::copy(&plot, &unknown).unwrap();
@@ -145,7 +143,7 @@ fn a_gerber_file_a_drill_file_and_a_file_of_an_unknown_name_each_open_on_a_new_l
 
 #[test]
 fn a_job_file_opens_the_plot_files_that_it_lists_and_an_outdated_job_file_is_refused_with_the_message_of_kicad() {
-    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return crate::test_skip::skipped() };
+    let plot = corpus("clear_polarity_plane.gbr");
     let directory = scratch("job");
     std::fs::copy(&plot, directory.join("top.gbr")).unwrap();
     let job = directory.join("board.gbrjob");
@@ -169,7 +167,7 @@ fn a_job_file_opens_the_plot_files_that_it_lists_and_an_outdated_job_file_is_ref
 
 #[test]
 fn a_zip_archive_opens_its_gerber_and_drill_entries_and_skips_the_job_file_in_it() {
-    let (Some(plot), Some(drill)) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl")) else { return crate::test_skip::skipped() };
+    let (plot, drill) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl"));
     let directory = scratch("zip");
     let (plot, drill) = (std::fs::read(plot).unwrap(), std::fs::read(drill).unwrap());
     let archive = directory.join("fab.zip");
@@ -194,7 +192,7 @@ fn a_zip_archive_opens_its_gerber_and_drill_entries_and_skips_the_job_file_in_it
 
 #[test]
 fn show_source_names_why_it_cannot_show_the_file_and_starts_the_editor_that_it_is_given_on_the_file_of_the_active_layer() {
-    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return crate::test_skip::skipped() };
+    let plot = corpus("clear_polarity_plane.gbr");
     let mut s = viewer();
     s.run(Action::GerbShowSource);
     assert!(toast_detail(&s, "Show Source").starts_with("No file loaded on the active layer 1"));
@@ -212,7 +210,7 @@ fn show_source_names_why_it_cannot_show_the_file_and_starts_the_editor_that_it_i
 
 #[test]
 fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers_that_are_mapped_and_refuses_an_inner_layer_without_the_copper() {
-    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return crate::test_skip::skipped() };
+    let plot = corpus("clear_polarity_plane.gbr");
     let directory = scratch("export");
     let mut s = viewer();
     s.run(Action::GerbExportToPcbnew);
@@ -244,10 +242,7 @@ fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers
 
 #[test]
 fn the_plot_of_a_board_that_the_viewer_shows_leaves_no_folder_in_the_temporary_folder_after_the_state_ends() {
-    let project = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
-    if !project.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let project = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
     let directory = std::env::temp_dir().join(format!("kelvin-gerber-scene-{}", std::process::id()));
     let mut s = State::blank();
     s.open_plotted_board_in_gerber_viewer(project);
@@ -279,8 +274,8 @@ fn highlight_ids(s: &State) -> (Vec<String>, Vec<String>) {
 
 #[test]
 fn the_context_menu_of_the_viewer_offers_the_highlight_entries_that_the_selected_item_allows_in_the_order_of_the_kicad_source_and_the_clear_entry_last() {
-    let source = Path::new("D:/kelvin/ref/kicad/gerbview/tools/gerbview_selection_tool.cpp");
-    let Some(plot) = Some(Path::new("D:/kelvin/ref/kicad/demos/tiny_tapeout/pcba/gerber/v0p9p4/tinytapeout-demo-F_Cu.gbr")).filter(|path| path.is_file() && source.is_file()) else { return crate::test_skip::skipped() };
+    let source = Path::new(crate::test_ref::corpus("kicad/gerbview/tools/gerbview_selection_tool.cpp"));
+    let plot = Path::new(crate::test_ref::demo("tiny_tapeout/pcba/gerber/v0p9p4/tinytapeout-demo-F_Cu.gbr"));
     let mut kicad: Vec<String> = Vec::new();
     for line in std::fs::read_to_string(source).unwrap().lines() {
         if let Some(at) = line.find("GERBVIEW_ACTIONS::highlight") {
@@ -338,9 +333,6 @@ fn menu_bar_ids(s: &State) -> Vec<String> {
 
 #[test]
 fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the_actions_that_the_menu_bar_gives() {
-    if !super::super::kicad_source::has("gerbview/toolbars_gerber.cpp") {
-        return crate::test_skip::skipped();
-    }
     let s = viewer();
     let kicad = super::super::kicad_source::toolbar_actions("gerbview/toolbars_gerber.cpp");
     let strip = strip_ids(&s, &super::strip::GROUPS);
@@ -360,9 +352,6 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
 
 #[test]
 fn the_tool_strip_of_the_3d_viewer_is_the_toolbar_of_kicad_in_the_same_order() {
-    if !super::super::kicad_source::has("3d-viewer/3d_viewer/toolbars_3d.cpp") {
-        return crate::test_skip::skipped();
-    }
     let mut s = State::blank();
     s.set_view(View::Board3d);
     let kicad = super::super::kicad_source::toolbar_actions("3d-viewer/3d_viewer/toolbars_3d.cpp");
@@ -401,9 +390,6 @@ fn the_key_h_toggles_the_inactive_layer_view_of_the_viewer_and_the_hotkey_page_l
 
 #[test]
 fn each_gerbview_action_of_the_kicad_menu_bar_is_an_entry_of_the_menu_bar_that_runs_a_command() {
-    if !super::super::kicad_source::has("gerbview/menubar.cpp") {
-        return crate::test_skip::skipped();
-    }
     let s = viewer();
     let menu = menu_bar_ids(&s);
     let mut missing = Vec::new();
@@ -470,7 +456,7 @@ fn the_zoom_menu_of_the_viewer_lists_the_zoom_factors_of_kicad_marks_those_near_
 
 #[test]
 fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_writes_one_pdf_page_for_each_checked_layer() {
-    let (Some(first), Some(second)) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr")) else { return crate::test_skip::skipped() };
+    let (first, second) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr"));
     let directory = scratch("print");
     let (a, b) = (directory.join("a.gbr"), directory.join("b.gbr"));
     std::fs::copy(&first, &a).unwrap();
@@ -501,7 +487,7 @@ fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_wr
 #[cfg(windows)]
 #[test]
 fn the_files_that_the_dialog_returns_all_load_as_layers_and_an_empty_answer_loads_nothing() {
-    let (Some(first), Some(second)) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr")) else { return crate::test_skip::skipped() };
+    let (first, second) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr"));
     let mut s = viewer();
     let (send, receive) = std::sync::mpsc::channel();
     s.gerbview.picking = Some(pick::Picking { kind: Kind::Gerber, receive });
@@ -532,7 +518,7 @@ fn the_editor_of_the_preferences_is_started_with_its_own_arguments_and_the_file_
 #[cfg(windows)]
 #[test]
 fn show_source_starts_the_editor_with_the_file_of_the_active_layer_as_its_last_argument() {
-    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return crate::test_skip::skipped() };
+    let plot = corpus("clear_polarity_plane.gbr");
     let mut s = viewer();
     s.open_gerber_list(vec![plot.clone()], Kind::Gerber);
     finish_loading(&mut s);
@@ -551,7 +537,7 @@ fn show_source_starts_the_editor_with_the_file_of_the_active_layer_as_its_last_a
 
 #[test]
 fn the_viewer_draws_its_grid_and_crosshairs_from_the_window_settings_and_snaps_the_cursor_to_the_grid() {
-    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return crate::test_skip::skipped() };
+    let plot = corpus("clear_polarity_plane.gbr");
     let mut s = viewer();
     s.open_gerber_list(vec![plot], Kind::Gerber);
     finish_loading(&mut s);

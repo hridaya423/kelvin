@@ -10,15 +10,14 @@ use super::send_input::{close_explorer_windows, key_press, process_window_titles
 use super::{State, View, open};
 use crate::dialogs::page_settings::{BOARD, chosen, file_options};
 
-const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+fn pic_path() -> &'static str {
+    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
+}
 
 #[test]
 #[ignore = "opens the file dialog of Windows on the desktop of the user and types into it with SendInput: run C:/kelvin-build/run-interactive-tests.cmd one interactive_browse_for_a_drawing_sheet_file; do not touch the keyboard for 15 seconds"]
 fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into_the_dialog_and_embeds_it() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return crate::test_skip::skipped();
-    }
+    let path = Path::new(pic_path());
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
@@ -71,12 +70,12 @@ fn kelvin_app() -> PathBuf {
     let own = std::env::current_exe().unwrap();
     let beside = own.with_file_name("kelvin-app.exe");
     let above = own.parent().and_then(Path::parent).map(|directory| directory.join("kelvin-app.exe"));
-    let staged = PathBuf::from(std::env::var("KELVIN_PACKAGE").unwrap_or_else(|_| "D:/kelvin/package/stage-3d".to_owned())).join("bin").join("kelvin-app.exe");
+    let staged = PathBuf::from(std::env::var("KELVIN_PACKAGE").expect("KELVIN_PACKAGE names the staged package")).join("bin").join("kelvin-app.exe");
     std::env::var_os("KELVIN_APP").map(PathBuf::from).into_iter().chain([beside]).chain(above).chain([staged]).find(|program| program.is_file()).expect("kelvin-app.exe is found: set KELVIN_APP")
 }
 
 #[test]
-#[ignore = "starts a second kelvin-app on the desktop of the user for up to 60 seconds and ends it by its process id: run C:/kelvin-build/run-interactive-tests.cmd one interactive_edit_drawing_sheet; KELVIN_APP names a kelvin-app.exe built from this branch (default: beside the test program, then the staged package)"]
+#[ignore = "starts a second kelvin-app on the desktop of the user for up to 60 seconds and ends it by its process id: run C:/kelvin-build/run-interactive-tests.cmd one interactive_edit_drawing_sheet; KELVIN_APP names a kelvin-app.exe built from this branch (default: beside the test program, then the folder of KELVIN_PACKAGE)"]
 fn interactive_edit_drawing_sheet_starts_a_second_kelvin_with_the_title_of_the_sheet_file() {
     let name = format!("kelvin-ds-{}", std::process::id());
     let scratch = std::env::temp_dir().join(&name);

@@ -1,0 +1,415 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use super::*;
+
+fn opened(name: &str) -> (State, V2, V2) {
+    let project = crate::test_ref::demo_for(&format!("route-worker-{name}"), "pic_programmer/pic_programmer.kicad_pro");
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+    s.ui.view = crate::shell::View::Board;
+    unrouted_pad(&mut s);
+    let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+    start(&mut s, false);
+    (s, edge.source_pos, edge.target_pos)
+}
+
+fn routing(name: &str) -> (State, V2, V2) {
+    let (mut s, from, to) = opened(name);
+    let point = super::screen(&s, from);
+    prime(&mut s, point, Mods::default());
+    assert!(route(&mut s).is_some_and(|r| r.routing), "a route starts on the pad");
+    (s, from, to)
+}
+
+fn woken(s: &mut State) -> Arc<AtomicUsize> {
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counted = woken.clone();
+    s.waker = Some(Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    }));
+    woken
+}
+
+fn move_to(s: &mut State, at: V2) {
+    let point = super::screen(s, at);
+    moved(s, point, Mods::default());
+}
+
+fn press_at(s: &mut State, at: V2) {
+    let point = super::screen(s, at);
+    prime(s, point, Mods::default());
+}
+
+fn release(s: &mut State, at: V2) {
+    let [x, y] = super::screen(s, at);
+    primary(s, &Drag::at_point(Phase::Up, x, y, 0.0, 0.0, 1), Mods::default());
+}
+
+fn settled(s: &mut State) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while s.engine.as_ref().unwrap().route_lent() || route(s).is_some_and(|r| r.pending.is_some()) {
+        if !take_moved(s) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(Instant::now() < deadline, "the router thread answers");
+    }
+}
+
+fn geometry(s: &State) -> Vec<String> {
+    let mut shapes: Vec<String> = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .map(|track| match track {
+            BoardTrack::Track(t) => format!("track {:?} {:?} {:?} {} {:?} {}", t.start, t.mid, t.end, t.width, t.layer, t.net),
+            BoardTrack::Via(v) => format!("via {:?} {}", v.pos, v.net),
+        })
+        .collect();
+    shapes.sort();
+    shapes
+}
+
+fn segments(s: &State) -> usize {
+    s.engine.as_ref().unwrap().design().pcb().tracks.len()
+}
+
+#[test]
+fn pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_ui_thread_shows() {
+    let ((mut lent, from, to), (mut direct, ..)) = (routing("lent"), routing("direct"));
+    let woken = woken(&mut lent);
+    let along = |k: i32| V2::new(from.x + (to.x - from.x) * k / 3, from.y + (to.y - from.y) * k / 3);
+    let points: Vec<[f32; 2]> = (1..=3).map(|k| super::screen(&lent, along(k))).collect();
+
+    for &p in &points {
+        moved(&mut lent, p, Mods::default());
+    }
+    assert!(lent.engine.as_ref().unwrap().route_lent(), "the first move runs on the router thread");
+    assert!(route(&mut lent).unwrap().pending.is_some(), "the later moves wait as one, the latest");
+    settled(&mut lent);
+    assert!(woken.load(Ordering::SeqCst) >= 2, "each answer wakes the window");
+    moved(&mut direct, points[0], Mods::default());
+    moved(&mut direct, points[2], Mods::default());
+    assert!(!route(&mut direct).unwrap().preview.items.is_empty());
+    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview, "the shown head is the one of the first and the latest move");
+
+    moved(&mut lent, points[1], Mods::default());
+    moved(&mut lent, points[0], Mods::default());
+    assert!(route(&mut lent).unwrap().pending.is_some());
+    let asked = Instant::now();
+    cancel(&mut lent);
+    assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "escape does not wait for the running move");
+    assert!(route(&mut lent).unwrap().pending.is_none(), "it drops the waiting move");
+    settled(&mut lent);
+    moved(&mut direct, points[1], Mods::default());
+    cancel(&mut direct);
+    assert!(route(&mut lent).is_none_or(|r| !r.routing && r.pending.is_none() && r.waiting.is_empty()), "the route ends once the move is back");
+    assert!(!take_moved(&mut lent), "no late answer shows after escape");
+    assert_eq!(segments(&lent), segments(&direct));
+}
+
+#[test]
+fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_fixes() {
+    let ((mut lent, from, to), (mut direct, ..)) = (opened("click"), routing("click-direct"));
+    woken(&mut lent);
+    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+    press_at(&mut lent, from);
+    assert!(route(&mut lent).unwrap().starting.is_some(), "the start runs on the router thread");
+    let asked = Instant::now();
+    move_to(&mut lent, middle);
+    release(&mut lent, middle);
+    assert!(asked.elapsed() < Duration::from_millis(5), "the click does not wait for the start");
+    assert_eq!(route(&mut lent).unwrap().waiting.len(), 2, "the move and the click wait in order");
+    settled(&mut lent);
+    move_to(&mut direct, middle);
+    release(&mut direct, middle);
+    assert!(route(&mut lent).unwrap().routing && route(&mut direct).unwrap().routing);
+    assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
+    assert!(segments(&lent) > 0);
+    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
+}
+
+#[test]
+fn a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_route_does() {
+    let ((mut lent, from, to), (mut direct, ..)) = (routing("fix"), routing("fix-direct"));
+    woken(&mut lent);
+    settled(&mut lent);
+    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+    for s in [&mut lent, &mut direct] {
+        move_to(s, middle);
+        settled(s);
+    }
+    let before = route(&mut lent).unwrap().preview.clone();
+    let asked = Instant::now();
+    release(&mut lent, middle);
+    assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
+    settled(&mut lent);
+    release(&mut direct, middle);
+    let after = &route(&mut lent).unwrap().preview;
+    assert!(before.items.iter().all(|i| i.head) && after.items.iter().any(|i| !i.head), "the click fixed the head");
+    assert!(route(&mut lent).unwrap().routing, "the route goes on");
+    assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
+    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
+    let [x, y] = super::screen(&lent, to);
+    let double = Drag::at_point(Phase::Up, x, y, 0.0, 0.0, 2);
+    primary(&mut lent, &double, Mods::default());
+    assert!(lent.engine.as_ref().unwrap().route_lent(), "the finish runs on the router thread");
+    settled(&mut lent);
+    primary(&mut direct, &double, Mods::default());
+    assert!(!route(&mut lent).unwrap().routing && !route(&mut direct).unwrap().routing, "the double click ends both routes");
+    assert_eq!(geometry(&lent), geometry(&direct), "the finish committed the same tracks");
+}
+
+#[test]
+fn escape_during_a_route_start_drops_the_start_without_waiting() {
+    let (mut s, from, _) = opened("escape");
+    woken(&mut s);
+    let before = segments(&s);
+    press_at(&mut s, from);
+    let asked = Instant::now();
+    cancel(&mut s);
+    assert!(asked.elapsed() < Duration::from_millis(5) && s.engine.as_ref().unwrap().route_lent(), "escape does not wait for the start");
+    settled(&mut s);
+    let r = route(&mut s).expect("the tool stays");
+    assert!(!r.routing && r.starting.is_none() && r.preview.items.is_empty(), "the started route is dropped");
+    assert!(s.engine.as_ref().unwrap().route_preview().is_none_or(|p| p.items.is_empty()), "the router does not route");
+    assert_eq!(segments(&s), before);
+    press_at(&mut s, from);
+    assert!(route(&mut s).unwrap().starting.is_some(), "a start after escape runs on the router thread too");
+    settled(&mut s);
+    assert!(route(&mut s).unwrap().routing);
+}
+
+#[test]
+fn a_second_x_right_after_escape_during_a_route_start_starts_a_route() {
+    let (mut s, from, _) = opened("escape-x");
+    woken(&mut s);
+    press_at(&mut s, from);
+    cancel(&mut s);
+    press_at(&mut s, from);
+    assert!(s.engine.as_ref().unwrap().route_lent(), "the dropped start is still away");
+    settled(&mut s);
+    assert!(route(&mut s).unwrap().routing, "the x waits for the dropped start and then starts");
+}
+
+#[test]
+fn a_panic_on_the_router_thread_ends_the_route_with_a_message_and_routing_goes_on() {
+    let (mut s, from, to) = routing("panic");
+    woken(&mut s);
+    let waker = s.waker.clone().unwrap();
+    s.tools.router = Some(Worker::spawn_with(waker, |loan, name, args| {
+        assert!(name != "route.move", "an injected router fault");
+        loan.run(name, args);
+    }));
+    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+    move_to(&mut s, middle);
+    settled(&mut s);
+    assert!(s.ui.toasts.iter().any(|t| t.title == "Not routed" && t.detail.contains("injected router fault")), "the user sees why the route ended");
+    let r = route(&mut s).expect("the tool stays");
+    assert!(!r.routing && r.preview.items.is_empty() && r.pending.is_none(), "the route ended");
+
+    s.tools.router = None;
+    press_at(&mut s, from);
+    settled(&mut s);
+    move_to(&mut s, middle);
+    settled(&mut s);
+    let r = route(&mut s).unwrap();
+    assert!(r.routing && !r.preview.items.is_empty(), "the next route works without reopening the board");
+}
+
+#[test]
+fn undo_during_a_route_ends_the_route_and_the_next_move_neither_routes_nor_sends_an_old_point() {
+    let (mut s, from, to) = routing("undo");
+    woken(&mut s);
+    let along = |k: i32| super::screen(&s, V2::new(from.x + (to.x - from.x) * k / 3, from.y + (to.y - from.y) * k / 3));
+    let (one, two) = (along(1), along(2));
+    moved(&mut s, one, Mods::default());
+    moved(&mut s, two, Mods::default());
+    assert!(route(&mut s).unwrap().pending.is_some());
+    s.engine.as_mut().unwrap().undo();
+    assert!(!s.engine.as_ref().unwrap().route_lent(), "undo took the tool back");
+    take_moved(&mut s);
+    let r = route(&mut s).unwrap();
+    assert!(!r.routing && r.pending.is_none() && r.waiting.is_empty() && r.preview.items.is_empty(), "the route ended");
+    moved(&mut s, one, Mods::default());
+    assert!(s.engine.as_ref().unwrap().route_preview().is_none_or(|p| p.items.is_empty()), "a move after undo does not route again");
+}
+
+fn click_at(s: &mut State, at: V2, clicks: u32) {
+    let [x, y] = super::screen(s, at);
+    primary(s, &Drag::at_point(Phase::Up, x, y, 0.0, 0.0, clicks), Mods::default());
+}
+
+fn seeded_run(name: &str, mode: Mode, offset: i32, on_pad: bool, lent_path: bool) -> (Vec<String>, bool, Vec<Preview>, usize) {
+    let (mut s, from, to) = opened(name);
+    s.tools.router_mode = mode;
+    s.loads_wait = false;
+    let point = super::screen(&s, from);
+    prime(&mut s, point, Mods::default());
+    assert!(route(&mut s).is_some_and(|r| r.routing), "{name}: a route starts on the pad");
+    if lent_path {
+        woken(&mut s);
+    }
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let len = f64::from(dx).hypot(f64::from(dy)).max(1.0);
+    let (nx, ny) = ((-f64::from(dy) / len * f64::from(offset)) as i32, (f64::from(dx) / len * f64::from(offset)) as i32);
+    let third = V2::new(from.x + dx / 3 + nx, from.y + dy / 3 + ny);
+    let two = V2::new(from.x + 2 * dx / 3 + nx, from.y + 2 * dy / 3 + ny);
+    let mut previews = Vec::new();
+    let mut lent_jobs = 0;
+    for at in [third, two] {
+        move_to(&mut s, at);
+        settled(&mut s);
+        click_at(&mut s, at, 1);
+        lent_jobs += usize::from(s.engine.as_ref().unwrap().route_lent());
+        settled(&mut s);
+        previews.push(route(&mut s).map(|r| r.preview.clone()).unwrap_or_default());
+    }
+    move_to(&mut s, to);
+    settled(&mut s);
+    click_at(&mut s, to, if on_pad { 1 } else { 2 });
+    lent_jobs += usize::from(s.engine.as_ref().unwrap().route_lent());
+    settled(&mut s);
+    if route(&mut s).is_some_and(|r| r.routing) {
+        click_at(&mut s, to, 2);
+        settled(&mut s);
+    }
+    let routing = route(&mut s).is_some_and(|r| r.routing);
+    (geometry(&s), routing, previews, lent_jobs)
+}
+
+#[test]
+fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread() {
+    let mut runs = 0;
+    for (m, mode) in [Mode::Walkaround, Mode::Shove, Mode::MarkObstacles].into_iter().enumerate() {
+        for offset in [-2_000_000, -600_000, 0, 600_000, 2_000_000] {
+            for on_pad in [true, false] {
+                let tag = format!("{m}-{offset}-{on_pad}");
+                let lent = seeded_run(&format!("{tag}-l"), mode, offset, on_pad, true);
+                let direct = seeded_run(&format!("{tag}-d"), mode, offset, on_pad, false);
+                assert!(lent.3 > 0, "{tag}: the lent path ran a job on the router thread");
+                assert_eq!(direct.3, 0, "{tag}: the direct path ran no job");
+                assert_eq!(lent.2, direct.2, "{tag}: the previews after each fix");
+                assert_eq!(lent.1, direct.1, "{tag}: still routing");
+                assert_eq!(lent.0, direct.0, "{tag}: the committed tracks and vias");
+                runs += 1;
+            }
+        }
+    }
+    eprintln!("seeds: {runs} of 30 equal");
+}
+
+#[test]
+fn a_lent_finish_keeps_its_route_shown_until_the_patched_scene_installs() {
+    let mut seen = Vec::new();
+    for lent_path in [false, true] {
+        let (mut s, from, to) = routing(if lent_path { "bridge-l" } else { "bridge-d" });
+        woken(&mut s);
+        s.first_frame = true;
+        s.loads_wait = !lent_path;
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        click_at(&mut s, to, 2);
+        let went = s.engine.as_ref().unwrap().route_lent();
+        settled(&mut s);
+        let rebuilding = s.rebuilding_board();
+        let r = route(&mut s).unwrap();
+        seen.push((lent_path, went, rebuilding, r.routing, r.bridge.as_ref().map_or(0, |bridge| bridge.items.len())));
+    }
+    eprintln!("bridge (lent, job away, rebuilding, routing, bridged items): {seen:?}");
+    for &(lent_path, went, rebuilding, routing, bridged) in &seen {
+        assert_eq!(went, lent_path);
+        assert!(!routing && rebuilding, "lent={lent_path}: the finish committed and the patch builds beside");
+        assert!(bridged > 0, "lent={lent_path}: the committed route shows as a bridge until the patched scene installs");
+    }
+}
+
+#[test]
+fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        for undo in [false, true] {
+            let (mut s, from, to) = routing(&format!("esc-{lent_path}-{undo}"));
+            s.loads_wait = false;
+            if lent_path {
+                woken(&mut s);
+            }
+            let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+            move_to(&mut s, middle);
+            settled(&mut s);
+            click_at(&mut s, middle, 1);
+            if undo {
+                click_at(&mut s, to, 2);
+                let _ = s.engine.as_mut().unwrap().undo();
+            } else {
+                cancel(&mut s);
+            }
+            settled(&mut s);
+            let _ = take_moved(&mut s);
+            let state = (geometry(&s), route(&mut s).is_some_and(|r| r.routing || !r.waiting.is_empty() || r.pending.is_some()));
+            ends.push(((lent_path, undo), state));
+        }
+    }
+    let lent: Vec<_> = ends.iter().filter(|(k, _)| k.0).map(|(k, v)| (k.1, v.clone())).collect();
+    let direct: Vec<_> = ends.iter().filter(|(k, _)| !k.0).map(|(k, v)| (k.1, v.clone())).collect();
+    for ((undo, l), (_, d)) in lent.iter().zip(&direct) {
+        assert!(!l.1 && !d.1, "undo={undo}: nothing routes or waits after");
+        assert_eq!(l.0, d.0, "undo={undo}: the same tracks");
+    }
+}
+
+#[test]
+fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        let (mut s, from, to) = routing(&format!("x-after-{lent_path}"));
+        s.loads_wait = false;
+        if lent_path {
+            woken(&mut s);
+        }
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        click_at(&mut s, to, 2);
+        let away = s.engine.as_ref().unwrap().route_lent();
+        press_at(&mut s, from);
+        settled(&mut s);
+        let routing = route(&mut s).is_some_and(|r| r.routing || r.starting.is_some());
+        ends.push((lent_path, away, routing));
+    }
+    eprintln!("x after finish (lent, job away, next route runs): {ends:?}");
+    assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
+}
+
+#[test]
+fn a_view_switch_while_a_finish_is_away_still_shows_the_committed_route() {
+    let mut ends = Vec::new();
+    for lent_path in [true, false] {
+        let (mut s, from, to) = routing(&format!("view-{lent_path}"));
+        s.loads_wait = false;
+        if lent_path {
+            woken(&mut s);
+        }
+        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        move_to(&mut s, middle);
+        settled(&mut s);
+        let before = segments(&s);
+        click_at(&mut s, to, 2);
+        let away = s.engine.as_ref().unwrap().route_lent();
+        crate::shell::tools::selection_tool(&mut s);
+        settled(&mut s);
+        let _ = take_moved(&mut s);
+        let now = s.engine.as_ref().unwrap().design().board_snapshot();
+        let refreshed = matches!((&s.doc_board, &now), (Some(doc), Some(now)) if Arc::ptr_eq(doc, now));
+        ends.push((lent_path, away, segments(&s) > before, refreshed));
+    }
+    eprintln!("view switch (lent, job away, committed, document refreshed): {ends:?}");
+    assert!(ends.iter().all(|&(lent_path, away, committed, refreshed)| away == lent_path && committed && refreshed), "{ends:?}");
+}

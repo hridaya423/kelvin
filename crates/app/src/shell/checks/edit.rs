@@ -3,11 +3,12 @@
 // OnDeleteOneClick, OnDeleteAllClick and OnSaveReport.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{TryRecvError, channel};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{CheckSettings, DrcInput, erc_input, erc_report_file};
 use kelvin_engine::jobs::{RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-use kelvin_engine::pcb::drc::provider::RunOptions;
+use kelvin_engine::pcb::drc::marker_list::DrcMarkers;
 use kelvin_engine::sch::erc::item::ErcCode;
 use kelvin_engine::sch::erc::settings::ErcSettings;
 use rune::{FileDialogOptions, PointerEvent, TextEdit, Tx};
@@ -18,6 +19,7 @@ use super::super::palette::menu::{Menu, Pick, Row};
 use super::super::{State, View};
 use crate::theme::space;
 use super::Checker;
+use super::run::PROGRESS_REPAINT;
 
 pub struct CommentEdit {
     pub id: u32,
@@ -442,20 +444,71 @@ impl State {
         let json = path.extension().is_some_and(|ext| ext == "json");
         let severities = self.checks.severities();
         let units = self.report_units();
-        let outcome: Result<String, String> = match (checker, self.engine.as_ref()) {
-            (_, None) => Err("No project is open.".into()),
-            (Checker::Design, Some(engine)) => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
-                let options = RunOptions { units: units.0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, test_footprints: self.checks.test_footprints };
-                input.report(options, severities, json, None)
-            }),
-            (Checker::Electrical, Some(engine)) => erc_input(engine).and_then(|loaded| erc_report_file(&loaded, severities, units.1, json, self.ui.eeschema.erc_show_all_errors, None)).map_err(|e| e.to_string()),
+        let show_all_errors = self.ui.eeschema.erc_show_all_errors;
+        let Some(engine) = self.engine.as_ref() else {
+            self.toast("Report not saved", "No project is open.", false);
+            return;
         };
-        match outcome.and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))) {
-            Ok(()) => self.toast("Report saved", path.display().to_string(), false),
+        let text: Result<ReportText, String> = match checker {
+            Checker::Design => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
+                let markers = self.checks.drc.as_ref().map_or_else(DrcMarkers::empty, |finished| finished.markers.clone());
+                Box::new(move || Ok(input.marker_report(&markers, units.0, severities, json))) as ReportText
+            }),
+            Checker::Electrical => erc_input(engine).map_err(|e| e.to_string()).map(|loaded| {
+                Box::new(move || erc_report_file(&loaded, severities, units.1, json, show_all_errors, None).map_err(|e| e.to_string())) as ReportText
+            }),
+        };
+        match text {
+            Ok(text) => self.write_report(path, text),
+            Err(message) => self.toast("Report not saved", message, false),
+        }
+    }
+
+    fn write_report(&mut self, path: PathBuf, text: ReportText) {
+        let (send, saved) = channel();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("kelvin-report".into())
+            .spawn(move || {
+                let written = text().and_then(|text| kelvin_engine::richio::write_text(&path, text.as_bytes()).map_err(|e| format!("Cannot write {}: {e}", path.display())));
+                let _ = send.send(written.map(|()| path));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            })
+            .expect("the report thread starts");
+        self.checks.saving.push(saved);
+    }
+
+    pub(super) fn take_saved_reports(&mut self, tx: &mut Tx) {
+        while let Some(saved) = self.checks.saving.first() {
+            let received = if rune::is_headless() { saved.recv().map_err(|_| TryRecvError::Disconnected) } else { saved.try_recv() };
+            if received == Err(TryRecvError::Empty) {
+                tx.wake_after(PROGRESS_REPAINT);
+                return;
+            }
+            self.checks.saving.remove(0);
+            self.report_saved(received.unwrap_or_else(|_| Err("The report was not written.".into())));
+        }
+    }
+
+    pub(super) fn wait_for_saved_reports(&mut self) {
+        for saved in std::mem::take(&mut self.checks.saving) {
+            self.report_saved(saved.recv().unwrap_or_else(|_| Err("The report was not written.".into())));
+        }
+    }
+
+    fn report_saved(&mut self, saved: SavedReport) {
+        match saved {
+            Ok(path) => self.toast("Report saved", path.display().to_string(), false),
             Err(message) => self.toast("Report not saved", message, false),
         }
     }
 }
+
+type ReportText = Box<dyn FnOnce() -> Result<String, String> + Send>;
+
+pub(super) type SavedReport = Result<PathBuf, String>;
 
 impl super::Checks {
     pub fn erc_screen(&self) -> Vec<kelvin_render::sch::ScreenMarker> {

@@ -10,7 +10,7 @@ mod tests;
 use std::path::Path;
 
 use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, mm, sch_mm};
-use kelvin_engine::core::{Author, Call, CommandError, Engine};
+use kelvin_engine::core::{Author, CREATE_PROJECT_CALL, Call, CommandError, Engine};
 use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -349,6 +349,8 @@ struct Saved {
     written: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     upgraded: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
 }
 
 fn older_schematic_format(engine: &Engine) -> Option<i32> {
@@ -363,9 +365,11 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
         format!("the schematic was in the older file format {version}; like KiCad 10, the first save writes every sheet in format {}, also sheets that no change touched", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
     });
     let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let warning = engine.save_warning(&written);
+    let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    Ok(Reply::text(out.text(&Saved { written, upgraded }, &[])))
+    Ok(Reply::text(out.text(&Saved { written, upgraded, warning }, &next)))
 }
 
 #[derive(Deserialize)]

@@ -28,7 +28,7 @@ use super::edge_clearance::ALL_BASIC_ITEMS;
 use super::engine::Constraint;
 use super::item_props::{has_hole, zone_of};
 use super::provider::DrcRun;
-use super::rtree::{boxes_overlap, entry_shape, DrcRtree, LayerPair, ParentShape};
+use super::rtree::{boxes_overlap, entry_shape, DrcRtree, ItemWithShape, LayerPair, ParentShape};
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
@@ -333,12 +333,12 @@ struct Layout {
 impl Layout {
     fn of(run: &DrcRun, tree: &DrcRtree, layers: &[PcbLayerId]) -> Layout {
         let pcb = run.board.board;
+        let uuids = per_item(tree, |entry| entry.parent.uuid(pcb));
         let (mut keys, mut ranks) = (vec![None; tree.size()], vec![0; tree.size()]);
         let orders: Vec<(PcbLayerId, Vec<u32>)> = layers.iter().map(|&layer| (layer, tree.layer_order(layer))).collect();
         for (layer, order) in &orders {
             for (rank, &index) in order.iter().enumerate() {
-                let entry = tree.entry(index);
-                keys[index as usize] = Some(EntryKey { item: entry.parent.uuid(pcb), layer: *layer, subshape: entry.subshape_key() });
+                keys[index as usize] = Some(EntryKey { item: uuids[index as usize], layer: *layer, subshape: tree.entry(index).subshape_key() });
                 ranks[index as usize] = rank as u32;
             }
         }
@@ -350,16 +350,40 @@ impl Layout {
     }
 
     fn unique(&self, wanted: &HashSet<&EntryKey>) -> Option<HashMap<EntryKey, u32>> {
+        let items: HashSet<Kiid> = wanted.iter().map(|key| key.item).collect();
         let mut found: HashMap<EntryKey, u32> = HashMap::new();
+        let mut last: Option<(Kiid, bool)> = None;
         for (index, key) in self.keys.iter().enumerate() {
-            if let Some(key) = key.as_ref().filter(|key| wanted.contains(key))
-                && found.insert(key.clone(), index as u32).is_some()
-            {
+            let Some(key) = key else { continue };
+            let held = match last {
+                Some((item, held)) if item == key.item => held,
+                _ => items.contains(&key.item),
+            };
+            last = Some((key.item, held));
+            if held && wanted.contains(key) && found.insert(key.clone(), index as u32).is_some() {
                 return None;
             }
         }
         Some(found)
     }
+}
+
+fn per_item<T: Clone>(tree: &DrcRtree, mut of: impl FnMut(&ItemWithShape) -> T) -> Vec<T> {
+    let mut last: Option<(ItemId, T)> = None;
+    (0..tree.size() as u32)
+        .map(|index| {
+            let entry = tree.entry(index);
+            let parent = entry.parent;
+            match &last {
+                Some((item, value)) if *item == parent => value.clone(),
+                _ => {
+                    let value = of(entry);
+                    last = Some((parent, value.clone()));
+                    value
+                }
+            }
+        })
+        .collect()
 }
 
 fn pair_index(pair: LayerPair) -> usize {
@@ -399,23 +423,19 @@ impl SilkHits {
 fn candidates_from(run: &DrcRun, carry: &SilkCarry, silk_tree: &DrcRtree, target_tree: &DrcRtree, (silk, target): &(Layout, Layout), largest: i32) -> Option<Vec<(LayerPair, u32, u32)>> {
     let pcb = run.board.board;
     let base = &carry.hits;
-    let fresh = |tree: &DrcRtree, layout: &Layout| -> Vec<bool> {
-        (0..tree.size())
-            .into_par_iter()
-            .map(|index| {
-                let entry = tree.entry(index as u32);
-                let Some(key) = &layout.keys[index] else { return true };
-                if carry.changed.contains(&key.item) {
-                    return true;
-                }
-                if cached_text(run, entry.parent).is_some() {
-                    return base.texts.get(&key.item).zip(entry.parent_arc()).is_none_or(|(old, new)| !Arc::ptr_eq(old, new));
-                }
-                !carried_kind(pcb, entry.parent)
-            })
-            .collect()
+    let fresh = |tree: &DrcRtree| -> Vec<bool> {
+        per_item(tree, |entry| {
+            let uuid = entry.parent.uuid(pcb);
+            if carry.changed.contains(&uuid) {
+                return true;
+            }
+            if cached_text(run, entry.parent).is_some() {
+                return base.texts.get(&uuid).zip(entry.parent_arc()).is_none_or(|(old, new)| !Arc::ptr_eq(old, new));
+            }
+            !carried_kind(pcb, entry.parent)
+        })
     };
-    let (fresh_silk, fresh_target) = (fresh(silk_tree, silk), fresh(target_tree, target));
+    let (fresh_silk, fresh_target) = (fresh(silk_tree), fresh(target_tree));
     let silk_at = silk.unique(&base.hits.iter().map(|hit| &hit.1).collect())?;
     let target_at = target.unique(&base.hits.iter().map(|hit| &hit.2).collect())?;
     let carried = base.hits.iter().filter_map(|(pair, ref_key, test_key)| {

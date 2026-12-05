@@ -65,8 +65,8 @@ WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
 | 011 | [Stale ghost-diff banner, Agent Bar states, Studio capture & HUD panels](011-ux-broken-states-agentbar-and-studio-capture.md) | 1 | P0 | M | LOW | ux | none | done (merged `ebf545719`) |
 | 009 | [Attached search docs, kelvin.d.ts/reference.rs, prompts, truncation & droid](009-ax-attach-search-sdk-discovery-and-prompts.md) | 2 | P0 | M | LOW | reliability | 001 | not started |
 | 007 | [Incremental AX region DRC (zone cache/global scope) & warm QuickJS pool](007-incremental-ax-region-drc-and-warm-quickjs.md) | 2 | P1 | L | HIGH | perf | 005 | not started |
-| 008 | [Studio 3D single BoardAdapter, half-res SSAO, bake reuse & 3D exports](008-studio3d-single-adapter-halfres-ssao-and-exports.md) | 2 | P2 | L | MED | perf | 011 | not started |
-| 012 | [Press scale, reduced motion, a11y, Split 3D/Auto-Sync, copy & theme ratchet](012-ux-press-scale-a11y-tokens-and-split-polish.md) | 2 | P1 | L | LOW | ux | 011 | not started |
+| 008 | [Studio 3D single BoardAdapter, half-res SSAO, bake reuse & 3D exports](008-studio3d-single-adapter-halfres-ssao-and-exports.md) | 2 | P2 | L | MED | perf | 011 | in progress (lane p008) |
+| 012 | [Press scale, reduced motion, a11y, Split 3D/Auto-Sync, copy & theme ratchet](012-ux-press-scale-a11y-tokens-and-split-polish.md) | 2 | P1 | L | LOW | ux | 011 | in progress (lane p012) |
 | 006 | [UI-thread offloading (preview/ghost/1.5 ms step) & drag snap/spatial caches](006-ui-thread-offloading-and-drag-snap-cache.md) | 3 | P1 | M | MED | perf | 001, 009, 011, 012 | not started |
 | 010 | [StickHub QFN diff-pair, CommandDef/QueryDef capabilities & 9-tool MCP](010-ax-tokens-diff-pair-and-9-tool-mcp.md) | 3 | P1 | L | HIGH | reliability | 001, 009 | not started |
 | 013 | [Extract kelvin-ax, unify png 0.18, AppGlobal/TabState & spawn/drop cleanup](013-architecture-cleanup-and-workspace-hygiene.md) | 4 | P2 | L | MED | refactor | 001–012 | not started |

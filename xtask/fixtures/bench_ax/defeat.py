@@ -1,5 +1,6 @@
 import sys,re,json,math,os,shutil,uuid,struct,zlib,random
-# Wrong answers that a correct pass check must fail (the critic's defeats of 2026-12-05, plus task 1).
+# Wrong answers that a correct pass check must fail (the critic's defeats of 2026-12-05, both rounds, plus task 1).
+# Variants with a letter start from the hand-solved copy; usage: defeat.py <variant> <work> [extra].
 task,w=sys.argv[1],sys.argv[2]
 def rd(p): return open(p,encoding='utf-8',newline='').read()
 def wr(p,t): open(p,'w',encoding='utf-8',newline='').write(t)
@@ -58,3 +59,32 @@ elif task=='12':
     def chunk(k,d): return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
     png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',W,H,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw,1))+chunk(b'IEND',b'')
     open(os.path.join(w,'render.png'),'wb').write(png); print('t12: render.png is random noise 1600x1200')
+elif task=='1b':
+    p=os.path.join(w,'pic_programmer.kicad_pcb'); parts=blocks(rd(p))
+    for i,b in enumerate(parts):
+        if '(property "Reference" "C50"' in b:
+            parts[i],n=re.subn(r'\(size 1 1\.45\)','(size 0.5 0.6)',b); print('t1b: C50 keeps its library id, pads shrunk to 0.5x0.6 mm:',n)
+    wr(p,''.join(parts))
+elif task=='3b':
+    n=0
+    for sheet in ('pic_programmer.kicad_sch','pic_sockets.kicad_sch'):
+        p=os.path.join(w,sheet); t=rd(p)
+        t,k=re.subn(r'\(property "Footprint" "Capacitor_THT:C_Disc_D5\.1mm_W3\.2mm_P5\.00mm"','(property "Footprint" "Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm"',t); n+=k; wr(p,t)
+    print('t3b: every disc capacitor of the schematic gets the new footprint field:',n)
+elif task=='4':
+    old=set(re.findall(r'\r?\n\t\(via\r?\n\t\t\(at ([-\d.]+ [-\d.]+)\)',rd(sys.argv[3])))
+    p=os.path.join(w,'multichannel_mixer.kicad_pcb'); n=[0]
+    def drill(m):
+        if m.group(1) in old: return m.group(0)
+        n[0]+=1; return m.group(0).replace('(drill 0.6)','(drill 0.9)')
+    wr(p,re.sub(r'\r?\n\t\(via\r?\n\t\t\(at ([-\d.]+ [-\d.]+)\)\r?\n\t\t\(size 1\.5\)\r?\n\t\t\(drill 0\.6\)',drill,rd(p))); print('t4: new vias 1.5/0.9 mm instead of the default 1.5/0.6:',n[0])
+elif task=='7a':
+    fab=os.path.join(w,'fab'); top=[f for f in os.listdir(fab) if f.endswith('.gtl')][0]; bottom=[f for f in os.listdir(fab) if f.endswith('.gbl')][0]
+    wr(os.path.join(fab,bottom),rd(os.path.join(fab,top))); print('t7a: the bottom copper file holds the top copper:',bottom,'<-',top)
+elif task=='7b':
+    import csv,io
+    p=os.path.join(w,'fab','bom.csv'); rows=list(csv.reader(io.StringIO(rd(p)))); head=[c.lower() for c in rows[0]]
+    r=head.index('refs') if 'refs' in head else 0
+    out=io.StringIO(); writer=csv.writer(out,lineterminator='\n'); writer.writerow(['Reference','Value'])
+    for row in rows[1:]: writer.writerow([row[r],''])
+    wr(p,out.getvalue()); print('t7b: BOM of references and an empty value column, no footprint, no quantity')

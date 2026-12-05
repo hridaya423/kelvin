@@ -121,7 +121,7 @@ pub fn netlist(schematic_file: &str, at: &Run) -> Result<Nets, String> {
     Ok(nets)
 }
 
-pub fn render_top(board_file: &str, at: &Run) -> Result<PathBuf, String> {
+pub fn render(board_file: &str, side: &str, at: &Run) -> Result<PathBuf, String> {
     let Run { project, scratch, label, kept, .. } = *at;
     let out = kept.map_or_else(|| scratch.join(format!("{label}.png")), Path::to_path_buf);
     if out.exists() {
@@ -132,7 +132,7 @@ pub fn render_top(board_file: &str, at: &Run) -> Result<PathBuf, String> {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
     let mut command = crate::kicad_cli::command();
-    command.args(["pcb", "render", "--side", "top", "-w", "1600", "-h", "1200", "--output"]).arg(&out).arg(copy.join(board_file)).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(["pcb", "render", "--side", side, "-w", "1600", "-h", "1200", "--output"]).arg(&out).arg(copy.join(board_file)).stdout(Stdio::null()).stderr(Stdio::null());
     let code = crate::oracle_run::run_child(&mut command, LIMIT)?;
     if out.exists() { Ok(out) } else { Err(format!("kicad-cli pcb render ended with {code} and wrote no picture")) }
 }

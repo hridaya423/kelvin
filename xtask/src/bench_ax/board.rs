@@ -36,6 +36,7 @@ pub struct Text {
 
 pub struct Track {
     pub net: String,
+    pub layer: String,
     pub start: (f64, f64),
     pub end: (f64, f64),
     pub mid: Option<(f64, f64)>,
@@ -45,6 +46,8 @@ pub struct Via {
     pub net: String,
     pub x: f64,
     pub y: f64,
+    pub size: f64,
+    pub drill: f64,
 }
 
 pub struct Pcb {
@@ -104,13 +107,16 @@ pub fn parse_pcb(path: &Path) -> Result<Pcb, String> {
             "footprint" => pcb.parts.push(part(item, &names)),
             "segment" | "arc" => pcb.tracks.push(Track {
                 net: net_name(item, &names),
+                layer: item.child("layer").map(|layer| text_of(layer, 0)).unwrap_or_default(),
                 start: point(item.child("start")),
                 end: point(item.child("end")),
                 mid: item.child("mid").map(|mid| point(Some(mid))),
             }),
             "via" => {
                 let (x, y) = point(item.child("at"));
-                pcb.vias.push(Via { net: net_name(item, &names), x, y });
+                let size = item.child("size").map_or(0.0, |size| number(size, 0));
+                let drill = item.child("drill").map_or(0.0, |drill| number(drill, 0));
+                pcb.vias.push(Via { net: net_name(item, &names), x, y, size, drill });
             }
             "gr_line" | "gr_arc" | "gr_rect" | "gr_circle" if item.child("layer").is_some_and(|l| text_of(l, 0) == "Edge.Cuts") => {
                 pcb.edges.extend(edge_segments(item));

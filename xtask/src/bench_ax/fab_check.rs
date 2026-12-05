@@ -29,13 +29,16 @@ pub fn gerbers(files: &[PathBuf]) -> Vec<Verdict> {
         .map(|path| (path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default(), text(path)))
         .filter(|(_, content)| is_gerber(content))
         .collect();
+    let layer_of = |name: &str, content: &str| match content.split_once("%TF.FileFunction,") {
+        Some((_, function)) => LAYERS.iter().position(|(_, functions, _)| functions.iter().any(|f| function.starts_with(f))),
+        None => LAYERS.iter().position(|(_, _, names)| names.iter().any(|n| name.contains(n))),
+    };
     LAYERS
         .iter()
-        .map(|(layer, functions, names)| {
-            let found = gerbers.iter().find(|(name, content)| {
-                functions.iter().any(|f| content.contains(&format!("%TF.FileFunction,{f}"))) || names.iter().any(|n| name.contains(n))
-            });
-            Verdict::new(&format!("gerber {layer}"), found.is_some(), found.map_or("missing".to_string(), |(name, _)| name.clone()))
+        .enumerate()
+        .map(|(index, (layer, _, _))| {
+            let found = gerbers.iter().find(|(name, content)| layer_of(name, content) == Some(index));
+            Verdict::new(&format!("gerber {layer}"), found.is_some(), found.map_or("missing; a file's FileFunction decides its layer".to_string(), |(name, _)| name.clone()))
         })
         .collect()
 }
@@ -70,21 +73,44 @@ fn references_in(content: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn expected(parts: &[&Part], excluded: fn(&Part) -> bool) -> BTreeSet<String> {
-    parts.iter().filter(|part| !excluded(part)).map(|part| part.reference.clone()).collect()
+pub fn bom(files: &[PathBuf], parts: &[&Part]) -> Verdict {
+    let wanted: Vec<&&Part> = parts.iter().filter(|part| !part.excluded_from_bom).collect();
+    let best = csv_files(files).into_iter().filter_map(|(path, content)| bom_faults(&content, &wanted).map(|faults| (path, faults))).min_by_key(|(_, faults)| faults.len());
+    match best {
+        None => Verdict::new("bom", false, "no CSV in fab/ with reference, value, footprint and quantity columns"),
+        Some((path, faults)) => Verdict::new("bom", faults.is_empty(), format!("{}: {} of {} parts wrong or missing {:?}", path.display(), faults.len(), wanted.len(), faults.iter().take(5).collect::<Vec<_>>())),
+    }
 }
 
-pub fn bom(files: &[PathBuf], parts: &[&Part]) -> Verdict {
-    let wanted = expected(parts, |part| part.excluded_from_bom);
-    let best = csv_files(files)
-        .into_iter()
-        .filter(|(_, content)| content.to_lowercase().contains("value"))
-        .map(|(path, content)| (path, wanted.difference(&references_in(&content)).cloned().collect::<Vec<_>>()))
-        .min_by_key(|(_, missing)| missing.len());
-    match best {
-        None => Verdict::new("bom", false, "no CSV with a value column in fab/"),
-        Some((path, missing)) => Verdict::new("bom", missing.is_empty(), format!("{}: {} of {} parts missing {:?}", path.display(), missing.len(), wanted.len(), missing)),
-    }
+fn bom_faults(content: &str, wanted: &[&&Part]) -> Option<Vec<String>> {
+    let mut lines = content.lines().filter(|line| !line.trim().is_empty());
+    let header: Vec<String> = cells(lines.next()?).into_iter().map(|cell| cell.to_lowercase()).collect();
+    let column = |test: &dyn Fn(&str) -> bool| header.iter().position(|cell| test(cell));
+    let reference = column(&|c| c.starts_with("ref") || c.contains("designator"))?;
+    let value = column(&|c| c.contains("value"))?;
+    let footprint = column(&|c| c.contains("footprint") || c.contains("package"))?;
+    let quantity = column(&|c| c == "qty" || c.contains("quantity"))?;
+    let rows: Vec<Vec<String>> = lines.map(cells).collect();
+    let faults = wanted
+        .iter()
+        .filter_map(|part| {
+            let row = rows.iter().find(|row| row.get(reference).is_some_and(|refs| references_in(refs).contains(&part.reference)));
+            let Some(row) = row else { return Some(format!("{} missing", part.reference)) };
+            let cell = |index: usize| row.get(index).map(String::as_str).unwrap_or_default();
+            let name = part.fpid.rsplit(':').next().unwrap_or_default();
+            let count = references_in(cell(reference)).len();
+            if cell(value) != part.value {
+                Some(format!("{} value {:?}, board {:?}", part.reference, cell(value), part.value))
+            } else if cell(footprint) != part.fpid && cell(footprint) != name {
+                Some(format!("{} footprint {:?}, board {:?}", part.reference, cell(footprint), part.fpid))
+            } else if cell(quantity).parse::<usize>().ok() != Some(count) {
+                Some(format!("{} quantity {:?} for {count} references", part.reference, cell(quantity)))
+            } else {
+                None
+            }
+        })
+        .collect();
+    Some(faults)
 }
 
 fn cells(line: &str) -> Vec<String> {
@@ -191,7 +217,7 @@ pub fn pictures(files: &[PathBuf], board_aspect: f64) -> Verdict {
 
 #[cfg(test)]
 mod tests {
-    use super::placement_errors;
+    use super::{bom_faults, placement_errors};
     use crate::bench_ax::board::Part;
 
     fn part(reference: &str, x: f64, y: f64, rot: f64, back: bool) -> Part {
@@ -224,5 +250,21 @@ mod tests {
         let sides_lost = right.replace("bottom", "top");
         assert_eq!(placement_errors(&sides_lost, &wanted).unwrap().len(), 1);
         assert_eq!(placement_errors("Ref,PosX,PosY\nC1,1,2\n", &wanted), None);
+    }
+
+    #[test]
+    fn a_bom_needs_each_parts_value_footprint_and_quantity() {
+        let mut parts = [part("C1", 0.0, 0.0, 0.0, false), part("C2", 0.0, 0.0, 0.0, false)];
+        for part in &mut parts {
+            part.value = "100nF".into();
+            part.fpid = "Capacitor_SMD:C_0805_2012Metric".into();
+        }
+        let wanted: Vec<&Part> = parts.iter().collect();
+        let wanted: Vec<&&Part> = wanted.iter().collect();
+        let right = "\"Refs\",\"Value\",\"Footprint\",\"Qty\",\"DNP\"\n\"C1,C2\",\"100nF\",\"Capacitor_SMD:C_0805_2012Metric\",\"2\",\"\"\n";
+        assert_eq!(bom_faults(right, &wanted), Some(vec![]));
+        assert_eq!(bom_faults(&right.replace("\"100nF\"", "\"\""), &wanted).unwrap().len(), 2);
+        assert_eq!(bom_faults(&right.replace(",\"2\",", ",\"1\","), &wanted).unwrap().len(), 2);
+        assert_eq!(bom_faults("Reference,Value\nC1,\nC2,\n", &wanted), None);
     }
 }

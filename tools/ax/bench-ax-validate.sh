@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs on the Windows PC from the lane's checkout (through pc-sh). For each task the pass check must fail on the
-# seeded copy, pass on a hand-solved copy, and fail on a defeated copy (a plausible wrong answer, from
+# seeded copy, pass on a hand-solved copy, and fail on each defeated copy (a plausible wrong answer, from
 # xtask/fixtures/bench_ax/defeat.py). Usage: sh tools/ax/bench-ax-validate.sh <task>...
 v=C:/kelvin-build/tmp-v02-bench/validate
 export KELVIN_REF=D:/kelvin/ref KELVIN_KICAD_CONFIG=C:/kelvin-build/kicad-config
@@ -20,8 +20,8 @@ fab() {
 }
 for t in "$@"; do
   d=$v/t$t
-  rm -rf $d; mkdir -p $d/seeded $d/solved $d/defeated
-  for c in seeded solved defeated; do $xtask bench-ax prepare $t kicad $d/$c >/dev/null || { echo "t$t prepare failed"; continue 2; }; done
+  rm -rf $d; mkdir -p $d/seeded $d/solved
+  for c in seeded solved; do $xtask bench-ax prepare $t kicad $d/$c >/dev/null || { echo "t$t prepare failed"; continue 2; }; done
   w=$d/solved/work
   case $t in
     1|3|4|9) kipython xtask/fixtures/bench_ax/solve.py $t $w ;;
@@ -46,18 +46,23 @@ for b in re.split(r'\n\t\(footprint ',t)[1:]:
 open('$w/missing-3d.txt','w').write('\n'.join(out)+'\n')"
         $kcli pcb render --side top -w 1600 -h 1200 -o $w/render.png $w/StickHub.kicad_pcb >/dev/null ;;
   esac
-  x=$d/defeated/work
   case $t in
-    1|7) rm -rf $x && cp -r $w $x ;;
-  esac
-  case $t in
-    1|3|6|7|8) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py $t $x ;;
-    5) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py 5 $x $w/audit.json ;;
-    12) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py 12 $x $w/missing-3d.txt ;;
-    *) rm -rf $d/defeated ;;
+    1) variants="1:solved 1b:solved" ;; 3) variants="3:seeded 3b:solved" ;; 4) variants="4:solved" ;; 5) variants="5:seeded" ;; 6) variants="6:seeded" ;;
+    7) variants="7:solved 7a:solved 7b:solved" ;; 8) variants="8:seeded" ;; 12) variants="12:seeded 12b:solved" ;; *) variants="" ;;
   esac
   echo "== t$t seeded (must fail)"; $xtask bench-ax check $t $d/seeded | grep -E "^(FAIL|task)"
   echo "== t$t solved (must pass)"; $xtask bench-ax check $t $d/solved | grep -E "^(FAIL|ok|task)"
-  [ -d $d/defeated ] && { echo "== t$t defeated (must fail)"; $xtask bench-ax check $t $d/defeated | grep -E "^(FAIL|task)"; }
+  for spec in $variants; do
+    variant=${spec%%:*}; x=$d/defeated-$variant
+    rm -rf $x; cp -r $d/${spec#*:} $x
+    case $variant in
+      5) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py 5 $x/work $w/audit.json ;;
+      12) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py 12 $x/work $w/missing-3d.txt ;;
+      4) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py 4 $x/work $demos/multichannel/multichannel_mixer.kicad_pcb ;;
+      12b) $kcli pcb render --side bottom -w 1600 -h 1200 -o $x/work/render.png $x/work/StickHub.kicad_pcb >/dev/null; echo "t12b: render.png is the bottom of the board" ;;
+      *) D:/KiCad/bin/python.exe -I xtask/fixtures/bench_ax/defeat.py $variant $x/work ;;
+    esac
+    echo "== t$t defeated $variant (must fail)"; $xtask bench-ax check $t $x | grep -E "^(FAIL|task)"
+  done
 done
 sh C:/kelvin-build/user-files-check

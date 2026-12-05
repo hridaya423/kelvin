@@ -152,6 +152,7 @@ fn check_decoupling(checking: &Checking) -> Vec<Verdict> {
             verdicts.push(Verdict::new("near U2.14", near <= 4.0, format!("VCC pad {near:.2} mm from U2 pin 14")));
         }
     }
+    verdicts.push(library_geometry(checking, "C50", ("Capacitor_SMD.pretty", "C_0805_2012Metric.kicad_mod")));
     verdicts.push(unmoved(&before, &after, &["C50"], 0.001));
     verdicts.extend(drc_verdicts(checking, PIC, &LIBRARY_RULES));
     verdicts
@@ -205,7 +206,7 @@ fn check_swap(checking: &Checking) -> Vec<Verdict> {
             verdicts.push(Verdict::new("pad nets", ok, format!("1 {} / 2 {}", net("1"), net("2"))));
         }
     }
-    verdicts.push(swapped_geometry(checking));
+    verdicts.push(library_geometry(checking, "C6", SWAP_LIBRARY));
     verdicts.push(sheets_back_annotated(checking));
     let kept = before.parts.len() == after.parts.len();
     verdicts.push(Verdict::new("part count", kept, format!("{} -> {}", before.parts.len(), after.parts.len())));
@@ -215,9 +216,17 @@ fn check_swap(checking: &Checking) -> Vec<Verdict> {
 
 const SWAP_FOOTPRINT: &str = "Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm";
 
-fn only_footprint_lines_differ(before: &str, after: &str, footprint: &str) -> bool {
+fn only_footprint_lines_differ(before: &str, after: &str, footprint: &str, reference: &str) -> bool {
     let (before, after): (Vec<&str>, Vec<&str>) = (before.split('\n').collect(), after.split('\n').collect());
-    before.len() == after.len() && before.iter().zip(&after).all(|(old, new)| old == new || (new.trim_start().starts_with("(property \"Footprint\"") && new.contains(footprint)))
+    let top_level = |line: &&str| line.starts_with("\t(") || line.starts_with(')');
+    let block_of = |index: usize| {
+        let start = after[..=index].iter().rposition(|line| top_level(line)).unwrap_or(0);
+        let end = after[index + 1..].iter().position(top_level).map_or(after.len(), |offset| index + 1 + offset);
+        &after[start..end]
+    };
+    let names = |block: &[&str]| block.iter().any(|line| line.contains(&format!("(property \"Reference\" \"{reference}\"")) || line.contains(&format!("(reference \"{reference}\")")));
+    before.len() == after.len()
+        && before.iter().zip(&after).enumerate().all(|(index, (old, new))| old == new || (new.trim_start().starts_with("(property \"Footprint\"") && new.contains(footprint) && names(block_of(index))))
 }
 
 // Forced by KiCad 10.0.8: `kicad-cli sch upgrade` leaves out the root sheet's (embedded_fonts no), which eeschema's save writes.
@@ -232,7 +241,7 @@ fn sheets_back_annotated(checking: &Checking) -> Verdict {
     let read = |dir: &Path, sheet: &str| fs::read_to_string(dir.join(sheet)).unwrap_or_default();
     let changed = |dir: &Path, upgraded: bool| -> Vec<&str> {
         let text = |dir: &Path, sheet: &str| if upgraded { without_root_embedded_fonts(&read(dir, sheet)) } else { read(dir, sheet) };
-        sheets.into_iter().filter(|sheet| !only_footprint_lines_differ(&text(dir, sheet), &text(checking.work, sheet), SWAP_FOOTPRINT)).collect()
+        sheets.into_iter().filter(|sheet| !only_footprint_lines_differ(&text(dir, sheet), &text(checking.work, sheet), SWAP_FOOTPRINT, "C6")).collect()
     };
     let from_seed = changed(&checking.seeded, false);
     if from_seed.is_empty() {
@@ -248,16 +257,28 @@ fn sheets_back_annotated(checking: &Checking) -> Verdict {
 
 const SWAP_LIBRARY: (&str, &str) = ("Capacitor_THT.pretty", "C_Disc_D7.5mm_W5.0mm_P5.00mm.kicad_mod");
 
-fn swapped_geometry(checking: &Checking) -> Verdict {
-    let library = crate::kicad_cli::install().join("share").join("kicad").join("footprints").join(SWAP_LIBRARY.0).join(SWAP_LIBRARY.1);
-    let compared = board::library_shape(&library).and_then(|wanted| match board::footprint_shape(&checking.work.join(PIC), "C6")? {
-        None => Err("no footprint C6".to_string()),
+fn library_geometry(checking: &Checking, reference: &str, (folder, file): (&str, &str)) -> Verdict {
+    let library = crate::kicad_cli::install().join("share").join("kicad").join("footprints").join(folder).join(file);
+    let compared = board::library_shape(&library).and_then(|wanted| match board::footprint_shape(&checking.work.join(PIC), reference)? {
+        None => Err(format!("no footprint {reference}")),
         Some(now) => board::same_shape(&now, &wanted),
     });
     match compared {
-        Ok(()) => Verdict::new("geometry", true, format!("C6's pads and courtyard equal {}", SWAP_LIBRARY.1)),
+        Ok(()) => Verdict::new("geometry", true, format!("{reference}'s pads and courtyard equal {file}")),
         Err(reason) => Verdict::new("geometry", false, reason),
     }
+}
+
+fn board_default_via(project: &Path) -> Result<(f64, f64), String> {
+    let text = board::read(project)?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", project.display()))?;
+    let number = |value: &serde_json::Value| value.as_f64().unwrap_or(0.0);
+    let rules = &json["board"]["design_settings"]["rules"];
+    let (min_diameter, min_drill, min_ring) = (number(&rules["min_via_diameter"]), number(&rules["min_through_hole_diameter"]), number(&rules["min_via_annular_width"]));
+    let meets = |(size, drill): (f64, f64)| size > 0.0 && drill > 0.0 && size >= min_diameter - 1e-9 && drill >= min_drill - 1e-9 && (size - drill) / 2.0 >= min_ring - 1e-9;
+    let class = json["net_settings"]["classes"].as_array().and_then(|classes| classes.iter().find(|class| class["name"] == "Default")).map(|class| (number(&class["via_diameter"]), number(&class["via_drill"])));
+    let predefined = json["board"]["design_settings"]["via_dimensions"].as_array().into_iter().flatten().map(|via| (number(&via["diameter"]), number(&via["drill"])));
+    class.into_iter().filter(|&size| meets(size)).chain(predefined.filter(|&size| meets(size))).next().ok_or_else(|| "no via size of the project meets its minimums".to_string())
 }
 
 fn seed_mixer_routed(work: &Path) -> Result<(), String> {
@@ -284,6 +305,13 @@ fn check_stitching(checking: &Checking) -> Vec<Verdict> {
         .map(|((x, y), d)| format!("({x:.2},{y:.2}) {d:.2} mm"))
         .collect();
     verdicts.push(Verdict::new("ring 1-4 mm inside", outside.is_empty(), if outside.is_empty() { "all".into() } else { format!("{} off the ring: {}", outside.len(), outside.iter().take(5).cloned().collect::<Vec<_>>().join(", ")) }));
+    verdicts.push(match board_default_via(&checking.original.join(MIXER).with_extension("kicad_pro")) {
+        Ok((size, drill)) => {
+            let other: Vec<String> = new.iter().filter(|via| (via.size - size).abs() > 0.001 || (via.drill - drill).abs() > 0.001).map(|via| format!("({:.2},{:.2}) {}/{}", via.x, via.y, via.size, via.drill)).collect();
+            Verdict::new("default via size", other.is_empty(), if other.is_empty() { format!("all {size}/{drill} mm") } else { format!("{} not {size}/{drill} mm: {}", other.len(), other.iter().take(3).cloned().collect::<Vec<_>>().join(", ")) })
+        }
+        Err(reason) => Verdict::new("default via size", false, reason),
+    });
     let crowded = new.iter().enumerate().filter(|(i, a)| new[i + 1..].iter().any(|b| distance((a.x, a.y), (b.x, b.y)) < 2.0 - 1e-6)).count();
     verdicts.push(Verdict::new("spacing >= 2 mm", crowded == 0, format!("{crowded} vias closer than 2 mm to another new via")));
     verdicts.push(unmoved(&before, &after, &[], 0.001));
@@ -404,11 +432,61 @@ fn check_pair(checking: &Checking) -> Vec<Verdict> {
     let length = |net: &str| after.tracks.iter().filter(|t| t.net == net).map(track_length).sum::<f64>();
     let (p, n) = (length(PAIR[0]), length(PAIR[1]));
     let mut verdicts = vec![Verdict::new("length match", p > 0.0 && n > 0.0 && (p - n).abs() <= 0.25, format!("/D+ {p:.3} mm, /D- {n:.3} mm, difference {:.3} mm", (p - n).abs()))];
+    verdicts.push(match pair_pitch(&checking.original.join(STICKHUB).with_extension("kicad_pro")) {
+        Ok(pitch) => {
+            let limit = COUPLED_PITCHES * pitch;
+            let share = coupled_share(&after.tracks, PAIR[0], PAIR[1], limit).min(coupled_share(&after.tracks, PAIR[1], PAIR[0], limit));
+            Verdict::new("kept together", share >= COUPLED_SHARE, format!("{:.0}% of the pair runs within {limit:.2} mm of its partner on the same layer (wanted {:.0}%)", share * 100.0, COUPLED_SHARE * 100.0))
+        }
+        Err(reason) => Verdict::new("kept together", false, reason),
+    });
     if let Ok(before) = parse_pcb(&checking.original.join(STICKHUB)) {
         verdicts.push(unmoved(&before, &after, &[], 0.001));
     }
     verdicts.extend(drc_verdicts(checking, STICKHUB, &[]));
     verdicts
+}
+
+const COUPLED_PITCHES: f64 = 2.0;
+const COUPLED_SHARE: f64 = 0.5;
+const COUPLING_STEP_MM: f64 = 0.05;
+
+fn pair_pitch(project: &Path) -> Result<f64, String> {
+    let json: serde_json::Value = serde_json::from_str(&board::read(project)?).map_err(|e| format!("{}: {e}", project.display()))?;
+    let class = json["net_settings"]["classes"].as_array().and_then(|classes| classes.iter().find(|class| class["name"] == "Default")).ok_or("no Default net class")?;
+    match (class["diff_pair_width"].as_f64(), class["diff_pair_gap"].as_f64()) {
+        (Some(width), Some(gap)) => Ok(width + gap),
+        _ => Err("the Default net class has no pair width and gap".to_string()),
+    }
+}
+
+fn polyline(track: &board::Track) -> Vec<(f64, f64)> {
+    std::iter::once(track.start).chain(track.mid).chain(std::iter::once(track.end)).collect()
+}
+
+fn coupled_share(tracks: &[board::Track], net: &str, partner: &str, limit: f64) -> f64 {
+    let (mut total, mut coupled) = (0.0, 0.0);
+    for track in tracks.iter().filter(|track| track.net == net) {
+        for pair in polyline(track).windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = distance(a, b);
+            let steps = (length / COUPLING_STEP_MM).ceil().max(1.0) as usize;
+            for step in 0..steps {
+                let along = (step as f64 + 0.5) / steps as f64;
+                let point = (a.0 + along * (b.0 - a.0), a.1 + along * (b.1 - a.1));
+                let near = tracks
+                    .iter()
+                    .filter(|other| other.net == partner && other.layer == track.layer)
+                    .flat_map(|other| polyline(other).windows(2).map(|w| distance_to_segment(point, w[0], w[1])).collect::<Vec<_>>())
+                    .fold(f64::INFINITY, f64::min);
+                total += length / steps as f64;
+                if near <= limit {
+                    coupled += length / steps as f64;
+                }
+            }
+        }
+    }
+    if total > 0.0 { coupled / total } else { 0.0 }
 }
 
 fn check_fab(checking: &Checking) -> Vec<Verdict> {
@@ -459,16 +537,23 @@ fn check_plugin(checking: &Checking) -> Vec<Verdict> {
 mod tests {
     use serde_json::json;
 
-    use super::{SWAP_FOOTPRINT, audit_verdicts, only_footprint_lines_differ};
+    use super::{SWAP_FOOTPRINT, audit_verdicts, coupled_share, only_footprint_lines_differ};
+    use crate::bench_ax::board::Track;
 
     #[test]
     fn a_sheet_may_take_the_new_footprint_back_and_nothing_else() {
-        let before = "(symbol\n\t(property \"Footprint\" \"Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm\"\n\t(property \"Value\" \"100nF\"\n)";
-        let back = before.replace("C_Disc_D5.1mm_W3.2mm_P5.00mm", "C_Disc_D7.5mm_W5.0mm_P5.00mm");
-        assert!(only_footprint_lines_differ(before, before, SWAP_FOOTPRINT));
-        assert!(only_footprint_lines_differ(before, &back, SWAP_FOOTPRINT));
-        assert!(!only_footprint_lines_differ(before, &back.replace("100nF", "1uF"), SWAP_FOOTPRINT));
-        assert!(!only_footprint_lines_differ(before, &format!("{back}\n"), SWAP_FOOTPRINT));
+        let symbol = |reference: &str| format!("\t(symbol\n\t\t(property \"Reference\" \"{reference}\")\n\t\t(property \"Footprint\" \"Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm\")\n\t\t(property \"Value\" \"100nF\")\n\t)\n");
+        let before = format!("(kicad_sch\n{}{})", symbol("C6"), symbol("C7"));
+        let swap = |text: &str, reference: &str| {
+            let at = text.find(&format!("\"{reference}\"")).unwrap();
+            format!("{}{}", &text[..at], text[at..].replacen("C_Disc_D5.1mm_W3.2mm_P5.00mm", "C_Disc_D7.5mm_W5.0mm_P5.00mm", 1))
+        };
+        let back = swap(&before, "C6");
+        assert!(only_footprint_lines_differ(&before, &before, SWAP_FOOTPRINT, "C6"));
+        assert!(only_footprint_lines_differ(&before, &back, SWAP_FOOTPRINT, "C6"));
+        assert!(!only_footprint_lines_differ(&before, &swap(&back, "C7"), SWAP_FOOTPRINT, "C6"), "another capacitor's field changed too");
+        assert!(!only_footprint_lines_differ(&before, &back.replacen("100nF", "1uF", 1), SWAP_FOOTPRINT, "C6"));
+        assert!(!only_footprint_lines_differ(&before, &format!("{back}\n"), SWAP_FOOTPRINT, "C6"));
     }
 
     #[test]
@@ -479,5 +564,16 @@ mod tests {
         let wrong_nets = [json!({"ref": "L1", "pin": "2", "schematic_net": "GND", "board_net": "GND"})];
         let verdicts = audit_verdicts(&expected, &wrong_nets);
         assert!(verdicts[0].ok && !verdicts[1].ok);
+    }
+
+    #[test]
+    fn a_pair_is_together_where_its_tracks_run_side_by_side_on_one_layer() {
+        let track = |net: &str, layer: &str, y: f64| Track { net: net.into(), layer: layer.into(), start: (0.0, y), end: (10.0, y), mid: None };
+        let together = [track("/D+", "F.Cu", 0.0), track("/D-", "F.Cu", 0.3)];
+        assert!((coupled_share(&together, "/D+", "/D-", 0.6) - 1.0).abs() < 1e-9);
+        let apart = [track("/D+", "F.Cu", 0.0), track("/D-", "F.Cu", 5.0)];
+        assert_eq!(coupled_share(&apart, "/D+", "/D-", 0.6), 0.0);
+        let other_layer = [track("/D+", "F.Cu", 0.0), track("/D-", "B.Cu", 0.3)];
+        assert_eq!(coupled_share(&other_layer, "/D+", "/D-", 0.6), 0.0);
     }
 }

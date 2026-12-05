@@ -208,9 +208,10 @@ fn check_models(checking: &Checking) -> Vec<Verdict> {
             Verdict::new("missing-3d.txt", missing.is_empty() && extra.is_empty(), format!("{} expected; missing {missing:?}; extra {extra:?}", wanted.len()))
         }
     }];
-    let kept = checking.kept(STICKHUB, "render.png");
-    let verdict = oracle::render_top(STICKHUB, &checking.original_run("reference-render", &kept))
-        .and_then(|reference| super::picture::board_render(&checking.work.join("render.png"), &reference, super::board::outline_aspect(&pcb)));
+    let (top, bottom) = (checking.kept(STICKHUB, "render.png"), checking.kept(STICKHUB, "render-bottom.png"));
+    let verdict = oracle::render(STICKHUB, "top", &checking.original_run("reference-render", &top))
+        .and_then(|top| Ok((top, oracle::render(STICKHUB, "bottom", &checking.original_run("reference-render-bottom", &bottom))?)))
+        .and_then(|(top, bottom)| super::picture::board_render(&checking.work.join("render.png"), &top, &bottom, super::board::outline_aspect(&pcb)));
     verdicts.push(match verdict {
         Ok(detail) => Verdict::new("render.png", true, detail),
         Err(detail) => Verdict::new("render.png", false, detail),

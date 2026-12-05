@@ -208,3 +208,66 @@ fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_bu
         old = source;
     }
 }
+
+fn dangling(data: &ConnectivityData, board: &crate::pcb::board::Board) -> Vec<Option<crate::geom::V2>> {
+    (0..board.tracks.len() as u32).map(|index| data.test_track_endpoint_dangling(board, crate::pcb::board_connected_item::ItemRef::Track(index), true)).collect()
+}
+
+#[test]
+fn a_connectivity_carried_across_random_edits_gives_what_a_fresh_build_gives() {
+    let mut state = 0x9e3779b97f4a7c15u64;
+    let mut next = move |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % below as u64) as usize
+    };
+    for name in ["qa/data/pcbnew/issue8407.kicad_pcb", "qa/data/pcbnew/issue2528.kicad_pcb", "qa/data/pcbnew/issue2568.kicad_pcb", "qa/data/pcbnew/issue5830.kicad_pcb", "qa/data/cli/basic_test/basic_test.kicad_pcb", "demos/pic_programmer/pic_programmer.kicad_pcb"] {
+        let mut engine = corpus_board(name);
+        let mut old = engine.design().pcb().clone();
+        let (mut data, _) = ConnectivityData::build_before_ratsnest(&mut old.clone());
+        for step in 0..40 {
+            let board = engine.design().pcb();
+            let shift = |next: &mut dyn FnMut(usize) -> usize| json!({ "dx": (next(5) as i64 - 2) * 1_000_000, "dy": (next(5) as i64 - 2) * 1_000_000 });
+            let calls = match next(5) {
+                0 if !board.footprints.is_empty() => {
+                    let id = board.footprints[next(board.footprints.len())].uuid.to_string();
+                    let mut args = shift(&mut next);
+                    args["ids"] = json!([id]);
+                    Some(vec![Call { command: "item.move".to_string(), args }])
+                }
+                1 | 2 if !board.tracks.is_empty() => {
+                    let id = board.tracks[next(board.tracks.len())].uuid().to_string();
+                    let mut args = shift(&mut next);
+                    args["ids"] = json!([id]);
+                    Some(vec![Call { command: "item.move".to_string(), args }])
+                }
+                3 if !board.tracks.is_empty() => Some(vec![Call { command: "item.delete".to_string(), args: json!({ "ids": [board.tracks[next(board.tracks.len())].uuid().to_string()] }) }]),
+                4 => None,
+                _ => continue,
+            };
+            match calls {
+                Some(calls) => {
+                    if engine.apply_batch(&calls).is_err() {
+                        continue;
+                    }
+                }
+                None => {
+                    if engine.undo().is_none() {
+                        continue;
+                    }
+                }
+            }
+            let source = engine.design().pcb().clone();
+            let mut carried_board = source.clone();
+            data = super::carry_connectivity(data, &old, &source).expect("an edit keeps the order of the items it leaves");
+            data.propagate_nets_before_ratsnest(&mut carried_board);
+            let mut fresh_board = source.clone();
+            let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
+            assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "{name} step {step}");
+            assert_eq!(dangling(&data, &carried_board), dangling(&fresh, &fresh_board), "{name} step {step}");
+            assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "{name} step {step}");
+            old = source;
+        }
+    }
+}

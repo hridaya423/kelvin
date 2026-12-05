@@ -183,6 +183,7 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
     settled: bool,
     unsettled: Vec<ItemId>,
+    zone_nets_for_every_via: bool,
 }
 
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
@@ -321,6 +322,26 @@ impl ConnectivityAlgo {
         }
         self.unsettled = self.unsettled.iter().filter_map(|&id| renumbered.items[id]).collect();
         Some(renumbered)
+    }
+
+    fn give_zone_nets_to_every_via(&mut self, board: &mut impl NetTarget) {
+        let items = &self.list.items;
+        let vias: Vec<(ItemId, Vec<i32>)> = self
+            .list
+            .order
+            .iter()
+            .filter(|&&id| items[id].valid() && items[id].kicad_type == PCB_VIA_T && items[id].can_change_net())
+            .filter(|&&id| !items[id].connected_items().is_empty() && items[id].connected_items().iter().all(|&c| items[c].kicad_type == PCB_ZONE_T))
+            .map(|&id| (id, items[id].connected_items().iter().map(|&c| items[c].net()).collect()))
+            .collect();
+        for (id, zone_nets) in vias {
+            let parent = self.list.items[id].parent;
+            let existing = board.board().item_net(parent);
+            if !zone_nets.contains(&existing) {
+                self.net_changes.push((parent, existing));
+                self.set_parent_net(board, parent, zone_nets.into_iter().min().unwrap_or(i32::MAX));
+            }
+        }
     }
 
     pub fn net_count(&self) -> usize {
@@ -774,6 +795,7 @@ impl ConnectivityAlgo {
         }
         self.net_changes.clear();
         self.settled = false;
+        self.zone_nets_for_every_via = true;
     }
 
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
@@ -782,6 +804,9 @@ impl ConnectivityAlgo {
         let changes_before = self.net_changes.len();
         if self.list.is_dirty() {
             self.search_connections(board);
+        }
+        if std::mem::take(&mut self.zone_nets_for_every_via) && !self.keep_nets {
+            self.give_zone_nets_to_every_via(board);
         }
         for &(parent, _) in &self.net_changes[changes_before..] {
             seeds.extend_from_slice(self.item_entry(parent));

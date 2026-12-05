@@ -173,23 +173,36 @@ impl DrcBoard {
             },
             || cache_zone_triangulations(&board),
         );
-        Ok(DrcBoard::with_settings(path, board, project, settings, false))
+        Ok(DrcBoard::with_settings(path, board, project, settings))
     }
 
     pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
         let (settings, ()) = rayon::join(|| BoardSettings::load(project.as_ref(), &board, &full), || cache_zone_triangulations(&board));
-        DrcBoard::with_settings(path, board, project, settings, false)
+        DrcBoard::with_settings(path, board, project, settings)
     }
 
-    pub fn with_loaded_settings(path: &Path, board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool) -> DrcBoard {
+    pub fn with_loaded_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool, carried: Option<ConnectivityData>) -> DrcBoard {
         cache_zone_triangulations(&board);
-        DrcBoard::with_settings(path, board, project, settings, keep_nets)
+        let connectivity = match (keep_nets, carried) {
+            (true, _) => ConnectivityData::build_keeping_nets(&mut board),
+            (false, None) => ConnectivityData::build_before_ratsnest(&mut board).0,
+            (false, Some(mut carried)) => {
+                carried.propagate_nets_before_ratsnest(&mut board);
+                carried.renumber_when_mostly_deleted();
+                carried
+            }
+        };
+        DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
-    fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool) -> DrcBoard {
+    fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings) -> DrcBoard {
+        let connectivity = build_connectivity(&mut board);
+        DrcBoard::with_connectivity(path, board, project, settings, connectivity)
+    }
+
+    fn with_connectivity(path: &Path, board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
         let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
-        let connectivity = if keep_nets { ConnectivityData::build_keeping_nets(&mut board) } else { build_connectivity(&mut board) };
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);

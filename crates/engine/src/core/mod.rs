@@ -26,6 +26,7 @@ mod sch_embedded;
 mod sch_project;
 mod sch_save_as;
 mod pcb_align;
+mod pcb_carry;
 mod pcb_commit;
 pub(crate) mod pcb_edit;
 mod pcb_footprint_children;
@@ -171,6 +172,7 @@ mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
 pub use pcb_select_point::{Coverage, Flashes, PickGeometry, coverage, coverage_ratios, pad_flashes, text_box_hits, text_hits};
+pub use pcb_carry::carry_connectivity;
 pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
@@ -623,7 +625,7 @@ pub struct Engine {
     drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
-    board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
+    board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
     board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
@@ -879,7 +881,7 @@ impl Engine {
         self.board_items().get(uuid).copied()
     }
 
-    pub(crate) fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+    pub(crate) fn board_items(&self) -> std::sync::Arc<BoardItems> {
         let board = self.design.pcb();
         self.board_items.get(self.revision, || board_item_map(board))
     }
@@ -1503,12 +1505,38 @@ fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
     sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
 }
 
-fn board_item_map(board: &Board) -> std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId> {
-    let mut map = std::collections::HashMap::new();
-    for item in crate::pcb::expr::item::all_items(board) {
-        map.entry(item.uuid(board)).or_insert(item);
+#[derive(Debug, Default)]
+pub struct BoardItems {
+    first: std::collections::HashMap<Kiid, crate::pcb::expr::item::ItemId>,
+    shared: std::collections::HashMap<Kiid, Vec<crate::pcb::expr::item::ItemId>>,
+}
+
+impl BoardItems {
+    pub fn get(&self, uuid: &Kiid) -> Option<&crate::pcb::expr::item::ItemId> {
+        self.first.get(uuid)
     }
-    map
+
+    pub fn contains_key(&self, uuid: &Kiid) -> bool {
+        self.first.contains_key(uuid)
+    }
+
+    pub fn sharing(&self, uuid: &Kiid) -> &[crate::pcb::expr::item::ItemId] {
+        self.shared.get(uuid).map_or(&[], Vec::as_slice)
+    }
+}
+
+fn board_item_map(board: &Board) -> BoardItems {
+    use std::collections::hash_map::Entry;
+    let mut items = BoardItems::default();
+    for item in crate::pcb::expr::item::all_items(board) {
+        match items.first.entry(item.uuid(board)) {
+            Entry::Vacant(slot) => {
+                slot.insert(item);
+            }
+            Entry::Occupied(slot) => items.shared.entry(*slot.key()).or_insert_with(|| vec![*slot.get()]).push(item),
+        }
+    }
+    items
 }
 
 fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {

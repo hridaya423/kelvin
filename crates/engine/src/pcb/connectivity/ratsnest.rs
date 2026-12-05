@@ -11,7 +11,7 @@ use crate::pcb::item::PCB_ZONE_T;
 use crate::pcb::layer::Lset;
 
 use super::delaunator::{Delaunator, INVALID_INDEX};
-use super::items::{AnchorId, CnAnchor, CnCluster, CnList, ItemId};
+use super::items::{AnchorId, CnAnchor, CnCluster, CnList, ItemId, Renumbered};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeRef {
@@ -305,6 +305,23 @@ impl RnNet {
                 self.rn_edges[i].source = Some(a);
                 self.rn_edges[i].target = Some(b);
             }
+        }
+    }
+
+    pub fn renumber(&mut self, renumbered: &Renumbered) {
+        self.nodes = self.nodes.iter().filter_map(|&node| renumbered.anchors[node]).collect();
+        let renumber = |node: Option<NodeRef>| match node {
+            Some(NodeRef::Anchor(anchor)) => renumbered.anchors[anchor].map(NodeRef::Anchor),
+            other => other,
+        };
+        for edge in self.rn_edges.iter_mut().chain(self.board_edges.iter_mut()) {
+            edge.source = renumber(edge.source);
+            edge.target = renumber(edge.target);
+        }
+        self.rn_edges.retain(|edge| edge.source.is_some() && edge.target.is_some());
+        self.board_edges.retain(|edge| edge.source.is_some() && edge.target.is_some());
+        for made in &mut self.made {
+            made.item = made.item.and_then(|item| renumbered.items[item]);
         }
     }
 

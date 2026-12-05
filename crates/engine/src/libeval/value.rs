@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (VALUE).
 
 use std::any::Any;
-use std::sync::Mutex;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::units::{EdaUnits, is_same_as_nocase, wild_compare_string};
 
@@ -27,11 +26,13 @@ type DeferredString = Box<dyn FnOnce() -> String + Send>;
 
 pub struct Value {
     ty: VarType,
-    value_dbl: Mutex<f64>,
-    value_str: Mutex<String>,
+    value_dbl: f64,
+    value_str: String,
     string_is_wildcard: bool,
     deferred_dbl: Mutex<Option<DeferredNumber>>,
     deferred_str: Mutex<Option<DeferredString>>,
+    resolved_dbl: OnceLock<f64>,
+    resolved_str: OnceLock<String>,
     units: EdaUnits,
     comparison: Option<Arc<dyn Comparison>>,
 }
@@ -56,11 +57,13 @@ impl Value {
     pub fn undefined() -> Value {
         Value {
             ty: VarType::Undefined,
-            value_dbl: Mutex::new(0.0),
-            value_str: Mutex::new(String::new()),
+            value_dbl: 0.0,
+            value_str: String::new(),
             string_is_wildcard: false,
             deferred_dbl: Mutex::new(None),
             deferred_str: Mutex::new(None),
+            resolved_dbl: OnceLock::new(),
+            resolved_str: OnceLock::new(),
             units: EdaUnits::Unscaled,
             comparison: None,
         }
@@ -80,11 +83,11 @@ impl Value {
     }
 
     pub fn from_f64(value: f64) -> Value {
-        Value { ty: VarType::Numeric, value_dbl: Mutex::new(value), ..Value::undefined() }
+        Value { ty: VarType::Numeric, value_dbl: value, ..Value::undefined() }
     }
 
     pub fn from_string(text: &str, is_wildcard: bool) -> Value {
-        Value { ty: VarType::String, value_str: Mutex::new(text.to_string()), string_is_wildcard: is_wildcard, ..Value::undefined() }
+        Value { ty: VarType::String, value_str: text.to_string(), string_is_wildcard: is_wildcard, ..Value::undefined() }
     }
 
     pub fn var_type(&self) -> VarType {
@@ -92,21 +95,15 @@ impl Value {
     }
 
     pub fn as_double(&self) -> f64 {
-        let lambda = self.deferred_dbl.lock().expect("the lock is not poisoned").take();
-        let mut value = self.value_dbl.lock().expect("the lock is not poisoned");
-        if let Some(lambda) = lambda {
-            *value = lambda();
-        }
-        *value
+        *self.resolved_dbl.get_or_init(|| self.deferred_dbl.lock().expect("the lock is not poisoned").take().map_or(self.value_dbl, |lambda| lambda()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.resolved_str.get_or_init(|| self.deferred_str.lock().expect("the lock is not poisoned").take().map_or_else(|| self.value_str.clone(), |lambda| lambda()))
     }
 
     pub fn as_string(&self) -> String {
-        let lambda = self.deferred_str.lock().expect("the lock is not poisoned").take();
-        let mut text = self.value_str.lock().expect("the lock is not poisoned");
-        if let Some(lambda) = lambda {
-            *text = lambda();
-        }
-        text.clone()
+        self.as_str().to_owned()
     }
 
     pub fn equal_to(&self, b: &Value) -> bool {
@@ -135,9 +132,9 @@ impl Value {
         }
         if self.ty == VarType::String && b.ty == VarType::String {
             return if b.string_is_wildcard {
-                wild_compare_string(&b.as_string(), &self.as_string(), false)
+                wild_compare_string(b.as_str(), self.as_str(), false)
             } else {
-                is_same_as_nocase(&self.as_string(), &b.as_string())
+                is_same_as_nocase(self.as_str(), b.as_str())
             };
         }
         false
@@ -152,31 +149,37 @@ impl Value {
 
     pub fn set_f64(&mut self, value: f64) {
         self.ty = VarType::Numeric;
-        *self.value_dbl.get_mut().expect("the lock is not poisoned") = value;
+        self.value_dbl = value;
+        self.resolved_dbl = OnceLock::new();
     }
 
     pub fn set_string(&mut self, text: &str) {
         self.ty = VarType::String;
-        *self.value_str.get_mut().expect("the lock is not poisoned") = text.to_string();
+        self.value_str = text.to_string();
+        self.resolved_str = OnceLock::new();
     }
 
     pub fn set_deferred_f64(&mut self, lambda: impl FnOnce() -> f64 + Send + 'static) {
         self.ty = VarType::Numeric;
         *self.deferred_dbl.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
+        self.resolved_dbl = OnceLock::new();
     }
 
     pub fn set_deferred_string(&mut self, lambda: impl FnOnce() -> String + Send + 'static) {
         self.ty = VarType::String;
         *self.deferred_str.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
+        self.resolved_str = OnceLock::new();
     }
 
     pub fn set_from(&mut self, other: &Value) {
         self.ty = other.ty;
-        *self.value_dbl.get_mut().expect("the lock is not poisoned") = *other.value_dbl.lock().expect("the lock is not poisoned");
+        self.value_dbl = other.resolved_dbl.get().copied().unwrap_or(other.value_dbl);
+        self.resolved_dbl = OnceLock::new();
         self.string_is_wildcard = other.string_is_wildcard;
         self.units = other.units;
         if self.ty == VarType::String {
-            self.value_str.get_mut().expect("the lock is not poisoned").clone_from(&other.value_str.lock().expect("the lock is not poisoned"));
+            self.value_str.clone_from(other.resolved_str.get().unwrap_or(&other.value_str));
+            self.resolved_str = OnceLock::new();
         }
     }
 

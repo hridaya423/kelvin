@@ -4,15 +4,14 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
+use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call, CommandError, Diff, Engine, ItemChange, Transaction, describe, find_command, find_query};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::expr::item::ItemId;
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, design_uuid_name, id_of, uuid_name};
+use super::names::{Names, design_uuid_name, id_of, item_name, uuid_name};
 use super::reference::unknown_name;
 use super::units::{Measure, length, measure, raw_integer};
 use super::{Hint, mm};
@@ -193,6 +192,25 @@ fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Va
 }
 
 fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
+    let ids = named_ids(engine, names, name, side)?;
+    let Some((_, board)) = &engine.design().board else { return Ok(ids) };
+    let items = engine.board_items();
+    match ids.iter().find(|id| !items.sharing(id).is_empty()) {
+        None => Ok(ids),
+        Some(id) => {
+            let holders: Vec<String> = items.sharing(id).iter().map(|&item| super::names::item_name(board, item)).collect();
+            Err(AxError::new(
+                Fault::Ambiguous,
+                Some(name),
+                format!("{} items of the board share the id {id} ({}), and a command reaches an item by its id", holders.len(), holders.join(", ")),
+                "give each item its own id with board.repair_board, then edit by name again",
+            )
+            .then(Hint::new("edit", "give the items that share an id their own ids").arg("calls", json!([{ "command": "board.repair_board", "args": {} }]))))
+        }
+    }
+}
+
+fn named_ids(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
     if let Some(uuid) = id_of(name) {
         return Ok(vec![uuid]);
     }
@@ -252,6 +270,8 @@ pub struct Edited {
     pub revision: u64,
     pub applied: bool,
     pub description: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     pub added: usize,
     pub changed: usize,
     pub removed: usize,
@@ -281,7 +301,7 @@ pub const LISTED_CHANGES: usize = 20;
 
 struct Before {
     board: Option<Arc<Board>>,
-    items: Option<Arc<HashMap<Kiid, ItemId>>>,
+    items: Option<Arc<BoardItems>>,
     names: Arc<Names>,
     unrouted: Option<usize>,
 }
@@ -295,7 +315,7 @@ impl Before {
     }
 }
 
-fn item_box(board: &Board, names: &Names, items: &HashMap<Kiid, ItemId>, id: &str) -> Option<Box2I> {
+fn item_box(board: &Board, names: &Names, items: &BoardItems, id: &str) -> Option<Box2I> {
     names.item_box(board, *items.get(&Kiid::parse(id)?)?)
 }
 
@@ -355,8 +375,40 @@ fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: Stri
         None => id.to_owned(),
     };
     let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
+    edited.warnings = renetted(&before, engine, &applied.diff, &named_before);
     after_change(&mut edited, &before, engine, &applied.diff);
+    engine.ax().prepare_check();
     Ok((edited, applied))
+}
+
+fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &HashMap<Kiid, String>) -> Vec<String> {
+    let (Some(old), Some(old_items), Some((_, board))) = (&before.board, &before.items, &engine.design().board) else {
+        return Vec::new();
+    };
+    let items = engine.board_items();
+    let changes: Vec<String> = diff
+        .modified
+        .iter()
+        .filter_map(|change| {
+            let uuid = Kiid::parse(&change.id).filter(|uuid| !named.contains_key(uuid))?;
+            let (was, now) = (*old_items.get(&uuid)?, *items.get(&uuid)?);
+            was.net(old)?;
+            now.net(board)?;
+            let (from, to) = (was.net_name(old), now.net_name(board));
+            (from != to).then(|| format!("{} (id:{uuid}) changed net from {} to {}, though no call named it", item_name(old, was), net_or_none(&from), net_or_none(&to)))
+        })
+        .collect();
+    let listed = changes.len().min(LISTED_CHANGES);
+    let more = changes.len() - listed;
+    let mut warnings: Vec<String> = changes.into_iter().take(listed).collect();
+    if more > 0 {
+        warnings.push(format!("and {more} more items changed net"));
+    }
+    warnings
+}
+
+fn net_or_none(name: &str) -> &str {
+    if name.is_empty() { "no net" } else { name }
 }
 
 fn after_change(edited: &mut Edited, before: &Before, engine: &Engine, diff: &Diff) {
@@ -402,6 +454,7 @@ pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(E
     let applied = if redo { engine.redo() } else { engine.undo() }.expect("the history has an entry on top");
     let mut edited = undone(engine, &applied, redo);
     after_change(&mut edited, &before, engine, &applied.diff);
+    engine.ax().prepare_check();
     Ok((edited, applied))
 }
 
@@ -441,7 +494,7 @@ fn edited(revision: u64, applied: bool, description: String, diff: &Diff, output
     if applied {
         next.push(Hint::new("undo", "take the change back"));
     }
-    Edited { revision, applied, description, added: diff.added.len(), changed: diff.modified.len(), removed: diff.removed.len(), unrouted: None, items, output, next }
+    Edited { revision, applied, description, warnings: Vec::new(), added: diff.added.len(), changed: diff.modified.len(), removed: diff.removed.len(), unrouted: None, items, output, next }
 }
 
 pub fn batch_error(error: BatchError) -> AxError {

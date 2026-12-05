@@ -11,6 +11,7 @@ use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
 use super::super::expr::item::ItemId;
+use super::cache::{CopperRef, Spots};
 use super::super::layer::{Lset, PcbLayerId};
 use super::code::DrcCode;
 use super::geometry::flash_layer;
@@ -143,41 +144,49 @@ fn hit_test(run: &DrcRun, item: ItemId, position: V2, accuracy: i32) -> bool {
     }
 }
 
-fn min_checker(run: &mut DrcRun, poly: &ShapePolySet, layer: PcbLayerId, min_width: i32, epsilon: i32) {
+fn narrow_spots(poly: &ShapePolySet, min_width: i32, epsilon: i32) -> Spots {
     let mut test = PolygonTest::new(min_width - epsilon);
-    let copper_items = run.caches.copper_item_tree(run.board);
+    let mut spots = Vec::new();
     for ii in 0..poly.outline_count() {
         let chain = poly.coutline(ii);
         test.find_pairs(chain);
-        for &(first, second) in &test.hits {
-            let (a, b) = (chain.cpoint(first), chain.cpoint(second));
-            let location = (a + b) / 2.0;
-            let dist = (a - b).euclidean_norm();
-            let mut at: Vec<ItemId> = copper_items.objects_at(location, layer, min_width).into_iter().collect();
-            at.sort();
-            let mut contributing: Vec<ItemId> = at.into_iter().filter(|&item| hit_test(run, item, location, min_width)).collect();
-            for &zone in &run.caches.copper_zones {
-                let Some(tree) = run.caches.copper_zone_tree(run.board, zone) else { continue };
-                let hit = zone_of(run.board.board, zone).is_some_and(|z| z.hit_test_filled_area(layer, location, min_width));
-                if !tree.objects_at(location, layer, min_width).is_empty() && hit {
-                    contributing.push(zone);
-                }
+        spots.extend(test.hits.iter().map(|&(first, second)| (chain.cpoint(first), chain.cpoint(second))));
+    }
+    spots
+}
+
+fn min_checker(run: &mut DrcRun, spots: &[(V2, V2)], layer: PcbLayerId, min_width: i32) {
+    if spots.is_empty() {
+        return;
+    }
+    let copper_items = run.caches.copper_item_tree(run.board);
+    for &(a, b) in spots {
+        let location = (a + b) / 2.0;
+        let dist = (a - b).euclidean_norm();
+        let mut at: Vec<ItemId> = copper_items.objects_at(location, layer, min_width).into_iter().collect();
+        at.sort();
+        let mut contributing: Vec<ItemId> = at.into_iter().filter(|&item| hit_test(run, item, location, min_width)).collect();
+        for &zone in &run.caches.copper_zones {
+            let Some(tree) = run.caches.copper_zone_tree(run.board, zone) else { continue };
+            let hit = zone_of(run.board.board, zone).is_some_and(|z| z.hit_test_filled_area(layer, location, min_width));
+            if !tree.objects_at(location, layer, min_width).is_empty() && hit {
+                contributing.push(zone);
             }
-            let Some(&item1) = contributing.first() else { continue };
-            let item2 = contributing.get(1).copied();
-            let constraint = run.engine.eval_rules(run.board, DrcConstraintType::ConnectionWidth, Some(item1), item2, layer);
-            if constraint.value.min() != min_width {
-                continue;
-            }
-            let name = constraint.name(run.engine);
-            let mut msg = run.format_msg("(%s minimum connection width %s; actual %s)", &name, min_width as f64, dist as f64);
-            msg += &format!(" ({})", run.board.board.layer_name(layer));
-            let mut violation = run.item(DrcCode::ConnectionWidth, &contributing, location, layer);
-            violation.set_error_detail(&msg);
-            violation.rule = run.violating_rule(&constraint);
-            violation.path = Some((a, b));
-            run.report_violation(violation);
         }
+        let Some(&item1) = contributing.first() else { continue };
+        let item2 = contributing.get(1).copied();
+        let constraint = run.engine.eval_rules(run.board, DrcConstraintType::ConnectionWidth, Some(item1), item2, layer);
+        if constraint.value.min() != min_width {
+            continue;
+        }
+        let name = constraint.name(run.engine);
+        let mut msg = run.format_msg("(%s minimum connection width %s; actual %s)", &name, min_width as f64, dist as f64);
+        msg += &format!(" ({})", run.board.board.layer_name(layer));
+        let mut violation = run.item(DrcCode::ConnectionWidth, &contributing, location, layer);
+        violation.set_error_detail(&msg);
+        violation.rule = run.violating_rule(&constraint);
+        violation.path = Some((a, b));
+        run.report_violation(violation);
     }
 }
 
@@ -253,13 +262,27 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     run.for_each_unit(&units, |run, (index, widths)| {
         let key = keys[*index];
-        let mut poly = ShapePolySet::new();
-        for &item in &dataset[&key] {
-            board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
-        }
-        poly.fracture(true);
-        for &(min_width, done) in widths {
-            min_checker(run, &poly, key.1, min_width, epsilon);
+        let items = &dataset[&key];
+        let copper: Vec<CopperRef> = items
+            .iter()
+            .map(|&item| match (item, item.view(pcb)) {
+                (ItemId::Pad { footprint, pad }, _) => CopperRef::Pad(&pcb.footprints[footprint as usize], pad as usize),
+                (_, ItemRef::Zone(zone)) => CopperRef::Fill(zone.fills.contains_key(&key.1).then(|| board.zone_fill(item, key.1))),
+                (ItemId::Track(index), _) => CopperRef::Track(&pcb.tracks[index as usize]),
+                _ => unreachable!("a connection width unit holds pads, tracks, vias and zones"),
+            })
+            .collect();
+        let min_widths: Vec<i32> = widths.iter().map(|&(min_width, _)| min_width).collect();
+        let spots = run.caches.narrow_spots(key, &copper, board.design.max_error, &min_widths, epsilon, || {
+            let mut poly = ShapePolySet::new();
+            for &item in items {
+                board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
+            }
+            poly.fracture(true);
+            min_widths.iter().map(|&min_width| narrow_spots(&poly, min_width, epsilon)).collect()
+        });
+        for (&(min_width, done), spots) in widths.iter().zip(spots.iter()) {
+            min_checker(run, spots, key.1, min_width);
             run.report_progress(done, total);
         }
     });

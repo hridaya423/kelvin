@@ -23,7 +23,7 @@ mod rules;
 mod sch_annotation;
 mod sch_formatting;
 mod stackup;
-pub(super) mod tuning;
+pub(crate) mod tuning;
 
 use std::collections::BTreeMap;
 use std::path::Path;

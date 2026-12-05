@@ -367,7 +367,7 @@ fn the_stackup_table_gives_the_off_centre_pair_widths_of_the_targets_on_vme_wren
         assert_ne!(height_above, height_below, "an off-centre stripline");
         let from_table = listed.differential[0].width.expect("a 90 ohm pair width");
         let target = row["width"].as_i64().unwrap() as f64;
-        assert!((f64::from(from_table) - target).abs() / target < 0.02, "{}: table {from_table}, targets {target}", row["signal_layer"]);
+        assert_eq!(f64::from(from_table), target, "{}: one calculation", row["signal_layer"]);
         compared += 1;
     }
     assert_eq!(compared, 4);

@@ -16,7 +16,8 @@ Lists the board house stackups, and for one of them the track widths for 50 ohm 
 With a BOARD the stackup is also written into the board's setup (in place, or to -o FILE).\n\
 --planes names the reference planes; by default the two outer layers of a 2 layer board reference\n\
 each other, and the second and next to last layers are planes otherwise. --gap is the space between\n\
-the two tracks of a pair, 0.15 mm by default.\n\
+the two tracks of a pair, for the table and for the differential targets: by default the gap of the\n\
+first differential target's net class, else 0.15 mm.\n\
 --target binds a net class to an impedance (50, or 90d for a differential pair): a tuning profile with\n\
 the width for each signal layer of the board's stackup, so that routing takes that width on each layer.\n\
 A class with its own track width keeps it.";
@@ -30,7 +31,7 @@ struct Options {
     preset: Option<&'static Preset>,
     planes: Vec<usize>,
     named_planes: Option<String>,
-    gap: i32,
+    gap: Option<i32>,
     targets: Vec<serde_json::Value>,
 }
 
@@ -52,7 +53,7 @@ fn planes(preset: &Preset, names: &str) -> Result<Vec<usize>, String> {
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
-    let (mut board, mut output, mut preset, mut named, mut gap, mut targets) = (None, None, None, None, DEFAULT_GAP, Vec::new());
+    let (mut board, mut output, mut preset, mut named, mut gap, mut targets) = (None, None, None, None, None, Vec::new());
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -66,7 +67,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--gap" => {
                 let text = value()?;
                 let millimetres: f64 = text.parse().ok().filter(|gap| (0.01..=5.0).contains(gap)).ok_or_else(|| format!("--gap takes 0.01 to 5 mm, not {text:?}"))?;
-                gap = (millimetres * 1e6).round() as i32;
+                gap = Some((millimetres * 1e6).round() as i32);
             }
             "-o" | "--output" => output = Some(PathBuf::from(value()?)),
             other if other.starts_with('-') || board.is_some() => return Err(format!("unknown argument {other}")),
@@ -89,6 +90,11 @@ fn options(args: &[String]) -> Result<Options, String> {
     }
     if output.is_some() && !targets.is_empty() {
         return Err("--target writes the tuning profiles into the board's own project file; leave out -o".to_string());
+    }
+    if let Some(gap) = gap {
+        for target in targets.iter_mut().filter(|target| target["type"] == "differential") {
+            target["gap"] = json!(gap);
+        }
     }
     Ok(Options { board, output, preset, planes, named_planes: named, gap, targets })
 }
@@ -192,8 +198,8 @@ pub fn run(args: &[String]) -> Outcome {
         Ok(options) => options,
         Err(message) => return failure(1, format!("{message}\n{USAGE}")),
     };
-    let mut stdout = options.preset.map(|preset| table(preset, &options.planes, options.gap)).unwrap_or_default();
     let Some(board) = &options.board else {
+        let stdout = options.preset.map(|preset| table(preset, &options.planes, options.gap.unwrap_or(DEFAULT_GAP))).unwrap_or_default();
         return Outcome { stdout, ..Outcome::default() };
     };
     let mut engine = match Engine::open(board) {
@@ -213,13 +219,15 @@ pub fn run(args: &[String]) -> Outcome {
         }
         calls.push(Call { command: "board_stackup.impedance_targets".to_string(), args });
     }
-    match engine.apply_batch(&calls) {
-        Ok(applied) => {
-            for output in applied.output.iter().filter(|output| output.get("targets").is_some()) {
-                stdout.push_str(&impedance_report(output));
-            }
-        }
+    let reports: Vec<serde_json::Value> = match engine.apply_batch(&calls) {
+        Ok(applied) => applied.output.into_iter().filter(|output| output.get("targets").is_some()).collect(),
         Err(error) => return failure(1, error.error.to_string()),
+    };
+    let class_gap = reports.iter().flat_map(|output| output["targets"].as_array().into_iter().flatten()).flat_map(|target| target["layers"].as_array().into_iter().flatten()).find_map(|layer| layer["diff_pair_gap"].as_i64().filter(|gap| *gap > 0));
+    let gap = options.gap.or(class_gap.map(|gap| gap as i32)).unwrap_or(DEFAULT_GAP);
+    let mut stdout = options.preset.map(|preset| table(preset, &options.planes, gap)).unwrap_or_default();
+    for output in &reports {
+        stdout.push_str(&impedance_report(output));
     }
     if options.preset.is_some() {
         let output = options.output.as_ref().unwrap_or(board);
@@ -290,6 +298,33 @@ mod tests {
         let outcome = super::run(&args);
         assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
         assert!(outcome.stdout.contains("reference planes B.Cu") && outcome.stdout.contains("    F.Cu ") && outcome.stdout.contains("Saved"), "{}", outcome.stdout);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn after<'a>(text: &'a str, marker: &str, line: &str) -> &'a str {
+        let rest = &text[text.find(marker).unwrap_or_else(|| panic!("{marker:?} in {text}"))..];
+        let found = rest.lines().find(|row| row.trim_start().starts_with(line)).unwrap_or_else(|| panic!("{line:?} after {marker:?} in {text}"));
+        found.split_whitespace().find(|word| word.parse::<f64>().is_ok_and(|value| value < 5.0)).unwrap()
+    }
+
+    #[test]
+    fn the_table_gives_the_widths_of_the_targets_with_the_class_gap_on_a_dual_stripline() {
+        let dir = std::env::temp_dir().join(format!("kelvin-stackup-dual-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let board = dir.join("t.kicad_pcb");
+        std::fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\"))\n").unwrap();
+        std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"diff_pair_gap\": 0.25}, {\"name\": \"Power\"}], \"meta\": {\"version\": 4}}}\n").unwrap();
+        let args: Vec<String> = ["--preset", "jlcpcb-6-7628", "--target", "Default=90d", "--target", "Power=50", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
+        let outcome = super::run(&args);
+        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
+        let text = &outcome.stdout;
+        assert!(text.contains("pair gap 0.2500 mm"), "the class gap, not 0.15 mm: {text}");
+        for layer in ["In2.Cu", "In3.Cu"] {
+            assert!(text.contains(&format!("  {layer:<8} stripline, In1.Cu")), "{layer} lies between In1.Cu and In4.Cu: {text}");
+            assert_eq!(after(text, &format!("  {layer:<8} stripline"), "90 ohm differential"), after(text, "Default -> profile", layer), "{layer}: {text}");
+            assert_eq!(after(text, &format!("  {layer:<8} stripline"), "50 ohm single"), after(text, "Power -> profile", layer), "{layer}: {text}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

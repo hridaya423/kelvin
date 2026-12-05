@@ -271,18 +271,18 @@ enum Solve {
     Delay,
 }
 
-struct BoardParameters {
-    dielectric_constant: f64,
-    top_dielectric_thickness: f64,
-    bottom_dielectric_thickness: f64,
-    signal_thickness: f64,
-    loss_tangent: f64,
+pub(crate) struct BoardParameters {
+    pub(crate) dielectric_constant: f64,
+    pub(crate) top_dielectric_thickness: f64,
+    pub(crate) bottom_dielectric_thickness: f64,
+    pub(crate) signal_thickness: f64,
+    pub(crate) loss_tangent: f64,
 }
 
-struct DielectricInfo {
-    height: f64,
-    e_r: f64,
-    loss_tangent: f64,
+pub(crate) struct DielectricInfo {
+    pub(crate) height: f64,
+    pub(crate) e_r: f64,
+    pub(crate) loss_tangent: f64,
 }
 
 fn iu_to_mm(iu: i32) -> f64 {
@@ -301,14 +301,16 @@ fn dielectric_layers(list: &[StackupItem], signal: i64, reference: i64) -> Vec<u
 }
 
 fn average_dielectric(list: &[StackupItem], ids: &[usize]) -> DielectricInfo {
+    averaged(ids.iter().flat_map(|&index| list[index].sublayers.iter().map(|sub| (sub.thickness, sub.epsilon_r, sub.loss_tangent))))
+}
+
+pub(crate) fn averaged(sublayers: impl Iterator<Item = (i32, f64, f64)>) -> DielectricInfo {
     let (mut height, mut e_r, mut loss_tangent) = (0.0, 0.0, 0.0);
-    for &index in ids {
-        for sub in &list[index].sublayers {
-            let thickness = iu_to_mm(sub.thickness);
-            height += thickness;
-            e_r += sub.epsilon_r * thickness;
-            loss_tangent += sub.loss_tangent * thickness;
-        }
+    for (thickness, epsilon_r, tangent) in sublayers {
+        let thickness = iu_to_mm(thickness);
+        height += thickness;
+        e_r += epsilon_r * thickness;
+        loss_tangent += tangent * thickness;
     }
     DielectricInfo { height: height / 1000.0, e_r: e_r / height, loss_tangent: loss_tangent / height }
 }
@@ -327,11 +329,15 @@ fn reference(name: Option<&str>, layers: &[PcbLayerId]) -> Option<PcbLayerId> {
     name.and_then(PcbLayerId::name_to_layer).filter(|layer| layers.contains(layer))
 }
 
+pub(crate) fn copper_thickness(iu: i32) -> f64 {
+    iu_to_mm(iu) / 1000.0
+}
+
 fn signal_thickness(list: &[StackupItem], signal_id: i64) -> Result<f64, CommandError> {
     if signal_id == -1 {
         return Err(refused("Signal layer not found in stackup"));
     }
-    let thickness = iu_to_mm(list[signal_id as usize].sublayers[0].thickness) / 1000.0;
+    let thickness = copper_thickness(list[signal_id as usize].sublayers[0].thickness);
     if thickness <= 0.0 {
         return Err(refused("Signal layer thickness must be greater than 0"));
     }
@@ -420,6 +426,10 @@ fn single(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, width: i
         return Err(refused("Target impedance must be greater than 0"));
     }
     let p = if microstrip { microstrip_parameters(board, row, layers)? } else { stripline_parameters(board, row, layers)? };
+    single_line(&p, target, width, solve, microstrip)
+}
+
+fn single_line(p: &BoardParameters, target: f64, width: i64, solve: Solve, microstrip: bool) -> Result<Calculated, CommandError> {
     let width = if solve == Solve::Width { 0.001 } else { metres(width) };
     let (width, delay, statuses) = if microstrip {
         let input = MicrostripInput {
@@ -468,6 +478,10 @@ fn differential(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, gi
         return Err(refused("Target impedance must be greater than 0"));
     }
     let p = if microstrip { microstrip_parameters(board, row, layers)? } else { stripline_parameters(board, row, layers)? };
+    differential_line(&p, target, given, solve, microstrip)
+}
+
+fn differential_line(p: &BoardParameters, target: f64, given: (Option<i64>, Option<i64>), solve: Solve, microstrip: bool) -> Result<Calculated, CommandError> {
     let positive = |value: Option<i64>| value.filter(|&v| v > 0);
     let (mut width, mut gap) = (0.0, 0.0);
     match solve {
@@ -535,10 +549,22 @@ pub(crate) fn solved_width(board: &Board, signal: PcbLayerId, top: Option<&str>,
         Some(gap) => differential(board, &row, &layers, target, (None, Some(i64::from(gap))), Solve::Width, microstrip)?,
         None => single(board, &row, &layers, target, 0, Solve::Width, microstrip)?,
     };
+    computed(calculated)
+}
+
+fn computed(calculated: Calculated) -> Result<(i32, i32), CommandError> {
     if calculated.width <= 0 || calculated.delay <= 0 {
         return Err(CommandError::Refused("Could not compute track width".to_string()));
     }
     Ok((calculated.width, calculated.delay))
+}
+
+pub(crate) fn line_width(p: &BoardParameters, target: f64, gap: Option<i32>, microstrip: bool) -> Option<i32> {
+    let calculated = match gap {
+        Some(gap) => differential_line(p, target, (None, Some(i64::from(gap))), Solve::Width, microstrip),
+        None => single_line(p, target, 0, Solve::Width, microstrip),
+    };
+    calculated.and_then(computed).ok().map(|(width, _)| width)
 }
 
 fn calculate_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

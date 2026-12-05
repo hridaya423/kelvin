@@ -3115,8 +3115,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root
             .child(chrome_stop(hud::identity(s), 1).pin(Some(lead), Some(e), None, None))
             .child(chrome_stop(hud::search_trigger(s), 3).pin(None, Some(e), Some(e), None))
-            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
-            .child(right(s, window_h - right_top - bottom).tab_index(6).pin(None, Some(right_top), Some(e + workspace::split::beside_focused(s)), None))
+            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom - workspace::bom::covers(s))).map(|l| l.tab_index(4).pin(Some(e), Some(below_top), None, None)))
+            .child(right(s, window_h - right_top - bottom - workspace::bom::covers(s)).tab_index(6).pin(None, Some(right_top), Some(e + workspace::split::beside_focused(s)), None))
             .children(history::view(s).map(|h| chrome_stop(row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h), 7)))
             .children(workspace::bom::view(s).map(|b| chrome_stop(row().key("bom-row").pin(Some(e), None, Some(e), Some(bottom + 8.0)).justify_center().child(b), 7)));
     }

@@ -108,7 +108,8 @@ fn pane(s: &State, view: View, share: Option<f32>) -> El {
         None => body.grow(1.0).min_w(0.0),
     };
     let body = if focused { body.children(stage::canvas_overlays(s, true)) } else { body };
-    let sync = (view == View::Board).then(|| super::sync::view(s)).flatten();
+    let room = rune::memo::layout_size(&format!("pane-{}", View::Board.name())).map_or(size::POPOVER_W, |[width, _]| (width - space::EDGE * 2.0).min(size::POPOVER_W));
+    let sync = (view == View::Board).then(|| super::sync::view(s)).flatten().map(|badge| badge.max_w(room));
     body.children(sync.map(|badge| row().key("sync-row").pin(Some(space::EDGE), Some(SYNC_TOP), Some(space::EDGE), None).justify_center().child(badge)))
 }
 

@@ -29,6 +29,10 @@ fn pair_limits_follow_the_interface() {
     assert_eq!(interface_of("/ETH_PI.TRD0_P"), Interface::Unknown);
     assert_eq!(interface_of("/USB DP Alt mode/USBC1_SBU_P"), Interface::Unknown);
     assert_eq!(interface_of("DP_LANE0_P"), Interface::Unknown);
+    for lane in ["/USB DP Alt mode/USBC1_TX1_P", "/USB DP Alt mode/USBC1_RX1_P", "/USB DP Alt mode/USBC1_CONN_TX1_P", "/USB DP Alt mode/USBSS1_TX_C_P"] {
+        assert_eq!(interface_of(lane), Interface::Serial, "{lane}");
+    }
+    assert_eq!(interface_of("/USB/D_P"), Interface::Usb2);
 }
 
 const PIC_FAR: [&str; 5] = ["U1.8, C6", "U2.14, C1", "U4.5, C1", "U5.14, C6", "U6.1, C6"];
@@ -116,4 +120,10 @@ fn mechanical_pads_and_test_points_are_neither_leads_nor_feeds() {
     assert!(!thermal.iter().any(|items| items.contains("H5.1") || items.contains(".SH") || items.contains(".MP")), "{thermal:?}");
     assert!(!jetson.rails.iter().any(|rail| rail.fed_by.starts_with("TP")), "{:?}", jetson.rails);
     assert!(!jetson.all.iter().any(|finding| finding.check == "pairs" && finding.items.contains("SBU") && finding.severity == super::Severity::Warning), "a USB-C sideband pair is no USB 2.0 pair");
+}
+
+#[test]
+fn a_usb_c_receptacle_is_a_connector() {
+    let cm5 = reviewed("cm5_minima", "cm5");
+    assert!(!items_of(&cm5, "decoupling").iter().any(|items| items.starts_with("USB701.")), "{:?}", items_of(&cm5, "decoupling"));
 }

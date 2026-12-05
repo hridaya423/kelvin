@@ -102,15 +102,16 @@ pub enum Interface {
 const USB_SIDEBAND: [&str; 4] = ["SBU", "_CC", "VBUS", "AUX"];
 
 pub fn interface_of(name: &str) -> Interface {
-    let upper = name.to_ascii_uppercase();
+    let whole = name.to_ascii_uppercase();
+    let upper = whole.rsplit('/').next().unwrap_or_default().to_owned();
     let has = |words: &[&str]| words.iter().any(|word| upper.contains(word));
-    if has(&["PCIE", "PCI_E", "PERP", "PETP", "SATA", "TMDS", "HDMI", "SSTX", "SSRX", "SS_TX", "SS_RX", "USB3", "MGT", "GTX", "GTH"]) {
+    if has(&["PCIE", "PCI_E", "PERP", "PETP", "SATA", "TMDS", "HDMI", "SSTX", "SSRX", "SS_TX", "SS_RX", "USB3", "USBSS", "MGT", "GTX", "GTH"]) || (has(&["USBC"]) && has(&["_TX", "_RX"])) {
         Interface::Serial
     } else if has(&["DQS", "DDR"]) && has(&["DQS", "CK", "CLK"]) {
         Interface::Ddr
     } else if has(&USB_SIDEBAND) {
         Interface::Unknown
-    } else if has(&["USB"]) || (has(&["D+", "D-", "DP", "DM"]) && !has(&["DDR", "DQ", "DP_", "ML_", "LANE"]) && upper.len() <= 12) {
+    } else if whole.contains("USB") || (has(&["D+", "D-", "DP", "DM"]) && !has(&["DDR", "DQ", "DP_", "ML_", "LANE"]) && upper.len() <= 12) {
         Interface::Usb2
     } else {
         Interface::Unknown

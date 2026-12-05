@@ -7,8 +7,8 @@ use crate::sch::screen::SchItem;
 use super::super::names::Names;
 use super::letters;
 
-const CONNECTOR_WORDS: [&str; 15] = ["socket", "simm", "dimm", "conn", "header", "pinheader", "edge", "slot", "module", "bus", "pci", "terminal", "jack", "testpoint", "mountinghole"];
-const CONNECTOR_REFERENCES: [&str; 6] = ["J", "P", "CN", "CON", "BUS", "TP"];
+const CONNECTOR_WORDS: [&str; 17] = ["socket", "simm", "dimm", "conn", "header", "pinheader", "edge", "slot", "module", "bus", "pci", "terminal", "jack", "testpoint", "mountinghole", "receptacle", "typec"];
+const CONNECTOR_REFERENCES: [&str; 7] = ["J", "P", "CN", "CON", "BUS", "TP", "USB"];
 const CAPACITOR_REFERENCES: [&str; 4] = ["C", "CP", "CT", "CV"];
 const PACKAGE_LIBRARIES: [&str; 2] = ["package_", "housings_"];
 const PASSIVE_LIBRARIES: [&str; 2] = ["device", "jumper"];

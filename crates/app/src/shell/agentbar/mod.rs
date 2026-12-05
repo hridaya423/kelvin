@@ -277,11 +277,15 @@ pub fn poll(s: &mut State) -> bool {
     }
     if let Some((ok, last_error)) = ended {
         let running = bar.running.take().expect("a run is running");
+        let codex = bar.agent().is_some_and(|agent| agent.like == agents::Like::Codex);
         if let Some(turn) = bar.turn() {
             turn.outcome = match (ok, turn.reply.is_empty()) {
                 (true, _) => Outcome::Answered,
                 (false, false) => Outcome::Answered,
-                (false, true) => Outcome::Failed(last_error.unwrap_or_else(|| format!("{agent} stopped without an answer"))),
+                (false, true) => {
+                    let cause = last_error.unwrap_or_else(|| format!("{agent} stopped without an answer"));
+                    Outcome::Failed(if codex { format!("{cause}. {}.", agents::CODEX_WITHOUT_CONFIG) } else { cause })
+                }
             };
         }
         bar.save();

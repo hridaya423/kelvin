@@ -11,7 +11,8 @@ pub const BRIEF: &str = "You work inside Kelvin, a PCB editor, on the design the
 const SESSION_ID_MAX: usize = 128;
 const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"];
 const PASSED_PREFIX: &str = "LC_";
-const CODEX_OFF: [&str; 11] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
+const CODEX_OFF: [&str; 12] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "hooks", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
+pub const CODEX_WITHOUT_CONFIG: &str = "Kelvin starts Codex without your config.toml, so its model and provider settings do not apply: sign in with `codex login`, or name your key in agents.json";
 const CODEX_TOOL_TIMEOUT_SEC: u32 = 86_400;
 const SHARED_TEMP: [&str; 3] = ["/tmp", "/private/tmp", "/var/tmp"];
 

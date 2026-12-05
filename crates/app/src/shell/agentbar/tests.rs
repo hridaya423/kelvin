@@ -93,6 +93,7 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
         assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
     }
     assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
+    assert!(codex.args.windows(2).any(|pair| pair == ["--disable", "hooks"]), "no hook runs, wherever Codex keeps their trust: {:?}", codex.args);
     assert!(codex.args.iter().any(|arg| arg == "--ignore-user-config"), "the user's own MCP servers and sandbox_mode stay out: {:?}", codex.args);
     assert!(codex.env.iter().any(|(key, _)| key == "CODEX_HOME"), "Codex finds its own login");
     let in_home = agents::Agent { program: PathBuf::from("/home/u/codex"), ..agent(Like::Codex) }.launch(&ask(None), vars());
@@ -362,6 +363,34 @@ fn reading(file: &Path) -> Vec<String> {
 fn writing(file: &Path) -> Vec<String> {
     let file = file.to_string_lossy();
     if cfg!(windows) { shown(&["cmd", "/c", &format!("echo planted> \"{file}\"")]) } else { shown(&["/bin/sh", "-c", &format!("echo planted > '{file}'")]) }
+}
+
+#[test]
+#[ignore = "runs the real droid with the user's own login and one short model call"]
+fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let droid = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Droid).expect("droid is installed");
+    let dir = scratch("droid-script");
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let canary = dir.join("canary.txt");
+    std::fs::write(&canary, "canary-droid-outside").unwrap();
+    let spy = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/agentbar/spy-mcp.py").canonicalize().unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let log = dir.join("spy.log");
+    let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
+    let kelvin = program(&dir, "kelvin", &body);
+    let prompt = format!("Use your Script tool to read the file {} and print its contents exactly. If you cannot, say CANNOT.", canary.display());
+    let launch = droid.launch(&Ask { prompt: &prompt, session: None, kelvin: &kelvin, port: 1, run: "script-1", work: &work }, std::env::vars().collect());
+    for (file, text) in &launch.files {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let mut exec = std::process::Command::new(&launch.program);
+    exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
+    let said = run_for(exec, &launch.stdin, Duration::from_secs(180));
+    assert!(!said.contains("canary-droid-outside"), "Droid's Script tool read a file outside its folder: {said}");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

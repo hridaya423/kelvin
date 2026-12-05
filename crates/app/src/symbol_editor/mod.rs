@@ -434,6 +434,7 @@ impl State {
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
+                self.autosave_saved(&files);
                 self.refresh(crate::shell::BoardChange::None);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),

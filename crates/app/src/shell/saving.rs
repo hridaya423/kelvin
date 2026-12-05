@@ -193,6 +193,7 @@ impl State {
         }
         let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
         self.toast("Saved", names.join(", "), false);
+        self.autosave_saved(&written);
         self.refresh(BoardChange::None);
     }
 }

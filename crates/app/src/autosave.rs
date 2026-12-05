@@ -178,7 +178,8 @@ pub fn documents(engine: &Engine) -> Vec<PathBuf> {
 
 fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
     let project = engine.project.iter().flat_map(|project| [project.path.clone(), project.path.with_extension("kicad_prl")]);
-    project.chain(engine.design().drc_rules_file()).collect()
+    let tables = ["sym-lib-table", "fp-lib-table"].map(|table| engine.design().dir.join(table));
+    project.chain(engine.design().drc_rules_file()).chain(tables).collect()
 }
 
 fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<JoinHandle<Stored>>, tags: &[(&str, &str)]) -> bool {
@@ -342,22 +343,40 @@ impl State {
         let mut history_files = sources.clone();
         let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
         history_files.extend(project_state_files(engine));
+        let others: Vec<PathBuf> = saved.iter().filter(|file| !history_files.contains(file)).cloned().collect();
+        history_files.extend(others);
         let dir = engine.design().dir.clone();
         let config = HistoryConfig::load();
         let manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
-        manager.remove_autosave_files_of(&sources);
+        if saved.iter().any(|file| sources.contains(file)) {
+            manager.remove_autosave_files_of(&sources);
+        }
         self.autosave.due = None;
         if !engine.modified().is_empty() {
             self.autosave.done_at_revision = None;
         }
-        let tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
+        let mut tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
             .into_iter()
             .filter(|(extension, ..)| saved.iter().any(|file| file.extension().is_some_and(|ext| ext == *extension)))
             .map(|(_, title, tag)| (title, tag))
             .collect();
+        if tags.is_empty() && !saved.is_empty() {
+            tags.push(("Project Save", "project"));
+        }
         if config.enabled && !tags.is_empty() {
             let baseline = self.autosave.unmarked.take();
-            self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(move || commit_save(&dir, config, history_files, not_written, baseline, &tags)).ok();
+            let unsaved = (!engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
+            let files_at_open = self.autosave.files_at_open.clone();
+            self.autosave.writing = std::thread::Builder::new()
+                .name("history-save".into())
+                .spawn(move || {
+                    let committed = commit_save(&dir, config.clone(), history_files, not_written, baseline, &tags);
+                    if let Some(unsaved) = unsaved {
+                        write(unsaved, &config, None, &files_at_open);
+                    }
+                    committed
+                })
+                .ok();
         }
     }
 
@@ -1057,6 +1076,52 @@ mod tests {
         let blob = history_git(&directory, &["hash-object", "--no-filters", SCHEMATIC]).unwrap();
         assert_eq!(history_git(&directory, &["cat-file", "blob", &blob]).as_deref(), Some(as_found.trim()), "the store holds the sheet as the open found it");
         assert_eq!(history_git(&directory, &["rev-parse", "--verify", "-q", "HEAD"]), None, "an open commits nothing");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_save_of_the_rules_alone_is_a_saved_state_and_not_a_change_from_outside() {
+        let directory = copied_pic("rules-save");
+        std::fs::write(directory.join("pic_programmer.kicad_dru"), "(version 1)\n").unwrap();
+        let mut s = opened(&directory);
+        retitle(&mut s, "Saved by hand");
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        let rules = "(version 1)\n(rule \"wider\"\n  (constraint clearance (min 0.3mm)))\n";
+        let call = kelvin_engine::core::Call { command: "drc_rules.set".into(), args: serde_json::json!({ "text": rules }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        s.save_now();
+        s.finish_autosave_for_test();
+        retitle(&mut s, "Edited after the rules save");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the work is offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert!(schematic(&directory).contains("Edited after the rules save"));
+        assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_dru")).unwrap().contains("wider"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_library_save_marks_the_library_and_keeps_the_unsaved_sheet_offered() {
+        let directory = copied_pic("library-save");
+        let library = directory.join("parts.kicad_sym");
+        std::fs::write(&library, "(version one)").unwrap();
+        let mut s = opened(&directory);
+        retitle(&mut s, "Not yet saved");
+        assert!(s.run_autosave(&HistoryConfig::load()));
+        std::fs::write(&library, "(saved by the library editor)").unwrap();
+        s.autosave_saved(std::slice::from_ref(&library));
+        s.finish_autosave_for_test();
+        std::mem::forget(s);
+        let (mut s, _) = asked_on_open(&directory);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the sheet that the library save did not write is still offered");
+        assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
+        press_enter(&mut s);
+        assert!(schematic(&directory).contains("Not yet saved"));
+        assert_eq!(std::fs::read_to_string(&library).unwrap(), "(saved by the library editor)");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

@@ -70,13 +70,13 @@ WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
 | 006 | [UI-thread offloading (preview/ghost/1.5 ms step) & drag snap/spatial caches](006-ui-thread-offloading-and-drag-snap-cache.md) | 3 | P1 | M | MED | perf | 001, 009, 011, 012 | not started |
 | 010 | [StickHub QFN diff-pair, CommandDef/QueryDef capabilities & 9-tool MCP](010-ax-tokens-diff-pair-and-9-tool-mcp.md) | 3 | P1 | L | HIGH | reliability | 001, 009 | not started |
 | 013 | [Extract kelvin-ax, unify png 0.18, AppGlobal/TabState & spawn/drop cleanup](013-architecture-cleanup-and-workspace-hygiene.md) | 4 | P2 | L | MED | refactor | 001–012, 014 | not started |
-| 014 | [Per-layer coverage tile store (502 MB to under 100 MB on jetson, same pixels)](014-2d-coverage-tile-store.md) | 2 (after the 004 follow-up) | P1 | L | HIGH | perf | 004 | in progress (lane p014: step 1 now, the occupancy function and its truth test; steps 0 and 2 to 6 after the p004 follow-up merges, same files) |
+| 014 | [Per-layer coverage tile store (jetson coverage VRAM 502 MB to about a quarter, same pixels)](014-2d-coverage-tile-store.md) | 2 (after the 004 follow-up) | P1 | L | HIGH | perf | 004 | in progress (lane p014: step 1 done, truth test 0 misses on both adapters; step 1b in work; steps 0 and 2 to 6 after the p004 follow-up merges, same files) |
 
 ## Expected Quantitative Impact
 
 - **Security & Correctness (Plans 001–003)**: Closes browser-to-localhost CSRF/RCE on port 47913, immediate side effects before proposal approval, Blender Python injection, HTTP credential leak/OOM, Python plugin trust bypass, draft cache staleness, save dirty-state loss, and ratsnest panic cascades.
 - **Speed & Memory (Plans 004–008)**:
-  - 2D coverage VRAM: ~498 MB -> ~40–80 MB; parked-tab VRAM leak eliminated.
+  - 2D coverage VRAM: parked-tab VRAM leak eliminated (plan 004). A shown jetson board: 502 MB -> about 125 to 150 MB with plan 014 (20,576 of 129,780 tiles hold coverage at fit view, measured; the earlier 40 to 80 MB rested on a wrong tile count).
   - Resting RAM on `jetson-agx-thor-baseboard`: 2,411 MB -> targeting <600 MB (combined Plans 004 + 005).
   - 2D pan CPU & 120 Hz pacing: eliminates 25+ LoadOp::Load clear passes and enables Metal pass-level GPU timers + Split View pacing.
   - AX post-edit DRC latency: ~4.2 s CPU (500 ms warm) -> targeting <50 ms warm; QuickJS cold start eliminated via warm isolated worker pool.

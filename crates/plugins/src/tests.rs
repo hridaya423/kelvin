@@ -406,7 +406,8 @@ fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
     }
     let released = error(python(&mut runner, &mut engine, &dir, "    kelvin._call('release')"));
     assert!(released.contains("bad arguments") && !released.contains("engine fault"), "{released}");
-    let offline = error(python(&mut runner, &mut engine, &dir, "    import socket\n    socket.create_connection(('example.com', 80))"));
+    let refused = format!("    import socket\n    socket.create_connection(('{}', 80))", kelvin_engine::offline::SELF_TEST_HOST);
+    let offline = error(python(&mut runner, &mut engine, &dir, &refused));
     assert!(offline.contains("network access is off"), "{offline}");
 }
 

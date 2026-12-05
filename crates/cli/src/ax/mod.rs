@@ -271,6 +271,7 @@ fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
         CommandError::Argument { name, reason } => AxError::argument(&name, reason, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("detail", true)),
         other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
     })?;
+    let value = facade::answer(&args.name, &resolved, value);
     let limit = args.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
     let (value, cut) = trimmed(value, limit);
     let next = if cut { vec![Hint::new("query", "the same query with a higher limit").arg("name", args.name.as_str()).arg("args", given).arg("limit", limit * 4)] } else { Vec::new() };

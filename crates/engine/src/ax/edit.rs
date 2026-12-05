@@ -14,7 +14,7 @@ use crate::sch::screen::SchItem;
 use super::error::{AxError, Fault};
 use super::names::{Names, design_uuid_name, id_of, item_name, uuid_name};
 use super::reference::unknown_name;
-use super::units::{Measure, length, measure, raw_integer};
+use super::units::{Measure, SCH_NM, length, measure, raw_integer};
 use super::{Hint, mm, nm_of};
 
 const BOARD_FAMILIES: [&str; 8] = ["board", "board_item", "footprint", "footprint_item", "zone", "route", "pcb", "drc"];
@@ -58,6 +58,7 @@ pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Cal
             let side = side_of(&call.command);
             let args = whole_lengths(def.description, def.args, side, &call.args)
                 .and_then(|args| resolve_args(engine, names, def.description, def.args, side, &args))
+                .and_then(|args| nested_lengths(&call.command, args))
                 .map_err(|error| at_call(error, index, &call.command))?;
             Ok(Call { command: call.command.clone(), args })
         })
@@ -78,35 +79,61 @@ fn whole_lengths(about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Res
     let mut args = given.clone();
     for arg in defs {
         let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
-        let nm_per_unit = match measure(about, arg, side == Side::Schematic) {
-            Measure::Raw => continue,
-            Measure::Sch => 100,
-            Measure::Nm => 1,
-        };
+        if measure(about, arg, side == Side::Schematic) == Measure::Raw {
+            continue;
+        }
         if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
-            *value = whole_length(value, nm_per_unit, arg.name)?;
+            *value = whole_length(value, arg.name)?;
         }
     }
     Ok(Value::Object(args))
 }
 
-fn whole_length(value: &Value, nm_per_unit: i64, name: &str) -> Result<Value, AxError> {
-    let in_mm = |number: &str| match nm_per_unit {
-        1 => format!("write mm({number}) in a script, or \"{number}mm\""),
-        _ => format!("write \"{number}mm\""),
-    };
+fn whole_length(value: &Value, name: &str) -> Result<Value, AxError> {
+    let in_mm = |number: &str| format!("write mm({number}) in a script, or \"{number}mm\"");
     match value {
         Value::Number(number) => {
             let whole = number.as_i64().or_else(|| number.as_f64().filter(|float| float.fract() == 0.0 && float.abs() < 1e15).map(|float| float as i64));
-            match whole.and_then(|units| units.checked_mul(nm_per_unit)) {
+            match whole {
                 Some(nm) => Ok(Value::String(format!("{nm}nm"))),
-                None => Err(AxError::argument(name, format!("{number} is not a whole number of {}", if nm_per_unit == 1 { "nanometres" } else { "schematic units (100 nm)" }), in_mm(&number.to_string()))),
+                None => Err(AxError::argument(name, format!("{number} is not a whole number of nanometres"), in_mm(&number.to_string()))),
             }
         }
         Value::String(text) if text.trim().parse::<f64>().is_ok() => Err(AxError::argument(name, format!("{text:?} has no unit"), in_mm(text.trim()))),
-        Value::Array(items) => items.iter().map(|item| whole_length(item, nm_per_unit, name)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+        Value::Array(items) => items.iter().map(|item| whole_length(item, name)).collect::<Result<Vec<_>, _>>().map(Value::Array),
         _ => Ok(value.clone()),
     }
+}
+
+pub const NESTED_SCHEMATIC_LENGTHS: [(&str, &str, [&str; 2]); 1] = [("net_classes.merge", "classes", ["wire_width", "bus_width"])];
+
+fn nested_lengths(command: &str, mut args: Value) -> Result<Value, AxError> {
+    for (_, arg, fields) in NESTED_SCHEMATIC_LENGTHS.iter().filter(|(name, ..)| *name == command) {
+        let Some(Value::Array(entries)) = args.get_mut(*arg) else { continue };
+        for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+            for field in fields {
+                if let Some(value) = entry.get_mut(*field)
+                    && let Some(units) = length(Measure::Sch, field, &whole_length(value, field)?)?
+                {
+                    *value = units;
+                }
+            }
+        }
+    }
+    Ok(args)
+}
+
+pub fn answer(name: &str, args: &Value, mut value: Value) -> Value {
+    let page = args.get("page").and_then(Value::as_str).filter(|_| name == "setup");
+    let Some(set) = page.and_then(|page| find_command(&format!("{page}.set"))) else { return value };
+    for arg in set.args.iter().filter(|arg| arg.kind == ArgKind::Integer && measure(set.description, arg, schematic_side(set.name)) == Measure::Sch) {
+        if let Some(field) = value.get_mut(arg.name)
+            && let Some(units) = field.as_i64()
+        {
+            *field = Value::from(units * SCH_NM);
+        }
+    }
+    value
 }
 
 fn at_call(mut error: AxError, index: usize, command: &str) -> AxError {

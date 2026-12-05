@@ -705,3 +705,69 @@ fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
     let args = &engine.ax().resolve(&calls).unwrap()[0].args;
     assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&serde_json::json!("U1:3"), &serde_json::json!("U1:4"), &serde_json::json!(["U2:8", [10_000_000, 20_000_000]])));
 }
+
+fn shaped(kind: crate::core::ArgKind, n: i64) -> serde_json::Value {
+    use crate::core::ArgKind;
+    match kind {
+        ArgKind::Point | ArgKind::Anchor => serde_json::json!([n, n]),
+        ArgKind::Points | ArgKind::Anchors => serde_json::json!([[n, n], [n, n]]),
+        ArgKind::Box => serde_json::json!([n, n, n, n]),
+        _ => serde_json::json!(n),
+    }
+}
+
+#[test]
+fn every_argument_measured_in_schematic_units_takes_nanometres() {
+    use crate::core::{COMMANDS, QUERIES};
+    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let ax = engine.ax();
+    let mut seen = Vec::new();
+    let defs = COMMANDS.iter().map(|def| (def.name, def.description, def.args, true)).chain(QUERIES.iter().map(|def| (def.name, def.description, def.args, false)));
+    for (name, about, args, command) in defs {
+        for arg in args.iter().filter(|arg| units::measure(about, arg, edit::schematic_side(name)) == units::Measure::Sch) {
+            let resolved = |given: serde_json::Value| {
+                let given = serde_json::json!({ arg.name: given });
+                match command {
+                    true => ax.resolve(&[Call { command: name.into(), args: given }]).map(|calls| calls[0].args[arg.name].clone()),
+                    false => ax.resolve_query(name, &given).map(|args| args[arg.name].clone()),
+                }
+            };
+            let mm_1_27 = shaped(arg.kind, mm_to_nm(1.27));
+            assert_eq!(resolved(mm_1_27).unwrap(), shaped(arg.kind, 12_700), "{name}.{}: mm(1.27)", arg.name);
+            assert_eq!(resolved(in_mm(shaped(arg.kind, 1))).unwrap(), shaped(arg.kind, 10_000), "{name}.{}: \"1mm\"", arg.name);
+            let refused = resolved(shaped(arg.kind, 1_270_050)).unwrap_err();
+            assert!(refused.cause.contains("100 nm"), "{name}.{}: {refused:?}", arg.name);
+            seen.push(format!("{name}.{}", arg.name));
+        }
+    }
+    for known in ["schematic_formatting.set.default_text_size", "schematic_formatting.set.connection_grid_size", "schematic.connection_at.at", "schematic.connection_at.slop"] {
+        assert!(seen.iter().any(|name| name == known), "{known} is measured in schematic units: {seen:?}");
+    }
+    for (command, arg, fields) in edit::NESTED_SCHEMATIC_LENGTHS {
+        for field in fields {
+            let given = |value: serde_json::Value| serde_json::json!({ arg: [{ "name": "Default", field: value }] });
+            let resolved = ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!(152_400)) }]).unwrap();
+            assert_eq!(resolved[0].args[arg][0][field], serde_json::json!(1_524), "{command}.{arg}[].{field}");
+            let resolved = ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!("0.1524mm")) }]).unwrap();
+            assert_eq!(resolved[0].args[arg][0][field], serde_json::json!(1_524), "{command}.{arg}[].{field}");
+            assert!(ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!(152_450)) }]).is_err(), "{command}.{arg}[].{field}");
+        }
+    }
+}
+
+fn mm_to_nm(mm: f64) -> i64 {
+    (mm * 1e6).round() as i64
+}
+
+#[test]
+fn the_schematic_formatting_page_answers_in_nanometres() {
+    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let page = serde_json::json!({ "page": "schematic_formatting" });
+    let read = |engine: &Engine| answer("setup", &page, engine.query("setup", &page).unwrap());
+    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_270_000));
+    let calls = [Call { command: "schematic_formatting.set".into(), args: serde_json::json!({ "default_text_size": mm_to_nm(1.524) }) }];
+    let resolved = engine.ax().resolve(&calls).unwrap();
+    assert_eq!(resolved[0].args["default_text_size"], serde_json::json!(15_240));
+    engine.apply(crate::core::Transaction { label: "formatting".to_owned(), author: Author::Human, calls: resolved }).unwrap();
+    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_524_000));
+}

@@ -282,11 +282,12 @@ impl Host<'_> {
         }
         let given = if query.args.is_null() { json!({}) } else { query.args };
         let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;
-        self.engine.query(op.name, &args).map_err(|error| {
+        let value = self.engine.query(op.name, &args).map_err(|error| {
             let cause = error.to_string();
             let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
             Failure::new("query failed", op.name, cause, hint)
-        })
+        })?;
+        Ok(kelvin_engine::ax::answer(op.name, &args, value))
     }
 
     fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {

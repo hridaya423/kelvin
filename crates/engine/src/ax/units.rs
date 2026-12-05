@@ -12,7 +12,7 @@ pub enum Measure {
     Raw,
 }
 
-const SCH_NM: f64 = 100.0;
+pub const SCH_NM: i64 = 100;
 const LARGEST_MM: f64 = 10_000.0;
 
 const LENGTH_WORDS: [&str; 23] = [
@@ -61,16 +61,11 @@ pub fn measure(command_text: &str, arg: &ArgDef, schematic: bool) -> Measure {
 pub fn doc_kind(measure: Measure, kind: ArgKind) -> Option<&'static str> {
     Some(match (measure, kind) {
         (Measure::Raw, _) => return None,
-        (Measure::Nm, ArgKind::Integer) => "nm",
-        (Measure::Nm, ArgKind::Point) => "[x,y] nm",
-        (Measure::Nm, ArgKind::Points) => "[x,y][] nm",
-        (Measure::Nm, ArgKind::Box) => "[x1,y1,x2,y2] nm",
-        (Measure::Nm, ArgKind::Anchor) => "[x,y] nm or \"REF:PIN\"",
-        (_, ArgKind::Integer) => "100nm",
-        (_, ArgKind::Point) => "[x,y] 100nm",
-        (_, ArgKind::Points) => "[x,y][] 100nm",
-        (_, ArgKind::Box) => "[x1,y1,x2,y2] 100nm",
-        (_, ArgKind::Anchor) => "[x,y] 100nm or \"REF:PIN\"",
+        (_, ArgKind::Integer) => "nm",
+        (_, ArgKind::Point) => "[x,y] nm",
+        (_, ArgKind::Points) => "[x,y][] nm",
+        (_, ArgKind::Box) => "[x1,y1,x2,y2] nm",
+        (_, ArgKind::Anchor) => "[x,y] nm or \"REF:PIN\"",
         (_, ArgKind::Anchors) => "anchor[]",
         _ => return None,
     })
@@ -83,10 +78,15 @@ pub fn length(measure: Measure, name: &str, value: &Value) -> Result<Option<Valu
             if nm.unsigned_abs() as f64 > LARGEST_MM * 1e6 {
                 return Err(AxError::argument(name, format!("{text} is larger than any board"), "write a length with its unit, such as \"0.25mm\""));
             }
-            Ok(Some(Value::from(match measure {
-                Measure::Sch => (nm as f64 / SCH_NM).round() as i64,
-                _ => nm,
-            })))
+            match measure {
+                Measure::Sch if nm % SCH_NM != 0 => Err(AxError::argument(
+                    name,
+                    format!("{text} is not a whole number of schematic units: a schematic stores lengths in steps of 100 nm"),
+                    format!("write a multiple of 100 nm, such as \"{}mm\"", (nm as f64 / SCH_NM as f64).round() * SCH_NM as f64 / 1e6),
+                )),
+                Measure::Sch => Ok(Some(Value::from(nm / SCH_NM))),
+                _ => Ok(Some(Value::from(nm))),
+            }
         }
         Value::Array(items) => {
             let mut out = Vec::with_capacity(items.len());

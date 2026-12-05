@@ -34,21 +34,21 @@ pub fn engine_docs() -> Vec<Doc> {
 fn doc(name: &str, via: &'static str, about: &str, args: &[ArgDef]) -> Doc {
     let mut seen = std::collections::HashSet::new();
     let args = args.iter().filter(|def| seen.insert(def.name)).map(|def| arg(def, about, schematic_side(name))).collect();
-    Doc { name: name.to_owned(), via, about: in_units(&squash(about), schematic_side(name)), args }
+    Doc { name: name.to_owned(), via, about: in_units(&squash(about)), args }
 }
 
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn in_units(text: &str, schematic: bool) -> String {
-    text.replace("in internal units", if schematic { "in schematic units (100 nm)" } else { "in nanometres" })
+fn in_units(text: &str) -> String {
+    ["in schematic units (100 nm)", "in schematic units", "in internal units"].iter().fold(text.to_owned(), |text, phrase| text.replace(phrase, "in nanometres"))
 }
 
 fn default_with_mm(default: &str, unit: Measure) -> String {
     match (unit, default.parse::<f64>()) {
         (Measure::Nm, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e6),
-        (Measure::Sch, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e4),
+        (Measure::Sch, Ok(value)) => format!("{} (\"{}mm\")", value * 100.0, value / 1e4),
         _ => default.to_owned(),
     }
 }
@@ -80,8 +80,8 @@ fn arg(def: &ArgDef, about: &str, schematic: bool) -> DocArg {
         (false, None) => "optional",
     };
     let about = match def.default {
-        Some(default) => format!("{} Default {}.", in_units(&squash(def.description), schematic), default_with_mm(default, unit)),
-        None => in_units(&squash(def.description), schematic),
+        Some(default) => format!("{} Default {}.", in_units(&squash(def.description)), default_with_mm(default, unit)),
+        None => in_units(&squash(def.description)),
     };
     DocArg { name: def.name.to_owned(), kind, need, about }
 }

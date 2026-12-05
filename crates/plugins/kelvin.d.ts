@@ -6,8 +6,9 @@
  * or timers. All lengths are integers in nanometres: write mm(1.5), read toMm(x).
  * The y axis points down. Every run is one undo step; a script that throws changes nothing.
  * The facade calls (summary, find, near, drc.local) take millimetres and names, as the MCP tools do.
- * apply and query take names and ids; a length there is a whole number of nanometres (schematic
- * units of 100 nm on a sheet), mm(1.27), or a string with its unit ("1.27mm"). A fraction is refused.
+ * apply and query take names and ids; a length there is a whole number of nanometres, mm(1.27),
+ * or a string with its unit ("1.27mm"), on a sheet too, where it is a multiple of 100 nm. A
+ * fraction is refused.
  * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
  * 32 KB of logs. A result over 24 KB comes back cut, with its size.

@@ -1,10 +1,11 @@
+use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kelvin_cli::attach::{MAX_LINE_BYTES, token_file};
@@ -14,6 +15,8 @@ use serde_json::{Value, json};
 pub const DEFAULT_PORT: u16 = 47913;
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
 const MAX_CONNECTIONS: usize = 16;
+const MAX_UNAUTHENTICATED: usize = 8;
+const OUTDATED: &str = "this MCP client is older than the Kelvin app: it sent no attach token. Use the kelvin binary that ships with this app";
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
 
 pub enum Event {
@@ -108,6 +111,27 @@ impl Drop for Slot {
     }
 }
 
+#[derive(Clone, Default)]
+struct Waiting(Arc<Mutex<VecDeque<(u64, TcpStream)>>>);
+
+impl Waiting {
+    fn add(&self, session: u64, stream: TcpStream) {
+        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.push_back((session, stream));
+        if waiting.len() > MAX_UNAUTHENTICATED
+            && let Some((_, oldest)) = waiting.pop_front()
+        {
+            let _ = oldest.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn leave(&self, session: u64) -> bool {
+        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = waiting.iter().position(|(waits, _)| *waits == session);
+        found.and_then(|at| waiting.remove(at)).is_some()
+    }
+}
+
 pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<Listening> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let port = listener.local_addr()?.port();
@@ -124,12 +148,15 @@ pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<List
     let (send, events) = channel();
     std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
         let open = Arc::new(AtomicUsize::new(0));
+        let waiting = Waiting::default();
         for (n, stream) in listener.incoming().flatten().enumerate() {
-            let Some(slot) = Slot::take(&open) else { continue };
-            let (send, waker, expected) = (send.clone(), waker.clone(), expected.clone());
+            let session = n as u64 + 1;
+            let Ok(held) = stream.try_clone() else { continue };
+            waiting.add(session, held);
+            let (send, waker, expected, open, waiting) = (send.clone(), waker.clone(), expected.clone(), open.clone(), waiting.clone());
             let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || {
-                serve(n as u64 + 1, stream, &expected, &send, &waker);
-                drop(slot);
+                serve(session, stream, &expected, (&waiting, &open), &send, &waker);
+                waiting.leave(session);
             });
         }
     })?;
@@ -165,18 +192,41 @@ fn same(given: &[u8], expected: &[u8]) -> bool {
     given.len() == expected.len() && given.iter().zip(expected).fold(0, |differences, (a, b)| differences | (a ^ b)) == 0
 }
 
-fn greeting(line: &[u8], expected: &str) -> Option<(String, Option<String>)> {
-    let hello: Value = serde_json::from_slice(line).ok()?;
-    if !same(hello["token"].as_str()?.as_bytes(), expected.as_bytes()) {
-        return None;
-    }
-    Some((hello["hello"].as_str()?.to_owned(), hello["run"].as_str().map(str::to_owned)))
+enum Greeting {
+    Joined(String, Option<String>),
+    Outdated,
+    Refused,
 }
 
-fn serve(session: u64, stream: TcpStream, expected: &str, send: &Sender<Event>, waker: &Waker) {
+fn greeting(line: &[u8], expected: &str) -> Greeting {
+    let Ok(hello) = serde_json::from_slice::<Value>(line) else { return Greeting::Refused };
+    let name = hello["hello"].as_str();
+    match (hello.get("token"), name) {
+        (Some(Value::String(token)), Some(name)) if same(token.as_bytes(), expected.as_bytes()) => Greeting::Joined(name.to_owned(), hello["run"].as_str().map(str::to_owned)),
+        (None, Some(_)) => Greeting::Outdated,
+        _ => Greeting::Refused,
+    }
+}
+
+fn turn_away(writer: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+    if writeln!(writer, "{}", json!({ "error": OUTDATED })).and_then(|()| writer.shutdown(Shutdown::Write)).is_ok() && reader.get_ref().set_read_timeout(None).is_ok() {
+        let _ = io::copy(reader, &mut io::sink());
+    }
+}
+
+fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Waiting, &Arc<AtomicUsize>), send: &Sender<Event>, waker: &Waker) {
     let Ok(mut writer) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
-    let Some((name, run)) = read_line(&mut reader, Some(Instant::now() + HANDSHAKE_TIME)).and_then(|line| greeting(&line, expected)) else { return };
+    let Some(line) = read_line(&mut reader, Some(Instant::now() + HANDSHAKE_TIME)) else { return };
+    let (name, run) = match greeting(&line, expected) {
+        Greeting::Joined(name, run) => (name, run),
+        Greeting::Outdated => return turn_away(&mut writer, &mut reader),
+        Greeting::Refused => return,
+    };
+    if !waiting.leave(session) {
+        return;
+    }
+    let Some(_slot) = Slot::take(open) else { return };
     if reader.get_ref().set_read_timeout(None).is_err() || send.send(Event::Connected { session, name, run }).is_err() {
         return;
     }

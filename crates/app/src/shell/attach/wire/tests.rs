@@ -68,7 +68,8 @@ fn a_first_line_without_the_token_closes_the_connection() {
         json!({ "hello": "Agent", "token": "wrong" }).to_string(),
         json!({ "hello": "Agent", "token": format!("{token}0") }).to_string(),
         json!({ "hello": "Agent", "token": &token[..63] }).to_string(),
-        json!({ "hello": "Agent" }).to_string(),
+        json!({ "hello": "Agent", "token": 7 }).to_string(),
+        json!({ "hello": "Agent", "token": Value::Null }).to_string(),
         json!({ "token": token }).to_string(),
         json!({ "tool": "summary", "args": {} }).to_string(),
         String::new(),
@@ -178,4 +179,32 @@ fn the_token_file_is_private_new_at_each_launch_and_gone_with_the_app() {
     drop(second);
     assert!(!kept.exists());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_client_without_a_token_is_told_that_it_is_older_than_the_app() {
+    let app = listening(None);
+    let mut old = connect(&app);
+    writeln!(old, "{}", json!({ "hello": "Agent", "run": null })).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    writeln!(old, "{}", json!({ "tool": "save", "args": {} })).unwrap();
+    let mut reader = BufReader::new(old);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let said = serde_json::from_str::<Value>(&line).unwrap()["error"].as_str().unwrap().to_owned();
+    assert!(said.contains("older than the Kelvin app") && said.contains("the kelvin binary that ships with this app"), "{said}");
+    assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+    assert!(app.events.try_recv().is_err());
+}
+
+#[test]
+fn silent_connections_do_not_lock_out_a_client_with_the_token() {
+    let app = listening(None);
+    let mut silent: Vec<TcpStream> = (0..3 * MAX_CONNECTIONS).map(|_| connect(&app)).collect();
+    let started = Instant::now();
+    let _client = joined(&app);
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    let first = Instant::now();
+    assert!(closed(&mut silent[0]));
+    assert!(first.elapsed() < Duration::from_secs(2), "the oldest silent connection is dropped at once: {:?}", first.elapsed());
 }

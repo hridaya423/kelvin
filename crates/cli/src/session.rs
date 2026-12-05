@@ -169,7 +169,7 @@ fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, S
     if request.len() > MAX_LINE_BYTES {
         return Err(format!("the call is {} bytes and the app takes at most {MAX_LINE_BYTES}; split it into smaller calls", request.len()));
     }
-    let closed = |cause: String| format!("the app closed the session{cause}; restart this MCP server so that it reads the app's current token");
+    let closed = |cause: String| format!("the app did not answer{cause}; check that Kelvin runs, then restart this MCP server");
     let lost = |error: std::io::Error| closed(format!(" ({error})"));
     writeln!(remote.writer, "{request}").map_err(lost)?;
     let mut line = String::new();

@@ -64,6 +64,7 @@ PC, debug build of the merged lane (2026-12-05), `kelvin plugin test` on a Stick
 | ibom | 94 parts, 31 BOM lines, HTML and sheet |
 | blender | .glb of 86 parts and the rig script; Blender not opened from a test |
 | part-import | NE555 datasheet PDF to SOIC-8 symbol and footprint, library checks clean |
+| part-import, real network | `plugin run` of C25804 and of the name NE555DR (resolved to C7593): symbol, footprint, 3D model, library checks clean |
 | panelizer | 35 x 96 mm 2x2 tab panel, preview and written board |
 
 Earlier, on the Mac: fab-bundle for PCBWay and OSHPark on pic_programmer (0 fail); Blender 5.0.0
@@ -106,7 +107,8 @@ refusal, panel written, fab written, part form, assembly (list, search, no match
 - The panel picture in the run result includes the drawing-sheet frame, so the panel looks small.
 - Datasheet reader: QFN, QFP, BGA and drawings without text are refused. The AP2112 body outline is
   estimated from the pads (its outline table uses unlabeled letters); the note says so.
-- Part import from an LCSC number was not run in this pass (no network in tests).
+- Part import by number or part name needs the network, so no test covers it. A first import took 52 s
+  on the PC (one run).
 - No interactive window run: file choosing, "Open" links and opening Blender are untested on a desktop.
 
 ## Build notes

@@ -72,6 +72,24 @@ fn a_script_sees_its_own_writes_and_is_one_undo_step() {
 }
 
 #[test]
+fn apply_reads_names_and_mm_as_edit_does_and_keeps_nanometres_from_reads() {
+    let mut engine = engine("dialect");
+    let moved = value(go(
+        &mut engine,
+        r#"const r = kelvin.footprint("R1");
+kelvin.apply("item.move", {ids: ["R1"], dx: 1.27});
+kelvin.apply("item.move", {ids: [r.id], dx: 1270000});
+kelvin.apply("item.move", {ids: ["R1"], dy: 2});
+const after = kelvin.footprint("R1");
+return [after.x - r.x, after.y - r.y];"#,
+        Mode::Apply,
+    ));
+    assert_eq!(moved, json!([2_540_000, 2_000_000]));
+    let unknown = error(go(&mut engine, r#"kelvin.apply("item.move", {ids: ["R9"], dx: 1})"#, Mode::Apply));
+    assert!(unknown.contains("R9"), "{unknown}");
+}
+
+#[test]
 fn a_preview_or_a_throw_leaves_history_and_the_unsaved_state_alone() {
     let mut engine = engine("preview");
     value(go(&mut engine, MOVE, Mode::Apply));

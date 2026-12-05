@@ -242,8 +242,12 @@ impl Host<'_> {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
+        let calls = self.engine.ax().resolve_script(&apply.calls).map_err(|error| {
+            let fault = serde_json::to_value(error.error).ok().and_then(|fault| fault.as_str().map(str::to_owned)).unwrap_or_else(|| "bad argument".to_owned());
+            Failure::new(&fault, error.target.unwrap_or_else(|| "kelvin.apply".to_owned()), error.cause, error.hint)
+        })?;
         let mark = self.state.draft.mark();
-        let applied = self.engine.extend_draft(&mut self.state.draft, &apply.calls).map_err(|error| {
+        let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {
             let cause = error.error.to_string();
             let given = apply.calls.get(error.index).map_or(&Value::Null, |call| &call.args);
             let hint = argument_hint(&cause, given).unwrap_or_else(|| match &error.error {
@@ -293,7 +297,7 @@ impl Host<'_> {
 
 fn argument_hint(cause: &str, args: &Value) -> Option<String> {
     if cause.contains("expected an integer, found") && cause.rsplit("found ").next().is_some_and(|found| found.contains('.')) {
-        return Some("kelvin.apply and kelvin.query take lengths and positions in integer nanometres: write mm(117.5), not 117.5".to_string());
+        return Some("kelvin.query takes lengths and positions in integer nanometres: write mm(117.5), not 117.5".to_string());
     }
     if !(cause.contains("is not a UUID") || cause.contains("no item has id")) {
         return None;

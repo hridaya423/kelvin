@@ -130,6 +130,8 @@ declare namespace kelvin {
    * If one call of the list fails, none of the list applies and a KelvinError is thrown.
    * With preview the diff is returned and nothing changes.
    * apply("item.move", {ids: [id], dx: mm(1)}) is short for one call.
+   * Arguments are read as in the edit tool: ids or names (U1, U1.3, id:<uuid>), lengths in mm or with a unit ("10mil").
+   * A whole number of 1,000 or more in a length is read as nanometres, so the values of items() and footprints() pass as they are.
    */
   function apply(calls: Call | Call[], options?: { preview?: boolean }): Applied;
   function apply(command: string, args: object, options?: { preview?: boolean }): Applied;

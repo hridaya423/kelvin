@@ -61,6 +61,42 @@ pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Cal
         .collect()
 }
 
+const SMALLEST_LENGTH_IN_UNITS: i64 = 1000;
+
+fn units_kept(value: &Value, nm_per_unit: i64) -> Value {
+    match value {
+        Value::Number(number) => match number.as_i64() {
+            Some(units) if units.abs() >= SMALLEST_LENGTH_IN_UNITS => Value::String(format!("{}nm", units * nm_per_unit)),
+            _ => value.clone(),
+        },
+        Value::Array(items) => Value::Array(items.iter().map(|item| units_kept(item, nm_per_unit)).collect()),
+        _ => value.clone(),
+    }
+}
+
+fn script_args(call: &Call) -> Value {
+    let (Some(def), Value::Object(given)) = (find_command(&call.command), &call.args) else { return call.args.clone() };
+    let schematic = side_of(&call.command) == Side::Schematic;
+    let mut args = given.clone();
+    for arg in def.args {
+        let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
+        let nm_per_unit = match measure(def.description, arg, schematic) {
+            Measure::Raw => continue,
+            Measure::Sch => 100,
+            Measure::Nm => 1,
+        };
+        if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
+            *value = units_kept(value, nm_per_unit);
+        }
+    }
+    Value::Object(args)
+}
+
+pub fn resolve_script(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Call>, AxError> {
+    let kept: Vec<Call> = calls.iter().map(|call| Call { command: call.command.clone(), args: script_args(call) }).collect();
+    resolve(engine, names, &kept)
+}
+
 pub fn resolve_query(engine: &Engine, names: &Names, name: &str, args: &Value) -> Result<Value, AxError> {
     let Some(def) = find_query(name) else {
         return Err(unknown_name(AxError::new(Fault::NotFound, Some(name), "no engine query has this name", ""), name, "query"));

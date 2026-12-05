@@ -104,6 +104,10 @@ impl<'e> Ax<'e> {
         edit::resolve(self.engine, &self.names, calls)
     }
 
+    pub fn resolve_script(&self, calls: &[Call]) -> Result<Vec<Call>, AxError> {
+        edit::resolve_script(self.engine, &self.names, calls)
+    }
+
     pub fn resolve_query(&self, name: &str, args: &Value) -> Result<Value, AxError> {
         edit::resolve_query(self.engine, &self.names, name, args)
     }

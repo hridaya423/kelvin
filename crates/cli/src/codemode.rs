@@ -15,8 +15,8 @@ pub const EXECUTE: &str = "Runs JavaScript against the open design and returns w
 API (kelvin.d.ts; `search` finds its parts): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .near(place, {radius}), .summary(of?), .drc.local({near | box | parts}), \
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .nets(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .selection(), .apply(calls, {preview}), .attempt(fn), .query(name, args), .commands(words), .help(name), .plugin(id, params); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
-find, near, summary and drc.local speak mm and names; items, footprints, pads and apply speak integer nanometres and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs. A result over 1 KB comes back as its start and a JSON file that holds all of it; return counts and the few items you need. Replies are TOON.";
+Calls take mm and names as edit does (apply reads a whole number >= 1000 as nm); items, footprints and pads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
+Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs. A result over 1 KB comes back as its start and a file with all of it. Replies are TOON.";
 
 pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JavaScript or Python script. \
 list: the installed plugins and their params. scaffold {id}: writes a working plugin to edit. test {id or dir, params}: runs it on a copy of the board, returns errors, the DRC change and a before/after picture. \

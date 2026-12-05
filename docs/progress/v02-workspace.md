@@ -110,6 +110,24 @@ Judged by eye. At 960x640 the three tab chips narrow ("pic_...", "ecc8...", "CM5
 - Shorter copy and paste toasts. Renders `~/kelvin-build/tmp-workspace/snaps-r5/workspace-circuit-{light,dark}-{1440x900,960x640}.png`, judged: at 960 the three toasts sit below the inspector card; they still cover the top of the Checks pill until they time out.
 - Mac: `workspace::tests` 20 passed, engine `core::sync::check` 5 passed, `xtask comments` 0 forbidden.
 
+## Final critic round (`~/kelvin-build/critic/workspace-final.md`: 2 blockers, 6 important, 8 minor)
+
+One commit each, on top of `fde8fed89` (which closes I-4):
+
+- B1 `360bfc533`: a quit that cannot show a dirty parked tab (the shown tab has a window of its own, or an engine command runs) stops with the bell. Test `a_quit_while_the_shown_tab_has_a_window_of_its_own_and_a_parked_tab_is_dirty_stops_with_the_bell`: stack overflow (SIGABRT) before the fix, passes after.
+- B2 `f8f5a85b3`: Reload names the tab's unsaved work ("This tab has unsaved changes to complex_hierarchy.kicad_pcb"), Keep this copy is the default while the tab is dirty, and Reload goes through KiCad's "Save Changes?" before it reloads. Test `reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work` (the critic's case: the deleted footprint is saved, then the reload takes A's sheet).
+- I-1 `58d61efc2`: the badge's baseline is taken when the project is Ready, not at the first watched poll. Test `the_badge_counts_a_schematic_edit_made_before_the_board_was_first_shown`.
+- I-2 `2d9eb9681`: the BOM table is keyed by project file and revision. Test `the_bom_of_a_second_project_in_the_same_folder_shows_its_own_parts` (U1 `Valve_ECC-83-1` vs `-2`; fails with the old key). The critic's own test edited a library symbol's Value, so it could not pass either way.
+- I-3 `4e91176c4`: the engine check reports `kept_footprints` (a footprint kept against its symbol under replace_footprints off); `pending_updates` and the badge skip KiCad's self-cancelling "Remove X 'Do not place'" row for them; `circuit.paste` takes an `options` argument (the saved Update PCB options) for its check and its update, and the app passes them. Engine test `a_footprint_kept_against_its_symbol_settles_and_a_paste_with_the_same_options_goes_through`, app test `a_footprint_kept_by_the_saved_options_settles_the_badge_and_a_paste_goes_through`.
+- I-5 `8d0d8a9fe`: toasts raised in a parked tab are shown when it returns, with a fresh id and lifetime. Test `a_toast_raised_in_a_parked_tab_shows_when_the_tab_returns`.
+- I-6 `96836f3c3`: `busy()` includes a running plugin (`plugin_runs`: action plugin, IPC run, native run). Test `no_tab_switch_while_a_plugin_runs`.
+- Minor 1 `dcdf64d8d`: a parked tab's agents hold the window's waker for their call thread. Test `an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends` (fails without the change).
+- Minor 2 `09346de00`: a tab action refused while busy rings the bell and toasts why ("Not now · A dialog is open in this tab. Close it first."). Test `a_tab_press_while_the_tab_is_busy_rings_and_says_why`.
+- Minor 3 `a550ef6b0`: the update toast counts footprints that only lose their link apart from changes. Test `the_update_toast_counts_unlinked_footprints_apart_from_changes`.
+- Minors 6 and 7 `fb31a43d6`, `9c191bae0`: under 1280 pt the BOM drawer spans the window and the side panels end above it, the split inspector goes to the window edge (off the focused pane), the split sync panel narrows to its pane; tab titles truncate in the middle.
+- Minor 8: merge of v02 `ab5afcf84` (renderer conflict: v02's `upload.rs` keeps setting `scene_id` on adopt and on upload, the lane keeps only `scene_id()`); `3252a27c9`: a tab switch takes a lent route back before the tab is parked (`tools::route::give_back_now` in `settle`). Test `a_tab_switch_while_the_router_works_gives_the_route_back_first` (fails without the change).
+- Follow-up rows, not done: minor 4 (circuit.paste and the BOM refresh run on the frame; moving them to the engine thread is a larger change); minor 5 (a shared sheet's `_autosave-` file with local history off: a parked State cannot see which other tab still holds the sheet unsaved, so a correct fix needs autosave ownership across tabs; KiCad 10's default, history on, avoids the shared name).
+
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 
 - `lane-cargo workspace test -p kelvin-app`: 1,735 passed, 1 failed (`stack_tests::state_stays_small_...`, older than this lane, see above), 18 ignored.

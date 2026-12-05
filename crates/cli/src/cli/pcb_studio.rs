@@ -8,6 +8,7 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::FOLLOW_PCB;
 use kelvin_render::model3d::pbr::scene::model_arrays;
 use kelvin_render::model3d::pbr::{instances, place_key, Backdrop, ModelArrays, Preset, StudioHeadless, StudioScene, View};
 use kelvin_render::model3d::encode_png;
+use kelvin_render::model3d::turntable::turntable_camera;
 
 use super::common::ERR_ARGS;
 use super::pcb_render::{with_scene, MissingModels};
@@ -132,6 +133,9 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Op
             lines.push(format!("Frame time over {frames} frames submitted back to back: {ms:.2} ms ({:.0} fps)", 1000.0 / ms));
         }
         let frames = turntable.unwrap_or(1);
+        if turntable.is_some() {
+            *camera = turntable_camera(camera.clone(), studio_scene.bounds_min, studio_scene.bounds_max, frames);
+        }
         let mut paths = Vec::new();
         let mut times = Vec::new();
         for frame in 0..frames {

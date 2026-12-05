@@ -1,4 +1,6 @@
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kelvin_engine::core::{Author, Engine};
 use serde_json::{Map, Value, json};
@@ -11,9 +13,10 @@ use crate::host::HostState;
 use crate::logs::LogSink;
 use crate::manifest::{Manifest, Param, ParamKind, Runtime};
 use crate::policy::Permissions;
+use crate::preview::Preview;
 use crate::python::{self, Python};
 use crate::reads::{self, PartKind};
-use crate::registry::Plugin;
+use crate::registry::{Plugin, Scope};
 use crate::run::{Mode, Outcome, Script, Session};
 use crate::trust;
 
@@ -59,6 +62,23 @@ fn references(engine: &Engine, param: &Param, value: &Value, selection: &[String
     Ok(Value::Array(found.iter().map(|part| part["reference"].clone()).collect()))
 }
 
+fn chosen_file(engine: &Engine, param: &Param, value: &Value) -> Result<Value, Failure> {
+    let typed = value.as_str().unwrap_or_default().trim();
+    if typed.is_empty() {
+        return Ok(Value::String(String::new()));
+    }
+    let path = PathBuf::from(typed);
+    let project = engine.design().dir.join(&path);
+    let found = match path.is_absolute() || !project.is_file() {
+        true => std::path::absolute(&path).unwrap_or(path),
+        false => project,
+    };
+    if !found.is_file() {
+        return Err(Failure::new("bad parameter", param.name.clone(), format!("there is no file at {}", found.display()), "give the path of a file that exists"));
+    }
+    Ok(Value::String(found.display().to_string()))
+}
+
 pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, selection: &[String]) -> Result<Value, Failure> {
     if let Some(unknown) = given.keys().find(|name| !manifest.params.iter().any(|param| &param.name == *name)) {
         let known: Vec<&str> = manifest.params.iter().map(|param| param.name.as_str()).collect();
@@ -82,6 +102,9 @@ pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, 
         if param.kind == ParamKind::Ref {
             value = references(engine, param, &value, selection)?;
         }
+        if param.kind == ParamKind::File {
+            value = chosen_file(engine, param, &value)?;
+        }
         out.insert(param.name.clone(), value);
     }
     Ok(Value::Object(out))
@@ -92,12 +115,17 @@ pub struct Runner {
     pub python: Python,
 }
 
+pub fn asks_to_open(params: &Map<String, Value>) -> bool {
+    params.get("open").is_some_and(|open| open == &Value::Bool(true) || open == "true")
+}
+
 pub struct Invocation<'a> {
     pub params: &'a Map<String, Value>,
     pub selection: &'a [String],
     pub callable: Vec<Plugin>,
     pub mode: Mode,
     pub limits: Option<Limits>,
+    pub external: bool,
 }
 
 impl Runner {
@@ -105,35 +133,64 @@ impl Runner {
         Ok(self.start(engine, plugin, invocation)?.drive(engine))
     }
 
+    pub fn start_preview(&mut self, engine: &mut Engine, plugin: &Plugin, given: &Map<String, Value>, selection: &[String]) -> Result<Session, Failure> {
+        trust::check(plugin)?;
+        let source = plugin.preview.clone().ok_or_else(|| Failure::new("no preview", plugin.manifest.id.clone(), "this plugin has no preview script", ""))?;
+        let invocation = Invocation { params: given, selection, callable: Vec::new(), mode: Mode::Preview, limits: None, external: false };
+        let mut script = script(engine, plugin, invocation)?;
+        script.source = source;
+        script.file = plugin.manifest.preview.clone().unwrap_or_default();
+        Session::start(engine, script, Mode::Preview)
+    }
+
+    pub fn preview(&mut self, engine: &mut Engine, plugin: &Plugin, given: &Map<String, Value>, selection: &[String]) -> Result<Preview, Failure> {
+        let ran = self.start_preview(engine, plugin, given, selection)?.drive(engine);
+        crate::preview::of(&plugin.manifest.id, &ran)
+    }
+
     pub fn start(&mut self, engine: &mut Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Session, Failure> {
         trust::check(plugin)?;
-        let manifest = &plugin.manifest;
-        let params = params(engine, manifest, invocation.params, invocation.selection)?;
-        let default_limits = match manifest.runtime {
-            Runtime::Js => Limits::default(),
-            Runtime::Python => python::limits(),
-        };
-        let script = Script {
-            source: plugin.source.clone(),
-            file: manifest.entry.clone(),
-            params,
-            label: manifest.name.clone(),
-            author: Author::Agent { name: manifest.name.clone() },
-            permissions: Permissions::of(&manifest.permissions),
-            selection: invocation.selection.to_vec(),
-            limits: invocation.limits.unwrap_or(default_limits),
-            callable: invocation.callable,
-        };
-        match manifest.runtime {
-            Runtime::Js => Session::start(engine, script, invocation.mode),
+        let mode = invocation.mode;
+        let script = script(engine, plugin, invocation)?;
+        match plugin.manifest.runtime {
+            Runtime::Js => Session::start(engine, script, mode),
             Runtime::Python => {
                 let logs = LogSink::new(script.limits.log_bytes);
-                let state = HostState::new(engine, &script, logs.clone())?;
+                let state = HostState::new(engine, &script, mode, logs.clone())?;
                 let clock = Arc::new(Clock::start(script.limits));
                 let heap = Heap::new(script.limits.memory);
                 let guest = self.python.guest(plugin, &script.params, logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
-                Ok(Session::over(state, script, invocation.mode, clock, heap, guest))
+                Ok(Session::over(state, script, mode, clock, heap, guest))
             }
         }
     }
+}
+
+fn script(engine: &Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Script, Failure> {
+    let manifest = &plugin.manifest;
+    let params = params(engine, manifest, invocation.params, invocation.selection)?;
+    let default_limits = match (manifest.runtime, plugin.scope) {
+        (Runtime::Python, _) => python::limits(),
+        (Runtime::Js, Scope::BuiltIn) => Limits { wall: Duration::from_secs(900), ..Limits::default() },
+        (Runtime::Js, _) => Limits::default(),
+    };
+    let reads = manifest
+        .params
+        .iter()
+        .filter(|param| param.kind == ParamKind::File)
+        .filter_map(|param| params[&param.name].as_str().filter(|path| !path.is_empty()).map(PathBuf::from))
+        .collect();
+    Ok(Script {
+        source: plugin.source.clone(),
+        file: manifest.entry.clone(),
+        params,
+        label: manifest.name.clone(),
+        author: Author::Agent { name: manifest.name.clone() },
+        permissions: Permissions::of(&manifest.permissions),
+        selection: invocation.selection.to_vec(),
+        limits: invocation.limits.unwrap_or(default_limits),
+        callable: invocation.callable,
+        external: invocation.external,
+        reads,
+    })
 }

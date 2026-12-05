@@ -66,29 +66,56 @@ pub fn identity(s: &State) -> El {
         .pr(4.0)
         .gap(8.0)
         .child(menus)
-        .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
-        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .child(super::workspace::tab_strip::view(s))
         .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
+        .children(super::workspace::split::possible(s).then(|| split_button(s, c)))
+}
+
+fn split_button(s: &State, c: &Colors) -> El {
+    let on = super::workspace::split::active(s);
+    super::chrome::icon_button(c, "view-split".into(), &icons::SPLIT, space::ROW_H, on)
+        .role("switch")
+        .label("Split view")
+        .focus_selected(on)
+        .help(if on { "Show one editor" } else { "Show the schematic and the board side by side" })
+        .help_keys(s.keymap.caps(Action::SplitView))
+        .on_press_tx(|s: &mut State, tx| {
+            tx.instant();
+            s.manager.shown = false;
+            s.run(Action::SplitView);
+        })
+}
+
+const COMPACT_BELOW: f32 = 1280.0;
+
+pub(super) fn compact() -> bool {
+    rune::memo::layout_size("shell").is_some_and(|[w, _]| w < COMPACT_BELOW)
 }
 
 pub fn search_trigger(s: &State) -> El {
     let c = &s.theme.c;
-    pill(c)
+    let compact = compact();
+    let trigger = pill(c)
         .key("search")
         .role("button")
         .label("Search or run a command")
-        .pl(12.0)
-        .pr(8.0)
-        .gap(10.0)
+        .help_keys(s.keymap.caps(Action::Palette))
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
         .on_press_tx(|s: &mut State, tx| {
             tx.instant();
             s.run(Action::Palette);
         })
-        .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
+        .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted));
+    if compact {
+        return trigger.w(space::CONTROL).center();
+    }
+    trigger
+        .pl(12.0)
+        .pr(8.0)
+        .gap(10.0)
         .child(text("Search or run a command").font(ty::LABEL).color(c.ink_muted))
         .child(el().w(24.0))
         .child(caps(c, &s.keymap.caps(Action::Palette)))
@@ -187,6 +214,7 @@ pub fn status(s: &State) -> El {
         .child(spacer())
         .child(right)
 }
+
 
 
 fn unsaved(s: &State) -> bool {

@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use kelvin_engine::sch::common::unescape_string;
-use kelvin_plugins::{Failure, Outcome, Param, ParamKind, SELECTION};
-use rune::TextEdit;
+use kelvin_plugins::{Failure, Image, Outcome, Param, ParamKind, SELECTION};
+use rune::{Pixels, TextEdit};
 use serde_json::{Map, Value};
 
 use super::super::State;
@@ -11,24 +13,36 @@ const SUGGESTIONS: usize = 6;
 
 pub struct Said {
     pub failure: Option<Failure>,
+    pub summary: Vec<String>,
     pub lines: Vec<String>,
     pub cancelled: bool,
+    pub files: Vec<PathBuf>,
+    pub picture: Option<Pixels>,
 }
 
 impl Said {
     pub fn failed(failure: Failure) -> Said {
-        Said { failure: Some(failure), lines: Vec::new(), cancelled: false }
+        Said { failure: Some(failure), summary: Vec::new(), lines: Vec::new(), cancelled: false, files: Vec::new(), picture: None }
     }
 
     pub fn cancelled() -> Said {
-        Said { failure: None, lines: Vec::new(), cancelled: true }
+        Said { failure: None, summary: Vec::new(), lines: Vec::new(), cancelled: true, files: Vec::new(), picture: None }
     }
 
     pub fn of(ran: &Outcome) -> Said {
         if let Err(failure) = &ran.result {
             return Said::failed(failure.clone());
         }
-        Said { failure: None, lines: result_lines(&kelvin_plugins::outcome(ran)), cancelled: false }
+        let files = ran.outputs.files.iter().map(|written| written.path.clone()).collect();
+        let picture = ran.outputs.picture.as_deref().and_then(|png| Image::decode(png).ok()).map(|image| {
+            let pixels = Pixels::new();
+            pixels.set(image.size.0, image.size.1, image.rgba);
+            pixels
+        });
+        let report = kelvin_plugins::outcome(ran);
+        let summary: Vec<String> = report["result"]["summary"].as_array().into_iter().flatten().filter_map(|line| line.as_str()).map(str::to_string).collect();
+        let lines = if summary.is_empty() { result_lines(&report) } else { Vec::new() };
+        Said { failure: None, summary, lines, cancelled: false, files, picture }
     }
 }
 
@@ -40,7 +54,7 @@ pub struct Field {
 
 impl Field {
     fn new(param: &Param) -> Field {
-        let default = param.default.as_ref();
+        let default = param.default.as_ref().filter(|value| param.zero.is_empty() || value.as_f64() != Some(0.0));
         let text = match default {
             Some(Value::String(text)) if text == SELECTION => String::new(),
             Some(Value::String(text)) => text.clone(),
@@ -61,6 +75,7 @@ pub struct Panel {
     pub said: Option<Said>,
     pub listing: Option<usize>,
     pub pick: usize,
+    pub(super) looking: super::preview::Looking,
 }
 
 impl Panel {
@@ -78,7 +93,7 @@ impl Panel {
                 field
             })
             .collect();
-        Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0 }
+        Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0, looking: Default::default() }
     }
 
     pub fn values(&self) -> Map<String, Value> {

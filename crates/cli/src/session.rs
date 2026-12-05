@@ -119,7 +119,8 @@ pub fn attach(port: Option<&str>) -> i32 {
             return 1;
         }
     };
-    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name })) {
+    let run = std::env::var("KELVIN_AGENT_RUN").ok();
+    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name, "run": run })) {
         eprintln!("{error}");
         return 1;
     }
@@ -316,4 +317,14 @@ fn project(_: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, Strin
 fn route_step(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let def = ROUTE_STEPS.iter().find(|def| tool_name(def.name) == tool).expect("route step tools come from ROUTE_STEPS");
     output(engine(session)?.route_step(def.name, &args).map_err(|error| error.to_string())?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_agent_tool_list_stays_within_ten_thousand_bytes() {
+        let listed: Vec<serde_json::Value> = super::agent_tools().iter().map(|tool| serde_json::json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
+        let bytes = serde_json::to_string(&serde_json::json!({ "tools": listed })).unwrap().len();
+        assert!(bytes <= 10_000, "tools/list is {bytes} B; the budget is 10,000 B");
+    }
 }

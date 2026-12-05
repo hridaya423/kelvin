@@ -218,3 +218,93 @@ pub fn compare(args: &[&str]) -> ExitCode {
     );
     if changed.is_empty() && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
+
+const EDIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(900);
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)?.flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn kicad_parity(board: &Path) -> Result<Vec<String>, String> {
+    let out = board.with_file_name("kelvin-parity.json");
+    let _ = fs::remove_file(&out);
+    let mut command = crate::kicad_cli::command();
+    command.args(["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]).arg(&out).arg(board);
+    command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::oracle_run::run_oracle_writing(&mut command, EDIT_LIMIT, &out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
+    let report: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap_or_default()).map_err(|error| format!("the DRC report is not JSON: {error}"))?;
+    Ok(report["schematic_parity"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| format!("{} ({})", row["type"].as_str().unwrap_or("?"), row["description"].as_str().unwrap_or_default()))
+        .collect())
+}
+
+fn edit_then_update(source: &Path, work: &Path) -> Result<(usize, Vec<String>), String> {
+    let _ = fs::remove_dir_all(work);
+    copy_tree(source.parent().expect("a board lies in a folder"), work).map_err(|error| format!("copy: {error}"))?;
+    let board = work.join(source.file_name().expect("a board has a name"));
+    let mut engine = Engine::open(&board).map_err(|error| format!("does not open: {error}"))?;
+    let mut references: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.reference().to_string()).filter(|reference| !reference.is_empty() && !reference.starts_with('#')).collect();
+    references.sort();
+    references.dedup();
+    let edits: Vec<Value> = references.iter().take(2).map(|reference| json!({ "reference": reference, "field": "Value", "value": format!("kelvin-{reference}") })).collect();
+    if edits.is_empty() {
+        return Err("the board has no footprint with a reference".to_string());
+    }
+    engine.apply_batch(&[Call { command: "symbol.set_fields".to_string(), args: json!({ "edits": edits }) }]).map_err(|error| format!("the edit fails: {error:?}"))?;
+    engine.save().map_err(|error| format!("save after the edit: {error:?}"))?;
+    let seen = kicad_parity(&board)?.len();
+    engine.apply_batch(&[Call { command: "board.update_from_schematic".to_string(), args: json!({}) }]).map_err(|error| format!("the update fails: {error:?}"))?;
+    engine.save().map_err(|error| format!("save after the update: {error:?}"))?;
+    Ok((seen, kicad_parity(&board)?))
+}
+
+pub fn edit_compare(args: &[&str]) -> ExitCode {
+    let filter = args.first().copied();
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let store = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
+    let mut found = Vec::new();
+    reports(&store, &mut found);
+    found.sort();
+    let (mut passed, mut failures) = (0, Vec::new());
+    let started = Instant::now();
+    for report in found {
+        let relative = report.strip_prefix(&store).expect("a report under the store").with_extension("kicad_pcb");
+        let name = relative.to_string_lossy().replace('\\', "/");
+        let board = ref_root.join(&relative);
+        if filter.is_some_and(|filter| !name.contains(filter)) || !board.with_extension("kicad_sch").is_file() {
+            continue;
+        }
+        let parity = fs::read_to_string(&report).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|json| json["schematic_parity"].as_array().map(Vec::len));
+        if parity != Some(0) {
+            continue;
+        }
+        let work = env::temp_dir().join("kelvin-sync-edit").join(name.replace(['/', ' '], "_"));
+        match edit_then_update(&board, &work) {
+            Ok((seen, left)) if seen > 0 && left.is_empty() => {
+                passed += 1;
+                println!("{name}: KiCad saw {seen} parity rows after the schematic edit and none after Kelvin's update");
+            }
+            Ok((0, _)) => failures.push(format!("{name}: KiCad saw no parity row after the schematic edit")),
+            Ok((_, left)) => failures.push(format!("{name}: KiCad still reports {}", left.join(", "))),
+            Err(reason) => failures.push(format!("{name}: {reason}")),
+        }
+        let _ = fs::remove_dir_all(&work);
+    }
+    for line in &failures {
+        println!("{line}");
+    }
+    println!("sync-edit: {passed} boards in parity after an edit and Kelvin's update, {} failed; {:.1} s", failures.len(), started.elapsed().as_secs_f64());
+    if failures.is_empty() && passed > 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

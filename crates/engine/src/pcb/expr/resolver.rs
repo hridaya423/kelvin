@@ -388,7 +388,7 @@ impl Comparison for NetClassValue {
     }
 }
 
-fn net_class_value(net_class: Arc<NetClass>) -> Value {
+pub(crate) fn net_class_value(net_class: Arc<NetClass>) -> Value {
     Value::from_string(&net_class.name(), false).with_comparison(Arc::new(NetClassValue(net_class)))
 }
 
@@ -421,7 +421,7 @@ impl Comparison for ComponentClassValue {
     }
 }
 
-fn component_class_value(class: Arc<ComponentClass>) -> Value {
+pub(crate) fn component_class_value(class: Arc<ComponentClass>) -> Value {
     Value::from_string(&class.name(), false).with_comparison(Arc::new(ComponentClassValue(class)))
 }
 

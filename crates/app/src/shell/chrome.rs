@@ -5,11 +5,15 @@ use super::{List, State};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 fn skin(e: El, c: &Colors) -> El {
-    e.fill(c.panel)
+    let e = e.fill(c.panel)
         .radius(radius::PANEL)
         .border(0.5, c.edge)
-        .box_shadow(Shadow { y: 12.0, blur: 32.0, color: c.shadow, ..Shadow::default() })
-        .box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shadow.alpha(0.5), ..Shadow::default() })
+        .box_shadow(Shadow { y: 12.0, blur: 32.0, color: c.shadow, ..Shadow::default() });
+    lifted(e, c)
+}
+
+pub fn lifted(e: El, c: &Colors) -> El {
+    e.box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shadow.alpha(0.5), ..Shadow::default() })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

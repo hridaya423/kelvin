@@ -31,7 +31,7 @@ fn a_dialog_is_open(s: &State) -> bool {
 }
 
 pub fn holds(s: &State) -> bool {
-    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup()
+    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -40,7 +40,7 @@ pub fn asked(s: &mut State, _: &mut Tx) {
         return;
     }
     s.manager.shown = false;
-    s.before_leaving_the_project(|s| {
+    super::workspace::ask_before_quit(s, |s| {
         s.leaving.discarded = true;
         if let Some(quit) = s.leaving.quit.clone() {
             quit();
@@ -53,6 +53,7 @@ pub fn left(s: &mut State, _: &mut Tx) {
     let keep = s.unsaved_work() && !s.leaving.discarded;
     s.close_autosave(keep);
     crate::project_manager::release(s, keep);
+    super::workspace::left(s);
 }
 
 fn library_unsaved(engine: &Engine) -> bool {
@@ -65,13 +66,17 @@ impl State {
     }
 
     pub(crate) fn before_leaving_the_project(&mut self, then: impl FnOnce(&mut State) + 'static) {
+        self.before_dropping_the_project("closing", |s| s.save_now() && !s.unsaved_work(), then);
+    }
+
+    pub(crate) fn before_dropping_the_project(&mut self, doing: &'static str, save: impl FnOnce(&mut State) -> bool + 'static, then: impl FnOnce(&mut State) + 'static) {
         if self.waits_for_the_backup() {
-            self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.before_leaving_the_project(then));
+            self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.before_dropping_the_project(doing, save, then));
             return;
         }
         self.finish_saving();
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
-            return self.can_close_symbol_from_schematic(move |s| s.before_leaving_the_project(then));
+            return self.can_close_symbol_from_schematic(move |s| s.before_dropping_the_project(doing, save, then));
         }
         let leave = move |s: &mut State| {
             s.close_autosave(false);
@@ -81,12 +86,7 @@ impl State {
             return leave(self);
         }
         let name = self.engine.as_ref().and_then(|engine| engine.project.as_ref()?.path.file_name()).map_or_else(|| self.doc.project.clone(), |name| name.to_string_lossy().into_owned());
-        confirm::handle_unsaved_changes(
-            self,
-            &format!("Save changes to \"{name}\" before closing?"),
-            |s| s.save_now() && !s.unsaved_work(),
-            leave,
-        );
+        confirm::handle_unsaved_changes(self, &format!("Save changes to \"{name}\" before {doing}?"), save, leave);
     }
 }
 

@@ -19,7 +19,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "Runs DRC on the whole board, a box, the area around a target, or named parts, or ERC with `erc: true`. Groups violations by rule, numbered, with position, items and a fix hint. A box or `near` check reports all the whole-board check finds in the area, plus violations of items crossing it up to 1 mm outside; `parts`, all of the parts' violations. Scoped checks skip 18 board-wide rules and do not stop at KiCad's 199 per rule (`capped`).",
+        description: "DRC on the board, a `box`, `near` a target, or `parts`; ERC with `erc: true`. Violations by rule with place, items and fix hint. `box`/`near` give the whole-board findings there plus items crossing up to 1 mm out; `parts`, all their violations. Scoped checks skip 18 board-wide rules and pass KiCad's 199-per-rule cap (`capped`).",
         schema: check_schema,
     },
     ToolDef {
@@ -94,11 +94,14 @@ fn check_schema() -> Value {
     object(
         json!({
             "erc": { "type": "boolean", "description": "ERC on the schematic instead of DRC." },
+            "review": { "type": "boolean", "description": "Design review." },
+            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal." },
+            "pin": { "type": "boolean", "description": "Review: pin findings." },
             "box": mm_box(),
             "near": place(),
             "radius": { "type": "number", "description": "mm around `near`. Default 5." },
             "parts": { "type": "array", "items": { "type": "string" }, "description": "Parts, pads or `id:<uuid>` items; keeps the violations they take part in." },
-            "per_rule": { "type": "integer", "minimum": 0, "description": "Violations listed per rule. Default 3." },
+            "per_rule": { "type": "integer", "minimum": 0, "description": "Per rule. Default 3." },
             "format": format(),
         }),
         &[],

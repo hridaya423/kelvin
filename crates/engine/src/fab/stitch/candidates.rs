@@ -26,9 +26,13 @@ pub struct Rules<'a> {
 }
 
 impl Rules<'_> {
+    pub fn own_clearance(&self) -> i32 {
+        self.nets.effective_net_class(self.board.net_name(self.net)).clearance.get().max(self.design.min_clearance)
+    }
+
     fn clearances(&self) -> Vec<i32> {
         let class = |net: i32| self.nets.effective_net_class(self.board.net_name(net)).clearance.get();
-        let own = class(self.net).max(self.design.min_clearance);
+        let own = self.own_clearance();
         (0..self.board.nets.len().max(1) as i32).map(|other| if other > 0 { own.max(class(other)) } else { own }).collect()
     }
 }

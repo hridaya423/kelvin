@@ -59,6 +59,9 @@ pub fn outcome(outcome: &Outcome) -> Value {
     if !outcome.diff.is_empty() {
         out.insert("changes".into(), changes(&outcome.diff));
     }
+    if !outcome.outputs.files.is_empty() {
+        out.insert("files".into(), json!(outcome.outputs.files));
+    }
     let ms = |spent: std::time::Duration| (spent.as_secs_f64() * 10_000.0).round() / 10.0;
     out.insert("ms".into(), json!({ "script": ms(outcome.timing.script), "engine": ms(outcome.timing.engine) }));
     Value::Object(out)

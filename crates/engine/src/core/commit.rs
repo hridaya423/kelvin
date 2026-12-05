@@ -299,6 +299,10 @@ impl<'a> Commit<'a> {
         self.outputs.push(value);
     }
 
+    pub(super) fn take_output(&mut self) -> Option<serde_json::Value> {
+        self.outputs.pop()
+    }
+
     pub fn design(&self) -> &Design {
         self.design
     }

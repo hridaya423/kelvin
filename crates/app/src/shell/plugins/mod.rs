@@ -1,7 +1,9 @@
 mod agent;
+mod assembly;
 mod ghost;
 mod panel;
 mod params;
+mod preview;
 mod run;
 pub(super) mod scenes;
 #[cfg(test)]
@@ -14,7 +16,17 @@ use kelvin_plugins::{Broken, Mount, Plugin, Registry, Runner};
 
 pub use ghost::Change;
 pub(super) use ghost::{Seen, Settled};
-pub(super) use panel::view as panel;
+pub use assembly::Facing;
+
+pub(super) fn panel(s: &State) -> Option<rune::El> {
+    assembly::view(s).or_else(|| panel::view(s))
+}
+
+pub(super) fn overlay(s: &State) -> Vec<rune::El> {
+    let mut layers = preview::overlay(s);
+    layers.extend(assembly::overlay(s));
+    layers
+}
 pub(super) use params::Panel;
 pub(super) use run::Run;
 
@@ -29,6 +41,7 @@ pub struct Native {
     project: Option<PathBuf>,
     watch: Option<watch::Watch>,
     pub(super) panel: Option<Panel>,
+    pub(super) assembly: Option<assembly::Assembly>,
     run: Option<Run>,
     tests: Vec<agent::Testing>,
 }
@@ -71,6 +84,10 @@ impl Native {
 }
 
 impl State {
+    fn opens_programs(&self) -> bool {
+        self.waker.is_some() && !rune::is_headless()
+    }
+
     pub(super) fn plugins_opened(&mut self) {
         if let Some(Pending { change: Change::Parked(_), .. }) = &self.agents.pending {
             if let Some(reply) = self.agents.pending.take().and_then(|pending| pending.reply) {
@@ -100,6 +117,6 @@ impl State {
             eprintln!("kelvin: plugins read again: {}", found.changed.iter().chain(&found.removed).cloned().collect::<Vec<_>>().join(", "));
             self.native.adopt(found);
         }
-        reread | self.drop_stale_proposal() | self.step_plugin() | self.take_plugin_tests()
+        reread | self.drop_stale_proposal() | self.step_plugin() | self.take_plugin_tests() | self.step_preview() | self.reread_assembly()
     }
 }

@@ -112,7 +112,10 @@ pub(crate) fn publish_file(temporary: &Path, final_path: &Path) -> std::io::Resu
 fn network_check() -> ExitCode {
     let log = std::env::temp_dir().join(kelvin_engine::offline::LOG_NAME);
     let recorded = fs::read_to_string(&log).unwrap_or_default();
-    let (self_test, attempts): (Vec<&str>, Vec<&str>) = recorded.lines().partition(|line| line.starts_with(kelvin_engine::offline::SELF_TEST_HOST));
+    let (self_test, attempts): (Vec<&str>, Vec<&str>) = recorded.lines().partition(|line| {
+        let attempt = line.split_once(" | thread").map_or(*line, |(attempt, _)| attempt);
+        attempt.contains(kelvin_engine::offline::SELF_TEST_HOST)
+    });
     if self_test.is_empty() {
         println!("network-check: the guard did not run (no self-test line in {}): run `cargo te` first", log.display());
         return ExitCode::FAILURE;
@@ -261,6 +264,7 @@ fn run() -> ExitCode {
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
+        ["sync-edit", rest @ ..] if rest.len() <= 1 => sync::edit_compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["generators-pcbnew", rest @ ..] if rest.len() <= 1 => generators::pcbnew_compare(rest),
         ["generators-gui", rest @ ..] if rest.len() <= 2 => generators::gui_oracle(rest),

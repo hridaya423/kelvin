@@ -306,6 +306,6 @@ fn main() {
         intervals_ms: Vec::new(),
         fit_points_per_nm: fit((WINDOW.0 as u32, WINDOW.1 as u32)).pixels_per_nm,
     });
-    let compositor = SpikeCompositor { inner: CanvasCompositor::new(canvases), bench, readings: 0 };
+    let compositor = SpikeCompositor { inner: CanvasCompositor::new(canvases, |_| Vec::new()), bench, readings: 0 };
     rune::App::new(AppSpec::new("Kelvin canvas spike", WINDOW, init, view)).compositor(compositor).run();
 }

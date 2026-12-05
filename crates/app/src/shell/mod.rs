@@ -26,6 +26,8 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_actions;
 mod api_host;
+#[cfg(test)]
+pub(crate) use api_host::ONE_API_SERVER_AT_A_TIME;
 mod groups;
 mod auto_repeat;
 mod console;

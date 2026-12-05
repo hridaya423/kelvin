@@ -12,7 +12,7 @@ use crate::pcb::expr::item::{ItemId, all_items};
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, design_uuid_name, id_of, item_name, uuid_name};
+use super::names::{Names, design_uuid_name, id_of, item_name, sch_instance_name, uuid_name};
 use super::reference::unknown_name;
 use super::units::{Measure, SCH_NM, length, measure, raw_integer};
 use super::{Hint, mm, nm_of};
@@ -393,6 +393,20 @@ fn box_json(area: Box2I) -> Value {
     json!([mm(area.left().into()), mm(area.top().into()), mm(area.right().into()), mm(area.bottom().into())])
 }
 
+fn instance_pages(calls: &[Call]) -> HashMap<Kiid, String> {
+    let mut pages = HashMap::new();
+    for call in calls {
+        let Some(page) = call.args.get("page").and_then(Value::as_str).filter(|page| page.starts_with('/')) else { continue };
+        let ids = call.args.get("id").into_iter().chain(call.args.get("ids").and_then(Value::as_array).into_iter().flatten());
+        pages.extend(ids.filter_map(Value::as_str).filter_map(Kiid::parse).map(|uuid| (uuid, page.to_owned())));
+    }
+    pages
+}
+
+fn instance_name(engine: &Engine, pages: &HashMap<Kiid, String>, uuid: Kiid) -> Option<String> {
+    sch_instance_name(engine.design().schematic.as_ref()?, uuid, pages.get(&uuid)?)
+}
+
 pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, author: Author) -> Result<Edited, AxError> {
     let resolved = resolve(engine, names, calls)?;
     let label = describe(&resolved);
@@ -413,7 +427,11 @@ pub fn edit(engine: &mut Engine, names: &Names, calls: &[Call], preview: bool, a
                 (seen, design.connectivity().map(|connectivity| connectivity.unconnected_count(false)), warnings)
             })
             .map_err(batch_error)?;
-        let name = |id: &str| seen.get(id).cloned().or_else(|| Kiid::parse(id).map(|uuid| uuid_name(engine, uuid))).unwrap_or_else(|| id.to_owned());
+        let pages = instance_pages(&resolved);
+        let name = |id: &str| {
+            let uuid = Kiid::parse(id);
+            uuid.and_then(|uuid| instance_name(engine, &pages, uuid)).or_else(|| seen.get(id).cloned()).or_else(|| uuid.map(|uuid| uuid_name(engine, uuid))).unwrap_or_else(|| id.to_owned())
+        };
         let mut edited = edited(engine.revision(), false, label, &diff, Vec::new(), name);
         edited.warnings = warnings;
         edited.unrouted = before.unrouted.zip(unrouted).map(|(before, after)| Unrouted { before, after });
@@ -433,7 +451,8 @@ pub fn apply_resolved(engine: &mut Engine, resolved: Vec<Call>, author: Author) 
 
 fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: String, author: Author) -> Result<(Edited, Applied), AxError> {
     let named = Expected::of(Named::of(&resolved));
-    let named_before: HashMap<Kiid, String> = named.ids.iter().map(|&uuid| (uuid, uuid_name(engine, uuid))).collect();
+    let pages = instance_pages(&resolved);
+    let named_before: HashMap<Kiid, String> = named.ids.iter().map(|&uuid| (uuid, instance_name(engine, &pages, uuid).unwrap_or_else(|| uuid_name(engine, uuid)))).collect();
     let applied = engine.apply(Transaction { label, author, calls: resolved }).map_err(batch_error)?;
     let name = |id: &str| match Kiid::parse(id) {
         Some(uuid) => named_before.get(&uuid).cloned().unwrap_or_else(|| uuid_name(engine, uuid)),

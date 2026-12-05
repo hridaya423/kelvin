@@ -292,7 +292,9 @@ fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_inst
     let sheet_symbol = second.path.0.last().unwrap().to_string();
     engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
     assert_eq!(path_of(&engine, "R301").page_number, first.page_number, "both instances are on one page number");
-    renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    let reply = renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    let listed: Vec<&str> = reply.items.iter().map(|changed| changed.item.as_str()).collect();
+    assert_eq!(listed, ["R301"], "the reply names the instance that the call named");
     assert_eq!(path_of(&engine, "R399").path, second.path, "the named instance is renamed");
     assert_eq!(path_of(&engine, "R201").path, first.path, "the other instance keeps its reference");
     let uuid = engine.ax().names().symbols("R201").unwrap()[0].uuid;

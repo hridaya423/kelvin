@@ -397,3 +397,11 @@ fn the_layers_typed_power_are_the_planes_whenever_there_are_any() {
     assert_eq!(skipped, ["In6.Cu", "B.Cu"], "the In6.Cu pour, typed signal, is no reference: {report}");
     read_on_board(&engine, &report);
 }
+
+#[test]
+fn a_board_without_planes_is_refused_with_the_way_to_name_them() {
+    let mut engine = stackup("impedance-refused", "jlcpcb-6-7628", "");
+    let refused = engine.apply_batch(&[call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 50 }], "planes": ["F.Cu"] }))]).unwrap_err().error.to_string();
+    assert!(refused.contains("In1.Cu: ") && !refused.contains('{'), "{refused}");
+    assert!(refused.contains("power in Board Setup > Board Editor Layers"), "{refused}");
+}

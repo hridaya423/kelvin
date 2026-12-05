@@ -256,7 +256,9 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let name = profile_name(target.ohms, gap.is_some());
         let (rows, skipped) = layer_rows(&board, &planes, target.ohms, gap, minimum);
         if rows.is_empty() {
-            return Err(CommandError::Refused(format!("no signal layer of the board can hold {name}: {}", Value::Array(skipped))));
+            let reasons: Vec<String> = skipped.iter().map(|row| format!("{}: {}", row["layer"].as_str().unwrap_or_default(), row["reason"].as_str().unwrap_or_default())).collect();
+            let fix = if typed_power_layers(&board).is_empty() { "; type the board's plane layers power in Board Setup > Board Editor Layers, or name them in planes" } else { "" };
+            return Err(CommandError::Refused(format!("no signal layer of the board can hold {name} ({}){fix}", reasons.join("; "))));
         }
         let kept = own_width(class, gap.is_some());
         if kept.is_none() {

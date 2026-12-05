@@ -444,6 +444,8 @@ fn the_facade_refuses_nanometres_and_takes_lengths_with_their_unit() {
     }
     assert_eq!(value(script("return kelvin.find({near: [toMm(r.x) + 'mm', toMm(r.y) + 'mm'], radius: '2mm'}).matches")), json!(1));
     assert_eq!(value(script("return kelvin.find({near: [toMm(r.x), toMm(r.y)], radius: 2}).matches")), json!(1));
+    let refused = error(script("return kelvin.find({near: [toMm(r.x), toMm(r.y)], radius: 5000})"));
+    assert!(refused.contains("larger than any search radius"), "{refused}");
     let local = value(script("return kelvin.drc.local({box: [(r.x - 1e6) + 'nm', (r.y - 1e6) + 'nm', (r.x + 1e6) + 'nm', (r.y + 1e6) + 'nm']})"));
     assert!(local["errors"].is_number() && !local["scope"].as_str().unwrap().contains("2147"), "{local}");
 }

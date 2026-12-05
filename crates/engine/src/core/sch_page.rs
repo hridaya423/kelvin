@@ -26,8 +26,8 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
     args: &[
         ArgDef::new("document", ArgKind::Text, "The schematic document; without it, the root schematic."),
         ArgDef::new("paper", ArgKind::Text, "The paper size.").values(&["A5", "A4", "A3", "A2", "A1", "A0", "A", "B", "C", "D", "E", "USLetter", "USLegal", "USLedger", "User"]),
-        ArgDef::new("width", ArgKind::Number, "The width of a User paper in millimetres, 25.4 to 3048."),
-        ArgDef::new("height", ArgKind::Number, "The height of a User paper in millimetres, 25.4 to 3048."),
+        ArgDef::new("width", ArgKind::Number, "The width of a User paper, 25.4 mm to 3048 mm, in millimetres."),
+        ArgDef::new("height", ArgKind::Number, "The height of a User paper, 25.4 mm to 3048 mm, in millimetres."),
         ArgDef::new("portrait", ArgKind::Bool, "Portrait orientation."),
         ArgDef::new("title", ArgKind::Text, "The title."),
         ArgDef::new("date", ArgKind::Text, "The issue date."),

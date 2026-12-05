@@ -381,6 +381,11 @@ fn sch_uuid_name(design: &Design, uuid: Kiid) -> String {
     }
 }
 
+pub fn sch_instance_name(schematic: &Schematic, uuid: Kiid, page: &str) -> Option<String> {
+    let path = schematic.hierarchy.iter().find(|path| path.path == crate::sch::common::KiidPath::parse(page))?;
+    schematic.screens[path.screen].screen.items.iter().find_map(|item| sch_item_name(item, uuid, path))
+}
+
 pub fn sch_name(schematic: &Schematic, uuid: Kiid) -> String {
     for path in &schematic.hierarchy {
         for item in &schematic.screens[path.screen].screen.items {

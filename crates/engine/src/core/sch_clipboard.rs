@@ -122,7 +122,7 @@ struct PastedSheet {
     virtual_page: usize,
 }
 
-pub(super) fn on_page(path: &SheetPath, page: &str) -> bool {
+fn on_page(path: &SheetPath, page: &str) -> bool {
     match page.starts_with('/') {
         true => path.path == KiidPath::parse(page),
         false => path.page_number == page,

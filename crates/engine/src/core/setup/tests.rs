@@ -610,6 +610,10 @@ fn schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them() {
     assert_eq!(engine.design().drawing.default_text_size, 12_700);
     let call = Call { command: "schematic_formatting.set".to_string(), args: json!({ "connection_grid_size": 2_540 }) };
     assert_eq!(engine.apply_batch(&[call]).unwrap_err().error.to_string(), "Connection grid must be at least 25 mils.");
+    let call = Call { command: "schematic_formatting.set".to_string(), args: json!({ "default_text_size": 127 }) };
+    let refused = engine.apply_batch(&[call]).unwrap_err().error.to_string();
+    assert!(refused.contains("5 mil to 1000 mil (0.127 mm to 25.4 mm)"), "{refused}");
+    assert_eq!(engine.design().drawing.default_text_size, 12_700, "a refused value changes nothing");
 }
 
 #[test]

@@ -29,7 +29,7 @@ pub const ITEM_ADD: CommandDef = CommandDef {
     name: "ds_item.add",
     title: "Add drawing sheet item",
     description: "Appends a line, rectangle, text, or bitmap to the drawing sheet, as the drawing tools place it: the start \
-                  is at x, y on the page in millimetres, from the page's upper left corner and inside the margins as the \
+                  is at x, y on the page, from the page's upper left corner and inside the margins as the \
                   corner anchors see them. A line or rectangle ends at end_x, end_y (the start if absent). A bitmap reads a \
                   PNG file.",
     args: &[
@@ -62,7 +62,7 @@ pub const ITEM_DELETE: CommandDef = CommandDef {
 pub const ITEM_MOVE: CommandDef = CommandDef {
     name: "ds_item.move",
     title: "Move drawing sheet items",
-    description: "Moves drawing sheet items on the page by dx, dy millimetres, rounded to whole micrometres as the move tool \
+    description: "Moves drawing sheet items on the page by dx, dy, rounded to whole micrometres as the move tool \
                   does. Each point keeps its corner anchor, so a point from a right or bottom corner changes its distance \
                   the other way.",
     args: &[
@@ -93,7 +93,7 @@ pub const ITEM_SET: CommandDef = CommandDef {
 pub const POINT_SET: CommandDef = CommandDef {
     name: "ds_item.set_point",
     title: "Move drawing sheet item point",
-    description: "Puts the start or the end of a drawing sheet item at x, y on the page in millimetres, as dragging a handle \
+    description: "Puts the start or the end of a drawing sheet item at x, y on the page, as dragging a handle \
                   does. Only a line or a rectangle has an end.",
     args: &[
         ArgDef::new("index", ArgKind::Integer, "The position of the item in the sheet, counted from 0.").required(),
@@ -108,7 +108,7 @@ pub const POINT_SET: CommandDef = CommandDef {
 pub const SETTINGS_SET: CommandDef = CommandDef {
     name: "ds_settings.set",
     title: "Set drawing sheet option",
-    description: "Sets a default value or a page margin of the drawing sheet, in millimetres: default_text_width, \
+    description: "Sets a default value or a page margin of the drawing sheet: default_text_width, \
                   default_text_height, default_line_width, default_text_thickness, left_margin, right_margin, \
                   top_margin, or bottom_margin. The ds_settings query lists them.",
     args: &[

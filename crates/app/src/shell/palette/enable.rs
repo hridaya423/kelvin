@@ -155,6 +155,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SheetBack if sheets.is_none_or(|x| x.back.is_empty()) => Some("The navigation history has no earlier sheet."),
         Action::SheetForward if sheets.is_none_or(|x| x.forward.is_empty()) => Some("The navigation history has no later sheet."),
         Action::AcceptProposal | Action::RejectProposal if s.doc.agent.proposal.is_none() => Some("No agent proposal waits."),
+        Action::AcceptProposal if s.proposal_stale() => Some("The proposal no longer applies."),
         Action::StopAgent if s.agent_bar.running.is_none() => Some("No agent runs."),
         Action::AgentBar if s.engine.is_none() => Some("Open a project first."),
         Action::Command(id) => super::super::kicad_action::disabled(s, id),

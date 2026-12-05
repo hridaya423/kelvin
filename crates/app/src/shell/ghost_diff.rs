@@ -230,6 +230,12 @@ fn same_place<'a>(resolved: &serde_json::Value, asked: &'a serde_json::Value, id
     }
 }
 
+impl State {
+    pub fn proposal_stale(&self) -> bool {
+        self.doc.agent.proposal.is_some() && self.agents.ghost.as_ref().is_some_and(|ghost| ghost.stale.is_some())
+    }
+}
+
 pub fn stale_words(error: &BatchError, calls: &[Call], asked: &[Call]) -> String {
     let named = |id: &Kiid| {
         let (resolved, asked) = (calls.get(error.index)?, asked.get(error.index)?);
@@ -512,5 +518,13 @@ mod tests {
         assert_eq!(said.label.as_deref(), Some("No longer applies: U2 no longer exists"));
         let [x, y, width, height] = said.rect;
         assert!(width > 0.0 && height > 0.0 && x >= 0.0 && x + width <= 1440.0 && y + height <= 900.0, "{:?}", said.rect);
+        let button = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
+        assert_eq!(button("reject").expect("the card has one button").label.as_deref(), Some("Dismiss"));
+        assert!(button("accept").is_none(), "a stale proposal offers no Accept");
+        rt.update(|s: &mut State, _| s.run(crate::shell::keymap::Action::AcceptProposal));
+        assert!(rt.state.doc.agent.proposal.is_some(), "the accept key does not settle a stale proposal");
+        assert!(rt.state.ui.toasts.iter().any(|toast| toast.title == "This proposal no longer applies"));
+        rt.update(|s: &mut State, _| s.run(crate::shell::keymap::Action::RejectProposal));
+        assert!(rt.state.doc.agent.proposal.is_none());
     }
 }

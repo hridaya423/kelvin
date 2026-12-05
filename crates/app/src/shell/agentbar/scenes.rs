@@ -94,6 +94,13 @@ pub fn waiting(s: &mut State) {
     proposed(s, calls, asked);
 }
 
+pub fn waiting_stale(s: &mut State) {
+    waiting(s);
+    tick_until(s, |s| s.agents.ghost.is_some());
+    user_deletes_u2(s);
+    tick_until(s, |s| s.agents.ghost.as_ref().is_some_and(|ghost| ghost.stale.is_some()));
+}
+
 pub fn added(s: &mut State) {
     let Some(engine) = s.engine.as_ref() else { return };
     let design = engine.design();

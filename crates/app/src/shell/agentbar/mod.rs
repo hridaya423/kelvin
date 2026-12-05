@@ -63,6 +63,7 @@ pub struct Running {
 #[derive(Default)]
 pub struct Bar {
     pub open: bool,
+    pub card_bottom: Option<f32>,
     pub edit: TextEdit,
     pub home: Option<Home>,
     pub agents: Vec<Agent>,
@@ -316,6 +317,9 @@ pub fn covered_below(s: &State) -> f32 {
 
 pub fn covered_above(s: &State) -> f32 {
     let Some(proposal) = s.doc.agent.proposal.as_ref().filter(|_| s.agent_bar.open && waiting(s)) else { return 0.0 };
+    if let Some(bottom) = s.agent_bar.card_bottom {
+        return bottom;
+    }
     space::EDGE + space::CONTROL + space::BUTTON_GAP + PROPOSAL_CARD_H + PROPOSAL_LINE_H * proposal.commands.len() as f32
 }
 

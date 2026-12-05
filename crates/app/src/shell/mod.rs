@@ -2460,6 +2460,7 @@ impl State {
                     self.go_to_sheet(index);
                 }
             }
+            Action::AcceptProposal if self.proposal_stale() => self.toast("This proposal no longer applies", "Dismiss it, or ask the agent to propose it again.", false),
             Action::AcceptProposal => self.settle_proposal(true),
             Action::AgentBar => agentbar::toggle(self),
             Action::StopAgent => agentbar::stop(self),
@@ -3099,9 +3100,18 @@ pub(super) fn canvas_key(s: &State) -> Option<String> {
     (s.ui.view != View::Board3d).then(|| format!("canvas{}", s.ui.view.canvas()))
 }
 
-fn top_center(s: &State) -> Option<El> {
+fn top_center(s: &State, window_w: f32) -> Option<El> {
     let (session, proposal) = (s.doc.agent.session.as_ref(), s.doc.agent.proposal.as_ref());
-    (session.is_some() || proposal.is_some()).then(|| col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p))))
+    if session.is_none() && proposal.is_none() {
+        return None;
+    }
+    let sheet_side = s.ui.panels && workspace::split::sheet_beside(s);
+    let panel = (s.panel_insets(s.ui.view)[0] as f32).max(if sheet_side { space::EDGE + layers_panel::WIDTH } else { 0.0 });
+    let covers = proposal.is_some() && panel > 0.0 && (window_w - agent::CARD_W) / 2.0 < panel + space::BUTTON_GAP;
+    let (left, right) = if covers { (panel + space::BUTTON_GAP, space::EDGE) } else { (0.0, 0.0) };
+    let width = agent::CARD_W.min(window_w - left - right);
+    let stack = col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p, width)));
+    Some(row().key("agent").pin(Some(left), Some(space::EDGE), Some(right), None).justify_center().child(stack))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -3149,7 +3159,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(vertex_pane::overlay(s))
         .children(workspace::sync::view(s).filter(|_| !workspace::split::showing_both(s) && !s.manager.shown).map(|badge| row().key("sync-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(badge)))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
-        .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+        .children(top_center(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)))
         .children(agentbar::view(s).map(|bar| row().key("agent-bar-row").pin(Some(0.0), None, Some(0.0), Some(bottom + agentbar::LIFT)).justify_center().child(bar.tab_index(2))))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .children((!welcome).then(|| chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0))))
@@ -4087,6 +4097,7 @@ Produce PCB")),
     ("agent-bar-no-project", agentbar::scenes::no_project),
     ("agent-ghost", agentbar::scenes::ghost),
     ("agent-bar-waiting", agentbar::scenes::waiting),
+    ("agent-bar-waiting-stale", agentbar::scenes::waiting_stale),
     ("agent-ghost-added", agentbar::scenes::added),
     ("agent-ghost-removed", agentbar::scenes::removed),
     ("agent-ghost-stale", agentbar::scenes::stale),

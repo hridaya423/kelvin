@@ -571,3 +571,20 @@ fn the_badge_counts_a_schematic_edit_made_before_the_board_was_first_shown() {
     }
     assert_eq!(sync::pending(&s), 1, "{:?}", s.sync.changes);
 }
+
+#[test]
+fn the_bom_of_a_second_project_in_the_same_folder_shows_its_own_parts() {
+    let first = demo_copy("ecc83", "bom-folder");
+    let second = first.with_file_name("ecc83-pp_v2.kicad_pro");
+    let tube = |s: &State| s.workspace.bom.lines().iter().find(|line| line.references == "U1").map(|line| line.footprint.clone());
+    let mut s = State::blank();
+    open_here(&mut s, &first);
+    bom::toggle(&mut s);
+    poll(&mut s, 0.0);
+    assert_eq!(tube(&s).as_deref(), Some("Valve_ECC-83-1"));
+    park_and_add(&mut s);
+    open_here(&mut s, &second);
+    poll(&mut s, 1.0);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), 0, "both tabs are at revision 0");
+    assert_eq!(tube(&s).as_deref(), Some("Valve_ECC-83-2"), "the second tab lists its own parts");
+}

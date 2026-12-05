@@ -79,8 +79,9 @@ pub fn refresh(s: &mut State) {
     if !s.workspace.bom.open {
         return;
     }
+    let file = super::opened_file(s);
     let Some(engine) = s.engine.as_ref() else { return };
-    let key = (engine.design().dir.clone(), engine.revision());
+    let key = (file.unwrap_or_else(|| engine.design().dir.clone()), engine.revision());
     if s.workspace.bom.table.as_ref().is_some_and(|table| table.key == key) {
         return;
     }

@@ -26,5 +26,68 @@ Both arms pass all 12 tasks. On dev tasks the Kelvin arm uses 5.12 M tokens to K
 
 Why Kelvin spends more tokens: the KiCad agent writes one `pcbnew` script and runs it, in 3 to 17 calls. The Kelvin agent works in many small MCP turns, and each turn re-reads the whole context (about 5 k tokens of it are MCP schema). It also loses turns to wrong units (`execute` takes nm, `edit` takes mm), wrong ids, weak search results, and a missing pair router (task 6: 1.73 M tokens, an A* router written in Python).
 
+## run2: refined Kelvin on the held-out tasks (2026-12-05)
+
+Commit `a19119978` changes only what the dev-task transcripts showed: search ranking and shell-command entries, `execute` error hints for units and ids, a note when save upgrades an old schematic, the default stitching via size, and part extents in `find`. Run2 repeats the Kelvin arm on held-out tasks 9 to 12; the KiCad arm did not change, so run1's KiCad numbers are its baseline.
+
+| Held-out 9 to 12 | Pass | Tokens | Tool calls | Cost USD |
+| --- | --- | --- | --- | --- |
+| Kelvin, before (run1) | 4/4 | 1,065,029 | 56 | 0.62 |
+| Kelvin, after (run2) | 4/4 | 849,129 | 52 | 0.64 |
+| KiCad (run1) | 4/4 | 416,313 | 21 | 0.46 |
+
+Tokens fell 20% (2.6× KiCad's count before, 2.0× after); task 11 fell from 510 k to 366 k and task 12 from 209 k to 135 k, while 9 rose 6% and 10 fell 5%. These are single runs, so the change per task is within run-to-run noise; the three-repeat runs of the benchmark phase decide it. In the transcripts the new replies fired: the `mm()` and UUID hints in task 11 and the `upgraded` save note in tasks 9, 10 and 11.
+
 <!-- bench-ax tables -->
+## run1
+
+Model claude-sonnet-5-5, Claude Code 2.1.336.
+
+| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Tool calls, total | Wall s, total | Cost USD |
+|---|---|---|---|---|---|---|---|---|
+| kelvin | 12/12 | 8/8 | 4/4 | 410787 | 6186867 | 255 | 1291 | 3.49 |
+| kicad | 12/12 | 8/8 | 4/4 | 129820 | 2381013 | 95 | 2393 | 2.30 |
+
+| # | Task | Arm | Pass | Tokens | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | decoupling capacitor: add, place, route | kelvin | pass | 618423 | 29 (25) | 98 | 0.36 | windows-pc |  |
+| 1 | decoupling capacitor: add, place, route | kicad | pass | 127248 | 8 (0) | 216 | 0.13 | windows-pc |  |
+| 2 | fix a cluster of 5 DRC violations | kelvin | pass | 325522 | 17 (16) | 32 | 0.18 | windows-pc |  |
+| 2 | fix a cluster of 5 DRC violations | kicad | pass | 132391 | 6 (0) | 37 | 0.12 | windows-pc |  |
+| 3 | swap a footprint, clean up collisions | kelvin | pass | 496052 | 32 (30) | 44 | 0.22 | windows-pc |  |
+| 3 | swap a footprint, clean up collisions | kicad | pass | 110124 | 6 (0) | 63 | 0.13 | windows-pc |  |
+| 4 | perimeter GND stitching vias | kelvin | pass | 1018224 | 34 (28) | 220 | 0.54 | windows-pc |  |
+| 4 | perimeter GND stitching vias | kicad | pass | 364720 | 14 (0) | 1010 | 0.32 | windows-pc |  |
+| 5 | audit the VCC rail across schematic and board | kelvin | pass | 127045 | 9 (7) | 29 | 0.09 | windows-pc |  |
+| 5 | audit the VCC rail across schematic and board | kicad | pass | 40136 | 3 (0) | 31 | 0.03 | windows-pc |  |
+| 6 | route a USB differential pair, length matched | kelvin | pass | 1734821 | 41 (22) | 589 | 0.96 | windows-pc |  |
+| 6 | route a USB differential pair, length matched | kicad | pass | 692999 | 17 (0) | 456 | 0.62 | windows-pc |  |
+| 7 | export a verified fab package | kelvin | pass | 626206 | 23 (11) | 85 | 0.41 | windows-pc |  |
+| 7 | export a verified fab package | kicad | pass | 298216 | 9 (0) | 125 | 0.32 | windows-pc |  |
+| 8 | author, test and run a plugin | kelvin | pass | 175545 | 14 (9) | 39 | 0.12 | windows-pc |  |
+| 8 | author, test and run a plugin | kicad | pass | 198866 | 11 (0) | 304 | 0.16 | windows-pc |  |
+| 9 | re-annotate a sheet, update the board | kelvin | pass | 186996 | 11 (9) | 26 | 0.13 | windows-pc |  |
+| 9 | re-annotate a sheet, update the board | kicad | pass | 106370 | 6 (0) | 48 | 0.11 | windows-pc |  |
+| 10 | fix dangling wires and unconnected pins via ERC | kelvin | pass | 158810 | 10 (9) | 20 | 0.10 | windows-pc |  |
+| 10 | fix dangling wires and unconnected pins via ERC | kicad | pass | 78061 | 4 (0) | 34 | 0.09 | windows-pc |  |
+| 11 | replicate a channel's placement | kelvin | pass | 510064 | 22 (22) | 58 | 0.23 | windows-pc |  |
+| 11 | replicate a channel's placement | kicad | pass | 97002 | 4 (0) | 31 | 0.13 | windows-pc |  |
+| 12 | find missing 3D models, export a 3D render | kelvin | pass | 209159 | 13 (5) | 50 | 0.15 | windows-pc |  |
+| 12 | find missing 3D models, export a 3D render | kicad | pass | 134880 | 7 (0) | 37 | 0.13 | windows-pc |  |
+
+## run2-refined-kelvin-held-out
+
+Model claude-sonnet-5-5, Claude Code 2.1.336.
+
+| Arm | Pass, all | Pass, dev 1-8 | Pass, held-out 9-12 | Tokens, median | Tokens, total | Tool calls, total | Wall s, total | Cost USD |
+|---|---|---|---|---|---|---|---|---|
+| kelvin | 4/4 | 0/0 | 4/4 | 173800 | 849129 | 52 | 138 | 0.64 |
+
+| # | Task | Arm | Pass | Tokens | Tool calls (MCP) | Wall s | Cost USD | Host | Failed checks |
+|---|---|---|---|---|---|---|---|---|---|
+| 9 | re-annotate a sheet, update the board | kelvin | pass | 197365 | 9 (8) | 27 | 0.18 | windows-pc |  |
+| 10 | fix dangling wires and unconnected pins via ERC | kelvin | pass | 150235 | 14 (12) | 28 | 0.11 | windows-pc |  |
+| 11 | replicate a channel's placement | kelvin | pass | 366416 | 19 (17) | 52 | 0.23 | windows-pc |  |
+| 12 | find missing 3D models, export a 3D render | kelvin | pass | 135113 | 10 (4) | 31 | 0.12 | windows-pc |  |
+
 <!-- end of bench-ax tables -->

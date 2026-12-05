@@ -64,9 +64,13 @@ Dev 1 to 8, held-out 9 to 12. Each: one corpus project, a seed (deterministic ed
 | 11 | fail (19 CH2 parts off) | pass | |
 | 12 | fail (no missing-3d.txt, no render.png) | pass | 15 parts expected (no model or the removed `${KIPRJMOD}` model); `kicad-cli pcb render` 1568x1176, 461 colours |
 
-## Refinements from dev tasks 1 to 8 (uncommitted until the PC builds and tests them)
+## Refinements from dev tasks 1 to 8 (commit a19119978)
 
 Each one fixes a failure seen in a run1 transcript of a dev task. None looks at tasks 9 to 12.
+
+Evidence (PC, 2026-12-05): `ax::reference` tests 2 passed; `cli::tests` 18 passed (with `search_finds_the_shell_exports_by_their_words`); `session` tests 2 passed (with the `tools/list` budget test); `bench_ax` tests 5 passed; `xtask comments` 0 forbidden; `xtask kicad-cli-check` 0 places. The release binary's `tools/list` is 9,914 B. Its `search` returns `kelvin pcb export gerbers` for "gerber", `board_item.move_exact` for "board_item.move", `zone.fill` first for "refill zones; move footprint field text position", `board.route` first for "route differential pair tracks".
+
+`kelvin-plugins` tests: 28 passed, 1 failed: `python_reloads_edits_and_a_lost_worker_changes_nothing` (`crates/plugins/src/tests.rs:225`) expects the Unix text "exit status: 3"; on Windows Rust's `ExitStatus` prints "exit code: 3". Not caused by this lane (the change in `host.rs` touches only the hints of `kelvin.apply` and `kelvin.query` errors); the plugins lane owns the test.
 
 | Seen in | What the agent hit | Change |
 | --- | --- | --- |
@@ -84,6 +88,31 @@ Proposals outside this lane's files (not done):
 - DRC or region code: none needed from these runs.
 - A differential-pair router: t06 (Kelvin) spent 1.73 M tokens and 41 calls writing an A* grid router in Python to route /D+ and /D- by hand, because Kelvin has `board.route` (one track, push and shove) but no pair router. A port of KiCad's `router/pns_diff_pair_placer.cpp` as `board.route_diff_pair` would make this task a few calls. It is a feature row for the routing lane, not a tool-description fix.
 - `edit` speaks mm and names, `execute` speaks nm and ids. Agents mix them up in every task that uses both. A later version could let `kelvin.apply` take the `edit` call form (names, mm) under a flag, so one script form works in both tools.
+
+## run1 (2026-12-04 23:20 to 2026-12-05 00:25 GMT, PC, under load)
+
+One run per task and arm; every check passes (24 of 24). Tables: `docs/ax/scoreboard.md`.
+
+| # | Kelvin tokens | calls | KiCad tokens | calls | ratio |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 618,423 | 29 | 127,248 | 8 | 4.86 |
+| 2 | 325,522 | 17 | 132,391 | 6 | 2.46 |
+| 3 | 496,052 | 32 | 110,124 | 6 | 4.50 |
+| 4 | 1,018,224 | 34 | 364,720 | 14 | 2.79 |
+| 5 | 127,045 | 9 | 40,136 | 3 | 3.17 |
+| 6 | 1,734,821 | 41 | 692,999 | 17 | 2.50 |
+| 7 | 626,206 | 23 | 298,216 | 9 | 2.10 |
+| 8 | 175,545 | 14 | 198,866 | 11 | 0.88 |
+| 9 | 186,996 | 11 | 106,370 | 6 | 1.76 |
+| 10 | 158,810 | 10 | 78,061 | 4 | 2.03 |
+| 11 | 510,064 | 22 | 97,002 | 4 | 5.26 |
+| 12 | 209,159 | 13 | 134,880 | 7 | 1.55 |
+
+Dev 1 to 8: Kelvin 5.12 M tokens, 199 calls, 1,136 s; KiCad 1.96 M, 74 calls, 2,242 s. Held-out 9 to 12: Kelvin 1.07 M, 56 calls, 156 s; KiCad 0.42 M, 21 calls, 151 s.
+
+## run2 (2026-12-05, refined Kelvin arm, held-out 9 to 12)
+
+All 4 pass. Kelvin tokens 1,065,029 -> 849,129 (-20%), calls 56 -> 52, cost $0.62 -> $0.64; against KiCad's 416,313 tokens that is 2.6x -> 2.0x. Per task: 9 +6%, 10 -5%, 11 -28%, 12 -35%. Single runs: the per-task changes are within run-to-run noise until the repeats of the benchmark phase. The new replies fired (the `mm()` and UUID hints in 11, the `upgraded` save note in 9, 10, 11).
 
 ## Full benchmark (later phase, restarted and cleaned machines)
 

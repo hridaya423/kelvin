@@ -2976,7 +2976,7 @@ fn tooltip(t: &Theme) -> HelpLook {
         .gap(6.0)
         .delay(0.2)
         .skip_delay(0.3)
-        .fade(0.08, 0.06, 0.97)
+        .fade(motion::TIP_ENTER, motion::FAST_EXIT.into(), motion::TIP_SCALE)
         .keycaps(c.ground.alpha(0.08), c.ground.alpha(0.62), ty::MICRO, false)
         .keycap_shape(16.0, 4.0, 3.0, 2.0, 8.0)
         .shadows([Shadow { y: 4.0, blur: 14.0, color: c.shadow, ..Shadow::default() }])

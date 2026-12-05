@@ -13,7 +13,7 @@ use super::preview;
 use crate::shell::State;
 use crate::shell::chrome::group_label;
 use crate::shell::palette::form::chip;
-use crate::theme::{Colors, kit, radius, space, text as ty};
+use crate::theme::{Colors, kit, radius, size as sizes, space, text as ty};
 
 const TITLE: &str = "3D Models";
 const WIDTH: f32 = 780.0;
@@ -396,7 +396,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
                     .gap(8.0)
                     .items_center()
                     .px(space::ROW_PAD)
-                    .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+                    .child(el().size(sizes::STATUS_DOT, sizes::STATUS_DOT).radius(radius::FULL).fill(c.warning))
                     .child(text(format!("Not found: {tried}")).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
                     .help(tried)
             }))
@@ -408,7 +408,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         let marked = row()
             .gap(8.0)
             .items_center()
-            .child(el().size(8.0, 8.0).radius(4.0).fill(c.warning))
+            .child(el().size(sizes::STATUS_DOT, sizes::STATUS_DOT).radius(radius::FULL).fill(c.warning))
             .child(line(match in_view {
                 true => format!("No model loads, so the 3D view shows a synthesized {package}."),
                 false => format!("No model loads. Studio exports use a synthesized {package}."),

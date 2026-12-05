@@ -1,4 +1,4 @@
-use rune::{El, LoopSpec, col, el, icon, row, spacer, text};
+use rune::{El, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::State;
@@ -15,7 +15,7 @@ pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
         .size(14.0, 14.0)
         .radius(radius::FULL)
         .fill(c.ink.alpha(0.18))
-        .looping(LoopSpec::opacity(1.6, 0.0, 0.0, 1.0));
+        .looping(motion::breathe(1.0, 0.0));
     el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink).children(busy.then_some(halo))
 }
 

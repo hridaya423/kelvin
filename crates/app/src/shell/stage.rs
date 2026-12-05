@@ -6,7 +6,7 @@ use kelvin_engine::geom::corner_strategy::CornerStrategy;
 use kelvin_engine::geom::shape::ARC_LOW_DEF;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
-use rune::{Align, Cursor, El, LoopSpec, PointerEvent, Tx, col, el, text};
+use rune::{Align, Cursor, El, PointerEvent, Tx, col, el, text};
 use serde_json::json;
 
 use super::model::Selection;
@@ -546,7 +546,7 @@ const GO_TO_KEEP: f64 = 2.0;
 pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;
     let title = text(title).font(ty::BODY_STRONG).color(c.ink);
-    let title = if busy { title.looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)) } else { title };
+    let title = if busy { title.looping(motion::breathe(1.0, 0.55)) } else { title };
     col().key(key.to_owned())
         .max_w(440.0)
         .gap(6.0)

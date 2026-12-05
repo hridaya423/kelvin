@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_canvas/eda_3d_canvas.cpp (OnMouseWheel, OnMagnify, OnMouseMove, the button
 // handlers) and common/gal/hidpi_gl_3D_canvas.cpp (OnMouseMoveCamera, OnMouseWheelCamera): the element of the 3D view.
 
-use rune::{Cursor, Drag, El, LoopSpec, MagnifyEvent, Phase, PointerButton, PointerEvent, Tx, WheelEvent, col, el, row, text};
+use rune::{Cursor, Drag, El, MagnifyEvent, Phase, PointerButton, PointerEvent, Tx, WheelEvent, col, el, row, text};
 
 use super::{MARK, WHEEL_ZOOM, Viewer3d};
 use crate::shell::chrome::caps;
@@ -221,7 +221,7 @@ fn missing_models(s: &State) -> Option<El> {
 pub fn status(s: &State) -> Option<El> {
     let viewer = &s.viewer3d;
     if viewer.building() && viewer.built.is_some() {
-        return Some(text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)));
+        return Some(text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(motion::breathe(1.0, 0.55)));
     }
     (s.ui.view == View::Board3d).then_some(()).and(viewer.built.as_ref()).map(|_| text("Pad 00  Net 0000000000  Net class 0000000000").live_text(&viewer.hover).font(ty::LABEL).color(s.theme.c.ink))
 }

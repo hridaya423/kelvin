@@ -74,6 +74,7 @@ pub enum Row {
     Adapter,
     Appearance,
     KelvinUpdates,
+    KelvinModelCache,
     MoveKeepsWires,
     Hotkeys,
 }
@@ -674,8 +675,9 @@ static PACKAGES: [Row; 8] = [
     Row::Text("Library nickname prefix", "pcm.lib_prefix"),
 ];
 
-static MAINTENANCE: [Row; 6] = [
+static MAINTENANCE: [Row; 7] = [
     ranged_whole("3D cache file duration (0 turns the clearing off)", "system.clear_3d_cache_interval", "days", 0.0, 120.0),
+    Row::KelvinModelCache,
     Row::Group("Reset"),
     Row::Button("Clear \"Open Recent\" History", Maintenance::ClearFileHistory),
     Row::Button("Reset \"Don't Show Again\" Dialogs", Maintenance::ClearDontShowAgain),
@@ -855,6 +857,7 @@ impl Row {
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
             Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
+            Row::KelvinModelCache => Some("Downloaded 3D models"),
             Row::MoveKeepsWires => Some(super::wires::LABEL),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

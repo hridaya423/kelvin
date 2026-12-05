@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_cache/3d_cache.cpp (S3D_CACHE::load, S3D_CACHE::GetModel, checkCache, getHash,
 // loadCacheData and saveCacheData) and 3d-viewer/3d_canvas/board_adapter.cpp (BOARD_ADAPTER::GetFootprintLibraryPath).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -16,10 +16,11 @@ use crate::project::env_vars::Environment;
 use crate::project::pcm::user_cache_base;
 use crate::project::Project;
 
-use super::discovery::{installed_model_dirs, locate};
+use super::discovery::{installed_model_dirs, library_relative, locate};
 use super::PluginManager;
 use super::resolver::FilenameResolver;
 use super::s3d_model::{S3dModel, SMaterial, SMesh};
+use super::stock;
 
 const CACHE_MAGIC: &[u8] = b"KELVIN-3DC\n";
 const CACHE_FORMAT_VERSION: u32 = 1;
@@ -37,6 +38,8 @@ pub struct ModelCache {
     entries: HashMap<PathBuf, CacheEntry>,
     cache_dir: Option<PathBuf>,
     installed_dirs: Vec<PathBuf>,
+    stock_names: BTreeMap<String, String>,
+    stock_absent: BTreeSet<String>,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -60,6 +63,8 @@ impl ModelCache {
             entries: HashMap::new(),
             cache_dir: model_cache_dir(),
             installed_dirs: Vec::new(),
+            stock_names: BTreeMap::new(),
+            stock_absent: BTreeSet::new(),
         }
     }
 
@@ -70,7 +75,28 @@ impl ModelCache {
 
     pub fn with_installed_libraries(mut self) -> ModelCache {
         self.installed_dirs = installed_model_dirs(self.resolver.environment());
+        match stock::cache_dir() {
+            Some(dir) => self.with_stock_models(&dir),
+            None => self,
+        }
+    }
+
+    pub fn with_stock_models(mut self, dir: &Path) -> ModelCache {
+        if dir.is_dir() && !self.installed_dirs.iter().any(|known| known == dir) {
+            self.installed_dirs.push(dir.to_path_buf());
+        }
+        let manifest = stock::read_manifest(dir);
+        self.stock_names = manifest.names;
+        self.stock_absent = manifest.absent;
         self
+    }
+
+    pub fn absent_from_stock_library(&self, relative: &str) -> bool {
+        self.stock_absent.contains(relative)
+    }
+
+    pub fn installed_dirs(&self) -> &[PathBuf] {
+        &self.installed_dirs
     }
 
     pub fn resolves_as_configured(&self, file_name: &str, base_path: &str) -> bool {
@@ -78,7 +104,7 @@ impl ModelCache {
     }
 
     pub fn resolve_loadable(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
-        locate_in(&self.resolver, &self.installed_dirs, file_name, base_path)
+        locate_in(&self.resolver, &self.installed_dirs, &self.stock_names, file_name, base_path)
     }
 
     pub fn footprint_library_path(&self, footprint: &Footprint) -> String {
@@ -135,10 +161,10 @@ impl ModelCache {
     }
 
     pub fn preload_resolved(&mut self, requests: &[(&str, &str)]) -> Vec<Option<(PathBuf, Option<SystemTime>)>> {
-        let (resolver, installed_dirs) = (&self.resolver, &self.installed_dirs);
+        let (resolver, installed_dirs, stock_names) = (&self.resolver, &self.installed_dirs, &self.stock_names);
         let resolved: Vec<Option<(PathBuf, Option<SystemTime>)>> = requests
             .par_iter()
-            .map(|(file_name, base_path)| locate_in(resolver, installed_dirs, file_name, base_path).map(|full| {
+            .map(|(file_name, base_path)| locate_in(resolver, installed_dirs, stock_names, file_name, base_path).map(|full| {
                 let mod_time = modified(&full);
                 (full, mod_time)
             }))
@@ -158,8 +184,11 @@ impl ModelCache {
     }
 }
 
-fn locate_in(resolver: &FilenameResolver, installed_dirs: &[PathBuf], file_name: &str, base_path: &str) -> Option<PathBuf> {
-    resolver.resolve_for_load(file_name, base_path).or_else(|| locate(installed_dirs, file_name))
+fn locate_in(resolver: &FilenameResolver, installed_dirs: &[PathBuf], stock_names: &BTreeMap<String, String>, file_name: &str, base_path: &str) -> Option<PathBuf> {
+    resolver
+        .resolve_for_load(file_name, base_path)
+        .or_else(|| locate(installed_dirs, file_name))
+        .or_else(|| library_relative(file_name).is_none().then(|| stock_names.get(stock::file_name(file_name))).flatten().and_then(|relative| locate(installed_dirs, relative)))
 }
 
 fn load(plugins: &mut PluginManager, full: &Path, cache_dir: Option<&Path>) -> Option<S3dModel> {

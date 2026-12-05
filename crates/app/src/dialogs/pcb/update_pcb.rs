@@ -40,6 +40,17 @@ pub static UPDATE_PCB: Dialog = Dialog {
     closed: no_close,
 };
 
+pub fn changed_options(values: &Values) -> Vec<String> {
+    CONTROLS
+        .iter()
+        .filter_map(|control| {
+            let first: Option<Value> = control.def.default.and_then(|default| serde_json::from_str(default).ok());
+            let now = values.get(control.def.name)?;
+            (Some(now) != first.as_ref()).then(|| format!("{} {}", control.label, if now.as_bool() == Some(true) { "on" } else { "off" }))
+        })
+        .collect()
+}
+
 fn args(values: &Values, _: &Form) -> Values {
     values.clone()
 }

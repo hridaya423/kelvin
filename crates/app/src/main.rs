@@ -126,5 +126,5 @@ fn main() {
         remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
         app.on_window(remote_panel::host::on_window)
     };
-    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default(), drawn: false }).run();
+    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases, shell::workspace::parked_scenes), viewer3d: Viewer3dGpu::default(), drawn: false }).run();
 }

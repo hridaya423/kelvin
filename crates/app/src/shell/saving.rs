@@ -69,6 +69,9 @@ impl State {
 
     fn save_without_waiting(&mut self) -> bool {
         self.finish_saving();
+        if super::workspace::shared::holds_back_save(self) {
+            return false;
+        }
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
@@ -119,6 +122,7 @@ impl State {
         self.toast("Saved", names.join(", "), false);
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
         self.autosave_saved(files);
+        super::workspace::shared::written(self, files);
         self.vcs_refresh();
         crate::project_manager::saved(self);
     }

@@ -1,6 +1,8 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod circuit;
+mod circuit_routing;
 mod inspection;
 mod sch_inspection;
 pub mod commands;
@@ -116,6 +118,7 @@ mod pcb_dimension;
 mod pcb_table_board;
 mod pcb_via;
 mod stitch_vias;
+mod impedance_targets;
 mod stackup_preset;
 mod pcb_via_drc;
 pub mod pcb_draw;

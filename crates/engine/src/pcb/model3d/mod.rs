@@ -16,6 +16,7 @@ pub mod sg;
 mod sg_build;
 mod sg_cache;
 pub mod step;
+pub mod stock;
 pub mod substitution;
 #[cfg(test)]
 mod tests;

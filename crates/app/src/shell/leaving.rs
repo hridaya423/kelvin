@@ -31,7 +31,7 @@ fn a_dialog_is_open(s: &State) -> bool {
 }
 
 pub fn holds(s: &State) -> bool {
-    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup()
+    s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -40,7 +40,7 @@ pub fn asked(s: &mut State, _: &mut Tx) {
         return;
     }
     s.manager.shown = false;
-    s.before_leaving_the_project(|s| {
+    super::workspace::ask_before_quit(s, |s| {
         s.leaving.discarded = true;
         if let Some(quit) = s.leaving.quit.clone() {
             quit();
@@ -53,6 +53,7 @@ pub fn left(s: &mut State, _: &mut Tx) {
     let keep = s.unsaved_work() && !s.leaving.discarded;
     s.close_autosave(keep);
     crate::project_manager::release(s, keep);
+    super::workspace::left(s);
 }
 
 fn library_unsaved(engine: &Engine) -> bool {

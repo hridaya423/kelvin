@@ -84,7 +84,23 @@ Each step keeps every output and order; one CPU sanity run each (`edit_cpu.py`, 
 - Busy samples per edit-and-check cycle on jetson: i9 1,579; i11 1,340; i12 1,429; i13 1,109; i14 1,074; i15 910; i16 813. Profile of i15 (31,856 busy samples, 35 cycles): providers' rayon jobs 41.4 % (the silk inserts of the layers an edit touches, 3,245 samples), solder mask 10.7 %, scene 7.4 %, silk 7.3 %, connection width 6.1 %, connectivity 5.0 %, edge clearance 4.7 %, disallow 4.6 %, copper clearance 3.9 %. The whole-board silk pair search went from 153 samples per cycle to 0. Profile of i13 (33,294 busy samples, 30 cycles): providers' rayon jobs 40.1 % (R-tree inserts 206 samples per cycle, disallow, copper clearance), silk 14.4 %, solder mask 10.0 %, copper clearance 7.3 %, scene 5.7 %, connection width 4.9 %, connectivity 4.3 %, edge clearance 4.0 %.
 
 ### Solder mask (round-6 order, step 3): not carried, and why
+The orchestrator's decision of 2026-12-05: no mask carry; the pass re-runs in full on every scene. No further speed steps until the clean-machine benchmark phase.
+
 The mask pass is 10.7 % of busy samples on i15 (3,438), spread: item lookups (`ItemId::view`, memory latency on the board's item vectors) about 26 %, shape collisions about 25 %, R-tree queries 8 %, the zone test 5 %, inserts 4 %. Its order-dependent state (`aperture_net_map`, the first item seen in each aperture, and `checked_pairs`) depends on the whole walk, so a carry like silk's could skip only the collision tests of unchanged pairs and must replay every visit in order: at most about a quarter of the pass, 2.7 % of busy samples, for a second copy of the visit logic. Not done; the larger shares left are the silk inserts of the layers an edit touches (3,245 samples on i15) and the item lookups that every provider pays.
+
+### Follow-up rows for the benchmark phase (from the i16 profile, jetson, 41 edit-and-check cycles, 33,336 busy samples)
+Each is a lead, not a measurement on a clean machine. Every one must keep each output and order.
+
+| Lead | Busy samples (i16) | Note |
+| --- | --- | --- |
+| Solder mask carry | 3,869 for the whole pass (11.6 %) | About a quarter of the pass is shape collisions, which a carry could skip for unchanged pairs. The aperture maps and the checked pairs depend on the whole walk order, so every visit must replay in order; about 2.7 % of busy samples, for a second copy of the visit logic. Declined for now. |
+| Silk R-tree inserts on the layers an edit touches | 3,570 | A layer whose boxes changed is built in full; zone fill triangles are inserted last, so no prefix of KiCad's insert order can be kept. Only a faster insert that builds the same tree would help. |
+| Item lookups (`ItemId::view`) | 3,119 over all providers | Memory latency on the board's item vectors (footprint, then pad); the solder mask pass and `for_each_geometry_item` (track kinds) pay most of it. A per-run table of item kinds, like the layer table, would remove part of it. |
+| Rule area functions (`insideArea`: `zone_fill_collides`, `search_areas`) | 1,617 | Evaluated per item and rule on every scene. |
+| Lock waits in the provider runner | 608 of 890 left | Inside the provider `run` closures; not identified yet. |
+| Item layer table (`item_layers`) | 801 | Built per run for every item; could carry unchanged footprints from the base scene. |
+| Text shown-text lookups (`shown_text` in the text shape cache) | 426 | The cache key computes the shown text of every text on every run. |
+| Board outline (`build_board_outlines_reporting`) | 412 | Built on every scene; the outline changes only with Edge.Cuts items. |
 
 ### Benchmark commands (round 6)
 - Memory, the critic's loop: `python leak2.py KELVIN pic_programmer.kicad_pro zone 120`; the fill loop and its splits: `python leak3.py KELVIN pic_programmer.kicad_pro fill|check|zone 120` (both in `~/kelvin-build/tmp-ax/`, with `mcp.py`); long session: `python tools/ax/edit_memory.py KELVIN JETSON.kicad_pro 200`.

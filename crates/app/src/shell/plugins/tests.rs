@@ -242,13 +242,30 @@ fn tested(s: &mut State, plugin: &std::path::Path, script: &str) -> String {
 }
 
 #[test]
-fn a_test_an_attached_agent_asks_for_starts_no_program() {
+fn a_test_an_attached_agent_asks_for_goes_through_the_gate_of_its_runs() {
     let (mut s, plugin) = opened("test-gate", MOVE);
     s.agents.sessions.push((1, "Probe".into(), 0.0));
-    let said = tested(&mut s, &plugin, "kelvin.export.model({format: 'glb'}); return kelvin.blender.open({model: '3d/t.glb'}).script");
+    let said = tested(&mut s, &plugin, "kelvin.export.model({format: 'glb'}); return kelvin.blender.open({model: '3d/t.glb', render: true}).script");
     assert!(said.contains("not allowed for an attached agent"), "{said}");
     let said = tested(&mut s, &plugin, "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return kelvin.export.ibom().file");
-    assert!(said.contains("t-bom.html") && !said.contains("not accepted"), "{said}");
+    assert!(said.contains("not accepted"), "{said}");
+    let ask = |s: &mut State, args: Value| {
+        let (reply, answer) = channel();
+        s.plugin_agent_call(1, "plugin", &args, reply);
+        while !s.native.tests.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            s.take_plugin_tests();
+        }
+        answer.try_recv().expect("the call is answered").map_or_else(|error| error, |value| value["text"].as_str().unwrap().to_string())
+    };
+    let said = ask(&mut s, json!({ "action": "test", "id": "blender", "params": { "render": true, "open": false }, "preview": true }));
+    assert!(said.contains("not allowed for an attached agent"), "{said}");
+    let elsewhere = std::env::temp_dir().join("kelvin-app-plugins").join("test-gate-elsewhere");
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    let stray = kelvin_plugins::scaffold(&elsewhere, "stray", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
+    std::fs::write(stray.join("index.js"), "return 'ran the stray plugin'").unwrap();
+    let said = ask(&mut s, json!({ "action": "test", "dir": stray, "params": { "refs": "R1" } }));
+    assert!(said.contains("no installed plugin is in this folder") && !said.contains("ran the stray plugin"), "{said}");
 }
 
 #[test]

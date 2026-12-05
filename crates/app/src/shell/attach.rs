@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
-use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
+use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error, engine_docs};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, Transaction, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -19,6 +19,7 @@ use super::sheets::box_of;
 use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
+mod outside;
 mod wire;
 pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
 
@@ -302,6 +303,10 @@ impl State {
         if matches!(tool, "execute" | "plugin") {
             return self.plugin_agent_call(session, tool, args, reply);
         }
+        if let Some(refusal) = outside::barred(tool, args) {
+            let _ = reply.send(Err(refusal));
+            return;
+        }
         if TOOLS.iter().any(|def| def.name == tool) {
             return self.agent_tool(session, tool, args.clone(), reply);
         }
@@ -440,6 +445,11 @@ impl State {
             return;
         }
         let engine = self.engine.as_ref().expect("calls arrive only with a project open");
+        let mut calls = calls;
+        if let Err(failure) = kelvin_plugins::admit(engine, &mut calls) {
+            let _ = reply.send(Err(outside::said(&failure, named)));
+            return;
+        }
         let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let preview = std::thread::Builder::new()
@@ -486,16 +496,7 @@ impl State {
             (diff, (changed, sheet))
         });
         let (diff, (changed, sheet)) = match preview {
-            Ok((diff, _)) if diff.is_empty() => {
-                let _ = reply.send(Ok(match named {
-                    Some(out) => {
-                        let unchanged = Edited { revision: engine.revision(), applied: false, description: describe(&calls), warnings: Vec::new(), added: 0, changed: 0, removed: 0, unrouted: None, items: Vec::new(), output: Vec::new(), next: Vec::new() };
-                        json!({ "text": out.text(&unchanged, &[]) })
-                    }
-                    None => json!({ "diff": diff }),
-                }));
-                return;
-            }
+            Ok((diff, _)) if diff.is_empty() => return self.nothing_to_review(session, calls, named, reply, diff),
             Ok(preview) => preview,
             Err(error) => {
                 let _ = reply.send(Err(match named {
@@ -674,11 +675,7 @@ impl State {
             return self.propose(session, calls, Some(asked), named, reply);
         }
         let agent = Author::Agent { name: author.clone() };
-        let applied = match named {
-            Some(out) => facade::apply_resolved(engine, calls, agent).map(|(edited, applied)| (json!({ "text": out.text(&edited, &edited.next) }), applied)).map_err(|error| (out.error(&error), error.cause)),
-            None => engine.apply(Transaction { label: title.clone(), author: agent, calls }).map(|applied| (to_value(&applied), applied)).map_err(|error| (error.to_string(), error.to_string())),
-        };
-        let board = match applied {
+        let board = match outside::apply_for_agent(engine, calls, agent, named) {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));

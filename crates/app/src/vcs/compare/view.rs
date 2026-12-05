@@ -1,7 +1,7 @@
 use kelvin_app::canvas::CANVAS_MARK;
 use kelvin_engine::vcs::diff::{Category, DocKind, Entry, Status};
 use kelvin_engine::vcs::review::Pin;
-use rune::{Color, Cursor, Cx, Drag, El, MagnifyEvent, Phase, PointerButton, ScrollSpec, Tx, WheelEvent, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, Cx, Drag, El, Key, KeyEvent, MagnifyEvent, Phase, PointerButton, ScrollSpec, Tx, WheelEvent, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, TextArea};
 
 use super::{AFTER, BEFORE, CHANGES, Compare, End, Mode, NOTE_KEY, PANEL_W, Tab, colors, panel_width};
@@ -66,6 +66,26 @@ fn split_at(compare: &Compare, size: [f32; 2]) -> f32 {
     compare.split.unwrap_or_else(|| (size[0] + panel_width(size[0]) + space::EDGE) / 2.0 / size[0].max(1.0))
 }
 
+const SWIPE_STEP: f32 = 0.05;
+const SWIPE_EDGE: f32 = 0.02;
+
+fn swipe_key(s: &mut State, event: &KeyEvent, tx: &mut Tx, size: [f32; 2]) -> bool {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
+        return false;
+    }
+    let Some(compare) = s.vcs.compare.as_mut() else { return false };
+    let at = split_at(compare, size);
+    compare.split = match &event.key {
+        Key::Left => Some((at - SWIPE_STEP).max(SWIPE_EDGE)),
+        Key::Right => Some((at + SWIPE_STEP).min(1.0 - SWIPE_EDGE)),
+        Key::Enter => None,
+        Key::Text(text) if text == " " => None,
+        _ => return false,
+    };
+    tx.instant();
+    true
+}
+
 fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
     let split = split_at(compare, size);
     let at = split * size[0];
@@ -74,13 +94,18 @@ fn divider(compare: &Compare, c: &Colors, size: [f32; 2]) -> El {
         .w(28.0)
         .h(size[1])
         .cursor(Cursor::ResizeColumn)
+        .role("separator")
         .label("Swipe between before and after")
+        .focusable(true)
+        .focus_ring(2.0, 0.0, c.accent)
+        .preserve_focus_on_press(true)
+        .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| swipe_key(s, event, tx, size))
         .on_drag(move |s: &mut State, drag: &mut Drag, _: &mut Tx| {
             let Some(compare) = s.vcs.compare.as_mut() else { return };
             if drag.phase == Phase::Down {
                 drag.data = split_at(compare, size);
             }
-            compare.split = Some((drag.data + drag.dx / size[0].max(1.0)).clamp(0.02, 0.98));
+            compare.split = Some((drag.data + drag.dx / size[0].max(1.0)).clamp(SWIPE_EDGE, 1.0 - SWIPE_EDGE));
         })
         .child(el().absolute(13.25, 0.0).w(1.5).h(size[1]).fill(c.ink.alpha(0.7)))
         .child(
@@ -168,6 +193,9 @@ fn pins_on_canvas(s: &State, compare: &Compare) -> Vec<El> {
                 .absolute(x - PIN / 2.0, y - PIN / 2.0)
                 .box_shadow(rune::Shadow { y: 3.0, blur: 10.0, color: c.shadow, ..rune::Shadow::default() })
                 .cursor(Cursor::Pointer)
+                .role("button")
+                .focusable(true)
+                .preserve_focus_on_press(true)
                 .label(format!("Review pin {id}: {}", pin.note))
                 .help(pin.note.clone())
                 .on_press(move |s: &mut State| s.compare_pin_show(id))
@@ -313,6 +341,13 @@ fn picker(c: &Colors, key: &'static str, label: String, end: End, open: bool) ->
         .press(c.pressed)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
+        .role("button")
+        .label(format!("{}: {label}", match end {
+            End::From => "Older version",
+            End::To => "Newer version",
+        }))
+        .focusable(true)
+        .preserve_focus_on_press(true)
         .help(match end {
             End::From => "Choose the older version",
             End::To => "Choose the newer version",
@@ -338,6 +373,11 @@ fn menu_row(c: &Colors, key: String, title: String, detail: String, chosen: bool
         .hover(c.hover)
         .press(c.pressed)
         .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{title}, {detail}"))
+        .checked(chosen)
+        .focusable(true)
+        .preserve_focus_on_press(true)
         .on_press(move |s: &mut State| s.compare_pick(end, revision.clone()))
         .child(text(title).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate())
         .child(text(detail).font(ty::FIGURE).color(c.ink_muted))
@@ -477,6 +517,9 @@ fn entry_row(s: &State, compare: &Compare, at: usize, entry: &Entry, rail: bool)
                 .press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .motion(motion::FAST)
+                .role("button")
+                .focusable(true)
+                .preserve_focus_on_press(true)
                 .label(format!("{} {}: {}", entry.status.word(), entry.name, entry.headline))
                 .on_press(move |s: &mut State| s.compare_focus(at, true))
                 .child(chip(s, entry.status))
@@ -550,6 +593,10 @@ fn pins_list(s: &State, compare: &Compare, k: &Kit) -> El {
                     .press(c.pressed)
                     .cursor(Cursor::Pointer)
                     .motion(motion::FAST)
+                    .role("button")
+                    .label(format!("Review pin {id}: {}", pin.note))
+                    .focusable(true)
+                    .preserve_focus_on_press(true)
                     .on_press(move |s: &mut State| s.compare_pin_show(id))
                     .child(pin_dot(c, pin, 18.0))
                     .child(

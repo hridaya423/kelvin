@@ -1,4 +1,4 @@
-use rune::{Cursor, Drag, El, Phase, PointerEvent, Tx, el, row};
+use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, PointerEvent, Tx, el, row};
 
 use super::super::open::Opening;
 use super::super::{BOARD, SHEET, State, View, stage, tools};
@@ -6,6 +6,7 @@ use crate::theme::{motion, radius, size, space, stroke};
 
 pub const DIVIDER: f32 = 9.0;
 const NARROWEST: f32 = 0.18;
+const NUDGE: f32 = 0.05;
 const SYNC_TOP: f32 = super::super::board_strip::BOTTOM + 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,6 +114,23 @@ fn pane(s: &State, view: View, share: Option<f32>) -> El {
     body.children(sync.map(|badge| row().key("sync-row").pin(Some(space::EDGE), Some(SYNC_TOP), Some(space::EDGE), None).justify_center().child(badge)))
 }
 
+fn divider_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
+        return false;
+    }
+    let share = s.workspace.split.sheet_share;
+    let next = match &event.key {
+        Key::Left => share - NUDGE,
+        Key::Right => share + NUDGE,
+        Key::Enter => 0.5,
+        Key::Text(text) if text == " " => 0.5,
+        _ => return false,
+    };
+    s.workspace.split.sheet_share = next.clamp(NARROWEST, 1.0 - NARROWEST);
+    tx.instant();
+    true
+}
+
 fn divider(s: &State) -> El {
     let c = &s.theme.c;
     let line = || el().w(stroke::HAIRLINE).grow(1.0).fill(c.rule);
@@ -124,8 +142,12 @@ fn divider(s: &State) -> El {
         .gap(space::STRIP_GAP)
         .role("separator")
         .label("Split divider")
-        .help("Drag to resize, double-click to share evenly")
+        .help("Drag or use the arrow keys to resize; double-click or press Enter to share evenly")
         .cursor(Cursor::ResizeColumn)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, c.accent)
+        .preserve_focus_on_press(true)
+        .on_key(divider_key)
         .hover(c.hover)
         .press(c.pressed)
         .motion(motion::FAST)

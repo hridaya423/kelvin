@@ -74,6 +74,8 @@ mod view_control_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
+mod keyboard_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;

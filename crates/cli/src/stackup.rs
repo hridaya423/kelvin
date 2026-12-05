@@ -146,7 +146,7 @@ fn table(preset: &Preset, planes: &[usize], gap: i32) -> String {
         text.push_str(&format!("  {:<8} no widths: an inner layer needs a plane above and below it\n", preset.layer(index).name()));
     }
     if asymmetric {
-        text.push_str("  * off centre: the pair widths combine two centred solutions, as KiCad does for a single\n    stripline; confirm them with the house before ordering controlled impedance.\n");
+        text.push_str("  * off centre: KiCad's tuning calculator takes a pair as centred between its planes, and so do\n    these widths; confirm them with the house before ordering controlled impedance.\n");
     }
     text
 }

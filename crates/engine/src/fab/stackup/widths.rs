@@ -88,11 +88,8 @@ fn stripline_single(above: f64, below: f64, copper: f64, epsilon_r: f64) -> Opti
 }
 
 fn stripline_pair(above: f64, below: f64, copper: f64, epsilon_r: f64, gap: f64, width: f64) -> f64 {
-    let centred = |distance: f64| {
-        let input = CoupledStriplineInput { epsilon_r, substrate_height_m: 2.0 * distance + copper, conductor_thickness_m: copper, width_m: width, spacing_m: gap, ..CoupledStriplineInput::default() };
-        coupled_stripline::analyse(&input).z_diff_ohm
-    };
-    2.0 / (1.0 / centred(above) + 1.0 / centred(below))
+    let input = CoupledStriplineInput { epsilon_r, substrate_height_m: above + copper + below, conductor_thickness_m: copper, width_m: width, spacing_m: gap, ..CoupledStriplineInput::default() };
+    coupled_stripline::analyse(&input).z_diff_ohm
 }
 
 fn stripline_differential(above: f64, below: f64, copper: f64, epsilon_r: f64, gap: f64, ohm: f64) -> Option<i32> {

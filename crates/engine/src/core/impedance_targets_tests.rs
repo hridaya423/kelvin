@@ -278,3 +278,56 @@ fn a_pair_on_an_off_centre_stripline_reads_its_target_in_the_hud() {
     let rows = checked(&engine, &report, &planes.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(rows.iter().any(|row| row.1 == "In2.Cu"), "{rows:?} {report}");
 }
+
+fn preset_of(board: &crate::pcb::board::Board) -> &'static crate::fab::stackup::Preset {
+    use crate::fab::house::House;
+    use crate::fab::stackup::{Dielectric, Preset};
+    use crate::pcb::setup::StackupItemType;
+    let items = crate::pcb::board_stackup::board_stackup(board).items;
+    let copper: Vec<i32> = items.iter().filter(|item| item.item_type == StackupItemType::Copper).map(|item| item.sublayers[0].thickness).collect();
+    let between: Vec<Dielectric> = items
+        .iter()
+        .filter(|item| item.item_type == StackupItemType::Dielectric)
+        .map(|item| {
+            let thickness: i32 = item.sublayers.iter().map(|layer| layer.thickness).sum();
+            let weighted: f64 = item.sublayers.iter().map(|layer| f64::from(layer.thickness) * layer.epsilon_r).sum();
+            Dielectric { core: item.type_name == "core", material: "board", thickness, epsilon_r: weighted / f64::from(thickness) }
+        })
+        .collect();
+    Box::leak(Box::new(Preset {
+        id: "board",
+        name: "board",
+        house: House::Jlcpcb,
+        copper: Box::leak(copper.into_boxed_slice()),
+        between: Box::leak(between.into_boxed_slice()),
+        mask: None,
+        finish: None,
+        source: "",
+        note: "",
+    }))
+}
+
+#[test]
+fn the_stackup_table_gives_the_off_centre_pair_widths_of_the_targets_on_vme_wren() {
+    let mut engine = demo("vme-wren", "vme-wren.kicad_pro");
+    let applied = engine.apply_batch(&[call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 90, "type": "differential" }] }))]).unwrap();
+    let report = applied.output.last().cloned().unwrap();
+    let rows = report["targets"][0]["layers"].as_array().unwrap().clone();
+    let gap = rows[0]["diff_pair_gap"].as_i64().unwrap() as i32;
+    let board = engine.design().pcb();
+    let stack = copper(board);
+    let planes: Vec<usize> = planes_of(&report, "planes").iter().map(|name| stack.iter().position(|layer| layer.name() == *name).unwrap()).collect();
+    let table = crate::fab::stackup::widths(preset_of(board), &planes, gap);
+    let mut compared = 0;
+    for row in rows.iter().filter(|row| !matches!(row["signal_layer"].as_str(), Some("F.Cu" | "B.Cu"))) {
+        let index = stack.iter().position(|layer| layer.name() == row["signal_layer"].as_str().unwrap()).unwrap();
+        let listed = table.iter().find(|layer| layer.index == index).expect("the table has the layer");
+        let crate::fab::stackup::Line::Stripline { height_above, height_below, .. } = listed.line else { panic!("{:?}", listed.line) };
+        assert_ne!(height_above, height_below, "an off-centre stripline");
+        let from_table = listed.differential[0].width.expect("a 90 ohm pair width");
+        let target = row["width"].as_i64().unwrap() as f64;
+        assert!((f64::from(from_table) - target).abs() / target < 0.02, "{}: table {from_table}, targets {target}", row["signal_layer"]);
+        compared += 1;
+    }
+    assert_eq!(compared, 4);
+}

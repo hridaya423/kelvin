@@ -12,7 +12,7 @@ use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
 use kelvin_render::model3d::turntable::turntable_camera;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
-use rune::{El, row, text};
+use rune::{El, el, row, text};
 use serde_json::{Value, json};
 
 use super::Viewer3d;
@@ -134,11 +134,12 @@ pub struct Capture {
     seen: u32,
     result: Option<Receiver<Taken>>,
     blocks: bool,
+    clearance: f32,
 }
 
 impl Capture {
     fn waiting(shot: Shot) -> Capture {
-        Capture { shot, watch: Watch::default(), seen: 0, result: None, blocks: false }
+        Capture { shot, watch: Watch::default(), seen: 0, result: None, blocks: false, clearance: 0.0 }
     }
 }
 
@@ -413,7 +414,7 @@ impl State {
                 return false;
             }
             match self.launch_studio_capture(shot) {
-                Launch::Started(result, watch) => self.viewer3d.capture = Some(Capture { shot, watch, seen: 0, result: Some(result), blocks: rune::is_headless() }),
+                Launch::Started(result, watch) => self.viewer3d.capture = Some(Capture { shot, watch, seen: 0, result: Some(result), blocks: rune::is_headless(), clearance: 0.0 }),
                 Launch::Wait => return false,
                 Launch::Failed(reason) => {
                     self.viewer3d.capture = None;
@@ -422,13 +423,15 @@ impl State {
             }
             return true;
         }
+        let clearance = clear_of_navigator(self);
         let Some(capture) = &mut self.viewer3d.capture else { return false };
+        let moved = std::mem::replace(&mut capture.clearance, clearance) != clearance;
         let Some(result) = &capture.result else { return false };
         let received = if capture.blocks { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
         let outcome = match received {
             Err(TryRecvError::Empty) => {
                 let done = capture.watch.done();
-                return std::mem::replace(&mut capture.seen, done) != done;
+                return (std::mem::replace(&mut capture.seen, done) != done) | moved;
             }
             Err(TryRecvError::Disconnected) => Err("The capture stopped before it finished.".to_owned()),
             Ok(outcome) => outcome,
@@ -447,7 +450,7 @@ impl State {
         let (send, result) = channel();
         std::mem::forget(send);
         let watch = Watch { done: Arc::new(AtomicU32::new(done)), cancel: Arc::new(AtomicBool::new(cancelling)), waker: None };
-        self.viewer3d.capture = Some(Capture { shot, watch, seen: done, result: Some(result), blocks: false });
+        self.viewer3d.capture = Some(Capture { shot, watch, seen: done, result: Some(result), blocks: false, clearance: 0.0 });
     }
 }
 
@@ -475,7 +478,17 @@ pub(super) fn progress(s: &State) -> Option<El> {
         .child(text(words).font(ty::FIGURE).color(c.ink).min_w(sizes::COLUMN_XL))
         .child(bar)
         .child(cancel);
-    Some(row().key("studio-capture-place").pin(Some(0.0), None, Some(0.0), Some(space::EDGE + space::CONTROL + space::BUTTON_GAP)).justify_center().child(content))
+    let place = row().key("studio-capture-place").pin(Some(0.0), None, Some(0.0), Some(space::EDGE + space::CONTROL + space::BUTTON_GAP));
+    Some(place.child(el().grow(1.0).min_w(clear_of_navigator(s))).child(content).child(el().grow(1.0).min_w(space::EDGE)))
+}
+
+fn clear_of_navigator(s: &State) -> f32 {
+    let viewer = &s.viewer3d;
+    if !viewer.cfg.render_show_navigator || viewer.cfg.render_engine != 0 {
+        return space::EDGE;
+    }
+    let panel = if viewer.panel_shown() { space::EDGE + super::appearance::WIDTH + space::EDGE } else { 0.0 };
+    panel + viewer.camera.window_size[1] as f32 / 8.0 / viewer.scale + space::BUTTON_GAP
 }
 
 #[cfg(test)]
@@ -535,11 +548,10 @@ mod tests {
         cancel.join().unwrap();
     }
 
-    #[test]
-    fn the_keyboard_alone_cancels_a_running_capture() {
-        let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+    fn capturing_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<State> {
+        let mut rt = crate::shell::layout_tests::runtime(width, height);
         rt.update(|s: &mut State, _| {
-            let path = crate::test_ref::demo_for("capture-keys", "pic_programmer/pic_programmer.kicad_pro");
+            let path = crate::test_ref::demo_for(owner, "pic_programmer/pic_programmer.kicad_pro");
             s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
             s.manager.shown = false;
             s.run(crate::shell::keymap::Action::View3d);
@@ -554,6 +566,29 @@ mod tests {
             rt.frame(1.0 / 60.0);
             std::thread::sleep(Duration::from_millis(10));
         }
+        rt
+    }
+
+    #[test]
+    fn the_capture_pill_stays_clear_of_the_axis_navigator() {
+        let mut rt = capturing_in_a_window("capture-navigator", 960.0, 640.0);
+        rt.update(|s: &mut State, _| {
+            s.viewer3d.scale = 2.0;
+            s.viewer3d.camera.set_cur_window_size([1392, 1224]);
+            assert!(s.take_studio_capture(), "a resized view moves the pill without a new frame of the capture");
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let pill = rt.elements().iter().find(|e| e.key.as_deref() == Some("studio-capture")).expect("the capture pill").rect;
+        let navigator_right = 12.0 + super::super::appearance::WIDTH + 12.0 + 1224.0 / 8.0 / 2.0;
+        assert!(pill[0] >= navigator_right, "the pill starts at {} and the navigator ends at {navigator_right}", pill[0]);
+        assert!(pill[0] + pill[2] <= 960.0, "the pill ends at {}", pill[0] + pill[2]);
+    }
+
+    #[test]
+    fn the_keyboard_alone_cancels_a_running_capture() {
+        let mut rt = capturing_in_a_window("capture-keys", 1440.0, 900.0);
         crate::shell::layout_tests::tab_and_return(&mut rt, "studio-capture-cancel");
         assert!(rt.state.viewer3d.capture.as_ref().is_some_and(|capture| capture.watch.cancelled()));
     }

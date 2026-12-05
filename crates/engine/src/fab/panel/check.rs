@@ -69,14 +69,17 @@ fn overhangs(plan: &Plan, prepared: &[Prepared], problems: &mut Vec<Problem>) {
             let into_board = plan.placements.iter().enumerate().find(|(other, neighbour)| *other != index && meets(&neighbour.bbox, &neighbour.outline));
             let into_rail = plan.frame.iter().any(|rect| meets(rect, &rectangle_set(rect)));
             let into_tab = plan.tabs.iter().any(|tab| meets(&tab.rect, &rectangle_set(&tab.rect)));
+            let own = placement.bbox;
+            let past = (own.left() - reach.left()).max(own.top() - reach.top()).max(reach.right() - own.right()).max(reach.bottom() - own.bottom());
             let who = format!("{} of board {}", overhang.label, index + 1);
+            let past = format!("by {} mm", millimetres(past.into()));
             let at = Some(reach.center());
             if let Some((other, _)) = into_board {
-                problems.push(Problem { weight: Weight::Fail, text: format!("{who} overhangs into board {}", other + 1), at });
+                problems.push(Problem { weight: Weight::Fail, text: format!("{who} overhangs into board {} {past}", other + 1), at });
             } else if into_rail {
-                problems.push(Problem { weight: Weight::Fail, text: format!("{who} overhangs into a rail"), at });
+                problems.push(Problem { weight: Weight::Fail, text: format!("{who} overhangs into a rail {past}"), at });
             } else if into_tab {
-                problems.push(Problem { weight: Weight::Warn, text: format!("{who} overhangs a tab"), at });
+                problems.push(Problem { weight: Weight::Warn, text: format!("{who} overhangs a tab {past}"), at });
             }
         }
     }

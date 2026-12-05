@@ -28,7 +28,12 @@ const checks = !report.drc ? ["DRC was not run"] : [
 ];
 const size = report.size.map((side) => Number(toMm(side).toFixed(2)));
 return {
-  summary: [`Panel of ${size[0]} x ${size[1]} mm`, ...checks, ...failed.map((problem) => problem.text), ...report.notes],
+  summary: [
+    `Panel of ${size[0]} x ${size[1]} mm${failed.length === 0 ? "" : `, ${failed.length} ${failed.length === 1 ? "error" : "errors"}: ${failed[0].text}`}`,
+    ...checks,
+    ...failed.slice(1).map((problem) => problem.text),
+    ...report.notes,
+  ],
   board: report.board,
   files: report.files,
   size_mm: report.size.map((side) => Number(toMm(side).toFixed(3))),

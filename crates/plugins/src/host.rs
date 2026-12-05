@@ -157,15 +157,15 @@ impl Host<'_> {
             }
             "find" => {
                 permissions.require(facade::find_needs(&args), "kelvin.find")?;
-                facade::find(self.engine, args)
+                facade::find(self.engine, facade::lengths("kelvin.find", args)?)
             }
             "near" => {
                 permissions.require(Permission::BoardRead, "kelvin.near")?;
-                facade::near(self.engine, parse(op, args)?)
+                facade::near(self.engine, parse(op, facade::lengths("kelvin.near", args)?)?)
             }
             "drc_local" => {
                 permissions.require(Permission::BoardRead, "kelvin.drc.local")?;
-                facade::drc_local(self.engine, parse(op, args)?)
+                facade::drc_local(self.engine, parse(op, facade::lengths("kelvin.drc.local", args)?)?)
             }
             "stitch_plan" => {
                 permissions.require(Permission::BoardRead, "kelvin.board.stitchPlan")?;
@@ -280,10 +280,14 @@ impl Host<'_> {
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
         }
-        let args = if query.args.is_null() { json!({}) } else { query.args };
-        self.engine.query(op.name, &args).map_err(|error| {
-            Failure::new("query failed", op.name, error.to_string(), format!("kelvin.help({:?}) lists the arguments", op.name))
-        })
+        let given = if query.args.is_null() { json!({}) } else { query.args };
+        let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;
+        let value = self.engine.query(op.name, &args).map_err(|error| {
+            let cause = error.to_string();
+            let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
+            Failure::new("query failed", op.name, cause, hint)
+        })?;
+        Ok(kelvin_engine::ax::answer(op.name, &args, value))
     }
 
     fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {
@@ -313,17 +317,20 @@ impl Host<'_> {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
+        let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
         let mark = self.state.draft.mark();
         let old = self.engine.design().board.as_ref().map(|(_, board)| board.clone());
-        let applied = self.engine.extend_draft(&mut self.state.draft, &apply.calls).map_err(|error| {
-            let hint = match &error.error {
+        let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {
+            let cause = error.error.to_string();
+            let given = apply.calls.get(error.index).map_or(&Value::Null, |call| &call.args);
+            let hint = argument_hint(&cause, given).unwrap_or_else(|| match &error.error {
                 kelvin_engine::core::CommandError::Argument { .. } => format!("kelvin.help({:?}) lists the arguments", error.command),
                 kelvin_engine::core::CommandError::UnknownItem(_) => "ids come from kelvin.footprints(), kelvin.items() or the diff of an earlier apply".to_string(),
                 _ => String::new(),
-            };
-            Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), error.error.to_string(), hint)
+            });
+            Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), cause, hint)
         })?;
-        let warnings = old.map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(&old, self.engine, &applied.diff, &apply.calls));
+        let warnings = old.map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(&old, self.engine, &applied.diff, &calls));
         if apply.preview {
             self.engine.rewind_draft(&mut self.state.draft, mark);
         } else if let Err(denied) = self.state.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
@@ -364,6 +371,23 @@ impl Host<'_> {
             .collect();
         Ok(json!({ "closed": closed, "polygons": polygons }))
     }
+}
+
+fn script_failure(error: kelvin_engine::ax::AxError, call: &str) -> Failure {
+    let fault = serde_json::to_value(error.error).ok().and_then(|fault| fault.as_str().map(str::to_owned)).unwrap_or_else(|| "bad argument".to_owned());
+    Failure::new(&fault, error.target.unwrap_or_else(|| call.to_owned()), error.cause, error.hint)
+}
+
+fn argument_hint(cause: &str, args: &Value) -> Option<String> {
+    if cause.contains("expected an integer, found") && cause.rsplit("found ").next().is_some_and(|found| found.contains('.')) {
+        return Some("kelvin.query takes lengths and positions in integer nanometres: write mm(117.5), not 117.5".to_string());
+    }
+    if !(cause.contains("is not a UUID") || cause.contains("no item has id")) {
+        return None;
+    }
+    let is_uuid = |text: &str| text.len() == 36 && text.bytes().filter(|&b| b == b'-').count() == 4;
+    let named = args.as_object()?.values().flat_map(|value| value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])).find_map(|value| value.as_str().filter(|text| !is_uuid(text)).map(str::to_string))?;
+    Some(format!("ids are UUIDs, not references or prefixed names: kelvin.footprint({named:?}).id gives a footprint's id, kelvin.items({{kind, box}}) any item's"))
 }
 
 fn help(name: &str) -> Result<Value, Failure> {

@@ -55,7 +55,7 @@ impl Kind {
 
     pub fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
-            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "rot", "pads", "dnp", "id"]),
+            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2"]),
             Kind::Symbol => (&["ref", "value", "sheet"], &["lib", "x", "y", "unit", "dnp", "id"]),
             Kind::Pad => (&["pad", "net", "x", "y"], &["type", "layers", "id"]),
             Kind::Net => (&["net", "pads", "unrouted"], &["class", "tracks", "vias", "length"]),
@@ -502,6 +502,10 @@ fn parts(board: &Board, names: &Names, filter: &Filter) -> Vec<Candidate> {
                 ("pads", Cell::Count(footprint.pads.len())),
                 ("dnp", Cell::Flag(footprint.is_dnp())),
                 ("id", Cell::Text(footprint.uuid.to_string())),
+                ("x1", Cell::Number(mm(bbox.left().into()))),
+                ("y1", Cell::Number(mm(bbox.top().into()))),
+                ("x2", Cell::Number(mm(bbox.right().into()))),
+                ("y2", Cell::Number(mm(bbox.bottom().into()))),
             ];
             Some(Candidate { distance, uuid: footprint.uuid, part: Some(index), net: None, row })
         })

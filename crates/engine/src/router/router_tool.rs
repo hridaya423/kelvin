@@ -23,6 +23,7 @@ use crate::project::project_file::ProjectFile;
 use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
 use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, SOLID_T, VIA_T};
 use super::pns_drag_algo::DragAlgo;
+use super::pns_placement_algo::Placer;
 use super::pns_itemset::ItemSet;
 use super::pns_link_holder::LinkHolder;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
@@ -517,6 +518,17 @@ impl RouterTool {
             }
             on_track_via_size_changed(iface, router, state);
             iface.size_choice().describe()
+        })
+    }
+
+    pub fn pair_head_fixable(&mut self) -> bool {
+        self.with(|_, router, _| matches!(router.placer(), Some(Placer::DiffPair(placer)) if placer.head_fixable()))
+    }
+
+    pub fn pair_fixed_end(&mut self) -> Option<(V2, V2)> {
+        self.with(|_, router, _| match router.placer() {
+            Some(Placer::DiffPair(placer)) => placer.fixed_end(),
+            _ => None,
         })
     }
 

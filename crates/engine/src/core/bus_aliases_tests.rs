@@ -73,7 +73,7 @@ fn a_save_without_a_project_drops_the_bus_aliases_as_kicad_does_and_its_warning_
     let dir = copy_fixture("noproject-save");
     fs::remove_file(dir.join("alias.kicad_pro")).unwrap();
     let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
-    assert_eq!(engine.save_drops_bus_aliases(), ["ADDR", "DATA"], "a KiCad 9 sheet is rewritten on the save");
+    assert_eq!(engine.save_drops_bus_aliases(super::Editor::Board), ["ADDR", "DATA"], "a KiCad 9 sheet is rewritten on the save");
     let written = engine.save().unwrap();
     let warning = engine.save_warning(&written).expect("the save warns");
     assert!(warning.contains("2 bus aliases (ADDR, DATA)") && warning.contains(super::CREATE_PROJECT_CALL), "{warning}");
@@ -96,7 +96,7 @@ fn project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_an
     let create = Call { command: super::CREATE_PROJECT_CALL.into(), args: json!({}) };
     let applied = engine.apply_batch(std::slice::from_ref(&create)).unwrap();
     assert_eq!(applied.output, [json!({ "written": ["alias.kicad_pro", "alias.kicad_prl"] })]);
-    assert!(engine.project.is_some() && engine.save_drops_bus_aliases().is_empty(), "the project is open after the command");
+    assert!(engine.project.is_some() && engine.save_drops_bus_aliases(super::Editor::Board).is_empty(), "the project is open after the command");
     let project: Value = serde_json::from_str(&fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
     assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     assert_eq!(project["meta"], json!({ "filename": "alias.kicad_pro", "version": 3 }));

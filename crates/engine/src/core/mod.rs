@@ -55,6 +55,8 @@ mod sch_symbol_editor;
 #[cfg(test)]
 mod board_project_tests;
 #[cfg(test)]
+mod save_tests;
+#[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
@@ -181,10 +183,11 @@ mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
+mod pcb_route_pair;
 mod route_loans;
 mod route_steps;
 mod save;
-pub use save::LaterWrites;
+pub use save::{Editor, LaterWrites};
 pub mod pcb_transform;
 pub mod project;
 mod project_import;

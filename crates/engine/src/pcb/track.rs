@@ -84,7 +84,7 @@ impl BoardTrack {
         }
     }
 
-    fn net(&self) -> i32 {
+    pub fn net(&self) -> i32 {
         match self {
             BoardTrack::Track(track) => track.net,
             BoardTrack::Via(via) => via.net,

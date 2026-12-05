@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 pub use picture::{Drawing, Picture, RenderArgs, Views};
 pub use reply::{Format, Out, Syntax, format_of, parse};
-pub use surface::{TOOLS, ToolDef};
+pub use surface::{SCRIPTED, TOOLS, ToolDef};
 
 const DEFAULT_SEARCH_LIMIT: usize = 8;
 const AROUND_LIMIT: usize = 10;
@@ -165,7 +165,7 @@ fn summary(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
 }
 
 fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
-    let query: Query = parse("find", args)?;
+    let query: Query = parse("find", facade::facade_lengths(args)?)?;
     let ax = engine.ax();
     let only_near = Query { near: None, radius: None, limit: None, ..query.clone() } == Query::default();
     if let (Some(place), true) = (&query.near, only_near) {
@@ -177,7 +177,7 @@ fn find(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
 }
 
 fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
-    let args: CheckArgs = parse("check", args)?;
+    let args: CheckArgs = parse("check", facade::facade_lengths(args)?)?;
     let job = engine.ax().check(&args)?;
     let pages: Vec<String> = match (out.syntax, &engine.design().schematic) {
         (Syntax::Shell, Some(schematic)) => schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect(),
@@ -271,6 +271,7 @@ fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
         CommandError::Argument { name, reason } => AxError::argument(&name, reason, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("detail", true)),
         other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
     })?;
+    let value = facade::answer(&args.name, &resolved, value);
     let limit = args.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
     let (value, cut) = trimmed(value, limit);
     let next = if cut { vec![Hint::new("query", "the same query with a higher limit").arg("name", args.name.as_str()).arg("args", given).arg("limit", limit * 4)] } else { Vec::new() };
@@ -313,19 +314,26 @@ struct SearchArgs {
     detail: bool,
 }
 
+const DETAIL_HITS: usize = 3;
+const DETAIL_HITS_MOST: usize = 6;
+const DETAIL_BYTES_PER_HIT: usize = 500;
+const DETAIL_ENVELOPE_BYTES: usize = 100;
+
 #[derive(Serialize)]
 struct Searched {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
-    results: Vec<Found>,
+    results: Vec<String>,
 }
 
 #[derive(Serialize)]
-struct Found {
+struct Explained {
     name: String,
     via: &'static str,
     about: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    args: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -333,11 +341,71 @@ struct Detailed {
     matches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     showing: Option<String>,
-    results: Vec<Doc>,
+    results: Vec<Explained>,
 }
 
 fn first_sentence(text: &str) -> &str {
     text.find(". ").map_or(text, |end| &text[..=end])
+}
+
+const GIST_CHARS: usize = 100;
+
+fn gist(about: &str) -> String {
+    let sentence = first_sentence(about).trim_end_matches('.');
+    let quoted = |at: usize| sentence[..at].matches('"').count() % 2 == 1 || sentence[..at].matches('{').count() > sentence[..at].matches('}').count();
+    let end = [", as KiCad", " as KiCad", ": "].iter().flat_map(|cut| sentence.match_indices(cut)).map(|(at, _)| at).filter(|&at| !quoted(at)).min().unwrap_or(sentence.len());
+    let short = &sentence[..end];
+    if short.chars().count() <= GIST_CHARS {
+        return format!("{short}.");
+    }
+    let cut: String = short.chars().take(GIST_CHARS).collect();
+    format!("{}...", cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head))
+}
+
+const SIGNATURE_OPTIONALS: usize = 6;
+
+fn signature(doc: &Doc) -> String {
+    if doc.args.is_empty() {
+        return doc.name.clone();
+    }
+    let required = doc.args.iter().filter(|arg| arg.need == "required").map(|arg| format!("{}: {}", arg.name, arg.kind));
+    let optional: Vec<&str> = doc.args.iter().filter(|arg| arg.need != "required").map(|arg| arg.name.as_str()).collect();
+    let mut args: Vec<String> = required.chain(optional.iter().take(SIGNATURE_OPTIONALS).map(|name| format!("{name}?"))).collect();
+    if optional.len() > SIGNATURE_OPTIONALS {
+        args.push(format!("+{} more", optional.len() - SIGNATURE_OPTIONALS));
+    }
+    format!("{}({})", doc.name, args.join(", "))
+}
+
+fn explained(doc: &Doc) -> Explained {
+    let args = doc
+        .args
+        .iter()
+        .map(|arg| {
+            let default = if arg.need == "has default" { arg.about.rsplit_once(" Default ").map(|(_, default)| format!(" Default {default}")).unwrap_or_default() } else { String::new() };
+            let optional = if arg.need == "required" { "" } else { "?" };
+            format!("{}{optional}: {}. {}{default}", arg.name, arg.kind, gist(&arg.about))
+        })
+        .collect();
+    let about = if doc.args.is_empty() { doc.about.clone() } else { first_sentence(&doc.about).to_owned() };
+    Explained { name: doc.name.clone(), via: doc.via, about, args }
+}
+
+fn compact(doc: &Doc) -> Explained {
+    Explained { name: doc.name.clone(), via: doc.via, about: gist(&doc.about), args: vec![format!("{}; search {:?} explains each argument", signature(doc), doc.name)] }
+}
+
+fn within_detail_budget(docs: &[&Doc], needs: usize) -> Vec<Explained> {
+    let hits = needs.clamp(DETAIL_HITS, DETAIL_HITS_MOST);
+    let budget = hits * DETAIL_BYTES_PER_HIT - DETAIL_ENVELOPE_BYTES;
+    let size = |one: &Explained| serde_json::to_string(one).map_or(0, |text| text.len());
+    let docs = &docs[..hits.min(docs.len())];
+    let mut kept: Vec<(Explained, bool)> = docs.iter().map(|doc| (explained(doc), false)).collect();
+    while kept.iter().map(|(one, _)| size(one)).sum::<usize>() > budget {
+        let Some(largest) = kept.iter().enumerate().filter(|(_, (_, compacted))| !compacted).max_by_key(|(_, (one, _))| size(one)).map(|(index, _)| index) else { break };
+        kept[largest] = (compact(docs[largest]), true);
+    }
+    kept.into_iter().map(|(one, _)| one).collect()
 }
 
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
@@ -350,34 +418,49 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
     if matches == 0 {
         return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
     }
-    let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
-    let exact = results.iter().find(|doc| doc.name == args.query.trim()).copied();
-    match (args.detail, exact) {
-        (false, Some(doc)) => return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![doc.clone()] }, &[]))),
-        (true, _) => return Ok(Reply::text(out.text(&Detailed { matches, showing, results: results.into_iter().cloned().collect() }, &[]))),
-        (false, None) => {}
+    if let Some(doc) = results.iter().find(|doc| doc.name == args.query.trim()) {
+        return Ok(Reply::text(out.text(&Detailed { matches: 1, showing: None, results: vec![explained(doc)] }, &[])));
     }
+    if args.detail {
+        let needs = args.query.split([';', ',']).filter(|need| !need.trim().is_empty()).count();
+        let results = within_detail_budget(&results, needs);
+        let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
+        return Ok(Reply::text(out.text(&Detailed { matches, showing, results }, &[])));
+    }
+    let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
     let first = results[0].name.clone();
-    let results = results.into_iter().map(|doc| Found { name: doc.name.clone(), via: doc.via, about: first_sentence(&doc.about).to_owned() }).collect();
+    let lines = results.iter().map(|doc| format!("{} [{}] {}", signature(doc), doc.via, gist(&doc.about))).collect();
     let next = vec![Hint::new("search", "the arguments of one of them").arg("query", first)];
-    Ok(Reply::text(out.text(&Searched { matches, showing, results }, &next)))
+    Ok(Reply::text(out.text(&Searched { matches, showing, results: lines }, &next)))
 }
 
 #[derive(Serialize)]
 struct Saved {
     written: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    upgraded: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
+}
+
+fn older_schematic_format(engine: &Engine) -> Option<i32> {
+    let schematic = engine.design().schematic.as_ref()?;
+    let version = schematic.screens[schematic.top_levels[0].screen].screen.version;
+    (version < kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION).then_some(version)
 }
 
 fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     parse::<NoArgs>("save", args)?;
+    let older = older_schematic_format(engine);
     let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let upgraded = older.filter(|_| written.iter().any(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))).map(|version| {
+        format!("the schematic was in the older file format {version}; as in KiCad 10, a changed schematic writes every sheet in format {}", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
+    });
     let warning = engine.save_warning(&written);
     let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    Ok(Reply::text(out.text(&Saved { written, warning }, &next)))
+    Ok(Reply::text(out.text(&Saved { written, upgraded, warning }, &next)))
 }
 
 #[derive(Deserialize)]

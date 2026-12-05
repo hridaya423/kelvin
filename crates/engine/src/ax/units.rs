@@ -12,7 +12,7 @@ pub enum Measure {
     Raw,
 }
 
-const SCH_NM: f64 = 100.0;
+pub const SCH_NM: i64 = 100;
 const LARGEST_MM: f64 = 10_000.0;
 
 const LENGTH_WORDS: [&str; 23] = [
@@ -61,41 +61,32 @@ pub fn measure(command_text: &str, arg: &ArgDef, schematic: bool) -> Measure {
 pub fn doc_kind(measure: Measure, kind: ArgKind) -> Option<&'static str> {
     Some(match (measure, kind) {
         (Measure::Raw, _) => return None,
-        (_, ArgKind::Integer) => "length",
-        (_, ArgKind::Point) => "[x,y] length",
-        (_, ArgKind::Points) => "[x,y][] length",
-        (_, ArgKind::Box) => "[x1,y1,x2,y2] length",
-        (_, ArgKind::Anchor) => "[x,y] length or \"REF:PIN\"",
+        (_, ArgKind::Integer) => "nm",
+        (_, ArgKind::Point) => "[x,y] nm",
+        (_, ArgKind::Points) => "[x,y][] nm",
+        (_, ArgKind::Box) => "[x1,y1,x2,y2] nm",
+        (_, ArgKind::Anchor) => "[x,y] nm or \"REF:PIN\"",
         (_, ArgKind::Anchors) => "anchor[]",
         _ => return None,
     })
 }
 
-fn units_of(measure: Measure, name: &str, mm: f64) -> Result<i64, AxError> {
-    if mm.abs() > LARGEST_MM {
-        return Err(AxError::argument(name, format!("{mm} mm is larger than any board; bare numbers are millimetres here"), "write a length with its unit, such as \"0.25mm\", \"10mil\" or \"250000nm\""));
-    }
-    Ok(match measure {
-        Measure::Sch => (mm * 1e6 / SCH_NM).round() as i64,
-        _ => (mm * 1e6).round() as i64,
-    })
-}
-
 pub fn length(measure: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
     match value {
-        Value::Number(number) => {
-            let mm = number.as_f64().ok_or_else(|| AxError::argument(name, "the number is out of range", "write a length in mm"))?;
-            Ok(Some(Value::from(units_of(measure, name, mm)?)))
-        }
         Value::String(text) => {
-            let nm = match text.trim().parse::<f64>() {
-                Ok(mm) => return Ok(Some(Value::from(units_of(measure, name, mm)?))),
-                Err(_) => nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write mm as a bare number, or a length with its unit such as \"2.54mm\", \"10mil\" or \"0.1in\""))?,
-            };
-            Ok(Some(Value::from(match measure {
-                Measure::Sch => (nm as f64 / SCH_NM).round() as i64,
-                _ => nm,
-            })))
+            let nm = nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write a whole number of nanometres, or a length with its unit such as \"2.54mm\", \"10mil\" or \"0.1in\""))?;
+            if nm.unsigned_abs() as f64 > LARGEST_MM * 1e6 {
+                return Err(AxError::argument(name, format!("{text} is larger than any board"), "write a length with its unit, such as \"0.25mm\""));
+            }
+            match measure {
+                Measure::Sch if nm % SCH_NM != 0 => Err(AxError::argument(
+                    name,
+                    format!("{text} is not a whole number of schematic units: a schematic stores lengths in steps of 100 nm"),
+                    format!("write a multiple of 100 nm, such as \"{}mm\"", (nm as f64 / SCH_NM as f64).round() * SCH_NM as f64 / 1e6),
+                )),
+                Measure::Sch => Ok(Some(Value::from(nm / SCH_NM))),
+                _ => Ok(Some(Value::from(nm))),
+            }
         }
         Value::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
@@ -105,6 +96,39 @@ pub fn length(measure: Measure, name: &str, value: &Value) -> Result<Option<Valu
             Ok(Some(Value::Array(out)))
         }
         _ => Ok(None),
+    }
+}
+
+pub fn facade_lengths(mut args: Value) -> Result<Value, AxError> {
+    let Some(fields) = args.as_object_mut() else { return Ok(args) };
+    for (name, value) in fields.iter_mut().filter(|(name, _)| matches!(name.as_str(), "near" | "place" | "radius" | "box")) {
+        match value {
+            Value::Array(items) => {
+                for item in items {
+                    *item = facade_mm(name, item)?;
+                }
+            }
+            Value::String(_) if name != "radius" => {}
+            other => *other = facade_mm(name, other)?,
+        }
+    }
+    Ok(args)
+}
+
+fn facade_mm(name: &str, value: &Value) -> Result<Value, AxError> {
+    let mm = match value {
+        Value::Number(number) => number.as_f64().unwrap_or(f64::INFINITY),
+        Value::String(text) => nm_of(text).ok_or_else(|| AxError::argument(name, format!("{text:?} is not a length"), "write millimetres, or a length with its unit such as \"87.63mm\""))? as f64 / 1e6,
+        _ => return Ok(value.clone()),
+    };
+    match value {
+        Value::Number(number) if mm.abs() > LARGEST_MM => Err(AxError::argument(
+            name,
+            format!("{number} mm is larger than any board: a number here is millimetres, and this one looks like nanometres from a read"),
+            format!("write toMm({number}) or \"{number}nm\""),
+        )),
+        _ if mm.abs() > LARGEST_MM => Err(AxError::argument(name, format!("{value} is larger than any board"), "write a length with its unit, such as \"87.63mm\"")),
+        _ => Ok(Value::from(mm)),
     }
 }
 
@@ -148,12 +172,14 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_number_is_millimetres() {
-        assert_eq!(length(Measure::Nm, "dx", &Value::from(1)).unwrap(), Some(Value::from(1_000_000)));
+    fn a_length_is_a_string_with_its_unit() {
+        assert_eq!(length(Measure::Nm, "dx", &Value::from(1)).unwrap(), None);
+        assert_eq!(length(Measure::Nm, "dx", &Value::from("250000nm")).unwrap(), Some(Value::from(250_000)));
+        assert!(length(Measure::Nm, "dx", &Value::from("2.54")).is_err());
+        assert!(length(Measure::Nm, "dx", &Value::from("20000mm")).is_err());
         assert_eq!(length(Measure::Nm, "dx", &Value::from("10mil")).unwrap(), Some(Value::from(254_000)));
         assert_eq!(length(Measure::Sch, "size", &Value::from("1.27mm")).unwrap(), Some(Value::from(12_700)));
         assert_eq!(length(Measure::Nm, "dx", &Value::from("1e-3mm")).unwrap(), Some(Value::from(1_000)));
-        assert!(length(Measure::Nm, "dx", &Value::from(2_540_000)).is_err());
         assert_eq!(raw_integer("count", &Value::from("3")).unwrap(), Some(Value::from(3)));
         assert!(raw_integer("count", &Value::from("3mm")).is_err());
     }

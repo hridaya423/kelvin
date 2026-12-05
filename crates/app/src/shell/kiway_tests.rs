@@ -154,6 +154,26 @@ fn the_save_mails_write_the_changed_documents_and_answer_success() {
 }
 
 #[test]
+fn a_save_mail_saves_as_the_frame_that_it_reaches_not_as_the_view_that_shows() {
+    let (directory, mut s) = super::dialog_tests::project_copy("save-mail-frame");
+    let sheets = ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"].map(|name| directory.join(name));
+    let read = || sheets.iter().map(|sheet| std::fs::read_to_string(sheet).unwrap()).collect::<Vec<_>>();
+    let before = read();
+    s.set_view(View::Schematic);
+    let mut payload = String::new();
+    s.express_mail(Frame::Board, Mail::PcbSave, &mut payload);
+    assert_eq!(payload, "success");
+    assert_eq!(read(), before, "pcbnew's save writes no sheet while the schematic shows");
+    s.set_view(View::Board);
+    let mut payload = String::new();
+    s.express_mail(Frame::Schematic, Mail::SchSave, &mut payload);
+    assert_eq!(payload, "success");
+    let version = format!("(version {})", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION);
+    assert!(read().iter().all(|sheet| sheet.contains(&version)), "eeschema's save writes every sheet in the current format while the board shows");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
     let mut s = opened(pic_path(), View::Schematic);
     let mut payload = String::new();

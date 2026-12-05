@@ -251,6 +251,14 @@ impl Args {
         }
     }
 
+    pub fn opt_anchors(&self, name: &str) -> &[Anchor] {
+        match self.get(name) {
+            Some(ArgValue::Anchors(anchors)) => anchors,
+            None => &[],
+            other => panic!("argument `{name}` is {other:?}, not a list of anchors"),
+        }
+    }
+
     pub fn anchor(&self, name: &str) -> &Anchor {
         self.opt_anchor(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
     }

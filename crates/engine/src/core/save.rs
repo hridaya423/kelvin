@@ -9,6 +9,12 @@ use crate::sch;
 
 use super::{DocId, EMPTY_DRAWING_SHEET_FILE, Engine, SaveError, draft, symbol_edit};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Editor {
+    Board,
+    Schematic,
+}
+
 impl Engine {
     fn save_allowed(&self) -> Result<(), SaveError> {
         match self.drafting.is_some() {
@@ -52,11 +58,17 @@ impl Engine {
     }
 
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
-        self.save_writing_board(true).map(|(written, _)| written)
+        self.save_writing_board(true, Editor::Board).map(|(written, _)| written)
     }
 
-    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
-        self.save_writing_board(false)
+    pub fn save_board_later(&mut self, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+        self.save_writing_board(false, editor)
+    }
+
+    pub(super) fn writes_every_sheet(&self, editor: Editor) -> bool {
+        let Some(schematic) = &self.design.schematic else { return false };
+        let older = schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION;
+        editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) || (older && self.design.board.is_none())
     }
 
     pub fn mark_unsaved(&mut self, doc: DocId) {
@@ -66,10 +78,10 @@ impl Engine {
         }
     }
 
-    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+    fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_allowed()?;
-        if let Some(schematic) = &self.design.schematic
-            && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
+        if self.writes_every_sheet(editor)
+            && let Some(schematic) = &self.design.schematic
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }

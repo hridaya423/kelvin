@@ -1,4 +1,4 @@
-use kelvin_engine::ax::{AxError, CheckArgs, DEFAULT_RADIUS_MM, Place, Query};
+use kelvin_engine::ax::{AxError, CheckArgs, DEFAULT_RADIUS_MM, Place, Query, facade_lengths};
 use kelvin_engine::core::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +40,10 @@ pub(crate) fn summary(engine: &Engine, args: SummaryOf) -> Result<Value, Failure
         Some(name) => ax.inspect(&name).map(|(facts, _)| plain(facts)).map_err(|error| failed("kelvin.summary", error)),
         None => Ok(plain(ax.summary())),
     }
+}
+
+pub(crate) fn lengths(target: &str, args: Value) -> Result<Value, Failure> {
+    facade_lengths(args).map_err(|error| failed(target, error))
 }
 
 pub(crate) fn find_needs(args: &Value) -> Permission {

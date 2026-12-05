@@ -1,16 +1,19 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (PlaceFootprint), pcbnew/load_select_footprint.cpp
 // (loadFootprint) and pcbnew/footprint_library_adapter.cpp (LoadFootprint, LoadFootprintWithOptionalNickname).
 
+use serde_json::json;
+
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
 use crate::library::footprint::FOOTPRINT_EXTENSION;
 use crate::library::{LibraryError, LibraryKind};
 use crate::pcb::footprint::{Footprint, LibId};
+use crate::pcb::text::FieldId;
 use crate::pcb::trigo::ANGLE_0;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::commands::CommandDef;
+use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_edit::reset_uuids;
@@ -25,10 +28,17 @@ pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     description: "Places a footprint from a library of the footprint library tables, as KiCad's Place Footprint does: \
                   new ids for the footprint and everything in it, no nets, on the front side, at orientation 0, at the \
                   given position. The footprint is named Nickname:Name; a name without a nickname takes the first \
-                  library, in nickname order, that holds it. The reference stays as the library has it, such as REF**.",
+                  library, in nickname order, that holds it. The reference stays as the library has it, such as REF**, \
+                  unless given. Reference, value, pad nets, orientation and side are then set as the footprint's and \
+                  pads' properties panels set them, in the same undo step.",
     args: &[
         ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required(),
         ArgDef::new("at", ArgKind::Point, "The position of the footprint's anchor, [x, y] in nanometres.").required(),
+        ArgDef::new("reference", ArgKind::Text, "The reference designator, such as C12."),
+        ArgDef::new("value", ArgKind::Text, "The value, such as 100nF."),
+        ArgDef::new("nets", ArgKind::Json, "Pad nets, {\"pad number\": \"net name\"}; each net is on the board already."),
+        ArgDef::new("orientation", ArgKind::Number, "The orientation in degrees."),
+        ArgDef::new("side", ArgKind::Text, "The side of the board.").values(&["front", "back"]),
     ],
     kicad_actions: &["pcbnew.EditorControl.placeFootprint"],
     run: place_footprint,
@@ -84,6 +94,23 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     for pad in &mut footprint.pads {
         pad.net = 0;
     }
+    for (id, name) in [(FieldId::Reference, "reference"), (FieldId::Value, "value")] {
+        if let (Some(text), Some(field)) = (args.opt_text(name), footprint.fields.iter_mut().find(|field| field.id == id)) {
+            field.text.base.text = text.to_string();
+        }
+    }
+    if let Some(nets) = args.opt_json("nets") {
+        let nets = nets.as_object().ok_or_else(|| CommandError::argument("nets", format!("expected {{\"pad number\": \"net name\"}}, found {nets}")))?;
+        for (number, net) in nets {
+            let net = net.as_str().ok_or_else(|| CommandError::argument("nets", format!("the net of pad {number} is {net}, not a net name")))?;
+            let code = design.pcb().find_net_by_name(net).ok_or_else(|| CommandError::argument("nets", format!("the board has no net {net:?}")))?;
+            let mut pads = footprint.pads.iter_mut().filter(|pad| pad.number == *number).peekable();
+            if pads.peek().is_none() {
+                return Err(CommandError::argument("nets", format!("{} has no pad {number}", args.text("footprint"))));
+            }
+            pads.for_each(|pad| pad.net = code);
+        }
+    }
     apply_default_settings(footprint, design.pcb(), commit.project(), style_flags(commit.project()));
     if footprint.is_flipped() {
         let position = footprint.pos;
@@ -91,7 +118,15 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
     let BoardItem::Footprint(footprint) = &mut item else { unreachable!("the item is a footprint") };
     set_footprint_orientation(footprint, ANGLE_0, context.max_error);
+    let id = footprint.uuid;
     let delta = at - footprint.pos;
     move_item(&mut item, delta);
-    commit.add(DocId::Board, Item::Board(item))
+    commit.add(DocId::Board, Item::Board(item))?;
+    if let Some(angle) = args.opt_number("orientation") {
+        set_item_property(commit, id, None, "Orientation", &json!(angle))?;
+    }
+    if args.opt_text("side") == Some("back") {
+        set_item_property(commit, id, None, "Layer", &json!("B.Cu"))?;
+    }
+    Ok(())
 }

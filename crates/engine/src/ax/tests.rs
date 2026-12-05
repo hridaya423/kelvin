@@ -251,6 +251,58 @@ fn the_rules_decide_where_a_scoped_check_runs() {
     assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }
 
+fn whole_project(project: &str) -> PathBuf {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
+    let dir = scratch(project);
+    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    dir.join(format!("{project}.kicad_pro"))
+}
+
+fn renamed(engine: &mut Engine, args: serde_json::Value) -> Result<Edited, AxError> {
+    edit(engine, &[Call { command: "field.set".into(), args }], false, Author::Agent { name: "test".into() })
+}
+
+#[test]
+fn a_reference_edit_on_a_shared_sheet_acts_on_the_named_instance() {
+    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
+    let sheet_of = |engine: &Engine, reference: &str| engine.ax().names().symbols(reference).unwrap()[0].sheet;
+    let (first, second) = (sheet_of(&engine, "R201"), sheet_of(&engine, "R301"));
+    assert_ne!(first, second, "R201 and R301 are one symbol on two sheets");
+    renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    let is_symbol = |engine: &Engine, reference: &str| engine.ax().names().is_symbol(reference);
+    assert!(is_symbol(&engine, "R399") && is_symbol(&engine, "R201") && !is_symbol(&engine, "R301"));
+    let uuid = engine.ax().names().symbols("R201").unwrap()[0].uuid;
+    let page = engine.design().schematic.as_ref().unwrap().hierarchy[second].page_number.clone();
+    renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R398", "page": page })).unwrap();
+    assert!(is_symbol(&engine, "R398") && is_symbol(&engine, "R201") && !is_symbol(&engine, "R399"));
+    let refused = renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R397", "page": "99" })).unwrap_err();
+    assert!(refused.cause.contains("page number"), "{refused:?}");
+}
+
+#[test]
+fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_instance() {
+    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
+    let path_of = |engine: &Engine, reference: &str| {
+        let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
+        engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
+    };
+    let (first, second) = (path_of(&engine, "R201"), path_of(&engine, "R301"));
+    let sheet_symbol = second.path.0.last().unwrap().to_string();
+    engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
+    assert_eq!(path_of(&engine, "R301").page_number, first.page_number, "both instances are on one page number");
+    renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    assert_eq!(path_of(&engine, "R399").path, second.path, "the named instance is renamed");
+    assert_eq!(path_of(&engine, "R201").path, first.path, "the other instance keeps its reference");
+    let uuid = engine.ax().names().symbols("R201").unwrap()[0].uuid;
+    let refused = renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R397", "page": first.page_number })).unwrap_err();
+    assert!(refused.cause.contains("sheet path") && refused.cause.contains(&second.path.as_string()), "{refused:?}");
+    renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R398", "page": second.path.as_string() })).unwrap();
+    assert_eq!(path_of(&engine, "R398").path, second.path);
+    assert_eq!(path_of(&engine, "R201").path, first.path);
+}
+
 type Marker = (&'static str, i32, i32, Vec<crate::kiid::Kiid>, String);
 
 fn markers(scene: &super::scene::Scene) -> Vec<Marker> {
@@ -666,4 +718,102 @@ fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
     assert!(swapped.items.iter().any(|item| item.kind == "segment"), "{:?}", swapped.items);
     assert_eq!(swapped.warnings, Vec::<String>::new());
     assert_eq!(undo(&mut engine, false, None).unwrap().0.warnings, Vec::<String>::new());
+}
+
+#[test]
+fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let uuid = |reference: &str| engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part(reference).unwrap() as usize].uuid;
+    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.route_diff_pair", "args": { "from": "U1.3", "to": format!("id:{}.4", uuid("U1")), "waypoints": ["U2:8", ["10mm", "20mm"]] } }])).unwrap();
+    let args = &engine.ax().resolve(&calls).unwrap()[0].args;
+    let expected = (serde_json::json!(format!("{}:3", uuid("U1"))), serde_json::json!(format!("{}:4", uuid("U1"))), serde_json::json!([format!("{}:8", uuid("U2")), [10_000_000, 20_000_000]]));
+    assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&expected.0, &expected.1, &expected.2));
+    let sized = [Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": [0, 0], "to": [1, 1], "width": "0.2mm", "gap": 150_000 }) }];
+    let args = &engine.ax().resolve(&sized).unwrap()[0].args;
+    assert_eq!((&args["width"], &args["gap"]), (&serde_json::json!(200_000), &serde_json::json!(150_000)));
+}
+
+#[test]
+fn a_pad_anchor_on_a_reference_that_two_footprints_hold_is_refused_with_both() {
+    let board = copied("pic_programmer", "pic_programmer");
+    let text = std::fs::read_to_string(&board).unwrap().replacen("\"Reference\" \"U2\"", "\"Reference\" \"U1\"", 1);
+    std::fs::write(&board, text).unwrap();
+    let engine = Engine::open(&board).unwrap();
+    let route = |from: &str| vec![Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": from, "to": [10_000_000, 20_000_000] }) }];
+    let refused = engine.ax().resolve(&route("U1.3")).unwrap_err();
+    assert_eq!(refused.error, Fault::Ambiguous, "{refused:?}");
+    assert_eq!(refused.choices.len(), 2, "{refused:?}");
+    assert!(refused.hint.contains(&format!("{}.3", refused.choices[0])), "{refused:?}");
+    let first = refused.choices[0].clone();
+    let picked = engine.ax().resolve(&route(&format!("{first}.3"))).unwrap();
+    assert_eq!(picked[0].args["from"], serde_json::json!(format!("{}:3", first.trim_start_matches("id:"))));
+    let mut engine = engine;
+    let direct = engine.apply_batch(&[Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": "U1:3", "to": [10_000_000, 20_000_000] }) }]).unwrap_err();
+    assert!(format!("{direct:?}").contains("2 footprints have the reference U1"), "{direct:?}");
+}
+
+fn shaped(kind: crate::core::ArgKind, n: i64) -> serde_json::Value {
+    use crate::core::ArgKind;
+    match kind {
+        ArgKind::Point | ArgKind::Anchor => serde_json::json!([n, n]),
+        ArgKind::Points | ArgKind::Anchors => serde_json::json!([[n, n], [n, n]]),
+        ArgKind::Box => serde_json::json!([n, n, n, n]),
+        _ => serde_json::json!(n),
+    }
+}
+
+#[test]
+fn every_argument_measured_in_schematic_units_takes_nanometres() {
+    use crate::core::{COMMANDS, QUERIES};
+    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let ax = engine.ax();
+    let mut seen = Vec::new();
+    let defs = COMMANDS.iter().map(|def| (def.name, def.description, def.args, true)).chain(QUERIES.iter().map(|def| (def.name, def.description, def.args, false)));
+    for (name, about, args, command) in defs {
+        for arg in args.iter().filter(|arg| units::measure(about, arg, edit::schematic_side(name)) == units::Measure::Sch) {
+            let resolved = |given: serde_json::Value| {
+                let given = serde_json::json!({ arg.name: given });
+                match command {
+                    true => ax.resolve(&[Call { command: name.into(), args: given }]).map(|calls| calls[0].args[arg.name].clone()),
+                    false => ax.resolve_query(name, &given).map(|args| args[arg.name].clone()),
+                }
+            };
+            let mm_1_27 = shaped(arg.kind, mm_to_nm(1.27));
+            assert_eq!(resolved(mm_1_27).unwrap(), shaped(arg.kind, 12_700), "{name}.{}: mm(1.27)", arg.name);
+            assert_eq!(resolved(in_mm(shaped(arg.kind, 1))).unwrap(), shaped(arg.kind, 10_000), "{name}.{}: \"1mm\"", arg.name);
+            let refused = resolved(shaped(arg.kind, 1_270_050)).unwrap_err();
+            assert!(refused.cause.contains("100 nm"), "{name}.{}: {refused:?}", arg.name);
+            seen.push(format!("{name}.{}", arg.name));
+        }
+    }
+    for known in ["schematic_formatting.set.default_text_size", "schematic_formatting.set.connection_grid_size", "schematic.connection_at.at", "schematic.connection_at.slop"] {
+        assert!(seen.iter().any(|name| name == known), "{known} is measured in schematic units: {seen:?}");
+    }
+    for (command, arg, fields) in edit::NESTED_SCHEMATIC_LENGTHS {
+        for field in fields {
+            let given = |value: serde_json::Value| serde_json::json!({ arg: [{ "name": "Default", field: value }] });
+            let resolved = ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!(152_400)) }]).unwrap();
+            assert_eq!(resolved[0].args[arg][0][field], serde_json::json!(1_524), "{command}.{arg}[].{field}");
+            let resolved = ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!("0.1524mm")) }]).unwrap();
+            assert_eq!(resolved[0].args[arg][0][field], serde_json::json!(1_524), "{command}.{arg}[].{field}");
+            assert!(ax.resolve(&[Call { command: command.into(), args: given(serde_json::json!(152_450)) }]).is_err(), "{command}.{arg}[].{field}");
+        }
+    }
+}
+
+fn mm_to_nm(mm: f64) -> i64 {
+    (mm * 1e6).round() as i64
+}
+
+#[test]
+fn the_schematic_formatting_page_answers_in_nanometres() {
+    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let page = serde_json::json!({ "page": "schematic_formatting" });
+    let read = |engine: &Engine| answer("setup", &page, engine.query("setup", &page).unwrap());
+    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_270_000));
+    let calls = [Call { command: "schematic_formatting.set".into(), args: serde_json::json!({ "default_text_size": mm_to_nm(1.524) }) }];
+    let resolved = engine.ax().resolve(&calls).unwrap();
+    assert_eq!(resolved[0].args["default_text_size"], serde_json::json!(15_240));
+    engine.apply(crate::core::Transaction { label: "formatting".to_owned(), author: Author::Human, calls: resolved }).unwrap();
+    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_524_000));
 }

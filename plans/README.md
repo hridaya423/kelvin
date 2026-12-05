@@ -1,0 +1,91 @@
+# Kelvin v0.2 Improvement Plan Index & Orchestration DAG
+
+- **Baseline commit**: `7a14361b8` (branch `v02`, 2026-12-05)
+- **Scope**: Full-stack deep audit of Kelvin `v0.2` across **Engineering & Security**, **Speed & Memory**, **AX & Token Efficiency**, and **UX/UI & Polish**.
+- **Design for cheap execution**: Every plan file (`001`–`013`) is 100% self-contained with drift checks, verified source excerpts, exact build/test commands, strict in-scope/out-of-scope file lists, step-by-step verification gates, done criteria, and STOP conditions so smaller/cheaper lane agents (e.g. Sonnet) can execute them with zero prior conversation context.
+
+## Orchestration Rules (Zero-Conflict Execution)
+
+1. **One plan = one branch = one worktree = one build dir** (`CARGO_TARGET_DIR=C:/kelvin-build/target-<lane>` on Windows PC via `~/kelvin-build/lane-cargo <lane>` / `~/kelvin-build/pc-sh <lane>`).
+2. **Never run two plans that share an in-scope file in the same wave.** The 4-wave DAG below is mathematically verified to have **zero overlapping file edits** within each wave and peaks at 6 parallel lanes (well within the 15-lane cap).
+3. **Mandatory gates on every lane before merge**:
+   - Drift check at top of the plan passes (or diff inspected).
+   - `xtask comments` exits 0 (zero Rust comments outside `// Port of ` / `// Forced by `).
+   - Plan-specific unit/integration/oracle tests pass with fresh observed output.
+   - UI/3D plans (`004`, `008`, `011`, `012`) include `--snap` screenshots judged visually against `docs/design-bar.md`.
+4. **The orchestrator updates the Status column below** as each lane moves `not started` -> `in progress` -> `done` (or `blocked`). A lane does not edit this file.
+5. **Lane rules** (machine, builds, proof, report) are in `docs/briefs/v02-fix-lanes.md`; it wins over a plan's command table and branch name. Lane name = `p<plan number>`.
+
+## Execution DAG (4 Parallel Waves)
+
+```
+WAVE 1 (P0 Security + P0 Correctness + P0 UX + P1 VRAM/RAM — 6 parallel lanes, 0 file overlap)
+  ├── Plan 001 (P0 Security)  : Localhost 47913 auth + Mode::Park gate + ghost reply fix
+  ├── Plan 002 (P0 Bug)       : Monotonic design_generation + saving.rs dirty loss + LiveConnectivity
+  ├── Plan 003 (P0 Security)  : Blender injection + HTTP transport + plugin trust + 25 ms watcher
+  ├── Plan 004 (P1 Perf/VRAM) : 2D coverage array MRT/Clear + parked-tab VRAM + Metal timestamps
+  ├── Plan 005 (P1 Perf/RAM)  : Drop CPU prim shadows + Shared<ZoneTriangulations> + ax::Scene Board
+  └── Plan 011 (P0 UX)        : Stale ghost banner + Agent Bar fixes + Studio capture progress/cancel + HUD panels
+           │
+           ▼  (Merge Wave 1 into v02, run smoke check)
+WAVE 2 (P0 AX + P1 Inc-DRC/QuickJS + P1 UX Polish + P2 Studio 3D — 4 parallel lanes, 0 file overlap)
+  ├── Plan 009 (P0 AX)        : Attached search docs + kelvin.d.ts/reference.rs + prompts/hints + truncation + pad UUID + droid
+  ├── Plan 007 (P1 Perf/AX)   : Incremental AX region DRC (zone R-tree/cache + global scope) + warm QuickJS pool
+  ├── Plan 008 (P2 Perf/3D)   : Single BoardAdapter + half-res bilateral SSAO + bake reuse + zero-copy glTF/pcb3d + VRML drill audit
+  └── Plan 012 (P1/P2 UX)     : PRESS_SCALE + reduced_motion + a11y focus/roles + Split 3D/Auto-Sync + copy + theme ratchet
+           │
+           ▼  (Merge Wave 2 into v02, run smoke check)
+WAVE 3 (P1 UI Offload + P1 AX 9-Tool/Diff-Pair — 2 parallel lanes, 0 file overlap)
+  ├── Plan 006 (P1 Perf/UI)   : Offload plugin preview + 1.5 ms step + async sheet ghost + snap cache + route_hud/smart_guides index
+  └── Plan 010 (P1 AX/Tokens) : StickHub QFN diff-pair fix + CommandDef/QueryDef capabilities + 9-tool MCP + 3-repeat bench-ax
+           │
+           ▼  (Merge Wave 3 into v02, run full test suite)
+WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
+  └── Plan 013 (P2 Refactor)  : Extract kelvin-ax (invert app->cli) + png 0.18 + AppGlobal/TabState + comments + fallible spawns/drop pool
+```
+
+### Why the Wave Boundaries Matter (Shared-File Serialization)
+
+- `crates/app/src/shell/attach.rs`: touched by **001** (Wave 1) -> **009** (Wave 2) -> **006** (Wave 3).
+- `crates/plugins/src/host.rs` & `crates/cli/src/session.rs`: touched by **001** (Wave 1) -> **009** (Wave 2) -> **010** (Wave 3).
+- `crates/engine/src/ax/scene.rs` & `ax/region.rs`: touched by **005** (Wave 1) -> **007** (Wave 2) -> **013** (Wave 4).
+- `crates/app/src/viewer3d/studio.rs` & `stage.rs`: touched by **011** (Wave 1) -> **008** (`studio.rs:65-110`) & **012** (`stage.rs:224`) in Wave 2 (non-overlapping files between 008 and 012!).
+- `crates/app/src/shell/tools/route_hud.rs` & `smart_guides.rs`: touched by **011** (Wave 1) -> **012** (Wave 2) -> **006** (Wave 3).
+- `crates/app/Cargo.toml`, `Cargo.toml`, `workspace/mod.rs`: isolated to **013** (Wave 4).
+
+## Plan Status Table
+
+| # | Plan | Wave | Priority | Effort | Risk | Category | Depends on | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 001 | [Authenticate localhost attach port 47913 & Mode::Park gate](001-attach-security-and-park-gate.md) | 1 | P0 | M | MED | security | none | in progress (lane p001) |
+| 002 | [Monotonic design_generation, saving.rs dirty safety & LiveConnectivity](002-engine-draft-generation-and-save-safety.md) | 1 | P0 | M | MED | bug | none | in progress (lane p002) |
+| 003 | [Blender injection, HTTP transport, plugin trust & watcher polling](003-http-blender-trust-and-watcher-hardening.md) | 1 | P0 | M | LOW | security | none | in progress (lane p003) |
+| 004 | [2D coverage array MRT/Clear, parked-tab VRAM & Metal timestamps](004-2d-coverage-mrt-vram-and-parked-tabs.md) | 1 | P1 | L | HIGH | perf | none | in progress (lane p004) |
+| 005 | [Drop CPU prim shadows, Shared<ZoneTriangulations> & ax::Scene Board](005-ram-footprint-cpu-prims-and-shared-board.md) | 1 | P1 | L | MED | perf | none | in progress (lane p005) |
+| 011 | [Stale ghost-diff banner, Agent Bar states, Studio capture & HUD panels](011-ux-broken-states-agentbar-and-studio-capture.md) | 1 | P0 | M | LOW | ux | none | in progress (lane p011) |
+| 009 | [Attached search docs, kelvin.d.ts/reference.rs, prompts, truncation & droid](009-ax-attach-search-sdk-discovery-and-prompts.md) | 2 | P0 | M | LOW | reliability | 001 | not started |
+| 007 | [Incremental AX region DRC (zone cache/global scope) & warm QuickJS pool](007-incremental-ax-region-drc-and-warm-quickjs.md) | 2 | P1 | L | HIGH | perf | 005 | not started |
+| 008 | [Studio 3D single BoardAdapter, half-res SSAO, bake reuse & 3D exports](008-studio3d-single-adapter-halfres-ssao-and-exports.md) | 2 | P2 | L | MED | perf | 011 | not started |
+| 012 | [Press scale, reduced motion, a11y, Split 3D/Auto-Sync, copy & theme ratchet](012-ux-press-scale-a11y-tokens-and-split-polish.md) | 2 | P1 | L | LOW | ux | 011 | not started |
+| 006 | [UI-thread offloading (preview/ghost/1.5 ms step) & drag snap/spatial caches](006-ui-thread-offloading-and-drag-snap-cache.md) | 3 | P1 | M | MED | perf | 001, 009, 011, 012 | not started |
+| 010 | [StickHub QFN diff-pair, CommandDef/QueryDef capabilities & 9-tool MCP](010-ax-tokens-diff-pair-and-9-tool-mcp.md) | 3 | P1 | L | HIGH | reliability | 001, 009 | not started |
+| 013 | [Extract kelvin-ax, unify png 0.18, AppGlobal/TabState & spawn/drop cleanup](013-architecture-cleanup-and-workspace-hygiene.md) | 4 | P2 | L | MED | refactor | 001–012 | not started |
+
+## Expected Quantitative Impact
+
+- **Security & Correctness (Plans 001–003)**: Closes browser-to-localhost CSRF/RCE on port 47913, immediate side effects before proposal approval, Blender Python injection, HTTP credential leak/OOM, Python plugin trust bypass, draft cache staleness, save dirty-state loss, and ratsnest panic cascades.
+- **Speed & Memory (Plans 004–008)**:
+  - 2D coverage VRAM: ~498 MB -> ~40–80 MB; parked-tab VRAM leak eliminated.
+  - Resting RAM on `jetson-agx-thor-baseboard`: 2,411 MB -> targeting <600 MB (combined Plans 004 + 005).
+  - 2D pan CPU & 120 Hz pacing: eliminates 25+ LoadOp::Load clear passes and enables Metal pass-level GPU timers + Split View pacing.
+  - AX post-edit DRC latency: ~4.2 s CPU (500 ms warm) -> targeting <50 ms warm; QuickJS cold start eliminated via warm isolated worker pool.
+  - Studio 3D: halves `BoardAdapter` build work; close-up frame time ~10.97 ms -> <8.33 ms via half-res bilateral SSAO.
+- **AX & Token Efficiency (Plans 009–010)**: Restores live SDK + shell search in attached GUI mode, fixes namespace parser and `kelvin.export` discovery, fixes QFN diff-pair turns, replaces heuristic capability checks with typed `CommandDef`/`QueryDef` metadata, and cuts MCP tool surface to 9 tools (8 attached).
+- **UX/UI & Polish (Plans 011–012)**: Restores stale proposal banner, fixes 5 Agent Bar defects, adds live Studio capture progress + cancel, completes keyboard a11y + reduced motion + press-scale/theme ratchet, and adds Studio 3D Split View + Auto-Sync toggle.
+
+## Vetted Rejections (Do NOT Implement)
+
+Two initial audit findings were verified directly against live source at `7a14361b8` and **explicitly rejected** so future agents do not waste cycles on false positives:
+
+1. **`crates/app/src/simulator/mod.rs:691` (`Colors::cold()`)**: Appears only inside a `#[test]` function, not in production rendering or runtime UI code. No fix needed.
+2. **`crates/app/src/preferences/adapter.rs:71` (`unsafe { std::env::set_var(...) }`)**: Called exclusively from `crates/app/src/main.rs:104` (`apply_at_start()`) synchronously at process startup before worker threads are spawned. No data race exists; keep as-is unless `apply_at_start` is ever moved post-spawn.

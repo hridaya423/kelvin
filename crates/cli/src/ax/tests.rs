@@ -78,7 +78,7 @@ impl Crawl {
         for hint in next.as_array().into_iter().flatten() {
             self.followed += 1;
             let (tool, args) = (hint["tool"].as_str().expect("a hint names its tool"), &hint["args"]);
-            match self.printed(tool, args) {
+            match self.printed(tool, args).and_then(|(tool, args)| internal(&tool, &args)) {
                 Ok((tool, args)) => self.visit(&label, &tool, &args, depth - 1, true),
                 Err(problem) => self.failures.push(format!("{label}\n  -> {problem}")),
             }
@@ -97,6 +97,26 @@ impl Crawl {
             return Err(format!("the hint {text:?} reads back as {read:?}, not {tool} {args}"));
         }
         Ok(read)
+    }
+}
+
+fn internal(tool: &str, args: &Value) -> Result<(String, Value), String> {
+    if tool != "execute" {
+        return Ok((tool.to_owned(), args.clone()));
+    }
+    let code = args["code"].as_str().ok_or("an execute hint holds code")?;
+    let (name, rest) = code.strip_prefix("return kelvin.").and_then(|rest| rest.split_once('(')).ok_or_else(|| format!("{code:?} is not one kelvin call"))?;
+    let inner = rest.strip_suffix(')').ok_or_else(|| format!("{code:?} is not one kelvin call"))?;
+    let mut flow = Flow { text: inner, at: 0 };
+    let first = flow.value()?;
+    let second = if flow.eat(',') { Some(flow.value()?) } else { None };
+    if !flow.rest().trim().is_empty() {
+        return Err(format!("{code:?} holds more than one call"));
+    }
+    match name {
+        "find" => Ok(("find".to_owned(), first)),
+        "query" => Ok(("query".to_owned(), json!({ "name": first, "args": second.unwrap_or_else(|| json!({})) }))),
+        other => Err(format!("kelvin.{other} is not a call that a hint makes")),
     }
 }
 
@@ -150,7 +170,10 @@ impl Flow<'_> {
                 return Ok(Value::Object(map));
             }
             loop {
-                let key = self.word();
+                let key = match self.quoted()? {
+                    Some(key) => key,
+                    None => self.word(),
+                };
                 if !self.eat(':') {
                     return Err(format!("no colon after {key:?} in {:?}", self.text));
                 }
@@ -174,6 +197,9 @@ impl Flow<'_> {
                 return if self.eat(']') { Ok(Value::Array(items)) } else { Err(unclosed()) };
             }
         }
+        if let Some(text) = self.quoted()? {
+            return Ok(Value::String(text));
+        }
         if self.rest().starts_with('"') {
             let mut stream = serde_json::Deserializer::from_str(self.rest()).into_iter::<Value>();
             let value = stream.next().ok_or("an empty string")?.map_err(|error| error.to_string())?;
@@ -185,6 +211,24 @@ impl Flow<'_> {
             return Err(format!("no value at byte {} of {:?}", self.at, self.text));
         }
         Ok(serde_json::from_str(&word).unwrap_or(Value::String(word)))
+    }
+
+    fn quoted(&mut self) -> Result<Option<String>, String> {
+        self.at += self.rest().len() - self.rest().trim_start().len();
+        let Some(body) = self.rest().strip_prefix('\'') else { return Ok(None) };
+        let mut text = String::new();
+        let mut chars = body.char_indices();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '\\' => text.extend(chars.next().map(|(_, next)| next)),
+                '\'' => {
+                    self.at += at + 2;
+                    return Ok(Some(text));
+                }
+                c => text.push(c),
+            }
+        }
+        Err(format!("an unclosed string in {:?}", self.text))
     }
 
     fn word(&mut self) -> String {
@@ -252,11 +296,14 @@ fn printed_calls_read_back_as_the_same_call() {
         let args = json!({ "near": name, "radius": 0.5, "fields": ["net", "id"], "box": [1.5, -2, 3e-3, 4] });
         for syntax in [Syntax::Mcp, Syntax::Shell] {
             let (tool, read) = reads_back(syntax, hint.clone());
+            let (tool, read) = internal(&tool, &read).unwrap();
             assert!(tool == "find" && same(&read, &args), "{syntax:?} {name}: {read}");
         }
     }
     let (tool, read) = reads_back(Syntax::Mcp, Hint::new("edit", "").arg("calls", json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }])));
     assert_eq!((tool.as_str(), read), ("edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1 } }] })));
+    let (tool, read) = reads_back(Syntax::Mcp, Hint::new("query", "").arg("name", "item.properties").arg("args", json!({ "id": "it's", "Sim.Device": "a\\b" })));
+    assert_eq!(internal(&tool, &read).unwrap(), ("query".to_owned(), json!({ "name": "item.properties", "args": { "id": "it's", "Sim.Device": "a\\b" } })));
 }
 
 #[test]
@@ -372,4 +419,59 @@ fn a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_n
     let project: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("alias.kicad_pro")).unwrap()).unwrap();
     assert_eq!(project["schematic"]["bus_aliases"], json!({ "ADDR": ["A0", "A1"], "DATA": ["D0", "D1"] }));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_search_reply_gives_one_signature_line_per_hit_and_detail_stays_within_its_budget() {
+    let mut docs = engine_docs();
+    docs.extend(crate::cli::shell_docs());
+    let mut views = Views::default();
+    let mut ask = |args: Value| -> (usize, Value) {
+        let mut args = args;
+        args["format"] = json!("json");
+        let reply = call(None, &mut views, &docs, "search", args, Syntax::Mcp).unwrap();
+        (reply.text.len(), serde_json::from_str(&reply.text).unwrap())
+    };
+    let (bytes, listed) = ask(json!({ "query": "add via stitching zone refill" }));
+    let lines = listed["results"].as_array().unwrap();
+    assert!(lines.iter().all(|line| line.as_str().is_some_and(|line| !line.contains('\n') && line.contains(" ["))), "{listed}");
+    assert!(lines.iter().any(|line| line.as_str().unwrap().contains("(")), "a command line shows its arguments: {listed}");
+    assert!(bytes < 2500, "{bytes} B: {listed}");
+    for query in ["export gerber drill bom position placement render fabrication", "route differential pair tracks", "add via stitching zone refill"] {
+        let (bytes, detailed) = ask(json!({ "query": query, "detail": true, "limit": 20 }));
+        let results = detailed["results"].as_array().unwrap();
+        assert_eq!(results.len(), 3, "{query}: {detailed}");
+        assert!(bytes <= 1500, "{query}: {bytes} B with {} hits", results.len());
+    }
+    for (query, needs) in [("add footprint from library; flip footprint; assign pad net; add track; add via; refill zones", 6), ("add footprint from library; set pad net; add track; add via; refill zones", 5)] {
+        let (bytes, many) = ask(json!({ "query": query, "detail": true }));
+        let results = many["results"].as_array().unwrap();
+        assert!(results.len() == needs && bytes <= 3000, "{query}: {} hits, {bytes} B", results.len());
+    }
+    for query in ["add via; stitching vias; refill zones; board default via size; zone filled polygons", "add via; stitching vias; zone refill; board setup default via size netclass; drc local"] {
+        let (_, found) = ask(json!({ "query": query, "detail": true }));
+        assert!(found["results"].as_array().unwrap().iter().any(|hit| hit["name"] == "board.stitch_vias"), "{query}: {found}");
+    }
+    let (_, exact) = ask(json!({ "query": "zone.fill" }));
+    assert_eq!(exact["results"].as_array().map(Vec::len), Some(1), "{exact}");
+    let (_, placing) = ask(json!({ "query": "board.place_footprint" }));
+    let nets = placing["results"][0]["args"].as_array().unwrap().iter().filter_map(Value::as_str).find(|line| line.starts_with("nets")).map(str::to_owned);
+    assert!(nets.as_deref().is_some_and(|line| line.contains(r#"{"pad number": "net name"}"#)), "{placing}");
+    let (_, pair) = ask(json!({ "query": "board.route_diff_pair" }));
+    let width = pair["results"][0]["args"].as_array().unwrap().iter().filter_map(Value::as_str).find(|line| line.starts_with("width")).map(str::to_owned);
+    assert!(width.as_deref().is_some_and(|line| line.contains(": nm.")), "{pair}");
+}
+
+#[test]
+fn a_render_is_at_most_1000_pixels_on_its_long_side() {
+    let project = copied("pic_programmer", "render-cap", |board| board);
+    let mut engine = Engine::open(&project).unwrap();
+    let (mut views, docs) = (Views::default(), engine_docs());
+    let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "size": 4000, "format": "json" }), Syntax::Mcp).unwrap();
+    let picture: Value = serde_json::from_str(&reply.text).unwrap();
+    let long_side = picture["size"].as_array().unwrap().iter().map(|side| side.as_u64().unwrap()).max().unwrap();
+    assert_eq!(long_side, 1000, "{picture}");
+    let png = &reply.images[0];
+    let (width, height) = (u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap()));
+    assert_eq!(width.max(height), 1000);
 }

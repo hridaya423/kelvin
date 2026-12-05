@@ -14,11 +14,11 @@ use crate::sch::screen::SchItem;
 use super::error::{AxError, Fault};
 use super::names::{Names, design_uuid_name, id_of, item_name, uuid_name};
 use super::reference::unknown_name;
-use super::units::{Measure, length, measure, raw_integer};
-use super::{Hint, mm};
+use super::units::{Measure, SCH_NM, length, measure, raw_integer};
+use super::{Hint, mm, nm_of};
 
 const BOARD_FAMILIES: [&str; 8] = ["board", "board_item", "footprint", "footprint_item", "zone", "route", "pcb", "drc"];
-const SCHEMATIC_FAMILIES: [&str; 13] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text"];
+const SCHEMATIC_FAMILIES: [&str; 14] = ["schematic", "sch", "sch_item", "symbol", "sheet", "sheet_pin", "wire", "bus", "label", "annotation", "pin", "erc", "text", "field"];
 const TOUCHED_MARGIN_NM: i32 = 500_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,11 @@ pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Cal
                     &call.command,
                 ));
             };
-            let args = resolve_args(engine, names, def.description, def.args, side_of(&call.command), &call.args).map_err(|error| at_call(error, index, &call.command))?;
+            let side = side_of(&call.command);
+            let args = whole_lengths(def.description, def.args, side, &call.args)
+                .and_then(|args| resolve_args(engine, names, def.description, def.args, side, &args))
+                .and_then(|args| nested_lengths(&call.command, args))
+                .map_err(|error| at_call(error, index, &call.command))?;
             Ok(Call { command: call.command.clone(), args })
         })
         .collect()
@@ -65,7 +69,71 @@ pub fn resolve_query(engine: &Engine, names: &Names, name: &str, args: &Value) -
     let Some(def) = find_query(name) else {
         return Err(unknown_name(AxError::new(Fault::NotFound, Some(name), "no engine query has this name", ""), name, "query"));
     };
-    resolve_args(engine, names, def.description, def.args, side_of(name), args)
+    let side = side_of(name);
+    let args = whole_lengths(def.description, def.args, side, args)?;
+    resolve_args(engine, names, def.description, def.args, side, &args)
+}
+
+fn whole_lengths(about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Result<Value, AxError> {
+    let Value::Object(given) = given else { return Ok(given.clone()) };
+    let mut args = given.clone();
+    for arg in defs {
+        let is_length = matches!(arg.kind, ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors);
+        if measure(about, arg, side == Side::Schematic) == Measure::Raw {
+            continue;
+        }
+        if let (true, Some(value)) = (is_length, args.get_mut(arg.name)) {
+            *value = whole_length(value, arg.name)?;
+        }
+    }
+    Ok(Value::Object(args))
+}
+
+fn whole_length(value: &Value, name: &str) -> Result<Value, AxError> {
+    let in_mm = |number: &str| format!("write mm({number}) in a script, or \"{number}mm\"");
+    match value {
+        Value::Number(number) => {
+            let whole = number.as_i64().or_else(|| number.as_f64().filter(|float| float.fract() == 0.0 && float.abs() < 1e15).map(|float| float as i64));
+            match whole {
+                Some(nm) => Ok(Value::String(format!("{nm}nm"))),
+                None => Err(AxError::argument(name, format!("{number} is not a whole number of nanometres"), in_mm(&number.to_string()))),
+            }
+        }
+        Value::String(text) if text.trim().parse::<f64>().is_ok() => Err(AxError::argument(name, format!("{text:?} has no unit"), in_mm(text.trim()))),
+        Value::Array(items) => items.iter().map(|item| whole_length(item, name)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+        _ => Ok(value.clone()),
+    }
+}
+
+pub const NESTED_SCHEMATIC_LENGTHS: [(&str, &str, [&str; 2]); 1] = [("net_classes.merge", "classes", ["wire_width", "bus_width"])];
+
+fn nested_lengths(command: &str, mut args: Value) -> Result<Value, AxError> {
+    for (_, arg, fields) in NESTED_SCHEMATIC_LENGTHS.iter().filter(|(name, ..)| *name == command) {
+        let Some(Value::Array(entries)) = args.get_mut(*arg) else { continue };
+        for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+            for field in fields {
+                if let Some(value) = entry.get_mut(*field)
+                    && let Some(units) = length(Measure::Sch, field, &whole_length(value, field)?)?
+                {
+                    *value = units;
+                }
+            }
+        }
+    }
+    Ok(args)
+}
+
+pub fn answer(name: &str, args: &Value, mut value: Value) -> Value {
+    let page = args.get("page").and_then(Value::as_str).filter(|_| name == "setup");
+    let Some(set) = page.and_then(|page| find_command(&format!("{page}.set"))) else { return value };
+    for arg in set.args.iter().filter(|arg| arg.kind == ArgKind::Integer && measure(set.description, arg, schematic_side(set.name)) == Measure::Sch) {
+        if let Some(field) = value.get_mut(arg.name)
+            && let Some(units) = field.as_i64()
+        {
+            *field = Value::from(units * SCH_NM);
+        }
+    }
+    value
 }
 
 fn at_call(mut error: AxError, index: usize, command: &str) -> AxError {
@@ -109,7 +177,7 @@ fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], si
             ArgKind::Integer | ArgKind::Point | ArgKind::Points | ArgKind::Box | ArgKind::Anchor | ArgKind::Anchors => match measure(about, arg, side == Side::Schematic) {
                 Measure::Raw if arg.kind == ArgKind::Integer => raw_integer(arg.name, value)?,
                 Measure::Raw => None,
-                unit => anchored_length(unit, arg.name, value)?,
+                unit => anchored_length(engine, names, side, unit, arg.name, value)?,
             },
             _ => None,
         };
@@ -117,16 +185,58 @@ fn resolve_args(engine: &Engine, names: &Names, about: &str, defs: &[ArgDef], si
             *value = resolved;
         }
     }
+    if defs.iter().any(|arg| arg.name == "page") && !args.contains_key("page") {
+        let named = defs.iter().filter(|arg| arg.kind == ArgKind::Id).find_map(|arg| given.get(arg.name).and_then(Value::as_str));
+        if let Some(page) = named.and_then(|name| instance_page(engine, names, name, side)) {
+            args.insert("page".to_owned(), Value::String(page));
+        }
+    }
     Ok(Value::Object(args))
 }
 
-fn anchored_length(unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
+fn instance_page(engine: &Engine, names: &Names, name: &str, side: Side) -> Option<String> {
+    let reference = name.strip_prefix("sch:").unwrap_or(name);
+    if side != Side::Schematic && !name.starts_with("sch:") || !names.is_symbol(reference) {
+        return None;
+    }
+    let schematic = engine.design().schematic.as_ref()?;
+    let mut paths = names.symbols(reference).ok()?.iter().map(|at| schematic.hierarchy[at.sheet].path.as_string());
+    let path = paths.next()?;
+    paths.all(|other| other == path).then_some(path)
+}
+
+fn pad_anchor(text: &str) -> Option<String> {
+    let (reference, pin) = text.rsplit_once('.')?;
+    (nm_of(text).is_none() && reference.starts_with(|c: char| c.is_alphabetic()) && !pin.is_empty()).then(|| format!("{reference}:{pin}"))
+}
+
+fn board_pad(engine: &Engine, names: &Names, text: &str) -> Result<Option<String>, AxError> {
+    let Some((_, board)) = engine.design().board.as_ref() else { return Ok(None) };
+    let named = match text.strip_prefix("id:") {
+        Some(rest) => rest.find(['.', ':']).map(|at| (&text[..3 + at], &rest[at + 1..])),
+        None => text.rsplit_once(':').or_else(|| pad_anchor(text).and(text.rsplit_once('.'))),
+    };
+    let Some((part, pin)) = named.filter(|(_, pin)| !pin.is_empty()) else { return Ok(None) };
+    let index = names.part(part).map_err(|error| match error.choices.first() {
+        Some(first) => AxError { hint: format!("name the pad on one of them as id:UUID.{pin}, such as \"{first}.{pin}\""), ..error },
+        None => error,
+    })?;
+    Ok(Some(format!("{}:{pin}", board.footprints[index as usize].uuid)))
+}
+
+fn anchored_length(engine: &Engine, names: &Names, side: Side, unit: Measure, name: &str, value: &Value) -> Result<Option<Value>, AxError> {
+    if let (Value::String(text), Side::Board) = (value, side)
+        && let Some(pad) = board_pad(engine, names, text)?
+    {
+        return Ok(Some(Value::String(pad)));
+    }
     match value {
         Value::String(text) if text.contains(':') => Ok(None),
-        Value::Array(items) if items.iter().any(|item| item.as_str().is_some_and(|text| text.contains(':'))) => {
+        Value::String(text) if pad_anchor(text).is_some() => Ok(pad_anchor(text).map(Value::String)),
+        Value::Array(items) if items.iter().any(Value::is_string) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
-                out.push(anchored_length(unit, name, item)?.unwrap_or_else(|| item.clone()));
+                out.push(anchored_length(engine, names, side, unit, name, item)?.unwrap_or_else(|| item.clone()));
             }
             Ok(Some(Value::Array(out)))
         }

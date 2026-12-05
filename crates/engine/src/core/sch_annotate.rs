@@ -177,7 +177,7 @@ fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<S
     let DocId::Screen(screen) = screen_document(design, name)? else { unreachable!("screen_document returns a screen") };
     let mut paths = schematic.hierarchy.iter().filter(|path| path.screen == screen);
     let found = match args.opt_text("page") {
-        Some(page) => paths.find(|path| path.page_number == page),
+        Some(page) => paths.find(|path| super::sch_clipboard::on_page(path, page)),
         None => paths.next(),
     };
     found.cloned().ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))

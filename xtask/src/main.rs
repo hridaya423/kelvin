@@ -2,6 +2,7 @@ mod action_audit;
 mod actions;
 mod barcode;
 mod bench;
+mod bench_ax;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -174,6 +175,7 @@ fn run() -> ExitCode {
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["frame-times", rest @ ..] => frame_times::run(rest),
         ["bench-app", rest @ ..] => bench_app::run(rest),
+        ["bench-ax", rest @ ..] => bench_ax::run(rest),
         ["bench", rest @ ..] => bench::run(rest),
         ["bench-phases", rest @ ..] => bench::phases(rest),
         ["settings"] => settings::corpus(),

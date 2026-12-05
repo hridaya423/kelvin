@@ -25,7 +25,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow, when along is zone."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
         ArgDef::new("offset", ArgKind::Integer, "How far inside the edge or zone outline the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm."),
-        ArgDef::new("diameter", ArgKind::Integer, "The via diameter in nanometres, given with drill. When not given: the via size of the net's class."),
+        ArgDef::new("diameter", ArgKind::Integer, "The via diameter in nanometres, given with drill. When not given: the via size of the net's class if it meets the board's minimum via diameter, annular width and drill, else the first predefined via size that does, else the class size raised to them."),
         ArgDef::new("drill", ArgKind::Integer, "The drill diameter in nanometres, given with diameter."),
     ],
     kicad_actions: &[],

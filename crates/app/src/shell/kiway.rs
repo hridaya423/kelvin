@@ -70,8 +70,13 @@ impl State {
                     *payload = text.to_owned();
                 }
             }
-            (Frame::Schematic, Mail::SchSave) | (Frame::Board, Mail::PcbSave) => {
-                if self.save_now() {
+            (Frame::Schematic, Mail::SchSave) => {
+                if self.save_now_from(kelvin_engine::core::Editor::Schematic) {
+                    *payload = "success".to_owned();
+                }
+            }
+            (Frame::Board, Mail::PcbSave) => {
+                if self.save_now_from(kelvin_engine::core::Editor::Board) {
                     *payload = "success".to_owned();
                 }
             }

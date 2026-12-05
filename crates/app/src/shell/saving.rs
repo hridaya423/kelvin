@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 
-use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::core::{DocId, Editor, Engine};
 
 use super::{BoardChange, State, View, layers_panel, words};
 
@@ -64,16 +64,16 @@ impl State {
         }) {
             return true;
         }
-        self.save_without_waiting()
+        self.save_without_waiting(super::project_less_save::editor(self))
     }
 
-    fn save_without_waiting(&mut self) -> bool {
+    fn save_without_waiting(&mut self, editor: Editor) -> bool {
         self.finish_saving();
         if super::workspace::shared::holds_back_save(self) {
             return false;
         }
         let Some(engine) = self.engine.as_mut() else { return false };
-        let saved = engine.save_board_later().map_err(|error| error.to_string());
+        let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
             Ok((files, None)) if files.is_empty() => {
@@ -112,7 +112,11 @@ impl State {
     }
 
     pub(crate) fn save_now(&mut self) -> bool {
-        let saved = self.save_without_waiting();
+        self.save_now_from(Editor::Board)
+    }
+
+    pub(crate) fn save_now_from(&mut self, editor: Editor) -> bool {
+        let saved = self.save_without_waiting(editor);
         self.finish_saving();
         saved && self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
     }

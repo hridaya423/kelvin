@@ -429,6 +429,10 @@ fn net_sheet_and_ratsnest_queries() {
 }
 
 fn project_with_library() -> Engine {
+    project_with_library_and("")
+}
+
+fn project_with_library_and(extra: &str) -> Engine {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
@@ -449,7 +453,9 @@ fn project_with_library() -> Engine {
     )
     .unwrap();
     let file = dir.join("p.kicad_pcb");
-    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let text = crate::pcb::write_board(&crate::pcb::board::Board::default());
+    let end = text.trim_end().len() - 1;
+    std::fs::write(&file, format!("{}{extra}{}", &text[..end], &text[end..])).unwrap();
     Engine::open(&file).unwrap()
 }
 
@@ -473,6 +479,25 @@ fn place_footprint_from_library() {
     engine.undo().unwrap();
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn a_placed_footprint_takes_its_reference_value_pad_nets_orientation_and_side_in_one_step() {
+    let mut engine = project_with_library_and("(segment (start 0 0) (end 1 0) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"dddddddd-0000-4000-8000-000000000099\"))");
+    let gnd = engine.design().pcb().find_net_by_name("GND").unwrap();
+    let args = json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000], "reference": "R7", "value": "10k", "nets": { "1": "GND" }, "orientation": 90, "side": "back" });
+    engine.apply_batch(&[call("board.place_footprint", args)]).unwrap();
+    let placed = the_footprint(&engine);
+    assert_eq!((placed.reference(), placed.value()), ("R7", "10k"));
+    assert_eq!(placed.pads[0].net, gnd);
+    assert_eq!(placed.layer, crate::pcb::layer::B_CU);
+    assert_eq!(placed.pos, V2::new(5_000_000, 6_000_000));
+    assert!((placed.orient.degrees() - 90.0).abs() < 1e-9, "{}", placed.orient.degrees());
+    engine.undo().unwrap();
+    assert!(engine.design().pcb().footprints.is_empty(), "one undo step");
+    let refused = |engine: &mut Engine, nets: Value| format!("{:?}", engine.apply_batch(&[call("board.place_footprint", json!({ "footprint": "Test:R", "at": [0, 0], "nets": nets }))]).unwrap_err());
+    assert!(refused(&mut engine, json!({ "1": "VCC" })).contains("the board has no net"));
+    assert!(refused(&mut engine, json!({ "9": "GND" })).contains("no pad 9"));
 }
 
 fn filled_zone(net: &str, layer: &str, x: i32, uuid: &str) -> String {

@@ -11,17 +11,17 @@ use crate::plugin;
 
 pub const TESTS_AT_ONCE: usize = 2;
 
-pub const EXECUTE: &str = "Runs JavaScript against the open design and returns what the script returns. Filter in the script so that only the answer comes back. \
-API (kelvin.d.ts; `search` finds its parts): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .near(place, {radius}), .summary(of?), .drc.local({near | box | parts}), \
-.drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .nets(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
-.selection(), .apply(calls, {preview}), .attempt(fn), .query(name, args), .commands(words), .help(name), .plugin(id, params); mm, mil, toMm, toMil; a failed call throws KelvinError {error, target, cause, hint}. \
-find, near, summary and drc.local speak mm and names; items, footprints, pads and apply speak integer nanometres and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits per run: 5 s of script time, 30 s in all, 256 MB, 100,000 kelvin calls, 20,000 applied commands, 32 KB of logs; a result over 24 KB is cut. Replies are TOON.";
+pub const EXECUTE: &str = "Runs JavaScript on the open design and returns what the script returns. \
+Do a whole task in one script: read, apply, check (.drc.local), return a short answer. \
+API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .summary(of?), .drc.local({near | box | parts}), \
+.drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
+.apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, toMm; a failure throws {error, cause, hint}. \
+find, summary and drc take mm or \"87.63mm\" (toMm(x) for a read). apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
+Limits: 5 s of script, 30 s in all. A result over 3 KB comes back with long lists cut.";
 
-pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JavaScript or Python script. \
-list: the installed plugins and their params. scaffold {id}: writes a working plugin to edit. test {id or dir, params}: runs it on a copy of the board, returns errors, the DRC change and a before/after picture. \
-run {id or dir, params}: runs it on the open design as one undo step. reload: reads changed plugins (list, test and run do too). \
-Python runs without a sandbox, also in test; a Python plugin that came with a project runs only after the user runs `kelvin plugin trust DIR`.";
+pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list: plugins and their params. scaffold {id}: writes a working plugin. \
+test {id or dir, params}: runs it on a copy; gives errors, the DRC change and a before/after picture. run: on the open design, one undo step. reload: rereads changed plugins. \
+Python has no sandbox, also in test; a project's Python plugin runs only after the user runs `kelvin plugin trust DIR`.";
 
 pub fn execute_schema() -> Value {
     json!({
@@ -29,10 +29,8 @@ pub fn execute_schema() -> Value {
         "properties": {
             "code": { "type": "string", "description": "The body of an async function; `return` the answer." },
             "preview": { "type": "boolean", "description": "Report the changes and keep none." },
-            "format": { "enum": ["toon", "json"], "description": "Default toon." },
         },
         "required": ["code"],
-        "additionalProperties": false,
     })
 }
 
@@ -42,19 +40,17 @@ pub fn plugin_schema() -> Value {
         "properties": {
             "action": { "enum": ["list", "scaffold", "test", "run", "reload"] },
             "id": { "type": "string" },
-            "dir": { "type": "string", "description": "A plugin folder, instead of id." },
-            "params": { "type": "object", "description": "Values by param name; list shows the params." },
-            "preview": { "type": "boolean", "description": "run: report the changes and keep none." },
-            "board": { "type": "string", "description": "test: the design file to copy. Default the open one." },
-            "selection": { "type": "array", "items": { "type": "string" }, "description": "References that @selection stands for." },
-            "name": { "type": "string", "description": "scaffold: the title." },
-            "description": { "type": "string", "description": "scaffold: one line." },
-            "runtime": { "enum": ["js", "python"], "description": "scaffold: default js." },
-            "scope": { "enum": ["project", "user"], "description": "scaffold: default the open project." },
-            "format": { "enum": ["toon", "json"], "description": "Default toon." },
+            "dir": { "type": "string" },
+            "params": { "type": "object" },
+            "preview": { "type": "boolean" },
+            "board": { "type": "string" },
+            "selection": { "type": "array", "items": { "type": "string" } },
+            "name": { "type": "string" },
+            "description": { "type": "string" },
+            "runtime": { "enum": ["js", "python"] },
+            "scope": { "enum": ["project", "user"] },
         },
         "required": ["action"],
-        "additionalProperties": false,
     })
 }
 
@@ -148,6 +144,51 @@ pub fn failed(failure: &Failure, logs: &[String], out: Out) -> String {
     out.text(&failed, &[])
 }
 
+const REPLY_RESULT_BYTES: usize = 3000;
+const LONGEST_TEXT: usize = 160;
+
+fn cut(value: &Value, keep: usize) -> Value {
+    match value {
+        Value::Array(items) if items.len() <= 4 && items.iter().all(Value::is_number) => value.clone(),
+        Value::Array(items) if items.len() > keep => {
+            let mut kept: Vec<Value> = items[..keep].iter().map(|item| cut(item, keep)).collect();
+            kept.push(json!(format!("+{} more of {}", items.len() - keep, items.len())));
+            Value::Array(kept)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|item| cut(item, keep)).collect()),
+        Value::Object(fields) => Value::Object(fields.iter().map(|(key, field)| (key.clone(), cut(field, keep))).collect()),
+        Value::String(text) if text.len() > LONGEST_TEXT => {
+            let mut end = LONGEST_TEXT;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            json!(format!("{}... (+{} chars)", &text[..end], text.len() - end))
+        }
+        other => other.clone(),
+    }
+}
+
+fn shortened(object: &mut Map<String, Value>, result: &Value) {
+    let bytes = result.to_string().len();
+    if bytes <= REPLY_RESULT_BYTES {
+        return;
+    }
+    let fits = |value: &Value| value.to_string().len() <= REPLY_RESULT_BYTES;
+    let compacted = [20, 10, 5, 3, 1].into_iter().map(|keep| cut(result, keep)).find(fits);
+    object.remove("result_start");
+    object.insert("result_bytes".into(), json!(bytes));
+    match compacted {
+        Some(compacted) => {
+            object.insert("result".into(), compacted);
+            object.insert("hint".into(), json!("long lists and texts are cut; filter or count in the script for the rest"));
+        }
+        None => {
+            object.remove("result");
+            object.insert("hint".into(), json!("the result is too large to show; filter, slice or count it in the script and return less"));
+        }
+    }
+}
+
 pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> {
     if let Err(failure) = &ran.result {
         return Err(failed(failure, &ran.logs.lines, out));
@@ -155,6 +196,9 @@ pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> 
     let mut report = kelvin_plugins::outcome(ran);
     let object = report.as_object_mut().expect("an outcome is an object");
     object.remove("ok");
+    if let Ok(Some(result)) = &ran.result {
+        shortened(object, result);
+    }
     if !ran.diff.is_empty() {
         object.insert(if preview { "preview" } else { "applied" }.into(), json!(true));
         object.insert("revision".into(), json!(ran.revision));
@@ -306,5 +350,45 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
             let ran = plugins.runner.run(engine, &found, invocation).map_err(said(out))?;
             answer(&ran, args.preview, out).map(text)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, json};
+
+    use super::{REPLY_RESULT_BYTES, shortened};
+
+    #[test]
+    fn a_large_result_comes_back_compacted_in_the_reply() {
+        let parts: Vec<_> = (0..400).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
+        let result = json!({ "count": 400, "parts": parts });
+        let mut object = Map::new();
+        object.insert("result".into(), result.clone());
+        shortened(&mut object, &result);
+        assert!(serde_json::to_string(&object).unwrap().len() <= REPLY_RESULT_BYTES + 200, "{object:?}");
+        assert_eq!(object["result_bytes"], json!(result.to_string().len()));
+        assert_eq!(object["result"]["count"], json!(400));
+        let shown = object["result"]["parts"].as_array().unwrap();
+        assert_eq!(shown[0], json!({ "ref": "R0", "at": [0.0, 2.54] }));
+        assert_eq!(shown.last().unwrap(), &json!(format!("+{} more of 400", 400 - (shown.len() - 1))));
+        let small = json!({ "count": 3, "refs": ["R1", "R2", "R3"] });
+        let mut kept = Map::new();
+        kept.insert("result".into(), small.clone());
+        shortened(&mut kept, &small);
+        assert_eq!(kept.get("result"), Some(&small));
+        assert!(kept.get("hint").is_none());
+    }
+
+    #[test]
+    fn a_compacted_result_keeps_its_points_and_boxes_whole() {
+        let zones: Vec<_> = (0..200).map(|n| json!({ "net": format!("N{n}"), "box": [n, n + 1, n + 2, n + 3], "at": [n, n] })).collect();
+        let result = json!({ "zones": zones });
+        let mut object = Map::new();
+        object.insert("result".into(), result.clone());
+        shortened(&mut object, &result);
+        let shown = object["result"]["zones"].as_array().unwrap();
+        assert!(shown.len() < 200, "{object:?}");
+        assert_eq!(shown[0], json!({ "net": "N0", "box": [0, 1, 2, 3], "at": [0, 0] }));
     }
 }

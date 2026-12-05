@@ -1,20 +1,24 @@
-use kelvin_engine::core::{CREATE_PROJECT_CALL, Call};
+use kelvin_engine::core::{CREATE_PROJECT_CALL, Call, Editor};
 
 use super::State;
 use super::confirm::{self, Dialog, Icon, Reply};
 
 pub(super) fn save(s: &mut State) {
-    save_then(s, |s| {
+    save_then(s, editor(s), |s| {
         s.save();
     });
 }
 
-pub(super) fn drops_bus_aliases(s: &State) -> bool {
-    s.engine.as_ref().is_some_and(|engine| !engine.save_drops_bus_aliases().is_empty())
+pub(super) fn editor(s: &State) -> Editor {
+    if s.ui.view == super::View::Schematic { Editor::Schematic } else { Editor::Board }
 }
 
-pub(super) fn save_then(s: &mut State, save: impl FnOnce(&mut State) + 'static) {
-    let lost = s.engine.as_ref().map(|engine| engine.save_drops_bus_aliases()).unwrap_or_default();
+pub(super) fn drops_bus_aliases(s: &State) -> bool {
+    s.engine.as_ref().is_some_and(|engine| !engine.save_drops_bus_aliases(Editor::Board).is_empty())
+}
+
+pub(super) fn save_then(s: &mut State, editor: Editor, save: impl FnOnce(&mut State) + 'static) {
+    let lost = s.engine.as_ref().map(|engine| engine.save_drops_bus_aliases(editor)).unwrap_or_default();
     if lost.is_empty() {
         save(s);
         return;

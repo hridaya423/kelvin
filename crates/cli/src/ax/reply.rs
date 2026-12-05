@@ -64,7 +64,13 @@ impl Out {
             }
             Format::Json if next.is_empty() => serde_json::to_string(body).expect("replies serialize"),
             Format::Json => {
-                let next = next.iter().map(|hint| JsonHint { tool: hint.tool, args: hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(), why: hint.why }).collect();
+                let next = next
+                    .iter()
+                    .map(|hint| match (self.syntax, script_of(hint)) {
+                        (Syntax::Mcp, Some(code)) => JsonHint { tool: "execute", args: [("code".to_owned(), Value::String(code))].into_iter().collect(), why: hint.why },
+                        _ => JsonHint { tool: hint.tool, args: hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(), why: hint.why },
+                    })
+                    .collect();
                 serde_json::to_string(&WithNext { body, next }).expect("replies with hints are maps")
             }
         }
@@ -75,6 +81,10 @@ impl Out {
     }
 
     pub fn call(&self, hint: &Hint) -> String {
+        let script = if self.syntax == Syntax::Mcp { script_of(hint) } else { None };
+        if let Some(code) = script {
+            return format!("execute {{code: {}}}", flow(&Value::String(code)));
+        }
         match self.syntax {
             Syntax::Mcp if hint.args.is_empty() => hint.tool.to_owned(),
             Syntax::Mcp => {
@@ -83,6 +93,31 @@ impl Out {
             }
             Syntax::Shell => shell_call(hint),
         }
+    }
+}
+
+fn script_of(hint: &Hint) -> Option<String> {
+    let arg = |name: &str| hint.args.iter().find(|(key, _)| *key == name).map(|(_, value)| value);
+    match hint.tool {
+        "find" => Some(format!("return kelvin.find({})", js(&Value::Object(hint.args.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect())))),
+        "query" => Some(format!("return kelvin.query({}, {})", js(arg("name")?), arg("args").map_or_else(|| "{}".to_owned(), js))),
+        _ => None,
+    }
+}
+
+fn js_string(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+fn js(value: &Value) -> String {
+    match value {
+        Value::String(text) => js_string(text),
+        Value::Array(items) => format!("[{}]", items.iter().map(js).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => {
+            let key = |key: &str| if !key.is_empty() && !key.starts_with(|c: char| c.is_ascii_digit()) && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { key.to_owned() } else { js_string(key) };
+            format!("{{{}}}", map.iter().map(|(name, value)| format!("{}: {}", key(name), js(value))).collect::<Vec<_>>().join(", "))
+        }
+        other => other.to_string(),
     }
 }
 
@@ -147,9 +182,36 @@ pub fn format_of(args: &mut Value) -> Result<Format, AxError> {
     }
 }
 
+const ACCEPTED: [(&str, &str); 9] = [
+    ("expected usize", "a whole number, 0 or more"),
+    ("expected u32", "a whole number, 0 or more"),
+    ("expected u64", "a whole number, 0 or more"),
+    ("expected i32", "a whole number"),
+    ("expected i64", "a whole number"),
+    ("expected f64", "a number"),
+    ("expected an array of length 4", "4 numbers, [x1, y1, x2, y2] in mm"),
+    ("untagged enum Place", "a name, or [x, y] in mm"),
+    ("expected a boolean", "true or false"),
+];
+
 pub fn parse<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, AxError> {
     let args = if args.is_null() { Value::Object(serde_json::Map::new()) } else { args };
-    serde_json::from_value(args).map_err(|error| AxError::new(Fault::BadArgument, Some(tool), error.to_string(), "fix that argument and call again"))
+    serde_json::from_value(args.clone()).map_err(|error| {
+        let message = error.to_string();
+        let culprit = args.as_object().and_then(|given| {
+            given.iter().find(|(name, _)| {
+                let mut rest = given.clone();
+                rest.remove(*name);
+                serde_json::from_value::<T>(Value::Object(rest)).is_ok()
+            })
+        });
+        let accepted = ACCEPTED.iter().find(|(said, _)| message.contains(said)).map(|(_, accepted)| *accepted);
+        match (culprit, accepted) {
+            (Some((name, value)), Some(accepted)) => AxError::argument(name, format!("{value} is not {accepted}"), format!("pass {accepted}, or leave `{name}` out")),
+            (Some((name, _)), None) => AxError::argument(name, message, "fix that argument and call again"),
+            (None, _) => AxError::new(Fault::BadArgument, Some(tool), message, "fix that argument and call again"),
+        }
+    })
 }
 
 #[cfg(test)]
@@ -179,7 +241,7 @@ mod tests {
         let text = mcp.text(&Body { net: "GND", pads: 4 }, &hints());
         assert_eq!(
             text,
-            "net: GND\npads: 4\nnext[4]{call,why}:\n  \"find {kind: track, net: \\\"/USB Debug, PD/D_P\\\"}\",its tracks\n  \"check {parts: [U1, R2]}\",DRC around it\n  \"summary {of: U1}\",one part\n  \"check {erc: true}\",ERC"
+            "net: GND\npads: 4\nnext[4]{call,why}:\n  \"execute {code: \\\"return kelvin.find({kind: 'track', net: '/USB Debug, PD/D_P'})\\\"}\",its tracks\n  \"check {parts: [U1, R2]}\",DRC around it\n  \"summary {of: U1}\",one part\n  \"check {erc: true}\",ERC"
         );
         let shell = Out { format: Format::Toon, syntax: Syntax::Shell };
         let calls: Vec<String> = hints().iter().map(|hint| shell.call(hint)).collect();
@@ -197,5 +259,23 @@ mod tests {
         assert_eq!(format_of(&mut args), Ok(Format::Json));
         assert_eq!(args, json!({ "of": "U1" }));
         assert_eq!(format_of(&mut json!({ "format": "xml" })).unwrap_err().error, Fault::BadArgument);
+    }
+
+    #[derive(serde::Deserialize, Debug)]
+    #[allow(dead_code)]
+    struct Scoped {
+        per_rule: Option<usize>,
+        #[serde(rename = "box")]
+        area: Option<[f64; 4]>,
+    }
+
+    #[test]
+    fn a_refused_argument_is_named_with_what_it_takes() {
+        let error = parse::<Scoped>("check", json!({ "per_rule": -1, "box": [0, 0, 5, 5] })).unwrap_err();
+        assert_eq!(error.target.as_deref(), Some("per_rule"));
+        assert!(error.cause.contains("-1 is not a whole number, 0 or more"), "{error:?}");
+        let error = parse::<Scoped>("check", json!({ "box": [1, 2, 3] })).unwrap_err();
+        assert_eq!(error.target.as_deref(), Some("box"));
+        assert!(error.cause.contains("4 numbers"), "{error:?}");
     }
 }

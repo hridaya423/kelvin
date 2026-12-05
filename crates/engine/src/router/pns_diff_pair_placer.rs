@@ -836,6 +836,14 @@ impl DiffPairPlacer {
         self.placing_via
     }
 
+    pub fn head_fixable(&self) -> bool {
+        self.fit_ok && self.current_trace.cp().segment_count() >= 1 && self.current_trace.cn().segment_count() >= 1
+    }
+
+    pub fn fixed_end(&self) -> Option<(V2, V2)> {
+        self.prev_pair.as_ref().map(|pair| (pair.anchor_p(), pair.anchor_n()))
+    }
+
 }
 
 fn get_dangling_anchor(world: &World<'_>, node: NodeId, item: ItemRef<'_>) -> Option<V2> {

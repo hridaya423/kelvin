@@ -136,7 +136,7 @@ pub(super) fn current_path(design: &Design, doc: DocId, page: Option<&str>) -> R
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
     let found = match page {
-        Some(page) => paths.find(|path| path.page_number == page),
+        Some(page) => paths.find(|path| super::sch_clipboard::on_page(path, page)),
         None => paths.next(),
     };
     found.map(|path| path.path.clone()).ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))

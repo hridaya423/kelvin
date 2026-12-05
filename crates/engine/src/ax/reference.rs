@@ -34,23 +34,21 @@ pub fn engine_docs() -> Vec<Doc> {
 fn doc(name: &str, via: &'static str, about: &str, args: &[ArgDef]) -> Doc {
     let mut seen = std::collections::HashSet::new();
     let args = args.iter().filter(|def| seen.insert(def.name)).map(|def| arg(def, about, schematic_side(name))).collect();
-    Doc { name: name.to_owned(), via, about: in_mm(&squash(about)), args }
+    Doc { name: name.to_owned(), via, about: in_units(&squash(about)), args }
 }
 
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn in_mm(text: &str) -> String {
-    [(" in schematic units (100 nm)", " in mm"), ("in schematic units", "in mm"), ("in internal units", "in mm"), (", in nanometres", ", in mm"), ("in nanometres", "in mm"), ("Lengths are in nanometres", "Lengths are in mm")]
-        .into_iter()
-        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+fn in_units(text: &str) -> String {
+    ["in schematic units (100 nm)", "in schematic units", "in internal units"].iter().fold(text.to_owned(), |text, phrase| text.replace(phrase, "in nanometres"))
 }
 
-fn default_in_mm(default: &str, unit: Measure) -> String {
+fn default_with_mm(default: &str, unit: Measure) -> String {
     match (unit, default.parse::<f64>()) {
-        (Measure::Nm, Ok(value)) => format!("{}", value / 1e6),
-        (Measure::Sch, Ok(value)) => format!("{}", value / 1e4),
+        (Measure::Nm, Ok(value)) => format!("{default} (\"{}mm\")", value / 1e6),
+        (Measure::Sch, Ok(value)) => format!("{} (\"{}mm\")", value * 100.0, value / 1e4),
         _ => default.to_owned(),
     }
 }
@@ -82,8 +80,8 @@ fn arg(def: &ArgDef, about: &str, schematic: bool) -> DocArg {
         (false, None) => "optional",
     };
     let about = match def.default {
-        Some(default) => format!("{} Default {}.", in_mm(&squash(def.description)), default_in_mm(default, unit)),
-        None => in_mm(&squash(def.description)),
+        Some(default) => format!("{} Default {}.", in_units(&squash(def.description)), default_with_mm(default, unit)),
+        None => in_units(&squash(def.description)),
     };
     DocArg { name: def.name.to_owned(), kind, need, about }
 }
@@ -99,23 +97,46 @@ pub fn unknown_name(error: AxError, name: &str, what: &str) -> AxError {
 }
 
 pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d Doc>) {
-    let words: Vec<String> = query
-        .split(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
-        .map(str::to_lowercase)
-        .filter(|word| !word.is_empty() && !STOP_WORDS.contains(&word.as_str()))
-        .collect();
     let exact = query.trim().to_lowercase();
-    let mut scored: Vec<(usize, u32, &Doc)> = docs
+    let intents: Vec<Vec<&Doc>> = query.split([';', ',']).map(|intent| ranked(docs, intent, &exact)).filter(|found| !found.is_empty()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    let mut left: Vec<std::slice::Iter<&Doc>> = intents.iter().map(|intent| intent.iter()).collect();
+    loop {
+        let before = found.len();
+        for candidates in &mut left {
+            if let Some(&doc) = candidates.find(|doc| seen.insert(doc.name.as_str())) {
+                found.push(doc);
+            }
+        }
+        if found.len() == before {
+            break;
+        }
+    }
+    let total = found.len();
+    found.truncate(limit);
+    (total, found)
+}
+
+fn stem(word: &str) -> &str {
+    word.strip_suffix("ing").filter(|stem| stem.len() > 3).or_else(|| word.strip_suffix('s').filter(|stem| stem.len() > 2)).unwrap_or(word)
+}
+
+fn ranked<'d>(docs: &'d [Doc], intent: &str, exact: &str) -> Vec<&'d Doc> {
+    let words: Vec<String> =
+        intent.split(|c: char| !c.is_alphanumeric()).map(str::to_lowercase).filter(|word| !word.is_empty() && !STOP_WORDS.contains(&word.as_str())).collect();
+    let mut scored: Vec<(u32, usize, &Doc)> = docs
         .iter()
         .filter_map(|doc| {
             let name = doc.name.to_lowercase();
-            let parts: Vec<&str> = name.split(['.', '_']).collect();
+            let parts: Vec<&str> = name.split(['.', '_', ' ']).collect();
+            let named = |word: &str| parts.iter().any(|part| *part == word || stem(part) == word);
             let about = doc.about.to_lowercase();
             let about: Vec<&str> = about.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
             let (mut matched, mut score) = (0, 0);
             for word in &words {
-                let stem = word.strip_suffix('s').filter(|stem| stem.len() > 2).unwrap_or(word);
-                let hit = if name == *word || parts.contains(&word.as_str()) || parts.contains(&stem) {
+                let stem = stem(word);
+                let hit = if named(word) || named(stem) {
                     10
                 } else if parts.iter().any(|part| part.starts_with(stem)) {
                     6
@@ -132,12 +153,11 @@ pub fn search<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d
             if name == exact {
                 score += 100;
             }
-            (matched > 0).then_some((matched, score, doc))
+            (matched > 0).then_some((score, matched, doc))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.name.len().cmp(&b.2.name.len())).then(a.2.name.cmp(&b.2.name)));
-    let total = scored.len();
-    (total, scored.into_iter().take(limit).map(|(_, _, doc)| doc).collect())
+    scored.into_iter().map(|(_, _, doc)| doc).collect()
 }
 
 #[cfg(test)]
@@ -153,5 +173,16 @@ mod tests {
         assert!(names.contains(&"item.move"));
         assert!(!names.iter().any(|name| name.contains("remove")), "{names:?}");
         assert_eq!(search(&docs, "item.move", 1).1[0].name, "item.move");
+    }
+
+    #[test]
+    fn each_intent_of_a_query_gets_its_best_matches_and_a_dotted_name_matches_its_parts() {
+        let docs = engine_docs();
+        let names = |query: &str, limit: usize| -> Vec<String> { search(&docs, query, limit).1.iter().map(|doc| doc.name.clone()).collect() };
+        let found = names("refill zones; move footprint field text position", 4);
+        assert!(found.contains(&"zone.fill".to_string()), "{found:?}");
+        let found = names("edit footprint reference text field position; set track width", 8);
+        assert!(found.contains(&"board.edit_footprint_fields".to_string()) && found.contains(&"board_item.set_track_via_properties".to_string()), "{found:?}");
+        assert_eq!(names("board_item.move", 1), ["board_item.move_exact"]);
     }
 }

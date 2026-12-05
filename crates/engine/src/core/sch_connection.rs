@@ -79,7 +79,7 @@ pub(super) fn sheet_of(design: &Design, screen_index: usize, page: Option<&str>)
         .schematic()
         .hierarchy
         .iter()
-        .position(|path| path.screen == screen_index && page.is_none_or(|page| path.page_number == page))
+        .position(|path| path.screen == screen_index && page.is_none_or(|page| super::sch_clipboard::on_page(path, page)))
         .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
 }
 

@@ -2,7 +2,7 @@ use kelvin_engine::jobs::*;
 use serde_json::{Value, json};
 
 use crate::cli::schema::{command_schema, job_from_json};
-use crate::cli::{execute, job_command_paths, job_from_argv};
+use crate::cli::{execute, job_command_paths, job_from_argv, shell_docs};
 
 const EXISTING_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
 
@@ -299,4 +299,12 @@ fn a_jobset_of_a_missing_project_is_refused() {
     let outcome = execute(&["kicad-cli", "jobset", "run", "-f", "none.kicad_jobset", "no-such-project.kicad_pro"].map(String::from));
     assert_eq!(outcome.code, 3);
     let _ = std::fs::remove_file("no-such-project.kicad_prl");
+}
+
+#[test]
+fn search_finds_the_shell_exports_by_their_words() {
+    let docs = shell_docs();
+    assert_eq!(kelvin_engine::ax::search(&docs, "gerber", 1).1[0].name, "kelvin pcb export gerbers");
+    assert_eq!(kelvin_engine::ax::search(&docs, "drill file excellon", 1).1[0].name, "kelvin pcb export drill");
+    assert!(docs.iter().all(|doc| doc.via == "shell" && doc.about.contains("--help")));
 }

@@ -94,11 +94,8 @@ impl Engine {
         }
     }
 
-    pub fn save_drops_bus_aliases(&self) -> Vec<String> {
-        let Some(schematic) = &self.design.schematic else { return Vec::new() };
-        let old_format = schematic.screens[schematic.top_levels[0].screen].screen.version < crate::sch::SEXPR_SCHEMATIC_FILE_VERSION;
-        let writes_a_sheet = old_format || self.modified.iter().any(|doc| matches!(doc, super::DocId::Screen(_)));
-        if writes_a_sheet { self.bus_aliases_lost_without_project() } else { Vec::new() }
+    pub fn save_drops_bus_aliases(&self, editor: super::Editor) -> Vec<String> {
+        if self.writes_every_sheet(editor) { self.bus_aliases_lost_without_project() } else { Vec::new() }
     }
 
     pub fn save_warning(&self, written: &[PathBuf]) -> Option<String> {

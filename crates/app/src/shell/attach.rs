@@ -1,8 +1,6 @@
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -21,7 +19,9 @@ use super::sheets::box_of;
 use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
-pub const DEFAULT_PORT: u16 = 47913;
+mod wire;
+pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
+
 const SUMMARY_COMMANDS: usize = 4;
 const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
@@ -50,6 +50,7 @@ pub struct Agents {
     pub events: Option<Receiver<Event>>,
     pub sessions: Vec<(u64, String, f64)>,
     pub port: Option<u16>,
+    pub token: Option<Arc<Token>>,
     pub ghost: Option<super::ghost_diff::Ghost>,
     pub(super) ghost_job: Option<GhostJob>,
     pub(super) proposing: Option<Proposing>,
@@ -82,22 +83,13 @@ pub(super) struct GhostJob {
     handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
 }
 
-pub enum Event {
-    Connected { session: u64, name: String, run: Option<String> },
-    Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
-    Disconnected { session: u64 },
-}
-
-impl Event {
-    fn session(&self) -> Option<u64> {
-        match self {
-            Event::Connected { .. } => None,
-            Event::Call { session, .. } | Event::Disconnected { session } => Some(*session),
-        }
-    }
-}
-
 impl Agents {
+    pub(crate) fn listening(&mut self, listening: Listening) {
+        self.port = Some(listening.port);
+        self.token = Some(listening.token);
+        self.events = Some(listening.events);
+    }
+
     pub(crate) fn serves(&self, event: &Event) -> bool {
         event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
     }
@@ -162,58 +154,6 @@ fn written_of(engine: &Engine, writing: AboutToWrite) -> Vec<PathBuf> {
     let rules = writing.rules.filter(|_| !engine.drc_rules_modified());
     let project = writing.project.filter(|_| !engine.project_modified());
     documents.chain(rules).chain(project).collect()
-}
-
-pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
-
-pub fn port() -> u16 {
-    std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
-}
-
-pub fn listen(port: u16, waker: Waker) -> std::io::Result<(u16, Receiver<Event>)> {
-    let listener = TcpListener::bind(("127.0.0.1", port))?;
-    let port = listener.local_addr()?.port();
-    let (send, events) = channel();
-    std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
-        for (n, stream) in listener.incoming().flatten().enumerate() {
-            let (send, waker) = (send.clone(), waker.clone());
-            let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || serve(n as u64 + 1, stream, &send, &waker));
-        }
-    })?;
-    Ok((port, events))
-}
-
-fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
-    let Ok(mut writer) = stream.try_clone() else { return };
-    let mut connected = false;
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else { break };
-        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
-        if let Some(name) = message["hello"].as_str() {
-            let run = message["run"].as_str().map(str::to_owned);
-            connected = send.send(Event::Connected { session, name: name.to_owned(), run }).is_ok();
-            waker();
-            continue;
-        }
-        let (reply, answer) = channel();
-        let tool = message["tool"].as_str().unwrap_or_default().to_owned();
-        if send.send(Event::Call { session, tool, args: message["args"].clone(), reply }).is_err() {
-            break;
-        }
-        waker();
-        let response = match answer.recv() {
-            Ok(Ok(value)) => json!({ "ok": value }),
-            Ok(Err(message)) => json!({ "error": message }),
-            Err(_) => json!({ "error": "the app closed" }),
-        };
-        if writeln!(writer, "{response}").and_then(|()| writer.flush()).is_err() {
-            break;
-        }
-    }
-    if connected {
-        let _ = send.send(Event::Disconnected { session });
-        waker();
-    }
 }
 
 fn tool_name(name: &str) -> String {
@@ -778,43 +718,10 @@ fn refused(named: Option<Out>, cause: &str, hint: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::mpsc::channel;
 
     use super::*;
     use crate::shell::open;
-
-
-    #[test]
-    fn a_listener_asked_for_port_0_serves_on_the_port_that_it_reports() {
-        let (port, events) = listen(0, Arc::new(|| {})).unwrap();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
-        let Event::Connected { name, .. } = events.recv_timeout(std::time::Duration::from_secs(10)).unwrap() else { panic!("expected a connection") };
-        assert_eq!(name, "Probe");
-    }
-
-    #[test]
-    fn a_connection_sends_hello_then_one_line_per_call() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (server, _) = listener.accept().unwrap();
-        let (send, events) = channel();
-        let waker: Waker = Arc::new(|| {});
-        let thread = std::thread::spawn(move || serve(7, server, &send, &waker));
-        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
-        writeln!(client, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
-        let Event::Connected { session: 7, name, .. } = events.recv().unwrap() else { panic!("expected a connection") };
-        assert_eq!(name, "Probe");
-        let Event::Call { session: 7, tool, reply, .. } = events.recv().unwrap() else { panic!("expected a call") };
-        assert_eq!(tool, "summary");
-        reply.send(Ok(json!({ "sheets": 5 }))).unwrap();
-        let mut line = String::new();
-        BufReader::new(client.try_clone().unwrap()).read_line(&mut line).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({ "ok": { "sheets": 5 } }));
-        drop(client);
-        thread.join().unwrap();
-        assert!(matches!(events.recv().unwrap(), Event::Disconnected { session: 7 }));
-    }
 
     fn pic_programmer(test: &str) -> PathBuf {
         demo("pic_programmer", test)

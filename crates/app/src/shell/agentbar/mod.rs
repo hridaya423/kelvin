@@ -190,7 +190,7 @@ pub fn submit(s: &mut State) {
     }
     follow_project(s);
     let Some(agent) = s.agent_bar.agent().cloned() else { return };
-    let Some(port) = s.agents.port else {
+    let (Some(port), Some(token)) = (s.agents.port, s.agents.token.clone()) else {
         s.agent_bar.problem = Some(format!("Agents cannot reach Kelvin: port {} is taken by another program. Close it and open the project again.", super::attach::port()));
         return;
     };
@@ -205,7 +205,7 @@ pub fn submit(s: &mut State) {
     let run = run_id();
     let work = work_base.join(store::key_of(&project));
     let session = s.agent_bar.conversation.sessions.get(&agent.name).cloned();
-    let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, run: &run, work: &work }, vars);
+    let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work }, vars);
     let started = Process::start(&launch, &work, s.waker.clone());
     let now = s.ui.now;
     let bar = &mut s.agent_bar;

@@ -2428,6 +2428,7 @@ name = "kelvin-app"
 version = "0.2.0"
 dependencies = [
  "bytemuck",
+ "getrandom 0.3.4",
  "image",
  "kelvin-api",
  "kelvin-cli",

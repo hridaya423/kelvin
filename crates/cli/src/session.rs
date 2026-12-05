@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
+use kelvin_cli::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use kelvin_cli::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_engine::ax::{Doc, engine_docs};
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
@@ -122,7 +123,14 @@ pub fn attach(port: Option<&str>) -> i32 {
         }
     };
     let run = std::env::var("KELVIN_AGENT_RUN").ok();
-    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name, "run": run })) {
+    let token = match attach_token(port) {
+        Ok(token) => token,
+        Err(message) => {
+            eprintln!("{message}");
+            return 1;
+        }
+    };
+    if let Err(error) = writeln!(remote.writer, "{}", json!({ "hello": name, "run": run, "token": token })) {
         eprintln!("{error}");
         return 1;
     }
@@ -145,11 +153,28 @@ pub fn attach(port: Option<&str>) -> i32 {
     }
 }
 
+fn attach_token(port: u16) -> Result<String, String> {
+    if let Some(token) = std::env::var(TOKEN_VAR).ok().filter(|token| !token.is_empty()) {
+        return Ok(token);
+    }
+    let Some(folder) = kelvin_engine::project::user_settings_dir() else {
+        return Err(format!("the settings folder of the user is not known; set {TOKEN_VAR} to the token of the Kelvin app on port {port}"));
+    };
+    let file = token_file(&folder, port);
+    std::fs::read_to_string(&file).map_err(|error| format!("cannot read the attach token of the Kelvin app on port {port}, {}: {error}; run kelvin-app and this command as the same user with the same KICAD_CONFIG_HOME, or set {TOKEN_VAR}", file.display()))
+}
+
 fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, String> {
-    writeln!(remote.writer, "{}", json!({ "tool": tool, "args": args })).map_err(|error| error.to_string())?;
+    let request = json!({ "tool": tool, "args": args }).to_string();
+    if request.len() > MAX_LINE_BYTES {
+        return Err(format!("the call is {} bytes and the app takes at most {MAX_LINE_BYTES}; split it into smaller calls", request.len()));
+    }
+    let closed = |cause: String| format!("the app closed the session{cause}; restart this MCP server so that it reads the app's current token");
+    let lost = |error: std::io::Error| closed(format!(" ({error})"));
+    writeln!(remote.writer, "{request}").map_err(lost)?;
     let mut line = String::new();
-    if remote.reader.read_line(&mut line).map_err(|error| error.to_string())? == 0 {
-        return Err("the app closed the session".to_string());
+    if remote.reader.read_line(&mut line).map_err(lost)? == 0 {
+        return Err(closed(String::new()));
     }
     let reply: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
     if let Some(message) = reply.get("error") {

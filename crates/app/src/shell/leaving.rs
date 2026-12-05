@@ -54,6 +54,9 @@ pub fn left(s: &mut State, _: &mut Tx) {
     s.close_autosave(keep);
     crate::project_manager::release(s, keep);
     super::workspace::left(s);
+    if let Some(token) = &s.agents.token {
+        token.remove();
+    }
 }
 
 fn library_unsaved(engine: &Engine) -> bool {

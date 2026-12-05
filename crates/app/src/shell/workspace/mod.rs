@@ -340,10 +340,8 @@ fn ask_next(s: &mut State, quit: Box<dyn FnOnce(&mut State)>) {
     }
     let waiting = s.workspace.tabs.iter().position(|tab| !tab.asked && tab.parked.as_deref().is_some_and(State::unsaved_work));
     match waiting {
-        Some(index) => {
-            activate(s, index);
-            ask_next(s, quit);
-        }
+        Some(index) if activate(s, index) => ask_next(s, quit),
+        Some(_) => super::bell::ring(),
         None => quit(s),
     }
 }

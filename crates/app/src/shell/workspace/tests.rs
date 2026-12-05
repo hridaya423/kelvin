@@ -506,3 +506,21 @@ fn two_projects_of_one_folder_open_in_two_tabs() {
     assert_eq!(tabs(&s).len(), 2, "ecc83-pp_v2 opens in a tab of its own");
     assert_eq!(s.workspace.active(), 1);
 }
+
+#[test]
+fn a_quit_while_the_shown_tab_has_a_window_of_its_own_and_a_parked_tab_is_dirty_stops_with_the_bell() {
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("pic_programmer", "quit"));
+    delete_first_footprint(&mut s);
+    park_and_add(&mut s);
+    open_here(&mut s, &demo_copy("ecc83", "quit"));
+    s.open_image_converter();
+    let rung = super::super::bell::RUNG.get();
+    let quit = std::rc::Rc::new(std::cell::Cell::new(false));
+    let ran = quit.clone();
+    ask_before_quit(&mut s, move |_| ran.set(true));
+    assert!(!quit.get(), "the quit waits for the parked tab's unsaved work");
+    assert_eq!(super::super::bell::RUNG.get(), rung + 1, "the bell says why nothing happens");
+    assert_eq!(s.workspace.active, 1, "the shown tab stays");
+    assert!(s.workspace.tabs[0].parked.as_deref().is_some_and(State::unsaved_work), "the parked tab keeps its work");
+}

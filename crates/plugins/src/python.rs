@@ -4,9 +4,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kelvin_engine::project::pcm::user_cache_base;
+use kelvin_engine::project::user_settings_protected;
 use serde_json::{Value, json};
 
 use crate::clock::Limits;
@@ -29,28 +31,20 @@ fn program() -> PathBuf {
     std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
 }
 
-struct EmptyCache(PathBuf);
-
-impl EmptyCache {
-    fn new() -> std::io::Result<EmptyCache> {
-        let name = format!("kelvin-pycache-{}-{:016x}", std::process::id(), RandomState::new().hash_one(0));
-        let dir = std::path::absolute(std::env::temp_dir())?.join(name);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
-        #[cfg(not(unix))]
-        std::fs::create_dir(&dir)?;
-        Ok(EmptyCache(dir))
-    }
-}
-
-impl Drop for EmptyCache {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn bytecode_cache() -> std::io::Result<PathBuf> {
+    static PRIVATE: LazyLock<String> = LazyLock::new(|| format!("kelvin-python-cache-{}-{:016x}", std::process::id(), RandomState::new().hash_one(0)));
+    let dir = match user_cache_base().filter(|_| !user_settings_protected()) {
+        Some(base) => base.join("kelvin").join("python"),
+        None => std::env::temp_dir().join(PRIVATE.as_str()),
+    };
+    let dir = std::path::absolute(dir)?;
+    std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(dir)
 }
 
 struct Worker {
-    _bytecode: EmptyCache,
     trusted: Option<String>,
     child: Child,
     input: ChildStdin,
@@ -65,14 +59,13 @@ impl Worker {
             Failure::new("Python does not start", program.display().to_string(), error.to_string(), "install Python 3, or set KELVIN_PYTHON to its program")
         };
         let dir = std::path::absolute(dir).map_err(failed)?;
-        let bytecode = EmptyCache::new().map_err(failed)?;
+        let bytecode = bytecode_cache().map_err(|error| Failure::new("cannot make Python's cache folder", "kelvin/python in the user's cache folder", error.to_string(), "set KICAD_CACHE_HOME to a folder you can write"))?;
         let mut command = Command::new(&program);
         if kelvin_engine::offline::network_is_forbidden() {
             command.env("KELVIN_OFFLINE", "1");
         }
         let mut child = command
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env("PYTHONPYCACHEPREFIX", &bytecode.0)
+            .env("PYTHONPYCACHEPREFIX", bytecode)
             .args(["-u", "-c", WORKER])
             .arg(&dir)
             .current_dir(&dir)
@@ -119,7 +112,7 @@ impl Worker {
                 }
             })
             .map_err(failed)?;
-        Ok(Worker { _bytecode: bytecode, trusted: None, child, input, frames, errors })
+        Ok(Worker { trusted: None, child, input, frames, errors })
     }
 
     fn send(&mut self, message: &str) -> std::io::Result<()> {
@@ -407,20 +400,70 @@ def run(kelvin, params):
         assert_eq!(said.ok().as_deref(), Some("7"));
     }
 
-    #[test]
-    fn the_bytecode_folder_of_a_worker_is_empty_and_leaves_with_it() {
-        let dir = scratch("cache-folder");
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            if entry.path().is_dir() {
+                found.extend(listing(&entry.path()));
+            }
+            found.push(entry.path().display().to_string());
+        }
+        found.sort();
+        found
+    }
+
+    fn with_a_child(name: &str) -> PathBuf {
+        let dir = scratch(name);
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("helper.py"), "x = 1\n").unwrap();
-        std::fs::write(dir.join("p.py"), "import os, sys\nimport helper\ndef run(kelvin, params):\n    return [sys.pycache_prefix, len(os.listdir(sys.pycache_prefix))]\n").unwrap();
+        std::fs::write(dir.join("helper.py"), "WHO = 'one'\n").unwrap();
+        std::fs::write(dir.join("tool.py"), "import helper, sys\nprint(helper.WHO + '|' + helper.__cached__)\n").unwrap();
+        std::fs::write(
+            dir.join("p.py"),
+            "import subprocess, sys\nimport helper\ndef run(kelvin, params):\n    child = subprocess.run([sys.executable, 'tool.py'], capture_output=True, text=True).stdout.strip().split('|')\n    return [helper.WHO, child[0], child[1], sys.pycache_prefix, sys.implementation.cache_tag]\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    fn reply(guest: PythonGuest) -> Vec<String> {
+        serde_json::from_str(&finished(guest)).unwrap()
+    }
+
+    #[test]
+    fn bytecode_goes_to_kelvins_own_cache_and_the_plugin_folder_stays_as_it_was() {
+        let dir = with_a_child("own-cache");
+        let before = listing(&dir);
         let plugin = Plugin::load(&dir, Scope::User).unwrap();
+        let said = reply(Python::default().guest(&plugin, &json!({}), LogSink::new(1024)).unwrap());
+        let (cached, prefix, tag) = (PathBuf::from(&said[2]), PathBuf::from(&said[3]), &said[4]);
+        assert!(prefix.is_absolute() && prefix.ends_with(Path::new("kelvin").join("python").join(tag)), "{}", prefix.display());
+        assert!(cached.starts_with(&prefix) && cached.is_file(), "{}", cached.display());
+        assert_eq!(listing(&dir), before);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&prefix.parent().unwrap().metadata().unwrap().permissions()) & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_cached_module_does_not_win_over_its_changed_source() {
+        let dir = with_a_child("stale-entry");
+        let list = dir.with_extension("trust.json");
+        std::fs::remove_file(&list).ok();
+        let plugin = Plugin::load(&dir, Scope::Project).unwrap();
         let mut python = Python::default();
-        let said: Value = serde_json::from_str(&finished(python.guest(&plugin, &json!({}), LogSink::new(1024)).unwrap())).unwrap();
-        let folder = PathBuf::from(said[0].as_str().unwrap());
-        assert_eq!(said[1], json!(0));
-        assert!(folder.is_absolute() && !folder.starts_with(&dir) && folder.is_dir(), "{}", folder.display());
-        assert!(!dir.join("__pycache__").exists());
-        drop(python);
-        assert!(!folder.exists(), "{} stays behind", folder.display());
+        let mut run = |plugin: &Plugin| python.guest_in(&list, plugin, &json!({}), LogSink::new(1024)).map(reply);
+        trust::trust_in(&list, &dir).unwrap();
+        let first = run(&plugin).unwrap();
+        assert_eq!((first[0].as_str(), first[1].as_str()), ("one", "one"));
+        let cached = PathBuf::from(&first[2]);
+        assert!(cached.is_file());
+        let helper = dir.join("helper.py");
+        let written = std::fs::metadata(&helper).unwrap().modified().unwrap();
+        std::fs::write(&helper, "WHO = 'two'\n").unwrap();
+        std::fs::File::options().write(true).open(&helper).unwrap().set_modified(written).unwrap();
+        let refused = run(&plugin).unwrap_err();
+        assert!(refused.cause.contains("differ from what was trusted") && cached.is_file(), "{refused:?}");
+        trust::trust_in(&list, &dir).unwrap();
+        let second = run(&plugin).unwrap();
+        assert_eq!((second[0].as_str(), second[1].as_str()), ("two", "two"), "same size and time as the cached source");
     }
 }

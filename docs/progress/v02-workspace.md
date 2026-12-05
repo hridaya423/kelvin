@@ -103,6 +103,13 @@ Judged by eye. At 960x640 the three tab chips narrow ("pic_...", "ecc8...", "CM5
 - KiCad parity on all 6 boards (3 before, 3 after a paste): parity 0 on each. The video `net_conflict` pair is gone.
 - Open point for the critic: the video paste puts wires at the same coordinates as pic_programmer's wires; KiCad's cleanup merges them, which cuts Q3-B and R19-2 apart and puts R20-2 on `/HD_PAL-`. The board update follows that schematic, as KiCad's Update PCB does: KiCad's DRC reports 4 `shorting_items` (tracks of the vanished net `Net-(Q3-B)` are now without a net). A paste whose wires overlap existing wires changes existing connections, in KiCad too; the paste does not warn about it. Not changed: a guard there would be new behaviour.
 
+## The orchestrator's decision on the open point (paste that changes existing connections)
+
+- `circuit.paste` stays unblocked. It compares the nets of the board's pins before and after the paste (`circuit_routing::pin_nets`, `connection_changes`); the reply carries `connections` (`separated` or `joined`, the net, the groups of pins) and `connection_summary`. The app toast then reads "Pasted wires joined this sheet's wires" with the summary and an Undo button.
+- Engine test `a_pasted_wire_that_merges_with_the_sheets_wires_names_the_pins_it_disconnects_...` (the critic's video -> pic case, same placement): "Q3-2, R19-2 and R20-2 are no longer connected.", 0 pending updates after. The paste beside the sheet's wires reports no change. App test `a_paste_whose_wires_join_the_sheets_wires_names_the_pins_it_disconnects_and_offers_undo`.
+- Shorter copy and paste toasts. Renders `~/kelvin-build/tmp-workspace/snaps-r5/workspace-circuit-{light,dark}-{1440x900,960x640}.png`, judged: at 960 the three toasts sit below the inspector card; they still cover the top of the Checks pill until they time out.
+- Mac: `workspace::tests` 20 passed, engine `core::sync::check` 5 passed, `xtask comments` 0 forbidden.
+
 ## Test runs on the merged tree (`80b8b02fe`, this Mac)
 
 - `lane-cargo workspace test -p kelvin-app`: 1,735 passed, 1 failed (`stack_tests::state_stays_small_...`, older than this lane, see above), 18 ignored.

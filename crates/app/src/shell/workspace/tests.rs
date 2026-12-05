@@ -340,6 +340,30 @@ fn a_paste_into_a_board_that_waits_for_updates_says_how_to_go_on() {
 }
 
 #[test]
+fn a_paste_whose_wires_join_the_sheets_wires_names_the_pins_it_disconnects_and_offers_undo() {
+    use kelvin_engine::sch::screen::SchItem;
+    let mut s = State::blank();
+    open_here(&mut s, &demo_copy("video", "wires-from"));
+    s.ui.view = View::Schematic;
+    let on_sheet: std::collections::HashSet<_> = s.sheets.as_ref().unwrap().items.iter().map(|item| item.uuid).collect();
+    let design = s.engine.as_ref().unwrap().design();
+    let root = design.schematic().hierarchy[0].screen;
+    let wires: std::collections::HashSet<_> = design.schematic().screens[root].screen.items.iter().filter(|item| matches!(item, SchItem::Line(_) | SchItem::Junction(_) | SchItem::Label(_))).map(SchItem::uuid).filter(|id| on_sheet.contains(id)).collect();
+    s.set_selection(wires);
+    circuit::copy(&mut s);
+    park_and_add(&mut s);
+    open_here(&mut s, &demo_copy("pic_programmer", "wires-into"));
+    s.ui.view = View::Schematic;
+    let depth = s.engine.as_ref().unwrap().undo_depth();
+    circuit::paste(&mut s);
+    let toast = s.ui.toasts.last().unwrap();
+    assert_eq!(toast.title, "Pasted wires joined this sheet's wires");
+    assert!(toast.detail.contains("Q3-2, R19-2 and R20-2 are no longer connected."), "{}", toast.detail);
+    assert!(toast.undo, "the toast offers undo");
+    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 1, "one undo step takes the paste back");
+}
+
+#[test]
 fn a_press_before_any_check_waits_for_a_check_with_the_saved_options() {
     let mut s = State::blank();
     open_here(&mut s, &demo_copy("pic_programmer", "early"));

@@ -18,7 +18,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId};
 use super::queries::QueryDef;
 use super::sch_clipboard::{Anchor, PasteMode, copy_text, current_sheet, paste};
-use super::circuit_routing::{clusters, track_net};
+use super::circuit_routing::{clusters, connection_changes, connection_words, pin_nets, track_net};
 use super::{CommandError, Engine, design_block, pcb_clipboard, pcb_item, sch_create, sync};
 
 const BESIDE_BOARD: i32 = 10_000_000;
@@ -47,7 +47,8 @@ pub(super) const CIRCUIT_PASTE: CommandDef = CommandDef {
                   references, fields and nets of the new symbols, then each run of tracks and vias on the net that the \
                   pads it reaches now have. A run whose pads now have different nets is left out, so that it shorts \
                   nothing. The paste is refused while the board waits for updates from its schematic. A footprint keeps its own geometry and library id. The output names the new references, \
-                  the counts, and the update report.",
+                  the counts, the update report, and in connections and connection_summary the pins already on the board whose connections \
+                  change, because KiCad's wire cleanup merged pasted wires with the wires of the sheet; Undo takes the paste back.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.").required(),
         ArgDef::new("page", ArgKind::Text, "The page number of the sheet, when several sheets show the document."),
@@ -165,6 +166,7 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             "the board waits for {pending} updates from its schematic; run board.update_from_schematic first, so that the paste changes only the pasted circuit"
         )));
     }
+    let pins_before = pin_nets(commit.design().pcb());
     let doc = sch_create::screen_document(commit.design(), args.text("document"))?;
     let current = current_sheet(commit.design(), doc, args.opt_text("page"))?;
     let at = args.opt_point("at").map(|at| sch_create::point_iu("at", at)).transpose()?;
@@ -245,6 +247,8 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         tracks += 1;
     }
     let references: Vec<String> = linked_paths.iter().filter_map(|path| paths.values().find(|(found, _)| found == path).map(|(_, reference)| reference.clone())).collect();
-    commit.output(json!({ "symbols": paths.len(), "footprints": references.len(), "tracks": tracks, "left_out": shorted, "references": references, "update": report }));
+    let connections = connection_changes(&pins_before, &pin_nets(commit.design().pcb()));
+    let connection_summary = connection_words(&connections);
+    commit.output(json!({ "symbols": paths.len(), "footprints": references.len(), "tracks": tracks, "left_out": shorted, "references": references, "connections": connections, "connection_summary": connection_summary, "update": report }));
     Ok(())
 }

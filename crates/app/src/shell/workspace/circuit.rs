@@ -26,7 +26,7 @@ fn schematic_selection(s: &State) -> Vec<String> {
 fn left_out(answer: &Value, why: &str) -> String {
     match answer["left_out"].as_u64().unwrap_or(0) {
         0 => String::new(),
-        count => format!(" {count} more tracks and vias stay behind: {why}."),
+        count => format!(" {count} more left behind: {why}."),
     }
 }
 
@@ -59,8 +59,8 @@ pub fn copy(s: &mut State) {
     let text = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
     let references: Vec<String> = answer["references"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let tracks = answer["tracks"].as_u64().unwrap_or(0);
-    let what = if references.is_empty() { "Wires and labels only: the selection holds no parts on this sheet.".to_owned() } else { format!("{} with {tracks} tracks and vias.{}", named(&references), left_out(&answer, "they also reach parts outside the copy")) };
-    let detail = format!("{what} Paste it into another project tab with Paste circuit.");
+    let what = if references.is_empty() { "Wires and labels only, no parts on this sheet.".to_owned() } else { format!("{}, {tracks} tracks and vias.{}", named(&references), left_out(&answer, "they reach other parts")) };
+    let detail = format!("{what} Paste it in another project tab.");
     s.workspace.circuit = Some(Clip { project: s.doc.project.clone(), schematic: text("schematic"), board: text("board") });
     s.toast("Circuit copied", detail, false);
 }
@@ -98,8 +98,11 @@ pub fn paste(s: &mut State) {
     let added: std::collections::HashSet<_> = std::mem::take(&mut s.last_added).into_iter().collect();
     s.set_selection(added);
     let tracks = output["tracks"].as_u64().unwrap_or(0);
-    let what = if references.is_empty() { format!("Wires and labels from {from}, no parts.") } else { format!("{} from {from}, linked to the new symbols, with {tracks} tracks and vias.{}", named(&references), left_out(&output, "their pads have different nets here")) };
-    s.toast("Circuit pasted", format!("{what} Undo removes all of it."), false);
+    let what = if references.is_empty() { format!("Wires and labels from {from}.") } else { format!("{} from {from}, {tracks} tracks and vias.{}", named(&references), left_out(&output, "their pads have other nets here")) };
+    match output["connection_summary"].as_str().filter(|summary| !summary.is_empty()) {
+        Some(summary) => s.toast("Pasted wires joined this sheet's wires", format!("{what} {summary}"), true),
+        None => s.toast("Circuit pasted", what, true),
+    }
     if s.ui.view == View::Board {
         s.zoom_to_selection(false);
     }

@@ -1,6 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::{Value, json};
 
 use crate::geom::V2;
+use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::pad_bbox;
 use crate::pcb::track::BoardTrack;
@@ -87,4 +90,81 @@ pub(super) fn clusters(tracks: &[BoardTrack], footprints: &[&Footprint], max_err
         }
     }
     clusters
+}
+
+pub(super) type PinNets = BTreeMap<(String, String), (String, String)>;
+
+pub(super) fn pin_nets(board: &Board) -> PinNets {
+    let mut pins = PinNets::new();
+    for footprint in board.footprints.iter().filter(|footprint| !footprint.path.is_empty()) {
+        for pad in footprint.pads.iter().filter(|pad| !pad.number.is_empty()) {
+            let net = usize::try_from(pad.net).ok().filter(|_| pad.net > 0).and_then(|net| board.nets.get(net)).cloned().unwrap_or_default();
+            pins.insert((footprint.path.clone(), pad.number.clone()), (format!("{}-{}", footprint.reference(), pad.number), net));
+        }
+    }
+    pins
+}
+
+fn split(pins: &[(&String, &String, &String)]) -> Vec<Vec<String>> {
+    let mut groups: BTreeMap<&String, Vec<String>> = BTreeMap::new();
+    let mut alone = Vec::new();
+    for (pin, _, other) in pins {
+        if other.is_empty() {
+            alone.push(vec![(*pin).clone()]);
+        } else {
+            groups.entry(other).or_default().push((*pin).clone());
+        }
+    }
+    let mut groups: Vec<Vec<String>> = groups.into_values().chain(alone).collect();
+    groups.sort();
+    groups
+}
+
+fn changes(pins: &[(&String, &String, &String)], change: &str) -> Vec<Value> {
+    let mut by_net: BTreeMap<&String, Vec<(&String, &String, &String)>> = BTreeMap::new();
+    for &(pin, net, other) in pins.iter().filter(|(_, net, _)| !net.is_empty()) {
+        by_net.entry(net).or_default().push((pin, net, other));
+    }
+    by_net
+        .into_iter()
+        .filter_map(|(net, members)| {
+            let groups = split(&members);
+            (groups.len() > 1).then(|| json!({ "change": change, "net": net, "groups": groups }))
+        })
+        .collect()
+}
+
+pub(super) fn connection_changes(before: &PinNets, after: &PinNets) -> Vec<Value> {
+    let kept: Vec<(&String, &String, &String)> = before.iter().filter_map(|(key, (pin, was))| after.get(key).map(|(_, now)| (pin, was, now))).collect();
+    let swapped: Vec<(&String, &String, &String)> = kept.iter().map(|&(pin, was, now)| (pin, now, was)).collect();
+    changes(&kept, "separated").into_iter().chain(changes(&swapped, "joined")).collect()
+}
+
+fn group_words(group: &[String]) -> String {
+    match group {
+        [one] => one.clone(),
+        [a, b, c, rest @ ..] if !rest.is_empty() => format!("({a}, {b}, {c} and {} more)", rest.len()),
+        many => format!("({})", many.join(", ")),
+    }
+}
+
+pub(super) fn connection_words(changes: &[Value]) -> String {
+    let sentences: Vec<String> = changes
+        .iter()
+        .map(|change| {
+            let groups: Vec<String> = change["groups"].as_array().into_iter().flatten().map(|group| {
+                let pins: Vec<String> = group.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                group_words(&pins)
+            }).collect();
+            let listed = match groups.as_slice() {
+                [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+                other => other.join(""),
+            };
+            match change["change"].as_str() {
+                Some("joined") => format!("{listed} are now connected on {}", change["net"].as_str().unwrap_or_default()),
+                _ => format!("{listed} are no longer connected"),
+            }
+        })
+        .collect();
+    if sentences.is_empty() { String::new() } else { format!("{}.", sentences.join("; ")) }
 }

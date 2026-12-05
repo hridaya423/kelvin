@@ -195,12 +195,13 @@ mod tests {
         let refused = engine.apply_batch(&[paste.clone()]).unwrap_err().to_string();
         assert!(refused.contains("waits for 1 updates") && refused.contains("board.update_from_schematic"), "{refused}");
         engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({}) }]).unwrap();
-        assert!(engine.apply_batch(&[paste]).is_ok(), "after the update the paste runs");
+        let applied = engine.apply_batch(&[paste]).expect("after the update the paste runs");
+        assert_eq!(applied.output[0]["connections"], json!([]), "a paste beside the sheet's wires changes no connection");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
-    fn a_pasted_wire_that_merges_with_the_sheets_wires_leaves_the_board_in_step_with_the_schematic() {
+    fn a_pasted_wire_that_merges_with_the_sheets_wires_names_the_pins_it_disconnects_and_leaves_the_board_in_step_with_the_schematic() {
         let from = copy("video", "merge-from");
         let source = Engine::open(&from).unwrap();
         let schematic = source.design().schematic();
@@ -209,14 +210,18 @@ mod tests {
             .screen
             .items
             .iter()
-            .filter(|item| !matches!(item, crate::sch::screen::SchItem::Symbol(_) | crate::sch::screen::SchItem::Sheet(_)))
+            .filter(|item| matches!(item, crate::sch::screen::SchItem::Line(_) | crate::sch::screen::SchItem::Junction(_) | crate::sch::screen::SchItem::Label(_)))
             .map(|item| item.uuid().to_string())
             .collect();
         let clip = source.query("circuit.copy", &json!({ "ids": ids })).unwrap();
         let into = copy("pic_programmer", "merge-into");
         let mut engine = Engine::open(&into).unwrap();
-        let paste = json!({ "document": "pic_programmer.kicad_sch", "schematic": clip["schematic"], "board": clip["board"] });
-        engine.apply_batch(&[Call { command: "circuit.paste".into(), args: paste }]).unwrap();
+        let paste = json!({ "document": "pic_programmer.kicad_sch", "schematic": clip["schematic"], "board": clip["board"], "at": [0, 0] });
+        let applied = engine.apply_batch(&[Call { command: "circuit.paste".into(), args: paste }]).unwrap();
+        let output = &applied.output[0];
+        let summary = output["connection_summary"].as_str().unwrap();
+        assert_eq!(summary, "Q3-2, R19-2 and R20-2 are no longer connected.");
+        assert_eq!(output["connections"], json!([{ "change": "separated", "net": "Net-(Q3-B)", "groups": [["Q3-2"], ["R19-2"], ["R20-2"]] }]));
         assert_eq!(super::pending_updates(engine.design(), engine.project.as_ref()).unwrap(), 0, "the paste updates the board from the schematic after KiCad's wire cleanup");
         std::fs::remove_dir_all(from.parent().unwrap()).unwrap();
         std::fs::remove_dir_all(into.parent().unwrap()).unwrap();

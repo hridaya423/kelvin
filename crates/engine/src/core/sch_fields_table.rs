@@ -62,7 +62,7 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
             let schematic = design.schematic();
             let mut paths = schematic.hierarchy.iter().filter(|path| path.screen == screen);
             let found = match args.opt_text("page") {
-                Some(page) => paths.find(|path| path.page_number == page),
+                Some(page) => paths.find(|path| super::sch_clipboard::on_page(path, page)),
                 None => paths.next(),
             };
             Some(found.ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))?.path.clone())

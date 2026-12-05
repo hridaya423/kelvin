@@ -200,9 +200,9 @@ fn instance_page(engine: &Engine, names: &Names, name: &str, side: Side) -> Opti
         return None;
     }
     let schematic = engine.design().schematic.as_ref()?;
-    let mut pages = names.symbols(reference).ok()?.iter().map(|at| schematic.hierarchy[at.sheet].page_number.clone());
-    let page = pages.next()?;
-    pages.all(|other| other == page).then_some(page)
+    let mut paths = names.symbols(reference).ok()?.iter().map(|at| schematic.hierarchy[at.sheet].path.as_string());
+    let path = paths.next()?;
+    paths.all(|other| other == path).then_some(path)
 }
 
 fn pad_anchor(text: &str) -> Option<String> {

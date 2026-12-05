@@ -122,14 +122,28 @@ struct PastedSheet {
     virtual_page: usize,
 }
 
+pub(super) fn on_page(path: &SheetPath, page: &str) -> bool {
+    match page.starts_with('/') {
+        true => path.path == KiidPath::parse(page),
+        false => path.page_number == page,
+    }
+}
+
 pub(super) fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> Result<SheetPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
-    let found = match page {
-        Some(page) => paths.find(|path| path.page_number == page),
-        None => paths.next(),
+    let Some(page) = page else {
+        return paths.next().cloned().ok_or_else(|| CommandError::argument("page", "the document is on no sheet".to_string()));
     };
-    found.cloned().ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
+    let found: Vec<&SheetPath> = paths.filter(|path| on_page(path, page)).collect();
+    match found.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(CommandError::argument("page", "no sheet of the document has that page number or sheet path".to_string())),
+        many => Err(CommandError::argument(
+            "page",
+            format!("{} sheets of the document have page number {page}: pass the sheet path, one of {}", many.len(), many.iter().map(|path| path.path.as_string()).collect::<Vec<_>>().join(", ")),
+        )),
+    }
 }
 
 fn copy_selection(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<SchItem>), CommandError> {

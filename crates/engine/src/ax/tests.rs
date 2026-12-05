@@ -281,6 +281,28 @@ fn a_reference_edit_on_a_shared_sheet_acts_on_the_named_instance() {
     assert!(refused.cause.contains("page number"), "{refused:?}");
 }
 
+#[test]
+fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_instance() {
+    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
+    let path_of = |engine: &Engine, reference: &str| {
+        let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
+        engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
+    };
+    let (first, second) = (path_of(&engine, "R201"), path_of(&engine, "R301"));
+    let sheet_symbol = second.path.0.last().unwrap().to_string();
+    engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
+    assert_eq!(path_of(&engine, "R301").page_number, first.page_number, "both instances are on one page number");
+    renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
+    assert_eq!(path_of(&engine, "R399").path, second.path, "the named instance is renamed");
+    assert_eq!(path_of(&engine, "R201").path, first.path, "the other instance keeps its reference");
+    let uuid = engine.ax().names().symbols("R201").unwrap()[0].uuid;
+    let refused = renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R397", "page": first.page_number })).unwrap_err();
+    assert!(refused.cause.contains("sheet path") && refused.cause.contains(&second.path.as_string()), "{refused:?}");
+    renamed(&mut engine, serde_json::json!({ "id": format!("id:{uuid}"), "field": "Reference", "text": "R398", "page": second.path.as_string() })).unwrap();
+    assert_eq!(path_of(&engine, "R398").path, second.path);
+    assert_eq!(path_of(&engine, "R201").path, first.path);
+}
+
 type Marker = (&'static str, i32, i32, Vec<crate::kiid::Kiid>, String);
 
 fn markers(scene: &super::scene::Scene) -> Vec<Marker> {

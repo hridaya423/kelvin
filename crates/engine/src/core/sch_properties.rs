@@ -79,7 +79,7 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
         ArgDef::new("font", ArgKind::Text, "The font name; empty or Default Font for the default font."),
         ArgDef::new("color", ArgKind::Text, "The text color as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("unit", ArgKind::Integer, "The unit of a multi-unit symbol, set with its reference field."),
-        ArgDef::new("page", ArgKind::Text, "The page number of the sheet that the document is edited on, when several sheets show the document."),
+        ArgDef::new("page", ArgKind::Text, "The sheet that the document is edited on, when several sheets show the document: its page number, or its sheet path (/uuid/uuid)."),
     ],
     kicad_actions: &["eeschema.InteractiveEdit.editReference", "eeschema.InteractiveEdit.editValue", "eeschema.InteractiveEdit.editFootprint"],
     run: field_set,

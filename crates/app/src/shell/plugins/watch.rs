@@ -1,12 +1,31 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use kelvin_plugins::{Broken, Plugin, Registry};
 use rune::Waker;
 
-const EVERY: Duration = Duration::from_millis(25);
+const EVERY: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct Alarm {
+    woken: Mutex<bool>,
+    rung: Condvar,
+}
+
+impl Alarm {
+    fn ring(&self) {
+        *self.woken.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.rung.notify_one();
+    }
+
+    fn sleep(&self, limit: Duration) {
+        let woken = self.woken.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut woken, _) = self.rung.wait_timeout_while(woken, limit, |woken| !*woken).unwrap_or_else(PoisonError::into_inner);
+        *woken = false;
+    }
+}
 
 pub struct Found {
     pub plugins: Vec<Plugin>,
@@ -24,6 +43,7 @@ impl Found {
 pub struct Watch {
     pub found: Receiver<Found>,
     stop: Arc<AtomicBool>,
+    alarm: Arc<Alarm>,
 }
 
 impl Watch {
@@ -31,11 +51,16 @@ impl Watch {
         let (send, found) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
+        let alarm = Arc::new(Alarm::default());
+        let sleeper = alarm.clone();
         std::thread::Builder::new()
             .name("kelvin-plugin-watch".into())
             .spawn(move || {
                 while !stopped.load(Ordering::Relaxed) {
-                    std::thread::sleep(EVERY);
+                    sleeper.sleep(EVERY);
+                    if stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
                     let changes = registry.refresh();
                     if changes.is_empty() {
                         continue;
@@ -47,12 +72,17 @@ impl Watch {
                 }
             })
             .ok()?;
-        Some(Watch { found, stop })
+        Some(Watch { found, stop, alarm })
+    }
+
+    pub fn wake(&self) {
+        self.alarm.ring();
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.wake();
     }
 }

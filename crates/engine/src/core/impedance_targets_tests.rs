@@ -331,3 +331,25 @@ fn the_stackup_table_gives_the_off_centre_pair_widths_of_the_targets_on_vme_wren
     }
     assert_eq!(compared, 4);
 }
+
+fn qa(stem: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-impedance-qa-{stem}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for extension in ["kicad_pcb", "kicad_pro"] {
+        std::fs::copy(crate::test_ref::reference(&format!("kicad/qa/data/pcbnew/{stem}.{extension}")), dir.join(format!("{stem}.{extension}"))).unwrap();
+    }
+    Engine::open(&dir.join(format!("{stem}.kicad_pro"))).unwrap()
+}
+
+#[test]
+fn the_layers_typed_power_are_the_planes_whenever_there_are_any() {
+    let mut engine = qa("issue17429");
+    let report = engine.apply_batch(&[call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] }))]).unwrap().output.last().cloned().unwrap();
+    assert_eq!(planes_of(&report, "planes"), ["In1.Cu", "In2.Cu", "In5.Cu"], "{report}");
+    let rows = report["targets"][0]["layers"].as_array().unwrap();
+    let references = |layer: &str| rows.iter().find(|row| row["signal_layer"] == layer).map(|row| (row["top_reference_layer"].as_str().unwrap().to_owned(), row["bottom_reference_layer"].as_str().unwrap().to_owned()));
+    assert_eq!(references("F.Cu"), Some(("UNDEFINED".to_owned(), "In1.Cu".to_owned())));
+    assert_eq!(references("In3.Cu"), Some(("In2.Cu".to_owned(), "In5.Cu".to_owned())));
+    assert_eq!(references("In4.Cu"), Some(("In2.Cu".to_owned(), "In5.Cu".to_owned())));
+}

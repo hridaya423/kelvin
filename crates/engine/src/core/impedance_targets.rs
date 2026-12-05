@@ -28,8 +28,8 @@ pub(super) const SET: CommandDef = CommandDef {
                   the width of the layer it is on, also after a layer switch. A class that has its own track width \
                   (diff pair width for a differential target) keeps it and is listed as kept. A layer whose width is under \
                   the board's minimum track width gets no width and is listed with the reason. Reference planes are \
-                  the inner layers typed power in Board Setup, else the inner layers with a netted zone over at least \
-                  half the board that carry no more than 2 % of the board's track length, as long as the second and \
+                  the inner layers typed power in Board Setup when there are any, else the inner layers with a netted \
+                  zone over at least half the board that carry no more than 2 % of the board's track length, as long as the second and \
                   next to last copper layers are among them; else the second and next to last copper layers of the \
                   stackup that carry no more than that or hold such a zone. On a two-layer board the \
                   plane is the layer with such a zone. An outer layer is solved only over the copper layer next to it, \
@@ -141,10 +141,12 @@ pub fn planes(board: &Board) -> Vec<PcbLayerId> {
     let inner = &stack[1..stack.len() - 1];
     let free = |layer: &PcbLayerId| !routed(board, *layer);
     let typed: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| typed_power(board, *layer)).collect();
+    if !typed.is_empty() {
+        return typed;
+    }
     let poured: Vec<PcbLayerId> = inner.iter().copied().filter(|layer| covering(board, *layer) && free(layer)).collect();
-    [typed, poured]
-        .into_iter()
-        .find(|candidate| holds_both_outer_layers(&stack, candidate))
+    Some(poured)
+        .filter(|candidate| holds_both_outer_layers(&stack, candidate))
         .unwrap_or_else(|| default_planes(stack.len()).into_iter().map(|index| stack[index]).filter(|layer| free(layer) || covering(board, *layer)).collect())
 }
 

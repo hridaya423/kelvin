@@ -45,6 +45,20 @@ CM5, default threads: updated scene 245 to 270 ms (whole pass 150 to 180, local 
 | `BoardItems` per revision | confirmed, in `scene_input` 87 ms |
 | error-limit guard `within_limit` | dead for scenes (`report_every_error`), to remove with a test first |
 
+## Findings done (after numbers, jetson, one track moved, loaded PC, indicative)
+
+| Commit | Change | Before | After |
+| --- | --- | --- | --- |
+| `659a9d635` | `ReportContext` builds its uuid map only on demand; the scene resolves marker uuids by scans on the board (`ax/sought.rs`) instead of a `BoardItems` map of every item per revision; `changes` and the connectivity carry align the lists by index (no hash maps) when the base's uuids are known unique; `shares_a_uuid` with a small array | `scene_input` 87 ms, diff 55 ms, carry 38 ms, `ReportContext::new` 80 to 95 ms (1 thread) | input 1.1 ms, diff 8.7 ms, carry 9 ms, report context 0 ms (default threads); 1 thread: diff 12, carry 17 |
+| `f844c1401` | box tables (parts, wholes, tracks) carried from the base scene and patched at the changed indices, seeded into `Names` | `narrow` 50 to 60 ms (1 thread) | `narrow` 5 ms (1 thread) |
+| `03e9f20ca` | one scan resolves all uuids of a pass (`Sought::prime`, `ReportContext::prime`) | collect 45 ms in the local pass (24 scans) | collect 6 ms |
+
+Scene totals: `Scene::of` for a track move on jetson 830 to 1400 ms (1 thread) became 410 ms (1 thread); default threads 157 to 228 ms on the loaded PC. Full scene 754 ms (default threads). Gate: `cargo test --profile perf -p kelvin-engine --lib -- ax:: core::checks drc::describe drc::report`: 78 passed, 0 failed, 3 ignored (the seeded walks, the all-checks walk and the one-via test included).
+
+## Remaining profile (default threads, ms)
+
+scoped 6 to 10, diff 9 to 11, carry 8 to 9, whole pass 46 (silk and mask skipped) to 160 (run), splice 7 to 9, local pass 36 to 78 (copper_clearance, edge_clearance and disallow are flat floors of 20 to 60 ms each on one thread).
+
 ## Status
 
-Nothing is optimised yet; the first commit holds only the tooling. The PC did not answer for a while after the network outage of the MacBook (2026-12-06); work goes on from this list in the order of the table.
+Work goes on in the order: silk and mask in the whole pass, local pass floors (edge tree and outline, disallow rules per item, copper zones), `scoped()` and the diff, then the full DRC phase (rule machine, courtyards, keepouts, ratsnest), then the guards (`within_limit`, `silk_pending`, renetted ids) and the two requests of lane pf-ax (published touched box of a `Diff`, `zone.fill` modified footprints, `find` angle and side, `check` ids).

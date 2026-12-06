@@ -1,5 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rayon::prelude::*;
+
 use super::*;
 use crate::scene::Layer;
 
@@ -53,7 +55,7 @@ impl Stager {
         let tri_room = (self.max_binding / std::mem::size_of::<GpuTri>() as u64) as usize;
         let layers: Vec<(usize, LayerBuffers)> = scene
             .layers
-            .iter()
+            .par_iter()
             .enumerate()
             .filter(|(_, layer)| layer.images.is_empty() && layer.prims.items.len() <= prim_room && layer.tris.items.len() <= tri_room && changed_items(layer) >= least)
             .map(|(i, layer)| (i, self.layer(&layer.prims.items, &layer.tris.items, &layer.palette, lods)))

@@ -117,8 +117,8 @@ pub(super) fn warm(cache: &Arc<CourtyardCache>, request: Request) {
     if cache.1.running.swap(true, Ordering::AcqRel) {
         return;
     }
-    let cache = cache.clone();
-    let started = std::thread::Builder::new().name("kelvin-courtyards".into()).spawn(move || keep_warm(&cache));
+    let worker = cache.clone();
+    let started = std::thread::Builder::new().name("kelvin-courtyards".into()).spawn(move || keep_warm(&worker));
     if started.is_err() {
         cache.1.running.store(false, Ordering::Release);
     }

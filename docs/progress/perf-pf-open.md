@@ -78,3 +78,7 @@ So what stands before `open_on` is 63 to 73 ms (runtime, settings, Rune); the GP
 ## Chunked read (not adopted)
 
 `read_exact_at` on 8 MB chunks in parallel for the 85 MB board: read 59 to 65 ms against 72 ms serial (marks), 280 ms of CPU; no gain worth keeping, removed. `mmap` would need `unsafe` and a new direct dependency (`memmap2` is only transitive).
+
+## Parallel scene commit (tried, reverted)
+
+`insert_runs` (layer keys by run-length segments), the slot plan of `Scene::insert_all` (chunked prefix sums) and the look ids (segments) were made parallel with the same first-appearance order; digests equal on jetson, video, pic_programmer. Marks painted to committed on jetson, interleaved: serial 87 and 99 ms, parallel 122 and 147 ms (`insert_runs` list 28 to 35 ms against 28, slot plan 5 against 12, looks 20 against 11). `pcb_bench` build p50 on pic_programmer 10 to 11 ms against 11 to 23 ms. The three serial loops are cheap beside the cost of waking the pool on a loaded machine: no gain, reverted. The serial tail is not the lever; the time of the commit is the 3.4 M primitives written once (137 MB) and the contention with the connectivity build.

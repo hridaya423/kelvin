@@ -575,28 +575,17 @@ impl BoardScene {
     }
 
     fn insert_runs(&mut self, runs: &[Painted]) {
-        let keyed: Vec<Vec<(usize, (i32, Paint))>> = runs
-            .par_iter()
-            .map(|run| {
-                let mut segments: Vec<(usize, (i32, Paint))> = Vec::new();
-                for (k, prim) in run.prims.iter().enumerate() {
-                    let key = (prim.layer, Paint { net_color: u16::from(prim.paint.net_color != 0), ..prim.paint });
-                    if segments.last().is_none_or(|&(_, known)| known != key) {
-                        segments.push((k, key));
-                    }
-                }
-                segments
-            })
-            .collect();
-        let mut layers_of: Vec<Vec<LayerId>> = Vec::with_capacity(runs.len());
+        let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
         let mut last: Option<((i32, Paint), LayerId)> = None;
-        for (run, segments) in runs.iter().zip(&keyed) {
+        for run in runs {
             if let Some(b) = run.bounds {
                 self.bounds = Some(join_bounds(self.bounds, b));
             }
-            let mut ids = Vec::with_capacity(segments.len());
-            for &(_, key) in segments {
-                let id = match last {
+            let mut images = run.images.iter().peekable();
+            for (k, prim) in run.prims.iter().enumerate() {
+                let tint = u32::from(prim.paint.net_color);
+                let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
+                let layer = match last {
                     Some((known, id)) if known == key => id,
                     _ => {
                         let id = self.layer_for(key.0, key.1);
@@ -604,30 +593,10 @@ impl BoardScene {
                         id
                     }
                 };
-                ids.push(id);
-            }
-            layers_of.push(ids);
-        }
-        let total: usize = runs.iter().map(|run| run.prims.len()).sum();
-        let mut inserts: Vec<Insert> = (0..total).into_par_iter().map(|_| Insert { layer: LayerId(0), image: None, lod: 0.0, fade: 0.0, tint: 0 }).collect();
-        let mut rest: &mut [Insert] = &mut inserts;
-        let mut slices: Vec<&mut [Insert]> = Vec::with_capacity(runs.len());
-        for run in runs {
-            let (head, tail) = rest.split_at_mut(run.prims.len());
-            slices.push(head);
-            rest = tail;
-        }
-        slices.par_iter_mut().zip(runs.par_iter()).zip(keyed.par_iter().zip(layers_of.par_iter())).for_each(|((out, run), (segments, ids))| {
-            let mut images = run.images.iter().peekable();
-            let mut segment = 0;
-            for (k, (slot, prim)) in out.iter_mut().zip(&run.prims).enumerate() {
-                while segment + 1 < segments.len() && segments[segment + 1].0 <= k {
-                    segment += 1;
-                }
                 let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
-                *slot = Insert { layer: ids[segment], image, lod: prim.lod, fade: prim.fade, tint: u32::from(prim.paint.net_color) };
+                inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
-        });
+        }
         kelvin_engine::trace::mark("insert_runs: inserts listed");
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);

@@ -199,8 +199,6 @@ pub struct Scene {
     pub(crate) staged: Option<crate::renderer::Staged>,
 }
 
-const LOOK_CHUNK: usize = 65_536;
-
 static SCENES_MADE: AtomicU64 = AtomicU64::new(1);
 
 fn next_id() -> u64 {
@@ -424,97 +422,33 @@ impl Scene {
 
     pub fn insert_all(&mut self, parts: &[&Encoded], inserts: &[Insert]) {
         assert!(self.slots.is_empty() && self.layers.iter().all(|l| l.prims.items.is_empty() && l.tris.items.is_empty()), "insert_all fills an empty scene");
-        let layer_count = self.layers.len();
-        let mut part_starts: Vec<usize> = Vec::with_capacity(parts.len());
-        let mut total = 0;
-        for part in parts {
-            part_starts.push(total);
-            total += part.ends.len();
-        }
-        let chunk_len = total.div_ceil(rayon::current_num_threads() * 4).max(8192);
-        let chunks: Vec<Range<usize>> = (0..total).step_by(chunk_len).map(|from| from..(from + chunk_len).min(total)).collect();
-        let walk = |chunk: &Range<usize>, mut each: &mut dyn FnMut(usize, usize, usize)| {
-            let mut p = part_starts.partition_point(|&start| start <= chunk.start) - 1;
-            let mut k = chunk.start - part_starts[p];
-            for id in chunk.clone() {
-                while k == parts[p].ends.len() {
-                    p += 1;
-                    k = 0;
-                }
-                each(id, p, k);
-                k += 1;
-            }
-        };
-        let counts: Vec<(Vec<u32>, Vec<u32>)> = chunks
-            .par_iter()
-            .map(|chunk| {
-                let (mut prims, mut tris) = (vec![0u32; layer_count], vec![0u32; layer_count]);
-                walk(chunk, &mut |id, p, k| {
-                    let (prim, tri) = parts[p].part(k);
-                    let layer = inserts[id].layer.0 as usize;
-                    prims[layer] += prim.len() as u32;
-                    tris[layer] += tri.len() as u32;
-                });
-                (prims, tris)
-            })
-            .collect();
-        let mut prim_ends = vec![0u32; layer_count];
-        let mut tri_ends = vec![0u32; layer_count];
-        let bases: Vec<(Vec<u32>, Vec<u32>)> = counts
-            .iter()
-            .map(|(prims, tris)| {
-                let base = (prim_ends.clone(), tri_ends.clone());
-                prim_ends.iter_mut().zip(prims).for_each(|(end, n)| *end += n);
-                tri_ends.iter_mut().zip(tris).for_each(|(end, n)| *end += n);
-                base
-            })
-            .collect();
-        type Planned = (Vec<Slot>, Vec<(u32, u32)>, Vec<Vec<u32>>, Vec<(u32, (Range<u32>, Range<u32>))>);
-        let planned: Vec<Planned> = chunks
-            .par_iter()
-            .zip(bases.into_par_iter())
-            .map(|(chunk, (mut next_prim, mut next_tri))| {
-                let mut slots = Vec::with_capacity(chunk.len());
-                let mut sources = Vec::with_capacity(chunk.len());
-                let mut by_layer: Vec<Vec<u32>> = vec![Vec::new(); layer_count];
-                let mut listed = Vec::new();
-                walk(chunk, &mut |id, p, k| {
-                    let layer = inserts[id].layer.0;
-                    let (prim, tri) = parts[p].part(k);
-                    let take = |ends: &mut [u32], n: usize| {
-                        let start = ends[layer as usize];
-                        ends[layer as usize] += n as u32;
-                        if n == 0 { 0..0 } else { start..start + n as u32 }
-                    };
-                    let prims = take(&mut next_prim, prim.len());
-                    let tris = take(&mut next_tri, tri.len());
-                    let slot = Slot::of(layer, &prims, &tris);
-                    if slot.listed() {
-                        listed.push((id as u32, (prims, tris)));
-                    }
-                    slots.push(slot);
-                    by_layer[layer as usize].push(id as u32);
-                    sources.push((p as u32, k as u32));
-                });
-                (slots, sources, by_layer, listed)
-            })
-            .collect();
-        let mut slots: Vec<Slot> = Vec::with_capacity(total);
-        let mut sources: Vec<(u32, u32)> = Vec::with_capacity(total);
+        let mut prim_ends = vec![0u32; self.layers.len()];
+        let mut tri_ends = vec![0u32; self.layers.len()];
+        let mut by_layer: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut sources: Vec<(u32, u32)> = Vec::with_capacity(inserts.len());
+        let mut slots: Vec<Slot> = Vec::with_capacity(inserts.len());
         let mut listed: HashMap<u32, (Range<u32>, Range<u32>)> = HashMap::new();
-        for (chunk_slots, chunk_sources, _, chunk_listed) in &planned {
-            slots.extend_from_slice(chunk_slots);
-            sources.extend_from_slice(chunk_sources);
-            listed.extend(chunk_listed.iter().cloned());
+        for (p, part) in parts.iter().enumerate() {
+            for k in 0..part.ends.len() {
+                let id = slots.len() as u32;
+                let layer = inserts[id as usize].layer.0;
+                let (prims, tris) = part.part(k);
+                let take = |ends: &mut [u32], n: usize| {
+                    let start = ends[layer as usize];
+                    ends[layer as usize] += n as u32;
+                    if n == 0 { 0..0 } else { start..start + n as u32 }
+                };
+                let prims = take(&mut prim_ends, prims.len());
+                let tris = take(&mut tri_ends, tris.len());
+                let slot = Slot::of(layer, &prims, &tris);
+                if slot.listed() {
+                    listed.insert(id, (prims, tris));
+                }
+                slots.push(slot);
+                by_layer[layer as usize].push(id);
+                sources.push((p as u32, k as u32));
+            }
         }
-        let by_layer: Vec<Vec<u32>> = (0..layer_count)
-            .into_par_iter()
-            .map(|layer| {
-                let mut ids = Vec::with_capacity(planned.iter().map(|chunk| chunk.2[layer].len()).sum());
-                planned.iter().for_each(|chunk| ids.extend_from_slice(&chunk.2[layer]));
-                ids
-            })
-            .collect();
         assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
         kelvin_engine::trace::mark("insert_all: slots planned");
         self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
@@ -548,46 +482,17 @@ impl Scene {
         self.slots = Arc::new(slots);
         Arc::make_mut(&mut self.emphasis.items).resize(inserts.len().div_ceil(4), 0);
         self.emphasis.append_marked(inserts.len().div_ceil(4));
-        let keyed: Vec<Vec<(usize, [u32; 3])>> = inserts
-            .par_chunks(LOOK_CHUNK)
-            .map(|chunk| {
-                let mut segments: Vec<(usize, [u32; 3])> = Vec::new();
-                for (k, insert) in chunk.iter().enumerate() {
-                    let key = [(insert.lod as f32).to_bits(), (insert.fade as f32).to_bits(), insert.tint];
-                    if segments.last().is_none_or(|&(_, known)| known != key) {
-                        segments.push((k, key));
-                    }
-                }
-                segments
-            })
-            .collect();
-        let mut looks_of: Vec<Vec<u32>> = Vec::with_capacity(keyed.len());
-        let mut last: Option<([u32; 3], u32)> = None;
-        for segments in &keyed {
-            let mut resolved = Vec::with_capacity(segments.len());
-            for &(_, key) in segments {
-                let id = match last {
-                    Some((known, id)) if known == key => id,
-                    _ => self.look_id([f32::from_bits(key[0]), f32::from_bits(key[1])], key[2]),
-                };
-                last = Some((key, id));
-                resolved.push(id);
-            }
-            looks_of.push(resolved);
+        let mut ids: Vec<u32> = Vec::with_capacity(inserts.len());
+        let mut last: Option<([u32; 2], u32, u32)> = None;
+        for insert in inserts {
+            let lod = [insert.lod as f32, insert.fade as f32];
+            let id = match last {
+                Some((l, t, id)) if l == lod.map(f32::to_bits) && t == insert.tint => id,
+                _ => self.look_id(lod, insert.tint),
+            };
+            last = Some((lod.map(f32::to_bits), insert.tint, id));
+            ids.push(id);
         }
-        let ids: Vec<u32> = keyed
-            .par_iter()
-            .zip(looks_of.par_iter())
-            .zip(inserts.par_chunks(LOOK_CHUNK))
-            .flat_map_iter(|((segments, resolved), chunk)| {
-                (0..chunk.len()).scan(0usize, move |segment, k| {
-                    while *segment + 1 < segments.len() && segments[*segment + 1].0 <= k {
-                        *segment += 1;
-                    }
-                    Some(resolved[*segment])
-                })
-            })
-            .collect();
         Arc::make_mut(&mut self.look_of.items).extend(ids);
         self.look_of.append_marked(inserts.len());
         self.index.take();

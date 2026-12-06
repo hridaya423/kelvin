@@ -100,7 +100,7 @@ fn weigh(value: &Value, path: &mut Vec<Step>, best: &mut Option<Biggest>) -> usi
 fn shorten(value: &mut Value) {
     match value {
         Value::Array(items) => {
-            let earlier = items.last().and_then(Value::as_str).and_then(|text| text.strip_prefix('+')?.split_once(" more of ")).and_then(|(dropped, total)| Some((dropped.parse::<usize>().ok()?, total.parse::<usize>().ok()?)));
+            let earlier = items.last().and_then(Value::as_str).and_then(|text| text.strip_prefix('+')?.split_once(" more of ")).and_then(|(dropped, total)| Some((dropped.parse::<usize>().ok()?, total.parse::<usize>().ok()?))).filter(|&(dropped, total)| dropped.checked_add(items.len() - 1) == Some(total));
             if earlier.is_some() {
                 items.pop();
             }
@@ -301,6 +301,17 @@ mod tests {
         let report = reply(&returned(result.clone()));
         assert_eq!(report["result"]["u2_pads"], result["u2_pads"], "{report}");
         assert!(report["result"]["violations"].as_array().unwrap().len() < 300);
+        assert!(bytes_of(&report["result"]) <= REPLY_RESULT_BYTES);
+    }
+
+    #[test]
+    fn a_list_of_the_script_that_ends_like_a_cut_marker_is_cut_as_any_other_list() {
+        let mut rows: Vec<Value> = (0..400).map(|n| json!(format!("row {n} of the script's own list"))).collect();
+        rows.push(json!("+5 more of 3"));
+        let report = reply(&returned(json!({ "rows": rows })));
+        let shown = report["result"]["rows"].as_array().unwrap();
+        assert_eq!(shown[0], json!("row 0 of the script's own list"));
+        assert!(shown.last().unwrap().as_str().unwrap().ends_with("more of 401"), "{report}");
         assert!(bytes_of(&report["result"]) <= REPLY_RESULT_BYTES);
     }
 

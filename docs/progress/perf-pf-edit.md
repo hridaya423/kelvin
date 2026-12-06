@@ -56,10 +56,40 @@ The background rebuild allocates 1.0 to 1.2 GB and 1.5 to 1.7 M blocks for a tra
 - Engine (`pf-drc` or the engine lane): per edit the engine rebuilds `SnapIndex::build` (41 MB), `board_item_map` (33 MB), `each_child_id` (21 MB) in `prepare_board_lookups_later`, and `Shared<Footprint>::deref_mut` clones a footprint's drawings 111 to 148 times (20 to 26 MB) on a track move.
 - `p014` (renderer): `Renderer::cull` recreates its buffers and bind groups whenever a layer's primitive or triangle count changes, and `Renderer::composite` creates a bind group for every warped zoom frame. Static reading, not measured here.
 
+## Layout for pf-open
+
+State: **changing** (no paged slab exists; this is the layout of the scene as it is on `2e8f36395`). pf-open can serialize these now; a later change of mine to a paged layout would change the second column, not the first.
+
+Flat plain data already (`Pod` or `Copy`, no pointers): per layer `prims: Pool<GpuPrim>` and `tris: Pool<GpuTri>` (`Pool.items` is one `Vec<T>`; `dirty` and `base` are runtime state and are not part of the image); `emphasis: Pool<u32>`; `looks: Pool<Look>`; `look_of: Pool<u32>`; `slots: Vec<Slot { code: u32, start: u32 }>`; `free_slots: Vec<u32>`; `BoardScene.owners: Vec<Owner(u64)>`.
+
+Not flat today (needs a flat form in the image): `Pool.free: BTreeMap<u32, Vec<u32>>` (free ranges by length; write as `Vec<(len, start)>` sorted, rebuild the map on load); `Scene.listed: HashMap<u32, (Range<u32>, Range<u32>)>` (write as a `Vec<(slot, prims.start, prims.end, tris.start, tris.end)>` sorted by slot); `Scene.big_bounds: HashMap<u32, (V2, V2)>` (sorted `Vec<(slot, [i32; 4])>`); `Scene.look_ids: HashMap<[u32; 3], u32>` (derived from `looks`, rebuild on load); `PlacedImage` with `Arc<Image>` (store the pixels apart); `BoardScene.items: HashMap<Owner, Entry>` with `Entry { handles: Handles (One or a Vec), deps: u8, layers: Lset(u128), anys: [Lset; 2], bounds }` (write as sorted `Vec` of fixed records plus one flat `Vec<Handle>` that the records index; `layers` and `anys` were added by this lane in `67fb05412` and `d9db703a2` and are needed for a layer toggle after a cached open to repaint only what it must); `BoardScene.layers: HashMap<(i32, Paint), LayerId>` and `Built { view, pixels_per_nm, uuids }` (small).
+
+Not in the image: `index: OnceLock<HitIndex>` (rebuilt after the map, 172 MB of allocations, 25 MB resident; it is a function of the slots), `staged`, `damage`, `moving`, the scratch vectors.
+
+Version number: none yet. I will add one `u32` constant next to the image type when the paged layout lands; until then treat the image as unversioned.
+
+## Investigator's design (`neon2/render.md`, Finding 5 and parts of 4), point by point
+
+| Claim | Verdict | My number |
+| --- | --- | --- |
+| A layer toggle repaints about 360 k items because every painter sets `deps::VISIBILITY` | changed: the flag was wide, but the painters read the visibility of the track's own layer only for a locked shadow (the layer's visibility is a `LayerStyle` bit in `restyle_layer`); pads and vias read it through the flash-any test, which flips rarely | 495 ms and 2.8 GB to 27 ms and 141 MB with a read-set per item and a flip test per "any" read. Not yet 0.05 ms: the items that still read the toggled layer (footprint side, text, zones, locked shadows, pads whose flash set shrinks) repaint; a visibility mask in the `Look` table is the remaining step and needs `coverage.wgsl` (lane p014) |
+| A paged slab with free lists makes an edit O(change) and deletes `Pcb::rebuilt` | not built, not refuted: the scene's own pools are about 100 MB of the 1.1 GB of one edit; the sampled blocks are mostly the carried pick tables and the full connectivity build (see above), so deleting `Pcb::rebuilt` alone does not reach 1 MB while those stay | the carry in place already costs 8.4 k UI allocations (3.7 MB) for a track; the background rebuild is the 1.1 GB |
+| `Scene::clone` drops the hit index and `select` rebuilds it | confirmed as a cost (172 MB, 83 blocks at 0.5 MB); retaining the index in the clone did not pay (carry about twice as slow, not isolated) | reverted, `446ad053d` |
+| `spawn_rebuild` duplicates the connectivity build | confirmed | read from the live structure on the engine thread in `ff2a58b94`; the counting test needs `KELVIN_AWAY=1` to take that path; run blocked by the disk floor, see "What remains" |
+| Coalescing shape ids (2.32 M slots to 420 k) and building netname text when visible | not started | pf-open measured 39 % (jetson), 68 % (video), 75 % (vme-wren) of shapes hidden at fit |
+
 ## What remains
 
-(to fill)
+- Not verified on the PC: the effect of `ff2a58b94` on an edit through the engine thread (`Carried.connected`, `caught_up` in the engine-thread path). The equality test passes with `caught_up` on the inline path (12 steps equal, `bu8fu27q4`); the run of `KELVIN_AWAY=1` was refused at the disk floor of drive D (14.8 GB of 15 GB). Commands to run: `KELVIN_AWAY=1 cargo test --profile perf -p kelvin-app --bin kelvin-app -- --ignored --exact shell::edit_counts_tests::an_edited_jetson_scene_equals_a_scene_built_from_scratch --nocapture` and the same with `what_an_edit_and_a_frame_copy_on_jetson`.
+- The 0.3 ms and 1 MB edit target is not reached; the floor is not proven. Measured pieces of it: 1.0 to 1.2 GB per edit, of which the pick tables carried for the new board (Clipper hulls of every footprint), the full connectivity build and the engine's lookups (`SnapIndex`, `board_item_map`) are most; the scene pools about 100 MB.
+- The layer toggle is at 27 ms, not 0.5 ms (see the table).
+- Select a footprint costs 24 ms median (hit-test ranges and 1.2 M allocations of other threads); not sampled yet (the sampler exists: `KELVIN_SITES=1`).
+- Built-when-visible text and shape-id coalescing: not started.
+- `cargo xtask comments` ran clean at `446ad053d` (0 forbidden); run again after the last edits.
 
 ## What a reviewer should attack first
 
-(to fill)
+1. `Entry.anys` and the flip test in `BoardScene::set_visibility`: a pad or via whose flash set is empty never repaints; check that `any_flash_visible` records the set before it returns, in every path of `paint_pad` and `paint_via` (the equality test `layers_hidden_and_shown_one_at_a_time_draw_the_content_of_a_whole_build` covers the preview board only, not blind vias or a locked pad).
+2. `BoardScene::caught_up`: it repaints only zones, the outline and the items repainted since the last patch; an edit whose ids include a footprint zone or a table drawing relies on `Pcb::carry` refusing what it cannot repaint in place (`same_footprint_parts`).
+3. `Shown::patched`'s in-place path skips `restyle()`; `update_items` restyles only when the layer count changes.
+4. The connectivity read on the engine thread (`engine.design().connectivity()` blocks until the ratsnest thread is ready): check it cannot wait on the thread that holds the engine.

@@ -307,7 +307,12 @@ impl BoardScene {
         let items = board_items(board);
         kelvin_engine::trace::mark("scene: items listed");
         let runs = bs.paint_runs(board, inputs, &items);
-        kelvin_engine::trace::mark("scene: painted");
+        kelvin_engine::trace::mark(&format!(
+            "scene: painted (earcut: {} calls, {} points, {:.0} ms of thread time)",
+            crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+            crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
+            crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
+        ));
         bs.commit_all(&items, &runs);
         kelvin_engine::trace::mark("scene: committed");
         bs.restyle();
@@ -561,6 +566,7 @@ impl BoardScene {
                 owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
                 next += count;
             }
+            kelvin_engine::trace::mark("commit_all: entries built");
             (all, owners)
         };
         let ((), (all, owners)) = rayon::join(|| self.insert_runs(runs), entries);
@@ -591,6 +597,7 @@ impl BoardScene {
                 inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
         }
+        kelvin_engine::trace::mark("insert_runs: inserts listed");
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);
     }

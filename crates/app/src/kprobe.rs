@@ -331,7 +331,7 @@ fn gpu_text(out: &mut String) {
 #[cfg(windows)]
 fn process_text(out: &mut String) {
     use windows_sys::Win32::Foundation::HMODULE;
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, VirtualQuery};
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapSummary, MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, VirtualQuery};
     use windows_sys::Win32::System::ProcessStatus::{
         K32EnumProcessModules, K32GetModuleFileNameExW, K32GetModuleInformation, K32GetProcessMemoryInfo, K32QueryWorkingSetEx, MODULEINFO, PROCESS_MEMORY_COUNTERS_EX,
         PSAPI_WORKING_SET_EX_INFORMATION,
@@ -342,6 +342,15 @@ fn process_text(out: &mut String) {
     counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     if unsafe { K32GetProcessMemoryInfo(process, (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), counters.cb) } != 0 {
         let _ = writeln!(out, "W\tworking_set\t{}\tprivate\t{}\tpeak_working_set\t{}", counters.WorkingSetSize, counters.PrivateUsage, counters.PeakWorkingSetSize);
+    }
+    let mut heaps = [std::ptr::null_mut(); 64];
+    let count = unsafe { GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) } as usize;
+    for &heap in heaps.iter().take(count.min(64)) {
+        let mut summary: HEAP_SUMMARY = unsafe { std::mem::zeroed() };
+        summary.cb = std::mem::size_of::<HEAP_SUMMARY>() as u32;
+        if unsafe { HeapSummary(heap, 0, &mut summary) } != 0 {
+            let _ = writeln!(out, "Y\tallocated\t{}\tcommitted\t{}", summary.cbAllocated, summary.cbCommitted);
+        }
     }
     let mut modules = vec![0 as HMODULE; 1024];
     let mut needed = 0u32;

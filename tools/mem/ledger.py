@@ -3,33 +3,31 @@ import sys
 from collections import defaultdict
 
 RULES = [
-    ("pick geometry", ["PickGeometry", "pcb_select_point"]),
-    ("pick map", ["tables::picks", "Picks::"]),
-    ("pick nets", ["tables::nets", "pcb::nets"]),
+    ("pick geometry (PickGeometry caches)", ["PickGeometry"]),
+    ("pick map (Picks)", ["tables::picks"]),
     ("footprint owners", ["footprint_owners"]),
-    ("scene hit index", ["HitIndex", "scene::hit", "hit::"]),
-    ("scene prims, tris, slots", ["Scene::", "scene::pool", "Pool<", "encode::", "scene::"]),
-    ("board painter", ["render::pcb", "BoardScene"]),
-    ("connectivity and zone triangulations", ["connectivity"]),
-    ("snap index", ["pcb_snap"]),
+    ("pick nets", ["tables::nets"]),
+    ("snap index", ["SnapIndex"]),
     ("courtyard session", ["courtyard"]),
-    ("board item maps", ["board_items", "UuidMap"]),
-    ("board parse and model", ["pcb::parser", "pcb::lexer", "sexpr", "board_pieces", "pcb::footprint", "pcb::shape", "open::"]),
-    ("zone fill", ["zone_fill"]),
-    ("drc and checks", ["drc", "checks"]),
-    ("schematic", ["kelvin_engine::sch", "kelvin_render::sch"]),
-    ("fonts", ["font", "skrifa"]),
-    ("rune and ui", ["rune"]),
+    ("scene hit index", ["HitIndex"]),
+    ("scene prims, tris, slots", ["Scene>::insert", "Scene>::new_slot", "Scene>::slot", "scene::pool"]),
+    ("board painter maps", ["kelvin_render::pcb"]),
+    ("board item map (uuid)", ["board_item_map", "each_child_id"]),
+    ("connectivity and zone triangulations", ["connectivity"]),
+    ("board parse and model", ["parser::", "load_board", "parse_board"]),
+    ("schematic and sheets", ["kelvin_engine::sch", "sim::migrate", "kelvin_render::sch", "Sheets"]),
+    ("fonts", ["font::", "skrifa"]),
+    ("rune and ui", ["rune::", "rune_"]),
     ("wgpu", ["wgpu"]),
-    ("kelvin app (other)", ["kelvin_app"]),
-    ("kelvin engine (other)", ["kelvin_engine"]),
     ("kelvin render (other)", ["kelvin_render"]),
+    ("kelvin engine (other)", ["kelvin_engine"]),
+    ("kelvin app (other)", ["kelvin_app"]),
 ]
 
 
 def owner(frames):
-    for frame in frames:
-        for name, needles in RULES:
+    for name, needles in RULES:
+        for frame in frames:
             if any(n in frame for n in needles):
                 return name, frame
     return "unmapped", frames[0] if frames else "?"
@@ -50,6 +48,8 @@ def parse(path):
             data["F"] = {f[i]: int(f[i + 1]) for i in range(1, len(f) - 1, 2)}
         elif k == "G" and len(f) > 2:
             data["G"] = {f[i]: int(f[i + 1]) for i in range(1, len(f) - 1, 2)}
+        elif k == "Y":
+            data.setdefault("Y", []).append((int(f[2]), int(f[4])))
         elif k == "R":
             data["R"][f[1]] = (int(f[3]), int(f[5]))
         elif k == "L":
@@ -105,6 +105,9 @@ def show(path, top=14):
     print("\nworking set by region type (committed, resident):")
     for kind, (c, r) in d["R"].items():
         print(f"  {kind:8s} committed {c / MB:9.1f} MB  resident {r / MB:9.1f} MB")
+    for allocated, committed in d.get("Y", []):
+        if committed > MB:
+            print(f"process heap: allocated {allocated / MB:,.1f} MB, committed {committed / MB:,.1f} MB (slack {(committed - allocated) / MB:,.1f} MB); the probe's live count is {live / MB:,.1f} MB")
     print("\nlargest modules by resident image pages:")
     for r, name in sorted(d["L"], reverse=True)[:10]:
         print(f"  {r / MB:8.1f} MB  {name}")

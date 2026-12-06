@@ -55,6 +55,33 @@ CM5, default threads: updated scene 245 to 270 ms (whole pass 150 to 180, local 
 
 Scene totals: `Scene::of` for a track move on jetson 830 to 1400 ms (1 thread) became 410 ms (1 thread); default threads 157 to 228 ms on the loaded PC. Full scene 754 ms (default threads). Gate: `cargo test --profile perf -p kelvin-engine --lib -- ax:: core::checks drc::describe drc::report`: 78 passed, 0 failed, 3 ignored (the seeded walks, the all-checks walk and the one-via test included).
 
+## Which providers are local (first table of the 1000x order of 2026-12-06)
+
+Local means: the markers of a changed item depend only on that item and the items within a fixed reach of it (the largest clearance of the board, or the item's own rules), so a maintained result can drop the markers of the changed items and test only those items against their neighbours. The middle column says what in the provider is not local; the last says what the scene does today. Read from the providers of `pcb/drc/registry.rs`; the equality gate decides every row that is marked "exact only with".
+
+| Provider (codes) | Local? | What is not local | Scene today |
+| --- | --- | --- | --- |
+| annular_width, hole_size, via_diameter, track_width, track_segment_length, text_dims, text_mirroring | per item, no neighbour | the rules that read the item (a condition may read other items: then the reach of the rule) | local pass, sub board |
+| track_angle | per joint | the tracks that meet at a vertex | local pass |
+| footprint_checks, library_parity | per footprint | library parity reads the library table once per run | local pass (library parity is in `REGION_SKIPS`) |
+| copper_clearance, physical_clearance, hole_to_hole | per pair within the largest clearance | the order in which the R-tree yields pairs decides which item reports and where; the largest clearance is a whole-board number (carried since `ScopedDrc::run`'s `board_max_clearances`) | local pass; flat 10 to 70 ms |
+| edge_clearance | per item against the edge items within its clearance | the outline polygon is whole-board (built per run, 47 ms single thread for the items loop) | local pass |
+| disallow, keepouts | per item against the rule areas that reach it | a keepout zone can span the board; the implicit keepout is skipped for an item that cannot reach it (`keepout_reaches`, this lane) | local pass; 59 to 79 ms single thread before the shortcut: 135 to 204 |
+| courtyard_clearance | per footprint pair within their courtyards | courtyards are built for every footprint when the expression board is built (44 to 51 ms) | local pass; sub board has the courtyards of the sub board only |
+| connectivity: dangling track, dangling via, track not centred, post machined | per track and its end points | the tracks meeting at a joint; the examined set (`Narrowing.tracks`) is the changed items plus the tracks in reach | whole pass, narrowed to the examined tracks (off when the base has too many of them) |
+| connectivity: isolated copper, unconnected items | per net (a cluster of the net) | clusters cross the whole net; the ratsnest is per net | `REGION_SKIPS`: carried from the full scene or refreshed by a full run |
+| connection_width | per net and layer | the union of the copper of the net | whole pass; since this lane only for the nets of the changed items |
+| zone_connections (starved thermal) | per zone and pad of the same net | `find_isolated_islands` clusters the whole board once (11 ms single thread) | whole pass; since this lane only for the nets of the changed items |
+| solder_mask (mask bridge, silk to mask) | per pair of apertures, but the union polygon of all apertures is built whole and its triangulation order decides the reported position | the union is not maintainable with the same bytes: the vertex order of a boolean result depends on every input | whole pass; skipped when the edit cannot reach a mask or silk item (`reaches_silk_or_mask`); 120 ms when it runs |
+| silk_clearance | per pair; the R-tree traversal order decides the position (the local pass test failed on it) | the layer trees (carried: `SilkCarry`) | whole pass with the carry; skipped when unreachable; 140 ms when it runs |
+| misc (invalid outline, text on Edge.Cuts, assertions) | invalid outline: whole (one polygon from every Edge.Cuts item); the rest per item | | invalid outline skipped when no outline item changed |
+| matched_length, diff_pair_coupling | per net or net pair | lengths add along the whole net | `REGION_SKIPS` |
+| sliver_checker | per copper layer, whole (a polygon union of the layer) | | `REGION_SKIPS` |
+| creepage | whole (graph over the board) | | `REGION_SKIPS` |
+| schematic_parity | whole (against the schematic) | | `REGION_SKIPS` |
+
+Reading: of 27 providers, 17 are local by item or pair (the connectivity provider counts here for its dangling checks), 4 are local by net (connection width, thermal, matched length, diff pair), and 6 are whole by construction (silk and mask by the output order, outline in misc, slivers, creepage, parity). A maintained result for the 17 (and the 4 by net) would take the per-edit cost to the edit's neighbourhood. The cost that remains is the whole-board work that each run does before a provider starts (rules, expression board with courtyards, caches, report context, 107 ms single thread in the whole pass) and the whole pass of the five whole providers.
+
 ## Remaining profile (default threads, ms)
 
 scoped 6 to 10, diff 9 to 11, carry 8 to 9, whole pass 46 (silk and mask skipped) to 160 (run), splice 7 to 9, local pass 36 to 78 (copper_clearance, edge_clearance and disallow are flat floors of 20 to 60 ms each on one thread).

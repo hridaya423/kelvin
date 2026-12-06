@@ -356,3 +356,110 @@ fn chains_of_edits_on_real_boards_give_the_scenes_that_full_runs_give() {
         assert!(tally.zones_hidden > 0, "{tally:?}");
     }
 }
+
+fn small(name: &str, text: &str) -> PathBuf {
+    let path = scratch(name).join(format!("{name}.kicad_pcb"));
+    std::fs::write(&path, text).unwrap();
+    std::fs::copy(copied("pic_programmer", "pic_programmer").with_extension("kicad_pro"), path.with_extension("kicad_pro")).unwrap();
+    path
+}
+
+fn apply_edit(engine: &mut Engine, call: Value) -> Result<(), String> {
+    let calls: Vec<crate::core::Call> = serde_json::from_value(json!([call])).unwrap();
+    let calls = engine.ax().resolve(&calls).map_err(|error| error.to_string())?;
+    engine.apply_batch(&calls).map(|_| ()).map_err(|error| error.to_string())
+}
+
+fn edits_agree(about: &str, path: &PathBuf, edits: &[Value]) -> Vec<Option<usize>> {
+    let mut engine = Engine::open(path).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let mut dirty = Vec::new();
+    for (step, edit) in edits.iter().enumerate() {
+        apply_edit(&mut engine, edit.clone()).unwrap_or_else(|error| panic!("{about}, edit {step}: {error}"));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "{about}, edit {step}: {edit}");
+        dirty.push(updated.dirty());
+        base = updated;
+    }
+    dirty
+}
+
+fn free_pad_board(first: usize) -> String {
+    let tracks = [
+        "(segment (start 100 100) (end 109.6 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"eeeeeeee-0000-4000-8000-000000000001\"))",
+        "(segment (start 120 100) (end 110.4 100) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"eeeeeeee-0000-4000-8000-000000000002\"))",
+        "(segment (start 100 110) (end 110 110) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"eeeeeeee-0000-4000-8000-000000000003\"))",
+    ];
+    let order: Vec<&str> = if first == 0 { tracks.to_vec() } else { vec![tracks[1], tracks[0], tracks[2]] };
+    format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (net 3 \"unconnected-(J1-Pad1)\")\n  (footprint \"X\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-0000000000f1\") (at 110 100)\n    (property \"Reference\" \"J1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-0000000000f2\") (effects (font (size 1 1) (thickness 0.15))))\n    (pad \"1\" thru_hole circle (at 0 0) (size 2 2) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net 3 \"unconnected-(J1-Pad1)\") (pintype \"free\") (uuid \"eeeeeeee-0000-4000-8000-0000000000f3\"))\n  )\n  {}\n  {}\n  {}\n)\n",
+        order[0], order[1], order[2]
+    )
+}
+
+fn moves(uuid: &str, dx: &str, dy: &str) -> Value {
+    json!({ "command": "item.move", "args": { "ids": [format!("id:{uuid}")], "dx": dx, "dy": dy } })
+}
+
+#[test]
+fn a_free_pad_that_two_tracks_of_different_nets_reach_keeps_the_net_it_took_in_either_order() {
+    let ids = ["eeeeeeee-0000-4000-8000-000000000001", "eeeeeeee-0000-4000-8000-000000000002", "eeeeeeee-0000-4000-8000-000000000003"];
+    for first in 0..2 {
+        let path = small(&format!("free-pad-{first}"), &free_pad_board(first));
+        let edits = [
+            moves(ids[0], "0mm", "0.05mm"),
+            moves(ids[1], "0mm", "-0.05mm"),
+            moves(ids[2], "0mm", "0.1mm"),
+            deleted(Kiid::parse(ids[0]).unwrap()),
+            moves(ids[1], "0.1mm", "0mm"),
+        ];
+        let dirty = edits_agree(&format!("free pad, track order {first}"), &path, &edits);
+        assert!(dirty.iter().any(|dirty| dirty.is_some_and(|dirty| dirty > 0)), "no edit was an update: {dirty:?}");
+    }
+}
+
+#[test]
+fn an_excluded_violation_and_an_include_leave_the_scene_equal_to_a_full_run() {
+    let mut engine = Engine::open(&reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL)).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let all = json!({ "severities": ["error", "warning", "exclusion"] });
+    let mut dice = Dice(7);
+    for step in 0..6 {
+        let call = if step % 3 == 0 {
+            let markers = engine.query("drc.markers", &all).unwrap();
+            let listed = markers["pages"][0]["markers"].as_array().unwrap().clone();
+            let marker = dice.pick(&listed).expect("the board has violations");
+            json!({ "command": "drc.exclude", "args": { "marker": marker["key"], "comment": "by hand" } })
+        } else if step % 3 == 1 {
+            let tracks = segments(engine.ax().board().unwrap());
+            moved(dice.pick(&tracks).unwrap().uuid, &mut dice, 300_000)
+        } else {
+            let markers = engine.query("drc.markers", &json!({ "severities": ["exclusion"] })).unwrap();
+            let listed = markers["pages"][0]["markers"].as_array().unwrap().clone();
+            let Some(marker) = listed.first() else { continue };
+            json!({ "command": "drc.include", "args": { "marker": marker["key"] } })
+        };
+        apply_edit(&mut engine, call.clone()).unwrap_or_else(|error| panic!("step {step}: {error}"));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "step {step}: {call}");
+        base = updated;
+    }
+}
+
+#[test]
+fn a_board_with_one_uuid_on_two_tracks_gives_the_scene_that_a_full_run_gives() {
+    let twin = "eeeeeeee-0000-4000-8000-0000000000aa";
+    let text = free_pad_board(0).replace("(uuid \"eeeeeeee-0000-4000-8000-000000000003\")", &format!("(uuid \"{twin}\")")).replace("(uuid \"eeeeeeee-0000-4000-8000-000000000001\")", &format!("(uuid \"{twin}\")"));
+    let path = small("twin-uuid", &text);
+    let edits = [
+        json!({ "command": "constraints.set", "args": { "min_track_width": 400_000 } }),
+        moves("eeeeeeee-0000-4000-8000-0000000000f1", "0mm", "0.1mm"),
+        moves("eeeeeeee-0000-4000-8000-000000000002", "0.1mm", "0mm"),
+        line("Edge.Cuts", V2::new(100_000_000, 120_000_000), V2::new(105_000_000, 120_000_000)),
+        json!({ "command": "constraints.set", "args": { "min_track_width": 100_000 } }),
+        moves("eeeeeeee-0000-4000-8000-0000000000f1", "0.2mm", "0mm"),
+    ];
+    edits_agree("twin uuid", &path, &edits);
+}

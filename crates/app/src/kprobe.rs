@@ -36,6 +36,13 @@ fn samples() -> &'static Mutex<HashMap<usize, Sample>> {
     SAMPLES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn totals() -> &'static Mutex<Vec<(Arc<Backtrace>, usize)>> {
+    static TOTALS: OnceLock<Mutex<Vec<(Arc<Backtrace>, usize)>>> = OnceLock::new();
+    TOTALS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+const SMALL: usize = 16 * 1024;
+
 fn class_of(size: usize) -> usize {
     (usize::BITS - size.leading_zeros()) as usize
 }
@@ -84,6 +91,7 @@ fn sample(ptr: *mut u8, size: usize) {
         }
         busy.set(true);
         let stack = Arc::new(Backtrace::force_capture());
+        totals().lock().unwrap_or_else(PoisonError::into_inner).push((stack.clone(), size));
         samples().lock().unwrap_or_else(PoisonError::into_inner).insert(ptr as usize, Sample { stack, size });
         let (slot, bit) = filter_slot(ptr as usize);
         FILTER[slot].fetch_or(bit, Relaxed);
@@ -310,6 +318,10 @@ fn report() -> String {
     process_text(&mut out);
     gpu_text(&mut out);
     stacks_text("S", &rest, &mut out);
+    let small_rest: Census = rest.iter().filter(|(_, size)| *size < SMALL).cloned().collect();
+    stacks_text("Q", &small_rest, &mut out);
+    let small_total: Census = totals().lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|(_, size)| *size < SMALL).cloned().collect();
+    stacks_text("Z", &small_total, &mut out);
     stacks_text("P", &peak_census, &mut out);
     out
 }

@@ -34,7 +34,7 @@ def owner(frames):
 
 
 def parse(path):
-    data = {"S": [], "P": [], "A": [], "C": [], "T": [], "L": [], "R": {}, "B": []}
+    data = {"S": [], "P": [], "Q": [], "Z": [], "A": [], "C": [], "T": [], "L": [], "R": {}, "B": []}
     for line in open(path, encoding="utf-8", errors="replace"):
         f = line.rstrip("\n").split("\t")
         if not f or not f[0]:
@@ -60,7 +60,7 @@ def parse(path):
             data["C"].append((int(f[1]), int(f[2]), int(f[3])))
         elif k == "T":
             data["T"].append((int(f[1]), int(f[2]), int(f[3])))
-        elif k in ("S", "P"):
+        elif k in ("S", "P", "Q", "Z"):
             if f[1] == "total":
                 data[k + "total"] = float(f[2])
             else:

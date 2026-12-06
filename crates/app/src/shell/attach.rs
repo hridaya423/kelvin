@@ -9,18 +9,17 @@ use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use kelvin_render::{Emphasis, Handle};
 use rune::Waker;
 use serde_json::{Value, json};
 
 use super::model::{AgentSession, Proposal};
 use super::plugins::Change;
-use super::sheets::box_of;
-use super::{BoardChange, SHEET, State, View};
-use crate::theme::schematic::sheet_colors;
+use super::{BoardChange, State, View};
 
 mod outside;
+mod sheet_ghost;
 mod wire;
+pub use sheet_ghost::SheetGhost;
 pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
 
 const SUMMARY_COMMANDS: usize = 4;
@@ -57,6 +56,7 @@ pub struct Agents {
     pub(super) ghost_job: Option<GhostJob>,
     pub(super) proposing: Option<Proposing>,
     ghost_for: Option<u64>,
+    pub(super) sheet_ghost: SheetGhost,
     pub pending: Option<Pending>,
     views: Views,
     docs: Vec<Doc>,
@@ -218,7 +218,7 @@ impl State {
                 }
             }
         }
-        changed |= self.proposal_tick() | self.ghost_tick();
+        changed |= self.proposal_tick() | self.ghost_tick() | self.sheet_ghost_tick();
         if let Some(last) = self.agents.sessions.last() {
             if self.doc.agent.session.is_none() {
                 self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
@@ -318,7 +318,10 @@ impl State {
         let answer = match tool {
             "open" => Err("the app holds its own project; an attached agent cannot open another one".into()),
             "preview_batch" => match calls_of("apply_batch", args) {
-                Ok(Some(calls)) => engine.preview_batch(&calls).map(|diff| json!({ "diff": diff })).map_err(|error| error.to_string()),
+                Ok(Some(calls)) => {
+                    let mut aside = engine.aside();
+                    return self.agent_away(reply, move |_| aside.preview_batch(&calls).map(|diff| json!({ "diff": diff })).map_err(|error| error.to_string()));
+                }
                 Ok(None) => unreachable!("apply_batch has calls"),
                 Err(message) => Err(message),
             },
@@ -416,6 +419,10 @@ impl State {
             }
             Started::Away(job) => job,
         };
+        self.agent_away(reply, move |views| job(views).map(reply_value));
+    }
+
+    fn agent_away(&mut self, reply: Sender<Result<Value, String>>, job: impl FnOnce(&mut Views) -> Result<Value, String> + Send + 'static) {
         let mut views = std::mem::take(&mut self.agents.views);
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let project = self.agents.project.clone();
@@ -423,7 +430,7 @@ impl State {
         let running = std::thread::Builder::new()
             .name("kelvin-agent-call".into())
             .spawn(move || {
-                let answer = job(&mut views).map(reply_value);
+                let answer = job(&mut views);
                 let open = project.lock().unwrap_or_else(PoisonError::into_inner);
                 let _ = reply.send(if *open == started_on { answer } else { Err(OTHER_PROJECT.into()) });
                 drop(open);
@@ -528,6 +535,7 @@ impl State {
         });
         self.agents.ghost = None;
         self.agents.ghost_for = None;
+        self.agents.sheet_ghost = SheetGhost::default();
         self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, was: None, named, reply: Some(reply) });
         self.start_ghost(sheet.is_none());
         if sheet.is_some() {
@@ -537,8 +545,8 @@ impl State {
             Some(k) if self.sheets.as_ref().is_some_and(|s| s.current != k) => self.go_to_sheet(k),
             _ => self.rebuild_sheet(),
         }
-        if let (View::Schematic, Some((lo, hi))) = (self.ui.view, self.agents.pending.as_ref().and_then(|p| p.bounds)) {
-            self.probe_to(lo, hi, true);
+        if self.ui.view == View::Schematic {
+            self.frame_sheet_ghost();
         }
     }
 
@@ -602,55 +610,6 @@ impl State {
             self.start_ghost(frame);
         }
         changed | self.agents.ghost.as_mut().is_some_and(|ghost| ghost.take_drc())
-    }
-
-    pub fn ghost(&mut self) -> bool {
-        if !self.pending_here() {
-            return false;
-        }
-        if self.agents.pending.as_ref().is_some_and(|pending| pending.was.is_none() && matches!(pending.change, Change::Calls(_))) {
-            let was = self.sheet_box_now();
-            if let Some(pending) = self.agents.pending.as_mut() {
-                pending.was = Some(was);
-            }
-        }
-        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_mut(), self.engine.as_mut(), &self.sheets) else { return false };
-        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
-        let eeschema = &self.ui.eeschema;
-        let scene = |design: &kelvin_engine::core::Design| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, eeschema));
-        let built = match &mut pending.change {
-            Change::Calls(calls) => engine.preview_batch_with(calls, |design, _| scene(design)).ok().and_then(|(_, built)| built),
-            Change::Parked(change) => engine
-                .inspect_parked(&mut change.parked, |design, diff| {
-                    let drawn = diff.added.iter().chain(&diff.modified).chain(&diff.removed).any(|c| c.document.ends_with(".kicad_sch"));
-                    drawn.then(|| scene(design)).flatten()
-                })
-                .ok()
-                .flatten(),
-        };
-        let Some(mut built) = built else { return false };
-        built.scene.dim_normal = true;
-        let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
-        for &h in changed.iter().filter(|h| !built.backgrounds.contains(h)) {
-            built.scene.set_emphasis(h, Emphasis::Highlight);
-        }
-        let bounds = box_of(&built.scene, &changed);
-        if let Some(pending) = self.agents.pending.as_mut() {
-            pending.bounds = bounds;
-        }
-        if let Some(sheets) = self.sheets.as_mut() {
-            sheets.page_size = built.page_size;
-        }
-        self.canvases[SHEET].scene = built.scene;
-        true
-    }
-
-    fn sheet_box_now(&self) -> Option<(V2, V2)> {
-        let (Some(pending), Some(engine), Some(sheets)) = (self.agents.pending.as_ref(), self.engine.as_ref(), &self.sheets) else { return None };
-        let schematic = engine.design().schematic.as_ref()?;
-        let built = sheets.scene_of(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
-        let handles: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
-        box_of(&built.scene, &handles)
     }
 
     pub fn settle_proposal(&mut self, accept: bool) {
@@ -970,6 +929,18 @@ mod tests {
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
         assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
+    }
+
+    #[test]
+    fn a_batch_preview_runs_beside_the_frame_and_answers_what_the_engine_answers() {
+        let (mut s, symbol) = opened("batch-preview");
+        let calls = json!([{ "command": "item.move", "args": { "ids": [symbol.to_string()], "dx": 2_540_000 } }]);
+        let expected = s.engine.as_mut().unwrap().preview_batch(&serde_json::from_value::<Vec<Call>>(calls.clone()).unwrap()).unwrap();
+        let (reply, answer) = channel();
+        s.agent_call(1, "preview_batch", &json!({ "calls": calls }), reply);
+        assert!(s.agents.running.is_some(), "the preview has its own thread");
+        assert_eq!(answer.recv().unwrap().unwrap(), json!({ "diff": expected }));
+        assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 0);
     }
 
     #[test]

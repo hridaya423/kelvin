@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::impedance::{track_impedance, LineModel, NoImpedance, TrackImpedance};
 use kelvin_engine::router::pns_kicad_iface::{PreviewItem, PreviewShape};
@@ -11,6 +13,7 @@ use rune::{El, LineCap, Shape, canvas, col, el, row, text};
 use super::super::State;
 use super::super::chrome::surface;
 use super::super::model::LayerId;
+use super::box_grid::BoxGrid;
 use super::{board, editor, measure, screen, world};
 use crate::theme::{motion, radius, text as ty};
 
@@ -53,6 +56,19 @@ struct Neighbourhood {
 struct NearPads {
     around: Option<Neighbourhood>,
     pads: Vec<(usize, (V2, V2), i32)>,
+    indexed: Option<(usize, u64)>,
+    index: BoxGrid,
+    #[cfg(test)]
+    looked_at: usize,
+}
+
+fn corners(b: Box2I) -> ([i64; 2], [i64; 2]) {
+    let (a, c) = (V2::new(b.left(), b.top()), V2::new(b.right(), b.bottom()));
+    ([i64::from(a.x.min(c.x)), i64::from(a.y.min(c.y))], [i64::from(a.x.max(c.x)), i64::from(a.y.max(c.y))])
+}
+
+fn reach(board: &Board, footprint: &Footprint) -> Option<([i64; 2], [i64; 2])> {
+    footprint.pads.iter().map(|pad| corners(pad_bbox(pad, board.design.max_error))).reduce(|(lo, hi), (a, b)| ([lo[0].min(a[0]), lo[1].min(a[1])], [hi[0].max(b[0]), hi[1].max(b[1])]))
 }
 
 impl NearPads {
@@ -64,8 +80,17 @@ impl NearPads {
         let (top, bottom) = ((around.cell.1 - 1) * around.size, (around.cell.1 + 2) * around.size);
         let side = |p: V2| if around.flipped { V2::new(-p.x, p.y) } else { p };
         self.pads.clear();
-        for (f, footprint) in board.footprints.iter().enumerate() {
-            for pad in &footprint.pads {
+        if self.indexed != Some((around.board, around.revision)) {
+            self.index = BoxGrid::of(board.footprints.iter().map(|footprint| reach(board, footprint)));
+            self.indexed = Some((around.board, around.revision));
+        }
+        let across = if around.flipped { [-hi, -lo] } else { [lo, hi] };
+        for f in self.index.near([across[0], top], [across[1], bottom]).into_iter().map(|f| f as usize) {
+            for pad in &board.footprints[f].pads {
+                #[cfg(test)]
+                {
+                    self.looked_at += 1;
+                }
                 let b = pad_bbox(pad, board.design.max_error);
                 let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
                 let (from, to) = (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y)));

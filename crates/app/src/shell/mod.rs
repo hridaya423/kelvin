@@ -1163,7 +1163,7 @@ impl State {
     }
 
     fn repaint_sheet_detail(&mut self) -> bool {
-        if !workspace::split::shows(self, View::Schematic) || self.ghost() {
+        if !workspace::split::shows(self, View::Schematic) || self.sheet_ghost_shown() {
             return false;
         }
         let now = self.ui.now;

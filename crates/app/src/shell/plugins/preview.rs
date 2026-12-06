@@ -1,38 +1,98 @@
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
 use kelvin_plugins::preview::{Preview, Severity, Shape as Drawn, Tone};
-use kelvin_plugins::Failure;
+use kelvin_plugins::{Failure, Plugin, Progress, Runner};
 use rune::{Color, Cursor, El, LineCap, Shape, canvas, col, el, row, text};
+use serde_json::{Map, Value};
 
 use super::super::tools::{self, editor, screen};
 use super::super::{State, View};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const SETTLE: f64 = 0.15;
+const GRACE: f64 = 0.2;
+const SLICE: Duration = Duration::from_millis(20);
+const STACK: usize = 8 << 20;
 const PROBLEMS: usize = 4;
 
 #[derive(Default)]
 pub struct Looking {
-    asked: String,
+    seen: Option<Inputs>,
+    asked: Option<Asked>,
     since: f64,
     pending: bool,
+    job: Option<Job>,
+    answered: Option<Asked>,
     pub shown: Option<Result<Preview, Failure>>,
+    #[cfg(test)]
+    asks: u32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Inputs {
+    project: u64,
+    revision: u64,
+    fields: u64,
+    selection: u64,
+}
+
+#[derive(Clone, PartialEq)]
+struct Asked {
+    project: u64,
+    revision: u64,
+    fields: u64,
+    selection: Vec<String>,
+}
+
+struct Job {
+    asked: Asked,
+    since: f64,
+    stop: Stop,
+    run: JoinHandle<Option<Result<Preview, Failure>>>,
+}
+
+struct Stop(Arc<AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 impl State {
     pub(super) fn step_preview(&mut self) -> bool {
-        let Some(asked) = self.preview_question() else { return false };
-        let now = self.ui.now;
-        let Some(panel) = self.native.panel.as_mut() else { return false };
-        if panel.looking.asked != asked {
-            panel.looking.asked = asked;
-            panel.looking.since = now;
-            panel.looking.pending = true;
-        }
-        if !panel.looking.pending {
+        if self.native.running() || self.agents.pending.is_some() || tools::any_active(self) || self.edit_tail_pending() {
             return false;
         }
-        if now - panel.looking.since >= SETTLE {
-            self.preview_now();
+        let Some(inputs) = self.preview_inputs() else { return false };
+        self.ask_preview(inputs);
+        let now = self.ui.now;
+        let Some(looking) = self.native.panel.as_ref().map(|panel| &panel.looking) else { return false };
+        if !looking.pending {
+            return false;
+        }
+        if looking.job.is_none() && now - looking.since >= SETTLE {
+            self.send_preview();
+        }
+        if self.take_preview(rune::is_headless()) {
+            return true;
+        }
+        let Some(looking) = self.native.panel.as_mut().map(|panel| &mut panel.looking) else { return false };
+        let Looking { job, shown, answered, asked, .. } = looking;
+        let outdated = shown.is_some() && answered != asked;
+        let late = job.as_ref().is_some_and(|job| now - job.since >= GRACE);
+        if outdated && late {
+            *shown = None;
+            return true;
+        }
+        if job.is_some() && !outdated {
+            return false;
         }
         if let Some(wake) = &self.waker {
             wake();
@@ -40,28 +100,83 @@ impl State {
         true
     }
 
-    fn preview_question(&self) -> Option<String> {
-        if self.native.running() || self.agents.pending.is_some() || tools::any_active(self) {
-            return None;
-        }
+    fn preview_inputs(&self) -> Option<Inputs> {
         let panel = self.native.panel.as_ref()?;
         self.native.plugin(&panel.id)?.preview.as_ref()?;
         let revision = self.engine.as_ref()?.revision();
-        let values = serde_json::Value::Object(self.plugin_values(panel));
-        Some(format!("{} {revision} {values} {:?}", panel.id, self.selected_references()))
+        let selection = self.selected.iter().fold(self.selected.len() as u64, |all, id| all.wrapping_add(BuildHasherDefault::<DefaultHasher>::default().hash_one(id)));
+        Some(Inputs { project: self.engine_nonce, revision, fields: panel.fingerprint(), selection })
+    }
+
+    fn ask_preview(&mut self, inputs: Inputs) {
+        if self.native.panel.as_ref().is_none_or(|panel| panel.looking.seen == Some(inputs)) {
+            return;
+        }
+        let asked = Asked { project: inputs.project, revision: inputs.revision, fields: inputs.fields, selection: self.selected_references() };
+        let now = self.ui.now;
+        let Some(looking) = self.native.panel.as_mut().map(|panel| &mut panel.looking) else { return };
+        looking.seen = Some(inputs);
+        #[cfg(test)]
+        {
+            looking.asks += 1;
+        }
+        if looking.asked.as_ref() != Some(&asked) {
+            looking.asked = Some(asked);
+            looking.since = now;
+            looking.pending = true;
+            looking.job = None;
+        }
+    }
+
+    fn send_preview(&mut self) {
+        let Some(panel) = &self.native.panel else { return };
+        let Some(asked) = panel.looking.asked.clone() else { return };
+        let Some(plugin) = self.native.plugin(&panel.id).cloned() else { return };
+        let values = self.plugin_values(panel);
+        let Some(engine) = self.engine.as_ref() else { return };
+        let mut aside = engine.aside();
+        let stop = Stop(Arc::new(AtomicBool::new(false)));
+        let (stopped, waker, selection) = (stop.0.clone(), self.waker.clone(), asked.selection.clone());
+        let run = std::thread::Builder::new()
+            .name("kelvin-preview".into())
+            .stack_size(STACK)
+            .spawn(move || {
+                let found = look(&mut aside, &plugin, &values, &selection, &stopped);
+                if let Some(wake) = waker {
+                    wake();
+                }
+                found
+            })
+            .expect("the preview thread starts");
+        let since = self.ui.now;
+        if let Some(panel) = self.native.panel.as_mut() {
+            panel.looking.job = Some(Job { asked, since, stop, run });
+        }
+    }
+
+    fn take_preview(&mut self, wait: bool) -> bool {
+        let Some(panel) = self.native.panel.as_mut() else { return false };
+        let looking = &mut panel.looking;
+        if !looking.job.as_ref().is_some_and(|job| wait || job.run.is_finished()) {
+            return false;
+        }
+        let Job { asked, run, stop: _stop, .. } = looking.job.take().expect("checked above");
+        let found = run.join().unwrap_or_else(|_| Some(Err(Failure::new("the preview stopped", &panel.id, "the preview thread panicked", ""))));
+        if looking.asked.as_ref() != Some(&asked) {
+            return false;
+        }
+        let Some(found) = found else { return false };
+        looking.pending = false;
+        looking.answered = Some(asked);
+        looking.shown = Some(found);
+        true
     }
 
     pub(super) fn preview_now(&mut self) {
-        let Some(panel) = &self.native.panel else { return };
-        let Some(plugin) = self.native.plugin(&panel.id).cloned() else { return };
-        let values = self.plugin_values(panel);
-        let selection = self.selected_references();
-        let Some(engine) = self.engine.as_mut() else { return };
-        let found = self.native.runner.preview(engine, &plugin, &values, &selection);
-        if let Some(panel) = self.native.panel.as_mut() {
-            panel.looking.pending = false;
-            panel.looking.shown = Some(found);
-        }
+        let Some(inputs) = self.preview_inputs() else { return };
+        self.ask_preview(inputs);
+        self.send_preview();
+        self.take_preview(true);
     }
 
     fn shown_preview(&self) -> Option<&Preview> {
@@ -77,6 +192,21 @@ impl State {
         self.set_view(View::Board);
         self.zoom_to_area(V2::new(narrow(left), narrow(top)), V2::new(narrow(right), narrow(bottom)));
     }
+}
+
+fn look(engine: &mut Engine, plugin: &Plugin, values: &Map<String, Value>, selection: &[String], stop: &AtomicBool) -> Option<Result<Preview, Failure>> {
+    let mut session = match Runner::default().start_preview(engine, plugin, values, selection) {
+        Ok(session) => session,
+        Err(failure) => return Some(Err(failure)),
+    };
+    while session.step(engine, SLICE, true) != Progress::Done {
+        if stop.load(Ordering::Relaxed) {
+            session.cancel(engine);
+            return None;
+        }
+    }
+    let ran = session.finish(engine);
+    Some(kelvin_plugins::preview::of(&plugin.manifest.id, &ran))
 }
 
 struct Ink {
@@ -211,3 +341,7 @@ pub(super) fn block(s: &State, c: &Colors) -> Option<El> {
     });
     Some(block.children(facts).children(problems).children((more > 0).then(|| line(format!("and {more} more"), c.ink_muted, ty::LABEL))).children(show))
 }
+
+#[cfg(test)]
+#[path = "preview_tests.rs"]
+mod tests;

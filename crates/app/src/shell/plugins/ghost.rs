@@ -196,6 +196,7 @@ impl State {
             return;
         };
         self.agents.ghost = ghost;
+        self.agents.sheet_ghost = Default::default();
         let sheet = self.sheets.as_ref().and_then(|sheets| sheets.first_of(&holding));
         let name = match &author {
             Author::Agent { name } => name.clone(),

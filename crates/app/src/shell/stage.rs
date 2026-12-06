@@ -68,7 +68,8 @@ impl State {
 
     pub fn emphasize(&mut self) {
         self.tools.select.hover = None;
-        if let Some(sheets) = &self.sheets {
+        let ghost = self.sheet_ghost_shown();
+        if let Some(sheets) = self.sheets.as_ref().filter(|_| !ghost) {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
         }
         let emphasis = self.board_emphasis();

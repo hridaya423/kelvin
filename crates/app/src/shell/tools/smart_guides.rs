@@ -17,6 +17,7 @@ use rune::{El, LineCap, Shape, canvas, el, row, text};
 use super::super::model::length_text;
 use super::super::pcb::visible_layers;
 use super::super::{BOARD, State, View};
+use super::box_grid::BoxGrid;
 use super::{board, canvas as view_of, screen, world};
 use crate::theme::{motion, radius, text as ty};
 
@@ -38,6 +39,7 @@ pub struct Smart {
     moving: Extent,
     bodies: Vec<Solid>,
     parts: Vec<Part>,
+    index: BoxGrid,
     outline: Vec<Target>,
 }
 
@@ -185,7 +187,8 @@ pub fn prepare(s: &State, ids: &[Kiid], kept: Option<Box<Smart>>) -> Option<Box<
             *extent = extent.mirrored_x();
         }
     }
-    Some(Box::new(Smart { made_for, moving, bodies, parts, outline }))
+    let index = indexed(&parts);
+    Some(Box::new(Smart { made_for, moving, bodies, parts, index, outline }))
 }
 
 fn words<'a>(b: &'a Board, layers: &'a [PcbLayerId], shown: Lset, skip: &'a std::collections::HashSet<&Kiid>) -> impl Iterator<Item = Extent> + 'a {
@@ -271,10 +274,22 @@ pub fn solve(s: &State, smart: &Smart, raw: V2, grid: V2, magnet: [bool; 2]) -> 
     guides::solve(&guides::Request { moving: smart.moving, targets: &targets, bodies: &smart.bodies, obstacles: &obstacles, raw, grid, tolerance: (reach / ppn).round() as i32, magnet })
 }
 
+fn indexed(parts: &[Part]) -> BoxGrid {
+    BoxGrid::of(parts.iter().map(|part| {
+        let Extent { lo, hi, .. } = part.target.extent;
+        Some(([lo.x.into(), lo.y.into()], [hi.x.into(), hi.y.into()]))
+    }))
+}
+
+fn candidates(smart: &Smart, placed: Extent, ppn: f64) -> Vec<u32> {
+    let reach = (NEARBY_POINTS / ppn).ceil() as i64 + 1;
+    smart.index.near([i64::from(placed.lo.x) - reach, i64::from(placed.lo.y) - reach], [i64::from(placed.hi.x) + reach, i64::from(placed.hi.y) + reach])
+}
+
 fn near(smart: &Smart, placed: Extent, window: Extent, ppn: f64) -> (Vec<Target>, Vec<Solid>) {
     let mut targets = Vec::new();
     let mut obstacles = Vec::new();
-    for &Part { target, back } in &smart.parts {
+    for Part { target, back } in candidates(smart, placed, ppn).into_iter().map(|at| smart.parts[at as usize]) {
         let extent = target.extent;
         if distance(&placed, &extent) * ppn > NEARBY_POINTS {
             continue;

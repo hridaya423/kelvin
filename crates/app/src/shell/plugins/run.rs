@@ -12,7 +12,7 @@ use super::super::{State, tools};
 use super::ghost::{Seen, inspect, result_lines};
 use super::params::Said;
 
-const STEP: Duration = Duration::from_millis(4);
+const STEP: Duration = Duration::from_micros(1500);
 const AWAY: Duration = Duration::from_millis(5);
 
 pub(super) enum Origin {
@@ -88,7 +88,7 @@ impl State {
             Progress::Done => self.finish_plugin_run(),
             Progress::Heavy => self.step_plugin_away(),
         }
-        if let Some(wake) = &self.waker {
+        if let Some(wake) = self.waker.as_ref().filter(|_| self.away.is_none()) {
             wake();
         }
         true

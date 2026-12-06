@@ -140,7 +140,8 @@ fn flipping_the_view_or_hiding_a_layer_in_a_move_makes_new_targets() {
 fn crowd(extra: Part) -> Smart {
     let boxed = |x: i32, y: i32| Extent::new(V2::new(x, y), V2::new(x + 1_000_000, y + 1_000_000));
     let close = (0..80).map(|k| Part { target: Target { extent: boxed(2_000_000 + (k % 10) * 1_100_000, 2_000_000 + (k / 10) * 1_100_000), axes: [true; 2], spaced: true, centres_only: false }, back: false });
-    Smart { made_for: Seen { revision: 0, layers: Lset::default(), footprints: [true; 2], flipped: false }, moving: boxed(0, 0), bodies: Vec::new(), parts: close.chain([extra]).collect(), outline: Vec::new() }
+    let parts: Vec<Part> = close.chain([extra]).collect();
+    Smart { made_for: Seen { revision: 0, layers: Lset::default(), footprints: [true; 2], flipped: false }, moving: boxed(0, 0), bodies: Vec::new(), index: indexed(&parts), parts, outline: Vec::new() }
 }
 
 #[test]
@@ -162,4 +163,40 @@ fn a_part_of_the_other_side_is_a_target_only_where_it_lies_under_the_move() {
         assert_eq!(targets.iter().any(|t| t.extent == under), expected, "at {at}");
         assert!(obstacles.iter().all(|o| o.extent != under), "the other side is no courtyard clash");
     }
+}
+
+#[test]
+fn the_indexed_neighbourhood_is_that_of_a_scan_of_every_part() {
+    let parts: Vec<Part> = (0..1_000)
+        .map(|k| {
+            let (x, y) = ((k % 40) * 4_000_000, (k / 40) * 4_000_000);
+            let long = if k % 97 == 0 { 90_000_000 } else { 1_000_000 + (k % 5) * 700_000 };
+            let extent = Extent::new(V2::new(x, y), V2::new(x + long, y + 1_500_000));
+            Part { target: Target { extent, axes: [true; 2], spaced: k % 3 != 0, centres_only: k % 11 == 0 }, back: k % 2 == 0 }
+        })
+        .collect();
+    let smart = Smart { made_for: Seen { revision: 0, layers: Lset::default(), footprints: [true; 2], flipped: false }, moving: Extent::new(V2::new(0, 0), V2::new(1_000_000, 1_000_000)), bodies: Vec::new(), index: indexed(&parts), parts, outline: Vec::new() };
+    let window = Extent::new(V2::new(-10_000_000, -10_000_000), V2::new(120_000_000, 120_000_000));
+    let mut looked_at = 0;
+    for (x, y, ppn) in [(2_000_000, 2_000_000, 40e-6), (80_000_000, 48_000_000, 40e-6), (156_000_000, 96_000_000, 40e-6), (80_000_000, 50_000_000, 4e-6), (-60_000_000, -60_000_000, 40e-6)] {
+        let placed = smart.moving.moved(V2::new(x, y));
+        let by_hand: Vec<&Part> = smart.parts.iter().filter(|part| distance(&placed, &part.target.extent) * ppn <= NEARBY_POINTS).collect();
+        let obstacles_by_hand: Vec<Extent> = by_hand.iter().filter(|part| part.target.spaced).map(|part| part.target.extent).collect();
+        let targets_by_hand: Vec<Extent> = by_hand
+            .iter()
+            .filter(|part| {
+                let extent = part.target.extent;
+                let size = f64::from((extent.hi.x - extent.lo.x).max(extent.hi.y - extent.lo.y)) * ppn;
+                on_screen(&extent, &window) && size >= VISIBLE_POINTS && (!part.target.centres_only || placed.touches(&extent))
+            })
+            .map(|part| part.target.extent)
+            .collect();
+        let (targets, obstacles) = near(&smart, placed, window, ppn);
+        assert_eq!(targets.iter().map(|target| target.extent).collect::<Vec<_>>(), targets_by_hand, "targets at {x} {y} {ppn}, in the same order");
+        assert_eq!(obstacles.iter().map(|solid| solid.extent).collect::<Vec<_>>(), obstacles_by_hand, "obstacles at {x} {y} {ppn}");
+        if ppn == 40e-6 {
+            looked_at += candidates(&smart, placed, ppn).len();
+        }
+    }
+    assert!(looked_at < 4 * 300, "4 places looked at {looked_at} of 4000 parts");
 }

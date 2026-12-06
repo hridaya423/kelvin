@@ -25,7 +25,7 @@ const BOARD: &str = r#"(kicad_pcb
 
 const MOVE: &str = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return r.reference";
 
-fn opened(name: &str, script: &str) -> (State, PathBuf) {
+pub(super) fn opened(name: &str, script: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join("kelvin-app-plugins").join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -332,4 +332,38 @@ fn an_attached_agent_names_only_files_of_the_project_and_the_user_names_any() {
     finish(&mut s);
     let said = s.native.panel.as_ref().and_then(|panel| panel.said.as_ref()).expect("the panel shows what the run said");
     assert!(said.failure.is_none() && !said.cancelled);
+}
+
+#[test]
+fn a_plugin_step_asks_for_no_frame_of_its_own_while_the_engine_is_away() {
+    let (mut s, _) = opened("away", MOVE);
+    let wakes = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counted = wakes.clone();
+    s.set_view(crate::shell::View::Board);
+    s.first_frame = true;
+    s.waker = Some(std::sync::Arc::new(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+    let mut panel = Panel::of(&s.native, "mover", None);
+    panel.fields[0].text = rune::TextEdit::new("R1");
+    s.native.panel = Some(panel);
+    s.run_panel_plugin();
+    let count = || wakes.load(std::sync::atomic::Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    let sent = loop {
+        assert!(started.elapsed().as_secs() < 30, "the script never reached an engine call");
+        let before = count();
+        s.step_plugin();
+        if s.away.is_some() {
+            break count() - before;
+        }
+    };
+    assert_eq!(sent, 1, "only the hand-over itself wakes the window");
+    let before = count();
+    assert!(!s.step_plugin() && count() == before);
+    while s.native.running() {
+        s.take_engine_back();
+        s.step_plugin();
+    }
+    assert!(s.agents.pending.is_some(), "the run still ends as a proposal");
 }

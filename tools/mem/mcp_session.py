@@ -44,7 +44,11 @@ def snapshot(tag):
             break
         time.sleep(0.5)
     os.replace(wanted, f"{out}.{tag}.report")
-    print(f"snapshot {tag}", flush=True)
+    resident = ""
+    if os.name != "nt":
+        resident = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True).stdout.strip()
+        resident = f", resident {int(resident) / 1024:.1f} MB" if resident else ""
+    print(f"snapshot {tag}{resident}", flush=True)
 
 
 rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}})

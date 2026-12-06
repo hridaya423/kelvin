@@ -247,3 +247,19 @@ Together at scale 2: `kept regions` + `kept instances` 53 MB can be released at 
 - The schematic (15 sheets) is loaded by `Engine::open_early` beside the board (`rayon::join` at `core/mod.rs:721`) and lives in `Design.schematic`; the file that decides when to load is `crates/app/src/shell/open.rs` (pf-open's). The engine side of lazy loading is one `OnceLock` in `Design` and every reader of `design.schematic` goes through the accessor; about 40 call sites outside `sch/`; the AX queries (`netlist`, `review`) need it at once. Not changed: it needs pf-open's agreement and a test per reader. Saving 22.6 MB heap (and the load time of 15 sheets).
 - CPU copy of the scene: 162.5 MB (prims 115, tris 18, slots and looks 28). Readers and writers are listed in the verdict table above; the writers make it the authority for edits, so removal is one change of `scene.rs`, `renderer/upload.rs`, `renderer/staged.rs` and the edit path (pf-edit and p014 together). Design: the GPU buffer is the only store; the painter re-paints the item on an edit (it does already: `patch.paint`) and writes the new records with `queue.write_buffer` into the slot's range; a free-list of ranges replaces the pool's; `holds_encoded` and `share_with` go. Measured saving 162.5 MB heap; not started here, since each of the five files is held by another lane.
 - Zone triangulations: 15.1 MB at rest. Not a CPU copy of the GPU's: the same `Arc` set is read by connectivity and DRC (pad in zone) and by the painter. Possible: index the vertices (569,203 triangles x 12 B + 523,351 x 8 B = 11 MB for 15). Not started.
+
+First-drag cost of the lazy courtyard session (ignored test `edit_speed_tests::the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache`, PC, perf profile, loaded): first position 122 ms (the session is built), the next 39 positions 1.6 to 2.9 ms. Before this step the session was built in the background after the open and after every edit, so the first drag after either found it ready. A drag that starts within a second of an edit now stops once for 122 ms. Remedy for the frame lane (not done: the call is in the move tool of `shell/`, pf-edit's files): build the session when a footprint is picked with the move tool active, on the engine thread beside the pick; the memory stays at 0 until then.
+
+## Gates and tests run this turn
+
+| Check | Result |
+| --- | --- |
+| `cargo test -p kelvin-render --lib` (after the `insert_runs` change) | 130 passed, 4 ignored |
+| app `board_rebuild_tests` | 12 passed |
+| engine `board_items courtyard` filter | 21 passed, 1 ignored (the timing test, run separately above) |
+| engine `vcs::tests_savers` | 16 passed (includes `a_file_is_stored_as_the_blob_that_its_bytes_make`) |
+| app `bigalloc` | 3 passed |
+| `shell::pick_pin_tests` (before the latest steps; picks unchanged by them: `Picks` untouched since) | goldens as recorded |
+| `cargo xtask roundtrip`, `pcb-roundtrip`, `drc-compare`, `zones-digest`, scene digests | not run: no step touched parsing, writing, DRC, fills or painted output. The paint order of the scene (`insert_runs`) is covered by `board_rebuild_tests` and the render lib tests; a pixel gate on `pcb_snap` is not run here |
+
+Files outside this lane's list that were edited: `crates/render/src/pcb/mod.rs` (`commit_all`, `insert_runs`), `crates/app/src/shell/pcb.rs` (two deletions), `crates/app/src/shell/tools/board.rs`, `crates/app/src/shell/mod.rs` (two lines), `crates/engine/src/core/mod.rs` (the item table, the courtyard line), `crates/engine/src/core/pcb_courtyard_conflicts.rs`, `crates/engine/src/core/pcb_snap.rs` (ground level), `crates/engine/src/vcs/recovery_offer.rs` (`store_file`), `crates/app/src/autosave.rs`, `crates/app/src/main.rs` (the allocator).

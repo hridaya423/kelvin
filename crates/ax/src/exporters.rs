@@ -69,7 +69,7 @@ pub fn run_jobfile(args: &[String]) -> Outcome {
     let (Some(board), Some(output)) = (board, output) else { return failure(JOBFILE_USAGE.into()) };
     let mut reporter = Reporter::default();
     let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("cannot read {board}")) };
-    let mut writer = GerberJobfileWriter::new(&loaded.board, &loaded.file, loaded.project.as_ref(), &loaded.connectivity);
+    let mut writer = GerberJobfileWriter::new(&loaded.board, &loaded.file, loaded.project.as_ref(), loaded.plot_connectivity());
     for (layer, file) in &gerbers {
         let Some(&id) = convert_layer_arg(layer, &loaded.board, &mut reporter).first() else { return failure(format!("no layer {layer}")) };
         writer.add_gbr_file(id, file);

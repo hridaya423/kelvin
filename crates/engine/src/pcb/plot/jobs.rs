@@ -68,7 +68,7 @@ pub struct LoadedBoard {
 }
 
 impl LoadedBoard {
-    fn plot_connectivity(&self) -> PlotConnectivity<'_> {
+    pub fn plot_connectivity(&self) -> PlotConnectivity<'_> {
         if self.connected { PlotConnectivity::Built(&self.connectivity) } else { PlotConnectivity::Unbuilt }
     }
 

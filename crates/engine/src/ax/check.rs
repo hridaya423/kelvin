@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::BoardItems;
+use super::sought::Sought;
 use crate::core::checks::{DrcInput, erc_input, run_erc};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -259,7 +260,7 @@ impl Ax<'_> {
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
         let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
         let template = DrcInput::new(self.engine).map_err(refused)?;
-        Ok(Input { revision: self.engine.revision(), template, board, names: self.names.clone(), items: self.engine.board_items() })
+        Ok(Input { revision: self.engine.revision(), template, items: Arc::new(Sought::new(board.clone())), board, names: self.names.clone() })
     }
 
     pub fn prepare_check(&self) {
@@ -317,6 +318,7 @@ impl CheckJob {
         let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted } = self;
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
+                let items = Sought::with_map(board.clone(), items);
                 let (found, capped) = input.run(drc_options(), None, |context, checker, violations, _| {
                     let markers = DrcMarkers::new(context, checker, violations, false);
                     (found(&markers, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
@@ -360,11 +362,11 @@ fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
-pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
+pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
     found(&DrcMarkers::new(context, checker, violations, false), board, names, items)
 }
 
-fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
+pub(super) fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
     markers
         .markers
         .iter()
@@ -387,10 +389,10 @@ fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &BoardItems)
         .collect()
 }
 
-fn item_at(items: &BoardItems, uuid: &Kiid, at: V2, board: &Board, names: &Names) -> Option<ItemId> {
-    match items.sharing(uuid) {
-        [] => items.get(uuid).copied(),
-        shared => shared.iter().copied().min_by_key(|&item| names.item_box(board, item).map_or(i64::MAX, |bbox| squared_gap(bbox, at))),
+fn item_at(items: &Sought, uuid: &Kiid, at: V2, board: &Board, names: &Names) -> Option<ItemId> {
+    match items.sharing_or_first(uuid) {
+        (shared, first) if shared.is_empty() => first,
+        (shared, _) => shared.iter().copied().min_by_key(|&item| names.item_box(board, item).map_or(i64::MAX, |bbox| squared_gap(bbox, at))),
     }
 }
 

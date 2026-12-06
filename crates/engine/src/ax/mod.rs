@@ -10,6 +10,7 @@ mod reference;
 mod region;
 pub mod review;
 mod scene;
+mod sought;
 mod summary;
 #[cfg(test)]
 mod tests;

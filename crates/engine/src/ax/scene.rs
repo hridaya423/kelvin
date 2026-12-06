@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use crate::core::{BoardItems, carry_connectivity};
+use crate::core::carry_connectivity_of_unique_items;
+use super::sought::Sought;
 use crate::core::checks::{DrcInput, Narrowing, ScopedDrc};
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
@@ -42,6 +43,7 @@ pub struct Scene {
     silk: Option<Arc<SilkHits>>,
     silk_pending: HashSet<Kiid>,
     narrowed: Narrowed,
+    unique: bool,
 }
 
 impl std::fmt::Debug for Scene {
@@ -56,7 +58,7 @@ pub struct Input {
     pub template: DrcInput,
     pub board: Arc<Board>,
     pub names: Arc<Names>,
-    pub items: Arc<BoardItems>,
+    pub items: Arc<Sought>,
 }
 
 #[derive(Default)]
@@ -201,35 +203,36 @@ impl Scene {
             scoped.share_run_caches(base.scoped.run_caches());
         }
         let diffing = phase("build: diff");
-        let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
+        let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared, base.unique)?)));
         drop(diffing);
         match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
-                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone() }
+                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone(), unique: base.unique }
             }
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
         }
     }
 
-    fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
+    fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
         let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |_, _| Narrowing::default(), |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
         scoped.run_caches().evict(&propagated, false, false);
-        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default() }
+        let unique = unique_uuids(&prepared);
+        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default(), unique }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
+    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
         let _whole_step = phase("updated: all");
         let framing = phase("updated: frame");
         let frame = frame(&prepared);
         drop(framing);
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
         let carrying = phase("updated: carry connectivity");
-        let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
+        let carried = base.take_connectivity().and_then(|data| carry_connectivity_of_unique_items(data, &base.source, &prepared));
         drop(carrying);
         let changed: Arc<HashSet<Kiid>> = Arc::new(changes.iter().flat_map(|change| change.items.iter().copied()).collect());
         let stale: HashSet<Kiid> = changed.iter().chain(&base.silk_pending).copied().collect();
@@ -280,7 +283,7 @@ impl Scene {
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
         scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
-        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed }
+        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed, unique: base.unique }
     }
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
@@ -345,6 +348,17 @@ fn audit_against_full(path: &std::ffi::OsStr, scene: &Scene, reference: Input) {
     }
 }
 
+fn unique_uuids(board: &Board) -> bool {
+    fn all_distinct(mut ids: impl Iterator<Item = Kiid>) -> bool {
+        let mut seen = HashSet::new();
+        ids.all(|id| seen.insert(id))
+    }
+    all_distinct(board.footprints.iter().map(|footprint| footprint.uuid))
+        && all_distinct(board.tracks.iter().map(BoardTrack::uuid))
+        && all_distinct(board.zones.iter().map(|zone| zone.uuid))
+        && all_distinct(board.drawings.iter().map(Drawing::uuid))
+}
+
 fn is_global(code: &str) -> bool {
     GLOBAL_CODES.iter().any(|global| global.settings_key() == code)
 }
@@ -380,13 +394,13 @@ fn renetted(source: &Board, propagated: &Board) -> Vec<(Kiid, Box2I)> {
     tracks.chain(drawings).collect()
 }
 
-fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
+fn changes(old: &Board, new: &Board, unique: bool) -> Option<Vec<Change>> {
     if !same_frame(old, new) {
         return None;
     }
     let mut changes = Vec::new();
     let (mut before, mut after) = (Vec::new(), Vec::new());
-    let footprints = paired(&old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
+    let footprints = paired(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
     for (was, now) in footprints {
         let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false, touch: Touch::ANYTHING };
         for (board, footprint, side) in [(old, was, &mut before), (new, now, &mut after)] {
@@ -402,7 +416,7 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
         changes.push(change);
     }
     if !std::ptr::eq(&*old.tracks, &*new.tracks) {
-        for (was, now) in paired(&old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)? {
+        for (was, now) in paired(&old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b)? {
             let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
             before.extend(was.map(BoardTrack::uuid));
             after.extend(now.map(BoardTrack::uuid));
@@ -412,7 +426,7 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
         }
     }
     if !std::ptr::eq(&*old.zones, &*new.zones) {
-        for (was, now) in paired(&old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)? {
+        for (was, now) in paired(&old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| a == b)? {
             let full = [was, now].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
             before.extend(was.map(|zone| zone.uuid));
             after.extend(now.map(|zone| zone.uuid));
@@ -421,7 +435,7 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
-        for (was, now) in paired(&old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)? {
+        for (was, now) in paired(&old.drawings, &new.drawings, unique, Drawing::uuid, |a, b| a == b)? {
             let full = [was, now].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
             let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
             let (was_ids, now_ids): (Vec<Kiid>, Vec<Kiid>) = (was.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect(), now.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect());
@@ -438,14 +452,16 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
 }
 
 fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
-    let mut owned: HashMap<Kiid, usize> = HashMap::new();
+    let mut counts: Vec<(Kiid, usize, usize)> = Vec::new();
     for &id in changed {
-        *owned.entry(id).or_default() += 1;
+        match counts.iter_mut().find(|(known, _, _)| *known == id) {
+            Some(entry) => entry.1 += 1,
+            None => counts.push((id, 1, 0)),
+        }
     }
-    let mut held: HashMap<Kiid, usize> = HashMap::new();
     let mut count = |id: Kiid| {
-        if owned.contains_key(&id) {
-            *held.entry(id).or_default() += 1;
+        if let Some(entry) = counts.iter_mut().find(|(known, _, _)| *known == id) {
+            entry.2 += 1;
         }
     };
     for footprint in board.footprints.iter() {
@@ -458,12 +474,15 @@ fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
         count(drawing.uuid());
         each_child_id(BoardRef::Drawing(drawing), &mut count);
     }
-    held.iter().any(|(id, &count)| count > owned[id])
+    counts.iter().any(|&(_, owned, held)| held > owned)
 }
 
 type Pairs<'a, T> = Vec<(Option<&'a T>, Option<&'a T>)>;
 
-fn paired<'a, T>(old: &'a [T], new: &'a [T], uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Pairs<'a, T>> {
+fn paired<'a, T>(old: &'a [T], new: &'a [T], unique: bool, uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Pairs<'a, T>> {
+    if unique && old.len() == new.len() && old.iter().zip(new).all(|(was, now)| uuid(was) == uuid(now)) {
+        return Some(old.iter().zip(new).filter(|(was, now)| !same(was, now)).map(|(was, now)| (Some(was), Some(now))).collect());
+    }
     let before: HashMap<Kiid, &T> = old.iter().map(|item| (uuid(item), item)).collect();
     let after: HashMap<Kiid, &T> = new.iter().map(|item| (uuid(item), item)).collect();
     let kept_old: Vec<Kiid> = old.iter().map(&uuid).filter(|id| after.contains_key(id)).collect();

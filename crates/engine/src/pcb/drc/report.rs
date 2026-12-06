@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::geom::vector2d::V2;
 use crate::kiid::Kiid;
@@ -17,7 +19,7 @@ use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::layer::{PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::code::DrcCode;
-use super::describe::{item_description, item_map, item_position};
+use super::describe::{item_description, item_map, item_named, item_position};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerType {
@@ -319,8 +321,11 @@ pub struct ReportContext<'a> {
     pub board_uuid: Kiid,
     pub source: String,
     pub date: String,
-    items: HashMap<Kiid, ItemId>,
+    items: OnceLock<HashMap<Kiid, ItemId>>,
+    scans: AtomicUsize,
 }
+
+const SCANS_BEFORE_MAP: usize = 24;
 
 enum Named {
     Board,
@@ -329,11 +334,16 @@ enum Named {
 
 impl<'a> ReportContext<'a> {
     pub fn new(board: &'a ExprBoard<'a>, units: EdaUnits, board_uuid: Kiid, source: String, date: String) -> ReportContext<'a> {
-        ReportContext { board, units, board_uuid, source, date, items: item_map(board.board) }
+        ReportContext { board, units, board_uuid, source, date, items: OnceLock::new(), scans: AtomicUsize::new(0) }
     }
 
     fn lookup(&self, uuid: Kiid) -> Option<Named> {
-        if let Some(&item) = self.items.get(&uuid) {
+        let item = match self.items.get() {
+            Some(map) => map.get(&uuid).copied(),
+            None if self.scans.fetch_add(1, Ordering::Relaxed) < SCANS_BEFORE_MAP => item_named(self.board.board, uuid),
+            None => self.items.get_or_init(|| item_map(self.board.board)).get(&uuid).copied(),
+        };
+        if let Some(item) = item {
             return Some(Named::Item(item));
         }
         (uuid == self.board_uuid).then_some(Named::Board)

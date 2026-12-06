@@ -277,36 +277,51 @@ pub fn footprint_children(fp: &Footprint, index: u32) -> Vec<ItemId> {
 }
 
 pub fn find_by_uuid(board: &Board, uuid: &Kiid) -> Option<ItemId> {
-    all_items(board).into_iter().find(|item| item.uuid(board) == *uuid)
+    let mut found = None;
+    each_item(board, &mut |item| {
+        if found.is_none() && item.uuid(board) == *uuid {
+            found = Some(item);
+        }
+    });
+    found
+}
+
+fn extend(add: &mut impl FnMut(ItemId), items: impl Iterator<Item = ItemId>) {
+    items.for_each(add);
+}
+
+pub fn each_item(board: &Board, add: &mut impl FnMut(ItemId)) {
+    (0..board.tracks.len() as u32).map(ItemId::Track).for_each(&mut *add);
+    for (i, drawing) in board.drawings.iter().enumerate() {
+        add(ItemId::Drawing(i as u32));
+        if let Drawing::Table(table) = drawing {
+            extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::TableCell { table: i as u32, cell }));
+        }
+    }
+    extend(&mut *add, (0..board.zones.len() as u32).map(ItemId::Zone));
+    for (i, fp) in board.footprints.iter().enumerate() {
+        let footprint = i as u32;
+        add(ItemId::Footprint(footprint));
+        extend(&mut *add, (0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
+        extend(&mut *add, (0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
+        for (d, drawing) in fp.drawings.iter().enumerate() {
+            add(ItemId::FpDrawing { footprint, drawing: d as u32 });
+            if let Drawing::Table(table) = drawing {
+                extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::FpTableCell { footprint, table: d as u32, cell }));
+            }
+        }
+        extend(&mut *add, (0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint, zone }));
+        extend(&mut *add, (0..fp.points.len() as u32).map(|point| ItemId::FpPoint { footprint, point }));
+        extend(&mut *add, (0..fp.groups.len() as u32).map(|group| ItemId::FpGroup { footprint, group }));
+    }
+    extend(&mut *add, (0..board.groups.len() as u32).map(ItemId::Group));
+    extend(&mut *add, (0..board.generators.len() as u32).map(ItemId::Generator));
+    extend(&mut *add, (0..board.points.len() as u32).map(ItemId::Point));
 }
 
 pub fn all_items(board: &Board) -> Vec<ItemId> {
-    let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
-    for (i, drawing) in board.drawings.iter().enumerate() {
-        items.push(ItemId::Drawing(i as u32));
-        if let Drawing::Table(table) = drawing {
-            items.extend((0..table.cells.len() as u32).map(|cell| ItemId::TableCell { table: i as u32, cell }));
-        }
-    }
-    items.extend((0..board.zones.len() as u32).map(ItemId::Zone));
-    for (i, fp) in board.footprints.iter().enumerate() {
-        let footprint = i as u32;
-        items.push(ItemId::Footprint(footprint));
-        items.extend((0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
-        items.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
-        for (d, drawing) in fp.drawings.iter().enumerate() {
-            items.push(ItemId::FpDrawing { footprint, drawing: d as u32 });
-            if let Drawing::Table(table) = drawing {
-                items.extend((0..table.cells.len() as u32).map(|cell| ItemId::FpTableCell { footprint, table: d as u32, cell }));
-            }
-        }
-        items.extend((0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint, zone }));
-        items.extend((0..fp.points.len() as u32).map(|point| ItemId::FpPoint { footprint, point }));
-        items.extend((0..fp.groups.len() as u32).map(|group| ItemId::FpGroup { footprint, group }));
-    }
-    items.extend((0..board.groups.len() as u32).map(ItemId::Group));
-    items.extend((0..board.generators.len() as u32).map(ItemId::Generator));
-    items.extend((0..board.points.len() as u32).map(ItemId::Point));
+    let mut items = Vec::new();
+    each_item(board, &mut |item| items.push(item));
     items
 }
 

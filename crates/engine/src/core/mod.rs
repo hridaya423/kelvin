@@ -175,7 +175,7 @@ mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
 pub use pcb_select_point::{Coverage, Flashes, PickGeometry, coverage, coverage_ratios, pad_flashes, text_box_hits, text_hits};
-pub use pcb_carry::carry_connectivity;
+pub use pcb_carry::{carry_connectivity, carry_connectivity_of_unique_items};
 pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
@@ -1541,7 +1541,7 @@ impl BoardItems {
     }
 }
 
-fn board_item_map(board: &Board) -> BoardItems {
+pub(crate) fn board_item_map(board: &Board) -> BoardItems {
     use std::collections::hash_map::Entry;
     let mut items = BoardItems::default();
     for item in crate::pcb::expr::item::all_items(board) {

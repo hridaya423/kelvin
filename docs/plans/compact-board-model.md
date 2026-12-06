@@ -1,17 +1,108 @@
-# Compact board model and compact scene: the design for the memory lanes after `pf-mem`
+# One copy of the board: the design for the memory lanes after `pf-mem`
 
-Status: design, written by lane `pf-mem` on 2026-12-06. No code of this plan is written. Numbers come from `docs/progress/perf-pf-mem.md` (the ledger: jetson open at rest on the PC, Intel UHD 770, `--scale 2`, working set 1,864 MB, live heap 691 MB, GPU allocations 894 MB). Sizes of the model types are those of `board_mem sizes` (E2 table in `docs/progress/speed-memory.md`; the lane that executes an item re-runs it first, `cargo run --profile perf -p kelvin-engine --example board_mem -- sizes`).
+Status: design, written by lane `pf-mem` on 2026-12-06 and reworked the same day from the other end after the user's order of a thousand times ("set delusional targets 1000x better"): 100 MB at rest with jetson open (start 1,864 MB) and 150 MB peak during the open (start 2,040 MB). No code of this plan is written. The measurements are in `docs/progress/perf-pf-mem.md` (ledgers 1 and 2, the floor readings) and were taken with `crates/app/src/kprobe.rs` and `tools/mem/ledger.py`.
 
-The user's target is under 600 MB at rest. Read "Where the total lands" at the end first: it says what this plan reaches and what it cannot.
+Answer first. The design below needs about **16 MB for the board itself** (jetson; today 109 MB) and about **50 MB of derived data on top** (today about 900 MB of heap and GPU allocations that hold the same facts again and again). That is a factor 14 on the data. The program around it does not shrink with the data: a window of this app with a 100-component board holds **290 MB at scale 1 and 574 MB at scale 2 today** (measured: `tiny1`, `tiny2`), of which about 224 MB at scale 1 is fixed cost (images 56, driver and runtime 45, heap 71, GPU 52) that no board design touches. So the windowed app reaches about **275 MB at scale 1 and 400 MB at scale 2** with the whole design (4.6 and 4.2 times better than the start, not 18), and **100 MB is reachable only without a window**: the command line and the agent session (`kelvin mcp`, `kelvin pcb ...`) with one jetson board open hold the model, the connectivity and the undo history, about 60 to 100 MB, and a streamed open peaks under 150 MB. The proof of each number is below.
 
-## The rules every item keeps
+## 1. The bytes the design itself needs (jetson)
+
+The file is 84.8 MB of text. `xz -9e` makes it 9.2 MB. Of those, 376,804 UUIDs (376,771 distinct) are 16 random bytes each: 6.0 MB that no layout can shrink; everything else (all coordinates, nets, texts, properties, zone fills) is 3.2 MB of information. A fixed-layout copy that keeps every number exactly:
+
+| Table | Count | Bytes each | MB |
+| --- | ---: | ---: | ---: |
+| UUID column (every item that has one, in table order) | 376,804 | 16 | 6.03 |
+| Tracks and arcs: start, end (4 x i32), width index (u16), layer (u8), net (u16), flags (u8); arcs add a mid point in a side table (8 B) | 22,151 | 20 | 0.44 |
+| Vias: position, padstack index (u16), net (u16), type and flags | 3,235 | 14 | 0.05 |
+| Footprint templates: distinct geometries (shape, pad and text lists in local coordinates) | 194 of 1,125 | | |
+| Template shapes (line: 2 points and width; other kinds in side pools) | 66,945 | 24 | 1.61 |
+| Template pads (shape, size, drill, layers) | 2,004 | 120 | 0.24 |
+| Footprint instances: position, angle, side, template index, field offsets | 1,125 | 96 | 0.11 |
+| Pad instances: number (interned), net (u16), flags | 4,862 | 12 | 0.06 |
+| Shape instances: only the UUID (counted above) and an optional net or layer override | 330,081 | 0 | 0 |
+| Texts (3,411) and properties (11,259): interned strings and one record each | 14,670 | 16 + 28 | 0.67 |
+| Zone fills: 523,351 points as i32 pairs, polygon ranges | 523,351 | 8 | 4.19 |
+| Zone outlines and rules (125 zones, 1,091 corner points) | 125 | 200 | 0.03 |
+| Nets (1,388), board graphics (310), dimensions (24), settings, stackup | | | 0.10 |
+| Indexes of the tables (offsets, interned string pool) | | | 1.5 |
+| **Total** | | | **about 16** |
+
+Today the same facts take 108.9 MB at rest (ledger 2: `board parse and model`), 7 times more: 330,081 shapes of 232 B (76.6 MB) where 66,945 shapes of 24 B and 330,081 UUIDs carry them; a 320-byte slot for each of 25,386 tracks where 20 B carry a track; 16 B of `shapes` for each point of every polygon chain.
+
+Reading the number: KiCad's own no-view figure for this board is 539 to 595 MB, so the information content of the board (9 MB compressed, 16 MB laid out for use) is 3 percent of what both programs hold. The rest is copies and indexes. That is the room this design takes.
+
+## 2. One copy, read by everyone
+
+The model of section 1 is the only copy of the board's facts. The painter, the picker, connectivity, the checks and the writer read it; none keeps a second copy of a coordinate. What each reader adds on top, and why it cannot be derived on demand:
+
+| Reader | Today (MB, ledger 2) | In this design | What it adds and why |
+| --- | ---: | ---: | --- |
+| Painter, GPU records | prims 120 (GPU) + 115 (CPU copy), tris 19 + 18, slots 18, owners, hit index 25 | 10 | Footprint artwork is drawn by instancing: the 66,945 template shapes (1.3 MB) once on the GPU and a 32-byte instance record for each of 1,125 footprints; tracks come from a 25,386 x 24 B buffer (0.6 MB) that IS the model's track table in GPU layout (one array, uploaded, not copied); zone fills reuse the model's 523,351 points as the vertex buffer and add 569,203 triangles as 3 x u32 indices (6.8 MB). The 2.87 million prims of today exist only as the shader's loop count, never as 2.87 million stored records. |
+| Painter, item maps | 58 | 3 | Handle of an item = its row in a table; `Owner`/`ItemId` are (table, row), 8 bytes, no hash map, no `Box<[Handle]>`. |
+| Coverage and targets | 128 to 492 | 60 at scale 2 (15 at scale 1) | No per-layer coverage cache. The picture is drawn straight into the final target in layer order from the buffers above (the same loop the coverage pass runs today, one pass, no storage between passes); hover and highlight are an overlay pass of the touched items. Cost: a layer toggle or an opacity change redraws (the layer's instanced draws: milliseconds, 0.5 ms is the target). Memory: final target 20.1 MB + accumulation 20.1 MB + overlay 5 at scale 2. If a redraw cannot be held under the budget, the tile store of plan 014 (125 MB) is the fallback. |
+| Picker | pick map 28, hit index 25, snap 39, owners 12.6, courtyard 22, uuid map 27, pick geometry 97 (cut) | 4 | One spatial index (an R-tree over the model's rows: 40,000 boxes x 24 B = 1 MB, as `geom/rtree.rs` has it) answers every point query; a footprint's artwork is tested in template space (the point transformed into the template: 686 shapes for a 0402 capacitor, microseconds); texts and hulls are computed for the few candidates and discarded (job 2 of this lane already does this); uuid to row is a sorted index over the UUID column (376,804 x 4 B = 1.5 MB, binary search); `painted(uuid)` is computed from the row; snap and courtyard are queries over the same R-tree, built on the first use. |
+| Connectivity | 47 + triangulation cache | 6 | Nodes (type, row, layer, net: 12 B x 33,000 = 0.4 MB), overlap edges (about 100,000 x 8 B = 0.8 MB), the R-tree of section "Picker", cluster tables, ratsnest (1 MB). Zone fills are referenced by row, and the triangle index buffer of the painter is the triangulation: one triangulation for the painter, the pad-in-zone tests and DRC. |
+| Checks and DRC | per run | per run | Work memory of a run, freed at its end (arena returned to the system). |
+| Schematic and sheets | 24 | 6 | The same layout as the board (symbols as instances of library templates). |
+| Undo history | small | small | Journal of changed rows, not copies of items. |
+
+## 3. What the process around the data costs (measured floor)
+
+Same probe, pic_programmer (100 components, so the board adds almost nothing):
+
+| | scale 1 | scale 2 |
+| --- | ---: | ---: |
+| Working set | 289.7 MB | 574.4 MB |
+| Images (kelvin-app.exe resident 32 MB, Intel driver DLLs 12, system) | 55.6 | 55.6 |
+| Heap (live 28 MB, committed 70 MB: Rune 8.6, glyph atlas, wgpu, scene of a small board, 15 MB slack) | 70.4 | 70.8 |
+| GPU allocations (coverage 46 and 177, targets 'kelvin board' 10.6 and 39.8, Rune retained layers 'kept instances', 'isolated group', 'kept regions' 20 and 69, offscreen 5.5 and 20.6, readback buffers 20 and 79 that only a headless run has) | 118.2 | 401.6 |
+| Driver and runtime private memory, thread stacks (the rest) | 45 | 45 |
+
+Fixed cost with the coverage and the headless readback taken out, scale 1: 289.7 - 46.3 - 20.3 = **223 MB** for a board that is almost empty. Of it, the images (56) and the driver and runtime memory (45) are not ours to change; the heap's 70 MB has about 25 MB that a leaner Rune and a trimmed wgpu pool could give back; the GPU's 52 MB of targets and retained layers shrinks with a cheaper retained-layer policy (about 20 MB). So even with a design that stores nothing for the board, a window of this program holds about 175 to 225 MB at scale 1 on this PC, and about 100 MB more at scale 2 (the targets and the retained layers are sized in pixels). **A window cannot be 100 MB with this stack.**
+
+Without a window (`kelvin pcb drc`, `kelvin mcp`, the engine inside a test): no images of the GPU driver, no Rune, no wgpu; the executable's own resident pages (about 15 MB for the CLI) plus the data. Measured today: `xtask bench-phases` on jetson peaks at 753 MB (E2); `pcb upgrade --force` 432 MB. Model 16 + connectivity 6 + the file text read through a streaming parser (1 MB chunks, not the 84.8 MB string) + undo: about 40 MB of data on a 15 MB program: **55 to 100 MB at rest, 150 MB peak at the open** is within the design's reach for the command line and the agent sessions.
+
+## 4. The total, step by step
+
+Working set, jetson, PC, Intel UHD 770, `--scale 2`; each step's saving is the figure of the table in section 2 or the measured one named. Order matters: each step is possible only after the one it follows.
+
+| # | Step | Saving MB | Resting MB |
+| ---: | --- | ---: | ---: |
+| 0 | Ledger 1 (start of the campaign), headless | | 1,864 |
+| 0b | A window has no readback buffers (79 MB, headless only) | -79 | 1,785 |
+| 1 | Job 2 of `pf-mem` (done, measured: working set 1,741 and 1,753 MB in two runs): no pick geometry (-97), no owners table (-13), compact `Picks` (-4) | -112 (heap, exact) | 1,673 |
+| 2 | Plan 014, the tile store (lane p014, claims 123 to 125 MB for coverage) | -367 | 1,306 |
+| 3 | The open's transients: stream the paint into the scene pools instead of `Painted` runs plus `Insert` lists plus pools (peak 905 MB against 580 at rest; slack 216 to 236 MB after the open is the freed peak, fragmentation, `HeapCompact` returns nothing) | -216 | 1,090 |
+| 4 | (a) no `shapes` vector for arc-free chains, (c) `Via` boxed and `ShapeExtra` out of line (model, sections below) | -60 | 1,030 |
+| 5 | (d) no CPU copy of the GPU records: the readers listed in (d) read the model (the painter repaints the one item) | -133 | 897 |
+| 6 | (b) footprint templates and instances in the model (and the unique shapes are 24 B records, section 1) | -75 | 822 |
+| 7 | The painter draws footprint artwork and pads by instancing the templates (shader and draw lists: lane p014's files), so the GPU holds 10 MB in place of 139 | -129 | 693 |
+| 8 | One spatial index for picking, snap, courtyard and uuid lookup; hit index and the four tables above go (-25 -39 -22 -27 -24 left in Picks) | -137 | 556 |
+| 9 | Connectivity references the model and the painter's triangulation | -41 | 515 |
+| 10 | Draw straight into the final target, no per-layer coverage store (section 2), Rune retained layers sized to the visible area | -125 | 390 |
+| 11 | Schematic as templates and instances; fonts and glyph atlas shared; heap slack under 10 MB by arena per task | -35 | 355 |
+
+Result for the window: about **355 to 400 MB at scale 2** and about **250 to 275 MB at scale 1**, against 1,864 MB: 4.7 to 5.2 times better at scale 2, 4.5 times at scale 1 (the start at scale 1 is 1,230 MB, `jet1`). The command line: 55 to 100 MB: 19 to 34 times better than the 1,864 MB of the window and 5 to 8 times better than today's CLI peak of 432 to 753 MB.
+
+The floor, with its reason: 223 MB (scale 1) or about 325 MB (scale 2) is the process: images, driver, Rune and wgpu heaps, pixel-sized targets. It is not a bound of the data; it is a bound of the window stack as it is built. What would move it: a retained-layer policy that keeps no layer for a view that has not changed, a smaller Rune heap, and a native-window build that drops wgpu's second copies; none of them is in this lane's files.
+
+## 5. What this lane has already done and what it asks of the others
+
+Done in code (job 2, measured): -112.5 MB of live heap (exact counter), -139 / -105 MB of working set in two runs, no pick fill (18.5 s of CPU on the pick thread at open: `kelvin: pick geometry 22 ms` now), a pooled `Picks` build (open peak 957 to 905 MB).
+
+Needs files outside this lane's list; each is a separate lane's work and none is edited here:
+
+- Step 3, the open's transients: `crates/render/src/pcb/mod.rs` (`paint_runs`, `paint_into`, `commit_all`, `insert_runs`: runs of `Painted` hold `PaintedPrim` + `Encoded` (GpuPrim) for the whole board, then `inserts: Vec<Insert>` for all 2.87 million prims, then `Scene::insert_all` copies into the pools: about 128 + 110 + 50 + 31 + 87 + 72 + 45 MB at the peak), `crates/render/src/encode.rs`, `crates/render/src/scene.rs` (`insert_all`), `crates/render/src/scene/pool.rs`. Proposal: paint and insert in chunks of runs through `Scene::insert_more` (it exists for `show_items`), with the per-chunk vectors freed before the next chunk, and `Pool` growth by exact counts from a counting pass (the count of prims is known from `Encoded::len`). The scene digests (`dg.sh`) must stay equal; the open time must not rise: the parallel `insert_all` is what the chunking gives up, so insert chunks in parallel by layer. Owners: `pf-open` (paint, encode) and `pf-edit` (scene, pool, rebuild). The reading to prove it: the probe's `peak` and the heap summary (`slack`).
+- Step 5, step 7, step 10: `crates/render/src/renderer/`, `crates/render/src/shaders/`, `scene.rs`: lane p014 and `pf-edit`.
+- Steps 4 and 6: the engine lane after the engine lanes merge (the model layout).
+
+## The rules every step keeps
 
 - Every file Kelvin writes and every number and order in an output stays byte-identical. The gates, run before the first edit of an item (record the numbers) and after each step: `cargo xtask roundtrip` (768 identical, 349 legacy, 3 known failures at E2), `cargo xtask pcb-roundtrip` (602 identical), `cargo xtask drc-compare` (equal 301, different 0), `cargo xtask zones-digest` (26 of 26), the fab comparisons, and the scene digests of `pcb_snap` (60 pictures, 0 different pixels).
 - Picks stay as pinned by `shell::pick_pin_tests` (digests of pic_programmer, video, jetson).
 - Items are plain structs with public fields, no trait objects (AGENTS.md). A layout change keeps the field names where it can, and moves a rare field behind one accessor where it cannot.
 - No new dependency.
 
-## (a) `ShapeLineChain` and `LineChain`: no arcs means no `shapes` vector
+### (a) `ShapeLineChain` and `LineChain`: no arcs means no `shapes` vector
 
 ### What is stored today
 
@@ -44,7 +135,7 @@ Inside `geom/shape_line_chain/` the field is private; 73 mentions in `mod.rs`, 2
 
 Order: first item of the model lane. Self-contained, no change outside the chain files and the `LineChain` callers.
 
-## (b) Footprints of one library part share their shapes
+### (b) Footprints of one library part share their shapes
 
 ### What is stored today
 
@@ -88,7 +179,7 @@ Boards with fewer repeats gain less (vme-wren: 28,335 shapes, 6.3 MB: little); a
 
 Order: after (a) and (c): it is the largest single model saving but also the widest reader set.
 
-## (c) Hot and cold parts of the item types
+### (c) Hot and cold parts of the item types
 
 ### `BoardTrack` is 320 bytes because `Via` is
 
@@ -102,7 +193,7 @@ A footprint or board line is `Shape` (224 B): `EdaShape` holds `start`, `end`, `
 
 `Pad` 400 B + `copper_props` map (6.5 MB for 4,862 pads): a padstack with the default copper props for every layer needs no map (an `Option<Box<BTreeMap>>`). `Footprint` 656 B x 1,125 = 0.7 MB: not worth it. `Zone` 256 B x 125: no. Text 232 B x 3,411 (+11,259 properties): 3.4 MB, later.
 
-## (d) The CPU copy of the scene primitives
+### (d) The CPU copy of the scene primitives
 
 ### What is held
 
@@ -129,7 +220,7 @@ The readers are 9 places (`rg "\.prims\.items|\.tris\.items"` in `crates/render/
 
 `kelvin prims` is 120.2 MB on the GPU (115 buffers) and `tris` 19.1 MB. A 24-byte segment record on the GPU needs the vertex shader to read a second, narrower buffer: lane p014's files. 45 MB on the GPU on a UHD (system memory), nothing on a discrete card's working set.
 
-## (e) A parked tab
+### (e) A parked tab
 
 A tab that is not shown is a whole `Box<State>` (`workspace/mod.rs: Tab { parked: Option<Box<State>> }`), swapped field by field (`Class::Tab`). A parked jetson tab keeps the heap of the shown one (the ledger: 691 MB, of which the scene copy 161, pick structures 141, connectivity 47, snap 39, uuid map 27, hit index 25) and the GPU buffers of its renderer (plan 004 released the coverage targets, not the buffers: `kelvin prims`, `tris`, cull lists, 150 MB). Two jetson tabs are about 1.4 GB of heap.
 
@@ -141,24 +232,9 @@ Design: park means "keep the document, drop what is derived":
 
 Saving: per parked jetson tab about 700 MB heap and 150 MB of GPU buffers. Not part of the resting total of one open board. Files: `shell/workspace/*.rs`, `shell/pcb.rs`. Gate: a test that parks and returns a jetson tab and compares the scene digest and the picks of `pick_pin_tests`.
 
-## Where the total lands
+## Notes on the arithmetic
 
-(Arithmetic uses the first ledger; the post-cut reading of job 2 is in the progress file. All numbers are working set MB on the PC, UHD, `--scale 2`, headless.)
+- Steps 1 to 3 use measured figures (ledger 2, floor readings, plan 014's own claim). Steps 4 to 11 use the byte counts of sections 1 and 2 and the readers counted in the item designs below; each lane that executes a step re-measures with the probe and replaces the figure in this table.
+- The headless readback buffers (79 MB at scale 2, 20 MB at scale 1) are in every headless reading of this campaign and in the user's 1,857 MB figure; a window has none. Both numbers are given where it matters.
+- The Mac's 2,411 MB (1,031 MB graphics) could not be re-measured (the MacBook has 14 GB free disk, below the build floor); the PC ledger is the one this plan is built on. Metal's graphics figure holds the same coverage array and buffers, so steps 2, 5, 7 and 10 apply to it unchanged.
 
-| Step | Change | Resting working set |
-| --- | ---: | ---: |
-| Ledger 1 (today) | | 1,864 |
-| Headless-only buffers (readback ring and readback, 79 MB) are not in a window | -79 | 1,785 (the figure of a real window) |
-| Job 2 of `pf-mem`: no pick geometry at open (-97), compact `Picks` (-12), no footprint owners table (-12.6) | -122 | 1,663 |
-| Plan 014 (lane p014): coverage 492 MB to about 125 MB | -367 | 1,296 |
-| (a) no `shapes` for arc-free chains | -15 | 1,281 |
-| (c) `Via` boxed -5, `ShapeExtra` -40 | -45 | 1,236 |
-| (b) shared footprint geometry (after (c): the unique shapes are cheaper too) | -50 | 1,186 |
-| (d.1) 24-byte segment record on the CPU | -45 | 1,141 |
-| (d.2) no CPU prim copy at all (instead of d.1: -133 of the prim and tri copies) | -88 more | 1,053 |
-| (d, GPU) 24-byte record on the GPU | -45 | 1,008 |
-| Courtyard session lazy (-22), snap index compact and lazy (-39 to -20), uuid maps shared (-27 to -13) | about -70 | about 940 |
-
-The floor of the design: what stays whatever is done is the program and driver images (60 MB), the unexplained private memory (218 MB, to be split by ledger 2: part of it is the allocator and the thread stacks), the model (50 to 60 MB after (a)-(c)), the connectivity and zone triangulations (47 MB; they hold the same polygons as the board: sharing them with the model would save another 20), the painter's item map and owners (60 MB: a dense `u32` item number would halve it), the hit index (25), the schematic (24), Rune and fonts (25), the GPU buffers of prims, tris, board, instances (about 300 MB with the 24-byte record). Sum: about 850 to 950 MB.
-
-**Under 600 MB is not reachable with this design.** The structure that sets the floor is the second copy of the picture's geometry: 2.87 million prims on the GPU (120 MB), the same on the CPU (until d.2), the per-layer coverage (125 MB at best), the painter's maps, and the connectivity with its own copy of the zone polygons. KiCad's own board window on the Mac holds 1,638 MB; its no-view figure (539 to 595 MB) has no GPU and no scene. To get under 600 MB with a view, the picture itself has to shrink: draw the 2.8 million segments and edges of footprint artwork from a shared instanced record (a footprint is 20 to 700 segments repeated by transform: instances of one `LocalDrawings` with a transform, drawn by instancing on the GPU: this turns 120 MB of prims into about 25 MB and removes the CPU copy of it), and keep the coverage per tile with shared uniform tiles. That is the same sharing as (b) applied to the renderer; it is the next design after this one, and it is the only route that gets within sight of the target. An honest bound for the resting figure of one jetson window with everything above done: about 900 MB; with instanced footprint drawing and the tile store sharing uniform tiles, about 600 to 700 MB.

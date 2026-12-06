@@ -17,6 +17,7 @@ use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
 use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::chrome::caps;
+use super::classified::classified;
 use super::keymap::{Action, Binding, Preset, Scope, command_scope, kicad_caps};
 use super::model::{ComponentEntry, Place};
 use super::{List, State, View, checks, icons};
@@ -68,20 +69,22 @@ pub struct Hit {
     pub disabled: Option<&'static str>,
 }
 
+classified! {
 #[derive(Default)]
 pub struct Session {
-    pub form: Option<form::Form>,
-    pub form_from_list: bool,
-    pub recent: Vec<Target>,
-    pub spare: TextEdit,
-    pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
-    pub recent_lengths: std::collections::HashMap<&'static str, Vec<i32>>,
-    pub hotkeys: Option<super::keymap::editor::Editor>,
-    pub about: Option<about::About>,
-    pub menu: Option<menu::Menu>,
-    pub alt_down: Option<i64>,
-    pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
-    pub import_layers: Option<ImportLayers>,
+    Tab pub form: Option<form::Form>,
+    Tab pub form_from_list: bool,
+    Window pub recent: Vec<Target>,
+    Window pub spare: TextEdit,
+    Window pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
+    Window pub recent_lengths: std::collections::HashMap<&'static str, Vec<i32>>,
+    Window pub hotkeys: Option<super::keymap::editor::Editor>,
+    Window pub about: Option<about::About>,
+    Window pub menu: Option<menu::Menu>,
+    Window pub alt_down: Option<i64>,
+    Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
+    Tab pub import_layers: Option<ImportLayers>,
+}
 }
 
 pub struct ImportLayers {

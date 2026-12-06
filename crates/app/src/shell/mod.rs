@@ -283,6 +283,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod edit_counts_tests;
+#[cfg(test)]
 mod shown_board_tests;
 #[cfg(test)]
 mod edit_tail_tests;

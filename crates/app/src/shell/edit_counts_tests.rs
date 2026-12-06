@@ -1,0 +1,354 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::time::Instant;
+
+use kelvin_engine::core::Call;
+use kelvin_engine::geom::V2;
+use serde_json::json;
+
+use super::{BOARD, State, View, open};
+
+const BIG: u64 = 128 * 1024;
+const LOG: usize = 512;
+
+struct Counting;
+
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+static NEXT_THREAD: AtomicU64 = AtomicU64::new(2);
+static BIG_AT: AtomicUsize = AtomicUsize::new(0);
+static BIG_LOG: [AtomicU64; LOG] = [const { AtomicU64::new(0) }; LOG];
+
+thread_local! {
+    static THREAD: Cell<u64> = const { Cell::new(0) };
+    static MINE: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+}
+
+fn thread_id() -> u64 {
+    THREAD.with(|id| {
+        if id.get() == 0 {
+            id.set(NEXT_THREAD.fetch_add(1, Relaxed));
+        }
+        id.get()
+    })
+}
+
+fn note(size: u64) {
+    ALLOCS.fetch_add(1, Relaxed);
+    BYTES.fetch_add(size, Relaxed);
+    MINE.with(|m| {
+        let (a, b) = m.get();
+        m.set((a + 1, b + size));
+    });
+    if size >= BIG {
+        let at = BIG_AT.fetch_add(1, Relaxed) % LOG;
+        BIG_LOG[at].store(size << 8 | (thread_id() & 0xFF), Relaxed);
+    }
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        note(layout.size() as u64);
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        note(layout.size() as u64);
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        note(new_size as u64);
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+#[derive(Clone, Copy, Default)]
+struct Mark {
+    all: (u64, u64),
+    mine: (u64, u64),
+    big: usize,
+}
+
+fn mark() -> Mark {
+    Mark { all: (ALLOCS.load(Relaxed), BYTES.load(Relaxed)), mine: MINE.with(Cell::get), big: BIG_AT.load(Relaxed) }
+}
+
+struct Spent {
+    ms: f64,
+    ui: (u64, u64),
+    other: (u64, u64),
+    big: Vec<(f64, bool)>,
+}
+
+fn spent(from: Mark, started: Instant) -> Spent {
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let to = mark();
+    let ui = (to.mine.0 - from.mine.0, to.mine.1 - from.mine.1);
+    let all = (to.all.0 - from.all.0, to.all.1 - from.all.1);
+    let me = thread_id();
+    let big = (from.big..to.big).map(|k| BIG_LOG[k % LOG].load(Relaxed)).map(|v| (((v >> 8) as f64) / 1048576.0, v & 0xFF == me)).collect();
+    Spent { ms, ui, other: (all.0 - ui.0, all.1 - ui.1), big }
+}
+
+fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / 1048576.0
+}
+
+fn big_summary(big: &[(f64, bool)]) -> String {
+    let mut sizes: Vec<String> = big.iter().take(12).map(|&(mb, ui)| format!("{mb:.1}{}", if ui { "u" } else { "t" })).collect();
+    if big.len() > 12 {
+        sizes.push(format!("+{} more, {:.1} MB in all", big.len() - 12, big.iter().map(|b| b.0).sum::<f64>()));
+    }
+    format!("{} [{}]", big.len(), sizes.join(" "))
+}
+
+fn report(name: &str, what: &str, s: &Spent) {
+    eprintln!(
+        "kcount {name} {what}: {:.2} ms, ui {} allocs {:.2} MB, other threads {} allocs {:.2} MB, big {}",
+        s.ms,
+        s.ui.0,
+        megabytes(s.ui.1),
+        s.other.0,
+        megabytes(s.other.1),
+        big_summary(&s.big)
+    );
+}
+
+fn connect(s: &mut State) {
+    while s.connecting.is_some() {
+        s.take_connected();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+fn jetson() -> State {
+    let project = crate::test_ref::demo_for("pf-edit-counts", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
+    let mut s = State::blank();
+    s.install(open::open(Path::new(project), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    connect(&mut s);
+    s.waker = Some(Arc::new(|| {}));
+    s.first_frame = true;
+    s
+}
+
+enum Step {
+    Apply(Call),
+    Undo,
+    Redo,
+}
+
+fn call(command: &str, args: serde_json::Value) -> Call {
+    Call { command: command.into(), args }
+}
+
+fn run(s: &mut State, step: &Step) {
+    match step {
+        Step::Apply(call) => {
+            if let Err(error) = s.engine_apply(call.clone()) {
+                eprintln!("kcount refused {}: {error}", call.command);
+            }
+        }
+        Step::Undo => drop(s.history_apply(false)),
+        Step::Redo => drop(s.history_apply(true)),
+    }
+}
+
+fn edit(s: &mut State, name: &str, step: &Step) {
+    let before = mark();
+    let started = Instant::now();
+    run(s, step);
+    let applied = spent(before, started);
+    report(name, "command and its carry on the frame", &applied);
+    let before = mark();
+    let started = Instant::now();
+    let built = s.rebuilding.take().map(|(done, _)| done.recv().expect("the rebuild ends"));
+    let waited = spent(before, started);
+    report(name, "rebuild thread (wait)", &waited);
+    if let Some(built) = built {
+        let before = mark();
+        let started = Instant::now();
+        s.install_board(built);
+        report(name, "install on the frame", &spent(before, started));
+    }
+    s.finish_board_rebuild();
+    let before = mark();
+    let started = Instant::now();
+    while s.connecting.is_some() {
+        if s.take_connected() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    report(name, "connectivity result (wait and apply)", &spent(before, started));
+}
+
+fn frames(name: &str, rounds: usize, mut frame: impl FnMut(usize)) {
+    let mut times = Vec::new();
+    let before = mark();
+    for k in 0..rounds {
+        let started = Instant::now();
+        frame(k);
+        times.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    let total = spent(before, Instant::now());
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    eprintln!(
+        "kcount {name}: median {:.3} ms, min {:.3}, max {:.3}, per frame ui {:.1} allocs {:.3} MB, other threads {:.1} allocs {:.3} MB, big {}",
+        times[times.len() / 2],
+        times[0],
+        times[times.len() - 1],
+        total.ui.0 as f64 / rounds as f64,
+        megabytes(total.ui.1) / rounds as f64,
+        total.other.0 as f64 / rounds as f64,
+        megabytes(total.other.1) / rounds as f64,
+        big_summary(&total.big)
+    );
+}
+
+#[test]
+#[ignore = "counts what an edit and an interactive frame copy on the jetson board"]
+fn what_an_edit_and_a_frame_copy_on_jetson() {
+    THREAD.with(|id| id.set(1));
+    let mut s = jetson();
+    let (footprint, small, track, some_track, pad, other_net, via_at, hover) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let board = design.pcb();
+        let footprint = board.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+        let small = board.footprints.iter().find(|f| (8..=16).contains(&f.pads.len())).unwrap_or(&board.footprints[0]).uuid.to_string();
+        let track = board.tracks[board.tracks.len() / 2].uuid().to_string();
+        let some_track = board.tracks[board.tracks.len() / 3].uuid().to_string();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 0).unwrap();
+        let other = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code > 0 && !name.is_empty()).unwrap().1.clone();
+        let via_at = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 0).map(|p| p.pos).unwrap();
+        let hover: Vec<V2> = board.footprints.iter().step_by(11).flat_map(|f| f.pads.first().map(|p| p.pos)).collect();
+        (footprint, small, track, some_track, pad.uuid.to_string(), other, via_at, hover)
+    };
+    let edits: Vec<(&str, Step)> = vec![
+        ("move-track", Step::Apply(call("item.move", json!({ "ids": [some_track], "dx": 254_000, "dy": 0 })))),
+        ("undo-move-track", Step::Undo),
+        ("move-small-footprint", Step::Apply(call("item.move", json!({ "ids": [small], "dx": 1_270_000, "dy": -635_000 })))),
+        ("undo-move-small-footprint", Step::Undo),
+        ("move-big-footprint", Step::Apply(call("item.move", json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 })))),
+        ("undo-move-big-footprint", Step::Undo),
+        ("delete-track", Step::Apply(call("item.delete", json!({ "ids": [track] })))),
+        ("undo-delete-track", Step::Undo),
+        ("add-via", Step::Apply(call("board.add_via", json!({ "at": [via_at.x + 900_000, via_at.y + 900_000], "allow_drc_violations": true })))),
+        ("undo-add-via", Step::Undo),
+        ("change-net", Step::Apply(call("item.set", json!({ "id": pad, "property": "Net", "value": other_net })))),
+        ("undo-change-net", Step::Undo),
+    ];
+    for round in 0..2 {
+        for (name, step) in &edits {
+            edit(&mut s, &format!("{name}#{round}"), step);
+        }
+    }
+    let ids: Vec<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|f| f.uuid).collect();
+    frames("hover", 200, |k| {
+        let scene = &s.canvases[BOARD].scene;
+        std::hint::black_box(scene.first_hit(hover[k % hover.len()], 50_000, &|_| true));
+    });
+    frames("hit-test", 200, |k| {
+        let scene = &s.canvases[BOARD].scene;
+        std::hint::black_box(scene.hit_test(hover[k % hover.len()], 50_000));
+    });
+    frames("select-footprint", 12, |k| {
+        s.set_selection(HashSet::from([ids[(k * 37) % ids.len()]]));
+    });
+    frames("deselect", 4, |_| {
+        s.set_selection(HashSet::new());
+    });
+    let nets: Vec<i32> = (1..20).collect();
+    frames("highlight-net", 12, |k| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[nets[k % nets.len()]]);
+    });
+    frames("clear-highlight", 4, |_| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[]);
+    });
+    s.waker = None;
+    let id = s.doc.layers.iter().position(|l| l.visible && l.name.contains("F.Cu")).or_else(|| s.doc.layers.iter().position(|l| l.visible)).unwrap();
+    frames("layer-toggle", 8, |k| {
+        s.doc.layers[id].visible = k % 2 == 1;
+        s.show_layers();
+    });
+    s.waker = Some(Arc::new(|| {}));
+    let handles: Vec<_> = {
+        let pcb = s.pcb.as_ref().unwrap();
+        let board = pcb.board().clone();
+        let f = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
+        kelvin_render::pcb::footprint_items(&board, f).flat_map(|item| pcb.handles(item).to_vec()).collect()
+    };
+    frames("drag-big-footprint", 60, |k| {
+        s.canvases[BOARD].scene.translate_all(&handles, V2::new(100_000 + (k as i32 % 3) * 1000, 50_000));
+    });
+    s.canvases[BOARD].scene.settle();
+    frames("zoom", 20, |k| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.set_zoom(&mut s.canvases[BOARD].scene, 2e-5 * (1.0 + 0.01 * k as f64));
+    });
+}
+
+fn drawn(s: &mut State) -> (Vec<u64>, usize, usize) {
+    let scene = &mut s.canvases[BOARD].scene;
+    s.pcb.as_mut().unwrap().drawn_digest(scene)
+}
+
+fn settle(s: &mut State) {
+    s.finish_board_rebuild();
+    connect(s);
+    s.finish_board_rebuild();
+}
+
+#[test]
+#[ignore = "builds the jetson scene twice and compares it item for item after each edit"]
+fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
+    let (mut edited, mut whole) = (jetson(), jetson());
+    let (footprint, small, track, some_track, pad, other_net, via_at) = {
+        let board = edited.engine.as_ref().unwrap().design().pcb();
+        let footprint = board.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+        let small = board.footprints.iter().find(|f| (8..=16).contains(&f.pads.len())).unwrap_or(&board.footprints[0]).uuid.to_string();
+        let track = board.tracks[board.tracks.len() / 2].uuid().to_string();
+        let some_track = board.tracks[board.tracks.len() / 3].uuid().to_string();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 0).unwrap();
+        let other = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code > 0 && !name.is_empty()).unwrap().1.clone();
+        (footprint, small, track, some_track, pad.uuid.to_string(), other, pad.pos)
+    };
+    let steps: Vec<(&str, Step)> = vec![
+        ("move-track", Step::Apply(call("item.move", json!({ "ids": [some_track], "dx": 254_000, "dy": 0 })))),
+        ("move-small-footprint", Step::Apply(call("item.move", json!({ "ids": [small], "dx": 1_270_000, "dy": -635_000 })))),
+        ("move-big-footprint", Step::Apply(call("item.move", json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 })))),
+        ("undo", Step::Undo),
+        ("delete-track", Step::Apply(call("item.delete", json!({ "ids": [track] })))),
+        ("undo", Step::Undo),
+        ("add-via", Step::Apply(call("board.add_via", json!({ "at": [via_at.x + 900_000, via_at.y + 900_000], "allow_drc_violations": true })))),
+        ("undo", Step::Undo),
+        ("change-net", Step::Apply(call("item.set", json!({ "id": pad, "property": "Net", "value": other_net })))),
+        ("undo", Step::Undo),
+        ("redo", Step::Redo),
+        ("rotate-small-footprint", Step::Apply(call("board_item.rotate", json!({ "ids": [small] })))),
+    ];
+    for (name, step) in &steps {
+        run(&mut edited, step);
+        settle(&mut edited);
+        run(&mut whole, step);
+        settle(&mut whole);
+        whole.rebuild_board(super::BoardChange::Whole);
+        settle(&mut whole);
+        assert_eq!(drawn(&mut edited), drawn(&mut whole), "{name}: the edited scene draws what a scene built from scratch draws");
+        eprintln!("kcount equal after {name}");
+    }
+}

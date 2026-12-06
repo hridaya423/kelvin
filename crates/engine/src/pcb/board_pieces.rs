@@ -458,6 +458,36 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_board_reports_the_line_and_offset_of_the_serial_parse_in_any_piece_size() {
+        for path in corpus_boards().iter().filter(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() > 200_000)).take(6) {
+            let text = read(path);
+            for tenth in 1..10 {
+                let from = text.len() * tenth / 10;
+                let Some(found) = text[from..].find("(xy ") else { continue };
+                let at = from + found;
+                let breakages = [
+                    format!("{}(xq {}", &text[..at], &text[at + 4..]),
+                    format!("{}\"{}", &text[..at], &text[at..]),
+                    format!("{}){}", &text[..at], &text[at..]),
+                    format!("{}{}", &text[..at], &text[at + 1..]),
+                    format!("{}\n\n(zz\n{}", &text[..at], &text[at..]),
+                ];
+                for (kind, broken) in breakages.iter().enumerate() {
+                    let serial = parse_board_from(broken, Board::default(), 0).map(|board| digest(&board));
+                    for piece_bytes in [PIECE_BYTES, 4096] {
+                        let pieces = parse_board_from(broken, Board::default(), piece_bytes).map(|board| digest(&board));
+                        match (&serial, &pieces) {
+                            (Err(serial), Err(pieces)) => assert_eq!(serial, pieces, "{} breakage {kind} at {at}, pieces of {piece_bytes}", path.display()),
+                            (Ok(_), Ok(_)) => {}
+                            _ => panic!("{} breakage {kind} at {at}: one parse failed and the other did not", path.display()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn piece_parse_runs_in_a_scoped_thread_of_a_rayon_task() {
         let text = read(&corpus_boards()[0]);
         let (board, _) = rayon::join(|| std::thread::scope(|scope| scope.spawn(|| parse_board_from(&text, Board::default(), 4096)).join().expect("the parse thread ends")), || ());

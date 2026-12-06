@@ -5,6 +5,7 @@ mod error;
 mod find;
 mod geometry;
 mod names;
+mod narrow;
 mod reference;
 mod region;
 pub mod review;

@@ -88,6 +88,7 @@ pub struct ExprBoard<'a> {
     pub(crate) courtyard_index: OnceLock<RTree<u32, i32>>,
     items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
     item_layers: OnceLock<ItemLayers>,
+    hidden_zones: Vec<bool>,
     from_to: Mutex<Option<FromToCache>>,
     track_mask_margins: RwLock<HashMap<ItemId, i32>>,
     transient_tracks_from: usize,
@@ -167,6 +168,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: OnceLock::new(),
             items_by_uuid: OnceLock::new(),
             item_layers: OnceLock::new(),
+            hidden_zones: Vec::new(),
             transient_tracks_from: usize::MAX,
             untriangulated_teardrops: false,
             from_to: Default::default(),
@@ -227,6 +229,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
             item_layers: OnceLock::new(),
+            hidden_zones: Vec::new(),
             transient_tracks_from: state.transient_tracks_from,
             untriangulated_teardrops: false,
             from_to: state.from_to,
@@ -269,6 +272,15 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
+    pub fn hide_zones(&mut self, hidden: Vec<bool>) {
+        self.hidden_zones = hidden;
+        self.item_layers = OnceLock::new();
+    }
+
+    pub fn zone_hidden(&self, index: usize) -> bool {
+        self.hidden_zones.get(index).copied().unwrap_or(false)
+    }
+
     pub(crate) fn item_layers(&self) -> &ItemLayers {
         self.item_layers.get_or_init(|| {
             let board = self.board;
@@ -276,7 +288,7 @@ impl<'a> ExprBoard<'a> {
             ItemLayers {
                 tracks: sets(board.tracks.len(), &ItemId::Track),
                 drawings: sets(board.drawings.len(), &ItemId::Drawing),
-                zones: sets(board.zones.len(), &ItemId::Zone),
+                zones: (0..board.zones.len()).map(|index| if self.zone_hidden(index) { Lset::EMPTY } else { ItemId::Zone(index as u32).layer_set(board) }).collect(),
                 footprints: (0..board.footprints.len() as u32)
                     .map(|footprint| {
                         let fp = &board.footprints[footprint as usize];

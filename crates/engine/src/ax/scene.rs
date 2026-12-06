@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::core::{BoardItems, carry_connectivity};
-use crate::core::checks::{DrcInput, ScopedDrc};
+use crate::core::checks::{DrcInput, Narrowing, ScopedDrc};
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
@@ -24,6 +25,7 @@ use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
 use super::find::net_of;
 use crate::pcb::drc::cache::{max_clearance_value, max_clearances};
 use super::names::Names;
+use super::narrow::{self, Edit, Narrowed, Touch};
 use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
 
 pub struct Scene {
@@ -37,6 +39,8 @@ pub struct Scene {
     dirty: Option<usize>,
     connectivity: Mutex<Option<ConnectivityData>>,
     silk: Option<Arc<SilkHits>>,
+    silk_pending: HashSet<Kiid>,
+    narrowed: Narrowed,
 }
 
 impl std::fmt::Debug for Scene {
@@ -194,7 +198,7 @@ impl Scene {
         match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
-                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone() }
+                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone() }
             }
             Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
@@ -202,11 +206,11 @@ impl Scene {
     }
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
-        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
+        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |_, _| Narrowing::default(), |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
         let (global, local) = found.into_iter().partition(|found| is_global(found.code));
         let margin = needed.max(board_reach(&propagated));
-        scoped.run_caches().evict(&propagated);
-        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk }
+        scoped.run_caches().evict(&propagated, false, false);
+        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -215,11 +219,27 @@ impl Scene {
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
         let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
         let changed: Arc<HashSet<Kiid>> = Arc::new(changes.iter().flat_map(|change| change.items.iter().copied()).collect());
-        let silk = base.silk.clone().map(|hits| SilkCarry { hits, changed: changed.clone() });
-        let ((global, needed, whole), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, |context, checker, violations| {
+        let stale: HashSet<Kiid> = changed.iter().chain(&base.silk_pending).copied().collect();
+        let stale = Arc::new(stale);
+        let silk = base.silk.clone().map(|hits| SilkCarry { hits, changed: stale.clone() });
+        let board_uuid = scoped.board_uuid();
+        let mut narrowed = Narrowed::default();
+        let narrow = |propagated: &Board, design: &BoardDesignSettings| {
+            let own = renetted(&prepared, propagated);
+            let renetted: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
+            let touch = changes.iter().fold(Touch::NOTHING, |touch, change| touch.and(change.touch));
+            let boxes = changes.iter().flat_map(|change| change.boxes.iter().copied()).collect();
+            let margin = base.margin.max(board_reach(propagated)).saturating_add(EXACT_REACH).saturating_add(design.solder_mask_to_copper_clearance.max(0));
+            narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, margin, base: &base.global, board_uuid }, propagated, names);
+            narrowed.narrowing()
+        };
+        let ((mut global, needed, whole), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, |context, checker, violations| {
             let whole = max_clearances(checker, context.board);
             (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, whole.clearance), whole)
         });
+        global.extend(base.global.iter().filter(|found| narrowed.carries(found)).cloned());
+        let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
+        let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
         let margin = needed.max(board_reach(&propagated));
         let named = reach.named(&propagated);
         let own = renetted(&prepared, &propagated);
@@ -227,11 +247,19 @@ impl Scene {
         let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(moved.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
-        let sub = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
-        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (sub, hidden_zones) = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
+        narrowed.zones_hidden.0 = hidden_zones.iter().filter(|&&hidden| hidden).count();
+        if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
+            let examined = narrowed.tracks.as_ref().map_or(propagated.tracks.len(), |tracks| tracks.len());
+            let skipped: Vec<&str> = narrowed.skipped.iter().map(|code| code.settings_key()).collect();
+            let (hidden, zones) = narrowed.zones_hidden;
+            eprintln!("drc scene: examined {examined} of {} tracks, hid {hidden} of {zones} zones, skipped {skipped:?}", propagated.tracks.len());
+        }
+        let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
+        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
-        scoped.run_caches().evict(&propagated);
-        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk }
+        scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
+        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed }
     }
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
@@ -251,6 +279,11 @@ impl Scene {
     #[cfg(test)]
     pub fn renetted_items(&self) -> Vec<Kiid> {
         self.renetted.iter().map(|(id, _)| *id).collect()
+    }
+
+    #[cfg(test)]
+    pub fn narrowed(&self) -> &Narrowed {
+        &self.narrowed
     }
 
     #[cfg(test)]
@@ -300,6 +333,7 @@ struct Change {
     items: Vec<Kiid>,
     part_or_zone: bool,
     full: bool,
+    touch: Touch,
 }
 
 fn forces_full(changes: &[Change], reach: &RuleReach) -> bool {
@@ -333,7 +367,7 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     let footprints = paired(&old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
     for (was, now) in footprints {
-        let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false };
+        let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false, touch: Touch::ANYTHING };
         for (board, footprint, side) in [(old, was, &mut before), (new, now, &mut after)] {
             if let Some(footprint) = footprint {
                 let (bbox, outline) = footprint_change(board, footprint);
@@ -352,7 +386,8 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
             before.extend(was.map(BoardTrack::uuid));
             after.extend(now.map(BoardTrack::uuid));
             let items = [was, now].into_iter().flatten().map(BoardTrack::uuid).collect();
-            changes.push(Change { boxes, items, part_or_zone: false, full: false });
+            let touch = [(old, was), (new, now)].into_iter().filter_map(|(board, track)| Some(Touch::track(board, track?))).fold(Touch::NOTHING, Touch::and);
+            changes.push(Change { boxes, items, part_or_zone: false, full: false, touch });
         }
     }
     if !std::ptr::eq(&*old.zones, &*new.zones) {
@@ -361,7 +396,7 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
             before.extend(was.map(|zone| zone.uuid));
             after.extend(now.map(|zone| zone.uuid));
             let items = [was, now].into_iter().flatten().map(|zone| zone.uuid).collect();
-            changes.push(Change { boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full });
+            changes.push(Change { boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
@@ -371,7 +406,8 @@ fn changes(old: &Board, new: &Board) -> Option<Vec<Change>> {
             let (was_ids, now_ids): (Vec<Kiid>, Vec<Kiid>) = (was.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect(), now.into_iter().flat_map(|drawing| ids(BoardRef::Drawing(drawing))).collect());
             before.extend(&was_ids);
             after.extend(&now_ids);
-            changes.push(Change { boxes, items: was_ids.into_iter().chain(now_ids).collect(), part_or_zone: false, full });
+            let touch = [was, now].into_iter().flatten().map(Touch::drawing).fold(Touch::NOTHING, Touch::and);
+            changes.push(Change { boxes, items: was_ids.into_iter().chain(now_ids).collect(), part_or_zone: false, full, touch });
         }
     }
     if shares_a_uuid(old, &before) || shares_a_uuid(new, &after) {

@@ -1,0 +1,261 @@
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::drc::code::DrcCode;
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::{B_CU, EDGE_CUTS, F_CU};
+use crate::pcb::track::{BoardTrack, Track, Via};
+
+use super::super::scene::Scene;
+
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % bound.max(1) as u64) as usize
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+        items.get(self.below(items.len()))
+    }
+
+    fn shift(&mut self, reach: i32) -> i32 {
+        self.below(2 * reach as usize + 1) as i32 - reach
+    }
+}
+
+fn mm(value: i32) -> String {
+    format!("{}mm", f64::from(value) / 1e6)
+}
+
+fn point(at: V2) -> Value {
+    json!([mm(at.x), mm(at.y)])
+}
+
+fn id(uuid: Kiid) -> String {
+    format!("id:{uuid}")
+}
+
+fn segments(board: &Board) -> Vec<&Track> {
+    board.tracks.iter().filter_map(|track| match track { BoardTrack::Track(segment) => Some(segment), BoardTrack::Via(_) => None }).collect()
+}
+
+fn vias(board: &Board) -> Vec<&Via> {
+    board.tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via), BoardTrack::Track(_) => None }).collect()
+}
+
+fn moved(uuid: Kiid, dice: &mut Dice, reach: i32) -> Value {
+    json!({ "command": "item.move", "args": { "ids": [id(uuid)], "dx": mm(dice.shift(reach)), "dy": mm(dice.shift(reach)) } })
+}
+
+fn deleted(uuid: Kiid) -> Value {
+    json!({ "command": "item.delete", "args": { "ids": [id(uuid)] } })
+}
+
+fn set(uuid: Kiid, property: &str, value: Value) -> Value {
+    json!({ "command": "item.set", "args": { "id": id(uuid), "property": property, "value": value } })
+}
+
+fn line(layer: &str, from: V2, to: V2) -> Value {
+    json!({ "command": "board.add_line", "args": { "layer": layer, "start": point(from), "end": point(to) } })
+}
+
+fn near(dice: &mut Dice, at: V2, reach: i32) -> V2 {
+    V2::new(at.x + dice.shift(reach), at.y + dice.shift(reach))
+}
+
+const KINDS: [&str; 20] = [
+    "move a footprint", "turn a footprint", "move a track", "delete a track", "add a track", "add a loose track", "move a via", "delete a via", "add a via", "widen a track",
+    "change a track's layer", "change a track's net", "add a silk line", "add a mask line", "add a user line", "add a copper line", "delete or move a drawing", "move a field", "move a zone", "undo",
+];
+
+fn call(kind: &str, board: &Board, dice: &mut Dice) -> Option<Value> {
+    let footprints: Vec<_> = board.footprints.iter().collect();
+    let tracks = segments(board);
+    let vias = vias(board);
+    let somewhere = |dice: &mut Dice| dice.pick(&tracks).map(|track| near(dice, track.end, 2_000_000));
+    let copper: Vec<&str> = if board.copper_layer_count > 2 { vec!["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] } else { vec!["F.Cu", "B.Cu"] };
+    Some(match kind {
+        "move a footprint" => moved(dice.pick(&footprints)?.uuid, dice, 1_500_000),
+        "turn a footprint" => set(dice.pick(&footprints)?.uuid, "Orientation", json!([0, 45, 90, 180, 270][dice.below(5)])),
+        "move a track" => moved(dice.pick(&tracks)?.uuid, dice, 600_000),
+        "delete a track" => deleted(dice.pick(&tracks)?.uuid),
+        "add a track" => {
+            let track = dice.pick(&tracks)?;
+            json!({ "command": "board.add_track", "args": { "layer": track.layer.standard_name(), "start": point(track.end), "end": point(near(dice, track.end, 2_000_000)) } })
+        }
+        "add a loose track" => {
+            let start = somewhere(dice)?;
+            json!({ "command": "board.add_track", "args": { "layer": copper[dice.below(copper.len())], "start": point(start), "end": point(near(dice, start, 1_500_000)) } })
+        }
+        "move a via" => moved(dice.pick(&vias)?.uuid, dice, 500_000),
+        "delete a via" => deleted(dice.pick(&vias)?.uuid),
+        "add a via" => json!({ "command": "board.add_via", "args": { "at": point(somewhere(dice)?), "allow_drc_violations": true, "diameter": "0.6mm", "drill": "0.3mm" } }),
+        "widen a track" => set(dice.pick(&tracks)?.uuid, "Width", json!([100_000, 150_000, 400_000, 900_000][dice.below(4)])),
+        "change a track's layer" => {
+            let track = dice.pick(&tracks)?;
+            let layer = if track.layer == F_CU { "B.Cu" } else if track.layer == B_CU { "F.Cu" } else { copper[dice.below(copper.len())] };
+            set(track.uuid, "Layer", json!(layer))
+        }
+        "change a track's net" => {
+            let net = board.nets.get(1 + dice.below(board.nets.len().saturating_sub(1)))?;
+            set(dice.pick(&tracks)?.uuid, "Net", json!(net))
+        }
+        "add a silk line" => {
+            let from = somewhere(dice)?;
+            line(["F.SilkS", "B.SilkS"][dice.below(2)], from, near(dice, from, 1_500_000))
+        }
+        "add a mask line" => {
+            let from = somewhere(dice)?;
+            line(["F.Mask", "B.Mask"][dice.below(2)], from, near(dice, from, 1_000_000))
+        }
+        "add a user line" => {
+            let from = somewhere(dice)?;
+            line("Dwgs.User", from, near(dice, from, 3_000_000))
+        }
+        "add a copper line" => {
+            let from = somewhere(dice)?;
+            line(["F.Cu", "B.Cu"][dice.below(2)], from, near(dice, from, 1_000_000))
+        }
+        "delete or move a drawing" => {
+            let drawings: Vec<&Drawing> = board.drawings.iter().filter(|drawing| drawing.layer() != EDGE_CUTS).collect();
+            let uuid = dice.pick(&drawings)?.uuid();
+            if dice.below(2) == 0 { deleted(uuid) } else { moved(uuid, dice, 1_000_000) }
+        }
+        "move a field" => {
+            let footprint = dice.pick(&footprints)?;
+            moved(footprint.fields.first()?.text.uuid, dice, 1_500_000)
+        }
+        "move a zone" => {
+            let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area).collect();
+            moved(dice.pick(&zones)?.uuid, dice, 300_000)
+        }
+        _ => return None,
+    })
+}
+
+#[derive(Default, Debug)]
+struct Tally {
+    edits: usize,
+    updated: usize,
+    rebuilt: usize,
+    refused: usize,
+    silk_skipped: usize,
+    silk_run: usize,
+    copper_skipped: usize,
+    tracks_narrowed: usize,
+    zones_hidden: usize,
+    kinds: BTreeMap<&'static str, usize>,
+}
+
+fn compared(scene: &Scene) -> Vec<Marker> {
+    let mut found = markers(scene);
+    let outline = DrcCode::InvalidOutline.settings_key();
+    found.iter_mut().filter(|marker| marker.0 == outline).for_each(|marker| marker.3.clear());
+    found.sort();
+    found
+}
+
+fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
+    let about = path.file_stem().unwrap().to_string_lossy().into_owned();
+    let mut engine = Engine::open(&path).unwrap();
+    let mut dice = Dice(seed);
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let mut applied = 0;
+    let mut undoable = 0;
+    let mut turn = dice.below(KINDS.len());
+    while applied < edits {
+        let kind = KINDS[turn % KINDS.len()];
+        turn += 1;
+        assert!(turn < 20 * (edits + KINDS.len()), "{about}: too few edits can be applied: {tally:?}");
+        if kind == "undo" {
+            if undoable == 0 {
+                continue;
+            }
+            engine.undo().expect("the history has an entry");
+            undoable -= 1;
+        } else {
+            let Some(call) = call(kind, engine.ax().board().unwrap(), &mut dice) else { continue };
+            let calls: Vec<crate::core::Call> = serde_json::from_value(json!([call])).unwrap();
+            let done = engine.ax().resolve(&calls).map_err(|error| error.to_string()).and_then(|calls| engine.apply_batch(&calls).map_err(|error| error.to_string()));
+            if let Err(error) = done {
+                tally.refused += 1;
+                eprintln!("{about}: {kind} refused: {error}");
+                continue;
+            }
+            undoable += 1;
+        }
+        applied += 1;
+        tally.edits += 1;
+        *tally.kinds.entry(kind).or_default() += 1;
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        let (got, wanted) = (compared(&updated), compared(&full));
+        let only_updated: Vec<_> = got.iter().filter(|marker| !wanted.contains(marker)).collect();
+        let only_full: Vec<_> = wanted.iter().filter(|marker| !got.contains(marker)).collect();
+        assert!(got == wanted, "{about}, seed {seed}, edit {applied} ({kind}): only in the update {only_updated:#?}; only in the full run {only_full:#?}; {} and {} markers", got.len(), wanted.len());
+        match updated.dirty() {
+            Some(0) => {}
+            Some(_) => {
+                tally.updated += 1;
+                let narrowed = updated.narrowed();
+                let silk = narrowed.skips(DrcCode::SilkClearance);
+                tally.silk_skipped += usize::from(silk);
+                tally.silk_run += usize::from(!silk);
+                tally.copper_skipped += usize::from(narrowed.skips(DrcCode::ConnectionWidth));
+                tally.tracks_narrowed += usize::from(narrowed.tracks.as_ref().is_some_and(|tracks| tracks.len() < engine.ax().board().unwrap().tracks.len()));
+                tally.zones_hidden += usize::from(narrowed.zones_hidden.0 > 0);
+            }
+            None => tally.rebuilt += 1,
+        }
+        base = updated;
+    }
+    eprintln!("{about}: {tally:?}");
+}
+
+fn every_narrowing_happened(tally: &Tally) {
+    assert!(tally.silk_skipped > 0 && tally.silk_run > 0 && tally.copper_skipped > 0 && tally.tracks_narrowed > 0, "{tally:?}");
+}
+
+#[test]
+fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
+    let mut tally = Tally::default();
+    walk(copied("pic_programmer", "pic_programmer"), 40, 0x9e37_79b9_7f4a_7c15, &mut tally);
+    every_narrowing_happened(&tally);
+}
+
+#[test]
+#[ignore = "many boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored chains_of_edits"]
+fn chains_of_edits_on_real_boards_give_the_scenes_that_full_runs_give() {
+    let boards = [
+        ("pic_programmer", "pic_programmer", 60),
+        ("complex_hierarchy", "complex_hierarchy", 60),
+        ("stickhub", "StickHub", 60),
+        ("royalblue54L_feather", "RoyalBlue54L-Feather", 60),
+        ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213", 40),
+        ("video", "video", 40),
+        ("cm5_minima", "CM5_MINIMA_3", 40),
+        ("openair-max", "One-Air-Max", 40),
+        ("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", 24),
+    ];
+    let seed = std::env::var("KELVIN_EDIT_SEED").ok().and_then(|seed| seed.parse().ok()).unwrap_or(0x2545_f491_4f6c_dd1d_u64);
+    let only = std::env::var("KELVIN_EDIT_BOARD").ok();
+    let mut tally = Tally::default();
+    for (project, stem, edits) in boards {
+        if only.as_deref().is_none_or(|only| only == project) {
+            walk(copied(project, stem), edits, seed, &mut tally);
+        }
+    }
+    if only.is_none() {
+        every_narrowing_happened(&tally);
+        assert!(tally.zones_hidden > 0, "{tally:?}");
+    }
+}

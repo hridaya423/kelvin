@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod narrow;
+
 fn copied(project: &str, stem: &str) -> PathBuf {
     copied_from(&format!("demos/{project}"), stem, project)
 }
@@ -206,7 +208,7 @@ fn a_sub_board_keeps_the_whole_board_outline() {
     let area = crate::geom::box2::Box2I::by_corners(crate::geom::V2::new(140_000_000, 110_000_000), crate::geom::V2::new(150_000_000, 120_000_000));
     let frame = super::region::frame(board);
     let named = super::region::RuleReach::of(None).named(board);
-    let sub = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
+    let (sub, _) = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
     let rings = |board| {
         let outline = update_board_outline(board);
         outline.cpolygons().iter().map(|polygon| polygon.iter().map(|ring| ring.cpoints().to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>()
@@ -754,11 +756,11 @@ fn a_board_part_without_the_barcode_keeps_the_physical_reach_of_the_whole_board(
     let ax = engine.ax();
     let board = ax.board().unwrap();
     let area = Box2I::by_corners(V2::new(90_000_000, 50_000_000), V2::new(100_000_000, 60_000_000));
-    let sub = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
+    let (sub, _) = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
     let (scoped, prepared) = ax.scene_input().unwrap().template.scoped();
-    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |context, checker, _| max_clearances(checker, context.board));
+    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |_, _| Default::default(), |context, checker, _| max_clearances(checker, context.board));
     assert_eq!(whole.physical, 1_000_000);
-    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
+    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |_, _| Default::default(), |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
     assert_eq!(reach(None), 0);
     assert_eq!(reach(Some(whole)), 1_000_000);
 }

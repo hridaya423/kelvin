@@ -25,6 +25,27 @@ Branch `t3/pf-open-frame-speed`, lane link `~/Honey/kelvin-wt/pf-open`. Build di
 | two renderers one after the other on the GPU thread | read: yes (`open_on`), marks added | to measure |
 | zone fills re-triangulated with earcut in the encoder | read: yes (`paint/zone.rs` emits `Shape::Polygon`, `encode.rs::polygon` runs earcut) | to measure |
 
-## State at the stop (PC unreachable, 2026-12-06 about 12:00)
+## Measurements (PC loaded to 93 % CPU by other lanes: wall times are indicative, counts are not)
 
-Second build (trace marks) was running on the PC (`$TMP/build2.log`), its result is not known. No baseline PNGs yet.
+`pcb_bench <jetson pcb> --builds 3 --connect --digest` (baseline binary, v02 head):
+
+| Part | Value |
+| --- | --- |
+| parse (one thread of the bench, pieces on rayon) | 160 to 200 ms |
+| connectivity (bench, with zone triangulation) | 296 to 418 ms |
+| scene build, 3 builds | 361 / 400 / 445 ms; 109 layers, 3,440,838 primitives |
+| of one build (marks) | items listed 0, painted 210 ms, committed +138 ms, restyled +9 ms |
+| hit index | 188 to 194 ms |
+| repaint of the marked vias and pads (`update_items`) | 466 items, 20 to 32 ms |
+
+`Inputs::from_connectivity` after the change: 2.0 ms and 12,771 marks (`pcb_bench`). Digest of the scene with `--connect` equal to the baseline digest (`cmp` of the files, 109 layer hashes). The old loop called `flash_layer` for every pad and via on all 32 copper layers; its time was not measured before the change (computed: every pad and via times 32 layers instead of only the items that read the marks).
+
+App open of jetson (`kelvin-app <pro> --snap --first-pixels`, base binary): process start to `open_on` start 3.5 to 3.9 s (Rune and GPU start under that load), engine open 0.55 to 1.2 s, board scene 68 to 101 ms after the engine, first frame 6.6 to 8.7 s after the process start; total process CPU of one run 39.8 s (of it the pick fill, which runs after the first frame and is lane pf-mem's).
+
+## Changes
+
+| Commit | Change | Evidence |
+| --- | --- | --- |
+| `ed1cebbf3`, `61f93325d` | trace marks and `board-dark` scene | baseline PNGs |
+| next | `Inputs::from_connectivity`: marks only for items that read them (`flash_reads_connectivity`); pin test `the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them` | scene digest equal; 2.0 ms |
+| next | renderers of the open thread made in parallel | trace marks `gpu thread:` |

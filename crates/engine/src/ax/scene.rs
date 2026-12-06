@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::core::carry_connectivity_of_unique_items;
 use super::sought::Sought;
@@ -26,7 +26,7 @@ use super::Slots;
 use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
 use super::find::net_of;
 use crate::pcb::drc::cache::{max_clearance_value, max_clearances};
-use super::names::Names;
+use super::names::{Boxes, Names};
 use super::narrow::{self, Edit, Narrowed, Touch};
 use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
 
@@ -44,6 +44,7 @@ pub struct Scene {
     silk_pending: HashSet<Kiid>,
     narrowed: Narrowed,
     unique: bool,
+    boxes: OnceLock<Arc<Boxes>>,
 }
 
 impl std::fmt::Debug for Scene {
@@ -203,14 +204,14 @@ impl Scene {
             scoped.share_run_caches(base.scoped.run_caches());
         }
         let diffing = phase("build: diff");
-        let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared, base.unique)?)));
+        let diff = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared, base.unique)?)));
         drop(diffing);
-        match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
-            Some((base, changes)) if changes.is_empty() => {
+        match diff.filter(|(_, diff)| !forces_full(&diff.changes, &reach)) {
+            Some((base, diff)) if diff.changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
-                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone(), unique: base.unique }
+                Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone(), unique: base.unique, boxes: base.boxes.clone() }
             }
-            Some((base, changes)) => Scene::updated(base, &changes, &reach, scoped, prepared, &board, &names, &items),
+            Some((base, diff)) => Scene::updated(base, &diff, &reach, scoped, prepared, &board, &names, &items),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
         }
     }
@@ -221,12 +222,19 @@ impl Scene {
         let margin = needed.max(board_reach(&propagated));
         scoped.run_caches().evict(&propagated, false, false);
         let unique = unique_uuids(&prepared);
-        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default(), unique }
+        Scene { global, local, named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default(), unique, boxes: OnceLock::new() }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
+    fn updated(base: &Scene, diff: &Diff, reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
+        let changes = &diff.changes[..];
         let _whole_step = phase("updated: all");
+        let boxes = OnceLock::new();
+        if let (Some(footprints), Some(tracks)) = (&diff.footprints, &diff.tracks) {
+            let patched = Arc::new(base.boxes().patched(&prepared, footprints, tracks));
+            names.seed_boxes(&patched);
+            let _ = boxes.set(patched);
+        }
         let framing = phase("updated: frame");
         let frame = frame(&prepared);
         drop(framing);
@@ -283,7 +291,11 @@ impl Scene {
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
         let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
         scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
-        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed, unique: base.unique }
+        Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed, unique: base.unique, boxes }
+    }
+
+    fn boxes(&self) -> &Arc<Boxes> {
+        self.boxes.get_or_init(|| Arc::new(Boxes::of(&self.source)))
     }
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
@@ -363,6 +375,12 @@ fn is_global(code: &str) -> bool {
     GLOBAL_CODES.iter().any(|global| global.settings_key() == code)
 }
 
+struct Diff {
+    changes: Vec<Change>,
+    footprints: Option<Vec<usize>>,
+    tracks: Option<Vec<usize>>,
+}
+
 struct Change {
     boxes: Vec<Box2I>,
     items: Vec<Kiid>,
@@ -394,7 +412,7 @@ fn renetted(source: &Board, propagated: &Board) -> Vec<(Kiid, Box2I)> {
     tracks.chain(drawings).collect()
 }
 
-fn changes(old: &Board, new: &Board, unique: bool) -> Option<Vec<Change>> {
+fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
     if !same_frame(old, new) {
         return None;
     }
@@ -448,7 +466,9 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Vec<Change>> {
     if shares_a_uuid(old, &before) || shares_a_uuid(new, &after) {
         return None;
     }
-    Some(changes)
+    let footprints = aligned(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b);
+    let tracks = if std::ptr::eq(&*old.tracks, &*new.tracks) { Some(Vec::new()) } else { aligned(&old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b) };
+    Some(Diff { changes, footprints, tracks })
 }
 
 fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
@@ -477,11 +497,18 @@ fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
     counts.iter().any(|&(_, owned, held)| held > owned)
 }
 
+fn aligned<T>(old: &[T], new: &[T], unique: bool, uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Vec<usize>> {
+    if !unique || old.len() != new.len() || !old.iter().zip(new).all(|(was, now)| uuid(was) == uuid(now)) {
+        return None;
+    }
+    Some(old.iter().zip(new).enumerate().filter(|(_, (was, now))| !same(was, now)).map(|(index, _)| index).collect())
+}
+
 type Pairs<'a, T> = Vec<(Option<&'a T>, Option<&'a T>)>;
 
 fn paired<'a, T>(old: &'a [T], new: &'a [T], unique: bool, uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Pairs<'a, T>> {
-    if unique && old.len() == new.len() && old.iter().zip(new).all(|(was, now)| uuid(was) == uuid(now)) {
-        return Some(old.iter().zip(new).filter(|(was, now)| !same(was, now)).map(|(was, now)| (Some(was), Some(now))).collect());
+    if let Some(at) = aligned(old, new, unique, &uuid, &same) {
+        return Some(at.into_iter().map(|index| (Some(&old[index]), Some(&new[index]))).collect());
     }
     let before: HashMap<Kiid, &T> = old.iter().map(|item| (uuid(item), item)).collect();
     let after: HashMap<Kiid, &T> = new.iter().map(|item| (uuid(item), item)).collect();

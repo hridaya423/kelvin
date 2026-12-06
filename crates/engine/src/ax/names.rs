@@ -43,6 +43,43 @@ pub struct Names {
     track_boxes: OnceLock<Vec<Box2I>>,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct Boxes {
+    pub(super) parts: Vec<Box2I>,
+    pub(super) wholes: Vec<Box2I>,
+    pub(super) tracks: Vec<Box2I>,
+}
+
+pub(super) fn part_box(board: &Board, footprint: &Footprint) -> Box2I {
+    footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))
+}
+
+pub(super) fn whole_box(board: &Board, footprint: &Footprint) -> Box2I {
+    shown_footprint_bbox(board, &BoardVisibility::default(), footprint, true)
+}
+
+impl Boxes {
+    pub(super) fn of(board: &Board) -> Boxes {
+        Boxes {
+            parts: board.footprints.iter().map(|footprint| part_box(board, footprint)).collect(),
+            wholes: board.footprints.iter().map(|footprint| whole_box(board, footprint)).collect(),
+            tracks: board.tracks.iter().map(|track| track_bbox(board, track)).collect(),
+        }
+    }
+
+    pub(super) fn patched(&self, board: &Board, footprints: &[usize], tracks: &[usize]) -> Boxes {
+        let mut boxes = self.clone();
+        for &index in footprints {
+            boxes.parts[index] = part_box(board, &board.footprints[index]);
+            boxes.wholes[index] = whole_box(board, &board.footprints[index]);
+        }
+        for &index in tracks {
+            boxes.tracks[index] = track_bbox(board, &board.tracks[index]);
+        }
+        boxes
+    }
+}
+
 pub fn id_of(text: &str) -> Option<Kiid> {
     match text.strip_prefix("id:") {
         Some(id) => Kiid::parse(id.trim()),
@@ -155,7 +192,7 @@ impl Names {
     }
 
     pub fn part_boxes(&self, board: &Board) -> &[Box2I] {
-        self.part_boxes.get_or_init(|| board.footprints.iter().map(|footprint| footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))).collect())
+        self.part_boxes.get_or_init(|| board.footprints.iter().map(|footprint| part_box(board, footprint)).collect())
     }
 
     pub fn track_boxes(&self, board: &Board) -> &[Box2I] {
@@ -163,10 +200,13 @@ impl Names {
     }
 
     pub fn whole_boxes(&self, board: &Board) -> &[Box2I] {
-        self.whole_boxes.get_or_init(|| {
-            let visibility = BoardVisibility::default();
-            board.footprints.iter().map(|footprint| shown_footprint_bbox(board, &visibility, footprint, true)).collect()
-        })
+        self.whole_boxes.get_or_init(|| board.footprints.iter().map(|footprint| whole_box(board, footprint)).collect())
+    }
+
+    pub(super) fn seed_boxes(&self, boxes: &Boxes) {
+        let _ = self.part_boxes.set(boxes.parts.clone());
+        let _ = self.whole_boxes.set(boxes.wholes.clone());
+        let _ = self.track_boxes.set(boxes.tracks.clone());
     }
 
     pub fn item_box(&self, board: &Board, item: ItemId) -> Option<Box2I> {

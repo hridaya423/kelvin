@@ -184,6 +184,7 @@ fn sent_away(s: &mut State, send: impl FnOnce(&mut State) -> bool) -> bool {
     }
     s.hand_shown_board_over();
     s.take_engine_back();
+    s.finish_edit();
     true
 }
 

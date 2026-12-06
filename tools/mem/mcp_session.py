@@ -33,22 +33,27 @@ def call(name, arguments=None):
     return text
 
 
-def snapshot(tag):
+def resident():
+    if os.name == "nt":
+        return ""
+    found = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True).stdout.strip()
+    return f", resident {int(found) / 1024:.1f} MB" if found else ""
+
+
+def snapshot(tag, heavy=False):
     global taken
-    taken += 1
-    open(out + ".go", "w").close()
-    wanted = f"{out}.go.report.{taken}"
+    reading = resident()
+    mark = out + ".go" + ("" if heavy else ".light")
+    wanted = mark + (".report" if not heavy else f".report.{taken + 1}")
+    taken += heavy
+    open(mark, "w").close()
     for _ in range(1200):
-        if os.path.exists(wanted) and not os.path.exists(out + ".go"):
+        if os.path.exists(wanted) and not os.path.exists(mark):
             time.sleep(0.5)
             break
         time.sleep(0.5)
     os.replace(wanted, f"{out}.{tag}.report")
-    resident = ""
-    if os.name != "nt":
-        resident = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True).stdout.strip()
-        resident = f", resident {int(resident) / 1024:.1f} MB" if resident else ""
-    print(f"snapshot {tag}{resident}", flush=True)
+    print(f"snapshot {tag}{reading}", flush=True)
 
 
 rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}})
@@ -57,17 +62,17 @@ snapshot("started")
 call("open", {"path": project})
 time.sleep(5)
 snapshot("opened")
-found = call("find", {"kind": "part", "limit": 1})
+found = call("execute", {"code": "return await kelvin.find({kind:'part', limit:1});"})
 call("check", {})
 time.sleep(3)
 snapshot("checked")
-target = re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", found)
-who = target.group(0) if target else (re.search(r"\b[A-Z]+\d+\b", found) or [None])[0]
+who = re.search(r"\b[A-Z]+\d+\b", found.split("parts[")[-1]).group(0)
 call("edit", {"calls": [{"command": "item.move", "args": {"ids": [who], "dx": 1000000, "dy": 0}}]})
 time.sleep(3)
 snapshot("edited")
 call("save")
 time.sleep(3)
 snapshot("saved")
+snapshot("final", heavy=True)
 process.stdin.close()
 process.wait(timeout=60)

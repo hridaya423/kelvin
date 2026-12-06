@@ -247,6 +247,15 @@ pub fn start() {
             let mut taken = 0u32;
             loop {
                 std::thread::sleep(Duration::from_millis(20));
+                if let Ok(trigger) = std::env::var("KPROBE_TRIGGER") {
+                    let light = format!("{trigger}.light");
+                    if std::fs::remove_file(&light).is_ok() {
+                        let mut text = String::new();
+                        let _ = writeln!(text, "H\tlive\t{}\tblocks\t{}\tpeak\t{}\trate\t{}", live(), blocks(), peak(), RATE.load(Relaxed));
+                        process_text(&mut text);
+                        let _ = std::fs::write(format!("{light}.report"), text);
+                    }
+                }
                 if let Ok(trigger) = std::env::var("KPROBE_TRIGGER")
                     && std::fs::remove_file(&trigger).is_ok()
                 {

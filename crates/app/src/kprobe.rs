@@ -1,4 +1,4 @@
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::backtrace::Backtrace;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -121,7 +121,7 @@ fn forget(ptr: *mut u8, size: usize) {
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = unsafe { System.alloc(layout) };
+        let ptr = unsafe { crate::bigalloc::Paged.alloc(layout) };
         if !ptr.is_null() {
             record(ptr, layout.size());
         }
@@ -129,7 +129,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let ptr = unsafe { System.alloc_zeroed(layout) };
+        let ptr = unsafe { crate::bigalloc::Paged.alloc_zeroed(layout) };
         if !ptr.is_null() {
             record(ptr, layout.size());
         }
@@ -138,12 +138,12 @@ unsafe impl GlobalAlloc for Counting {
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         forget(ptr, layout.size());
-        unsafe { System.dealloc(ptr, layout) };
+        unsafe { crate::bigalloc::Paged.dealloc(ptr, layout) };
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         forget(ptr, layout.size());
-        let moved = unsafe { System.realloc(ptr, layout, new_size) };
+        let moved = unsafe { crate::bigalloc::Paged.realloc(ptr, layout, new_size) };
         if moved.is_null() {
             record(ptr, layout.size());
         } else {

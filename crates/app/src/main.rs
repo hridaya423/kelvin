@@ -1,3 +1,4 @@
+mod bigalloc;
 #[cfg(feature = "mem-probe")]
 mod kprobe;
 mod autosave;
@@ -61,6 +62,10 @@ use shell::{State, Viewer3dGpu};
 #[cfg(feature = "mem-probe")]
 #[global_allocator]
 static ALLOCATOR: kprobe::Counting = kprobe::Counting;
+
+#[cfg(not(feature = "mem-probe"))]
+#[global_allocator]
+static ALLOCATOR: bigalloc::Paged = bigalloc::Paged;
 
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,

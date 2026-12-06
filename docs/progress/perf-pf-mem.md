@@ -75,3 +75,14 @@ Reading: the working set is 48 % GPU allocations, 37 % heap, 3 % program and dri
 | jetson | 3,560 x 2 | 6,289 | `0xc4e408dd49b51a5d` |
 
 Time of the test passes on the unchanged code (test build of the loaded PC, indicative): jetson cold 248 s, complete 430 s for 7,120 clicks (35 and 60 ms per click: the pick fill does not make a click faster in this test; the click is dominated by the scene hit test and `decide`).
+
+## Job 2, step 1: no pick geometry kept at open, bounded caches, compact `Picks`, no footprint owners table (commit `f804aa901`, pin goldens `343e6bb61`)
+
+What changed (lines of the shared files are named):
+
+- `crates/engine/src/core/pcb_select_point.rs` (this lane's file): `PickGeometry::prepare(board)` builds only the text hit boxes; the cached polygon sets (`rendered`, `text_covers`, `text_areas`, `own_covers`) hold at most `CACHE_ENTRIES = 512` entries each and clear when full (they are pure memoisation of functions of the board, the item and the margin). `fill` stays (it is the old complete fill that the tests compare against).
+- `crates/app/src/shell/pcb/tables.rs`: `spawn_pick_fill` calls `prepare` and builds no footprint owners table; `Carried.owners` is gone; `Picks` is `keys` (in order) + `by_key` (indexes sorted by key) + `starts` + `items`: 24 B a key in place of 32 B and a hash table; `get` does a binary search. Only `Picks` and `spawn_pick_fill`/`Carried` changed in this file.
+- `crates/app/src/shell/pcb.rs` (`pf-edit`'s file): two deletions only: the import `use super::tools::board::footprint_owners;` (line 37) and the method `Pcb::footprint_owners` (lines 701 to 703).
+- `crates/app/src/shell/tools/board.rs`: `footprint_owners` removed; `single_footprint_of` finds the owner footprint from `pcb.painted(&id)` (the item whose own uuid is `id`; a `Footprint` item is its own owner).
+
+Proof that picking is unchanged: `shell::pick_pin_tests` on the edited code: pic_programmer 2,947 hits digest `0xf80f084932fd317d`, video 5,253 `0x278bacdae5ad6075`, jetson 6,289 `0xc4e408dd49b51a5d`: the same three digests as on `bc131afe1`; the cold pass equals the complete pass on all three boards (1 passed, 286 s). Cold click cost on jetson in that test: 184 s for 7,120 clicks cold against 81 s with the geometry already built (the machine was loaded; the first click of each footprint computes its hull and its texts: about 14 ms more per click when every click lands on an unseen footprint; the hover already warms the candidates through `spawn_pick_warm` before the click).

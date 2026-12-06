@@ -79,7 +79,7 @@ pub fn groups() -> Value {
 pub fn docs() -> Vec<Doc> {
     let mut docs = Vec::new();
     let mut scopes: Vec<Scope> = Vec::new();
-    let mut interfaces: Vec<(&str, Vec<&str>, Vec<(&str, String)>)> = Vec::new();
+    let mut interfaces: Vec<Interface> = Vec::new();
     let mut comment: Vec<&str> = Vec::new();
     for line in TYPES.lines().map(str::trim) {
         if line.starts_with("/*") || line.starts_with('*') {
@@ -97,18 +97,19 @@ pub fn docs() -> Vec<Doc> {
         let name = identifier(if matches!(keyword, "namespace" | "function" | "const" | "interface" | "type") { rest } else { declaration });
         if line.starts_with('}') {
             if let Some(Scope::Interface) = scopes.pop() {
-                interfaces.last_mut().expect("the interface was opened").1.push(line);
+                interfaces.last_mut().expect("the interface was opened").body.push(line);
             }
         } else if let Some(Scope::Interface) = scopes.last() {
-            let (_, body, members) = interfaces.last_mut().expect("the interface was opened");
-            body.extend(text.iter().copied().chain([line]));
+            let held = interfaces.last_mut().expect("the interface was opened");
+            held.body.extend(text.iter().copied().chain([line]));
             text.push(line);
-            members.push((name, text.join(" ")));
+            held.members.push((name, text.join(" ")));
         } else if keyword == "namespace" {
             scopes.push(Scope::Names(name));
         } else if keyword == "interface" && line.ends_with('{') {
-            text.push(line);
-            interfaces.push((name, text, Vec::new()));
+            let mut body = text.clone();
+            body.push(line);
+            interfaces.push(Interface { name, header: text, body, members: Vec::new() });
             scopes.push(Scope::Interface);
         } else if matches!(keyword, "function" | "interface" | "type" | "const") {
             let group = path(&scopes, name);
@@ -117,9 +118,11 @@ pub fn docs() -> Vec<Doc> {
                 scopes.push(Scope::Names(name));
                 continue;
             }
-            let held = rest.split_once(": ").and_then(|(_, kind)| interfaces.iter().position(|held| held.0 == kind.trim_end_matches(';')));
+            let held = rest.split_once(": ").and_then(|(_, kind)| interfaces.iter().position(|held| held.name == kind.trim_end_matches(';')));
             if let Some(held) = held.filter(|_| keyword == "const" && !scopes.is_empty()) {
-                for (member, about) in interfaces.remove(held).2 {
+                let held = interfaces.remove(held);
+                text.extend(held.header);
+                for (member, about) in held.members {
                     add(&mut docs, format!("{group}.{member}"), about);
                 }
             }
@@ -130,10 +133,17 @@ pub fn docs() -> Vec<Doc> {
             add(&mut docs, path(&scopes, name), text.join(" "));
         }
     }
-    for (name, body, _) in interfaces {
-        add(&mut docs, name.to_string(), body.join(" "));
+    for held in interfaces {
+        add(&mut docs, held.name.to_string(), held.body.join(" "));
     }
     docs
+}
+
+struct Interface<'a> {
+    name: &'a str,
+    header: Vec<&'a str>,
+    body: Vec<&'a str>,
+    members: Vec<(&'a str, String)>,
 }
 
 enum Scope<'a> {
@@ -266,8 +276,11 @@ mod tests {
         named.sort();
         assert_eq!(named, wanted);
         let about = |name: &str| docs.iter().find(|doc| doc.name == name).unwrap_or_else(|| panic!("no doc {name}")).about.clone();
-        assert!(about("kelvin.export.fab").contains("Gerbers") && about("kelvin.export.fab").contains("fab(options: { house: string"), "{}", about("kelvin.export.fab"));
-        assert!(about("kelvin.export").contains("File outputs"));
+        assert!(about("kelvin.export.fab").contains("fab(options: { house: string"), "{}", about("kelvin.export.fab"));
+        assert!(about("kelvin.export").starts_with("File outputs") && about("kelvin.export").contains("a link must not lead out of it"));
+        assert!(about("kelvin.export.fab").starts_with("Gerbers"));
+        assert!(about("kelvin.parts").contains("undo does not remove them"));
+        assert!(docs.iter().filter(|doc| doc.name.starts_with("kelvin.")).all(|doc| !doc.about.starts_with("kelvin.")), "a text that starts with its own name is cut to that name in a list");
         assert!(about("kelvin.panel.write").contains("write(options: KelvinPanelOptions)"));
         assert!(about("kelvin.drc").contains("Runs the whole DRC") && about("kelvin.drc").contains("(options?: object): Report;"));
         assert!(about("kelvin.commands").contains("Without words") && about("kelvin.commands").contains("holds all words"));

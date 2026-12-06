@@ -1052,6 +1052,30 @@ mod tests {
     }
 
     #[test]
+    fn a_detail_level_that_changes_during_a_split_draw_rests_on_a_whole_draw_of_the_new_level() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        for mirror in [false, true] {
+            let mut coarse = busy_scene(mirror);
+            let points = coarse.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
+            coarse.insert(points, &Shape::Cross { center: V2::new(0, 0) });
+            coarse.lod_scale = 40.0;
+            let mut fine = coarse.clone();
+            fine.lod_scale = 10.0;
+            let (before, after) = (render_rgba(&coarse, &camera, size), render_rgba(&fine, &camera, size));
+            assert!(differ(&before, &after) > 10, "the detail level changes the picture, mirror {mirror}");
+            let mut step = |frame: usize, s: &mut Scene| {
+                if frame == 1 {
+                    s.lod_scale = 10.0;
+                }
+            };
+            let rested = render_rgba_cameras(Frames::Edited(&mut coarse.clone(), &mut step), &[camera; 2], size, false, Some((0, 40.0)), true);
+            assert_eq!(differ(&rested, &after), 0, "pixels that differ between the rested frame and a whole draw at the new level, mirror {mirror}");
+        }
+    }
+
+    #[test]
     fn a_highlighted_tinted_shape_lifts_its_colour_toward_white_and_the_shape_beside_it_keeps_its_own() {
         let size = (64, 64);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };

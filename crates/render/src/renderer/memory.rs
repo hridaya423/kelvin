@@ -39,7 +39,7 @@ impl Renderer {
         let shared = self.emphasis.bytes + self.looks.bytes + self.look_of.bytes + self.tones.bytes + self.view.size() + self.moved.size() + self.placements.size();
         let culls = self.culls.as_ref().map_or(0, |c| {
             let lists: u64 = c.counts.iter().flatten().map(|&n| u64::from(n.max(1).div_ceil(CULL_GROUP) * CULL_GROUP) * 4).sum();
-            lists + c.start.size() + c.draws.size() + c.near.size()
+            lists + c.start.size() + c.draws.size() + c.copied.as_ref().map_or(0, wgpu::Buffer::size) + c.near.size()
         });
         let coverage = self.coverage.as_ref().map_or([0; 3], |c| [c.size.0, c.size.1, c.slices.len() as u32]);
         Memory { coverage, targets, buffers: layers + shared + culls }

@@ -74,12 +74,12 @@ impl Renderer {
                         if layer.prim_count > 0 {
                             pass.set_pipeline(&self.listed_pipelines[pipeline]);
                             pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
-                            pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                            pass.draw_indirect(culls.arguments(), draw_slot(index, 0));
                         }
                         if layer.tri_count > 0 {
                             pass.set_pipeline(&self.listed_tri_pipelines[pipeline]);
                             pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
-                            pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                            pass.draw_indirect(culls.arguments(), draw_slot(index, 1));
                         }
                         continue;
                     }
@@ -175,12 +175,12 @@ impl Renderer {
                         if layer.prim_count > 0 {
                             pass.set_pipeline(&self.lit_pipelines[1][lane]);
                             pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
-                            pass.draw_indirect(&culls.draws, draw_slot(index, 0));
+                            pass.draw_indirect(culls.arguments(), draw_slot(index, 0));
                         }
                         if layer.tri_count > 0 {
                             pass.set_pipeline(&self.lit_pipelines[3][lane]);
                             pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
-                            pass.draw_indirect(&culls.draws, draw_slot(index, 1));
+                            pass.draw_indirect(culls.arguments(), draw_slot(index, 1));
                         }
                         continue;
                     }
@@ -217,8 +217,11 @@ impl Renderer {
             let draws = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("kelvin cull draws"),
                 size: draws_size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
+            });
+            let copied = self.copy_cull_draws.then(|| {
+                device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin cull arguments"), size: draws_size, usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
             });
             let mut start_words = vec![0u32; (draws_size / 4) as usize];
             for (i, count) in counts.iter().enumerate() {
@@ -269,7 +272,7 @@ impl Renderer {
                     })
                 })
                 .collect();
-            self.culls = Some(Culls { counts, start, draws, near, windows, slot_bytes: slot_bytes.max(align), binds });
+            self.culls = Some(Culls { counts, start, draws, copied, near, windows, slot_bytes: slot_bytes.max(align), binds });
         }
         let culls = self.culls.as_ref().expect("cull buffers made above");
         let moving = self.moved_by != [0, 0];
@@ -304,6 +307,10 @@ impl Renderer {
             pass.set_bind_group(1, &self.layers[i].bind, &[]);
             pass.set_bind_group(2, &culls.binds[i][kind].0, &[(slot_at + culls.windows[i][kind]) as u32]);
             pass.dispatch_workgroups(groups, 1, 1);
+        }
+        drop(pass);
+        if let Some(copied) = &culls.copied {
+            encoder.copy_buffer_to_buffer(&culls.draws, 0, copied, 0, copied.size());
         }
     }
 

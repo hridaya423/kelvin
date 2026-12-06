@@ -2,6 +2,7 @@
 // SCH_EDITOR_CONTROL::CopyAsText (eeschema/tools/sch_editor_control.cpp) and SYMBOL_EDITOR_EDIT_TOOL::CopyAsText
 // (eeschema/tools/symbol_editor_edit_tool.cpp).
 
+use crate::core::ReadScope;
 use std::cell::OnceCell;
 
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ use super::{CommandError, Engine};
 
 pub(super) const COPY_AS_TEXT: QueryDef = QueryDef {
     name: "clipboard.copy_as_text",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Copy as text",
     description: "Returns the text that KiCad's Copy as Text puts on the clipboard: the shown text of each item in the \
                   order given, trimmed, one per line; an item without text adds nothing. A text, a label, a sheet pin, \

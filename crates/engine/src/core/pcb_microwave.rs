@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/microwave/microwave_tool.cpp, microwave_footprint.cpp, microwave_polygon.cpp and microwave_inductor.cpp
 // (the footprints that the Microwave tools create; the dialogs become arguments and the placement is the `at` point).
 
+use crate::core::FileArg;
 use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::pcb::footprint::{FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, Footprint};
@@ -28,6 +29,7 @@ const TRACK_WIDTH: ArgDef = ArgDef::new("track_width", ArgKind::Integer, "The wi
 
 pub(super) const ADD_GAP: CommandDef = CommandDef {
     name: "board.add_microwave_gap",
+    effects: &[],
     title: "Add microwave gap",
     description: "Adds the footprint `muwave_gap` that Draw Microwave Gaps places: two square pads with the gap between them, \
                   centred on `at`. The `size` of the gap is the current track width of the router when it is not given.",
@@ -42,6 +44,7 @@ pub(super) const ADD_GAP: CommandDef = CommandDef {
 
 pub(super) const ADD_STUB: CommandDef = CommandDef {
     name: "board.add_microwave_stub",
+    effects: &[],
     title: "Add microwave stub",
     description: "Adds the footprint `muwave_stub` that Draw Microwave Stubs places: a square pad and a pad of the stub `size` \
                   beside it, on `at`.",
@@ -56,6 +59,7 @@ pub(super) const ADD_STUB: CommandDef = CommandDef {
 
 pub(super) const ADD_STUB_ARC: CommandDef = CommandDef {
     name: "board.add_microwave_stub_arc",
+    effects: &[],
     title: "Add microwave arc stub",
     description: "Adds the footprint `muwave_arcstub` that Draw Microwave Arc Stubs places: one custom pad with a fan of the given \
                   `radius` and `angle` in degrees (a negative angle counts as its absolute value, an angle over 180 as 180).",
@@ -71,13 +75,14 @@ pub(super) const ADD_STUB_ARC: CommandDef = CommandDef {
 
 pub(super) const ADD_POLYGON: CommandDef = CommandDef {
     name: "board.add_microwave_polygon",
+    effects: &[],
     title: "Add microwave polygonal shape",
     description: "Adds the footprint `muwave_polygon` that Draw Microwave Polygonal Shapes places, from a shape description file \
                   (`Unit=`, `XScale=`, `YScale=` and the normalised points between `$COORD` and `$ENDCOORD`). The size of the \
                   shape comes from the scales of the file, as in KiCad, whose size fields do not take part.",
     args: &[
         ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
-        ArgDef::new("file", ArgKind::Text, "The path of the shape description file.").required(),
+        ArgDef::new("file", ArgKind::Text, "The path of the shape description file.").file(FileArg::Path).required(),
         ArgDef::new("shape", ArgKind::Text, "Normal, symmetrical or mirrored.").default("\"normal\"").values(&["normal", "symmetrical", "mirrored"]),
         TRACK_WIDTH,
     ],
@@ -87,6 +92,7 @@ pub(super) const ADD_POLYGON: CommandDef = CommandDef {
 
 pub(super) const ADD_INDUCTOR: CommandDef = CommandDef {
     name: "board.add_microwave_inductor",
+    effects: &[],
     title: "Add microwave inductor",
     description: "Adds the footprint `mw_inductor` that Draw Microwave Lines builds between two points: an S-shaped coil of track \
                   segments of the given `length`, with a pad at each end. The length is the distance of the two points when it is \

@@ -1,3 +1,4 @@
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -12,6 +13,7 @@ use super::checks::DrcInput;
 
 pub(super) const DRC_RULES_SET: CommandDef = CommandDef {
     name: "drc_rules.set",
+    effects: &[],
     title: "Edit design rules",
     description: "Replaces the text of the board's custom design rules file (<board>.kicad_dru beside the board), as \
                   the DRC rule editor writes it. The text must parse as KiCad design rules. Save writes the file.",
@@ -22,6 +24,8 @@ pub(super) const DRC_RULES_SET: CommandDef = CommandDef {
 
 pub(super) const DRC_RULE_MATCHES: QueryDef = QueryDef {
     name: "drc_rules.matches",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Items that a design rule matches",
     description: "The board items that one custom design rule matches, as the DRC rule editor's Show Matches lists \
                   them: for each constraint of the rule, the items of the kind that the constraint tests, and every \
@@ -38,6 +42,8 @@ pub(super) const DRC_RULE_MATCHES: QueryDef = QueryDef {
 
 pub(super) const DRC_RULES: QueryDef = QueryDef {
     name: "drc_rules",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Design rules file",
     description: "The board's custom design rules file: its name, whether it exists, whether a change is not saved \
                   yet, and its text (empty when there is no file).",

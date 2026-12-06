@@ -21,6 +21,7 @@ use super::CommandError;
 
 pub(super) const DELETE: CommandDef = CommandDef {
     name: "board_item.delete",
+    effects: &[],
     title: "Delete board items",
     description: "Deletes board items as KiCad's Delete in the board editor does. An item inside a group that is not \
                   named stands for its top group, and a footprint's own item goes with a named footprint. A locked \

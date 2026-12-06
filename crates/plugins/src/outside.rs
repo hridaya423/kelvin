@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{COMMANDS, Call, Effect, Engine};
 use serde_json::Value;
 
 use crate::error::Failure;
@@ -8,29 +8,23 @@ use crate::outputs;
 use crate::policy;
 
 #[derive(Clone, Copy)]
-enum Effect {
+enum Outside {
     File(&'static str, &'static str),
     Pictures,
     Download,
 }
 
-const COMMANDS: [(&str, Effect); 6] = [
-    ("table.export_csv", Effect::File(".csv", "csv")),
-    ("board.export_table_csv", Effect::File(".csv", "csv")),
-    ("lib_symbol.export", Effect::File("", "kicad_sym")),
-    ("sheet.save_copy", Effect::File(".kicad_sch", "kicad_sch")),
-    ("lib_symbol.export_svg", Effect::Pictures),
-    ("part.import", Effect::Download),
-];
-
 const PARTS_PLACES: [&str; 5] = ["libs/kelvin-parts.kicad_sym", "libs/kelvin-parts.pretty", "libs/kelvin-parts.3dshapes", "sym-lib-table", "fp-lib-table"];
 
-fn effect(command: &str) -> Option<Effect> {
-    COMMANDS.iter().find(|(name, _)| *name == command).map(|(_, effect)| *effect)
-}
-
-pub(crate) fn downloads(command: &str) -> bool {
-    matches!(effect(command), Some(Effect::Download))
+fn effect(command: &str) -> Option<Outside> {
+    COMMANDS.iter().find(|def| def.name == command)?.effects.iter().find_map(|effect| match effect {
+        Effect::ExportsCsv => Some(Outside::File(".csv", "csv")),
+        Effect::ExportsSymbolFile => Some(Outside::File("", "kicad_sym")),
+        Effect::ExportsSheetCopy => Some(Outside::File(".kicad_sch", "kicad_sch")),
+        Effect::ExportsPictures => Some(Outside::Pictures),
+        Effect::DownloadsPart => Some(Outside::Download),
+        _ => None,
+    })
 }
 
 pub fn runs_alone(calls: &[Call]) -> bool {
@@ -39,14 +33,30 @@ pub fn runs_alone(calls: &[Call]) -> bool {
 
 pub fn barred_query(name: &str, args: &Value) -> Option<Failure> {
     let refused = |cause: String, hint: &str| Some(Failure::new("not allowed for an attached agent", name, cause, hint));
-    if name.starts_with("sim.") {
+    let op = policy::operation(name)?;
+    if op.effects.contains(&Effect::RunsSimulator) {
         return refused("the simulator runs commands and loads libraries on the user's computer".to_string(), "ask the user to run the simulation in Kelvin");
     }
-    if name == "board.export_vrml" && args["copy_models"] == Value::Bool(true) {
+    if op.effects.contains(&Effect::CopiesModelFiles) && args["copy_models"] == Value::Bool(true) {
         return refused("copy_models writes model files".to_string(), "leave copy_models out; the reply holds the VRML text");
     }
-    let arg = policy::operation(name).and_then(|op| policy::wire_file_argument(&op, args))?;
+    let arg = policy::wire_file_argument(&op, args)?;
     refused(format!("`{arg}` names a file, and an attached agent reads no files through a query"), "pass the text itself where the query takes it")
+}
+
+fn own_worksheets(calls: &[Call]) -> Result<(), Failure> {
+    for call in calls {
+        let Some(op) = policy::operation(&call.command) else { continue };
+        worksheet_inside(&op, &call.args, &call.command)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn worksheet_inside(op: &policy::Operation, args: &Value, target: &str) -> Result<(), Failure> {
+    match policy::worksheet_outside(op, args) {
+        Some(arg) => Err(Failure::new("not allowed for an agent", target, format!("`{arg}` names a worksheet outside the project folder"), "name a file inside the project folder, or kicad-embed://<name>")),
+        None => Ok(()),
+    }
 }
 
 pub fn staged_inside(engine: &Engine, op: &str, targets: &[PathBuf]) -> Result<(), Failure> {
@@ -54,6 +64,7 @@ pub fn staged_inside(engine: &Engine, op: &str, targets: &[PathBuf]) -> Result<(
 }
 
 pub fn refused_in_preview(calls: &[Call]) -> Result<(), Failure> {
+    own_worksheets(calls)?;
     match calls.iter().find(|call| effect(&call.command).is_some()) {
         Some(call) => Err(Failure::new(
             "it cannot be previewed",
@@ -66,6 +77,7 @@ pub fn refused_in_preview(calls: &[Call]) -> Result<(), Failure> {
 }
 
 pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
+    own_worksheets(calls)?;
     let Some((call, effect)) = calls.iter_mut().find_map(|call| effect(&call.command).map(|effect| (call.clone(), effect))) else { return Ok(()) };
     let op = call.command.as_str();
     if calls.len() > 1 {
@@ -74,11 +86,11 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
     let args = &mut calls[0].args;
     let text = |args: &Value, key: &str| args[key].as_str().unwrap_or_default().to_string();
     match effect {
-        Effect::Download => {
+        Outside::Download => {
             let root = outputs::project_dir(engine, op)?;
             PARTS_PLACES.iter().try_for_each(|place| outputs::confined(engine, op, &root.join(place)))
         }
-        Effect::File(suffix, writes) => {
+        Outside::File(suffix, writes) => {
             let mut named = text(args, "path");
             if named.is_empty() {
                 return Ok(());
@@ -93,7 +105,7 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
             args["path"] = Value::String(outputs::target(engine, op, &relative, writes)?.display().to_string());
             Ok(())
         }
-        Effect::Pictures => {
+        Outside::Pictures => {
             let (file, folder) = (text(args, "file"), text(args, "directory"));
             if !file.is_empty() {
                 let relative = in_project(engine, op, &file)?;

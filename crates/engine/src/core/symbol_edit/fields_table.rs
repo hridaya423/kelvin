@@ -2,6 +2,7 @@
 // OnRemoveField, OnRenameField, TransferDataFromWindow) and eeschema/lib_fields_data_model.cpp (updateDataStoreSymbolField,
 // RemoveColumn, RenameColumn, SetValue, getAttributeValue, setAttributeValue, createActualDerivedSymbol, ApplyData).
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
@@ -34,6 +35,8 @@ const RELATED_TO: ArgDef = ArgDef::new(
 
 pub(in crate::core) const SYMBOL_LIBRARY_FIELDS_TABLE: QueryDef = QueryDef {
     name: "symbol_library.fields_table",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Symbol fields table",
     description: "The grid of KiCad's Bulk Edit Symbol Fields dialog: the columns (the symbol name, the mandatory \
                   fields, the keywords, the attribute check boxes, and every user field of the symbols) and one row \
@@ -45,6 +48,7 @@ pub(in crate::core) const SYMBOL_LIBRARY_FIELDS_TABLE: QueryDef = QueryDef {
 
 pub(in crate::core) const SYMBOL_LIBRARY_APPLY_FIELDS_TABLE: CommandDef = CommandDef {
     name: "symbol_library.apply_fields_table",
+    effects: &[],
     title: "Edit symbol fields table",
     description: "Edits the symbols of a library as KiCad's Bulk Edit Symbol Fields dialog does when it is applied. \
                   The steps run in this order: derive creates symbols derived from other symbols of the table (the \

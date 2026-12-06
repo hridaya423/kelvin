@@ -24,6 +24,7 @@ use super::CommandError;
 
 pub(super) const LOCK: CommandDef = CommandDef {
     name: "board_item.lock",
+    effects: &[],
     title: "Lock or unlock items",
     description: "Locks or unlocks board items and footprint children, as KiCad's Lock, Unlock and Toggle Lock do: \
                   toggle locks every item unless one of them is locked, and then unlocks every item. Pads are \

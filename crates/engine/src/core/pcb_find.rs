@@ -17,6 +17,7 @@ use super::CommandError;
 
 pub(super) const BOARD_FIND: CommandDef = CommandDef {
     name: "board.find",
+    effects: &[],
     title: "Find",
     description: "Lists the hits of a text search on the board in the order of KiCad's Find dialog: for each footprint, one \
                   hit when its reference designator, its value, one of its texts or one of its fields matches, then the \
@@ -134,6 +135,7 @@ fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 pub(super) const FIND_FOOTPRINT: CommandDef = CommandDef {
     name: "board.find_footprint",
+    effects: &[],
     title: "Find footprint",
     description: "Finds a footprint by its reference designator, ignoring case and the spaces around it, as KiCad's Get and \
                   Move Footprint dialog does. The output gives the id and the reference of the footprint. A reference that \

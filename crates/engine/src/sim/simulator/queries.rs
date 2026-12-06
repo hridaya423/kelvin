@@ -1,3 +1,4 @@
+use crate::core::FileArg;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -54,7 +55,7 @@ pub const RUN_ARGS: [ArgDef; 11] = [
     ArgDef::new("measurement_formats", ArgKind::Texts, "The value format of each measurement, as the Format value dialog writes it: the significant digits and the range, such as 3~V or 4mV; empty for the default."),
     ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
     ArgDef::new("fourier", ArgKind::Texts, "Fourier analyses as SIGNAL=FUNDAMENTAL, such as V(/out)=1k; ngspice prints each in the log of the reply."),
-    ArgDef::new("ngspice", ArgKind::Text, "The ngspice shared library to load. Without it: the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH."),
+    ArgDef::new("ngspice", ArgKind::Text, "The ngspice shared library to load. Without it: the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH.").file(FileArg::Reads),
 ];
 
 pub const PROBE_ARGS: [ArgDef; 4] = [
@@ -66,7 +67,7 @@ pub const PROBE_ARGS: [ArgDef; 4] = [
 
 pub const TUNER_ARGS: [ArgDef; 1] = [ArgDef::new("reference", ArgKind::Text, "The reference of the symbol to tune, such as R1.").required()];
 
-pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.")];
+pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.").file(FileArg::Path)];
 
 pub const TRACE_ARGS: [ArgDef; 4] = [
     SIM_ARGS[0],
@@ -334,7 +335,7 @@ pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
 }
 
 pub const WORKBOOK_ARGS: [ArgDef; 3] = [
-    ArgDef::new("file", ArgKind::Text, "A workbook (.wbk) file. Without it, the simulator's start: the workbook that the project names, else one tab with the schematic's simulation directives."),
+    ArgDef::new("file", ArgKind::Text, "A workbook (.wbk) file. Without it, the simulator's start: the workbook that the project names, else one tab with the schematic's simulation directives.").file(FileArg::Path),
     ArgDef::new("run", ArgKind::Bool, "Run every tab, as Run Simulation does on each.").default("false"),
     SIM_ARGS[2],
 ];

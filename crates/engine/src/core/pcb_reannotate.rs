@@ -30,6 +30,7 @@ const BACK_DIRECTIONS: [u8; 8] = [0b101, 0b100, 0b111, 0b110, 0b010, 0b011, 0b00
 
 pub(super) const REANNOTATE: CommandDef = CommandDef {
     name: "board.reannotate",
+    effects: &[],
     title: "Reannotate PCB",
     description: "Renumbers the reference designators of the footprints by their position, as KiCad's Geographical \
                   Reannotation dialog does. sort is the direction, 0 to 7 as the dialog lists them (down then right, right \

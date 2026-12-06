@@ -12,6 +12,7 @@ use super::CommandError;
 
 pub(super) const PIN_SWAP_PINS: CommandDef = CommandDef {
     name: "pin.swap_pins",
+    effects: &[],
     title: "Swap pins",
     description: "Swaps the positions of symbol pins as KiCad's Swap Pins command does: in the given order, each pin takes the position, \
                   orientation and length of the next pin, and the last pin takes the first one's (the pairs swap one after the other). \

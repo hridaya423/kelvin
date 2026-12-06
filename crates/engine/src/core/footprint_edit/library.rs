@@ -5,6 +5,8 @@
 // (pcbnew/footprint_libraries_utils.cpp). Writing files is the save's work: each command changes the documents, and
 // a save writes each changed footprint file and removes the files of footprints that left their library.
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -25,6 +27,7 @@ use super::{footprint_document, modify_footprint};
 
 pub(in super::super) const NEW: CommandDef = CommandDef {
     name: "footprint.new",
+    effects: &[],
     title: "New footprint",
     description: "Creates a footprint in a library and opens it as a document named Nickname:Name, as KiCad's New \
                   Footprint does: a name that the library holds gets _1, _2 and so on; the attributes come from the \
@@ -40,6 +43,7 @@ pub(in super::super) const NEW: CommandDef = CommandDef {
 
 pub(in super::super) const EDIT: CommandDef = CommandDef {
     name: "footprint.edit",
+    effects: &[],
     title: "Edit footprint",
     description: "Opens a library footprint for editing as a document named Nickname:Name, as the footprint editor \
                   loads it: an empty reference becomes Ref** and an empty value Val**. Undo closes it again.",
@@ -50,6 +54,7 @@ pub(in super::super) const EDIT: CommandDef = CommandDef {
 
 pub(in super::super) const CLOSE: CommandDef = CommandDef {
     name: "footprint.close",
+    effects: &[],
     title: "Close footprint",
     description: "Closes a library footprint document without saving its changes; the library file stays as it is.",
     args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],
@@ -59,6 +64,7 @@ pub(in super::super) const CLOSE: CommandDef = CommandDef {
 
 pub(in super::super) const SAVE_AS: CommandDef = CommandDef {
     name: "footprint.save_as",
+    effects: &[],
     title: "Save footprint as",
     description: "Saves a footprint document under another library or name, as KiCad's Save As does: the document now \
                   names the new footprint, its value follows the name when it was the old name, and the old library \
@@ -75,6 +81,7 @@ pub(in super::super) const SAVE_AS: CommandDef = CommandDef {
 
 pub(in super::super) const RENAME: CommandDef = CommandDef {
     name: "footprint.rename",
+    effects: &[],
     title: "Rename footprint",
     description: "Renames a library footprint, as KiCad's Rename Footprint does: the value follows the name when it was \
                   the old name. The footprint is opened when it is not open. A save writes the new file and removes \
@@ -90,6 +97,7 @@ pub(in super::super) const RENAME: CommandDef = CommandDef {
 
 pub(in super::super) const DUPLICATE: CommandDef = CommandDef {
     name: "footprint.duplicate",
+    effects: &[],
     title: "Duplicate footprint",
     description: "Copies a library footprint into the same library under the first free name of Name_1, Name_2 and so \
                   on, as KiCad's Duplicate Footprint does, and opens the copy. The copy keeps the uuids of its \
@@ -103,6 +111,7 @@ pub(in super::super) const DUPLICATE: CommandDef = CommandDef {
 
 pub(in super::super) const DELETE: CommandDef = CommandDef {
     name: "footprint.delete",
+    effects: &[],
     title: "Delete footprint",
     description: "Deletes a footprint from its library, as KiCad's Delete Footprint does, and closes its document. A \
                   save removes the file; undo before the save brings the footprint back.",
@@ -113,6 +122,8 @@ pub(in super::super) const DELETE: CommandDef = CommandDef {
 
 pub(in super::super) const COPY: QueryDef = QueryDef {
     name: "footprint.copy",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Copy footprint",
     description: "Returns a library footprint as KiCad footprint file text, as KiCad's Copy Footprint and Cut Footprint                   take it for the footprint clipboard: the open document's footprint with its unsaved edits, else the                   library file's. footprint.paste takes the text back.",
     args: &[ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required()],
@@ -131,6 +142,7 @@ fn copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 pub(in super::super) const PASTE: CommandDef = CommandDef {
     name: "footprint.paste",
+    effects: &[],
     title: "Paste footprint",
     description: "Adds a footprint written as a KiCad footprint file to a library and opens it, as KiCad's Paste \
                   Footprint does with a copied footprint: _copy is appended to the name until the library does not \
@@ -145,13 +157,14 @@ pub(in super::super) const PASTE: CommandDef = CommandDef {
 
 pub(in super::super) const IMPORT: CommandDef = CommandDef {
     name: "footprint.import",
+    effects: &[],
     title: "Import footprint",
     description: "Imports a KiCad footprint file (.kicad_mod) into a library, as KiCad's Import Footprint followed by a \
                   save does: the name is the file name, at the origin. Other footprint formats are not ported. A \
                   name that the library holds is refused unless overwrite is set.",
     args: &[
         ArgDef::new("library", ArgKind::Text, "The nickname of the target library.").required(),
-        ArgDef::new("file", ArgKind::Text, "The path of the .kicad_mod file.").required(),
+        ArgDef::new("file", ArgKind::Text, "The path of the .kicad_mod file.").file(FileArg::Path).required(),
         ArgDef::new("overwrite", ArgKind::Bool, "Replace a footprint of that name in the library.").default("false"),
     ],
     kicad_actions: &["pcbnew.ModuleEditor.importFootprint"],
@@ -160,6 +173,7 @@ pub(in super::super) const IMPORT: CommandDef = CommandDef {
 
 pub(in super::super) const REVERT: CommandDef = CommandDef {
     name: "footprint.revert",
+    effects: &[],
     title: "Revert footprint",
     description: "Gives a footprint document back the footprint as it was loaded or last saved, as KiCad's Revert does. \
                   Unlike KiCad, undo keeps its history.",

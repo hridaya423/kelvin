@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile, ExtractFile) and common/embedded_files.cpp for the embedded files page of the Footprint Properties dialog of a footprint on the board.
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
@@ -16,12 +17,13 @@ use super::{CommandError, Engine};
 
 pub(super) const ADD_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "board.add_footprint_embedded_file",
+    effects: &[],
     title: "Embed a file in a footprint of the board",
     description: "Reads a file, compresses it and adds it to the embedded files of a footprint of the board under its file name. The type comes \
                   from the extension as for board.add_embedded_file. A file with the same name stays as it is.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The footprint to edit.").required(),
-        ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required(),
+        ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").file(FileArg::Path).required(),
     ],
     kicad_actions: &[],
     run: add_embedded_file,
@@ -29,6 +31,7 @@ pub(super) const ADD_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
 
 pub(super) const REMOVE_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "board.remove_footprint_embedded_file",
+    effects: &[],
     title: "Remove an embedded file from a footprint of the board",
     description: "Removes the embedded file of that name from a footprint of the board. A name that no file has changes nothing.",
     args: &[
@@ -41,6 +44,7 @@ pub(super) const REMOVE_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
 
 pub(super) const SET_FOOTPRINT_EMBEDDED_FONTS: CommandDef = CommandDef {
     name: "board.set_footprint_embedded_fonts",
+    effects: &[],
     title: "Embed the fonts of a footprint of the board",
     description: "Turns the embedding of fonts on or off for a footprint of the board, as the check box Embed fonts of the Embedded Files page does.",
     args: &[

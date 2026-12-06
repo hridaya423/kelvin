@@ -26,6 +26,7 @@ use super::CommandError;
 
 pub(super) const ROUTE: CommandDef = CommandDef {
     name: "board.route",
+    effects: &[],
     title: "Route a track",
     description: "Routes one track with KiCad's push-and-shove router, as a click at `from` and a click at `to` do in \
                   the board editor: the route starts on the pad, via or track at `from`, and it is committed only when \

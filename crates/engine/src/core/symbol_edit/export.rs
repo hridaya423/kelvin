@@ -20,6 +20,7 @@ use super::super::sch_create::read_back;
 
 pub(in crate::core) const SCHEMATIC_EXPORT_SYMBOLS: CommandDef = CommandDef {
     name: "schematic.export_symbols",
+    effects: &[],
     title: "Export symbols to a library",
     description: "Adds the library symbols that the schematic's symbols use to a symbol library, as KiCad's Export \
                   Symbols does: each one flattened, replacing a symbol of the same name, and the other symbols of the \

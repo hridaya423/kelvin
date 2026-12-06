@@ -2,6 +2,7 @@
 // pcbnew/dialogs/panel_setup_tuning_profile_info.cpp (GetProfile, ValidateProfile, the track calculations), with the
 // writer of common/project/tuning_profiles.cpp and the profile renames of DIALOG_BOARD_SETUP::TransferDataFromWindow.
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
@@ -86,6 +87,7 @@ pub fn read_tuning_profiles(file: &ProjectFile, board: Option<&Board>) -> Value 
 
 pub const TUNING_PROFILES: CommandDef = CommandDef {
     name: "tuning_profiles.set",
+    effects: &[],
     title: "Set tuning profiles",
     description: "Replaces the project's tuning profiles, as the Tuning Profiles page of Board Setup does. A profile \
                   has name, type (single or differential), target_impedance in ohms, enable_time_domain_tuning, \
@@ -244,6 +246,8 @@ fn remap_profile(mut class: Value, renames: &BTreeMap<String, String>) -> Value 
 
 pub const CALCULATE: QueryDef = QueryDef {
     name: "tuning_profile.calculate",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Calculate track propagation",
     description: "Calculates one row of a tuning profile from the board's stackup, as the calculate button of a \
                   Track Propagation cell on the Tuning Profiles page of Board Setup does. solve is width, \

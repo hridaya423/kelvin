@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp (PCB_CONTROL::AppendBoardFromFile, AppendBoard).
 
+use crate::core::FileArg;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -9,12 +10,13 @@ use super::CommandError;
 
 pub(super) const APPEND_BOARD: CommandDef = CommandDef {
     name: "board.append_board",
+    effects: &[],
     title: "Append board",
     description: "Adds the items of another KiCad board file to the board, as Append Board does: footprints, tracks, vias, \
                   zones, drawings, points, groups and generators come with new ids, the nets of the file join the net \
                   list, and the settings and layers of the file are not used. The items stay where the file has them; \
                   the editor then carries them with the cursor.",
-    args: &[ArgDef::new("file", ArgKind::Text, "The path of the board file.").required()],
+    args: &[ArgDef::new("file", ArgKind::Text, "The path of the board file.").file(FileArg::Path).required()],
     kicad_actions: &["pcbnew.EditorControl.appendBoard"],
     run: append_board,
 };

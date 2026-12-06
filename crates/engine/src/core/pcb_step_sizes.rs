@@ -16,6 +16,7 @@ use super::CommandError;
 
 pub(super) const STEP_SIZES: CommandDef = CommandDef {
     name: "board.step_sizes",
+    effects: &[],
     title: "Step track widths and via sizes",
     description: "Moves the selected tracks, arcs or vias to the next larger or smaller entry of the track width list or the via \
                   size list of the project, as KiCad's Increase and Decrease Track Width and Via Size do while no tool is \

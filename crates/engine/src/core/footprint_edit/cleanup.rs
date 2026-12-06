@@ -19,6 +19,7 @@ const MERGE_PAD: &str = "Merge overlapping shapes into pad";
 
 pub(in super::super) const CLEANUP_GRAPHICS: CommandDef = CommandDef {
     name: "footprint.cleanup_graphics",
+    effects: &[],
     title: "Cleanup graphics of a footprint",
     description: "Cleans up the graphic shapes of a library footprint as KiCad's Cleanup Graphics dialog of the footprint editor does. \
                   delete_redundant removes shapes of no size and the second of two shapes that are the same; merge_rects turns four \

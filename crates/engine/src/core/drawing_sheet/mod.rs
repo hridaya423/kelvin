@@ -6,6 +6,8 @@ mod unnamed;
 #[cfg(test)]
 mod tests;
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::drawing_sheet::{PageInfo, PageSizeType, PngHeader, TitleBlock};
@@ -27,6 +29,7 @@ const INDEXES: ArgDef = ArgDef::new("indexes", ArgKind::Json, "The positions of 
 
 pub const ITEM_ADD: CommandDef = CommandDef {
     name: "ds_item.add",
+    effects: &[],
     title: "Add drawing sheet item",
     description: "Appends a line, rectangle, text, or bitmap to the drawing sheet, as the drawing tools place it: the start \
                   is at x, y on the page, from the page's upper left corner and inside the margins as the \
@@ -39,7 +42,7 @@ pub const ITEM_ADD: CommandDef = CommandDef {
         ArgDef::new("end_x", ArgKind::Json, "The end x of a line or rectangle, in millimetres."),
         ArgDef::new("end_y", ArgKind::Json, "The end y of a line or rectangle, in millimetres."),
         ArgDef::new("text", ArgKind::Text, "The text of a text item; the default is \"Text\"."),
-        ArgDef::new("file", ArgKind::Text, "The PNG file of a bitmap."),
+        ArgDef::new("file", ArgKind::Text, "The PNG file of a bitmap.").file(FileArg::Path),
     ],
     kicad_actions: &[
         "plEditor.InteractiveDrawing.drawLine",
@@ -52,6 +55,7 @@ pub const ITEM_ADD: CommandDef = CommandDef {
 
 pub const ITEM_DELETE: CommandDef = CommandDef {
     name: "ds_item.delete",
+    effects: &[],
     title: "Delete drawing sheet items",
     description: "Deletes drawing sheet items with all their repeats.",
     args: &[INDEXES],
@@ -61,6 +65,7 @@ pub const ITEM_DELETE: CommandDef = CommandDef {
 
 pub const ITEM_MOVE: CommandDef = CommandDef {
     name: "ds_item.move",
+    effects: &[],
     title: "Move drawing sheet items",
     description: "Moves drawing sheet items on the page by dx, dy, rounded to whole micrometres as the move tool \
                   does. Each point keeps its corner anchor, so a point from a right or bottom corner changes its distance \
@@ -76,6 +81,7 @@ pub const ITEM_MOVE: CommandDef = CommandDef {
 
 pub const ITEM_SET: CommandDef = CommandDef {
     name: "ds_item.set",
+    effects: &[],
     title: "Set drawing sheet item property",
     description: "Sets one property of a drawing sheet item as the properties panel does. The ds_item query lists the \
                   properties of the item with their choices. A length is in millimetres and is rounded to whole \
@@ -92,6 +98,7 @@ pub const ITEM_SET: CommandDef = CommandDef {
 
 pub const POINT_SET: CommandDef = CommandDef {
     name: "ds_item.set_point",
+    effects: &[],
     title: "Move drawing sheet item point",
     description: "Puts the start or the end of a drawing sheet item at x, y on the page, as dragging a handle \
                   does. Only a line or a rectangle has an end.",
@@ -107,6 +114,7 @@ pub const POINT_SET: CommandDef = CommandDef {
 
 pub const SETTINGS_SET: CommandDef = CommandDef {
     name: "ds_settings.set",
+    effects: &[],
     title: "Set drawing sheet option",
     description: "Sets a default value or a page margin of the drawing sheet: default_text_width, \
                   default_text_height, default_line_width, default_text_thickness, left_margin, right_margin, \
@@ -121,15 +129,17 @@ pub const SETTINGS_SET: CommandDef = CommandDef {
 
 pub const APPEND: CommandDef = CommandDef {
     name: "ds_sheet.append",
+    effects: &[],
     title: "Append drawing sheet file",
     description: "Appends the items of a drawing sheet file to the open drawing sheet. The setup entries that the file names \n                  replace the ones of the open sheet.",
-    args: &[ArgDef::new("file", ArgKind::Text, "The path of the .kicad_wks file.").required()],
+    args: &[ArgDef::new("file", ArgKind::Text, "The path of the .kicad_wks file.").file(FileArg::Path).required()],
     kicad_actions: &["plEditor.InteractiveEdit.appendWorksheet"],
     run: append,
 };
 
 pub const SETTINGS_RESET: CommandDef = CommandDef {
     name: "ds_settings.reset",
+    effects: &[],
     title: "Set drawing sheet defaults",
     description: "Sets the default text size to 1.5 mm, the default line width to 0.15 mm, and the default text thickness to 0.15 mm.",
     args: &[],
@@ -139,6 +149,7 @@ pub const SETTINGS_RESET: CommandDef = CommandDef {
 
 pub const PREVIEW_SET: CommandDef = CommandDef {
     name: "ds_preview.set",
+    effects: &[],
     title: "Set drawing sheet preview data",
     description: "Sets the page and the title block that the editor shows the sheet on. They are not part of the file. A \
                   user page takes width_mm and height_mm.",
@@ -159,6 +170,8 @@ pub const PREVIEW_SET: CommandDef = CommandDef {
 
 pub const QUERY_ITEMS: QueryDef = QueryDef {
     name: "ds_items",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "List drawing sheet items",
     description: "Lists the drawing sheet as the design inspector does: a layout row with the page, then each item with \
                   index, type, repeat count, comment, and text.",
@@ -168,6 +181,8 @@ pub const QUERY_ITEMS: QueryDef = QueryDef {
 
 pub const QUERY_ITEM: QueryDef = QueryDef {
     name: "ds_item",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Show drawing sheet item",
     description: "Returns the rows of the item panel for one drawing sheet item: name, label, group, type, unit, choices, value, \
                   and whether ds_item.set takes it. Lengths are in millimetres.",
@@ -177,6 +192,8 @@ pub const QUERY_ITEM: QueryDef = QueryDef {
 
 pub const QUERY_SETTINGS: QueryDef = QueryDef {
     name: "ds_settings",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Show drawing sheet options",
     description: "Returns the default values and the page margins of the drawing sheet, in millimetres.",
     args: &[],
@@ -185,6 +202,8 @@ pub const QUERY_SETTINGS: QueryDef = QueryDef {
 
 pub const QUERY_PREVIEW: QueryDef = QueryDef {
     name: "ds_preview",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Show drawing sheet preview data",
     description: "Returns the page and the title block that the editor shows the sheet on.",
     args: &[],

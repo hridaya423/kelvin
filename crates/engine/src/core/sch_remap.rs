@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_remap.cpp (DIALOG_SYMBOL_REMAP::OnRemapSymbols, backupProject,
 // createProjectSymbolLibTable, remapSymbolsToLibTable, remapSymbolToLibTable).
 
+use crate::core::Effect;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -26,6 +27,7 @@ use super::CommandError;
 
 pub(super) const PROJECT_REMAP_SYMBOLS: CommandDef = CommandDef {
     name: "project.remap_symbols",
+    effects: &[Effect::StagesFiles],
     title: "Remap legacy library symbols",
     description: "Maps the symbols of the schematic that have no library nickname to the symbol library table, as KiCad's Remap Legacy Library \
                   Symbols does: it copies the project files into the folder rescue-backup of the project with a time stamp in the name, adds \

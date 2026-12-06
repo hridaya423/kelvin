@@ -920,6 +920,22 @@ fn a_script_names_no_file_for_a_command_or_query_to_read() {
 }
 
 #[test]
+fn an_agent_names_no_worksheet_outside_the_project() {
+    let mut engine = engine("keep-worksheet");
+    let set = |name: &str| format!("kelvin.apply('board.set_page_settings', {{drawing_sheet: '{name}'}})");
+    for name in ["../a.kicad_wks", "C:/a.kicad_wks", "/a.kicad_wks", "${HOME}/a.kicad_wks", "%TEMP%/a.kicad_wks", "${KIPRJMOD}/../a.kicad_wks", "x\\\\..\\\\a.kicad_wks"] {
+        let text = error(go(&mut engine, &set(name), Mode::Park));
+        assert!(text.contains("outside the project folder"), "{name}: {text}");
+        let own = error(from_user(&mut engine, &set(name), Mode::Park));
+        assert!(!own.contains("outside the project folder"), "{name}: {own}");
+    }
+    for name in ["a.kicad_wks", "sheets/a.kicad_wks", "${KIPRJMOD}/a.kicad_wks", "kicad-embed://a.kicad_wks"] {
+        let text = error(go(&mut engine, &set(name), Mode::Park));
+        assert!(!text.contains("outside the project folder"), "{name}: {text}");
+    }
+}
+
+#[test]
 fn a_script_parks_no_change_that_would_be_saved_outside_the_project() {
     let dir = scratch("keep-library");
     let outside = scratch("keep-library-outside").join("out.kicad_sym");

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_fp_edit_pad_table.cpp (TransferDataToWindow and TransferDataFromWindow:
 // the row of each pad and the way a row changes its pad).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::geom::V2;
@@ -28,6 +29,8 @@ const SHAPES: [(&str, PadShape); 7] = [
 
 pub(in super::super) const PAD_TABLE: QueryDef = QueryDef {
     name: "footprint.pad_table",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Pad table",
     description: "Returns one row for each pad of a library footprint, in the order of the footprint, as the Pad Table \
                   dialog shows them: the id, the number, the type (through_hole, smd, connector, npth or aperture), \
@@ -40,6 +43,7 @@ pub(in super::super) const PAD_TABLE: QueryDef = QueryDef {
 
 pub(in super::super) const EDIT_PADS: CommandDef = CommandDef {
     name: "footprint.edit_pads",
+    effects: &[],
     title: "Edit Pads",
     description: "Sets the pads of a library footprint from the rows of the Pad Table dialog in one step. Each row holds the \
                   `id` of a pad and its values: `number`, `type` (through_hole, smd, connector or npth; aperture leaves the \

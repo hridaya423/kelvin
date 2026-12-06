@@ -16,6 +16,7 @@ use super::CommandError;
 
 pub(super) const REMOVE_UNUSED_PAD_LAYERS: CommandDef = CommandDef {
     name: "board.remove_unused_pad_layers",
+    effects: &[],
     title: "Remove unused pad and via layers",
     description: "Sets whether through-hole pads and the vias that cross inner layers keep the copper of the layers where nothing \
                   connects to them, as KiCad's Remove Unused Pads dialog does. With action remove the unconnected layers are \

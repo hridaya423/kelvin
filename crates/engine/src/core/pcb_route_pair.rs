@@ -18,6 +18,7 @@ use super::CommandError;
 
 pub(super) const ROUTE_DIFF_PAIR: CommandDef = CommandDef {
     name: "board.route_diff_pair",
+    effects: &[],
     title: "Route a differential pair",
     description: "Routes a differential pair with KiCad's diff pair router, as Route Differential Pair does with a \
                   click at `from`, a click at each waypoint and a click at `to`: the route starts on the pad, via or \

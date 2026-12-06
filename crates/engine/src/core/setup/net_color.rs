@@ -9,6 +9,7 @@ use super::super::commit::Commit;
 
 pub const NET_COLOR: CommandDef = CommandDef {
     name: "net_color.set",
+    effects: &[],
     title: "Set a net colour",
     description: "Assigns a colour to a net of the board for the net colour mode, as the colour column of the Nets tab of the appearance manager does, \
                   or clears the assignment when the colour is empty or transparent. The colour is a CSS colour such as rgb(230, 60, 60) or #e63c3c; it is stored as KiCad's CSS string.",

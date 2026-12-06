@@ -26,6 +26,7 @@ use super::CommandError;
 
 pub(super) const CREATE_ARRAY: CommandDef = CommandDef {
     name: "board_item.create_array",
+    effects: &[],
     title: "Create array",
     description: "Copies board items into a grid or around a circle, as KiCad's Create Array dialog in the board \
                   editor. The originals take the last place of the array and the copies the others; with arrange, \

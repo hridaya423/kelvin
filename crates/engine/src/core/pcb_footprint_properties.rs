@@ -17,6 +17,7 @@ const EMPTY: &str = "Without it the footprint keeps its value.";
 
 pub(super) const SET_FOOTPRINT_PROPERTIES: CommandDef = CommandDef {
     name: "board.set_footprint_properties",
+    effects: &[],
     title: "Set footprint properties",
     description: "Sets the properties of the selected footprints of the board in one step, as KiCad's Footprint Properties dialog \
                   does: the position, the orientation, the board side, locked, the component type with the four fabrication \

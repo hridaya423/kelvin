@@ -21,6 +21,7 @@ const DEFAULT_GAP: i32 = 150_000;
 
 pub(super) const SET: CommandDef = CommandDef {
     name: "board_stackup.impedance_targets",
+    effects: &[],
     title: "Set impedance targets",
     description: "Binds net classes to impedance targets such as 50 ohm single, 90 ohm USB or 100 ohm differential. \
                   For each target it writes a tuning profile whose track widths (and pair gaps) hold the impedance \

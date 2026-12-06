@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/pcb_net_inspector_panel.cpp (netFilterMatches, calculateNets) as a query: one row for each net with the counts and lengths of its pads, vias and tracks.
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
@@ -19,6 +20,8 @@ use super::{CommandError, Engine};
 
 pub(super) const NET_INSPECTOR: QueryDef = QueryDef {
     name: "board.net_inspector",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Net inspector",
     description: "Lists the nets of the board as the net inspector shows them: for each net its code, name and net class, \
                   the number of pads and vias, the length of its vias, tracks and pad-to-die lengths, the total, and the \

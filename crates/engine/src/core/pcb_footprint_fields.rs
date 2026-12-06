@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties.cpp (TransferDataToWindow, Validate and TransferDataFromWindow for the Fields page of a footprint of the board).
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -28,6 +29,8 @@ const FIRST_USER_ORDINAL: i32 = 42;
 
 pub(super) const FOOTPRINT_FIELD_TABLE: QueryDef = QueryDef {
     name: "board.footprint_field_table",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Footprint field table",
     description: "Returns one row for each field of a footprint of the board, in the order of the footprint, as the Fields page of \
                   Footprint Properties shows them: the id, the name, the text of the current variant with the footprint ids of \
@@ -40,6 +43,7 @@ pub(super) const FOOTPRINT_FIELD_TABLE: QueryDef = QueryDef {
 
 pub(super) const EDIT_FOOTPRINT_FIELDS: CommandDef = CommandDef {
     name: "board.edit_footprint_fields",
+    effects: &[],
     title: "Edit footprint fields",
     description: "Replaces the fields of a footprint of the board by the rows of the Fields page of Footprint Properties, as its OK button \
                   does: a row with the `id` of a field keeps that field, a row without an id adds a new user field, a field without a row is \

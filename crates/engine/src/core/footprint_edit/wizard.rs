@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 FOOTPRINT_EDITOR_CONTROL::CreateFootprint (pcbnew/tools/footprint_editor_control.cpp): the footprint
 // that a footprint wizard builds becomes a footprint of the chosen library.
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use super::super::args::{ArgDef, ArgKind, Args};
@@ -13,6 +14,7 @@ use super::library::{check_name, library_dir, make_room, open_new};
 
 pub(in super::super) const WIZARD_BUILD: CommandDef = CommandDef {
     name: "footprint.wizard",
+    effects: &[],
     title: "Footprint wizard",
     description: "Builds a footprint with one of KiCad's footprint wizards and opens it as a document named \
                   Nickname:Name, as Create Footprint From Wizard does: the wizard names the footprint after its \
@@ -31,6 +33,8 @@ pub(in super::super) const WIZARD_BUILD: CommandDef = CommandDef {
 
 pub(in super::super) const WIZARDS_LIST: QueryDef = QueryDef {
     name: "footprint.wizards",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Footprint wizards",
     description: "Lists KiCad's footprint wizards with their pages and parameters: the unit, the default, the hint and \
                   the limits of each parameter.",

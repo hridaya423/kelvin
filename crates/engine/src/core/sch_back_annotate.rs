@@ -31,6 +31,7 @@ use super::CommandError;
 
 pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
     name: "schematic.update_from_board",
+    effects: &[],
     title: "Update schematic from PCB",
     description: "Back-annotates the schematic from the board, as the Update Schematic from PCB dialog of KiCad does with the Update Schematic \
                   button: each footprint is matched to its symbol by the unique id of the symbol, or by reference designator with \

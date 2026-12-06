@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/multichannel_tool.cpp (GeneratePotentialRuleAreas, AutogenerateRuleAreas, buildRAOutline, queryComponentsInSheet, queryComponentsInComponentClass, queryComponentsInGroup, queryBoardItemsInGroup) with the options of pcbnew/dialogs/dialog_multichannel_generate_rule_areas.cpp.
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
@@ -39,6 +40,8 @@ struct Source {
 
 pub(super) const RULE_AREA_SOURCES: QueryDef = QueryDef {
     name: "board.rule_area_sources",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Sources of placement rule areas",
     description: "Lists what a placement rule area can be generated from, as the Generate Multichannel Rule Areas dialog does: the \
                   sheets of the footprints (with their parent sheets), their component classes and their named groups. Each has \
@@ -50,6 +53,7 @@ pub(super) const RULE_AREA_SOURCES: QueryDef = QueryDef {
 
 pub(super) const GENERATE_RULE_AREAS: CommandDef = CommandDef {
     name: "board.generate_rule_areas",
+    effects: &[],
     title: "Generate multichannel rule areas",
     description: "Generates placement rule areas as KiCad's Generate Placement Rule Areas does: one rule area for each chosen sheet, \
                   component class or group (see board.rule_area_sources). The outline of an area is the rectilinear hull of the \

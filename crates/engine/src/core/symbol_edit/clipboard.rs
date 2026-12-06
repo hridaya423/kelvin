@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/symbol_editor_edit_tool.cpp (Copy, Paste, Duplicate) and LIB_SYMBOL::GetMaxPinNumber.
 
+use crate::core::ReadScope;
 use std::cmp::Ordering;
 
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ const PASTE_TEXT_LIMIT: usize = 5000;
 
 pub(in crate::core) const LIB_ITEM_COPY: QueryDef = QueryDef {
     name: "lib_item.copy",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Copy symbol items",
     description: "The KiCad library text of the symbol with only the given draw items (and every field), as the symbol \
                   editor Copy puts it on the clipboard; lib_item.paste pastes it.",
@@ -33,6 +36,7 @@ pub(in crate::core) const LIB_ITEM_COPY: QueryDef = QueryDef {
 
 pub(in crate::core) const LIB_ITEM_PASTE: CommandDef = CommandDef {
     name: "lib_item.paste",
+    effects: &[],
     title: "Paste symbol items",
     description: "Adds the draw items of clipboard text to a library symbol with new identifiers, on the unit and body \
                   style that the editor shows (items common to all stay common). Text that is no symbol becomes one \
@@ -50,6 +54,7 @@ pub(in crate::core) const LIB_ITEM_PASTE: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_ITEM_DUPLICATE: CommandDef = CommandDef {
     name: "lib_item.duplicate",
+    effects: &[],
     title: "Duplicate symbol items",
     description: "Adds a copy of each given draw item with a new identifier; a copied pin with a number takes the \
                   number after the highest numeric pin number of the symbol.",

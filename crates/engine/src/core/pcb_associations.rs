@@ -15,6 +15,7 @@ use super::CommandError;
 
 pub(super) const FOOTPRINT_ASSOCIATIONS: CommandDef = CommandDef {
     name: "board.footprint_associations",
+    effects: &[],
     title: "Footprint associations",
     description: "Shows the library and the schematic associations of a footprint as KiCad's Show Footprint Associations dialog \
                   does. The output details have a title with the reference and the value, a group Library link (the library \

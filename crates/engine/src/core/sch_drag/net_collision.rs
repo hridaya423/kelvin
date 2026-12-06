@@ -2,6 +2,7 @@
 // calls it without preview net assignments, analyzeJunction, recordItemNet, recordOriginalConnections,
 // collectDisconnectedMarkers) and JUNCTION_HELPERS::PreviewJunctions of eeschema/junction_helpers.cpp.
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ const SCHEMATIC_NM: f64 = 100.0;
 
 pub(in crate::core) const DRAG_NET_COLLISION: QueryDef = QueryDef {
     name: "schematic.drag_net_collision",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Net collisions of a drag",
     description: "Returns the markers that KiCad's drag shows while items are dragged by an offset in nanometres: a \
                   collision circle at each junction where the dragged items would join items of other nets, and a \

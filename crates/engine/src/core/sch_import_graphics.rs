@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_drawing_tools.cpp (ImportGraphics) and eeschema/import_gfx/dialog_import_gfx_sch.cpp
 // (TransferDataFromWindow).
 
+use crate::core::FileArg;
 use crate::geom::vector2d::V2D;
 use crate::import_gfx::sch::{SchGraphic, SchImporter};
 use crate::import_gfx::{self, dxf::DxfImportUnits};
@@ -15,7 +16,7 @@ use super::sch_create::{DOCUMENT, point_iu, screen_document};
 use super::sch_item::move_item;
 use super::CommandError;
 
-pub(super) const FILE: ArgDef = ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").required();
+pub(super) const FILE: ArgDef = ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").file(FileArg::Path).required();
 pub(super) const SCALE: ArgDef = ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0");
 pub(super) const UNITS: ArgDef =
     ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("\"Inches\"");
@@ -25,6 +26,7 @@ pub(super) const ORIGIN: ArgDef = ArgDef::new("origin", ArgKind::Point, "The pla
 
 pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     name: "graphics.import",
+    effects: &[],
     title: "Import Graphics",
     description: "Imports the graphic shapes of an SVG or DXF file into a schematic sheet as graphic lines, shapes and \
                   texts, as KiCad's schematic Import Graphics does: an SVG file is read in millimetres at 96 dpi, a DXF \

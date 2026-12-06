@@ -10,6 +10,7 @@ use crate::export;
 use crate::facade;
 use crate::logs::LogSink;
 use crate::outputs::{Outputs, Reach};
+use crate::outside;
 use crate::panel;
 use crate::policy::{self, Permission, Permissions};
 use crate::parts;
@@ -333,7 +334,7 @@ impl Host<'_> {
         if op.command {
             return Err(Failure::new("not a query", op.name, "it is a command that changes the design", format!("use kelvin.apply({{command: {:?}, args: {{...}}}})", op.name)));
         }
-        match policy::reads(op.name) {
+        match op.reads() {
             Some(permission) => self.state.permissions.require(permission, op.name)?,
             None => self.state.permissions.require_any_read(op.name)?,
         }
@@ -374,14 +375,18 @@ impl Host<'_> {
                     None => Failure { target, ..unknown(&call.command, "command") },
                 });
             };
-            if let Some(reason) = policy::refusal(def.name, def.args) {
+            if let Some(reason) = policy::refusal(def.effects, def.args) {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
         let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
         for (index, call) in calls.iter().enumerate() {
             if let Some(op) = policy::operation(&call.command) {
-                no_file_read(&op, &call.args, &format!("calls[{index}] {}", call.command))?;
+                let target = format!("calls[{index}] {}", call.command);
+                no_file_read(&op, &call.args, &target)?;
+                if self.state.for_agent() {
+                    outside::worksheet_inside(&op, &call.args, &target)?;
+                }
             }
         }
         let mark = self.state.draft.mark();

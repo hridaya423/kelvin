@@ -43,6 +43,7 @@ use super::{CommandError, sch_create, sch_wire};
 
 pub(super) const ITEM_DRAG: CommandDef = CommandDef {
     name: "item.drag",
+    effects: &[],
     title: "Drag items",
     description: "Drags schematic items by an offset in nanometres, as KiCad's drag does in its default 90-degree line \
                   mode for one cursor motion: a wire that ends on a dragged item follows it and keeps its angle with \

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/net_navigator.cpp (GetNetNavigatorItemText, MakeNetNavigatorNode, RefreshNetNavigator, SelectNextPrevNetNavigatorItem) and of the connection pick of eeschema/tools/sch_editor_control.cpp (highlightNet).
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use regex::RegexBuilder;
@@ -28,6 +29,8 @@ use super::{CommandError, Engine};
 
 pub(super) const NET_NAVIGATOR: QueryDef = QueryDef {
     name: "schematic.net_navigator",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Net navigator",
     description: "Returns the tree of KiCad's net navigator: every named net, with the sheets that hold the net and, below \
                   each sheet, the labels, pins, sheet pins and no-connect flags of the net, named as the navigator names \
@@ -252,6 +255,8 @@ fn leaf_of(resolver: &Resolver, design: &super::design::Design, item: &GraphItem
 
 pub(super) const CONNECTION_AT: QueryDef = QueryDef {
     name: "schematic.connection_at",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Connection at a point",
     description: "Returns the name of the connection that KiCad's Highlight Net action finds under a point of a sheet: the                   pin or sheet pin whose box holds the point first, then a label, then a wire or bus, then a junction.                   The name is empty when no connected item is there. The sheet is the index of the sheet in the hierarchy.",
     args: &[

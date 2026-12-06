@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and
 // eeschema/dialogs/dialog_eeschema_page_settings.cpp (onSavePageSettings: the settings that go to the other sheets).
 
+use crate::core::FileArg;
 use crate::project::EMBED_PREFIX;
 use crate::sch::screen::{PageInfo, PageType, TitleBlock};
 
@@ -18,6 +19,7 @@ const EXPORTS: [&str; 14] = ["paper", "title", "date", "revision", "company", "c
 
 pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
     name: "schematic.set_page_settings",
+    effects: &[],
     title: "Set the paper and the title block of a schematic sheet",
     description: "Sets the paper size and orientation and the title block of the schematic document, as KiCad's Page Settings \
                   dialog does. An argument that is absent leaves its setting as it is. With export, the named settings \
@@ -42,8 +44,8 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
-        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the schematic; empty text selects the default drawing sheet."),
-        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the schematic; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the schematic; empty text selects the default drawing sheet.").file(FileArg::Worksheet),
+        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the schematic; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet.").file(FileArg::Reads),
         ArgDef::new("export", ArgKind::Texts, "The settings to copy to every other schematic document.").values(&EXPORTS),
     ],
     kicad_actions: &[],

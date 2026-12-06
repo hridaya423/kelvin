@@ -2,6 +2,7 @@
 // and the defaults of the constructor and updateFieldsList), with the library symbol naming of SCH_SCREEN::Append and
 // getLibSymbolNameMatches (eeschema/sch_screen.cpp) and UTIL::GetRefDesNumber (common/refdes_utils.cpp).
 
+use crate::core::{Effect, ReadScope};
 use std::collections::BTreeSet;
 
 use serde_json::json;
@@ -29,6 +30,7 @@ use super::sch_edit::autoplace_placed_symbol;
 
 pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
     name: "symbol.update",
+    effects: &[Effect::ContactsLibraryServer],
     title: "Update symbols from library",
     description: "Updates symbols from their library symbols, or changes them to another library symbol, as KiCad's \
                   Update Symbols from Library and Change Symbols dialogs do. Give at most one match: ids, a \
@@ -82,6 +84,8 @@ pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
 
 pub(super) const UPDATE_SYMBOL_FIELDS: QueryDef = QueryDef {
     name: "schematic.update_symbol_fields",
+    effects: &[Effect::ContactsLibraryServer],
+    scope: ReadScope::Schematic,
     title: "Fields that Update Symbols lists",
     description: "Lists the names that the field list of KiCad's Update Symbols from Library and Change Symbols dialogs \
                   holds below the mandatory fields: the public user fields of the matched symbols and, for an update, of \

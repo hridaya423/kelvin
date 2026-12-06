@@ -5,6 +5,8 @@
 // (eeschema/sheet.cpp), SCH_SHEET::AutoplaceFields (eeschema/sch_sheet.cpp) and
 // SCH_SHEET_PATH::AddNewSymbolInstances (eeschema/sch_sheet_path.cpp).
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::path::{Path, PathBuf};
 
 use crate::font::text::pen_size_for_bold;
@@ -36,6 +38,7 @@ pub(super) const NEW_ID: ArgDef = ArgDef::new("id", ArgKind::Id, "The uuid of th
 
 pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
     name: "symbol.place",
+    effects: &[Effect::ContactsLibraryServer],
     title: "Place symbol",
     description: "Places a symbol from a library of the project's symbol library tables, such as Device:R or power:GND, \
                   with the library's fields. The symbol gets an instance on every sheet path of the document, with \
@@ -68,6 +71,7 @@ const SOURCE_SEGMENT: ArgDef = ArgDef::new("source", ArgKind::Id, "The line that
 
 pub(super) const WIRE_ADD: CommandDef = CommandDef {
     name: "wire.add",
+    effects: &[],
     title: "Add wire",
     description: "Draws a wire through the points, as the wire tool finishes one: collinear overlaps merge, wires that \
                   short a two-pin symbol are trimmed, and junctions are added where three or more ends meet.",
@@ -82,6 +86,7 @@ pub(super) const WIRE_ADD: CommandDef = CommandDef {
 
 pub(super) const BUS_ADD: CommandDef = CommandDef {
     name: "bus.add",
+    effects: &[],
     title: "Add bus",
     description: "Draws a bus through the points, with the same cleanup as wire.add.",
     args: &[
@@ -95,6 +100,7 @@ pub(super) const BUS_ADD: CommandDef = CommandDef {
 
 pub(super) const LINE_ADD: CommandDef = CommandDef {
     name: "line.add",
+    effects: &[],
     title: "Add graphic lines",
     description: "Draws graphic lines, which no net reads, through the points, with the same cleanup as wire.add.",
     args: &[
@@ -108,6 +114,7 @@ pub(super) const LINE_ADD: CommandDef = CommandDef {
 
 pub(super) const WIRE_CONNECT: CommandDef = CommandDef {
     name: "wire.connect",
+    effects: &[],
     title: "Connect",
     description: "Connects two pins or points with a straight wire, or with an L-shaped wire whose corner and segments \
                   touch no other connection point. A pin is REF:PIN, such as \"U1:3\" or \"R1:1\"; REF may also be the \
@@ -123,6 +130,7 @@ pub(super) const WIRE_CONNECT: CommandDef = CommandDef {
 
 pub(super) const LABEL_ADD: CommandDef = CommandDef {
     name: "label.add",
+    effects: &[],
     title: "Add label",
     description: "Adds a net label, a global label, a hierarchical label, or a directive label (netclass flag) at a \
                   point or on a pin. On a pin, the label points away from the symbol unless an orientation is given.",
@@ -154,6 +162,7 @@ pub(super) const LABEL_ADD: CommandDef = CommandDef {
 
 pub(super) const JUNCTION_ADD: CommandDef = CommandDef {
     name: "junction.add",
+    effects: &[],
     title: "Add junction",
     description: "Adds a junction at a point and breaks the wires and buses that pass through it.",
     args: &[DOCUMENT.required(), ArgDef::new("at", ArgKind::Point, "The point in nanometres.").required(), NEW_ID],
@@ -163,6 +172,7 @@ pub(super) const JUNCTION_ADD: CommandDef = CommandDef {
 
 pub(super) const NO_CONNECT_ADD: CommandDef = CommandDef {
     name: "no_connect.add",
+    effects: &[],
     title: "Add no-connect flag",
     description: "Adds a no-connect flag at a point or on a pin.",
     args: &[
@@ -176,6 +186,7 @@ pub(super) const NO_CONNECT_ADD: CommandDef = CommandDef {
 
 pub(super) const SHEET_ADD: CommandDef = CommandDef {
     name: "sheet.add",
+    effects: &[Effect::StagesFiles],
     title: "Add sheet",
     description: "Adds a hierarchical sheet. A new file name makes an empty schematic; a file that the schematic holds is shared; \
                   any other schematic file is loaded into the sheet (a file with sheets is refused). The page is the next free \
@@ -183,7 +194,7 @@ pub(super) const SHEET_ADD: CommandDef = CommandDef {
     args: &[
         DOCUMENT.required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name.").required(),
-        ArgDef::new("file", ArgKind::Text, "The sheet file, relative to the document's directory, ending in .kicad_sch.").required(),
+        ArgDef::new("file", ArgKind::Text, "The sheet file, relative to the document's directory, ending in .kicad_sch.").file(FileArg::Path).required(),
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("page", ArgKind::Text, "The page number of the sheet, letters and digits only; left out, the next free number."),
@@ -197,6 +208,7 @@ pub(super) const SHEET_ADD: CommandDef = CommandDef {
 
 pub(super) const SHEET_PIN_ADD: CommandDef = CommandDef {
     name: "sheet_pin.add",
+    effects: &[],
     title: "Add sheet pin",
     description: "Adds a pin to a sheet on one side. `offset` is the distance along that side from the top or left \
                   corner; left out, the pin goes below or right of the last pin on that side.",
@@ -215,6 +227,7 @@ pub(super) const SHEET_PIN_ADD: CommandDef = CommandDef {
 
 pub(super) const SHEET_PIN_SET: CommandDef = CommandDef {
     name: "sheet_pin.set",
+    effects: &[],
     title: "Edit sheet pin",
     description: "Changes the name, the electrical shape, the text size, the font, the bold and italic style or the text color of a sheet pin, as KiCad's Sheet Pin Properties dialog does. Arguments that are left out stay as they are.",
     args: &[

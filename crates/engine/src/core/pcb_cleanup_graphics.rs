@@ -23,6 +23,7 @@ const DRC_EPSILON: i32 = 500;
 
 pub(super) const CLEANUP_GRAPHICS: CommandDef = CommandDef {
     name: "board.cleanup_graphics",
+    effects: &[],
     title: "Cleanup graphics",
     description: "Cleans up the graphic shapes of the board as KiCad's Cleanup Graphics dialog does. delete_redundant removes shapes \
                   of no size and the second of two shapes that are the same; merge_rects turns four lines that form a rectangle \

@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/symbol_editor/symbol_edit_frame.cpp (AddLibraryFile with an existing file, DdAddLibrary) and common/project.cpp (PinLibrary, UnpinLibrary).
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::path::Path;
 
 use serde_json::json;
@@ -15,12 +17,13 @@ use super::files::{added_table_entry, given_path, kicad_sym, read_file};
 
 pub(in crate::core) const SYMBOL_LIBRARY_ADD: CommandDef = CommandDef {
     name: "symbol_library.add",
+    effects: &[Effect::StagesFiles],
     title: "Add symbol library",
     description: "Adds an existing .kicad_sym file to the project's or the user's symbol library table, named by its file \
                   name, as KiCad's Add Library does and as a library file dropped on the symbol editor does (the project \
                   table). A name that a library already has is refused. The table row is written at once and undo leaves it.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
     ],
     kicad_actions: &["common.Control.addLibrary", "common.Control.ddaddLibrary"],
@@ -29,6 +32,7 @@ pub(in crate::core) const SYMBOL_LIBRARY_ADD: CommandDef = CommandDef {
 
 pub(in crate::core) const LIBRARY_SET_PINNED: CommandDef = CommandDef {
     name: "library.set_pinned",
+    effects: &[],
     title: "Pin library",
     description: "Pins or unpins a library of the project, as the tree's Pin Library and Unpin Library do: the nickname goes \
                   into or out of the pinned list of the project file, and the library tree lists pinned libraries first.",

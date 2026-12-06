@@ -26,6 +26,7 @@ const WIDTH_DOC: &str = "The track width in nanometres; without it, the width th
 
 pub(super) const ADD_TRACK: CommandDef = CommandDef {
     name: "board.add_track",
+    effects: &[],
     title: "Place a track segment",
     description: "Places one straight track on a copper layer, as KiCad's router places a segment that nothing \
                   shoves: the track takes the net of the via, pad or track at its start. Without a width, the width \
@@ -45,6 +46,7 @@ pub(super) const ADD_TRACK: CommandDef = CommandDef {
 
 pub(super) const ADD_TRACK_ARC: CommandDef = CommandDef {
     name: "board.add_track_arc",
+    effects: &[],
     title: "Place a track arc",
     description: "Places one track arc through three points on a copper layer, with the net, width and split rules \
                   of board.add_track.",

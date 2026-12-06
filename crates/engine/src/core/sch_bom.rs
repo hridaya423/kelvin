@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_bom.cpp (pluginInit, OnRunGenerator) and SCH_EDIT_FRAME::ReadyToNetlist of eeschema/netlist_exporters/netlist_generator.cpp: the generator of a bill of materials and the intermediate netlist that it reads.
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::sch::annotate::{SymbolFilter, check_annotation, sheet_symbols};
@@ -14,13 +16,15 @@ use super::{CommandError, DocId, Engine};
 
 pub(super) const BOM_GENERATOR: QueryDef = QueryDef {
     name: "sch.bom_generator",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Bill of materials generator",
     description: "What the Bill of Materials dialog shows for a generator script: its nickname, the command line that runs it \
                   (%I is the intermediate netlist, %O the output file without extension), the header of the script, the \
                   file that was found, and the folders searched when the path is not absolute. A name or a command that \
                   the arguments give replace the derived ones.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The script (.py, .pyw, .xsl or any program); a relative name is searched in the user and stock plugin folders.").required(),
+        ArgDef::new("path", ArgKind::Text, "The script (.py, .pyw, .xsl or any program); a relative name is searched in the user and stock plugin folders.").file(FileArg::Path).required(),
         ArgDef::new("name", ArgKind::Text, "The nickname that the list shows."),
         ArgDef::new("command", ArgKind::Text, "A command line that replaces the derived one."),
     ],
@@ -29,6 +33,8 @@ pub(super) const BOM_GENERATOR: QueryDef = QueryDef {
 
 pub(super) const BOM_NETLIST: QueryDef = QueryDef {
     name: "sch.bom_netlist",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Intermediate netlist for a bill of materials",
     description: "The XML netlist that a bill of materials generator reads, made from the schematic as it is open, with the \
                   paths that the command line uses, and whether two sheets of one schematic share a name (KiCad then asks whether to continue). It refuses when a symbol is not annotated.",

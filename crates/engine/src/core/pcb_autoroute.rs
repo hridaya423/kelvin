@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (ROUTER_TOOL::RouteSelected: the anchors of the selected items, and the Autoroute variant as one call).
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
@@ -22,6 +23,7 @@ use super::CommandError;
 
 pub(super) const AUTOROUTE_SELECTED: CommandDef = CommandDef {
     name: "board.autoroute_selected",
+    effects: &[],
     title: "Autoroute selected items",
     description: "Attempts to finish the unrouted connections of the given pads, footprints, tracks and vias, one after \
                   the other, as Attempt Finish Selected (Autoroute) does: each connection starts at the item and the router \
@@ -40,6 +42,8 @@ pub(super) const AUTOROUTE_SELECTED: CommandDef = CommandDef {
 
 pub(super) const ROUTE_SELECTED_ANCHORS: QueryDef = QueryDef {
     name: "board.route_selected_anchors",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Anchors for routing the selected items",
     description: "Lists where Route Selected and Route Selected From Other End start: for each pad, footprint pad, track and via                   of the selection, in selection order, each end of an unrouted connection that lies on it. The output                   has one entry per anchor with the item it lies on, the net, the point at which the route starts (at) and                   the point of the other end of the connection (other). The caller starts a route at each point with                   route.start, and with route.continue_from_end for the other-end variant. Nothing on the board changes.",
     args: &[ArgDef::new("items", ArgKind::Ids, "The pads, footprints, tracks and vias, in selection order.").required()],

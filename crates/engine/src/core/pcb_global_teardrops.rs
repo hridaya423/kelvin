@@ -21,6 +21,7 @@ const EMPTY: &str = "Without it the value of each teardrop stays.";
 
 pub(super) const EDIT_TEARDROPS: CommandDef = CommandDef {
     name: "board.edit_teardrops",
+    effects: &[],
     title: "Set teardrops",
     description: "Adds, removes or changes teardrops on the vias and pads of the board in one step, as KiCad's Set Teardrops \
                   dialog does. The action is add (the default values of the shape of each item), specified (the values given, \

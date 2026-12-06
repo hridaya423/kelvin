@@ -1,3 +1,5 @@
+use crate::core::FileArg;
+use crate::core::{Effect, ReadScope};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -39,6 +41,8 @@ const AUTHOR_EMAIL: ArgDef = ArgDef::new("author_email", ArgKind::Text, "The aut
 pub static VCS_QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "vcs.repository",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Repository",
         description: "Returns whether the project is in a Git repository and, if it is, the working directory, the branch, \
                       the upstream branch, the remote, whether the project has changed files, whether the branch has \
@@ -49,6 +53,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.status",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Git status",
         description: "Lists the files of the project with their Git status: current, modified, added (new in the index or \
                       untracked), deleted, conflicted, ahead, or behind, with the libgit2 status bits. Ahead and behind \
@@ -60,6 +66,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.log",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Git log",
         description: "Lists the commits that a revision reaches, newest first, with hash, first line of the message, the \
                       whole message, author, and author time as seconds and as KiCad prints it (UTC).",
@@ -71,6 +79,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.diff",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Git diff",
         description: "Returns the changed files with their change letter (A, M, D, T, U) and the patch. With no revision it \
                       compares the working directory with the index; `staged` compares the index with HEAD; `from` and `to` \
@@ -85,6 +95,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.branches",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Branches",
         description: "Lists the local branches as the branch menu of the project tree does: the current branch first, then \
                       the others from the newest tip to the oldest. A branch with the tip time of an earlier one is left out. \
@@ -95,6 +107,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.changes",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Commit candidates",
         description: "Lists the files that the commit dialog of the project tree offers, with their libgit2 status bits: \
                       changed files of the project without lock, backup, and ignored files. With `amend`, the files of \
@@ -104,6 +118,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.history",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Local history",
         description: "Lists the snapshots of the local history of the project (the repository `.history`), newest first: hash, \
                       time, title, the count of changed files, and one line for each changed file with the number of lines \
@@ -113,16 +129,20 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.pcb_merge",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Board merge conflicts",
         description: "Compares the ancestor, our, and their version of a conflicted board file by item UUID and lists the \
                       items that we modified and they deleted, that they modified and we deleted, and that both modified. \
                       KiCad stops the comparison when one board has no more items, so the items after that point are not \
                       compared.",
-        args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").required()],
+        args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").file(FileArg::Path).required()],
         run: |engine, args| pcb_merge(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.compare",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Compare versions",
         description: "Compares the board or the schematic of two versions item by item: what was added, removed, moved (with \
                       offset and rotation) or changed (with the properties), which nets were renamed, and which pins joined or \
@@ -132,6 +152,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "vcs.review",
+        effects: &[Effect::RunsGit],
+        scope: ReadScope::Any,
         title: "Review pins",
         description: "Lists the review pins of the project: notes with an author and a position on the board or a sheet, kept \
                       in a file beside the project that KiCad ignores.",
@@ -221,7 +243,7 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
             ArgDef::new("username", ArgKind::Text, "The user name to put in the address."),
             ArgDef::new("type", ArgKind::Text, "The connection type. Default: derived from the address.").values(&["https", "ssh", "local"]),
             ArgDef::new("password", ArgKind::Text, "HTTPS: the password or token. It goes to the credential store of the system, never to a file."),
-            ArgDef::new("ssh_key", ArgKind::Text, "SSH: the path of the private key file."),
+            ArgDef::new("ssh_key", ArgKind::Text, "SSH: the path of the private key file.").file(FileArg::Reads),
             ArgDef::new("ssh_key_password", ArgKind::Text, "SSH: the password of an encrypted key. It goes to the credential store of the system."),
         ],
         run: remote,
@@ -274,11 +296,11 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         description: "Clones a repository into a directory and returns the project folders that it holds, with the name of the repository. It needs no open project. The credentials are kept as `vcs.remote` keeps them.",
         args: &[
             ArgDef::new("url", ArgKind::Text, "The address of the repository.").required(),
-            ArgDef::new("path", ArgKind::Text, "The directory to clone into.").required(),
+            ArgDef::new("path", ArgKind::Text, "The directory to clone into.").file(FileArg::Path).required(),
             ArgDef::new("username", ArgKind::Text, "The user name to put in the address."),
             ArgDef::new("type", ArgKind::Text, "The connection type. Default: derived from the address.").values(&["https", "ssh", "local"]),
             ArgDef::new("password", ArgKind::Text, "HTTPS: the password or token. It goes to the credential store of the system, never to a file."),
-            ArgDef::new("ssh_key", ArgKind::Text, "SSH: the path of the private key file."),
+            ArgDef::new("ssh_key", ArgKind::Text, "SSH: the path of the private key file.").file(FileArg::Reads),
             ArgDef::new("ssh_key_password", ArgKind::Text, "SSH: the password of an encrypted key. It goes to the credential store of the system."),
             TIMEOUT,
         ],

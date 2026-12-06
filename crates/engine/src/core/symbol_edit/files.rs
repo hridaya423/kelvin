@@ -4,6 +4,8 @@
 // SYMBOL_EDIT_FRAME::addLibTableEntry (eeschema/symbol_editor/symbol_edit_frame.cpp), and
 // SYMBOL_LIBRARY_MANAGER::SaveLibrary (eeschema/symbol_library_manager.cpp).
 
+use crate::core::FileArg;
+use crate::core::{Effect, ReadScope};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,7 @@ use super::{LIBRARY, SYMBOL, normalize_path, symbol_in};
 
 pub(in crate::core) const SYMBOL_LIBRARY_SAVE_AS: CommandDef = CommandDef {
     name: "symbol_library.save_as",
+    effects: &[Effect::StagesFiles],
     title: "Save library as",
     description: "Writes a symbol library, with its changes that are not saved yet, to another .kicad_sym file at once, \
                   as KiCad's Save Library As does. An existing file is copied to <name>.bak first and keeps its other \
@@ -38,7 +41,7 @@ pub(in crate::core) const SYMBOL_LIBRARY_SAVE_AS: CommandDef = CommandDef {
                   keeps its file. Undo leaves the written files.",
     args: &[
         LIBRARY,
-        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("table", ArgKind::Text, "Whether a library table gets the new file.").default("\"none\"").values(&["none", "project", "global", "replace"]),
     ],
     kicad_actions: &["eeschema.SymbolLibraryControl.saveLibraryAs"],
@@ -47,6 +50,7 @@ pub(in crate::core) const SYMBOL_LIBRARY_SAVE_AS: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_EXPORT: CommandDef = CommandDef {
     name: "lib_symbol.export",
+    effects: &[Effect::StagesFiles, Effect::ExportsSymbolFile],
     title: "Export symbol",
     description: "Writes a symbol, with its inheritance flattened, into a .kicad_sym file, as KiCad's Export Symbol \
                   does: a new file holds only that symbol; an existing file keeps its other symbols and a symbol of the \
@@ -55,7 +59,7 @@ pub(in crate::core) const LIB_SYMBOL_EXPORT: CommandDef = CommandDef {
     args: &[
         LIBRARY,
         SYMBOL,
-        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").file(FileArg::Path).required(),
     ],
     kicad_actions: &["eeschema.SymbolLibraryControl.exportSymbol"],
     run: lib_symbol_export,
@@ -63,13 +67,14 @@ pub(in crate::core) const LIB_SYMBOL_EXPORT: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_EXPORT_SVG: CommandDef = CommandDef {
     name: "lib_symbol.export_svg",
+    effects: &[Effect::ExportsPictures],
     title: "Export symbol as SVG",
     description: "Plots a symbol, with its changes that are not saved yet and its inheritance flattened, to SVG files in                   a folder, one for each unit and body style, as KiCad's Export Symbol as SVG does (the plot of                   kicad-cli sym export svg). The files are written at once and undo leaves them.",
     args: &[
         LIBRARY,
         SYMBOL,
-        ArgDef::new("directory", ArgKind::Text, "The folder for the SVG files, absolute or relative to the project directory; created when absent. Left out when `file` is given."),
-        ArgDef::new("file", ArgKind::Text, "One SVG file, absolute or relative to the project directory, for the unit and body style below only, as the symbol editor's Export Symbol as SVG writes it."),
+        ArgDef::new("directory", ArgKind::Text, "The folder for the SVG files, absolute or relative to the project directory; created when absent. Left out when `file` is given.").file(FileArg::Path),
+        ArgDef::new("file", ArgKind::Text, "One SVG file, absolute or relative to the project directory, for the unit and body style below only, as the symbol editor's Export Symbol as SVG writes it.").file(FileArg::Path),
         ArgDef::new("unit", ArgKind::Integer, "The unit that `file` holds, from 1.").default("1"),
         ArgDef::new("body_style", ArgKind::Integer, "The body style that `file` holds, from 1.").default("1"),
         ArgDef::new("black_and_white", ArgKind::Bool, "Plots in black and white.").default("false"),
@@ -82,13 +87,14 @@ pub(in crate::core) const LIB_SYMBOL_EXPORT_SVG: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_IMPORT: CommandDef = CommandDef {
     name: "lib_symbol.import",
+    effects: &[],
     title: "Import symbols",
     description: "Copies symbols of a .kicad_sym or legacy .lib file into a library, as KiCad's Import Symbol does: \
                   the parents of each chosen derived symbol come along, and every symbol is imported in name order. A \
                   symbol whose name the library holds already is overwritten, or skipped with conflicts \"skip\".",
     args: &[
         LIBRARY,
-        ArgDef::new("path", ArgKind::Text, "The file to import from, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The file to import from, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("symbols", ArgKind::Texts, "The symbols to import; without it, every symbol of the file."),
         ArgDef::new("conflicts", ArgKind::Text, "What a symbol whose name is in use does.")
             .default("\"overwrite\"")
@@ -100,9 +106,11 @@ pub(in crate::core) const LIB_SYMBOL_IMPORT: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_FILE_SYMBOLS: QueryDef = QueryDef {
     name: "lib_symbol.file_symbols",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "List the symbols of a library file",
     description: "The symbols that a .kicad_sym or legacy .lib file holds, in name order, each with whether it derives                   from a parent and whether the library holds a symbol of that name already: the list that KiCad's                   Import Symbols dialog shows.",
-    args: &[LIBRARY, ArgDef::new("path", ArgKind::Text, "The file to read, absolute or relative to the project directory.").required()],
+    args: &[LIBRARY, ArgDef::new("path", ArgKind::Text, "The file to read, absolute or relative to the project directory.").file(FileArg::Path).required()],
     run: lib_symbol_file_symbols,
 };
 

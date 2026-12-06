@@ -16,6 +16,7 @@ use super::{children_document, footprint_document, modify_footprint};
 
 pub(in super::super) const PLACE_PAD: CommandDef = CommandDef {
     name: "footprint.place_pad",
+    effects: &[],
     title: "Place pad",
     description: "Places a pad that copies the footprint editor's master pad (pad stack, attribute, layers, \
                   orientation) at a point of a library footprint. A pad that can have a number takes the first free \
@@ -32,6 +33,7 @@ pub(in super::super) const PLACE_PAD: CommandDef = CommandDef {
 
 pub(in super::super) const RENUMBER_PADS: CommandDef = CommandDef {
     name: "footprint.renumber_pads",
+    effects: &[],
     title: "Renumber pads",
     description: "Numbers pads in the order given, as clicks of the pad tool's renumber mode: the first pad takes \
                   prefix plus start, each next pad the number step higher. A pad named again gets its old number back \
@@ -48,6 +50,7 @@ pub(in super::super) const RENUMBER_PADS: CommandDef = CommandDef {
 
 pub(in super::super) const COPY_PAD_SETTINGS: CommandDef = CommandDef {
     name: "footprint.copy_pad_settings",
+    effects: &[],
     title: "Copy pad properties to default",
     description: "Makes the footprint editor's master pad copy the settings of one pad, for place_pad and \
                   apply_pad_settings.",
@@ -58,6 +61,7 @@ pub(in super::super) const COPY_PAD_SETTINGS: CommandDef = CommandDef {
 
 pub(in super::super) const APPLY_PAD_SETTINGS: CommandDef = CommandDef {
     name: "footprint.apply_pad_settings",
+    effects: &[],
     title: "Paste default pad properties to selected",
     description: "Gives pads the settings of the footprint editor's master pad; each pad keeps its position, number \
                   and net.",
@@ -68,6 +72,7 @@ pub(in super::super) const APPLY_PAD_SETTINGS: CommandDef = CommandDef {
 
 pub(in super::super) const PUSH_PAD_SETTINGS: CommandDef = CommandDef {
     name: "footprint.push_pad_settings",
+    effects: &[],
     title: "Push pad properties to other pads",
     description: "Gives every pad of the footprint the settings of one pad, as Push Pad Properties does. Each filter \
                   limits the change to pads with the source pad's shape, orientation, layers or type (for connector \
@@ -85,6 +90,7 @@ pub(in super::super) const PUSH_PAD_SETTINGS: CommandDef = CommandDef {
 
 pub(in super::super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
     name: "footprint.set_pad_properties",
+    effects: &[],
     title: "Set pad properties of a library footprint",
     description: "Sets the properties of pads of a library footprint in one step, as KiCad's Pad Properties dialog does in the                   footprint editor. The arguments are those of board.set_pad_properties, except that a library pad has no net.",
     args: pad_properties::ARGS,

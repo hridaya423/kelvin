@@ -5,6 +5,7 @@
 // (eeschema/sch_symbol.cpp), SCH_TEXT, SCH_TEXTBOX, and SCH_SHEET_PIN (eeschema/sch_text.h, sch_textbox.h,
 // sch_sheet_pin.h), with net names of labels and pins, without metadata or a selection.
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -46,6 +47,8 @@ const REPLACE_REFERENCES: ArgDef = ArgDef::new("replace_references", ArgKind::Bo
 
 pub(super) const SCHEMATIC_FIND: QueryDef = QueryDef {
     name: "schematic.find",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Find",
     description: "Finds text in the schematic, as KiCad's find dialog does: field texts (a symbol's reference as the \
                   sheet path shows it, with the unit letter as a second try), label, text, text box, and sheet pin \
@@ -67,6 +70,7 @@ pub(super) const SCHEMATIC_FIND: QueryDef = QueryDef {
 
 pub(super) const SCHEMATIC_REPLACE_ALL: CommandDef = CommandDef {
     name: "schematic.replace_all",
+    effects: &[],
     title: "Replace all",
     description: "Replaces text in every match of the find, as KiCad's replace all does: in field texts, label texts \
                   (with the text escaped as a net name), texts, text boxes, and sheet pins. A symbol's reference \
@@ -89,6 +93,7 @@ pub(super) const SCHEMATIC_REPLACE_ALL: CommandDef = CommandDef {
 
 pub(super) const SCHEMATIC_REPLACE: CommandDef = CommandDef {
     name: "schematic.replace",
+    effects: &[],
     title: "Replace",
     description: "Replaces text in one match of the find, as KiCad's Replace button (replace and find next) does: the \
                   match that schematic.find returned, named by its document, sheet, item and, for a field, the field \

@@ -4,6 +4,8 @@
 // SCH_DRAWING_TOOLS::DrawSheet with SCH_EDIT_FRAME::ChangeSheetFile (eeschema/tools/sch_drawing_tools.cpp,
 // eeschema/sheet.cpp).
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -48,6 +50,7 @@ const CONTINUE_LOAD: ArgDef = ArgDef::new(
 
 pub(super) const SHEET_IMPORT: CommandDef = CommandDef {
     name: "sheet.import",
+    effects: &[Effect::StagesFiles],
     title: "Import sheet contents",
     description: "Adds the items of a schematic file to a schematic document, as Import Sheet does without Place as \
                   sheet (with it, use sheet.add_from_file). The items move so that their top-left connection point, \
@@ -59,7 +62,7 @@ pub(super) const SHEET_IMPORT: CommandDef = CommandDef {
     args: &[
         DOCUMENT,
         PAGE,
-        ArgDef::new("file", ArgKind::Text, "The schematic file, absolute or relative to the project directory.").required(),
+        ArgDef::new("file", ArgKind::Text, "The schematic file, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("at", ArgKind::Point, "Where the anchor goes, in nanometres; left out, the items stay where the file has them."),
         ArgDef::new("place_as_group", ArgKind::Bool, "Put the new items in a group named after the file.").default("true"),
         KEEP_ANNOTATIONS,
@@ -72,6 +75,7 @@ pub(super) const SHEET_IMPORT: CommandDef = CommandDef {
 
 pub(super) const SHEET_ADD_FROM_FILE: CommandDef = CommandDef {
     name: "sheet.add_from_file",
+    effects: &[Effect::StagesFiles],
     title: "Draw sheet from file",
     description: "Draws a hierarchical sheet whose file is a copy of a schematic file, as Draw Sheet from File does, \
                   and Import Sheet with Place as sheet. The sheet is named after the source file, and its file is the \
@@ -82,11 +86,11 @@ pub(super) const SHEET_ADD_FROM_FILE: CommandDef = CommandDef {
     args: &[
         DOCUMENT,
         PAGE,
-        ArgDef::new("source", ArgKind::Text, "The schematic file to copy, absolute or relative to the project directory.").required(),
+        ArgDef::new("source", ArgKind::Text, "The schematic file to copy, absolute or relative to the project directory.").file(FileArg::Reads).required(),
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name; left out, the source file's name without its extension."),
-        ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the source's name."),
+        ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the source's name.").file(FileArg::Path),
         ArgDef::new("border_color", ArgKind::Text, "The border colour as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("background_color", ArgKind::Text, "The background colour as #rrggbb, #rrggbbaa or default."),
         KEEP_ANNOTATIONS,

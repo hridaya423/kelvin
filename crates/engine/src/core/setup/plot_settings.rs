@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_plot.cpp (DIALOG_PLOT::applyPlotSettings: the plot options that the Plot dialog writes into the board, with the layers that the board does not use selected).
 
+use crate::core::FileArg;
 use serde_json::json;
 
 use crate::pcb::layer::{Lset, PcbLayerId};
@@ -36,6 +37,7 @@ const FLAGS: [(&str, Flag); 19] = [
 
 pub const PLOT_SETTINGS: CommandDef = CommandDef {
     name: "plot_settings.set",
+    effects: &[],
     title: "Set plot settings",
     description: "Writes the plot options of the board, as the Plot dialog does when it plots: format, layers, \
                   the layers that print on every plotted layer (in their order), output directory and the options \
@@ -45,7 +47,7 @@ pub const PLOT_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("format", ArgKind::Text, "Plot format.").values(&["gerber", "post", "svg", "dxf", "pdf"]),
         ArgDef::new("layers", ArgKind::Texts, "The layers to plot, by name."),
         ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "The layers that print on every plotted layer, by name, in the order of the list."),
-        ArgDef::new("output_directory", ArgKind::Text, "Output directory, absolute or relative to the board file."),
+        ArgDef::new("output_directory", ArgKind::Text, "Output directory, absolute or relative to the board file.").file(FileArg::Target),
         ArgDef::new("drill_shape", ArgKind::Text, "Drill marks.").values(&["none", "small", "full"]),
         ArgDef::new("scale_selection", ArgKind::Integer, "Scaling: 0 auto, 1 is 1:1, 2 is 3:2, 3 is 2:1, 4 is 3:1."),
         ArgDef::new("dnp", ArgKind::Text, "Do-not-populate footprints on the fabrication layers.").values(&["show", "hide", "crossout"]),

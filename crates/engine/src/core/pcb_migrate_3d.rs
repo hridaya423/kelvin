@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_migrate_3d_models.cpp.
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::collections::{BTreeSet, HashMap};
 
 use serde_json::{json, Value};
@@ -23,7 +25,7 @@ const DIRECTORIES: ArgDef = ArgDef::new(
     "directories",
     ArgKind::Texts,
     "Directories to search for STEP models besides the search paths of the 3D model resolver, the 3dshapes folder of the project and the extra directories of the settings.",
-);
+).file(FileArg::Reads);
 
 const CHOICES: ArgDef = ArgDef::new(
     "choices",
@@ -33,6 +35,7 @@ const CHOICES: ArgDef = ArgDef::new(
 
 pub(super) const MIGRATE_3D_MODELS: CommandDef = CommandDef {
     name: "board.migrate_3d_models",
+    effects: &[],
     title: "Migrate 3D models",
     description: "Replaces the references of the footprints to VRML models that no search path resolves with STEP models, as the Replace button of \
                   KiCad's Migrate 3D Models dialog does. Each reference takes the file in its entry of choices, or else the best candidate of \
@@ -45,6 +48,7 @@ pub(super) const MIGRATE_3D_MODELS: CommandDef = CommandDef {
 
 pub(super) const AUTO_MIGRATE_3D_MODELS: CommandDef = CommandDef {
     name: "board.auto_migrate_3d_models",
+    effects: &[],
     title: "Auto-migrate 3D model references",
     description: "Replaces the references to VRML models that no search path resolves by the STEP model of the same file name, as the board editor \
                   does silently when it loads a board (AutoMigrateByFilename): the file in the folder with the name of the VRML folder, else \
@@ -57,6 +61,8 @@ pub(super) const AUTO_MIGRATE_3D_MODELS: CommandDef = CommandDef {
 
 pub(super) const UNRESOLVED_WRL_REFERENCES: QueryDef = QueryDef {
     name: "board.unresolved_wrl_references",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Count of VRML models that no search path resolves",
     description: "Counts the different VRML model names of the footprints that no search path resolves (CountUnresolvedWrlReferences); the board \
                   editor tells the user about them when it loads a board. The result holds the count and has_unresolved, which is true for a count \
@@ -67,6 +73,8 @@ pub(super) const UNRESOLVED_WRL_REFERENCES: QueryDef = QueryDef {
 
 pub(super) const MIGRATE_3D_MODELS_MISSING: QueryDef = QueryDef {
     name: "board.migrate_3d_models_missing",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Missing VRML models and their STEP candidates",
     description: "Lists the VRML models of the footprints that no search path resolves, sorted by name, each with up to 15 candidates from \
                   the STEP, IGES and compressed files under the search paths (a file with the same name and folder first), as KiCad's \

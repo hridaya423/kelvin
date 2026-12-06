@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceReferenceImage) and common/bitmap_base.cpp (ReadImageFile).
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use crate::drawing_sheet::PngHeader;
@@ -18,13 +19,14 @@ use super::CommandError;
 
 pub(super) const ADD_REFERENCE_IMAGE: CommandDef = CommandDef {
     name: "board.add_reference_image",
+    effects: &[],
     title: "Place a reference image",
     description: "Places an image file (PNG, JPEG, GIF or BMP; the board keeps it as PNG) as a reference image centred on a point, at its own resolution and scale 1 (a JPEG or BMP file states its density, which becomes the scale against the 300 PPI of the kept PNG), as \
                   KiCad's Place Reference Images tool does; a PNG file is kept byte for byte. Reference images \
                   are not in any output.",
     args: &[
         ArgDef::new("layer", ArgKind::Text, "The layer of the image: the active layer of the editor.").required(),
-        ArgDef::new("file", ArgKind::Text, "The image file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The image file; a relative name is relative to the project folder.").file(FileArg::Path).required(),
         ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres; the origin when it is not given.").default("[0, 0]"),
         DOCUMENT,
     ],

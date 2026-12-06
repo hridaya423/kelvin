@@ -56,6 +56,7 @@ const ZONE_SETTINGS_DOC: &str = "The properties that the dialog of the tool sets
 
 pub(super) const CONVERT_TO_POLYGON: CommandDef = CommandDef {
     name: "board_item.convert_to_polygon",
+    effects: &[],
     title: "Create polygon from selection",
     description: "Converts the selected closed shapes, zones, texts and chains of connected lines and arcs into graphic \
                   polygons, as KiCad's Create Polygon from Selection in the board editor. Chains of segments, arcs, \
@@ -76,6 +77,7 @@ pub(super) const CONVERT_TO_POLYGON: CommandDef = CommandDef {
 
 pub(super) const CONVERT_TO_ZONE: CommandDef = CommandDef {
     name: "board_item.convert_to_zone",
+    effects: &[],
     title: "Create zone from selection",
     description: "Converts the selected items into zones with the outlines of the polygon conversion, as KiCad's \
                   Create Zone from Selection in the board editor. The zone settings are the zone defaults of the board \
@@ -96,6 +98,7 @@ pub(super) const CONVERT_TO_ZONE: CommandDef = CommandDef {
 
 pub(super) const CONVERT_TO_RULE_AREA: CommandDef = CommandDef {
     name: "board_item.convert_to_rule_area",
+    effects: &[],
     title: "Create rule area from selection",
     description: "Converts the selected items into rule areas with the outlines of the polygon conversion, as KiCad's \
                   Create Rule Area from Selection in the board editor. The copy_linewidth strategy acts as centerline.",

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/panel_setup_rules.cpp (TransferDataToWindow, TransferDataFromWindow, OnCompile).
 
+use crate::core::ReadScope;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -48,6 +49,7 @@ pub fn custom_rules_page(text: Option<&str>) -> Value {
 
 pub const CUSTOM_RULES: CommandDef = CommandDef {
     name: "custom_rules.set",
+    effects: &[],
     title: "Set custom rules",
     description: "Replaces the text of the board's custom design rules file (.kicad_dru), as the Custom Rules page of \
                   Board Setup does. The text is the one that drc_rules.set changes: the save writes the file. The \
@@ -64,6 +66,8 @@ fn custom_rules_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError
 
 pub const CHECK_RULES: QueryDef = QueryDef {
     name: "custom_rules.check",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Check rule syntax",
     description: "Parses custom rules text as the Check rule syntax button of Board Setup does, and lists each message \
                   with its severity. A syntax error stops the parse and gives its line and offset.",

@@ -17,6 +17,7 @@ use super::CommandError;
 
 pub(super) const ADD_ZONE_CUTOUT: CommandDef = CommandDef {
     name: "board.add_zone_cutout",
+    effects: &[],
     title: "Add a zone cutout",
     description: "Cuts the outline of the corners out of a zone or a rule area of the board, as KiCad's Add a Zone \
                   Cutout does: arcs are stripped, the zone is replaced by one zone for each outline that is left, \
@@ -32,6 +33,7 @@ pub(super) const ADD_ZONE_CUTOUT: CommandDef = CommandDef {
 
 pub(super) const ADD_ZONE_SIMILAR: CommandDef = CommandDef {
     name: "board.add_zone_similar",
+    effects: &[],
     title: "Add a similar zone",
     description: "Draws an unfilled zone with the corners as its outline and the settings of an existing zone, as \
                   KiCad's Add a Similar Zone does: its layers, net, priority, clearance, thermal relief, fill mode, \

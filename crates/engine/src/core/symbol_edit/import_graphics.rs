@@ -13,6 +13,7 @@ use super::{Edit, LIBRARY, SYMBOL};
 
 pub(in crate::core) const LIB_IMPORT_GRAPHICS: CommandDef = CommandDef {
     name: "lib_graphics.import",
+    effects: &[],
     title: "Import Graphics into symbol",
     description: "Imports the graphic shapes of an SVG or DXF file into a library symbol as polylines, circles, arcs, curves \
                   and texts of one unit, as KiCad's symbol editor Import Graphics does: an SVG file is read in millimetres \

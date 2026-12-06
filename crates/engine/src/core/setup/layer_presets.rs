@@ -14,6 +14,7 @@ pub const PATH: &str = "board.layer_presets";
 
 pub const LAYER_PRESETS: CommandDef = CommandDef {
     name: "layer_presets.set",
+    effects: &[],
     title: "Set the layer presets",
     description: "Replaces the project's saved layer presets, as the Presets choice of the PCB editor's appearance panel does with \
                   Save preset and Delete preset. `presets` is a list of objects with a `name`, `activeLayer` (-2 for none), \

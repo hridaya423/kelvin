@@ -28,6 +28,7 @@ const WIDTH_DOC: &str = "The line width in nanometres; without it, the default l
 
 pub(super) const ADD_LINE: CommandDef = CommandDef {
     name: "board.add_line",
+    effects: &[],
     title: "Draw a line",
     description: "Draws one graphic line, as one segment of KiCad's Draw Line tool: not filled, solid by default, \
                   with the default line width of the layer. A line of length 0 is refused, as KiCad drops it.",
@@ -44,6 +45,7 @@ pub(super) const ADD_LINE: CommandDef = CommandDef {
 
 pub(super) const ADD_RECTANGLE: CommandDef = CommandDef {
     name: "board.add_rectangle",
+    effects: &[],
     title: "Draw a rectangle",
     description: "Draws a graphic rectangle from two opposite corners, as KiCad's Draw Rectangle tool: not filled, \
                   normalized so that start is the top left corner. Two equal corners are refused.",
@@ -60,6 +62,7 @@ pub(super) const ADD_RECTANGLE: CommandDef = CommandDef {
 
 pub(super) const ADD_CIRCLE: CommandDef = CommandDef {
     name: "board.add_circle",
+    effects: &[],
     title: "Draw a circle",
     description: "Draws a graphic circle from its centre and a point on it, as KiCad's Draw Circle tool: not filled. \
                   A radius of 0 is refused.",
@@ -76,6 +79,7 @@ pub(super) const ADD_CIRCLE: CommandDef = CommandDef {
 
 pub(super) const ADD_ARC: CommandDef = CommandDef {
     name: "board.add_arc",
+    effects: &[],
     title: "Draw an arc",
     description: "Draws a graphic arc as KiCad's Draw Arc tool does from its three clicks: the centre, the start \
                   point (which sets the radius), and a point on the ray of the end. The end of the arc lies on that \
@@ -102,6 +106,7 @@ pub(super) const ADD_ARC: CommandDef = CommandDef {
 
 pub(super) const ADD_BEZIER: CommandDef = CommandDef {
     name: "board.add_bezier",
+    effects: &[],
     title: "Draw a Bezier curve",
     description: "Draws one cubic Bezier curve, as KiCad's Draw Bezier tool commits it: from the start, pulled by the \
                   two control points, to the end; not filled, with the default line width of the layer. An end equal \

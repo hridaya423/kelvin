@@ -17,6 +17,7 @@ use super::layers::has_items_on_layer;
 
 pub const SET_ENABLED_LAYERS: CommandDef = CommandDef {
     name: "board.set_enabled_layers",
+    effects: &[],
     title: "Set the enabled layers of the board",
     description: "Sets the enabled layers and the number of copper layers as the IPC API command SetBoardEnabledLayers does: the courtyards, \
                   Edge.Cuts and Margin are always enabled, the copper layers are the first copper_layers of the stack, and the stackup \

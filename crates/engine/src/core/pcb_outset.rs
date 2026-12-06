@@ -36,6 +36,7 @@ use super::CommandError;
 
 pub(super) const OUTSET: CommandDef = CommandDef {
     name: "board_item.outset",
+    effects: &[],
     title: "Create outsets",
     description: "Adds new graphics around pads and graphic rectangles, circles, segments and arcs at an exact \
                   distance, as KiCad's Create Outsets from Selection in the board editor. A rectangle or a rectangular, \

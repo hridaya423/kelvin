@@ -25,6 +25,7 @@ const ARGS: &[ArgDef] = &[
 
 pub(in crate::core) const WIRE_BREAK: CommandDef = CommandDef {
     name: "wire.break",
+    effects: &[],
     title: "Break wire",
     description: "Divides lines into connected segments, as KiCad's break does: each line ends at the point and a new \
                   segment continues from it, then the corner moves by the offset, in nanometres, and both segments \
@@ -37,6 +38,7 @@ pub(in crate::core) const WIRE_BREAK: CommandDef = CommandDef {
 
 pub(in crate::core) const WIRE_SLICE: CommandDef = CommandDef {
     name: "wire.slice",
+    effects: &[],
     title: "Slice wire",
     description: "Divides lines into unconnected segments, as KiCad's slice does: each line ends at the point and a \
                   new segment continues from it, then the end of the first segment moves by the offset, in \

@@ -2,6 +2,7 @@
 // pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (Validate and TransferDataFromWindow for the fields, OnAddField, OnDeleteField) and
 // common/validators.cpp (GetFieldValidationErrorMessage for the cells of every field).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::font::text::clamp_text_pen_size;
@@ -24,6 +25,8 @@ use super::{footprint_document, modify_footprint};
 
 pub(in super::super) const FIELD_TABLE: QueryDef = QueryDef {
     name: "footprint.field_table",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Field table",
     description: "Returns one row for each field of a library footprint, in the order of the footprint, as the Fields \
                   tab of Footprint Properties shows them: the id, the name, the text, whether the field is mandatory, \
@@ -36,6 +39,7 @@ pub(in super::super) const FIELD_TABLE: QueryDef = QueryDef {
 
 pub(in super::super) const EDIT_FIELDS: CommandDef = CommandDef {
     name: "footprint.edit_fields",
+    effects: &[],
     title: "Edit Fields",
     description: "Replaces the fields of a library footprint by the rows of the Fields tab of Footprint Properties, as \
                   its OK button does: a row with the `id` of a field keeps that field, a row without an id adds a new \

@@ -15,6 +15,7 @@ use super::{LIBRARY, SYMBOL, symbol_in};
 
 pub(in crate::core) const LIB_SYMBOL_SAVE_AS: CommandDef = CommandDef {
     name: "lib_symbol.save_as",
+    effects: &[],
     title: "Save symbol as",
     description: "Saves a copy of a symbol under a name, in its own library or another one, as Save As and Save Copy \
                   As do. In its own library a derived copy keeps its parent; in another library copies of its parents \

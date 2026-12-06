@@ -8,6 +8,7 @@ mod defaults;
 mod enabled_layers;
 mod hatch;
 mod layers;
+use crate::core::ReadScope;
 pub use layers::{RemovedItem, items_on_removed_layers};
 pub(super) mod net_classes;
 mod plot_settings;
@@ -74,6 +75,7 @@ const ERROR_SIZE_MM: (f64, f64) = (0.001, 0.1);
 
 pub const TEXT_VARIABLES: CommandDef = CommandDef {
     name: "text_variables.set",
+    effects: &[],
     title: "Set text variables",
     description: "Replaces the project's text variables, as the Text Variables page of Board Setup and Schematic Setup \
                   does. The setup query with page text_variables returns them.",
@@ -87,6 +89,7 @@ pub const TEXT_VARIABLES: CommandDef = CommandDef {
 
 pub const NETCLASS_ASSIGN: CommandDef = CommandDef {
     name: "netclass.assign",
+    effects: &[],
     title: "Assign net class",
     description: "Assigns a net class to net name patterns, as the Assign Netclass dialog of the schematic editor does                   (NET_SETTINGS::SetNetclassPatternAssignment): a bus vector or bus group pattern becomes one pattern                   for each member, and a pattern already assigned to that class is not added again.",
     args: &[
@@ -99,6 +102,7 @@ pub const NETCLASS_ASSIGN: CommandDef = CommandDef {
 
 pub const NET_CLASSES: CommandDef = CommandDef {
     name: "net_classes.set",
+    effects: &[],
     title: "Set net classes",
     description: "Replaces the project's net classes and pattern assignments, as the Net Classes page of Board Setup \
                   and Schematic Setup does. The class named Default is the default class; the order of the others \
@@ -121,6 +125,7 @@ pub const NET_CLASSES: CommandDef = CommandDef {
 
 pub const NET_CLASSES_MERGE: CommandDef = CommandDef {
     name: "net_classes.merge",
+    effects: &[],
     title: "Merge net classes",
     description: "Sets the given values of net classes of the project, as the IPC API command SetNetClasses does: a class                   that the project lacks is made, a value that an entry omits stays as it is, and with replace the classes                   other than Default are removed first. Lengths of the board are in nanometres, wire_width and bus_width                   are in schematic units (100 nm), colours are CSS texts. The priority of an entry that has none is 0.",
     args: &[
@@ -138,6 +143,7 @@ pub const NET_CLASSES_MERGE: CommandDef = CommandDef {
 
 pub const BOARD_SEVERITIES: CommandDef = CommandDef {
     name: "drc_severities.set",
+    effects: &[],
     title: "Set DRC severities",
     description: "Sets the severity of design rule violations, as the Violation Severity page of Board Setup does. \
                   The setup query with page board_severities lists every rule with its key and severity.",
@@ -148,6 +154,7 @@ pub const BOARD_SEVERITIES: CommandDef = CommandDef {
 
 pub const SCHEMATIC_SEVERITIES: CommandDef = CommandDef {
     name: "erc_severities.set",
+    effects: &[],
     title: "Set ERC severities",
     description: "Sets the severity of electrical rule violations, as the Violation Severity page of Schematic Setup \
                   does. The setup query with page schematic_severities lists every rule with its key and severity.",
@@ -247,6 +254,7 @@ pub fn constraint_arg(key: &str) -> &str {
 
 pub const CONSTRAINTS_SET: CommandDef = CommandDef {
     name: "constraints.set",
+    effects: &[],
     title: "Set design constraints",
     description: "Sets the board's minimum constraints, as the Constraints page of Board Setup does. Lengths are in \
                   nanometres; an absent argument keeps its value. The setup query with page constraints returns them.",
@@ -277,6 +285,7 @@ pub const CONSTRAINTS_SET: CommandDef = CommandDef {
 
 pub const PREDEFINED_SIZES: CommandDef = CommandDef {
     name: "predefined_sizes.set",
+    effects: &[],
     title: "Set pre-defined sizes",
     description: "Replaces the board's pre-defined track widths, via sizes, and differential pairs, as the Pre-defined \
                   Sizes page of Board Setup does. Lengths are in nanometres. Each list is sorted, as KiCad sorts it.",
@@ -319,6 +328,8 @@ pub const PAGES: &[&str] = &[
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
     name: "setup",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Setup page",
     description: "Returns the values of one page of Board Setup or Schematic Setup in the form that its command takes: \
                   text_variables, net_classes, constraints, and predefined_sizes as the arguments of their set commands; \

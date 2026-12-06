@@ -3,6 +3,7 @@
 // of pcbnew/dialogs/dialog_generators.cpp (DIALOG_GENERATORS::RebuildModels, PCB_TUNING_PATTERN::GetRowData), and of
 // the clicks of DRAWING_TOOL::PlaceTuningPattern in pcbnew/generators/pcb_tuning_pattern.cpp.
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -28,6 +29,7 @@ use super::pcb_route::point;
 
 pub(super) const REGENERATE: CommandDef = CommandDef {
     name: "board.regenerate_generators",
+    effects: &[],
     title: "Rebuild tuning patterns",
     description: "Rebuilds the tracks of tuning patterns, as KiCad's Rebuild All Generators and Rebuild Selected \
                   Generators do: the line of each pattern goes back to the pattern's base line, and the meander \
@@ -43,6 +45,7 @@ pub(super) const REGENERATE: CommandDef = CommandDef {
 
 pub(super) const MOVE: CommandDef = CommandDef {
     name: "board.move_tuning_pattern",
+    effects: &[],
     title: "Move a tuning pattern",
     description: "Moves one tuning pattern by an offset, as KiCad's Move tool does with a lone pattern: the pattern's \
                   ends move, its tracks and base lines stay, and the router tunes the line again between the moved \
@@ -61,6 +64,7 @@ pub(super) const MOVE: CommandDef = CommandDef {
 
 pub(super) const PLACE: CommandDef = CommandDef {
     name: "board.place_tuning_pattern",
+    effects: &[],
     title: "Tune a track",
     description: "Places a tuning pattern on a track, as KiCad's length tuning tools do with a first click on the \
                   track at `at` and a second click at `to`. The pattern starts at the track's point nearest to `at`, \
@@ -308,6 +312,8 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
 
 pub(super) const GENERATORS: QueryDef = QueryDef {
     name: "board.generators",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Generators",
     description: "The board's generators as KiCad's Generators Manager lists them: one table for each generator name, \
                   in name order, with one row for each generator in uuid order. A tuning pattern's row gives the net \

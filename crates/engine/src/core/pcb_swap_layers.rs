@@ -18,6 +18,7 @@ use super::CommandError;
 
 pub(super) const SWAP_LAYERS: CommandDef = CommandDef {
     name: "board.swap_layers",
+    effects: &[],
     title: "Swap layers",
     description: "Moves the items of copper layers to other copper layers, as KiCad's Swap Layers does: tracks, vias that are not \
                   through vias, zones and graphic items of the board, not the items of footprints and not the members of tuning \

@@ -24,6 +24,7 @@ use super::CommandError;
 
 pub(super) const JUSTIFY_TEXT: CommandDef = CommandDef {
     name: "board_item.justify_text",
+    effects: &[],
     title: "Justify text",
     description: "Sets the horizontal justification of the board texts, footprint fields and texts, and text boxes \
                   among the items, as KiCad's Left, Center and Right Justify do; other items are left alone. An item \
@@ -39,6 +40,7 @@ pub(super) const JUSTIFY_TEXT: CommandDef = CommandDef {
 
 pub(super) const CHANGE_TRACK_WIDTH: CommandDef = CommandDef {
     name: "board_item.change_track_width",
+    effects: &[],
     title: "Change track width and via size",
     description: "Gives the tracks and arcs among the items the current track width, and the vias the current via \
                   size and drill, as KiCad's Edit Track Width/Via Size does with the first entry of the size lists: \
@@ -54,6 +56,7 @@ const ATTRIBUTES: &[&str] = &["exclude_from_bom", "exclude_from_pos_files"];
 
 pub(super) const TOGGLE_FOOTPRINT_ATTRIBUTE: CommandDef = CommandDef {
     name: "board_item.toggle_footprint_attribute",
+    effects: &[],
     title: "Toggle a footprint attribute",
     description: "Toggles Exclude from bill of materials or Exclude from position files of the footprints among the \
                   items, as KiCad's toggle actions do: every footprint is excluded unless all of them are, and then \

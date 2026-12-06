@@ -20,6 +20,7 @@ use super::footprint_document;
 
 pub(in super::super) const SAVE_TO_BOARD: CommandDef = CommandDef {
     name: "footprint.save_to_board",
+    effects: &[],
     title: "Insert footprint into PCB",
     description: "Puts the footprint of the footprint editor into the board, as Insert Footprint into PCB does. With \
                   add_new (the default) the board gets a new footprint at the origin with new ids and the output has its id \

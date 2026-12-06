@@ -28,6 +28,7 @@ const ATTRIBUTES: &[&str] = &["dnp", "exclude_from_bom", "exclude_from_board", "
 
 pub(super) const ITEM_SET_ATTRIBUTE: CommandDef = CommandDef {
     name: "item.set_attribute",
+    effects: &[],
     title: "Set an attribute",
     description: "Sets or clears do-not-populate or an exclusion on symbols, sheets, and rule areas, as KiCad's \
                   attribute toggles do; a text or a text box takes the exclusion from simulation only, as the checkbox of KiCad's text dialog does. The other units of an annotated symbol follow it on every sheet. Without a \
@@ -52,6 +53,7 @@ pub(super) const ITEM_SET_ATTRIBUTE: CommandDef = CommandDef {
 
 pub(super) const FIELD_SET: CommandDef = CommandDef {
     name: "field.set",
+    effects: &[],
     title: "Edit a field",
     description: "Changes the text, the position, the visibility, or the text attributes (name display, justification, italic, bold, size, orientation, font, color, autoplace, private) of one field of a symbol, a sheet, or a label, as \
                   KiCad's field dialog does. A reference changes on the sheet path that the document is edited on. \

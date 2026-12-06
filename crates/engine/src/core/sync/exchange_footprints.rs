@@ -19,6 +19,7 @@ const RESET: &str = "Without it the value of the dialog: for Update the options 
 
 pub(in crate::core) const EXCHANGE_FOOTPRINTS: CommandDef = CommandDef {
     name: "board.exchange_footprints",
+    effects: &[],
     title: "Update or change footprints from the library",
     description: "Replaces footprints of the board by library footprints, as KiCad's Update Footprints from Library and Change \
                   Footprints dialogs do. Mode update loads the library footprint of each matching footprint again; mode change \

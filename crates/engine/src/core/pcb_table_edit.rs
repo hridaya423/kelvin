@@ -22,6 +22,7 @@ const STYLES: [&str; 5] = ["solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
 
 pub(super) const EDIT_TABLE: CommandDef = CommandDef {
     name: "board.edit_table",
+    effects: &[],
     title: "Edit Table",
     description: "Sets the cell texts and the table properties as KiCad's Table Properties dialog does when it closes with \
                   OK. `cells` holds one text for each cell, row by row, in the order that the dialog shows: on a back \

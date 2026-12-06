@@ -28,6 +28,7 @@ const ZONE_THERMAL_RELIEF_COPPER_WIDTH_MM: f64 = 0.5;
 
 pub(in super::super) const EXPLODE_PAD: CommandDef = CommandDef {
     name: "footprint.explode_pad",
+    effects: &[],
     title: "Edit pad as graphic shapes",
     description: "Ungroups a custom-shaped pad of a library footprint for editing, as KiCad's Edit Pad as Graphic Shapes \
                   does: each primitive of the pad becomes a graphic shape of the footprint on the pad's first layer \
@@ -40,6 +41,7 @@ pub(in super::super) const EXPLODE_PAD: CommandDef = CommandDef {
 
 pub(in super::super) const RECOMBINE_PAD: CommandDef = CommandDef {
     name: "footprint.recombine_pad",
+    effects: &[],
     title: "Finish pad edit",
     description: "Regroups the graphic shapes of a library footprint that touch a pad into the pad, as KiCad's Finish \
                   Pad Edit does: the pad becomes a custom-shaped pad (a pad that is neither round nor rectangular \

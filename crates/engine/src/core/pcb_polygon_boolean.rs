@@ -26,6 +26,7 @@ const IDS: ArgDef =
 
 pub(super) const MERGE_POLYGONS: CommandDef = CommandDef {
     name: "board_item.merge_polygons",
+    effects: &[],
     title: "Merge polygons",
     description: "Replaces graphic polygons, rectangles and circles by their union, as KiCad's Merge Polygons: one new \
                   polygon per outline of the result, on the layer and with the width and fill of the last id. Arcs \
@@ -37,6 +38,7 @@ pub(super) const MERGE_POLYGONS: CommandDef = CommandDef {
 
 pub(super) const SUBTRACT_POLYGONS: CommandDef = CommandDef {
     name: "board_item.subtract_polygons",
+    effects: &[],
     title: "Subtract polygons",
     description: "Subtracts graphic polygons, rectangles and circles from the last id, as KiCad's Subtract Polygons. \
                   When nothing is left, KiCad tries again from the shape with the largest box down. The result \
@@ -48,6 +50,7 @@ pub(super) const SUBTRACT_POLYGONS: CommandDef = CommandDef {
 
 pub(super) const INTERSECT_POLYGONS: CommandDef = CommandDef {
     name: "board_item.intersect_polygons",
+    effects: &[],
     title: "Intersect polygons",
     description: "Replaces graphic polygons, rectangles and circles by their common part, as KiCad's Intersect \
                   Polygons. A shape that does not meet the part so far is skipped and stays. The result replaces the \

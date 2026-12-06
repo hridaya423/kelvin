@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use crate::geom::V2;
@@ -33,6 +34,7 @@ use super::sch_properties::convert_refs_to_kiids;
 
 pub(super) const TABLE_ADD: CommandDef = CommandDef {
     name: "table.add",
+    effects: &[],
     title: "Add table",
     description: "Draws a table as KiCad's table tool does from its first click to the cursor at the second click: \
                   a column for each 15 default text heights of width and a row for each 2 of height (at least one \
@@ -52,6 +54,7 @@ pub(super) const TABLE_ADD: CommandDef = CommandDef {
 
 pub(super) const RULE_AREA_ADD: CommandDef = CommandDef {
     name: "rule_area.add",
+    effects: &[],
     title: "Add rule area",
     description: "Draws a rule area as KiCad's rule area tool does in its default line mode: each click after the \
                   first locks in a corner and a 45-degree bend toward it, a click on the first corner closes the \
@@ -68,12 +71,13 @@ pub(super) const RULE_AREA_ADD: CommandDef = CommandDef {
 
 pub(super) const IMAGE_ADD: CommandDef = CommandDef {
     name: "image.add",
+    effects: &[],
     title: "Add image",
     description: "Places an image file (PNG, JPEG, GIF or BMP) centred on a point at its own resolution, as KiCad's image tool does; the \
                   schematic keeps a PNG file's bytes and the PNG of any other format.",
     args: &[
         DOCUMENT.required(),
-        ArgDef::new("file", ArgKind::Text, "The image file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The image file; a relative name is relative to the project folder.").file(FileArg::Path).required(),
         ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres.").required(),
         NEW_ID,
     ],

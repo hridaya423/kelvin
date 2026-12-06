@@ -17,6 +17,7 @@ use super::CommandError;
 
 pub(super) const ADD_POINT: CommandDef = CommandDef {
     name: "board.add_point",
+    effects: &[],
     title: "Place a point",
     description: "Places a reference point on a layer of the board, as KiCad's Place Point tool does: the default \
                   point size of 1 mm and no lock.",

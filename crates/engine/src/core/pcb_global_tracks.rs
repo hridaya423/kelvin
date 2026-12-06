@@ -23,6 +23,7 @@ const SCOPE: &str = "Visit these items, as the Scope check boxes of the dialog."
 
 pub(super) const EDIT_TRACKS_AND_VIAS: CommandDef = CommandDef {
     name: "board.edit_tracks_and_vias",
+    effects: &[],
     title: "Edit track and via properties",
     description: "Edits tracks and vias of the board in one step, as KiCad's Set Track and Via Properties dialog does. The scope \
                   arguments choose tracks and the types of via, the filter arguments narrow them (a net, a net class, a layer, a \

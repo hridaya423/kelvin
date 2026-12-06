@@ -70,6 +70,7 @@ pub fn read_layers(board: Option<&Board>) -> Value {
 
 pub const LAYERS: CommandDef = CommandDef {
     name: "board_layers.set",
+    effects: &[],
     title: "Set board layers",
     description: "Names, types, and enables the board's layers, as the Board Editor Layers page of Board Setup does. \
                   Each entry names a layer by its standard name (F.Cu, User.1, ...) with name, type, and enabled; an \

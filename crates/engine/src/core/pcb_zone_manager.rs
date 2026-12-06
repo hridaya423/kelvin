@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/zone_manager/dialog_zone_manager.cpp (OnAutoAssignClick, applied as OnOk applies it).
 
+use crate::core::ReadScope;
 use serde_json::json;
 
 use crate::kiid::Kiid;
@@ -16,6 +17,7 @@ use super::{CommandError, Engine};
 
 pub(super) const AUTO_ASSIGN_PRIORITIES: CommandDef = CommandDef {
     name: "zone.auto_assign_priorities",
+    effects: &[],
     title: "Auto-assign zone priorities",
     description: "Sets the priorities of the board's copper zones as the Auto-Assign button of KiCad's zone manager \
                   does. Of two zones that overlap on a shared copper layer, the one whose net has clearly more pads \
@@ -29,6 +31,8 @@ pub(super) const AUTO_ASSIGN_PRIORITIES: CommandDef = CommandDef {
 
 pub(super) const AUTO_ASSIGNED_PRIORITIES: QueryDef = QueryDef {
     name: "zone.auto_assigned_priorities",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Auto-assigned zone priorities",
     description: "Returns the priority of each board zone as the Auto-Assign button of KiCad's zone manager would set it,                   without changing the board: the zone manager shows the result and applies it at OK.",
     args: &[],

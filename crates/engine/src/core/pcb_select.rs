@@ -3,6 +3,7 @@
 // include/project/board_project_settings.h (PCB_SELECTION_FILTER_OPTIONS) and pcbnew/pcb_group.cpp (GetBoundingBox,
 // TopLevelGroup, WithinScope), for the board editor with every layer that the board enables visible.
 
+use crate::core::ReadScope;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -47,6 +48,8 @@ pub(super) const ENTERED_DOC: &str = "A group to work inside, as after KiCad's E
 
 pub(super) const SELECT_BOX: QueryDef = QueryDef {
     name: "board.select_box",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select by box",
     description: "Returns the ids that KiCad's selection tool selects with a box. window takes the items inside the box \
                   (KiCad's drag to the right), crossing the items that touch it (drag to the left). A group comes in \
@@ -64,6 +67,8 @@ pub(super) const SELECT_BOX: QueryDef = QueryDef {
 
 pub(super) const SELECT_LASSO: QueryDef = QueryDef {
     name: "board.select_lasso",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select by lasso",
     description: "Returns the ids that KiCad's lasso selection selects with a polygon. A clockwise polygon takes the items \
                   inside it, a counterclockwise one the items that touch it; mode tells which. A group comes in place of \
@@ -81,6 +86,8 @@ pub(super) const SELECT_LASSO: QueryDef = QueryDef {
 
 pub(super) const SELECT_NET: QueryDef = QueryDef {
     name: "board.select_net",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select a net",
     description: "Returns the tracks, arcs, vias and copper shapes of one net that pass the selection filter, as \
                   KiCad's Select All Tracks in Net does.",
@@ -93,6 +100,8 @@ pub(super) const SELECT_NET: QueryDef = QueryDef {
 
 pub(super) const SELECT_SHEET: QueryDef = QueryDef {
     name: "board.select_sheet",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select a sheet",
     description: "Returns the footprints of one schematic sheet with their connections, as KiCad's Select Items on \
                   Sheet and Select Same Sheet do: the footprints, the tracks that leave their pads up to another pad, \

@@ -13,6 +13,7 @@ use super::{footprint_document, modify_footprint};
 
 pub(in super::super) const SET_ANCHOR: CommandDef = CommandDef {
     name: "footprint.set_anchor",
+    effects: &[],
     title: "Move footprint anchor",
     description: "Makes a point the anchor of a library footprint, as KiCad's Place the Footprint Anchor does: every field, \
                   pad, graphic item and zone of the footprint moves by the vector from the point to the footprint position \

@@ -3,6 +3,7 @@
 // (eeschema/tools/sch_drawing_tools.cpp), SCH_SHEET_PATH::UpdateAllScreenReferences (eeschema/sch_sheet_path.cpp) for
 // symbols, and SCH_EDITOR_CONTROL::IncrementAnnotations (eeschema/tools/sch_editor_control.cpp).
 
+use crate::core::ReadScope;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -48,6 +49,7 @@ const RECURSIVE: ArgDef = ArgDef::new("recursive", ArgKind::Bool, "Include the s
 
 pub(super) const ANNOTATE: CommandDef = CommandDef {
     name: "schematic.annotate",
+    effects: &[],
     title: "Annotate",
     description: "Gives reference designators to the symbols in a scope, as KiCad's Annotate Schematic dialog does. \
                   Symbols keep an existing reference unless reset is true. The order, the numbering method and the first \
@@ -78,6 +80,7 @@ pub(super) const ANNOTATE: CommandDef = CommandDef {
 
 pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
     name: "annotation.clear",
+    effects: &[],
     title: "Clear annotation",
     description: "Makes the references in a scope unannotated (R5 becomes R?), as the Clear Annotation button of KiCad's \
                   Annotate Schematic dialog does. The selection scope takes the selected symbols and sheets, not the \
@@ -91,6 +94,7 @@ pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
 
 pub(super) const ANNOTATION_INCREMENT: CommandDef = CommandDef {
     name: "annotation.increment",
+    effects: &[],
     title: "Increment annotations",
     description: "Adds an increment to the number of each reference that has the prefix of the first reference and a \
                   number at or above its number, as KiCad's Increment Annotations dialog does: on the sheet of the \
@@ -109,6 +113,8 @@ pub(super) const ANNOTATION_INCREMENT: CommandDef = CommandDef {
 
 pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
     name: "annotation.check",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Check annotation",
     description: "The annotation errors of the whole schematic that ERC and netlisting report: unannotated symbols, \
                   units beyond the symbol's unit count, duplicate references, and units of one reference with different \

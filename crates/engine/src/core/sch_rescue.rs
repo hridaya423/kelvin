@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/project_rescue.cpp (RESCUE_SYMBOL_LIB_TABLE_CANDIDATE, SYMBOL_LIB_TABLE_RESCUER, RESCUER::RescueProject)
 // and eeschema/lib_symbol.cpp (LIB_SYMBOL::PinsConflictWith).
 
+use crate::core::{Effect, ReadScope};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ use super::{CommandError, Engine};
 
 pub(super) const PROJECT_RESCUE_SYMBOLS: CommandDef = CommandDef {
     name: "project.rescue_symbols",
+    effects: &[Effect::StagesFiles, Effect::ContactsLibraryServer],
     title: "Rescue symbols",
     description: "Finds the symbols of the schematic whose symbol differs from the symbol of its library or whose library lacks it, \
                   where the cache library of the project (<project>-cache.lib, the legacy cache of KiCad 5) holds a symbol of that name, \
@@ -184,6 +186,8 @@ fn rescue_library(commit: &mut Commit, nickname: &str, file: PathBuf) -> Result<
 
 pub(super) const RESCUE_CANDIDATES: QueryDef = QueryDef {
     name: "project.rescue_candidates",
+    effects: &[Effect::ContactsLibraryServer],
+    scope: ReadScope::Any,
     title: "Symbols that Rescue Symbols offers",
     description: "Lists the candidates of Rescue Symbols, the list of KiCad's Project Rescue Helper: for each the library id of                   the symbol (symbol), the library id that it gets in the rescue library (new_symbol) and the action text.",
     args: &[],

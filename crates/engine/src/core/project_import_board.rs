@@ -1,6 +1,8 @@
 // Port of the importFile of the board editor (pcbnew/files.cpp) and FOOTPRINT_IMPORT_RECONCILER
 // (pcbnew/footprint_import_reconciler.cpp), for the Eagle and the Altium board of an imported project.
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -251,9 +253,11 @@ fn loading_error(input: &Path, error: LoadError) -> CommandError {
 
 pub(super) const IMPORT_LAYERS: QueryDef = QueryDef {
     name: "board.import_layers",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Edit Mapping of Imported Layers",
     description: "Lists the layers that the importer of a board file hands to the layer dialog (DIALOG_MAP_LAYERS): for each the name, the KiCad layer that the importer guesses (empty when none), the KiCad layers that the layer may take and whether the layer must be matched. The list is empty for a format that has no layer dialog. Returns the format name and the layers.",
-    args: &[ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required()],
+    args: &[ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").file(FileArg::Reads).required()],
     run: |_, args| describe_board_layers(Path::new(args.text("input"))),
 };
 

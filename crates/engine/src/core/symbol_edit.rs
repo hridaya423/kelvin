@@ -24,6 +24,8 @@ mod export_tests;
 #[cfg(test)]
 mod tests;
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -69,12 +71,13 @@ const SYMBOL: ArgDef = ArgDef::new("symbol", ArgKind::Text, "The symbol name in 
 
 pub(super) const SYMBOL_LIBRARY_CREATE: CommandDef = CommandDef {
     name: "symbol_library.create",
+    effects: &[],
     title: "New symbol library",
     description: "Creates an empty symbol library file, named by its file name as KiCad names it, and adds it to the \
                   project's symbol library table, as KiCad's New Library does with the project table chosen. The save \
                   writes the file and the table row; undo before the save takes the library back.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The new .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The new .kicad_sym file, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
     ],
     kicad_actions: &["common.Control.newLibrary"],
@@ -83,6 +86,7 @@ pub(super) const SYMBOL_LIBRARY_CREATE: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_CREATE: CommandDef = CommandDef {
     name: "lib_symbol.create",
+    effects: &[],
     title: "New symbol",
     description: "Creates a symbol in a library with the values of KiCad's New Symbol dialog. A symbol derived from a \
                   parent takes the parent's mandatory fields (a power parent gives its value the new name), and \
@@ -115,6 +119,7 @@ pub(super) const LIB_SYMBOL_CREATE: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_DELETE: CommandDef = CommandDef {
     name: "lib_symbol.delete",
+    effects: &[],
     title: "Delete symbol",
     description: "Removes a symbol from its library, with every symbol derived from it, as KiCad's Delete Symbol does \
                   after its warning.",
@@ -125,6 +130,7 @@ pub(super) const LIB_SYMBOL_DELETE: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_RENAME: CommandDef = CommandDef {
     name: "lib_symbol.rename",
+    effects: &[],
     title: "Rename symbol",
     description: "Renames a symbol. A value equal to the old name follows the name. A symbol of the new name, ignoring \
                   case, is replaced, as KiCad's Overwrite answer does. Symbols derived from the renamed one keep it as \
@@ -136,6 +142,7 @@ pub(super) const LIB_SYMBOL_RENAME: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_DUPLICATE: CommandDef = CommandDef {
     name: "lib_symbol.duplicate",
+    effects: &[],
     title: "Duplicate symbol",
     description: "Copies a symbol in its library under the first free name of the form <name>_<n>; a derived copy \
                   keeps the parent.",
@@ -146,6 +153,7 @@ pub(super) const LIB_SYMBOL_DUPLICATE: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_ADD: CommandDef = CommandDef {
     name: "lib_symbol.add",
+    effects: &[],
     title: "Paste symbols",
     description: "Adds symbols written as KiCad library text, (symbol \"Name\" ...) one or more times, as Paste Symbol \
                   does with the clipboard text that lib_symbol.text gives. A name in use gets the first free <name>_<n>.",
@@ -156,6 +164,7 @@ pub(super) const LIB_SYMBOL_ADD: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_FLATTEN: CommandDef = CommandDef {
     name: "lib_symbol.flatten",
+    effects: &[],
     title: "Flatten symbol",
     description: "Removes the inheritance of a derived symbol: it takes its parents' drawing, fields, keywords, and \
                   footprint filters, as KiCad's Flatten Symbol does.",
@@ -166,6 +175,8 @@ pub(super) const LIB_SYMBOL_FLATTEN: CommandDef = CommandDef {
 
 pub(super) const LIB_SYMBOL_TEXT: QueryDef = QueryDef {
     name: "lib_symbol.text",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Copy symbol",
     description: "The KiCad library text of a symbol with its inheritance flattened, as Copy Symbol puts it on the \
                   clipboard; lib_symbol.add pastes it.",
@@ -175,6 +186,8 @@ pub(super) const LIB_SYMBOL_TEXT: QueryDef = QueryDef {
 
 pub(super) const LIB_SYMBOL_ITEMS: QueryDef = QueryDef {
     name: "lib_symbol.items",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "List symbol items",
     description: "The fields and the draw items of a library symbol, each draw item with the identifier that the \
                   lib_item and lib_pin commands take, its kind, unit and body style (0 is common to all), and its \
@@ -185,6 +198,8 @@ pub(super) const LIB_SYMBOL_ITEMS: QueryDef = QueryDef {
 
 pub(super) const LIB_SYMBOL_CHECK: QueryDef = QueryDef {
     name: "lib_symbol.check",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Symbol checker",
     description: "The messages of KiCad's symbol checker for a library symbol with its inheritance flattened, in \
                   KiCad's order and HTML markup: an empty or numbered reference prefix, duplicate pin numbers, \

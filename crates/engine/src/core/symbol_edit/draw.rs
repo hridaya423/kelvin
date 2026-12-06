@@ -99,6 +99,7 @@ const SYNCHRONIZED: ArgDef = ArgDef::new(
 
 pub(in crate::core) const LIB_PIN_ADD: CommandDef = CommandDef {
     name: "lib_pin.add",
+    effects: &[],
     title: "Add pin",
     description: "Adds a pin to a library symbol with the values of the pin dialog, as Draw Pins places one. With \
                   synchronized pins, a pin of one unit gets a copy in every other unit, numbered <number>-U<letter>. \
@@ -128,6 +129,7 @@ pub(in crate::core) const LIB_PIN_ADD: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_PIN_SET: CommandDef = CommandDef {
     name: "lib_pin.set",
+    effects: &[],
     title: "Edit pin",
     description: "Changes a pin with the values of the pin properties dialog; an argument left out keeps its value. A \
                   new length keeps the end at the body where it is. With synchronized pins, one matching pin of each \
@@ -158,6 +160,7 @@ pub(in crate::core) const LIB_PIN_SET: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_PIN_REPEAT: CommandDef = CommandDef {
     name: "lib_pin.repeat",
+    effects: &[],
     title: "Repeat pin",
     description: "Adds a copy of a pin one pin step (100 mils by default) further along its side, with its name and \
                   number incremented by one (or by the label increment), as Repeat Last Item does after a pin.",
@@ -186,6 +189,7 @@ const FILL: ArgDef = ArgDef::new("fill", ArgKind::Text, "The fill: none, the lin
 
 pub(in crate::core) const LIB_SHAPE_ADD: CommandDef = CommandDef {
     name: "lib_shape.add",
+    effects: &[],
     title: "Draw symbol shape",
     description: "Draws a rectangle, circle, arc, Bézier curve, or polyline in a library symbol, as the symbol \
                   editor's drawing tools end. A rectangle and a circle take two points (corner and corner, centre and a \
@@ -216,6 +220,7 @@ pub(in crate::core) const LIB_SHAPE_ADD: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SHAPE_SET: CommandDef = CommandDef {
     name: "lib_shape.set",
+    effects: &[],
     title: "Edit symbol shape",
     description: "Changes a rectangle, circle, arc, Bézier curve, or polyline of a library symbol with the values of the Shape Properties dialog of the symbol editor: the line width, style and colour, the fill and its colour, private, and the unit and body style that hold the shape (0 is common to all). An argument left out keeps its value.",
     args: &[
@@ -239,6 +244,7 @@ const TEXT_ARGS_SIZE: ArgDef = ArgDef::new("size", ArgKind::Integer, "The text h
 
 pub(in crate::core) const LIB_TEXT_ADD: CommandDef = CommandDef {
     name: "lib_text.add",
+    effects: &[],
     title: "Draw symbol text",
     description: "Adds a graphic text to a library symbol, as Draw Text does with the text dialog's values. A text \
                   without a printable character is refused.",
@@ -263,6 +269,7 @@ pub(in crate::core) const LIB_TEXT_ADD: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_TEXT_BOX_ADD: CommandDef = CommandDef {
     name: "lib_text_box.add",
+    effects: &[],
     title: "Draw symbol text box",
     description: "Adds a text box to a library symbol between two corners, as Draw Text Boxes does with the text \
                   dialog's values.",

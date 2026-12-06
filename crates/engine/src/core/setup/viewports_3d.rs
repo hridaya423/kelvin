@@ -12,6 +12,7 @@ use super::super::commit::Commit;
 
 pub const VIEWPORTS_3D: CommandDef = CommandDef {
     name: "viewports_3d.set",
+    effects: &[],
     title: "Set the 3D viewports",
     description: "Replaces the project's saved 3D viewer viewports, as the Viewports choice of the 3D viewer's appearance \
                   manager does with Save viewport and Delete viewport. `viewports` is a list of objects with a `name` and \

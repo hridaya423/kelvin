@@ -30,6 +30,7 @@ pub fn read_pin_map(file: &ProjectFile) -> Value {
 
 pub const PIN_MAP_SET: CommandDef = CommandDef {
     name: "pin_map.set",
+    effects: &[],
     title: "Set the pin conflicts map",
     description: "Sets the ERC pin conflicts map of the project, as the Pin Conflicts Map page of Schematic Setup does. \
                   pin_map is 12 rows of 12 levels (0 no error, 1 warning, 2 error, 3 unconnected), indexed by pin type \

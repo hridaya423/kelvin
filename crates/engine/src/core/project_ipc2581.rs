@@ -11,6 +11,7 @@ const KEYS: [(&str, &str); 6] = [("internal_id", "board.ipc2581.internal_id"), (
 
 pub(super) const PROJECT_SET_IPC2581_BOM: CommandDef = CommandDef {
     name: "project.set_ipc2581_bom",
+    effects: &[],
     title: "Set the IPC-2581 BOM columns",
     description: "Keeps the symbol fields that the IPC-2581 export reads for the internal ID, the manufacturer part number, the manufacturer, the distributor part number and the distributor, and the BOM revision, in the project file as the Export IPC-2581 dialog does when it closes with OK. An argument that is left out is stored empty.",
     args: &[

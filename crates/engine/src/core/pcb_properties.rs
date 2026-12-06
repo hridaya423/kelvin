@@ -14,6 +14,7 @@ use super::CommandError;
 
 pub const SET_PROPERTIES: CommandDef = CommandDef {
     name: "board.set_properties",
+    effects: &[],
     title: "Set the board properties",
     description: "Replaces the properties of the board, the name and value pairs that the board file stores as (property \"name\" \"value\"). The pcbnew Python module sets them from the text variables of the project before it saves a board.",
     args: &[ArgDef::new("properties", ArgKind::Json, "An object that maps each property name to its text value.").required()],
@@ -23,6 +24,7 @@ pub const SET_PROPERTIES: CommandDef = CommandDef {
 
 pub const SET_VARIANTS: CommandDef = CommandDef {
     name: "board.set_variants",
+    effects: &[],
     title: "Set the board variants",
     description: "Replaces the variant list of the board and its current variant, as BOARD::SetVariantNames, SetVariantDescription and SetCurrentVariant leave them. The pcbnew Python module sends it before it saves a board.",
     args: &[
@@ -35,6 +37,7 @@ pub const SET_VARIANTS: CommandDef = CommandDef {
 
 pub const ADD_FOOTPRINT_FIELD: CommandDef = CommandDef {
     name: "board.add_footprint_field",
+    effects: &[],
     title: "Add a field to a footprint",
     description: "Appends the field that FOOTPRINT::GetField creates when the footprint has no field of the given FIELD_T id: an empty text at the footprint anchor on the silkscreen of its side, upright. A field with the user id gets the next ordinal from 42, a field with another id gets the ordinal 0. The pcbnew Python module sends it when a script asks for such a field.",
     args: &[

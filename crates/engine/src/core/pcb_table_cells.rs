@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 include/tool/edit_table_tool_base.h (doAddRowAbove, doAddRowBelow, doAddColumnBefore, doAddColumnAfter, doDeleteRows, doDeleteColumns, doMergeCells, doUnmergeCells) and pcbnew/tools/pcb_edit_table_tool.cpp (ExportTableToCSV).
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::collections::BTreeSet;
 
 use crate::geom::V2;
@@ -19,6 +21,7 @@ const CELLS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selected table cells
 
 pub(super) const ADD_ROW_ABOVE: CommandDef = CommandDef {
     name: "board.table_add_row_above",
+    effects: &[],
     title: "Add Row Above",
     description: "Inserts a row above the topmost selected cell, as KiCad's Add Row Above does. The new cells copy the \
                   format of the cells of that row and have no text; the rows below keep their heights.",
@@ -32,6 +35,7 @@ pub(super) const ADD_ROW_ABOVE: CommandDef = CommandDef {
 
 pub(super) const ADD_ROW_BELOW: CommandDef = CommandDef {
     name: "board.table_add_row_below",
+    effects: &[],
     title: "Add Row Below",
     description: "Inserts a row below the bottommost selected cell, as KiCad's Add Row Below does. The new cells copy the \
                   format of the cells of that row and have no text.",
@@ -45,6 +49,7 @@ pub(super) const ADD_ROW_BELOW: CommandDef = CommandDef {
 
 pub(super) const ADD_COLUMN_BEFORE: CommandDef = CommandDef {
     name: "board.table_add_column_before",
+    effects: &[],
     title: "Add Column Before",
     description: "Inserts a column before the leftmost selected cell, as KiCad's Add Column Before does. The new cells \
                   copy the format of the cells of that column and have no text.",
@@ -58,6 +63,7 @@ pub(super) const ADD_COLUMN_BEFORE: CommandDef = CommandDef {
 
 pub(super) const ADD_COLUMN_AFTER: CommandDef = CommandDef {
     name: "board.table_add_column_after",
+    effects: &[],
     title: "Add Column After",
     description: "Inserts a column after the rightmost selected cell, as KiCad's Add Column After does. The new cells \
                   copy the format of the cells of that column and have no text.",
@@ -71,6 +77,7 @@ pub(super) const ADD_COLUMN_AFTER: CommandDef = CommandDef {
 
 pub(super) const DELETE_ROWS: CommandDef = CommandDef {
     name: "board.table_delete_rows",
+    effects: &[],
     title: "Delete Rows",
     description: "Deletes every row that holds a selected cell. When every row is deleted, the table goes too.",
     args: &[CELLS.required()],
@@ -80,6 +87,7 @@ pub(super) const DELETE_ROWS: CommandDef = CommandDef {
 
 pub(super) const DELETE_COLUMNS: CommandDef = CommandDef {
     name: "board.table_delete_columns",
+    effects: &[],
     title: "Delete Columns",
     description: "Deletes every column that holds a selected cell. When every column is deleted, the table goes too.",
     args: &[CELLS.required()],
@@ -89,6 +97,7 @@ pub(super) const DELETE_COLUMNS: CommandDef = CommandDef {
 
 pub(super) const MERGE_CELLS: CommandDef = CommandDef {
     name: "board.table_merge_cells",
+    effects: &[],
     title: "Merge Cells",
     description: "Turns the selected cells into one cell, as KiCad's Merge Cells does: the texts join with a line break \
                   in the top left cell, which spans the block. KiCad offers the action only when two or more cells form \
@@ -100,6 +109,7 @@ pub(super) const MERGE_CELLS: CommandDef = CommandDef {
 
 pub(super) const UNMERGE_CELLS: CommandDef = CommandDef {
     name: "board.table_unmerge_cells",
+    effects: &[],
     title: "Unmerge Cells",
     description: "Turns the merged cells of the selection back into separate cells, as KiCad's Unmerge Cells does. KiCad \
                   offers the action only when a selected cell is merged; the command refuses any other selection.",
@@ -110,11 +120,12 @@ pub(super) const UNMERGE_CELLS: CommandDef = CommandDef {
 
 pub(super) const EXPORT_TABLE_CSV: CommandDef = CommandDef {
     name: "board.export_table_csv",
+    effects: &[Effect::ExportsCsv],
     title: "Export Table to CSV",
     description: "Writes the shown text of every cell of the table, row by row, to a CSV file, as KiCad's Export Table to \
                   CSV does: a text variable is resolved, and a field with a comma, a quote or a line break is wrapped in \
                   quotes with each quote doubled. The extension .csv is added when the path lacks it.",
-    args: &[CELLS.required(), ArgDef::new("path", ArgKind::Text, "The file to write.").required()],
+    args: &[CELLS.required(), ArgDef::new("path", ArgKind::Text, "The file to write.").file(FileArg::Path).required()],
     kicad_actions: &["common.TableEditor.exportTableCSV"],
     run: export_table_csv,
 };

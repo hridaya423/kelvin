@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile, ExtractFile) and common/embedded_files.cpp for the embedded files of a library symbol.
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
@@ -14,16 +15,18 @@ use super::{Edit, LIBRARY, SYMBOL, symbol_in};
 
 pub(in crate::core) const LIB_SYMBOL_ADD_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "lib_symbol.add_embedded_file",
+    effects: &[],
     title: "Embed a file in the symbol",
     description: "Reads a file, compresses it and adds it to the embedded files of a library symbol under its file name. The type comes \
                   from the extension as for board.add_embedded_file. A file with the same name stays as it is.",
-    args: &[LIBRARY, SYMBOL, ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required()],
+    args: &[LIBRARY, SYMBOL, ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").file(FileArg::Path).required()],
     kicad_actions: &[],
     run: add_embedded_file,
 };
 
 pub(in crate::core) const LIB_SYMBOL_REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "lib_symbol.remove_embedded_file",
+    effects: &[],
     title: "Remove an embedded file from the symbol",
     description: "Removes the embedded file of that name from a library symbol. A name that no file has changes nothing.",
     args: &[LIBRARY, SYMBOL, ArgDef::new("name", ArgKind::Text, "The name of the embedded file.").required()],

@@ -4,6 +4,7 @@
 // SCH_SHEET_LIST::TestForRecursion and SCH_SHEET_PATH::TestForRecursion (eeschema/sch_sheet_path.cpp), and
 // SCH_SCREEN::PruneOrphanedSymbolInstances and PruneOrphanedSheetInstances (eeschema/sch_screen.cpp).
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -45,6 +46,8 @@ const AUTO_ANNOTATE: ArgDef = ArgDef::new(
 
 pub(super) const CLIPBOARD_COPY: QueryDef = QueryDef {
     name: "clipboard.copy",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Copy",
     description: "Returns the text that KiCad's Copy puts on the clipboard for schematic items: the cached library \
                   symbols of the selected symbols, then the items with every member of a selected group. A symbol \
@@ -60,6 +63,7 @@ pub(super) const CLIPBOARD_COPY: QueryDef = QueryDef {
 
 pub(super) const CLIPBOARD_PASTE: CommandDef = CommandDef {
     name: "clipboard.paste",
+    effects: &[],
     title: "Paste",
     description: "Pastes clipboard text onto a schematic document as KiCad's Paste and Paste Special do (a board document or an open library footprint takes the items of a board or footprint clipboard instead). Text that does \
                   not read as schematic items becomes one text item at the origin. Each symbol gets an instance on \
@@ -87,6 +91,7 @@ pub(super) const CLIPBOARD_PASTE: CommandDef = CommandDef {
 
 pub(super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     name: "item.duplicate",
+    effects: &[],
     title: "Duplicate",
     description: "Copies schematic items and pastes the copy onto their document, as KiCad's Duplicate does. With `at`, \
                   the anchor is the connection point nearest to `at`, a symbol's position included (without \

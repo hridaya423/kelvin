@@ -35,6 +35,7 @@ const RINGS: [&str; 4] = ["keep_all", "remove_unused_except_start_and_end", "rem
 
 pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
     name: "board_item.set_track_via_properties",
+    effects: &[],
     title: "Set track and via properties",
     description: "Sets the properties of selected tracks and vias in one step, as KiCad's Track & Via Properties dialog does on OK. \
                   An absent argument leaves the property unchanged. The track arguments apply to the tracks of the selection, the via \

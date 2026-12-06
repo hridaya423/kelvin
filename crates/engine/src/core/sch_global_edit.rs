@@ -27,6 +27,7 @@ pub(super) const MAX_TEXT_SIZE: i64 = 254_000_000;
 
 pub(super) const SCH_EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
     name: "schematic.edit_text_and_graphics",
+    effects: &[],
     title: "Edit text and graphic properties",
     description: "Edits the text and graphic items of every sheet of the schematic in one step, as KiCad's Edit Text and Graphic \
                   Properties dialog of the schematic editor does. The scope arguments choose the kinds of item, the filter arguments \

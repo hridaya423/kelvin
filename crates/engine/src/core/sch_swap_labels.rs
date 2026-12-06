@@ -18,6 +18,7 @@ use super::CommandError;
 
 pub(super) const PIN_SWAP_LABELS: CommandDef = CommandDef {
     name: "pin.swap_labels",
+    effects: &[],
     title: "Swap pin labels",
     description: "Swaps the texts of the net labels attached to symbol pins, as KiCad's Swap Pin Labels command does: \
                   in the given order, each pin's label takes the text of the next pin's label, and the last pin's \
@@ -30,6 +31,7 @@ pub(super) const PIN_SWAP_LABELS: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_SWAP_UNIT_LABELS: CommandDef = CommandDef {
     name: "symbol.swap_unit_labels",
+    effects: &[],
     title: "Swap unit labels",
     description: "Swaps the net labels of whole units of one multi-unit symbol, as KiCad's Swap Unit Labels command \
                   does. The labels of each unit are paired by pin position (X, then Y); for each pin position, each \

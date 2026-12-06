@@ -20,6 +20,7 @@ use super::CommandError;
 
 pub(super) const PIN_HELPER: CommandDef = CommandDef {
     name: "pin.helper",
+    effects: &[],
     title: "Put a wire stub, a no-connect flag or a label on pins",
     description: "Does what the Pin Helpers submenu of KiCad's context menu does for symbol pins and sheet pins: a wire of the length of the wire grid \
                   that leaves the pin away from the symbol body, a no-connect flag at the pin, or a net, hierarchical or global label at the pin. \

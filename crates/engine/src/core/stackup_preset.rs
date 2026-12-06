@@ -10,6 +10,7 @@ use super::CommandError;
 
 pub(super) const APPLY: CommandDef = CommandDef {
     name: "board_stackup.apply_preset",
+    effects: &[],
     title: "Apply a board house stackup",
     description: "Sets the board's physical stackup to a published stackup of a board house, in one undo step: the \
                   copper layer count, copper thicknesses, dielectric materials, thicknesses and Dk, the solder mask \

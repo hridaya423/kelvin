@@ -23,6 +23,7 @@ use super::CommandError;
 
 pub(super) const FILLET_TRACKS: CommandDef = CommandDef {
     name: "board_item.fillet_tracks",
+    effects: &[],
     title: "Fillet tracks",
     description: "Rounds corners between straight track segments, as KiCad's Fillet Tracks. Where two of the segments \
                   meet end to end on one layer and nothing else connects at that end, both are cut back and an arc of \

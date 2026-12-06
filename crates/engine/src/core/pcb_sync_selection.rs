@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/cross-probing.cpp (PCB_EDIT_FRAME::FindItemsFromSyncSelection) and pcbnew/tools/pcb_selection_tool.cpp (doSyncSelection, selectConnections).
 
+use crate::core::ReadScope;
 use serde_json::{Value as Json, json};
 
 use crate::font::strings::{EscapeContext, escape_string, unescape_string};
@@ -16,6 +17,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SYNC_SELECTION: QueryDef = QueryDef {
     name: "board.sync_selection",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Items of a selection sent by the schematic editor",
     description: "Returns the board items that KiCad's SyncSelection and SyncSelectionWithNets select for the list of \
                   the schematic editor: F<reference> a footprint, P<reference>/<pad number> a pad, S<sheet path> the \

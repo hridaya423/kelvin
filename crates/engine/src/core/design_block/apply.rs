@@ -28,6 +28,7 @@ use super::libraries_of;
 
 pub(super) const APPLY_LAYOUT: CommandDef = CommandDef {
     name: "design_block.apply_layout",
+    effects: &[],
     title: "Apply design block layout",
     description: "Applies the saved layout of the design block that each selected group is linked to onto the group, as Apply \
                   Design Block Layout does: the footprints of the group take the position, side, rotation, fields, 3D models and \

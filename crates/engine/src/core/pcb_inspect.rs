@@ -2,6 +2,8 @@
 // pcbnew/dialogs/dialog_board_statistics.cpp (getDataFromPCB, saveReportClicked) and
 // common/preview_items/ruler_item.cpp (RULER_ITEM::GetDimensionStrings) as queries.
 
+use crate::core::FileArg;
+use crate::core::{Effect, ReadScope};
 use serde_json::{Value as Json, json};
 
 use crate::geom::eda_angle::EdaAngle;
@@ -29,6 +31,8 @@ use super::{CommandError, Engine};
 
 pub(super) const STATISTICS: QueryDef = QueryDef {
     name: "board.statistics",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Board statistics",
     description: "The board statistics of KiCad's dialog, as `kicad-cli pcb export stats --format json` writes them: \
                   board size and areas, minimum track width, clearance and drill, footprint counts by type and side, \
@@ -72,6 +76,8 @@ fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 
 pub(super) const HYPERLYNX: QueryDef = QueryDef {
     name: "board.export_hyperlynx",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Export Hyperlynx",
     description: "The HyperLynx layout (.hyp) that KiCad's File > Export > Hyperlynx writes for the board: outline, stackup, \
                   devices, pad stacks and the copper of each net, in inches. `errors` holds what KiCad logs, such as a \
@@ -92,6 +98,8 @@ fn hyperlynx(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
 
 pub(super) const IDF: QueryDef = QueryDef {
     name: "board.export_idf",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Export IDFv3",
     description: "The IDFv3 board (.emn) and library (.emp) files that KiCad's File > Export > IDFv3 writes for the board: \
                   the board outline and its cutouts (oval holes become cutouts), the drilled holes, and the footprints with \
@@ -133,6 +141,8 @@ fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 
 pub(super) const VRML: QueryDef = QueryDef {
     name: "board.export_vrml",
+    effects: &[Effect::CopiesModelFiles],
+    scope: ReadScope::Board,
     title: "Export VRML",
     description: "The VRML file that `kicad-cli pcb export vrml` writes for the board as it is now, with the edits that are not \
                   saved: the board body, the copper, the silkscreen and the footprint 3D models. `text` is the file; `messages` \
@@ -145,9 +155,9 @@ pub(super) const VRML: QueryDef = QueryDef {
         ArgDef::new("include_dnp", ArgKind::Bool, "Export footprints marked Do not populate.").default("true"),
         ArgDef::new("variant", ArgKind::Text, "The design variant; empty for the default variant.").default("\"\""),
         ArgDef::new("copy_models", ArgKind::Bool, "Copy the model files into models_dir. Off embeds the models in the file and ignores models_dir and relative_paths, as the Copy 3D model files check box of the dialog does.").default("true"),
-        ArgDef::new("models_dir", ArgKind::Text, "The directory for the model files; empty puts the models into the file.").default("\"\""),
+        ArgDef::new("models_dir", ArgKind::Text, "The directory for the model files; empty puts the models into the file.").file(FileArg::Target).default("\"\""),
         ArgDef::new("relative_paths", ArgKind::Bool, "Link the model files with paths relative to the file.").default("false"),
-        ArgDef::new("path", ArgKind::Text, "The path that the file will have. Without it, the board file with the extension .wrl."),
+        ArgDef::new("path", ArgKind::Text, "The path that the file will have. Without it, the board file with the extension .wrl.").file(FileArg::TextPath),
     ],
     run: vrml,
 };
@@ -187,13 +197,15 @@ fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 
 pub(super) const SPECCTRA_DSN: QueryDef = QueryDef {
     name: "board.export_specctra_dsn",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Export Specctra DSN",
     description: "The Specctra DSN file that KiCad's File > Export > Specctra DSN writes for the board, for an external \
                   autorouter such as Freerouting: copper layers, outline, rules, planes, keepouts, the footprints as images \
                   and places, padstacks, nets, net classes, and the existing wires and vias, in micrometres with y up. The \
                   file names its own path as the pcb name. `errors` holds what KiCad logs, such as a malformed board \
                   outline; KiCad still writes the file then.",
-    args: &[ArgDef::new("path", ArgKind::Text, "The output path that the file names as the pcb name. Without it, the board file with the extension .dsn.")],
+    args: &[ArgDef::new("path", ArgKind::Text, "The output path that the file names as the pcb name. Without it, the board file with the extension .dsn.").file(FileArg::TextPath)],
     run: specctra_dsn,
 };
 
@@ -214,6 +226,8 @@ fn specctra_dsn(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 
 pub(super) const MEASURE: QueryDef = QueryDef {
     name: "board.measure",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Measure",
     description: "The values that KiCad's measure tool shows between two points: x and y, the distances along the axes                   in nanometres; r, the length; angle, in degrees counterclockwise on screen from the x axis. The tool                   snaps its points first; board.snap gives the snapped points.",
     args: &[

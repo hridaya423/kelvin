@@ -32,6 +32,7 @@ const DIRECTIONS: &[&str] = &["left_right", "top_bottom"];
 
 pub(in super::super) const ITEM_ADD: CommandDef = CommandDef {
     name: "footprint_item.add",
+    effects: &[],
     title: "Add footprint items",
     description: "Adds pads, graphics, texts, fields, zones, points and groups written as KiCad footprint file text \
                   to a library footprint, as a paste in the footprint editor does. Positions are in the footprint's \
@@ -47,6 +48,7 @@ pub(in super::super) const ITEM_ADD: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_REPLACE: CommandDef = CommandDef {
     name: "footprint_item.replace",
+    effects: &[],
     title: "Replace footprint item",
     description: "Replaces one child of a library footprint with new footprint file text of the same kind and uuid: \
                   every pad stack mode, custom pad primitives and every other field of the item. A group keeps its \
@@ -61,6 +63,7 @@ pub(in super::super) const ITEM_REPLACE: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_DELETE: CommandDef = CommandDef {
     name: "footprint_item.delete",
+    effects: &[],
     title: "Delete footprint items",
     description: "Deletes children of a library footprint as the footprint editor's delete does: a field is hidden, \
                   not deleted; a group goes with its members; an item leaves its group.",
@@ -71,6 +74,7 @@ pub(in super::super) const ITEM_DELETE: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_GROUP: CommandDef = CommandDef {
     name: "footprint_item.group",
+    effects: &[],
     title: "Group footprint items",
     description: "Makes a new unnamed group of children of a library footprint, as KiCad's Group Items does in the                   footprint editor: every kind of child can be grouped; a child that is in a group leaves it.                   Fewer than two distinct children are refused.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The children to group.").required()],
@@ -80,6 +84,7 @@ pub(in super::super) const ITEM_GROUP: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_UNGROUP: CommandDef = CommandDef {
     name: "footprint_item.ungroup",
+    effects: &[],
     title: "Ungroup footprint items",
     description: "Removes groups of a library footprint, as KiCad's Ungroup Items does: their members stay where they are, in no group. A child that is in a group stands for the outermost group that holds it, as a click on it selects that group; a child in no group is left alone.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The groups to remove, or children of them.").required()],
@@ -89,6 +94,7 @@ pub(in super::super) const ITEM_UNGROUP: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_MOVE: CommandDef = CommandDef {
     name: "footprint_item.move",
+    effects: &[],
     title: "Move footprint items",
     description: "Moves children of a library footprint by an offset in nanometres; a group moves its members.",
     args: &[
@@ -102,6 +108,7 @@ pub(in super::super) const ITEM_MOVE: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_ROTATE: CommandDef = CommandDef {
     name: "footprint_item.rotate",
+    effects: &[],
     title: "Rotate footprint items",
     description: "Rotates children of a library footprint about a point; a positive angle turns counterclockwise on \
                   screen. Without a center, one item turns about its position (a rectangle or a polygon about its \
@@ -117,6 +124,7 @@ pub(in super::super) const ITEM_ROTATE: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_FLIP: CommandDef = CommandDef {
     name: "footprint_item.flip",
+    effects: &[],
     title: "Flip footprint items",
     description: "Flips children of a library footprint to the other side: each layer becomes its pair, text is \
                   mirrored. Without a center, one item flips about its position; several items need a center.",
@@ -131,6 +139,7 @@ pub(in super::super) const ITEM_FLIP: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_MIRROR: CommandDef = CommandDef {
     name: "footprint_item.mirror",
+    effects: &[],
     title: "Mirror footprint items",
     description: "Mirrors children of a library footprint on their own layers: pads (with their custom primitives), \
                   shapes, texts, fields, text boxes and zones. Without a center, one item mirrors about its \
@@ -146,6 +155,7 @@ pub(in super::super) const ITEM_MIRROR: CommandDef = CommandDef {
 
 pub(in super::super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     name: "footprint_item.duplicate",
+    effects: &[],
     title: "Duplicate footprint items",
     description: "Duplicates children of a library footprint with new uuids and moves the copies by an offset, as the \
                   footprint editor's duplicate does: fields are not copied; a group is copied with its members; a copy \

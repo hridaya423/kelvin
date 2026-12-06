@@ -21,6 +21,7 @@ use super::library::{check_name, library_dir, make_room, open_new, set_field_tex
 
 pub(in super::super) const EXPORT_FOOTPRINTS: CommandDef = CommandDef {
     name: "board.export_footprints",
+    effects: &[],
     title: "Export footprints to a library",
     description: "Adds the footprints of the board to a footprint library, as KiCad's Export Footprints does: each \
                   footprint with a library item name is saved under that name and replaces a footprint of that name, \

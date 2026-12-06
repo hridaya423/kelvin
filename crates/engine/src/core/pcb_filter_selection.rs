@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (itemIsIncludedByFilter and filterSelection) with the options of pcbnew/dialogs/dialog_filter_selection.h.
 
+use crate::core::ReadScope;
 use serde_json::{Value as Json, json};
 
 use crate::pcb::item::Drawing;
@@ -16,6 +17,8 @@ const FLAG_DOC: &str = "Keep this kind of item; true by default.";
 
 pub(super) const FILTER_SELECTION: QueryDef = QueryDef {
     name: "board.filter_selection",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Filter selected items",
     description: "Returns the ids of the given selection that pass the filter of KiCad's Filter Selected Items dialog, \
                   in the order given. The filter is inclusive: an item of a kind that no option names, such as a pad, \

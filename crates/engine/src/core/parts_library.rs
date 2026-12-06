@@ -1,3 +1,4 @@
+use crate::core::{Effect, ReadScope};
 use serde_json::Value;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -13,6 +14,8 @@ const DEFAULT_ROWS: i64 = 10;
 
 pub const PART_SEARCH: QueryDef = QueryDef {
     name: "part.search",
+    effects: &[Effect::SearchesParts],
+    scope: ReadScope::Any,
     title: "Search LCSC parts",
     description: "Finds LCSC parts by part number or keywords, exact part numbers first. Each row has number, mpn, \
                   manufacturer, package, stock, basic and the unit price in USD. exact is true when the first row \
@@ -26,6 +29,7 @@ pub const PART_SEARCH: QueryDef = QueryDef {
 
 pub const PART_IMPORT: CommandDef = CommandDef {
     name: "part.import",
+    effects: &[Effect::StagesFiles, Effect::DownloadsPart],
     title: "Import LCSC part",
     description: "Writes the symbol, footprint and 3D model of one LCSC part into libs/kelvin-parts of the open \
                   project and registers the library there; then place kelvin-parts:<name>. The files are written \

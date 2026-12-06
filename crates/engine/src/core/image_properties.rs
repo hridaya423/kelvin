@@ -21,6 +21,7 @@ const MAX_SIZE: i32 = 6000;
 
 pub(super) const IMAGE_EDIT: CommandDef = CommandDef {
     name: "image.edit",
+    effects: &[],
     title: "Edit Image",
     description: "Sets the scale of a schematic image or a board reference image and converts its pixels to grey, as the image \
                   editor of KiCad's Image Properties dialog does when it closes with OK. The scale must not be negative and \

@@ -5,6 +5,8 @@
 mod board_netlist_updater;
 mod check;
 pub(super) use check::pending_updates;
+use crate::core::FileArg;
+use crate::core::ReadScope;
 pub use check::UpdateCheck;
 pub(super) mod exchange;
 mod exchange_footprints;
@@ -50,6 +52,7 @@ use board_netlist_updater::Updater;
 
 pub(super) const UPDATE_FROM_SCHEMATIC: CommandDef = CommandDef {
     name: "board.update_from_schematic",
+    effects: &[],
     title: "Update PCB from schematic",
     description: "Updates the board from the open schematic, as KiCad's Update PCB from Schematic dialog does: footprints \
                   are added, replaced, renamed and reconnected, fields and attributes follow the symbols, unused nets \
@@ -104,6 +107,8 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
 
 pub(super) const KICAD_NETLIST: QueryDef = QueryDef {
     name: "schematic.kicad_netlist",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Netlist of the open schematic",
     description: "Returns the KiCad netlist of the open schematic as text, as the MAIL_SCH_GET_NETLIST mail of KiCad's schematic                   editor does (NETLIST_EXPORTER_KICAD with GNL_ALL and GNL_OPT_KICAD). With check_annotation the schematic must                   be fully annotated, as the mail demands when its payload is not empty.",
     args: &[ArgDef::new("check_annotation", ArgKind::Bool, "Refuse a schematic that is not fully annotated.").default("false")],
@@ -136,6 +141,8 @@ fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, Co
 
 pub(super) const ITEM_NAME: QueryDef = QueryDef {
     name: "schematic.item_name",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Name of a schematic item",
     description: "Returns the name that the MAIL_SCH_GET_ITEM mail of KiCad's schematic editor answers for the item with the                   given identifier: the reference of a symbol (with the unit letter of a multi-unit symbol), the shown                   name of a sheet, and the friendly name of any other item. The output holds the name, or null when no                   sheet of the hierarchy has the item.",
     args: &[ArgDef::new("id", ArgKind::Id, "The identifier of the item.")],
@@ -322,10 +329,11 @@ fn update_options(args: &Args) -> UpdateOptions {
 
 pub(super) const IMPORT_NETLIST: CommandDef = CommandDef {
     name: "board.import_netlist",
+    effects: &[],
     title: "Import netlist",
     description: "Updates the board from a netlist file, as KiCad's Import Netlist dialog does: the file is read in the                   KiCad or the legacy format and the board follows it as with board.update_from_schematic, with the                   fields of the footprints updated and the extra fields kept. The output holds the report as that                   command's output does, led by the lines that name the file and the way footprints match symbols. With                   dry_run the design does not change.",
     args: &[
-        ArgDef::new("netlist", ArgKind::Text, "The path of the netlist file.").required(),
+        ArgDef::new("netlist", ArgKind::Text, "The path of the netlist file.").file(FileArg::Reads).required(),
         ArgDef::new("match", ArgKind::Text, "How footprints match symbols: by the unique ids of the symbols or by reference designators.")
             .values(&["timestamp", "reference"])
             .default("\"timestamp\""),

@@ -13,6 +13,7 @@ use super::CommandError;
 
 pub(super) const TEXT_JUSTIFY: CommandDef = CommandDef {
     name: "text.justify",
+    effects: &[],
     title: "Justify texts and fields",
     description: "Sets the horizontal justification of texts, text boxes, horizontal local labels, or fields, as \
                   KiCad's Left, Center, and Right Justify commands do. Other labels, vertical local labels, and other \

@@ -34,6 +34,7 @@ use super::CommandError;
 
 pub(super) const ADD_VIA: CommandDef = CommandDef {
     name: "board.add_via",
+    effects: &[],
     title: "Place a via",
     description: "Places a through via, as KiCad's Place Via tool does with snapping on. The via takes the net of the \
                   track under it, else of the pad, else of a copper graphic with a net, else of the filled zone at \

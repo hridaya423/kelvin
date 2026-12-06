@@ -743,6 +743,10 @@ impl<'a> Commit<'a> {
         self.files.extend(ops);
     }
 
+    pub(super) fn staged_files(&self) -> usize {
+        self.files.len()
+    }
+
     pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
         Finished { pickers: self.pickers, edited: self.edited, outputs: self.outputs, files: self.files }

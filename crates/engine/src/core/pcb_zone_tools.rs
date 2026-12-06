@@ -28,6 +28,7 @@ use super::CommandError;
 
 pub(super) const MERGE: CommandDef = CommandDef {
     name: "zone.merge",
+    effects: &[],
     title: "Merge zones",
     description: "Merges the selected zones into the first one, as KiCad's Merge Zones does. A zone joins only when it \
                   has the net, the rule-area flag and the layers of the first zone and touches a zone that joins \
@@ -41,6 +42,7 @@ pub(super) const MERGE: CommandDef = CommandDef {
 
 pub(super) const DUPLICATE: CommandDef = CommandDef {
     name: "zone.duplicate",
+    effects: &[],
     title: "Duplicate a zone",
     description: "Duplicates a zone or rule area without its fill, as KiCad's Duplicate Zone onto Layer does after its \
                   dialog: the copy takes the layers, name or net that are given, a non-empty name is made unique, and \
@@ -57,6 +59,7 @@ pub(super) const DUPLICATE: CommandDef = CommandDef {
 
 pub(super) const MOVE_PRIORITY: CommandDef = CommandDef {
     name: "zone.move_priority",
+    effects: &[],
     title: "Move a zone in the priority order",
     description: "Moves a copper zone up or down among the zones that overlap it, as KiCad's Zone Priority actions do. \
                   top and bottom place the zone beyond every overlapping zone and shift the zones in the way by one, \
@@ -78,6 +81,7 @@ pub(super) const MOVE_PRIORITY: CommandDef = CommandDef {
 
 pub(super) const UNFILL: CommandDef = CommandDef {
     name: "zone.unfill",
+    effects: &[],
     title: "Unfill zones",
     description: "Removes the copper fill of the given zones, or of every zone of the board when no zone is given, as \
                   KiCad's Unfill Selected Zone(s) and Unfill All Zones do.",
@@ -88,6 +92,7 @@ pub(super) const UNFILL: CommandDef = CommandDef {
 
 pub(super) const FILL_SELECTED: CommandDef = CommandDef {
     name: "zone.fill_selected",
+    effects: &[],
     title: "Fill the given zones",
     description: "Fills only the given zones, as KiCad's Fill Selected Zone(s) does: the other zones keep their fills \
                   and teardrops are not updated.",
@@ -98,6 +103,7 @@ pub(super) const FILL_SELECTED: CommandDef = CommandDef {
 
 pub(super) const FILL_DIRTY: CommandDef = CommandDef {
     name: "zone.fill_dirty",
+    effects: &[],
     title: "Fill the zones that need it",
     description: "Fills the zones that have no fill and the dirty zones, as KiCad's zone fill dirty event does after an edit: the other zones keep their fills and teardrops are not updated. Without a list, the dirty zones are the ones that the commands since the last fill made stale (a zone that a command changed, and each zone on a layer of a changed item that its box touches, as BOARD_COMMIT::propagateDamage finds them); the engine forgets them when it fills them. A list of zones replaces the dirty set. The output lists the zones that were filled.",
     args: &[ArgDef::new("zones", ArgKind::Ids, "The dirty zones, in addition to every zone without a fill. Default: the zones that earlier commands made stale.")],

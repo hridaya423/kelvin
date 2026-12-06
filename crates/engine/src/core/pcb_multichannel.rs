@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/multichannel_tool.cpp (repeatLayout, CheckRACompatibility, RepeatLayout, pruneExistingGroups) with the options of pcbnew/dialogs/dialog_multichannel_repeat_layout.cpp.
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ const NO_TARGETS: &str = "No Rule Areas to repeat layout to have been found.";
 
 pub(super) const MULTICHANNEL_AREAS: QueryDef = QueryDef {
     name: "board.multichannel_areas",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Placement rule areas and their compatibility",
     description: "Lists the placement rule areas of the board (zones that are rule areas with placement enabled) with the footprints \
                   that each selects by its sheet, component class or group. With reference set to one of them, also checks every \
@@ -36,6 +39,7 @@ pub(super) const MULTICHANNEL_AREAS: QueryDef = QueryDef {
 
 pub(super) const REPEAT_LAYOUT: CommandDef = CommandDef {
     name: "board.repeat_layout",
+    effects: &[],
     title: "Repeat multichannel layout",
     description: "Copies the layout of a reference placement rule area to the other placement rule areas, as KiCad's Repeat \
                   Multichannel Layout does. The footprints of each target area must match those of the reference by their \

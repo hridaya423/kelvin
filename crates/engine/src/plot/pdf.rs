@@ -70,9 +70,15 @@ impl UserBox {
     }
 }
 
+pub(super) enum Deferred {
+    Stream(crate::threads::Pending<Vec<u8>>),
+    Length(usize),
+}
+
 pub struct PdfPlotter {
     pub base: PlotterBase,
     pub output: Vec<u8>,
+    pub(super) deferred: Vec<(usize, Deferred)>,
     pub plot_scale_adj_x: f64,
     pub plot_scale_adj_y: f64,
     pub creation_date: String,
@@ -199,6 +205,7 @@ impl PdfPlotter {
         PdfPlotter {
             base: PlotterBase::default(),
             output: Vec::new(),
+            deferred: Vec::new(),
             plot_scale_adj_x: 1.0,
             plot_scale_adj_y: 1.0,
             creation_date: String::new(),

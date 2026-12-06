@@ -177,17 +177,17 @@ struct Tally {
     kinds: BTreeMap<&'static str, usize>,
 }
 
-type Whole = (Marker, Vec<String>, i32, Option<usize>, String);
+type Whole = (Marker, Vec<String>, i32, Option<usize>, String, u8);
 
 fn compared(scene: &Scene) -> Vec<Whole> {
     let outline = DrcCode::InvalidOutline.settings_key();
-    let mut found: Vec<Whole> = scene
+    let found: Vec<Whole> = scene
         .global
         .iter()
         .chain(&scene.local)
         .map(|found| {
             let (uuids, named) = if found.code == outline { (Vec::new(), Vec::new()) } else { (found.uuids.clone(), found.named.clone()) };
-            ((found.code, found.position.x, found.position.y, uuids, found.detail.clone()), named, found.severity, found.sheet, format!("{:?}", found.frame))
+            ((found.code, found.position.x, found.position.y, uuids, found.detail.clone()), named, found.severity, found.sheet, format!("{:?}", found.frame), found.provider)
         })
         .collect();
     found

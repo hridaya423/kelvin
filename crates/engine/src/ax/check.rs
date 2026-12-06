@@ -142,6 +142,7 @@ pub(super) struct Found {
     pub(super) named: Vec<String>,
     pub(super) frame: Box2I,
     pub(super) detail: String,
+    pub(super) provider: u8,
 }
 
 pub(super) fn canonical_order(found: &mut [Found]) {
@@ -393,6 +394,7 @@ pub(super) fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &
                 named: uuids.iter().zip(&resolved).map(|(uuid, item)| item.map_or_else(|| uuid.to_string(), |item| item_name(board, item))).collect(),
                 frame: spot_frame(board, names, marker.position, &located),
                 detail: marker.node.text.clone(),
+                provider: marker.provider(),
                 uuids,
             }
         })
@@ -455,6 +457,7 @@ fn erc_run(loaded: &LoadedSchematic) -> Vec<Found> {
                     named: items.iter().map(|&uuid| sch_name(schematic, uuid)).collect(),
                     frame: Box2I::by_corners(marker.position, marker.position),
                     detail: marker.node.text.clone(),
+                    provider: crate::pcb::drc::report::NO_PROVIDER,
                 }
             })
             .collect::<Vec<_>>()

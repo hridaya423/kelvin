@@ -41,6 +41,8 @@ pub struct ViolatingRule {
     pub implicit: bool,
 }
 
+pub const NO_PROVIDER: u8 = u8::MAX;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
     pub code: DrcCode,
@@ -52,11 +54,12 @@ pub struct Violation {
     pub excluded: bool,
     pub comment: String,
     pub path: Option<(V2, V2)>,
+    pub provider: u8,
 }
 
 impl Violation {
     pub fn new(code: DrcCode, items: Vec<Kiid>, position: V2, layer: MarkerLayer) -> Violation {
-        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new(), path: None }
+        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new(), path: None, provider: NO_PROVIDER }
     }
 
     pub fn set_error_detail(&mut self, detail: &str) {

@@ -348,7 +348,7 @@ fn read_body(stream: &mut dyn Connected, mut pending: Vec<u8>, received: &[(Stri
     let mut done = pending.len() as u64;
     let mut on_bytes = |count: usize| {
         done += count as u64;
-        if !chunked && done > limit {
+        if !chunked && length.is_none() && done > limit {
             return Err(too_large(limit));
         }
         progress(done, total);
@@ -700,6 +700,23 @@ mod tests {
             assert_eq!(said("model/step", body), "Remote asset size did not match the manifest.", "{body}");
         }
         assert_eq!(said("text/html", 10), "Remote asset content type did not match the manifest.");
+    }
+
+    #[test]
+    fn bytes_after_the_declared_length_are_ignored() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = [0u8; 1024];
+            let _ = stream.read(&mut head);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: model/step\r\nContent-Length: 4\r\nConnection: close\r\n\r\n");
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = stream.write_all(b"abcd\r\n");
+        });
+        let (status, _, body) = get_with_headers(&format!("http://127.0.0.1:{port}/"), &[], false, 4).unwrap();
+        server.join().unwrap();
+        assert_eq!((status, body.as_deref()), (200, Some(b"abcd".as_slice())));
     }
 
     #[test]

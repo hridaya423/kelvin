@@ -696,6 +696,7 @@ impl Engine {
     }
 
     fn open_early<T: Send>(path: &Path, early: Option<impl FnOnce(Early<'_>) -> T + Send>) -> Result<(Engine, Option<T>), OpenError> {
+        crate::trace::mark("engine open: start");
         let mut load_errors = Vec::new();
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
         let path = sch::hierarchy::normalize(&path);
@@ -710,6 +711,7 @@ impl Engine {
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {
             let project = Project::open(&project_file).map_err(OpenError::Project)?;
+            crate::trace::mark("engine open: project opened");
             let json = std::fs::read_to_string(&project_file).map_err(|error| OpenError::Io { path: project_file.clone(), error })?;
             let sheets = sch::project_top_level_sheets(&json, &dir, &project.name);
             let root = match sheets.is_empty() {
@@ -720,6 +722,7 @@ impl Engine {
                 || root.map(|root| load_fixed(&root)),
                 || project.board_file.clone().map(load_board),
             );
+            crate::trace::mark("engine open: schematic and board loaded");
             let schematic = match (schematic, extension.as_str()) {
                 (None, _) => None,
                 (Some(schematic), "kicad_sch") => Some(schematic.map_err(OpenError::Schematic)?),
@@ -765,6 +768,7 @@ impl Engine {
             embedded_sheets::sync_embedded_sheets_of(board.as_ref().map(|(_, board)| board), schematic.as_ref(), project);
             project.resolve_drawing_sheets();
         }
+        crate::trace::mark("engine open: legacy and drawing sheets done");
         let mut board = board.map(|(file, board)| (file, Arc::new(board)));
         let seen = early.as_ref().and(board.as_ref()).map(|(_, board)| board.clone());
         let (early, connectivity, library_manager) = std::thread::scope(|scope| {
@@ -776,10 +780,13 @@ impl Engine {
                 Some(project) => LibraryManager::for_project(project),
                 None => LibraryManager::for_directory(Some(&dir)),
             };
+            crate::trace::mark("engine open: libraries");
             let connectivity = board.as_mut().map(|(_, board)| design::board_connectivity(board));
+            crate::trace::mark("engine open: connectivity built");
             (early.map(|early| early.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), connectivity, library_manager)
         });
         drop(seen);
+        crate::trace::mark("engine open: early joined");
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
         let (connectivity, stale) = connectivity.unzip();
         let board = board.zip(connectivity).map(|((file, board), connectivity)| (file, board, connectivity));
@@ -787,6 +794,7 @@ impl Engine {
         if let Some(stale) = stale {
             design.rebuild_ratsnest_after_open(stale);
         }
+        crate::trace::mark("engine open: design new");
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = project.as_mut() {
@@ -826,6 +834,7 @@ impl Engine {
             first_save: Default::default(),
             ax_cache: Default::default(),
         };
+        crate::trace::mark("engine open: done");
         Ok((engine, early))
     }
 
@@ -1556,8 +1565,12 @@ fn board_item_map(board: &Board) -> BoardItems {
 }
 
 fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
+    crate::trace::mark("load_board: start");
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
-    match crate::pcb::parse_board(&String::from_utf8_lossy(&bytes)) {
+    crate::trace::mark("load_board: read");
+    let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
+    crate::trace::mark("load_board: parsed");
+    match parsed {
         Ok(board) => Ok((path, board)),
         Err(error) => Err(OpenError::Board { path, error }),
     }

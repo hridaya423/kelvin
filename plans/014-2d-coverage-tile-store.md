@@ -78,7 +78,7 @@ while i < place.layer_count {
 
 ### Data
 
-- **Grid**: the screen in tiles of `TILE` pixels, 64 unless step 1b's rule picks 32 (the formulas below are written for 64; with 32 a page holds 4,096 slots and the shifts and masks change with it). `cols = size.0.div_ceil(64)`, `rows = size.1.div_ceil(64)`, `tile = ty * cols + tx`, in the unmirrored pixel space the composite already uses for `px`. The grid follows `size` (the used size), not `capacity`.
+- **Grid**: the screen in tiles of `TILE` pixels. Step 1b measured and picked `TILE = 32` (atlas bytes at 32 are 0.72 to 0.76 of those at 64 on jetson at fit and 4x). The formulas below are written for 64; with 32 a page of 4096 x 1024 pixels holds 4,096 slots, the shifts and masks change with it, and jetson has 5,040 tiles per layer at 2880x1744. `cols = size.0.div_ceil(64)`, `rows = size.1.div_ceil(64)`, `tile = ty * cols + tx`, in the unmirrored pixel space the composite already uses for `px`. The grid follows `size` (the used size), not `capacity`.
 - **Scratch**: one `Rgba8Unorm` 2D texture of `capacity` size, usages `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC`. It replaces the array as the target of `draw_coverage_of`. It holds one slice (four layers in four lanes) at a time and has no meaning between passes.
 - **Atlas**: one `R8Unorm` `D2Array` texture, usages `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC | COPY_DST`. A page is 4096 x 1024 pixels: 64 x 16 slots of 64x64, 1,024 slots, 4,194,304 B. Slot `s`: `page = s >> 10`, `col = s & 63`, `row = (s >> 6) & 15`. If a redraw needs more pages than `device.limits().max_texture_array_layers`, the page height doubles (32, 64, 128 slot rows) until it fits; the row shift travels in the table header. A unit test covers the slot arithmetic for every height.
 - **Slots on the CPU**: per layer index (the index into `self.layers`, stable across visibility changes) a `Vec<u32>` of `cols * rows` entries, `0` = no tile, else `slot + 1`. An allocator: bump counter plus a free list, `reset()` at every full redraw.
@@ -114,9 +114,10 @@ for (var w = 0u; w < min(words, (place.layer_count + 31u) / 32u); w += 1u) {
 Computed on the CPU, conservative: a tile outside the set must have zero coverage. Rule, per layer, per kind (primitives, triangles), for a list of screen rectangles (the whole screen, the pan strips):
 
 1. Walk the group bounds and chunk bounds with the predicate of `Chunks::near`, unchanged, to find the chunks that can touch the rectangles.
-2. **Item padding comes from the shader, not from `near`.** `near` pads every item by `NEAR_PAD_PX + CROSS_ARM * point_px`; that is right for a cull list and far too wide for tiles (on a sheet scene, where `lod_scale` is 1.0, it marked 27,955 tiles where 1,364 hold coverage). A fragment exists only inside the quad or triangle that the vertex stage emits. For each kind (`segment_vertex`, `arc_vertex`, `disc_vertex`, `rect_vertex`, `cross_vertex`, the lean path, `tri_out`), compute on the CPU the screen box of what the vertex stage emits, from the same inputs (view scale, `min_line_px`, `point_px`, the pads written in the shader), and add 2 pixels of slack for float differences. Write the derivation per kind in the progress file, with the shader lines it rests on. Only crosses carry the arm term.
+2. **Item padding comes from the shader, not from `near`.** (As built in step 1b: the box bounds where each fragment function can be non-zero, which is tighter than what the vertex stage emits, because the vertex stage emits an oversized triangle and the fragment stage discards outside the support. The derivation per kind is in `docs/progress/v02-p014.md`.) `near` pads every item by `NEAR_PAD_PX + CROSS_ARM * point_px`; that is right for a cull list and far too wide for tiles (on a sheet scene, where `lod_scale` is 1.0, it marked 27,955 tiles where 1,364 hold coverage). A fragment exists only inside the quad or triangle that the vertex stage emits. For each kind (`segment_vertex`, `arc_vertex`, `disc_vertex`, `rect_vertex`, `cross_vertex`, the lean path, `tri_out`), compute on the CPU the screen box of what the vertex stage emits, from the same inputs (view scale, `min_line_px`, `point_px`, the pads written in the shader), and add 2 pixels of slack for float differences. Write the derivation per kind in the progress file, with the shader lines it rests on. Only crosses carry the arm term.
 3. Chunk shortcut: a chunk whose padded bound covers at most `CHUNK_TILES` tiles marks them all without a walk. Its padding must cover every item in it: keep per chunk what the padding needs to know (for example whether the chunk holds a cross), computed where the chunk bounds are computed. Otherwise walk the chunk's 64 items.
-4. A bound marks only tiles in which it overlaps a drawn rectangle. `NO_BOUND` marks every tile of the rectangles. `EMPTY_BOUND` marks nothing.
+4. A segment or a triangle whose box covers more than `EXACT_ABOVE` tiles (8) marks only the tiles that its padded shape can touch: for a segment, the tiles whose rectangle is within the padded half width of the centre line; for a triangle, the tiles not fully outside one of its three padded edges. Short items keep the box, so the cost stays with the long ones. (Measured in step 1b with the exact test on every item: occupancy over truth falls from 1.392 to 1.013 on jetson at 32x, at four times the CPU; the limit of 8 tiles keeps the gain where items are long and the cost off the fit view.)
+4a. A bound marks only tiles in which it overlaps a drawn rectangle. `NO_BOUND` marks every tile of the rectangles. `EMPTY_BOUND` marks nothing.
 5. While `self.moved_by != [0, 0]`, every bound is joined with itself shifted by `moved_by` (in `i64`, an overflow counts as `NO_BOUND`). This covers the shader's `placed`.
 6. A layer with `hidden[i]` gets no tiles (it is not drawn today either).
 7. Layers run on `std::thread::scope` threads when the call would walk more than 300,000 items.
@@ -208,12 +209,21 @@ Step 1 was done on 2026-12-05 with the padding of `near` (result: `CHUNK_TILES =
 ### Step 1b: Tight padding, tile size, and what the truth says (no rendering change)
 
 1. Replace the item padding by the shader-derived boxes of the Design section. The truth test must pass on both adapters. Add frames that attack the new padding: lines thinner than `min_line_px` at a far zoom, crosses on a sheet scene at three zooms, wide arcs, rotated rectangles, text, a drag offset, a mirrored scene. Show again that the test can fail (shrink one kind's box by 2 pixels, see misses, restore).
-2. Target: occupancy at most 1.12 times the truth's tile count on jetson at fit, 4x and 32x, and on the pic_programmer schematic at fit and 4x. If one kind keeps it above that, name the kind and its share.
+2. Target: occupancy at most 1.12 times the truth's tile count on jetson at fit, 4x and 32x, and on the pic_programmer schematic at fit and 4x. If one kind keeps it above that, name the kind and its share. (Result of step 1b: 1.106 to 1.392, slanted segments are 53 to 77% of the excess. Step 1c adds rule 4 of the Design section. The bound that step 3 checks is in bytes.)
 3. Tile size: from the truth readback, count the tiles that hold coverage for `TILE` 32 and 64 on jetson and on the pic_programmer board at fit, 4x and 32x, and compute the atlas bytes (tiles x TILE x TILE). Pick 32 when its bytes are at most 0.8 times those of 64 at fit and at 4x on jetson; else 64. With 32, a page is still 4096 x 1024 pixels (4,096 slots) and `CHUNK_TILES` is measured again with 16 and 64.
 4. Also count, per camera, the tiles whose texels are all one non-zero value. Report the number only; nothing uses it in this plan.
 5. Measure the occupancy table again (tiles, items walked, wall time with and without threads).
 
 **Verify**: truth test on Intel and NVIDIA with real counts; the tables in the progress file; `cargo xtask comments` passes.
+
+### Step 1c: Long items, the shortcut's edge term, and the walk's fixed cost (no rendering change)
+
+1. Rule 4 of the Design section (`EXACT_ABOVE = 8`), with the truth test on both adapters and the proof that it can fail (shrink the segment test by 3 pixels, see misses, restore).
+2. The chunk shortcut pads by 3.5 pixels. An edge's box grows by `max(far * 4.8e-7, 0.5)`, which passes 1.5 pixels when the far end is more than about 3,100,000 pixels from the view centre. Make the shortcut's padding cover it from the chunk bound's farthest corner, and add a unit test with such an edge.
+3. The walk costs 1.28 ms on the pic_programmer board at fit for 28,288 items, and that board pays it on every zoom frame. Find where the time goes with per-phase timers in a test (setup and allocation per layer, the chunk scan, the item walk, the tile marking) and remove what is not the walk: keep the per-layer bit sets and work lists in the store between calls, no per-call allocation that scales with layers or tiles. Report the phases before and after, same machine, one run of 5 each.
+4. The tables again: occupancy against truth, items walked, time.
+
+**Verify**: truth test on Intel and NVIDIA with real counts; `cargo xtask comments` passes.
 
 ### Step 2: The store beside the dense array
 
@@ -237,7 +247,7 @@ The dense array stays the raster target in this step. Its slices are the blit so
 4. Remove what nothing reads any more (`Tone.run` and its loop, the slice and lane of `Tone.head` if the Rust side no longer needs them, in Rust and in WGSL together).
 5. The GPU test of step 2.5 loses its dense array: keep the part that can still run (read back the scratch after one slice and compare the blitted slots).
 
-**Verify**: the same gates as step 2 (`snaps.sh step3`, `paths.sh step3`, tests on both adapters). Coverage bytes from the log line, for every case of the 44: at most `scratch + pages x page bytes + table`, where the pages hold at most 1.12 times the truly covered tiles plus 512 slots, rounded up, plus the 2 pages of hysteresis. For jetson at the app's fit view that must come out under 150,000,000 with 64-pixel tiles (before: 502,272,000); pic_programmer's board under its 180,817,920 and its schematic under 45,000,000; no case of the 44 above its base value. Write each number and its arithmetic.
+**Verify**: the same gates as step 2 (`snaps.sh step3`, `paths.sh step3`, tests on both adapters). Coverage bytes from the log line, for every case of the 44: `scratch + pages x page bytes + table`, where the pages hold the occupied tiles plus 512 slots, rounded up, plus at most the 2 pages of hysteresis. With 32-pixel tiles: jetson under 135,000,000 at every camera of the 44 and of step 1b (before: 502,272,000; step 1b computed 124,948,480 at 4x as the worst); pic_programmer's board under 45,000,000 (before 180,817,920) and its schematic under 30,000,000 (before 140,636,160); no case of the 44 above its base value. Write each number and its arithmetic.
 
 ### Step 4: Skip what has no tiles
 
@@ -280,6 +290,8 @@ On the MacBook: `~/kelvin-build/lane-cargo p014 test -p kelvin-render tiles` and
 - A STOP stops that step and the steps that build on it, not your report.
 
 ## Maintenance notes
+
+- Lead for a later plan, measured in step 1b with 32-pixel tiles: the share of occupied tiles whose texels are all one non-zero value is 11% on jetson at the app's fit view (8,656 of 75,804), 34% at 4x (29,638 of 88,230) and 83% at 32x (33,984 of 40,872). Tiles of one value could share one slot per value; the working zoom would then hold a fraction of its atlas. It needs the GPU to say which tiles are uniform (a reduction and a readback), copy-on-write for the in-place path, and the same pixel gate.
 
 - Scenes with at most four visible layers held one slice before; they now hold the scratch plus their tiles. Record the numbers of the smallest case you measure.
 - The `lit` array can move into the same store later (a highlighted layer's tiles are a subset of its coverage tiles). Not in this plan.

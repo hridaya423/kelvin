@@ -556,14 +556,16 @@ impl BoardScene {
     }
 
     fn insert_runs(&mut self, runs: &mut [Painted]) {
-        let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+        let capacity: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let mut inserts: Vec<Insert> = Vec::with_capacity(capacity);
         let mut last: Option<((i32, Paint), LayerId)> = None;
-        for run in runs.iter_mut() {
+        let run_prims: Vec<Vec<PaintedPrim>> = runs.iter_mut().map(|run| std::mem::take(&mut run.prims)).collect();
+        for (run, prims) in runs.iter().zip(run_prims) {
             if let Some(b) = run.bounds {
                 self.bounds = Some(join_bounds(self.bounds, b));
             }
             let mut images = run.images.iter().peekable();
-            for (k, prim) in run.prims.iter().enumerate() {
+            for (k, prim) in prims.iter().enumerate() {
                 let tint = u32::from(prim.paint.net_color);
                 let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
                 let layer = match last {
@@ -577,8 +579,6 @@ impl BoardScene {
                 let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
                 inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
-            drop(images);
-            run.prims = Vec::new();
         }
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);

@@ -26,6 +26,45 @@ Findings so far (all unverified until counted on a quiet run):
 - 4,748 triangulations and 4,873 `simplify_union` calls (the partition of every fill into cells runs about 196 Clipper intersections and unions per fill).
 - `zone.fill_selected`, `zone.fill_dirty`, `zone.fill` clone the whole `Board` first and the subset fill builds whole-board connectivity, bounding boxes and rule parts every time (see the stage rows once profile 2 runs).
 
+## Profile 2 (jetson, quiet PC, 6 foreign rustc; stage rows)
+
+Untraced `zones-digest jetson` on this PC: 3.1 to 8.1 s over runs depending on load (the brief's 3.1 to 4.2 s is the quiet floor); the trace's own report costs about 1.5 s of the 6.2 s the command prints (it prints 5,500 rows), so use the `wall` of the trace line, 4.0 to 4.5 s.
+
+| stage | seconds |
+| --- | ---: |
+| first_pass (critical path: job z105 on In2.Cu, 1.79 s) | 1.99 |
+| refill (wave 0 0.95 to 1.36, wave 1 0.52) | 1.47 to 1.91 |
+| teardrops (`update_teardrops`, before the fill) | 0.24 to 0.26 |
+| reevaluate_flashing | 0.10 |
+| outside_board | 0.07 to 0.08 |
+| island_map | 0.06 to 0.09 |
+| island_refresh | 0.02 to 0.03 |
+| rule_parts | 0.02 |
+| rules_load, connectivity_build (inside teardrops), conditional_flashing | under 0.01 |
+
+Job z105 In2.Cu (1.79 s): item clearances 0.63 (union of 251,032 vertices 0.55; the 657 knockout chunks sum to 0.55 s of thread time but run side by side), prune 0.57, inflate 0.20, triangulation 0.14, fracture and connect 0.09, rings, extents and holes 0.06. Refill wave 0 for z105: 0.77 (the prune inflate of 99,026 vertices 0.62). Total traced op time 13.1 s (nested ops counted twice) against 4.0 s wall; mean concurrency 3.38 ops (15 % of the time at 0 ops, 24 % at 1, 27 % at 2).
+
+Verdicts on the leads:
+- Zone 105 on the inner layer dominates through the union, inflate and prune: confirmed (the chain above; each of its Clipper calls takes the output of the one before).
+- `execute_tree` without simplify is the fast path: the fill calls `inflate(..., simplify = true)` where KiCad does; not changeable (the output differs).
+- The fill commands clone the whole board first: confirmed (`zone_fill`, `fill_selected`, `fill_dirty`); cost not yet measured.
+- A whole refill under 0.4 s: not reachable by exact means on this structure. The first pass is one dependent chain of about 14 Clipper sweeps (z105: 1.8 s), then two refill waves with barriers (1.5 to 1.9 s), then 0.6 s of serial passes. A split of one sweep into strips or clusters is not provably the same output: the intersection point of two edges is clamped to the scanbeam where rounding detects the crossing, and the beams of a strip or cluster differ from the beams of the whole input (a vertex can move by 1 nm). The floor and what sets it are in "Floor".
+
+## Memo of the heavy stages (commits 2 to 4)
+
+`geom/memo.rs` (generic store keyed by a 128-bit digest of the input vertices, cost-aware eviction, 192 MB budget, off until a fill command or the app turns it on: `set_fill_memo_enabled`; the CLI jobs leave it off) and `pcb/zone_fill/memo.rs`. A hit returns what the same call returned for exactly the same input polygons, so the output is the same by construction; the digest covers every vertex, the vertex order, the closed flag and the width of each chain, and a polygon set with arcs is never memoized. Memoized: the union of the clearance holes and of the different-net clearances (`holes.simplify()`), the inflate of a higher-priority fill (first pass: `inflate_with_linked_holes`; refill: `inflate`), the whole back half of a polygon-fill zone layer (from the spoke test to the final fracture, keyed by the fill after the thermal knockouts, the unioned holes, the zone clearances, the spokes, the thermal pad holes, the same-net higher-priority outlines, the smoothed outline and the extents, plus min thickness, max error and the iterative flag), the refill of a polygon-fill zone layer, and `cache_triangulation` (keyed by the polygon set and the two flags). Hatch zones are not memoized (their back half reads more of the board).
+
+`xtask zones-incremental [filter]` (jetson, PC, 7 foreign rustc, the cold digest equals the baseline `e8309666b62c8fe1` in every run):
+
+| run | seconds |
+| --- | ---: |
+| cold fill (memo on, empty) | 3.06 to 4.07 |
+| the same board again | 0.92 to 1.39 (memo hits 137 of 137) |
+| fill after moving one track, memo warm from the unedited fill | 1.2 to 2.2, equal to the whole refill of the edited board in 3 of 3 edits |
+| whole refill of the same edited board, memo cleared | 4.9 to 8.2 (loaded) |
+
+Memo size after the cold fill: 113 entries, 76.6 MB. Warm floor by stage (the same board again, 1.13 s): first_pass 0.30, refill 0.26, teardrops 0.23, flashing 0.14, outside_board 0.08, island passes 0.09, rule parts 0.03.
+
 ## Next
 
 1. Profile 2 with stage (`scope`) rows: fixed costs of a subset fill, teardrops, connectivity, island passes.

@@ -339,3 +339,26 @@ Machine: the MacBook (loaded by other lanes), `tools/mem/mcp_session.py`. Live h
 Finding: nothing of the painter, the render scene or the pick tables is alive (stacks containing `kelvin_render`, `pick`, `snap`, `hit`: 0.0 MB). What is alive after a check is the DRC scene that `prepare_check` builds in the background after every open and every edit (`ax::scene`, held by `Engine::ax_cache`): `RunCaches` (silk text shapes about 190 MB scaled, zone R-trees about 45 to 120 MB, zone segments 22 MB), a second `Board` handle, the connectivity data carried to the next scene, and, right after an edit, the old and the new scene together (1,159 MB).
 
 Cut tried (this commit): `RunCaches::clear()` after the session has been idle for 30 s (`ax::scene::release_when_idle`, a thread that holds a `Weak` of the slots and checks every 5 s). The caches are keyed by content and rebuilt lazily for the region that the next check reads, so the next check is correct; test `the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees`.
+
+### Item 4, second session run with the idle release (Mac, same driver, a build of `81a8e2839`)
+
+| Step | Live heap | Resident | Time |
+| --- | ---: | ---: | ---: |
+| started | 785.3 MB | 1,102 MB | |
+| after `open` (the background scene is still being built) | 1,215.5 MB | 1,636 MB | 11.2 s |
+| after `check` of the board | 1,005.9 MB | 2,064 MB | 35.4 s |
+| after `edit` | 1,013.1 MB | 2,136 MB | 0.07 s |
+| `check` of the moved part (scene already built in the background) | 1,013.1 MB | 2,136 MB | 0.00 s |
+| after `save` | 1,023.1 MB | 2,300 MB | 5.8 s |
+| 45 s idle (caches released) | 948.1 MB | 1,966 MB | |
+| `edit` and `check` of the part after the idle | 1,049.2 MB | 2,073 MB | 2.7 s |
+| 45 s idle again | 981.5 MB | 2,078 MB | |
+
+The Mac was loaded by other lanes, so the readings of the first and the second run differ by 100 to 400 MB at the same step; read the trend, not the digit.
+
+Verdict:
+- The idle release frees 75 MB of about 1,020 MB (7 %) and costs 2.7 s on the first check after it (it was 0.00 s with warm caches). That is a bad trade on its own, and it is kept only because the next row below is not done: the silk hits (`SilkHits`, 83 MB of the 378 MB sampled census at idle, about 215 MB after scaling) are still held by the scene, as are the board model (parse sites 100 MB sampled, about 260 MB scaled) and the DRC R-trees (about 170 MB scaled).
+- The heap at idle is about 950 MB against the target of 100 MB. The model and the scene are the two holders. The model is the compact-board-model plan. The scene is the speed design of the check lane: `prepare_check` runs a whole-board DRC (35 to 47 s of CPU on the Mac) in the background after every open and every edit so that the next `check` returns at once.
+- Decision for the orchestrator (not mine to make: it trades the 0.00 s check for memory): build the scene on the first `check` of a session instead of at `open`. A session that never checks then holds the model and the connectivity only (the first run's `started` row, 606 MB, was the model plus a scene in progress). The cost is the first `check`, 35 s once, as in `kelvin pcb drc`.
+
+One-shot commands (Mac, `tools/mem/peak_rss.py`, peak resident from `getrusage`): `pcb drc` 987 MB in 23.9 s, `pcb export svg` 402 MB in 1.9 s, `pcb export gerbers` 452 MB in 7.4 s, all on jetson. The load of jetson into the model costs about 400 MB resident before any command work, against the target of 150 MB at open.

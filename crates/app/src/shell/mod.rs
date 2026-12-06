@@ -2711,6 +2711,7 @@ pub fn frame_drawn(s: &mut State) {
         eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
         kelvin_engine::trace::mark("first full frame");
     }
+    let _ = std::thread::Builder::new().name("cache write".into()).spawn(kelvin_engine::cache::write_pending);
 }
 
 fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {

@@ -303,17 +303,24 @@ pub fn cache_zone_triangulations(board: &Board) {
 
 pub fn cache_zone_triangulations_with(board: &Board, cache: Option<crate::cache::Cache>) {
     let jobs = zone_layer_jobs(board);
-    let stored = cache.filter(|_| !all_cached(board, &jobs)).and_then(|cache| stored_triangulations(board, &jobs, cache));
-    largest_first(board, &jobs, |zi, layer| {
-        zone_layer_items(board, zi, layer);
+    with_stored_triangulations(board, &jobs, cache, || {
+        largest_first(board, &jobs, |zi, layer| {
+            zone_layer_items(board, zi, layer);
+        });
     });
+}
+
+fn with_stored_triangulations<T>(board: &Board, jobs: &[(usize, PcbLayerId)], cache: Option<crate::cache::Cache>, work: impl FnOnce() -> T) -> T {
+    let stored = cache.filter(|_| !all_cached(board, jobs)).and_then(|cache| stored_triangulations(board, jobs, cache));
+    let result = work();
     if let Some((cache, key)) = stored {
-        let cache_map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
-        let fills: Vec<Option<Arc<ShapePolySet>>> = jobs.iter().map(|job| cache_map.get(job).map(|entry| entry.1.clone()).filter(|poly| poly.is_triangulation_up_to_date())).collect();
+        let map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+        let fills: Vec<Option<Arc<ShapePolySet>>> = jobs.iter().map(|job| map.get(job).map(|entry| entry.1.clone()).filter(|poly| poly.is_triangulation_up_to_date())).collect();
         if fills.iter().any(Option::is_some) {
             crate::cache::ktri::defer(cache, key, fills);
         }
     }
+    result
 }
 
 fn all_cached(board: &Board, jobs: &[(usize, PcbLayerId)]) -> bool {
@@ -459,7 +466,7 @@ impl ConnectivityAlgo {
             self.mark_net_as_dirty(zone.net);
         }
         let jobs = zone_layer_jobs(board);
-        let (slots, zone_layers) = rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs));
+        let (slots, zone_layers) = with_stored_triangulations(board, &jobs, crate::cache::Cache::open(), || rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs)));
         for (slots, zitems) in slots.into_iter().zip(zone_layers) {
             assert_eq!(slots.len(), zitems.len(), "a zone layer has one item for each outline of its fill");
             for (id, zitem) in slots.zip(zitems) {

@@ -71,5 +71,6 @@ fn main() {
     };
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
+    kelvin_engine::cache::write_pending();
     std::process::exit(outcome.code);
 }

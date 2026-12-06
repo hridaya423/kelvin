@@ -574,3 +574,43 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
+
+#[cfg(feature = "kernel-diff")]
+pub fn kernel_diff(rest: &[&str]) -> ExitCode {
+    use kelvin_engine::geom::kernel_diff as diff;
+    diff::turn_on();
+    memo_from_env();
+    let (mut boards, mut failed) = (0, false);
+    for (path, shown) in zone_boards(rest.first().copied()) {
+        let mut board = match read_board(&path) {
+            Ok(board) => board,
+            Err(e) => {
+                println!("{shown}: does not load: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let before = diff::report();
+        gate_fill(&mut board, &path);
+        let after = diff::report();
+        boards += 1;
+        println!(
+            "{shown}: {} boolean calls, {} offset calls, {} different",
+            after.boolean_calls - before.boolean_calls,
+            after.offset_calls - before.offset_calls,
+            after.mismatches - before.mismatches
+        );
+    }
+    let report = diff::report();
+    for case in &report.first_mismatches {
+        println!("different: {case}");
+    }
+    println!("{boards} boards, {} boolean calls, {} offset calls, {} different", report.boolean_calls, report.offset_calls, report.mismatches);
+    if failed || report.mismatches > 0 || report.boolean_calls + report.offset_calls == 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(not(feature = "kernel-diff"))]
+pub fn kernel_diff(_rest: &[&str]) -> ExitCode {
+    eprintln!("kernel-diff needs the build `cargo run -q --bin xtask --features kernel-diff -- kernel-diff`");
+    ExitCode::FAILURE
+}

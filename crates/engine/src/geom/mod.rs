@@ -4,6 +4,13 @@ pub mod box2;
 pub mod box2_minmax;
 pub mod circle;
 pub mod clipper;
+#[cfg(any(test, feature = "kernel-oracle"))]
+#[allow(dead_code)]
+pub mod clipper_oracle;
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub mod kernel_diff;
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub mod kernel_fuzz;
 pub mod convert_basic_shapes_to_polygon;
 pub mod convex_hull;
 pub mod corner_operations;

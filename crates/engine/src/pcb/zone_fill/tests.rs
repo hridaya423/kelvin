@@ -183,4 +183,19 @@ mod incremental {
         assert!(hits > 0);
         assert!(memo.size().1 <= memo.budget());
     }
+    #[cfg(feature = "kernel-oracle")]
+    #[test]
+    fn the_oracle_kernel_agrees_on_every_clipper_call_of_a_fill() {
+        use crate::geom::kernel_diff;
+        kernel_diff::turn_on();
+        let before = kernel_diff::report();
+        for name in ["zone_filler", "notched_zones", "teardrop_qfn_thermal_pad_zone"] {
+            let path = board_path(name);
+            let mut board = load(&path);
+            fill_with(&mut board, &path, None);
+        }
+        let after = kernel_diff::report();
+        assert!(after.boolean_calls > before.boolean_calls && after.offset_calls > before.offset_calls);
+        assert_eq!(after.mismatches, before.mismatches, "{:?}", after.first_mismatches);
+    }
 }

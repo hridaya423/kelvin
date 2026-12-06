@@ -90,6 +90,7 @@ mod rule_editor;
 mod vcs;
 mod text_vars;
 mod sync;
+mod kernel_fuzz;
 mod zones;
 mod api;
 
@@ -267,6 +268,8 @@ fn run() -> ExitCode {
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
         ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
+        ["kernel-diff", rest @ ..] if rest.len() <= 1 => zones::kernel_diff(rest),
+        ["kernel-fuzz", rest @ ..] if rest.len() <= 2 => kernel_fuzz::run(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["sync-edit", rest @ ..] if rest.len() <= 1 => sync::edit_compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),

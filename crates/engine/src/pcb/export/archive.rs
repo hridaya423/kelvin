@@ -22,6 +22,22 @@ fn dos_time(time: &DateTime) -> (u16, u16) {
 
 const DEFLATE_CHUNK: usize = 1 << 20;
 
+fn deflate_chunk(chunk: &[u8], flush: FlushCompress) -> Vec<u8> {
+    let mut compressor = Compress::new(Compression::default(), false);
+    let mut out: Vec<u8> = Vec::with_capacity(chunk.len() / 2 + 64);
+    let mut input: &[u8] = chunk;
+    loop {
+        let before = compressor.total_in();
+        let status = compressor.compress_vec(input, &mut out, flush).expect("deflate of a memory buffer");
+        input = &input[(compressor.total_in() - before) as usize..];
+        if status == Status::StreamEnd || (input.is_empty() && out.len() < out.capacity()) {
+            break;
+        }
+        out.reserve(chunk.len() / 4 + 64);
+    }
+    out
+}
+
 fn deflate_entry(data: &[u8]) -> Vec<u8> {
     if data.len() <= 2 * DEFLATE_CHUNK {
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
@@ -33,28 +49,12 @@ fn deflate_entry(data: &[u8]) -> Vec<u8> {
     let pieces: Vec<Vec<u8>> = chunks
         .par_iter()
         .enumerate()
-        .map(|(index, chunk)| {
-            let mut compressor = Compress::new(Compression::default(), false);
-            let mut out: Vec<u8> = Vec::with_capacity(chunk.len() / 2 + 64);
-            let flush = if index == last { FlushCompress::Finish } else { FlushCompress::Sync };
-            let mut input: &[u8] = chunk;
-            loop {
-                let before = compressor.total_in();
-                let status = compressor.compress_vec(input, &mut out, flush).expect("deflate of a memory buffer");
-                input = &input[(compressor.total_in() - before) as usize..];
-                if status == Status::StreamEnd || (input.is_empty() && out.len() < out.capacity()) {
-                    break;
-                }
-                out.reserve(chunk.len() / 4 + 64);
-            }
-            out
-        })
+        .map(|(index, chunk)| deflate_chunk(chunk, if index == last { FlushCompress::Finish } else { FlushCompress::Sync }))
         .collect();
     pieces.concat()
 }
 
 pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
-    let (clock, date) = dos_time(time);
     let packed: Vec<(Vec<u8>, u32)> = entries
         .par_iter()
         .map(|(name, data)| {
@@ -66,9 +66,34 @@ pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
             (deflate_entry(data), crc.sum())
         })
         .collect();
+    let sizes: Vec<(&str, usize)> = entries.iter().map(|(name, data)| (*name, data.len())).collect();
+    assemble_zip(&sizes, &packed, time)
+}
+
+pub fn zip_stream(name: &str, time: &DateTime, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> Vec<u8> {
+    let mut crc = Crc::new();
+    let mut size = 0usize;
+    let mut queue = std::collections::VecDeque::new();
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    let in_flight = 2 * rayon::current_num_threads();
+    produce(&mut |chunk: Vec<u8>| {
+        crc.update(&chunk);
+        size += chunk.len();
+        queue.push_back(crate::threads::pooled(move || deflate_chunk(&chunk, FlushCompress::Sync)));
+        while queue.len() > in_flight {
+            pieces.push(queue.pop_front().expect("a queued chunk").wait());
+        }
+    });
+    pieces.extend(queue.into_iter().map(crate::threads::Pending::wait));
+    pieces.push(deflate_chunk(&[], FlushCompress::Finish));
+    assemble_zip(&[(name, size)], &[(pieces.concat(), crc.sum())], time)
+}
+
+fn assemble_zip(entries: &[(&str, usize)], packed: &[(Vec<u8>, u32)], time: &DateTime) -> Vec<u8> {
+    let (clock, date) = dos_time(time);
     let mut out = Vec::new();
     let mut central = Vec::new();
-    for ((name, data), (compressed, crc)) in entries.iter().zip(&packed) {
+    for ((name, size), (compressed, crc)) in entries.iter().zip(packed) {
         let directory = name.ends_with('/');
         let offset = out.len() as u32;
         let common = |buffer: &mut Vec<u8>| {
@@ -79,7 +104,7 @@ pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
             buffer.extend_from_slice(&date.to_le_bytes());
             buffer.extend_from_slice(&crc.to_le_bytes());
             buffer.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-            buffer.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            buffer.extend_from_slice(&(*size as u32).to_le_bytes());
             buffer.extend_from_slice(&(name.len() as u16).to_le_bytes());
             buffer.extend_from_slice(&0u16.to_le_bytes());
         };
@@ -251,5 +276,15 @@ mod deflate_tests {
         assert_eq!(entries.len(), 3);
         assert!(entries[1].1 == data);
         assert_eq!(entries[2].1, b"x");
+        let streamed = zip_stream("file.xml", &time, |sink| {
+            for piece in data.chunks(300_001) {
+                sink(piece.to_vec());
+            }
+        });
+        let entries = unzip(&streamed).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].1 == data);
+        let empty = unzip(&zip_stream("e", &time, |_| {})).unwrap();
+        assert!(empty[0].1.is_empty());
     }
 }

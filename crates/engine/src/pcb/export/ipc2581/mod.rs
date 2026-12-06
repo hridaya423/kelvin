@@ -341,6 +341,10 @@ impl Ipc2581Xml {
     pub fn text(&self) -> String {
         self.doc.save(self.root)
     }
+
+    pub fn save_chunks(&self, sink: &mut dyn FnMut(Vec<u8>)) {
+        self.doc.save_chunks(self.root, sink);
+    }
 }
 
 pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (Ipc2581Xml, Reporter) {

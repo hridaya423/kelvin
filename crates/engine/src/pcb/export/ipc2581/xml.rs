@@ -6,6 +6,21 @@ use std::collections::HashMap;
 const NONE: u32 = u32::MAX;
 const PAGE_BITS: u32 = 16;
 const VALUE_PAGE_BITS: u32 = 20;
+const CHUNK: usize = 1 << 20;
+
+struct Chunker<'a> {
+    buf: String,
+    sink: &'a mut dyn FnMut(Vec<u8>),
+}
+
+impl Chunker<'_> {
+    fn flush_if_full(&mut self) {
+        if self.buf.len() >= CHUNK {
+            let full = std::mem::replace(&mut self.buf, String::with_capacity(CHUNK + 4096));
+            (self.sink)(full.into_bytes());
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeId(u32);
@@ -242,80 +257,69 @@ impl XmlDoc {
     }
 
     pub fn save(&self, root: NodeId) -> String {
-        const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-        let mut out = String::with_capacity(HEADER.len() + self.node_len(root, 0) + 1);
-        out.push_str(HEADER);
+        let mut out = Vec::new();
+        self.save_chunks(root, &mut |chunk| out.extend_from_slice(&chunk));
+        String::from_utf8(out).expect("the XML is UTF-8")
+    }
+
+    pub fn save_chunks(&self, root: NodeId, sink: &mut dyn FnMut(Vec<u8>)) {
+        let mut out = Chunker { buf: String::with_capacity(CHUNK + 4096), sink };
+        out.buf.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         self.output_node(&mut out, root, 0);
-        out.push('\n');
-        out
+        out.buf.push('\n');
+        let rest = std::mem::take(&mut out.buf);
+        (out.sink)(rest.into_bytes());
     }
 
-    fn node_len(&self, node: NodeId, indent: usize) -> usize {
-        let name = self.name(node).len();
-        let mut len = 1 + name;
-        for (attribute, value) in self.node_attributes(node) {
-            len += attribute.len() + 4 + value.chars().map(escaped_len).sum::<usize>();
-        }
-        if !self.has_children(node) {
-            return len + 2;
-        }
-        len += 1;
-        for child in self.children(node) {
-            len += match self.node(child).run {
-                NONE => 1 + indent + 2 + self.node_len(child, indent + 2),
-                run => self.runs[run as usize].points.len() * (indent + 2 + 48),
-            };
-        }
-        len + 1 + indent + 3 + name
-    }
-
-    fn output_node(&self, out: &mut String, node: NodeId, indent: usize) {
-        out.push('<');
-        out.push_str(self.name(node));
+    fn output_node(&self, out: &mut Chunker, node: NodeId, indent: usize) {
+        out.buf.push('<');
+        out.buf.push_str(self.name(node));
         for (name, value) in self.node_attributes(node) {
-            out.push(' ');
-            out.push_str(name);
-            out.push_str("=\"");
-            escape(out, value);
-            out.push('"');
+            out.buf.push(' ');
+            out.buf.push_str(name);
+            out.buf.push_str("=\"");
+            escape(&mut out.buf, value);
+            out.buf.push('"');
         }
         if !self.has_children(node) {
-            out.push_str("/>");
+            out.buf.push_str("/>");
             return;
         }
-        out.push('>');
+        out.buf.push('>');
         for child in self.children(node) {
             match self.node(child).run {
                 NONE => {
-                    indentation(out, indent + 2);
+                    indentation(&mut out.buf, indent + 2);
                     self.output_node(out, child, indent + 2);
                 }
                 run => self.output_run(out, self.name(child), &self.runs[run as usize], indent + 2),
             }
+            out.flush_if_full();
         }
-        indentation(out, indent);
-        out.push_str("</");
-        out.push_str(self.name(node));
-        out.push('>');
+        indentation(&mut out.buf, indent);
+        out.buf.push_str("</");
+        out.buf.push_str(self.name(node));
+        out.buf.push('>');
     }
 }
 
 impl XmlDoc {
-    fn output_run(&self, out: &mut String, name: &str, run: &PointRun, indent: usize) {
+    fn output_run(&self, out: &mut Chunker, name: &str, run: &PointRun, indent: usize) {
         let (x_name, y_name) = (&self.names[run.x_name as usize], &self.names[run.y_name as usize]);
         for &[x, y] in &run.points {
-            indentation(out, indent);
-            out.push('<');
-            out.push_str(name);
-            out.push(' ');
-            out.push_str(x_name);
-            out.push_str("=\"");
-            super::write_float_val(out, run.scale * x as f64, run.sigfig);
-            out.push_str("\" ");
-            out.push_str(y_name);
-            out.push_str("=\"");
-            super::write_float_val(out, -run.scale * y as f64, run.sigfig);
-            out.push_str("\"/>");
+            indentation(&mut out.buf, indent);
+            out.buf.push('<');
+            out.buf.push_str(name);
+            out.buf.push(' ');
+            out.buf.push_str(x_name);
+            out.buf.push_str("=\"");
+            super::write_float_val(&mut out.buf, run.scale * x as f64, run.sigfig);
+            out.buf.push_str("\" ");
+            out.buf.push_str(y_name);
+            out.buf.push_str("=\"");
+            super::write_float_val(&mut out.buf, -run.scale * y as f64, run.sigfig);
+            out.buf.push_str("\"/>");
+            out.flush_if_full();
         }
     }
 }
@@ -323,15 +327,6 @@ impl XmlDoc {
 fn indentation(out: &mut String, indent: usize) {
     out.push('\n');
     out.extend(std::iter::repeat_n(' ', indent));
-}
-
-fn escaped_len(c: char) -> usize {
-    match c {
-        '<' | '>' => 4,
-        '&' | '\t' | '\n' | '\r' => 5,
-        '"' => 6,
-        c => c.len_utf8(),
-    }
 }
 
 fn escape(out: &mut String, value: &str) {

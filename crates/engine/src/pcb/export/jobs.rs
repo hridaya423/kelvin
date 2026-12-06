@@ -237,6 +237,18 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if bom_rev.is_empty() { setting("sch_revision") } else { bom_rev }
 }
 
+fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = fs::File::create(path)?;
+    let mut result = Ok(());
+    produce(&mut |chunk| {
+        if result.is_ok() {
+            result = file.write_all(&chunk);
+        }
+    });
+    result
+}
+
 fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     crate::stage_trace::stage("start");
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
@@ -264,18 +276,17 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     crate::stage_trace::stage("write_ipc2581 (doc built)");
     drop(connectivity);
     drop(board);
-    let xml = xml.text();
-    crate::stage_trace::stage("xml text");
     reporter.messages.extend(messages.messages);
-    let bytes = if job.compress {
+    let written = if job.compress {
         let entry = out_path.with_extension("xml");
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        archive::zip(&[(&entry_name, xml.as_bytes())], &now)
+        let bytes = archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink));
+        fs::write(&out_path, bytes).is_ok()
     } else {
-        xml.into_bytes()
+        write_chunks(&out_path, |sink| xml.save_chunks(sink)).is_ok()
     };
-    crate::stage_trace::stage("zip");
-    if fs::write(&out_path, bytes).is_err() {
+    crate::stage_trace::stage("xml written");
+    if !written {
         reporter.report(
             format!(
                 "Error generating IPC-2581 file '{}'.\nFailed to rename temporary file '{}.",

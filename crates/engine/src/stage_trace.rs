@@ -13,3 +13,15 @@ pub fn stage(name: &str) {
     *last = Some(now);
     eprintln!("stage {name}: {since:.1} ms");
 }
+
+static SLOTS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+
+pub fn add(slot: usize, since: Instant) {
+    SLOTS[slot].fetch_add(since.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn show(slot: usize, name: &str) {
+    if std::env::var_os("KELVIN_STAGES").is_some() {
+        eprintln!("total {name}: {:.1} ms", SLOTS[slot].load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6);
+    }
+}

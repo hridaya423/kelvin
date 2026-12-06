@@ -1,9 +1,17 @@
+import os
+import sys
+
+CACHES = ()
+if getattr(sys, "pycache_prefix", None) and sys.implementation.cache_tag:
+    tagged = os.path.join(sys.pycache_prefix, sys.implementation.cache_tag)
+    CACHES = (sys.pycache_prefix, tagged)
+    sys.pycache_prefix = os.environ["PYTHONPYCACHEPREFIX"] = tagged
+
 import importlib.util
 import io
 import json
-import os
+import shutil
 import struct
-import sys
 import traceback
 
 LIMIT = 64 * 1024 * 1024
@@ -287,11 +295,22 @@ def offline():
     socket.getaddrinfo = refused
 
 
+def forget_cached(directory):
+    for folder in {os.path.abspath(directory), os.path.realpath(directory)}:
+        if folder[1:2] == ":":
+            folder = folder[2:]
+        for cache in CACHES:
+            mirrored = os.path.join(cache, folder.lstrip(os.sep + (os.altsep or "")))
+            if mirrored.startswith(os.path.join(cache, "")):
+                shutil.rmtree(mirrored, ignore_errors=True)
+
+
 def load(directory, entry):
     inside = os.path.join(os.path.realpath(directory), "")
     for name, module in list(sys.modules.items()):
         if os.path.realpath(getattr(module, "__file__", None) or "/").startswith(inside):
             del sys.modules[name]
+    forget_cached(directory)
     path = os.path.join(directory, entry)
     spec = importlib.util.spec_from_file_location("kelvin_plugin", path)
     if spec is None:
@@ -326,7 +345,8 @@ def failure(directory, error):
 
 
 def main():
-    sys.dont_write_bytecode = True
+    if not CACHES:
+        sys.dont_write_bytecode = True
     if os.environ.get("KELVIN_OFFLINE") == "1":
         offline()
     directory = sys.argv[1]

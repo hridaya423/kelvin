@@ -61,6 +61,7 @@ impl State {
     }
 
     fn agent_plugin(&mut self, session: u64, args: PluginArgs, out: Out, reply: &Sender<Result<Value, String>>) -> Result<(), String> {
+        self.native.watch.iter().for_each(super::watch::Watch::wake);
         let project = self.native.project.clone();
         let registry = Registry::new(project.as_deref());
         match args.action {

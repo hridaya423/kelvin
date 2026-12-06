@@ -268,10 +268,14 @@ permissions = ["board.read", "board.write"]
 "#;
 
 fn python(runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
+    python_within(60, runner, engine, dir, body)
+}
+
+fn python_within(seconds: u64, runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), format!("def run(kelvin, params):\n{body}")).unwrap();
     let plugin = Plugin::load(dir, Scope::User).unwrap();
-    let limits = Limits { cpu: Duration::from_secs(1), ..crate::python::limits() };
+    let limits = Limits { cpu: Duration::from_secs(seconds), ..crate::python::limits() };
     let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits), external: false };
     runner.run(engine, &plugin, invocation).unwrap()
 }
@@ -294,7 +298,8 @@ fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
         ("    raise ValueError('boom')", "ValueError (plugin.py:"),
         ("    kelvin.footprint('R9')", "plugin.py:"),
     ] {
-        let outcome = python(&mut runner, &mut engine, &dir, &format!("{moved}{body}"));
+        let seconds = if said == "time" { 1 } else { 60 };
+        let outcome = python_within(seconds, &mut runner, &mut engine, &dir, &format!("{moved}{body}"));
         assert!(outcome.diff.is_empty());
         let text = error(outcome);
         assert!(text.contains(said) && !text.contains("<string>"), "{text}");

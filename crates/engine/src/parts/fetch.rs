@@ -1,4 +1,6 @@
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
 use super::PartError;
@@ -48,8 +50,7 @@ impl Fetcher {
     }
 
     pub fn for_user() -> Fetcher {
-        let cache = Fetcher::default_cache().unwrap_or_else(|| std::env::temp_dir().join("kelvin-parts-cache"));
-        Fetcher::new(cache)
+        Fetcher::new(Fetcher::default_cache().unwrap_or_else(private_cache))
     }
 
     pub fn path_of(&self, key: &str) -> PathBuf {
@@ -95,6 +96,21 @@ impl Fetcher {
     }
 }
 
+fn private_cache() -> PathBuf {
+    static CACHE: LazyLock<PathBuf> = LazyLock::new(|| {
+        let process = std::process::id();
+        let seed = RandomState::new().hash_one(process);
+        let dir = std::env::temp_dir().join(format!("kelvin-parts-cache-{process}-{seed:016x}"));
+        #[cfg(unix)]
+        let made = std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir);
+        #[cfg(not(unix))]
+        let made = std::fs::create_dir(&dir);
+        let _ = made;
+        dir
+    });
+    CACHE.clone()
+}
+
 fn read_cached(path: &Path) -> Option<(Vec<u8>, SystemTime)> {
     let bytes = std::fs::read(path).ok()?;
     let modified = std::fs::metadata(path).and_then(|meta| meta.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
@@ -124,5 +140,22 @@ fn send(request: Request, what: &str) -> Result<Vec<u8>, PartError> {
         200..=299 => Ok(body),
         404 => Err(PartError::NotFound(what.to_string())),
         status => Err(network(format!("the server answered HTTP {status}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fallback_cache_belongs_to_this_process_alone() {
+        let dir = private_cache();
+        assert_eq!(dir, private_cache());
+        assert_ne!(dir, std::env::temp_dir().join("kelvin-parts-cache"));
+        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with(&format!("kelvin-parts-cache-{}-", std::process::id())));
+        assert!(dir.is_dir());
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&dir.metadata().unwrap().permissions()) & 0o777, 0o700);
+        std::fs::remove_dir(dir).unwrap();
     }
 }

@@ -35,6 +35,7 @@ impl State {
     }
 
     pub(super) fn open_plugin_form(&mut self, id: &str, tx: &mut Tx) {
+        self.native.watch.iter().for_each(super::watch::Watch::wake);
         self.close_assembly();
         let panel = super::Panel::of(&self.native, id, self.native.panel.as_ref().filter(|panel| panel.id == id));
         let first = panel.fields.iter().position(|field| field.param.kind != ParamKind::Bool).or_else(|| (!panel.fields.is_empty()).then_some(0));

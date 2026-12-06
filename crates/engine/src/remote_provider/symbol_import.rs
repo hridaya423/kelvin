@@ -33,12 +33,15 @@ pub struct FetchedAsset {
 pub type FetchHandler = Box<dyn Fn(&str) -> Result<FetchResponse, String>>;
 
 pub struct SymbolDownloadManager {
-    handler: FetchHandler,
+    handler: Option<FetchHandler>,
 }
 
-fn default_fetch_handler(url: &str) -> Result<FetchResponse, String> {
+const ASSET_LIMIT: u64 = 1 << 30;
+
+fn default_fetch(url: &str, declared_size: u64) -> Result<FetchResponse, String> {
     let headers = [("User-Agent".to_owned(), "KiCad-RemoteProvider/1.0".to_owned())];
-    let (status_code, received, payload) = get_with_headers(url, &headers, false)?;
+    let (status_code, received, within_limit) = get_with_headers(url, &headers, false, declared_size.min(ASSET_LIMIT))?;
+    let payload = within_limit.unwrap_or_default();
     let content_type = received.iter().find(|(name, _)| name == "content-type").map(|(_, value)| value.clone()).unwrap_or_default();
     Ok(FetchResponse { status_code, content_type, payload })
 }
@@ -57,13 +60,13 @@ fn validate_asset_url(provider: &RemoteProviderMetadata, url: &str) -> Result<()
 
 impl Default for SymbolDownloadManager {
     fn default() -> SymbolDownloadManager {
-        SymbolDownloadManager { handler: Box::new(default_fetch_handler) }
+        SymbolDownloadManager { handler: None }
     }
 }
 
 impl SymbolDownloadManager {
     pub fn with_handler(handler: FetchHandler) -> SymbolDownloadManager {
-        SymbolDownloadManager { handler }
+        SymbolDownloadManager { handler: Some(handler) }
     }
 
     pub fn download_and_verify(&self, provider: &RemoteProviderMetadata, asset: &PartAsset, remaining_budget: i64) -> Result<FetchedAsset, String> {
@@ -77,7 +80,10 @@ impl SymbolDownloadManager {
         if remaining_budget >= 0 && asset.size_bytes > remaining_budget {
             return Err("Remote asset exceeds the provider download limit.".to_owned());
         }
-        let response = (self.handler)(&asset.download_url)?;
+        let response = match &self.handler {
+            Some(handler) => handler(&asset.download_url),
+            None => default_fetch(&asset.download_url, asset.size_bytes as u64),
+        }?;
         if !(200..300).contains(&response.status_code) {
             return Err(format!("Remote download failed with HTTP {}.", response.status_code));
         }

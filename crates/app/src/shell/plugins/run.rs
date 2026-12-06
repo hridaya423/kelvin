@@ -68,6 +68,7 @@ impl State {
     }
 
     pub(super) fn run_session(&mut self, session: Session, origin: Origin, title: String, author: String) {
+        self.native.watch.iter().for_each(super::watch::Watch::wake);
         if let (Origin::User { .. }, Some(panel)) = (&origin, self.native.panel.as_mut()) {
             panel.said = None;
             panel.listing = None;

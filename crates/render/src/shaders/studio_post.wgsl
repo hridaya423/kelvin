@@ -40,18 +40,21 @@ fn view_position(px: vec2<f32>, d: f32) -> vec3<f32> {
     return p.xyz / p.w;
 }
 
+const AO_STEP: i32 = 2;
+
 @fragment
 fn fs_ssao(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let px = vec2<i32>(pos.xy);
+    let px = vec2<i32>(pos.xy) * AO_STEP;
     let d = depth_at(px);
     if d >= 1.0 {
         return vec4<f32>(1.0);
     }
-    let p = view_position(pos.xy, d);
-    let right = view_position(pos.xy + vec2<f32>(1.0, 0.0), depth_at(px + vec2<i32>(1, 0)));
-    let left = view_position(pos.xy - vec2<f32>(1.0, 0.0), depth_at(px - vec2<i32>(1, 0)));
-    let down = view_position(pos.xy + vec2<f32>(0.0, 1.0), depth_at(px + vec2<i32>(0, 1)));
-    let up = view_position(pos.xy - vec2<f32>(0.0, 1.0), depth_at(px - vec2<i32>(0, 1)));
+    let at = vec2<f32>(px) + 0.5;
+    let p = view_position(at, d);
+    let right = view_position(at + vec2<f32>(1.0, 0.0), depth_at(px + vec2<i32>(1, 0)));
+    let left = view_position(at - vec2<f32>(1.0, 0.0), depth_at(px - vec2<i32>(1, 0)));
+    let down = view_position(at + vec2<f32>(0.0, 1.0), depth_at(px + vec2<i32>(0, 1)));
+    let up = view_position(at - vec2<f32>(0.0, 1.0), depth_at(px - vec2<i32>(0, 1)));
     let dx = select(p - left, right - p, abs(right.z - p.z) < abs(p.z - left.z));
     let dy = select(p - up, down - p, abs(down.z - p.z) < abs(p.z - up.z));
     var n = normalize(cross(dy, dx));
@@ -114,20 +117,27 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
 }
 
+fn tap_shares(odd: i32) -> vec4<f32> {
+    return select(vec4<f32>(1.0, 1.0, 1.0, 0.0), vec4<f32>(0.5, 1.0, 1.0, 0.5), odd == 1);
+}
+
 fn blurred_ao(px: vec2<i32>, centre_depth: f32) -> f32 {
     var sum = 0.0;
     var weight = 0.0;
-    let size = vec2<i32>(post.size.xy);
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let at = clamp(px + vec2<i32>(x, y) * 2, vec2<i32>(0), size - 1);
-            let d = depth_at(at);
-            let w = 1.0 / (1.0 + abs(d - centre_depth) * 4000.0);
+    let size = vec2<i32>(textureDimensions(ao_texture));
+    let base = px / AO_STEP;
+    let across = tap_shares(px.x - base.x * AO_STEP);
+    let down = tap_shares(px.y - base.y * AO_STEP);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let at = clamp(base + vec2<i32>(x - 1, y - 1), vec2<i32>(0), size - 1);
+            let d = depth_at(at * AO_STEP);
+            let w = across[x] * down[y] / (1.0 + abs(d - centre_depth) * 4000.0);
             sum += textureLoad(ao_texture, at, 0).r * w;
             weight += w;
         }
     }
-    return sum / max(weight, 1e-4);
+    return sum / max(weight, 1e-6);
 }
 
 fn ground_shadow(pos: vec2<f32>) -> f32 {

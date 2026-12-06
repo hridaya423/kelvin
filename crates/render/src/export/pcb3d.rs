@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -291,9 +292,9 @@ pub fn pcb3d(input: &Input, options: &Options, reporter: &mut Reporter) -> Resul
     let board = if options.synthesize {
         let (board, made) = synth::with_stand_ins(input.board, &mut cache).map_err(written)?;
         summary.synthesized = made.iter().filter(|part| options.include_dnp || !board.footprints[part.footprint].is_dnp()).count();
-        board
+        Cow::Owned(board)
     } else {
-        input.board.clone()
+        Cow::Borrowed(input.board)
     };
     let bounds = frame(&board);
     let top_left = [f64::from(bounds.left()) / 1e6 - SVG_MARGIN_MM, f64::from(bounds.top()) / 1e6 - SVG_MARGIN_MM];

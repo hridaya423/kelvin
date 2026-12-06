@@ -477,7 +477,8 @@ impl Studio {
             hdr_multisampled: make("studio hdr multisampled", SAMPLES, HDR, attachment),
             hdr: make("studio hdr", 1, HDR, attachment | binding),
             depth: make("studio depth", SAMPLES, DEPTH, attachment | binding),
-            ao: make("studio ao", 1, wgpu::TextureFormat::R8Unorm, attachment | binding),
+            ao: texture(device, TextureSpec { label: "studio ao", size: (size.0.div_ceil(2), size.1.div_ceil(2)), layers: 1, mips: 1, samples: 1, format: wgpu::TextureFormat::R8Unorm, usage: attachment | binding })
+                .create_view(&Default::default()),
         });
         self.groups = None;
     }

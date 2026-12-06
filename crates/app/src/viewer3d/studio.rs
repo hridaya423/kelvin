@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
+use kelvin_engine::pcb::layer::{PcbLayerId, B_MASK, B_SILKS, F_MASK, F_SILKS};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PLOT_SETTINGS, LayerFlags};
 use kelvin_engine::project::user_settings_dir;
-use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
@@ -70,19 +70,18 @@ pub fn at_start() -> Look {
     user_settings_dir().map_or_else(Look::default, |dir| load(&dir))
 }
 
-const AS_MADE: [i32; 4] = [LAYER_3D_SOLDERMASK_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SILKSCREEN_BOTTOM];
+const AS_MADE: [(i32, PcbLayerId); 4] = [(LAYER_3D_SOLDERMASK_TOP, F_MASK), (LAYER_3D_SOLDERMASK_BOTTOM, B_MASK), (LAYER_3D_SILKSCREEN_TOP, F_SILKS), (LAYER_3D_SILKSCREEN_BOTTOM, B_SILKS)];
 
-pub(super) fn as_made_settings(adapter: &BoardAdapter) -> Option<(Eda3dViewerSettings, LayerFlags)> {
+pub(super) fn as_made_settings(adapter: &BoardAdapter) -> Option<(Vec<PcbLayerId>, LayerFlags)> {
     let mut visible = adapter.visible_layers();
-    if adapter.cfg.current_layer_preset != FOLLOW_PLOT_SETTINGS || AS_MADE.iter().all(|layer| visible.test(*layer)) {
+    let missing: Vec<PcbLayerId> = AS_MADE.iter().filter(|(flag, _)| !visible.test(*flag)).map(|(_, layer)| *layer).collect();
+    if adapter.cfg.current_layer_preset != FOLLOW_PLOT_SETTINGS || missing.is_empty() {
         return None;
     }
-    for layer in AS_MADE {
-        visible.set(layer, true);
+    for (flag, _) in AS_MADE {
+        visible.set(flag, true);
     }
-    let mut cfg = adapter.cfg.clone();
-    cfg.current_layer_preset = String::new();
-    Some((cfg, visible))
+    Some((missing, visible))
 }
 
 pub struct StudioGpu {

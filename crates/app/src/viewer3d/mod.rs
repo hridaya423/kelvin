@@ -202,29 +202,21 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let mut status = Reporter::default();
-    let as_made_input = studio::as_made_settings(&adapter).map(|settings| (settings, adapter.connectivity.clone(), adapter.color_settings.clone()));
-    let (result, as_made) = std::thread::scope(|scope| {
-        let as_made = as_made_input.map(|((cfg, visible), connectivity, colors)| {
-            let board = board.clone();
-            let footprint_box = &footprint_box;
-            scope.spawn(move || {
-                let mut as_made = BoardAdapter::new(board, connectivity, dimension_shapes, cfg);
-                as_made.color_settings = colors;
-                as_made.set_visible_layers(&visible);
-                as_made.init_settings(footprint_box, &mut Reporter::default()).ok().map(|()| as_made)
-            })
-        });
-        let result = adapter.init_settings(&footprint_box, &mut status);
-        (result, as_made.and_then(|thread| thread.join().ok().flatten()))
-    });
-    result.map_err(|error| error.message)?;
+    adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
     let kicad_background = [adapter.bg_color_top, adapter.bg_color_bot];
     if kicad_background == [DEFAULT_BACKGROUND_TOP.map(|v| v as f32), DEFAULT_BACKGROUND_BOT.map(|v| v as f32)] {
         (adapter.bg_color_top, adapter.bg_color_bot) = (chrome, chrome);
     }
     let mut warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
-    let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
+    let (mut scene, as_made) = std::thread::scope(|scope| {
+        let as_made = studio::as_made_settings(&adapter).map(|(layers, visible)| {
+            let adapter = &adapter;
+            scope.spawn(move || adapter.tech_layer_objects(&layers, &visible))
+        });
+        let scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
+        (scene, as_made.and_then(|thread| thread.join().ok()?.ok()))
+    });
     stage.store(2, Ordering::Relaxed);
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stand_ins = match parts.synthesized().then(|| stand_ins::apply(&mut adapter, &mut cache)) {

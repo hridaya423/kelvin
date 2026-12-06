@@ -112,6 +112,25 @@ impl Clearance<'_, '_> {
         is_net_tie_exclusion(self.board, net, layer, pos, colliding)
     }
 
+    fn nothing_within(&self, item: ItemId, item_shape: &Shape, other: ItemId, other_shape: &Shape, bound: i32) -> bool {
+        let board = self.board;
+        if item_shape.as_ref().collide(&other_shape.as_ref(), bound, None, None) {
+            return false;
+        }
+        let holed = |x: ItemId| x.kicad_type(board.board) == PCB_VIA_T || has_hole(board, x);
+        for (holder, against) in [(item, other_shape), (other, item_shape)] {
+            if !holed(holder) {
+                continue;
+            }
+            if let Some(hole) = board.effective_hole_shape(holder)
+                && against.as_ref().collide(&ShapeRef::Segment(&hole), bound, None, None)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     fn test_single_layer_item_against_item(&mut self, item: ItemId, item_shape: &Shape, layer: PcbLayerId, other: ItemId) -> bool {
         let board = self.board;
         let pcb = board.board;
@@ -146,6 +165,10 @@ impl Clearance<'_, '_> {
             _ => {}
         }
         let other_shape = other_shape.unwrap_or_else(|| board.effective_shape(other, layer));
+        let bound = self.run.caches.item_clearance(self.run.engine, board);
+        if bound > 0 && self.nothing_within(item, item_shape, other, &other_shape, bound) {
+            return true;
+        }
         let (mut item, mut other) = (item, other);
         let (mut item_shape, mut other_shape) = (item_shape, &other_shape);
         if item.uuid(pcb) > other.uuid(pcb) {

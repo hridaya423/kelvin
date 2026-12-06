@@ -338,6 +338,14 @@ impl DrcEngine {
         found
     }
 
+    pub fn worst_clearance_between_items(&self, ty: DrcConstraintType) -> i32 {
+        self.constraints(ty)
+            .iter()
+            .filter(|c| !self.condition(c).is_some_and(|condition| requires_a_zone(condition.expression())))
+            .map(|c| self.source_constraint(c).value.min())
+            .fold(0, i32::max)
+    }
+
     pub fn has_conditional_constraint(&self, ty: DrcConstraintType) -> bool {
         self.constraints(ty).iter().any(|c| self.condition(c).is_some() && !self.rules[c.rule].is_implicit())
     }
@@ -626,5 +634,56 @@ impl NetclassRules {
                 min_opt(HoleSize, bds.micro_vias_min_drill, drill),
             ));
         }
+    }
+}
+
+fn requires_a_zone(expression: &str) -> bool {
+    let compact: String = expression.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let negates = compact.char_indices().any(|(at, c)| c == '!' && !compact[at + 1..].starts_with('='));
+    if compact.contains("||") || compact.contains('?') || negates {
+        return false;
+    }
+    compact.split("&&").any(|term| {
+        let mut term = term;
+        while term.starts_with('(') && term.ends_with(')') && wraps_whole(term) {
+            term = &term[1..term.len() - 1];
+        }
+        matches!(term, "a.type=='zone'" | "b.type=='zone'" | "a.type==\"zone\"" | "b.type==\"zone\"")
+    })
+}
+
+fn wraps_whole(term: &str) -> bool {
+    let mut depth = 0;
+    for (at, c) in term.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && at + 1 != term.len() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+#[cfg(test)]
+mod zone_rule_tests {
+    use super::requires_a_zone;
+
+    #[test]
+    fn only_a_conjunction_with_a_zone_term_needs_a_zone() {
+        assert!(requires_a_zone("(A.NetClass == '*diff*')&&(B.Type == 'Zone')&&(A.Layer == B.Layer)&&(A.NetName != '*USB*')"));
+        assert!(requires_a_zone("A.Type == \"Zone\""));
+        assert!(requires_a_zone("((b.Type=='zone')) && A.NetName == 'x'"));
+        assert!(!requires_a_zone("A.Type == 'Zone' || B.Type == 'Track'"));
+        assert!(!requires_a_zone("!(B.Type == 'Zone') && A.NetName == 'x'"));
+        assert!(!requires_a_zone("(B.Type == 'Zone') == false"));
+        assert!(!requires_a_zone("B.Type != 'Zone'"));
+        assert!(!requires_a_zone("B.Type == 'Z*'"));
+        assert!(!requires_a_zone("A.NetName == 'x' ? B.Type == 'Zone' : true"));
+        assert!(!requires_a_zone(""));
     }
 }

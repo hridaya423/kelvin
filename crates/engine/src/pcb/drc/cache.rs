@@ -52,6 +52,7 @@ pub struct DrcCaches {
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
     copper_zone_boxes: Vec<(ItemId, Box2I)>,
+    item_clearance: OnceLock<i32>,
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
@@ -353,12 +354,31 @@ impl DrcCaches {
             zones,
             copper_zones,
             copper_zone_boxes,
+            item_clearance: OnceLock::new(),
             zone_bboxes,
             copper_items: OnceLock::new(),
             copper_zone_trees: OnceMap::default(),
             copper_slivers: OnceLock::new(),
             run_caches: engine.run_caches(),
         }
+    }
+
+    pub fn item_clearance(&self, engine: &DrcEngine, board: &ExprBoard) -> i32 {
+        *self.item_clearance.get_or_init(|| {
+            let pcb = board.board;
+            let design = board.design;
+            let mut worst = design.min_clearance.max(design.hole_clearance);
+            worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::Clearance));
+            worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::HoleClearance));
+            for (f, fp) in pcb.footprints.iter().enumerate() {
+                for pad in 0..fp.pads.len() as u32 {
+                    if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f as u32, pad }) {
+                        worst = worst.max(value);
+                    }
+                }
+            }
+            worst
+        })
     }
 
     pub fn copper_zones_within(&self, item_bbox: Box2I) -> impl Iterator<Item = ItemId> + '_ {

@@ -352,6 +352,7 @@ pub struct Narrowing {
     pub ignored: Vec<DrcCode>,
     pub tracks: Option<Arc<HashSet<Kiid>>>,
     pub nets: Option<Arc<HashSet<i32>>>,
+    pub items: Option<Arc<HashSet<Kiid>>>,
     pub hidden_zones: Vec<bool>,
 }
 
@@ -443,6 +444,9 @@ impl ScopedDrc {
             }
             if let Some(nets) = narrowing.nets {
                 checker.examine_only_nets(nets);
+            }
+            if let Some(items) = narrowing.items {
+                checker.examine_items(items);
             }
             checker.report_every_error();
             checker.skip_ignored_providers();

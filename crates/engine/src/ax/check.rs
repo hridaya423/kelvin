@@ -20,6 +20,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use crate::pcb::drc::provider::RunOptions;
+use crate::pcb::drc::registry::PROVIDERS;
 use crate::pcb::drc::report::{ReportContext, Violation as Marked};
 use crate::pcb::expr::item::ItemId;
 use crate::sch::eeschema_helpers::LoadedSchematic;
@@ -143,6 +144,16 @@ pub(super) struct Found {
     pub(super) frame: Box2I,
     pub(super) detail: String,
     pub(super) provider: u8,
+}
+
+pub(super) const MAINTAINED: [&str; 8] = ["annular_width", "hole_size", "via_diameter", "track_width", "track_segment_length", "track_angle", "text_dims", "text_mirroring"];
+
+pub(super) fn is_maintained(provider: u8) -> bool {
+    PROVIDERS.get(usize::from(provider)).is_some_and(|entry| MAINTAINED.contains(&entry.name))
+}
+
+pub(super) fn maintained_codes() -> Vec<DrcCode> {
+    PROVIDERS.iter().filter(|entry| MAINTAINED.contains(&entry.name)).flat_map(|entry| entry.codes.iter().copied()).collect()
 }
 
 pub(super) fn canonical_order(found: &mut [Found]) {

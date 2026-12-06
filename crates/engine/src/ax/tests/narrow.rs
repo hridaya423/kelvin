@@ -174,6 +174,7 @@ struct Tally {
     copper_skipped: usize,
     tracks_narrowed: usize,
     zones_hidden: usize,
+    maintained: usize,
     kinds: BTreeMap<&'static str, usize>,
 }
 
@@ -252,6 +253,7 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
                 tally.copper_skipped += usize::from(narrowed.skips(DrcCode::ConnectionWidth));
                 tally.tracks_narrowed += usize::from(narrowed.tracks.as_ref().is_some_and(|tracks| tracks.len() < engine.ax().board().unwrap().tracks.len()));
                 tally.zones_hidden += usize::from(narrowed.zones_hidden.0 > 0);
+                tally.maintained += updated.local.iter().filter(|found| super::super::check::is_maintained(found.provider)).count();
             }
             None => tally.rebuilt += 1,
         }
@@ -275,6 +277,7 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
 fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
+    assert!(tally.maintained > 0, "{tally:?}");
 }
 
 const WALK_RULES: &str = "(version 1)\n\

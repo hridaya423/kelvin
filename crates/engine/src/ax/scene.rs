@@ -23,7 +23,7 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 
 use super::Slots;
-use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, canonical_order, collect, reach_needed};
+use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, canonical_order, collect, is_maintained, maintained_codes, reach_needed};
 use super::find::net_of;
 use crate::pcb::drc::cache::{max_clearance_value, max_clearances};
 use super::names::{Boxes, Names};
@@ -240,7 +240,8 @@ impl Scene {
         let framing = phase("updated: frame");
         let frame = frame(&prepared);
         drop(framing);
-        let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
+        let maintained = maintained_codes();
+        let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code) && !maintained.contains(code)).collect();
         let carrying = phase("updated: carry connectivity");
         let carried = base.take_connectivity().and_then(|data| carry_connectivity_of_unique_items(data, &base.source, &prepared));
         drop(carrying);
@@ -251,14 +252,16 @@ impl Scene {
         let board_uuid = scoped.board_uuid();
         let nets: Option<HashSet<i32>> = changes.iter().map(|change| change.nets.as_ref()).collect::<Option<Vec<_>>>().filter(|_| !scoped.rules_text().is_some_and(mentions_copper_rules)).map(|lists| lists.into_iter().flatten().copied().collect());
         let mut narrowed = Narrowed::default();
+        let mut examined: Arc<HashSet<Kiid>> = Arc::default();
         let narrow = |propagated: &Board, design: &BoardDesignSettings| {
             let own = renetted(&prepared, propagated);
             let renetted: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
             let touch = changes.iter().fold(Touch::NOTHING, |touch, change| touch.and(change.touch));
             let boxes = changes.iter().flat_map(|change| change.boxes.iter().copied()).collect();
             let margin = base.margin.max(board_reach(propagated)).saturating_add(EXACT_REACH).saturating_add(design.solder_mask_to_copper_clearance.max(0));
+            examined = Arc::new(changed.iter().copied().chain(renetted.iter().map(|(id, _)| *id)).collect());
             narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, nets: nets.clone(), margin, base: &base.global, board_uuid }, propagated, names);
-            narrowed.narrowing()
+            Narrowing { items: Some(examined.clone()), ..narrowed.narrowing() }
         };
         let whole_pass = phase("updated: whole pass");
         let ((mut global, needed, whole), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, |context, checker, violations| {
@@ -266,6 +269,7 @@ impl Scene {
             (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, whole.clearance), whole)
         });
         drop(whole_pass);
+        let (fresh_maintained, mut global): (Vec<Found>, Vec<Found>) = global.into_iter().partition(|found| is_maintained(found.provider));
         let _splice = phase("updated: splice and sub board");
         let net_of_found = |uuid: &Kiid| items.net_of(uuid, &propagated);
         if narrowed.needs_nets() {
@@ -280,7 +284,7 @@ impl Scene {
         let moved: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
         let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(moved.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid));
-        let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).copied().collect();
+        let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).chain(&maintained).copied().collect();
         let (sub, hidden_zones) = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
         narrowed.zones_hidden.0 = hidden_zones.iter().filter(|&&hidden| hidden).count();
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
@@ -296,7 +300,8 @@ impl Scene {
         }
         let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
-        let mut local: Vec<Found> = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
+        let kept = |found: &Found| if is_maintained(found.provider) { !found.uuids.iter().any(|uuid| examined.contains(uuid)) } else { !affected(found) };
+        let mut local: Vec<Found> = base.local.iter().filter(|found| kept(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).chain(fresh_maintained).collect();
         canonical_order(&mut global);
         canonical_order(&mut local);
         scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));

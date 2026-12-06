@@ -138,15 +138,17 @@ impl Picks {
     }
 
     fn packed(building: Building) -> Picks {
-        let mut packed = Picks { keys: building.keys, by_key: Vec::new(), starts: Vec::with_capacity(building.ends.len() + 1), items: Vec::with_capacity(building.pool.len()) };
-        for order in 0..packed.keys.len() {
-            packed.starts.push(packed.items.len() as u32);
-            packed.items.extend(building.items(order as u32));
+        let mut starts = Vec::with_capacity(building.ends.len() + 1);
+        let mut items = Vec::with_capacity(building.pool.len());
+        for order in 0..building.keys.len() {
+            starts.push(items.len() as u32);
+            items.extend(building.items(order as u32));
         }
-        packed.starts.push(packed.items.len() as u32);
-        packed.by_key = (0..packed.keys.len() as u32).collect();
-        packed.by_key.sort_unstable_by_key(|&order| packed.keys[order as usize]);
-        packed
+        starts.push(items.len() as u32);
+        let keys = building.keys;
+        let mut by_key: Vec<u32> = (0..keys.len() as u32).collect();
+        by_key.sort_unstable_by_key(|&order| keys[order as usize]);
+        Picks { keys, by_key, starts, items }
     }
 }
 

@@ -184,6 +184,7 @@ mod pcb_zone_tools;
 pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 mod pcb_route_auto;
+mod pcb_route_lattice;
 mod pcb_route_pairs;
 pub mod pcb_item;
 mod pcb_generators;

@@ -20,6 +20,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::pcb_autoroute::selected_items;
+use super::pcb_route_lattice::{guided_route, lattice_route, Lattice};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route::{apply, command_tool, finish_command, RouterInputs};
 use super::CommandError;
@@ -27,7 +28,7 @@ use super::CommandError;
 pub(super) struct Worlds<'a> {
     pub(super) tool: RouterTool,
     inputs: &'a RouterInputs,
-    base: Board,
+    pub(super) base: Board,
     kept: Vec<BoardChange>,
     pub(super) rebuilt: bool,
 }
@@ -46,6 +47,10 @@ impl<'a> Worlds<'a> {
         if self.tool.idle() {
             return Ok(());
         }
+        self.rebuild()
+    }
+
+    fn rebuild(&mut self) -> Result<(), String> {
         let mut board = self.base.clone();
         apply_to_board(&mut board, &self.kept);
         self.tool = self.inputs.build(&board).map_err(|error| error.to_string())?;
@@ -204,7 +209,36 @@ fn try_connection(worlds: &mut Worlds, connection: &Connection, variants: &[Vari
             }
         }
     }
-    Err(reason)
+    lattice_fallback(worlds, connection, variants.iter().any(|variant| variant.via_to.is_some()), mode).map_err(|why| if why.is_empty() { reason } else { why })
+}
+
+fn lattice_fallback(worlds: &mut Worlds, connection: &Connection, vias: bool, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+    let source = layers_of(&worlds.base, connection.source);
+    let target = layers_of(&worlds.base, connection.target);
+    let copper = worlds.base.enabled_layers.cu_stack();
+    let net = net_handle(connection.net);
+    for &first in &source {
+        worlds.tool.reset_sizes();
+        worlds.tool.set_mode(mode);
+        worlds.tool.set_active_layer(first);
+        if worlds.tool.start(connection.from, net).is_err() {
+            worlds.clean()?;
+            continue;
+        }
+        let (width, via_diameter, via_drill) = worlds.tool.route_sizes();
+        worlds.tool.abort();
+        let spec = Lattice { layers: &copper, start: first, goals: &target, net, width, via: vias.then_some((via_diameter, via_drill)) };
+        let Some(path) = lattice_route(&mut worlds.tool, connection.from, connection.to, &spec) else { continue };
+        match guided_route(&mut worlds.tool, connection.from, connection.to, net, first, &path) {
+            Ok(()) => {
+                let changes = worlds.tool.take_changes();
+                worlds.keep(&changes);
+                return Ok(changes);
+            }
+            Err(_) => worlds.clean()?,
+        }
+    }
+    Err(String::new())
 }
 
 fn replay(board: &Board, log: &[Entry], skip: &BTreeSet<usize>) -> Board {

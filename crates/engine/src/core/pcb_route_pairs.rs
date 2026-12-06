@@ -12,12 +12,19 @@ use crate::router::pns_routing_settings::PnsMode;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
+use crate::router::pns_kicad_iface::net_handle;
 use super::pcb_route_auto::{layers_of, Connection, Worlds};
+use super::pcb_route_lattice::{lattice_route, Lattice};
 
 const MATCH_REACH: i64 = 8_000_000;
-const APPROACH: f64 = 2_000_000.0;
+const DISTANCES: [f64; 7] = [500_000.0, 700_000.0, 900_000.0, 1_200_000.0, 1_600_000.0, 2_000_000.0, 2_600_000.0];
+const LATERALS: [f64; 5] = [0.0, -300_000.0, 300_000.0, -600_000.0, 600_000.0];
+const GATES_PER_END: usize = 5;
 const MIN_STEP: f64 = 500_000.0;
-const WORK_PER_LEG: u64 = 20_000_000;
+const WORK_PER_LEG: u64 = 80_000_000;
+const WORK_FOR_GATES: u64 = 40_000_000;
+const WORK_FOR_LATTICE: u64 = 120_000_000;
+const LATTICE_COMBOS: usize = 12;
 
 pub(super) struct PairLeg {
     pub p: usize,
@@ -77,48 +84,24 @@ fn approaches(from: V2, partner: V2) -> [(f64, f64); 2] {
     [(ux, uy), (-ux, -uy)]
 }
 
-fn plans(leg: &PairLeg, conn: &Connection, vias_needed: &[usize]) -> Vec<Vec<(V2, bool)>> {
-    let (sx, sy) = midpoint(conn.from, leg.n_from);
-    let (ex, ey) = midpoint(conn.to, leg.n_to);
-    let mut found: Vec<Vec<(V2, bool)>> = Vec::new();
-    for &count in vias_needed {
-        for (ux, uy) in approaches(conn.to, leg.n_to) {
-            let end = point(ex + ux * APPROACH, ey + uy * APPROACH);
-            for (vx, vy) in approaches(conn.from, leg.n_from) {
-                let start = point(sx + vx * APPROACH, sy + vy * APPROACH);
-                let corner_a = point(f64::from(end.x), f64::from(start.y));
-                let corner_b = point(f64::from(start.x), f64::from(end.y));
-                let chains: [Vec<V2>; 6] = [vec![end], vec![corner_a, end], vec![corner_b, end], vec![start, end], vec![start, corner_a, end], vec![start, corner_b, end]];
-                for chain in chains {
-                    let mut previous = conn.from;
-                    let separated = chain.iter().all(|&wp| {
-                        let far = f64::from(wp.x - previous.x).hypot(f64::from(wp.y - previous.y)) >= MIN_STEP;
-                        previous = wp;
-                        far
-                    });
-                    if !separated {
-                        continue;
-                    }
-                    let n = chain.len();
-                    let choices: Vec<Vec<usize>> = match count {
-                        0 => vec![vec![]],
-                        1 => (0..n).rev().map(|i| vec![i]).collect(),
-                        _ => (0..n).flat_map(|i| (i + 1..n).map(move |j| vec![i, j])).collect(),
-                    };
-                    for chosen in choices {
-                        found.push(chain.iter().enumerate().map(|(i, &wp)| (wp, chosen.contains(&i))).collect());
-                    }
-                }
+fn gate_candidates(a: V2, b: V2) -> Vec<V2> {
+    let (mx, my) = midpoint(a, b);
+    let (ax, ay) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+    let length = ax.hypot(ay).max(1.0);
+    let (vx, vy) = (ax / length, ay / length);
+    let mut found = Vec::new();
+    for distance in DISTANCES {
+        for lateral in LATERALS {
+            for (ux, uy) in approaches(a, b) {
+                let norm = ux.hypot(uy).max(1.0);
+                found.push(point(mx + ux / norm * distance + vx * lateral, my + uy / norm * distance + vy * lateral));
             }
         }
     }
-    let mut seen = BTreeSet::new();
-    found.retain(|plan| seen.insert(plan.iter().map(|(wp, via)| (wp.x, wp.y, *via)).collect::<Vec<_>>()));
-    found.sort_by_key(|plan| (plan.iter().filter(|(_, via)| *via).count(), plan.len()));
     found
 }
 
-fn run_plan(tool: &mut RouterTool, conn: &Connection, plan: &[(V2, bool)], first: PcbLayerId, other: PcbLayerId, mode: PnsMode) -> Result<(), String> {
+fn begin(tool: &mut RouterTool, from: V2, first: PcbLayerId, other: PcbLayerId, mode: PnsMode) -> Result<(), String> {
     tool.reset_sizes();
     tool.set_mode(mode);
     tool.set_diff_pair(true);
@@ -126,7 +109,33 @@ fn run_plan(tool: &mut RouterTool, conn: &Connection, plan: &[(V2, bool)], first
     if first.0 != 0 && first.0 != 2 || other.0 != 0 && other.0 != 2 {
         tool.set_layer_pair(LayerPair::new(first, other));
     }
-    tool.start(conn.from, crate::router::pns_item::NetHandle::NULL).map_err(|failure| failure.reason)?;
+    tool.start(from, crate::router::pns_item::NetHandle::NULL).map_err(|failure| failure.reason)
+}
+
+fn gate_fits(tool: &mut RouterTool, from: V2, first: PcbLayerId, other: PcbLayerId, at: V2, via: bool, mode: PnsMode) -> bool {
+    let fits = begin(tool, from, first, other, mode).is_ok() && {
+        tool.move_to(at);
+        (!via || tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).is_ok()) && tool.pair_head_fixable()
+    };
+    tool.abort();
+    fits
+}
+
+fn gates(tool: &mut RouterTool, from: V2, partner: V2, first: PcbLayerId, other: PcbLayerId, via: bool, mode: PnsMode) -> Vec<V2> {
+    let mut found = Vec::new();
+    for at in gate_candidates(from, partner) {
+        if found.len() == GATES_PER_END {
+            break;
+        }
+        if gate_fits(tool, from, first, other, at, via, mode) {
+            found.push(at);
+        }
+    }
+    found
+}
+
+fn run_plan(tool: &mut RouterTool, conn: &Connection, plan: &[(V2, bool)], first: PcbLayerId, other: PcbLayerId, mode: PnsMode) -> Result<(), String> {
+    begin(tool, conn.from, first, other, mode)?;
     for (index, &(waypoint, via)) in plan.iter().enumerate() {
         tool.move_to(waypoint);
         if via && let Err(failure) = tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }) {
@@ -165,70 +174,160 @@ pub(super) fn skew_of(changes: &[BoardChange], net_p: i32, net_n: i32) -> i64 {
 }
 
 struct Attempt {
-    conn: Connection,
-    leg: PairLeg,
     first: PcbLayerId,
     other: PcbLayerId,
     plan: Vec<(V2, bool)>,
 }
 
-pub(super) fn route_leg(worlds: &mut Worlds, board: &Board, connections: &[Connection], leg: &PairLeg, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
-    let forward = connections[leg.p];
-    let backward = Connection { source: forward.target, target: forward.source, from: forward.to, to: forward.from, ..forward };
-    let backward_leg = PairLeg { p: leg.p, n: leg.n, n_from: leg.n_to, n_to: leg.n_from };
-    let copper = board.enabled_layers.cu_stack();
-    let mut attempts: Vec<Attempt> = Vec::new();
-    for (conn, leg) in [(forward, PairLeg { p: leg.p, n: leg.n, n_from: leg.n_from, n_to: leg.n_to }), (backward, backward_leg)] {
-        let source = layers_of(board, conn.source);
-        let target = layers_of(board, conn.target);
-        let mut starts: Vec<PcbLayerId> = source.iter().copied().filter(|layer| target.contains(layer)).collect();
-        starts.extend(source.iter().copied().filter(|layer| !target.contains(layer)));
-        for first in starts {
-            let (counts, other): (&[usize], Option<PcbLayerId>) = if target.contains(&first) {
-                (&[0, 2], copper.iter().copied().find(|layer| *layer != first))
-            } else {
-                (&[1], target.iter().copied().find(|layer| *layer != first))
-            };
-            let Some(other) = other else { continue };
-            for plan in plans(&leg, &conn, counts) {
-                attempts.push(Attempt { conn, leg: leg_copy(&leg), first, other, plan });
-            }
-        }
-    }
-    attempts.sort_by_key(|attempt| (attempt.plan.iter().filter(|(_, via)| *via).count(), attempt.plan.len()));
+struct Combo {
+    first: PcbLayerId,
+    other: PcbLayerId,
+    mid: PcbLayerId,
+    via_start: bool,
+    via_end: bool,
+    start: V2,
+    end: V2,
+}
+
+struct Tally {
+    reasons: std::collections::BTreeMap<String, usize>,
+    tried: usize,
+    total: usize,
+    samples: Vec<String>,
+}
+
+fn chains(start: V2, end: V2) -> Vec<Vec<V2>> {
+    let corner_a = point(f64::from(end.x), f64::from(start.y));
+    let corner_b = point(f64::from(start.x), f64::from(end.y));
+    vec![vec![start, end], vec![start, corner_a, end], vec![start, corner_b, end]]
+}
+
+fn spaced(from: V2, chain: &[V2]) -> bool {
+    let mut previous = from;
+    chain.iter().all(|&wp| {
+        let far = f64::from(wp.x - previous.x).hypot(f64::from(wp.y - previous.y)) >= MIN_STEP;
+        previous = wp;
+        far
+    })
+}
+
+fn run_attempts(worlds: &mut Worlds, conn: &Connection, attempts: Vec<Attempt>, mode: PnsMode, tally: &mut Tally) -> Result<Option<Vec<BoardChange>>, String> {
     let work_start = pns_counters::get(Counter::CollisionPairs);
-    let mut reasons: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let total = attempts.len();
-    let mut tried = 0;
-    let mut samples: Vec<String> = Vec::new();
+    tally.total += attempts.len();
     for attempt in attempts {
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_LEG {
-            *reasons.entry("the search budget is spent".to_string()).or_default() += 1;
+            *tally.reasons.entry("the search budget is spent".to_string()).or_default() += 1;
             break;
         }
-        tried += 1;
-        match run_plan(&mut worlds.tool, &attempt.conn, &attempt.plan, attempt.first, attempt.other, mode) {
+        tally.tried += 1;
+        match run_plan(&mut worlds.tool, conn, &attempt.plan, attempt.first, attempt.other, mode) {
             Ok(()) => {
                 worlds.tool.set_diff_pair(false);
                 let changes = worlds.tool.take_changes();
                 worlds.keep(&changes);
-                return Ok(changes);
+                return Ok(Some(changes));
             }
             Err(why) => {
                 worlds.clean()?;
-                if samples.len() < 6 {
+                if tally.samples.len() < 6 {
                     let path: Vec<String> = attempt.plan.iter().map(|(wp, via)| format!("({:.2},{:.2}){}", f64::from(wp.x) / 1e6, f64::from(wp.y) / 1e6, if *via { "v" } else { "" })).collect();
-                    samples.push(format!("{}>{} L{}->{} {} => {why}", f64::from(attempt.conn.from.x) / 1e6, f64::from(attempt.conn.to.x) / 1e6, attempt.first.0, attempt.other.0, path.join(" ")));
+                    tally.samples.push(format!("L{}->{} {} => {why}", attempt.first.0, attempt.other.0, path.join(" ")));
                 }
-                *reasons.entry(why).or_default() += 1;
+                *tally.reasons.entry(why).or_default() += 1;
             }
         }
     }
-    worlds.tool.set_diff_pair(false);
-    let summary: Vec<String> = reasons.iter().map(|(why, count)| format!("{count}x {why}")).collect();
-    Err(format!("{tried} of {total} plans tried: {}; first plans: {}", summary.join("; "), samples.join(" | ")))
+    Ok(None)
 }
 
-fn leg_copy(leg: &PairLeg) -> PairLeg {
-    PairLeg { p: leg.p, n: leg.n, n_from: leg.n_from, n_to: leg.n_to }
+pub(super) fn route_leg(worlds: &mut Worlds, board: &Board, connections: &[Connection], leg: &PairLeg, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+    let conn = connections[leg.p];
+    let copper = board.enabled_layers.cu_stack();
+    let source = layers_of(board, conn.source);
+    let target = layers_of(board, conn.target);
+    let mut starts: Vec<PcbLayerId> = source.iter().copied().filter(|layer| target.contains(layer)).collect();
+    starts.extend(source.iter().copied().filter(|layer| !target.contains(layer)));
+    let mut combos: Vec<Combo> = Vec::new();
+    for first in starts {
+        let (counts, other, end_layer): (&[usize], Option<PcbLayerId>, PcbLayerId) = if target.contains(&first) {
+            (&[0, 2], copper.iter().copied().find(|layer| *layer != first), first)
+        } else {
+            let other = target.iter().copied().find(|layer| *layer != first);
+            (&[1], other, other.unwrap_or(first))
+        };
+        let Some(other) = other else { continue };
+        for &count in counts {
+            let flags: &[(bool, bool)] = match count {
+                0 => &[(false, false)],
+                1 => &[(true, false), (false, true)],
+                _ => &[(true, true)],
+            };
+            for &(via_start, via_end) in flags {
+                let gates_start = pns_counters::get(Counter::CollisionPairs);
+                let starts_at = gates(&mut worlds.tool, conn.from, leg.n_from, first, other, via_start, mode);
+                let ends_at = gates(&mut worlds.tool, conn.to, leg.n_to, end_layer, if end_layer == first { other } else { first }, via_end, mode);
+                let mid = if via_start { other } else { first };
+                for &start in &starts_at {
+                    for &end in &ends_at {
+                        if pns_counters::get(Counter::CollisionPairs) - gates_start > WORK_FOR_GATES {
+                            break;
+                        }
+                        combos.push(Combo { first, other, mid, via_start, via_end, start, end });
+                    }
+                }
+            }
+        }
+    }
+    let mut attempts: Vec<Attempt> = Vec::new();
+    for combo in &combos {
+        for chain in chains(combo.start, combo.end) {
+            if spaced(conn.from, &chain) {
+                let last = chain.len() - 1;
+                let plan = chain.iter().enumerate().map(|(i, &wp)| (wp, (i == 0 && combo.via_start) || (i == last && combo.via_end))).collect();
+                attempts.push(Attempt { first: combo.first, other: combo.other, plan });
+            }
+        }
+    }
+    attempts.sort_by_key(|attempt| attempt.plan.len());
+    let mut rank: std::collections::BTreeMap<(usize, PcbLayerId), usize> = std::collections::BTreeMap::new();
+    let mut ranked: Vec<(usize, usize, Attempt)> = attempts
+        .into_iter()
+        .map(|attempt| {
+            let vias = attempt.plan.iter().filter(|(_, via)| *via).count();
+            let seen = rank.entry((vias, attempt.first)).or_default();
+            *seen += 1;
+            (*seen, vias, attempt)
+        })
+        .collect();
+    ranked.sort_by_key(|(seen, vias, _)| (*seen, *vias));
+    let mut tally = Tally { reasons: std::collections::BTreeMap::new(), tried: 0, total: 0, samples: Vec::new() };
+    if let Some(changes) = run_attempts(worlds, &conn, ranked.into_iter().map(|(.., attempt)| attempt).collect(), mode, &mut tally)? {
+        return Ok(changes);
+    }
+    let mut found = Vec::new();
+    let lattice_start = pns_counters::get(Counter::CollisionPairs);
+    for combo in combos.iter().take(LATTICE_COMBOS) {
+        if pns_counters::get(Counter::CollisionPairs) - lattice_start > WORK_FOR_LATTICE {
+            break;
+        }
+        let _ = begin(&mut worlds.tool, conn.from, combo.first, combo.other, mode);
+        let width = worlds.tool.pair_extent();
+        worlds.tool.abort();
+        let spec = Lattice { layers: &[combo.mid], start: combo.mid, goals: &[combo.mid], net: net_handle(conn.net), width, via: None };
+        let Some(path) = lattice_route(&mut worlds.tool, combo.start, combo.end, &spec) else { continue };
+        let mut path: Vec<V2> = std::iter::once(combo.start).chain(path.iter().map(|waypoint| waypoint.at)).chain(std::iter::once(combo.end)).collect();
+        path.dedup();
+        if !spaced(conn.from, &path) {
+            continue;
+        }
+        let last = path.len() - 1;
+        let plan = path.iter().enumerate().map(|(i, &wp)| (wp, (i == 0 && combo.via_start) || (i == last && combo.via_end))).collect();
+        found.push(Attempt { first: combo.first, other: combo.other, plan });
+    }
+    if let Some(changes) = run_attempts(worlds, &conn, found, mode, &mut tally)? {
+        return Ok(changes);
+    }
+    worlds.tool.set_diff_pair(false);
+    let summary: Vec<String> = tally.reasons.iter().map(|(why, count)| format!("{count}x {why}")).collect();
+    Err(format!("{} of {} plans tried: {}; first plans: {}", tally.tried, tally.total, summary.join("; "), tally.samples.join(" | ")))
 }

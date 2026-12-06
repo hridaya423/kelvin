@@ -785,6 +785,12 @@ impl ZoneSegments {
     }
 }
 
+pub static ZONE_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static ZONE_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static QUERY_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static VISIT_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static PAIR_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
     let board = run.board;
     let pcb = board.board;
@@ -834,21 +840,34 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
                         }
                     }
                 }
-                if !test.test_single_layer_item_against_item(track, &track_shape, layer, other) && !test.run.options.report_all_track_errors {
+                PAIR_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let started = std::time::Instant::now();
+                let ok = test.test_single_layer_item_against_item(track, &track_shape, layer, other);
+                VISIT_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                if !ok && !test.run.options.report_all_track_errors {
                     return false;
                 }
                 true
             };
+            let started = std::time::Instant::now();
             tree.query_colliding(board, track, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+            QUERY_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
             if needs_ordered_run {
                 test.run.require_ordered_run();
                 return;
             }
+            let started = std::time::Instant::now();
             for &zone in &caches.copper_zones {
+                ZONE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 test.test_item_against_zone(track, zone, layer);
             }
+            ZONE_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         }
     });
+    if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
+        use std::sync::atomic::Ordering::Relaxed;
+        eprintln!("copper tracks: visits {} ms, query incl visits {} ms, pair calls {}, zone loop {} ms over {} calls", VISIT_NS.swap(0, Relaxed) / 1_000_000, QUERY_NS.swap(0, Relaxed) / 1_000_000, PAIR_CALLS.swap(0, Relaxed), ZONE_NS.swap(0, Relaxed) / 1_000_000, ZONE_CALLS.swap(0, Relaxed));
+    }
 }
 
 fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {

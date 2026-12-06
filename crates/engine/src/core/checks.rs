@@ -336,7 +336,7 @@ impl DrcInput {
                 Err(_) => options.test_footprints = false,
             }
         }
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let exclusions = effective_exclusions(&expr);
@@ -488,7 +488,7 @@ impl DrcInput {
         board.synchronize_properties();
         let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         interactive_courtyard_conflicts(&engine, &expr, &moving).into_iter().map(|item| item.uuid(expr.board)).collect()
@@ -499,7 +499,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = match text {
             Some(draft) => DrcEngine::with_unexpanded_rules_text(&expr, Some(draft), &rules_file),
@@ -531,7 +531,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let courtyard_error = expr.courtyards.iter().any(|courtyard| courtyard.is_malformed());
@@ -545,7 +545,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
         let violations = markers.violations();

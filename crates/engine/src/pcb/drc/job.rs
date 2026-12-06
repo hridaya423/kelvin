@@ -248,6 +248,10 @@ impl DrcBoard {
     pub fn rebuild_connectivity(&mut self) {
         self.connectivity = ConnectivityData::default();
         self.connectivity = ConnectivityData::build(&mut self.board);
+        self.finish_connectivity();
+    }
+
+    pub fn finish_connectivity(&mut self) {
         self.find_isolated_islands();
         self.state.unconnected = self.connectivity.unconnected_edges();
     }
@@ -399,11 +403,14 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     }
 
-    if job.refill_zones && !drc.refill_zones().refill_converged {
-        reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    if job.refill_zones {
+        if !drc.refill_zones().refill_converged {
+            reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+        }
+        drc.rebuild_connectivity();
+    } else {
+        drc.finish_connectivity();
     }
-
-    drc.rebuild_connectivity();
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);
     let exclusions = effective_exclusions(&expr);

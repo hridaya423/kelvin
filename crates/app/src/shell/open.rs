@@ -88,7 +88,9 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                     let Ok(parts) = parts.recv() else { return };
                     kelvin_engine::trace::mark("gpu thread: parts received");
                     let _ = board_send.send((parts.clone(), parts.renderer()));
+                    kelvin_engine::trace::mark("gpu thread: board renderer made");
                     let _ = sheet_send.send((parts.clone(), parts.renderer()));
+                    kelvin_engine::trace::mark("gpu thread: sheet renderer made");
                 })
                 .expect("the renderer thread starts");
             (Some(board_renderer), Some(sheet_renderer))

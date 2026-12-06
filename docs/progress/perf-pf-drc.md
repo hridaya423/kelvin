@@ -90,6 +90,49 @@ scoped 6 to 10, diff 9 to 11, carry 8 to 9, whole pass 46 (silk and mask skipped
 
 Work goes on in the order: silk and mask in the whole pass, local pass floors (edge tree and outline, disallow rules per item, copper zones), `scoped()` and the diff, then the full DRC phase (rule machine, courtyards, keepouts, ratsnest), then the guards (`within_limit`, `silk_pending`, renetted ids) and the two requests of lane pf-ax (published touched box of a `Diff`, `zone.fill` modified footprints, `find` angle and side, `check` ids).
 
+
+## Round 2 (1000x order of 2026-12-06): findings, verdicts on the Neon design, blockers
+
+### Findings of this round (jetson, one thread, loaded PC; counts are exact, times indicative)
+
+| Commit | Change | Before | After |
+| --- | --- | --- | --- |
+| `256867925` | `zone.fill` does not report a footprint whose only difference is the pad zone overrides that the fill clears (`{layer: None}` against `{}`; 63 of 63 footprints of pic_programmer were reported modified, probe on the PC) | 63 of 63 footprints in `Diff.modified` | 0 (test `a_zone_fill_reports_no_footprint_as_modified_for_the_overrides_it_clears`) |
+| `c465adb29` | `kelvin.apply` returns `touched`, the box that the change touched in mm (`ax::touched_box`), for `.drc.local({box})` | none | test `kelvin_apply_reports_the_box_that_the_change_touched` (106.2, 24.2, 108.8, 25.8 for a 1 mm via move) |
+| `20e7eed7a` | `check` rows carry `ids`; `find` part rows have `angle`, pad rows have `side` | names only | test `a_check_row_carries_the_ids...` |
+| `f956f31b9` | an updated scene runs connection width and starved thermal only for the nets of the changed items and carries the other markers; off when the rules name a thermal, spoke or connection width constraint, when an item was renetted, or when a change has no known net | whole board each edit (zone_connections 10 ms, connection_width 20 to 30 ms default threads) | gate: 81 passed (the ax walks) |
+| `b074181aa` | one connectivity build per `drc` run: `DrcBoard::new` builds it, the five `DrcInput` entry points and `job_export_drc` (without a refill) call `finish_connectivity` (islands and unconnected edges) in place of `rebuild_connectivity` (a second `ConnectivityData::build`); phases `connectivity: build*` count the builds | 2 builds per run (1.26 s for the first on jetson, one thread) | 1 build (a refill still rebuilds) |
+| `eea2b743b` | fill counters removed: the edge fill path is not reached on jetson | | |
+| (this commit) | copper clearance: a track or pad is tested against the copper zones that its box reaches (a vector of zone boxes in `DrcCaches`) in place of all 97 zones | zone loop 10.35 s over 5.29 M calls, 2 us each | 5.68 s over 303,788 calls (the calls that remain are real: 18 us each, the rule lookup against the zone) |
+| (this commit) | copper clearance: a candidate pair is not evaluated when the shapes (and the holes of vias and drilled pads) are farther apart than the largest clearance that any rule can give a pair of items (`DrcCaches::item_clearance`: board minimums, pad overrides, every clearance and hole clearance constraint except those whose condition needs `A.Type == 'Zone'` or `B.Type == 'Zone'`, which no item of the item tree can satisfy) | visits 1,949 ms over 196,936 pair calls | 471 ms (same 196,936 calls, 379 markers) |
+| (this commit) | rule lookup: the netclass fast path of `eval` serves a pair with no zone when every explicit clearance rule needs a zone (jetson: one rule) | 19 us per pair eval | not measured (the PC disk floor stopped the build; see below) |
+
+Gates run this round: `cargo test --profile perf -p kelvin-engine --lib -- ax:: core::checks drc::describe drc::report pcb_zone_merge`: 81 passed, 0 failed, 3 ignored (net narrowing). `pcb::drc:: ax::`: 293 passed, 0 failed, 3 ignored (after the pair prefilter). Full jetson scene: 379 markers before and after each step. `cargo xtask drc-compare` was not run: the PC refused builds from 14:55 on (disk floor, below).
+
+### Verdicts on `~/kelvin-build/perf/neon2/drc.md`
+
+| Claim | Verdict |
+| --- | --- |
+| one zone-only rule (`hs_zone_clearance`) sets `has_explicit_clearance_rules` and kills the netclass fast path | confirmed in `eval.rs`; fixed for pairs with no zone (last row above) |
+| the expression machine costs 10 to 15 us per pair | confirmed: 19 us per visit measured (3,781 ms over 196,936 visits) |
+| 675,590 different-net pairs at 2 mm | changed: the visitor sees 196,936 pairs, because `query_colliding` collides the shapes at the 1 mm clearance before it calls the visitor; the 2 mm box only costs bounding-box tests in the tree (query phase without visits 1.4 s of the 5.2 s) |
+| the tree inflates twice (insert and query) | confirmed in `rtree.rs`; not changed, because the tree layout decides the order of hits, which `report_all_track_errors = false` (kicad-cli's default) exposes; the prefilter keeps the tree and the order |
+| the zone loop (60k items x 97 zones) is most of the 12 s | confirmed and larger: 10.35 s of 15.6 s of the track pass; 5.29 M calls; fixed to the 304 k calls whose box reaches a zone; those cost 18 us each and are the next cost |
+| keepout tree in `disallow.rs`: 1,220 ms to under 5 ms | not done; the implicit keepout shortcut (`keepout_reaches`) cut the local pass 135 to 204 ms down to 59 to 79 ms single thread |
+| 250 of 250 conditions compile to bit masks; SoA kernel with zero false negatives | not verified, not built (no build possible after 14:55); the kernel claim needs the test against the engine's own functions first |
+| `MaintainedDrc` 0.05 to 0.18 ms per track edit | not built: this lane's edits kept the sub-board design; the provider table in this file says which 17 providers and 4 per-net providers could move; silk and mask stay whole by the traversal order of the tree (reverted attempt above) |
+| seven blind spots of `ax/tests/narrow.rs` | confirmed by reading (`compared()` sorts; `report_every_error`; `report_all_track_errors: true`; REGION_SKIPS; no rule edits); none closed this round |
+
+### Blockers
+- From about 14:55 `pc-sh` refuses every command: "disk floor (C 18091 MB of 20000, D 19269 MB of 15000)", and `mini-sh` too (13,858 MB of 15,000 on the mini). The two last changes (the fast path of the rule lookup and the removal of the temporary counters) have a Mac `cargo check -p kelvin-engine --lib --tests` and nothing else. They need: `pcb::drc:: ax::` (expect 293 passed), the jetson profile (expect 379 markers, zone loop and visit times), and `cargo xtask drc-compare`.
+
+### Next, in order
+1. The 304 k item-against-zone rule lookups (18 us each, 5.7 s): memoise `eval(Clearance)` by (kind, net, layers, local override) of the item and the zone when every rule condition for the type reads only `Type`, `NetClass`, `NetName`, `Net`, `Layer`, `inDiffPair`, `isCoupledDiffPair`; test: the memoised and the machine value on every pair of the corpus boards.
+2. `disallow` items (59 to 79 ms single thread in the local pass): index the keepouts.
+3. `edge_clearance` items (37 to 47 ms): the items loop builds a shape per item; skip items farther than the largest edge clearance from the outline box.
+4. Close the seven blind spots of the walk tests before replacing the scoped run.
+5. The cold floor (Neon: 35 to 80 ms on 32 threads: connectivity, connection width over 523,351 fill vertices, silk and mask polygons) and what a saved snapshot must hold, under "For another lane".
+
 ## Tried and reverted
 
 - Silk and mask checks in the local pass (sub-board) instead of the whole pass: the property test (`a_chain_of_edits_with_every_check_reporting...`, pic_programmer edit 11, turn a footprint) found a `silk_overlap` marker at a different position (y 74449190 against 75687285, same two items). The position that the silk check reports depends on the traversal order of the R-tree over all items, and a sub-board holds a different tree. The silk pass stays whole-board (with its carry); its cost must come down inside the provider.

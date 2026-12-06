@@ -4,6 +4,8 @@ pub mod exporter_vrml;
 pub mod layer_contours;
 pub mod libtess;
 pub mod vrml_layer;
+#[cfg(test)]
+mod tests;
 
 use std::fs;
 use std::path::Path;

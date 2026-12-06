@@ -92,13 +92,32 @@ What is left is whole-board work that the engine redoes for every fill because n
 - `zones-digest`: 26 of 26 equal.
 - `zones-incremental jetson`: the fill after the edit equals the whole refill of the edited board (3 of 3), the subset fill with the memo warm equals the one with the memo cold (3 of 3).
 
+## After one edit on the other boards (`zones-incremental`, PC under load, single runs)
+
+| board | cold fill | edit, memo warm | whole refill of the edited board | equal |
+| --- | ---: | ---: | ---: | --- |
+| pic_programmer | 0.131 | 0.10 (below the memo threshold, no gain) | 0.10 | yes |
+| kit-dev | 0.325 | 0.067 to 0.075 | 0.29 to 0.32 | yes |
+| video | 1.077 | 0.144, 0.243, 0.988 | 1.2 to 1.55 | yes |
+| cm5_minima | 0.61 to 0.72 | 0.39 to 0.98 | 0.59 to 1.06 | yes |
+| stickhub | 0.104 | 0.03 to 0.085 | 0.10 | yes |
+
+The same board again on cm5_minima costs 0.107 to 0.143 s. One run printed 11.23 s; two reruns did not reproduce it (PC load).
+
+## Floor
+
+- Cold whole refill of jetson is about 3 s: the dependent chain of Clipper sweeps for zone 105 (In2.Cu) is 1.8 s, the refill waves with their barriers about 1.5 s, the serial passes about 0.6 s. Mean concurrency of traced ops is about 3 of 32 processors. A split of one sweep into strips or clusters is not provably the same output (scanbeam clamping of intersection points moves vertices), so the 0.4 s target is not reachable with exact output.
+- After an edit the zone layers that read the edit recompute (1 to 2 s on jetson for the big zone). The memo cannot help there. What the smaller zones and the unaffected layers cost is the 0.2 to 0.3 s warm floor listed above, plus whole-board structures that every fill rebuilds (connectivity 0.08 to 0.23 s, bounding-box index 0.067 s, rule engine, board clone, `merge_filled` compare).
+- 50 ms after an edit holds only on boards whose zone layers are small (stickhub, kit-dev).
+
 ## Next
 
-1. Profile 2 with stage (`scope`) rows: fixed costs of a subset fill, teardrops, connectivity, island passes.
-2. Memo of the heavy stages by digest of their input polygons (exact by construction), shared across fills through the board.
-3. Run independent stages of the dominant zone layer side by side; shorten the refill chain.
-4. Property test: refill after edits equals a whole refill.
+1. Lazy board index and no board clone for subset fills.
+2. Memo of the outside-board islands check.
+3. Run `zones-compare` and `drc-compare` with refill on the head commit.
 
 ## For another lane
 
-(none yet)
+- pf-drc (`pcb/connectivity`): `ConnectivityData::build` costs 0.08 to 0.23 s on jetson for every fill; a connectivity that persists between fills and updates by the edited items would remove it.
+- `pcb/teardrop`: `update_teardrops` costs about 0.23 s per fill on jetson (warm); not parallel and not memoized.
+- pf-edit: the fill commands clone the whole `Board` and compare in `merge_filled`; patching only the zones whose fill changed would remove both.

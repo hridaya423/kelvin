@@ -78,7 +78,7 @@ fn split_button(s: &State, c: &Colors) -> El {
     super::chrome::icon_button(c, "view-split".into(), &icons::SPLIT, space::ROW_H, on)
         .role("switch")
         .label("Split view")
-        .focus_selected(on)
+        .checked(on)
         .help(if on { "Show one editor" } else { "Show the schematic and the board side by side" })
         .help_keys(s.keymap.caps(Action::SplitView))
         .on_press_tx(|s: &mut State, tx| {

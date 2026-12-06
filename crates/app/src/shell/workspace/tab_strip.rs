@@ -35,6 +35,7 @@ fn close_button(c: &Colors, index: usize, title: &str) -> El {
         .radius(radius::TIP)
         .role("button")
         .label(format!("Close {title}"))
+        .help(format!("Close {title}"))
         .cursor(Cursor::Pointer)
         .hover(c.hover)
         .press(c.pressed)

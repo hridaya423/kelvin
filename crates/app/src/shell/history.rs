@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use rune::{Cursor, Drag, El, Tx, el, row, text};
 use serde_json::json;
 
@@ -14,18 +17,42 @@ struct Entry {
     author: String,
 }
 
-fn entries(s: &State) -> Option<(Vec<Entry>, usize)> {
-    let history = s.engine.as_ref()?.query("history", &json!({})).ok()?;
-    let entries: Vec<Entry> = history["entries"]
-        .as_array()?
-        .iter()
-        .map(|e| Entry {
-            label: e["label"].as_str().unwrap_or_default().to_owned(),
-            author: e["author"]["name"].as_str().unwrap_or("You").to_owned(),
-        })
-        .collect();
-    let applied = history["applied"].as_u64().unwrap_or(0) as usize;
-    (!entries.is_empty()).then_some((entries, applied))
+type Kept = Rc<(Vec<Entry>, usize)>;
+
+thread_local! {
+    static KEPT: RefCell<Option<((usize, u64, usize), Kept)>> = const { RefCell::new(None) };
+    static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn built() -> usize {
+    BUILT.with(std::cell::Cell::get)
+}
+
+fn entries(s: &State) -> Option<Kept> {
+    let engine = s.engine.as_ref()?;
+    let key = (std::ptr::from_ref(engine) as usize, engine.revision(), engine.undo_depth());
+    let kept = KEPT.with(|kept| kept.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, entries)| entries.clone()));
+    let kept = match kept {
+        Some(kept) => kept,
+        None => {
+            BUILT.with(|built| built.set(built.get() + 1));
+            let history = engine.query("history", &json!({})).ok()?;
+            let entries: Vec<Entry> = history["entries"]
+                .as_array()?
+                .iter()
+                .map(|e| Entry {
+                    label: e["label"].as_str().unwrap_or_default().to_owned(),
+                    author: e["author"]["name"].as_str().unwrap_or("You").to_owned(),
+                })
+                .collect();
+            let applied = history["applied"].as_u64().unwrap_or(0) as usize;
+            let kept: Kept = Rc::new((entries, applied));
+            KEPT.with(|slot| *slot.borrow_mut() = Some((key, kept.clone())));
+            kept
+        }
+    };
+    (!kept.0.is_empty()).then_some(kept)
 }
 
 impl State {
@@ -36,8 +63,7 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return };
         let mut diffs = Vec::new();
         loop {
-            let now = engine.query("history", &json!({})).ok().and_then(|h| h["applied"].as_u64()).unwrap_or(0) as usize;
-            let step = match now.cmp(&applied) {
+            let step = match engine.undo_depth().cmp(&applied) {
                 std::cmp::Ordering::Greater => engine.undo(),
                 std::cmp::Ordering::Less => engine.redo(),
                 std::cmp::Ordering::Equal => break,
@@ -60,7 +86,8 @@ fn scrub(n: usize, step: f32) -> impl Fn(&mut State, &mut Drag, &mut Tx) {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    let (entries, applied) = entries(s)?;
+    let kept = entries(s)?;
+    let (entries, applied) = (&kept.0, kept.1);
     let c = &s.theme.c;
     let n = entries.len();
     let step = (MAX_TRACK / n as f32).min(STEP);

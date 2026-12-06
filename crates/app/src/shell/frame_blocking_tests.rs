@@ -4,6 +4,8 @@ use std::time::Instant;
 use kelvin_engine::core::Call;
 use serde_json::json;
 
+use super::keymap::Action;
+use super::plot_board_tests::board_copy;
 use super::{State, find_bar, history, library_load};
 
 const BUDGET_MS: f64 = 2.0;
@@ -85,4 +87,45 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
 
     let over = clock.over_budget();
     assert!(over.is_empty(), "frames held for more than {BUDGET_MS} ms:\n{}", over.join("\n"));
+}
+
+#[test]
+fn a_second_find_next_for_the_same_text_runs_no_command_and_an_edit_asks_again() {
+    let (directory, mut s) = board_copy("pf-ux-find");
+    s.run(Action::Find);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    assert!(!s.last_output.is_null(), "the first search runs the command");
+    s.last_output = serde_json::Value::Null;
+    s.run(Action::FindNext);
+    assert!(s.last_output.is_null(), "the hit list of the first search was kept");
+    s.run(Action::FindPrevious);
+    assert!(s.last_output.is_null(), "Find Previous steps in the same list");
+    move_first_footprint(&mut s, 1_270_000);
+    s.run(Action::FindNext);
+    assert!(!s.last_output.is_null(), "an edit of the board asks again");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
+    s.last_output = serde_json::Value::Null;
+    s.run(Action::FindNext);
+    assert!(!s.last_output.is_null(), "another text asks again");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_history_bar_builds_its_list_once_for_each_state_of_the_history() {
+    let (directory, mut s) = board_copy("pf-ux-history");
+    move_first_footprint(&mut s, 1_270_000);
+    let before = history::built();
+    for _ in 0..5 {
+        assert!(history::view(&s).is_some());
+    }
+    assert_eq!(history::built() - before, 1, "five views of one state");
+    move_first_footprint(&mut s, 1_270_000);
+    history::view(&s);
+    history::view(&s);
+    assert_eq!(history::built() - before, 2, "an edit makes one more");
+    s.scrub_to(0);
+    history::view(&s);
+    assert_eq!(history::built() - before, 3, "so does a step back");
+    let _ = std::fs::remove_dir_all(&directory);
 }

@@ -408,3 +408,51 @@ fn guides_and_their_labels_read_against_their_ground_in_both_themes() {
         assert_ne!(c.guide, c.accent, "{}: KiCad's snap lines use the accent", appearance.name());
     }
 }
+
+fn off_grid_spacing(line: &str) -> Vec<&'static str> {
+    [".px(", ".py(", ".pt(", ".pb(", ".pl(", ".pr(", ".gap(", ".m(", ".mx(", ".my(", ".mt(", ".mb(", ".ml(", ".mr(", ".padding("]
+        .iter()
+        .flat_map(|call| {
+            line.match_indices(call).filter_map(move |(at, call)| {
+                let number: String = line[at + call.len()..].trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                number.parse::<f32>().ok().filter(|value| value % 4.0 != 0.0).map(|_| "spacing literal off the 4 px grid")
+            })
+        })
+        .collect()
+}
+
+const GRID_BUDGET: &str = include_str!("grid_budget.txt");
+
+#[test]
+fn spacing_literals_off_the_four_pixel_grid_only_go_down_in_each_file() {
+    let mut counted = std::collections::BTreeMap::<String, usize>::new();
+    for fault in faults(off_grid_spacing, "use a step of crate::theme::step") {
+        let file = fault.split(':').next().unwrap_or_default().replace('\\', "/");
+        *counted.entry(file).or_default() += 1;
+    }
+    let budget: std::collections::BTreeMap<&str, usize> = GRID_BUDGET.lines().filter_map(|line| line.split_once('\t')).map(|(file, count)| (file, count.parse().expect("a count"))).collect();
+    let table: String = counted.iter().map(|(file, count)| format!("{file}\t{count}\n")).collect();
+    let mut faults = Vec::new();
+    for (file, count) in &counted {
+        match budget.get(file.as_str()) {
+            Some(allowed) if count == allowed => {}
+            Some(allowed) if count < allowed => faults.push(format!("{file}: {count} off the grid, {allowed} in the budget: lower it")),
+            Some(allowed) => faults.push(format!("{file}: {count} off the grid, only {allowed} allowed")),
+            None => faults.push(format!("{file}: {count} off the grid, none allowed")),
+        }
+    }
+    for (file, allowed) in &budget {
+        if !counted.contains_key(*file) {
+            faults.push(format!("{file}: none off the grid, {allowed} in the budget: remove its line"));
+        }
+    }
+    assert!(faults.is_empty(), "{}\nthe budget as it stands now (theme/grid_budget.txt):\n{table}", faults.join("\n"));
+}
+
+#[test]
+fn the_cold_theme_tells_a_pressed_control_from_an_active_one() {
+    for appearance in super::Appearance::ALL {
+        let c = appearance.colors();
+        assert_ne!(c.active, c.pressed, "{}: a pressed control looks like an active one", appearance.name());
+    }
+}

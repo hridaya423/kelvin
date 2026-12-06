@@ -122,6 +122,22 @@ struct Found {
     offer: Option<RecoveryOffer>,
 }
 
+pub struct JournalJob {
+    dir: PathBuf,
+    config: HistoryConfig,
+    written: Vec<PathBuf>,
+    running: Option<JoinHandle<bool>>,
+}
+
+impl JournalJob {
+    pub fn start(self) -> Option<SaveJournal> {
+        if let Some(running) = self.running {
+            let _ = running.join();
+        }
+        LocalHistory::with_config(&self.dir, self.config).start_save_journal(&self.written)
+    }
+}
+
 fn look_for_a_crash(config: HistoryConfig, directory: &Path) -> Found {
     let history = LocalHistory::with_config(directory, config.clone());
     let offer = history.recovery_offer().filter(|_| config.enabled);
@@ -144,6 +160,11 @@ impl Autosave {
         self.files_at_open = as_opened.files.into();
         self.settings = as_opened.settings;
         self.reading = None;
+    }
+
+    fn take_running(&mut self) -> Option<JoinHandle<bool>> {
+        self.writing_for_tick = false;
+        self.writing.take()
     }
 
     fn writing(&mut self) -> bool {
@@ -440,18 +461,20 @@ impl State {
         }
     }
 
-    pub fn save_journal<'a>(&mut self, files: &[PathBuf], later: impl Iterator<Item = &'a Path>) -> Option<SaveJournal> {
-        self.autosave.finish();
+    pub fn save_journal_job<'a>(&mut self, files: &[PathBuf], later: impl Iterator<Item = &'a Path>) -> Option<JournalJob> {
         let config = self.autosave.config();
         let engine = self.engine.as_ref()?;
         let later: Vec<&Path> = later.collect();
         let written: Vec<PathBuf> = files.iter().filter(|file| !later.contains(&file.as_path())).cloned().collect();
-        LocalHistory::with_config(&engine.design().dir, config).start_save_journal(&written)
+        Some(JournalJob { dir: engine.design().dir.clone(), config, written, running: self.autosave.take_running() })
     }
 
     pub fn autosave_saved(&mut self, saved: &[PathBuf]) {
-        self.autosave.finish();
-        let Some(engine) = self.engine.as_ref() else { return };
+        let previous = self.autosave.take_running();
+        let Some(engine) = self.engine.as_ref() else {
+            self.autosave.writing = previous;
+            return;
+        };
         let sources = documents(engine);
         let mut history_files = sources.clone();
         let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
@@ -483,6 +506,9 @@ impl State {
             self.autosave.writing = std::thread::Builder::new()
                 .name("history-save".into())
                 .spawn(move || {
+                    if let Some(previous) = previous {
+                        let _ = previous.join();
+                    }
                     let committed = commit_save(&dir, config.clone(), history_files, not_written, baseline, &tags);
                     if let Some(unsaved) = unsaved {
                         write(unsaved, &config, None, &files_at_open);
@@ -490,6 +516,8 @@ impl State {
                     committed
                 })
                 .ok();
+        } else {
+            self.autosave.writing = previous;
         }
     }
 
@@ -536,9 +564,7 @@ impl State {
 
     pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
         self.autosave.finish();
-        if self.autosave.checking.is_some() {
-            return;
-        }
+        self.autosave.checking = None;
         let config = self.autosave.config();
         if self.waker.is_none() || rune::is_headless() {
             let found = look_for_a_crash(config, directory);
@@ -1387,6 +1413,77 @@ mod tests {
         s.check_autosave(&directory, move |_, cancelled| seen.set(Some(cancelled)));
         assert!(!s.confirm.is_open());
         assert_eq!(ended.get(), Some(false));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_frame_reads_no_settings_file_and_the_refresh_runs_beside_it() {
+        let directory = copied_pic("settings-off-frame");
+        let mut s = opened(&directory);
+        s.waker = Some(Arc::new(|| {}));
+        let here = std::thread::current().id();
+        SETTINGS_READ_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": "Edited" }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        s.autosave_tick(0.0);
+        s.autosave_tick(1.0);
+        s.finish_autosave_for_test();
+        assert!(s.save_now());
+        s.finish_autosave_for_test();
+        let reads = || SETTINGS_READ_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        assert!(!reads().contains(&here), "a tick and a save read the settings file on the frame");
+        let started = std::time::Instant::now();
+        while !reads().iter().any(|thread| *thread != here) {
+            s.autosave_tick(100.0 + started.elapsed().as_secs_f64());
+            assert!(started.elapsed().as_secs() < 20, "the refresh never ran");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!reads().contains(&here), "the refresh ran on the frame");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_search_for_a_crash_runs_beside_the_frame_and_the_newest_request_wins() {
+        let directory = copied_pic("check-beside-the-frame");
+        let mut s = State::blank();
+        s.waker = Some(Arc::new(|| {}));
+        let (first, second) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
+        let (a, b) = (first.clone(), second.clone());
+        s.check_autosave(&directory, move |_, cancelled| a.set(Some(cancelled)));
+        assert!(first.get().is_none(), "nothing ran on the frame");
+        s.check_autosave(&directory, move |_, cancelled| b.set(Some(cancelled)));
+        let started = std::time::Instant::now();
+        while second.get().is_none() {
+            s.autosave_tick(0.0);
+            assert!(started.elapsed().as_secs() < 20, "the search did not end");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!((first.get(), second.get()), (None, Some(false)), "an older request is dropped");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn an_autosave_that_fails_says_so_once_until_one_succeeds() {
+        let directory = copied_pic("autosave-fails");
+        let mut s = opened(&directory);
+        let failing = |s: &mut State, written: bool| {
+            s.autosave.writing = Some(std::thread::spawn(move || written));
+            s.autosave.writing_for_tick = true;
+            let started = std::time::Instant::now();
+            while s.autosave.writing.is_some() || s.autosave.failed {
+                s.autosave_tick(0.0);
+                assert!(started.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let told = |s: &State| s.ui.toasts.iter().filter(|toast| toast.title == "Autosave failed").count();
+        failing(&mut s, false);
+        assert_eq!(told(&s), 1);
+        failing(&mut s, false);
+        assert_eq!(told(&s), 1, "the second failure of a run says nothing new");
+        failing(&mut s, true);
+        failing(&mut s, false);
+        assert_eq!(told(&s), 2, "a failure after a success says so again");
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

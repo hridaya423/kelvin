@@ -315,8 +315,12 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
 }
 
 fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
+    request_device_flagged(wgpu::InstanceDescriptor::new_without_display_handle().flags)
+}
+
+fn request_device_flagged(flags: wgpu::InstanceFlags) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
     if candidates.is_empty() {
         return Err("no GPU adapter".to_owned());
@@ -541,7 +545,7 @@ mod tests {
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the stamped frame finishes");
         let mapped = read.slice(..).get_mapped_range().expect("read the stamps");
         let ticks: Vec<u64> = mapped.chunks_exact(8).map(|t| u64::from_le_bytes(t.try_into().expect("eight bytes"))).collect();
-        let (start, end) = stamp_span(&ticks, 0).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
+        let (start, end) = stamp_span(&ticks, 0, u64::MAX, u64::MAX).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
         assert!(end > start, "the passes take time: {ticks:?}");
     }
 
@@ -1008,6 +1012,66 @@ mod tests {
             assert!(first.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count() > 100, "the first part is not the picture yet, mirror {mirror}");
             let different = rested.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
             assert_eq!(different, 0, "pixels that differ between the first picture and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn pans_over_a_large_culled_layer_keep_the_small_layer_drawn_before_it() {
+        let size = (480, 320);
+        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 480.0 / 1_300_000.0 };
+        let mut scene = Scene::new([0.1, 0.1, 0.1]);
+        let style = |color| LayerStyle { color, opacity: 0.9, visible: true };
+        let large = scene.add_layer(style([0.2, 0.9, 0.2]));
+        let first = scene.add_layer(style([0.9, 0.2, 0.2]));
+        scene.set_layer_order(&[first, large]);
+        for k in 0..1_000_000_i32 {
+            let side = if k % 2 == 0 { -4_000_000 } else { 4_000_000 };
+            let at = V2::new(side, (k % 997) * 800 - 400_000);
+            scene.insert(large, &Shape::Segment { a: at, b: V2::new(at.x + 5_000, at.y + 3_000), width: 800 });
+        }
+        for k in -20..20 {
+            scene.insert(first, &Shape::Segment { a: V2::new(-900_000, k * 20_000), b: V2::new(900_000, k * 20_000), width: 4_000 });
+        }
+        let mut cameras = vec![start];
+        for pan in [[17.0, 0.0], [0.0, -11.0], [-9.0, 7.0]] {
+            let at: Camera = *cameras.last().expect("a start camera");
+            cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+        }
+        let unchecked = wgpu::InstanceDescriptor::new_without_display_handle().flags - wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+        let (device, queue) = super::request_device_flagged(unchecked).expect("a device made as Rune makes it, without indirect-call validation");
+        let draw = |redraw_all| {
+            let mut renderer = Renderer::new(&device);
+            renderer.set_full_draw_ms(0.0);
+            renderer.upload(&device, &queue, &scene);
+            super::draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &cameras, size, redraw_all, None, false)
+        };
+        let (panned, whole) = (draw(false), draw(true));
+        assert!(whole.chunks(4).filter(|p| p[0] > 150).count() > 1_000, "the first layer draws");
+        let different = panned.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+        assert_eq!(different, 0, "pixels that differ between the panned and the whole frame");
+    }
+
+    #[test]
+    fn a_detail_level_that_changes_during_a_split_draw_rests_on_a_whole_draw_of_the_new_level() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        for mirror in [false, true] {
+            let mut coarse = busy_scene(mirror);
+            let points = coarse.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
+            coarse.insert(points, &Shape::Cross { center: V2::new(0, 0) });
+            coarse.lod_scale = 40.0;
+            let mut fine = coarse.clone();
+            fine.lod_scale = 10.0;
+            let (before, after) = (render_rgba(&coarse, &camera, size), render_rgba(&fine, &camera, size));
+            assert!(differ(&before, &after) > 10, "the detail level changes the picture, mirror {mirror}");
+            let mut step = |frame: usize, s: &mut Scene| {
+                if frame == 1 {
+                    s.lod_scale = 10.0;
+                }
+            };
+            let rested = render_rgba_cameras(Frames::Edited(&mut coarse.clone(), &mut step), &[camera; 2], size, false, Some((0, 40.0)), true);
+            assert_eq!(differ(&rested, &after), 0, "pixels that differ between the rested frame and a whole draw at the new level, mirror {mirror}");
         }
     }
 

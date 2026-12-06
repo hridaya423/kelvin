@@ -125,11 +125,12 @@ impl<S: 'static> CanvasCompositor<S> {
         gpu.parked.retain(|parked| kept.contains(&parked.scene_id()) || shown.contains(&parked.scene_id()));
         if let Some(reading) = reading {
             let mut scene_ms = None;
-            for measured in reading.canvases {
-                let Some(gpu_ms) = measured.gpu_ms else { continue };
+            for gpu_ms in reading.canvases.iter().filter_map(|measured| measured.gpu_ms) {
                 *scene_ms.get_or_insert(0.0) += gpu_ms;
-                if let Some(renderer) = gpu.renderers.iter_mut().flatten().find(|r| r.scene_id() == measured.scene) {
-                    renderer.measured(gpu_ms, measured.share);
+            }
+            for renderer in gpu.renderers.iter_mut().flatten() {
+                if let Some((gpu_ms, share)) = reading.of(renderer.scene_id()) {
+                    renderer.measured(gpu_ms, share);
                 }
             }
             if let Some(ui) = reading.ui {

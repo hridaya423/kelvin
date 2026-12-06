@@ -93,6 +93,7 @@ pub struct Renderer {
     list_layout: wgpu::BindGroupLayout,
     cull_layout: wgpu::BindGroupLayout,
     culls: Option<Culls>,
+    copy_cull_draws: bool,
     tri_pipelines: [wgpu::RenderPipeline; 4],
     tint_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
@@ -213,10 +214,22 @@ struct Culls {
     counts: Vec<[u32; 2]>,
     start: wgpu::Buffer,
     draws: wgpu::Buffer,
+    copied: Option<wgpu::Buffer>,
     near: wgpu::Buffer,
     windows: Vec<[u64; 2]>,
     slot_bytes: u64,
     binds: Vec<[(wgpu::BindGroup, wgpu::BindGroup); 2]>,
+}
+
+impl Culls {
+    fn arguments(&self) -> &wgpu::Buffer {
+        self.copied.as_ref().unwrap_or(&self.draws)
+    }
+}
+
+// Forced by the Intel D3D12 driver: an indirect draw after a plain draw in one pass can read the arguments from before the compute pass that wrote them, so the draw reads a copy.
+fn reads_stale_indirect_arguments(adapter: &wgpu::AdapterInfo) -> bool {
+    adapter.backend == wgpu::Backend::Dx12 && adapter.vendor == 0x8086
 }
 
 struct Board {
@@ -519,6 +532,7 @@ impl Renderer {
             list_layout,
             cull_layout,
             culls: None,
+            copy_cull_draws: reads_stale_indirect_arguments(&device.adapter_info()),
             tri_pipelines,
             tint_pipelines,
             composite_shader,

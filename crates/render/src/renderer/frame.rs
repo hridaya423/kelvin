@@ -141,7 +141,7 @@ impl Renderer {
         let unchanged = !changed && key == self.key;
         self.key = key;
         let same_frame = self.pending.as_ref().is_some_and(|p| p.key == self.key);
-        let continuing = self.pending.is_some() && !exact && !new_targets && same_rest && shift.is_some() && (!edited || (damage.is_some() && same_frame));
+        let continuing = self.pending.as_ref().is_some_and(|p| only_panned(&p.view, &view)) && !exact && !new_targets && same_rest && shift.is_some() && (!edited || (damage.is_some() && same_frame));
         if !continuing {
             self.pending = None;
         }
@@ -361,6 +361,10 @@ impl Renderer {
             self.keep_overview(device, queue, encoder, camera, size, extent, rest);
         }
     }
+}
+
+fn only_panned(from: &View, to: &View) -> bool {
+    bytemuck::bytes_of(&View { anchor: from.anchor, ..*to }) == bytemuck::bytes_of(from)
 }
 
 pub(super) fn in_place_fits(regions: &[[u32; 4]], size: (u32, u32), full_ms: f32, budget_ms: f32) -> bool {

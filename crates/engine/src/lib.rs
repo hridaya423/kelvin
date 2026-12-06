@@ -1,5 +1,6 @@
 pub mod action;
 pub mod atomic_file;
+pub mod bigalloc;
 pub mod ax;
 pub mod background_jobs;
 pub mod bitmap2component;
@@ -24,6 +25,8 @@ pub mod import_gfx;
 pub mod jobs;
 pub mod json_schema;
 pub mod kiid;
+#[cfg(feature = "mem-probe")]
+pub mod kprobe;
 pub mod lemon;
 pub mod libeval;
 pub mod library;

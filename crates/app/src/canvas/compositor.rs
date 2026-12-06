@@ -202,7 +202,11 @@ impl<S: 'static> CanvasCompositor<S> {
         }
         let clear = f.rt.clear_color();
         f.ui.set_opaque_effects((0..gpu.renderers.len() as u32).map(|i| CANVAS_MARK + i));
-        f.ui.keep_opaque_regions(true);
+        #[cfg(feature = "mem-probe")]
+        let keep = std::env::var_os("KPROBE_NOKEEP").is_none();
+        #[cfg(not(feature = "mem-probe"))]
+        let keep = true;
+        f.ui.keep_opaque_regions(keep);
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let renderers = &mut gpu.renderers;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {

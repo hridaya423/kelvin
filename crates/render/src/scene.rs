@@ -858,6 +858,21 @@ impl Scene {
         self.is_moving(handle.0)
     }
 
+    pub fn shell(&self) -> Scene {
+        let mut shell = self.clone();
+        shell.index = OnceLock::new();
+        for layer in &mut shell.layers {
+            layer.prims.hollow();
+            layer.tris.hollow();
+            layer.images_dirty = false;
+            layer.palette_dirty = false;
+        }
+        shell.emphasis.hollow();
+        shell.look_of.hollow();
+        shell.looks.hollow();
+        shell
+    }
+
     pub fn slots_stamp(&self) -> SlotsStamp {
         SlotsStamp(self.slots.clone())
     }
@@ -1176,7 +1191,7 @@ impl Clone for Scene {
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             scratch_boxes: Vec::new(),
-            index: OnceLock::new(),
+            index: self.index.get().filter(|_| crate::pf::on("hit_index")).map_or_else(OnceLock::new, |index| OnceLock::from(index.clone())),
             damage: self.damage.clone(),
             moving: self.moving.clone(),
             id: self.id,
@@ -1216,6 +1231,52 @@ mod tests {
                 assert_eq!(found, brute, "hits at {at:?}, slop {slop}");
                 let first = scene.first_hit(at, slop, &|h| h.0 % 3 == 1).map(|h| h.0);
                 assert_eq!(first, brute.iter().copied().find(|id| id % 3 == 1), "first accepted hit at {at:?}, slop {slop}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cloned_scene_keeps_the_hit_index_and_answers_as_a_scan_does_after_each_scene_changes_alone() {
+        let shape = |k: i32| {
+            let c = V2::new((k % 40) * 50_000, (k / 40) * 47_000);
+            match k % 4 {
+                0 => Shape::Circle { center: c, radius: 21_000 },
+                1 => Shape::Segment { a: c, b: c + V2::new(61_000, 33_000), width: 9_000 },
+                2 => Shape::Rect { center: c, size: V2::new(30_000, 12_000), rotation: 0.4 * f64::from(k) },
+                _ => Shape::Polygon { outline: vec![c, c + V2::new(40_000, 5_000), c + V2::new(10_000, 37_000)], holes: Vec::new() },
+            }
+        };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        let handles: Vec<Handle> = (0..800).map(|k| scene.insert(layer, &shape(k))).collect();
+        scene.build_hit_index();
+        let mut copy = scene.clone();
+        assert!(copy.index.get().is_some(), "the clone keeps the index");
+        for k in (0..800).step_by(7) {
+            copy.replace(handles[k as usize], &shape(k + 3));
+        }
+        for k in (0..800).step_by(13) {
+            copy.remove(handles[k as usize]);
+        }
+        for k in 800..830 {
+            copy.insert(layer, &shape(k));
+        }
+        for k in (1..800).step_by(11) {
+            scene.replace(handles[k as usize], &shape(k + 5));
+        }
+        let probes: Vec<V2> = (-5..45).flat_map(|x| (-3..25).map(move |y| V2::new(x * 49_999 + 17, y * 46_001 - 5))).collect();
+        for (name, scene) in [("the clone", &copy), ("the original", &scene)] {
+            for &at in &probes {
+                for slop in [0, 3_000] {
+                    let brute: Vec<u32> = (0..scene.slots.len() as u32)
+                        .filter(|&id| {
+                            let (prims, tris) = scene.elements(id);
+                            prims.iter().any(|p| hit::prim_hit(p, at, f64::from(slop))) || tris.iter().any(|t| hit::tri_hit(t, at))
+                        })
+                        .collect();
+                    let found: Vec<u32> = scene.hit_test(at, slop).iter().map(|(h, _)| h.0).collect();
+                    assert_eq!(found, brute, "{name}: hits at {at:?}, slop {slop}");
+                }
             }
         }
     }

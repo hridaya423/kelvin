@@ -26,6 +26,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, flash_reads_connectivity, footprint_items};
+use kelvin_render::pf::timed as t;
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape, Stager};
 use rune::Waker;
 
@@ -100,27 +101,29 @@ impl Pcb {
                 return None;
             }
         }
-        self.repaint(scene, board, ids);
+        t("carry.repaint", || self.repaint(scene, board, ids));
         let shown_board = self.board().clone();
         let tables = self.tables.get_mut();
-        for f in footprints {
-            tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
-        }
+        t("carry.boxes", || {
+            for f in footprints {
+                tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
+            }
+        });
         let shown_geometry = std::mem::replace(&mut tables.geometry, Arc::new(PickGeometry::new(board)));
-        tables.geometry = Arc::new(PickGeometry::carried(shown_geometry, &shown_board, board));
-        let carried = tables.clone();
+        tables.geometry = t("carry.geometry", || Arc::new(PickGeometry::carried(shown_geometry, &shown_board, board)));
+        let carried = t("carry.tables_clone", || tables.clone());
         self.carried_to = Some(board.clone());
-        Some(Carry::Picks { picks: carried, shown: self.shown(scene, ids) })
+        Some(Carry::Picks { picks: carried, shown: t("carry.shown", || self.shown(scene, ids)) })
     }
 
     pub fn hand_over(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) -> Carry {
-        self.hide_removed(scene, board);
-        let added = added_items(&self.snapshot, board);
+        t("hand.hide_removed", || self.hide_removed(scene, board));
+        let added = t("hand.added", || added_items(&self.snapshot, board));
         let mut early = Vec::new();
         if !added.is_empty() {
-            self.with(scene, |b, inputs| early = b.show_items(board, inputs, &added));
+            t("hand.show_items", || self.with(scene, |b, inputs| early = b.show_items(board, inputs, &added)));
         }
-        let mut shown = self.shown(scene, ids);
+        let mut shown = t("hand.shown", || self.shown(scene, ids));
         shown.drawn.extend(early);
         Carry::Shown { geometry: self.tables.get().geometry.clone(), shown }
     }

@@ -321,7 +321,7 @@ impl State {
         };
         let board = carries.then(|| {
             let canvas = &mut self.canvases[BOARD];
-            let drawn = canvas.scene.clone();
+            let drawn = if kelvin_render::pf::on("shell") { canvas.scene.shell() } else { canvas.scene.clone() };
             (self.pcb.take(), std::mem::replace(&mut canvas.scene, drawn))
         });
         let paths = self.sheet_paths();

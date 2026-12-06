@@ -1,8 +1,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -23,7 +24,11 @@ static NEXT_THREAD: AtomicU64 = AtomicU64::new(2);
 static BIG_AT: AtomicUsize = AtomicUsize::new(0);
 static BIG_LOG: [AtomicU64; LOG] = [const { AtomicU64::new(0) }; LOG];
 
+static SAMPLING: AtomicBool = AtomicBool::new(false);
+static SITES: Mutex<Option<HashMap<String, (u64, u64)>>> = Mutex::new(None);
+
 thread_local! {
+    static INSIDE: Cell<bool> = const { Cell::new(false) };
     static THREAD: Cell<u64> = const { Cell::new(0) };
     static MINE: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
 }
@@ -44,6 +49,17 @@ fn note(size: u64) {
         let (a, b) = m.get();
         m.set((a + 1, b + size));
     });
+    if size >= BIG && SAMPLING.load(Relaxed) && !INSIDE.with(|inside| inside.replace(true)) {
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        let frames: Vec<&str> = trace.lines().filter(|line| !line.trim_start().starts_with("at ")).filter(|line| line.contains("kelvin_") || line.contains("rayon")).map(|line| line.split_once(": ").map_or(line, |(_, name)| name)).collect();
+        let key = frames.iter().filter(|f| f.contains("kelvin_") && !f.contains("edit_counts_tests")).take(4).copied().collect::<Vec<_>>().join(" < ");
+        if let Ok(mut sites) = SITES.lock() {
+            let entry = sites.get_or_insert_with(HashMap::new).entry(key).or_default();
+            entry.0 += 1;
+            entry.1 += size;
+        }
+        INSIDE.with(|inside| inside.set(false));
+    }
     if size >= BIG {
         let at = BIG_AT.fetch_add(1, Relaxed) % LOG;
         BIG_LOG[at].store(size << 8 | (thread_id() & 0xFF), Relaxed);
@@ -166,7 +182,17 @@ fn run(s: &mut State, step: &Step) {
     }
 }
 
+fn sites(name: &str) {
+    let mut table: Vec<(String, (u64, u64))> = SITES.lock().unwrap().take().unwrap_or_default().into_iter().collect();
+    table.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
+    for (site, (count, bytes)) in table.iter().take(14) {
+        eprintln!("ksite {name}: {count} x, {:.1} MB: {site}", megabytes(*bytes));
+    }
+}
+
 fn edit(s: &mut State, name: &str, step: &Step) {
+    let sample = name.starts_with("move-small-footprint#1") || name.starts_with("move-track#1") || name.starts_with("delete-track#1");
+    SAMPLING.store(sample, Relaxed);
     let before = mark();
     let started = Instant::now();
     run(s, step);
@@ -176,7 +202,11 @@ fn edit(s: &mut State, name: &str, step: &Step) {
     let started = Instant::now();
     let built = s.rebuilding.take().map(|(done, _)| done.recv().expect("the rebuild ends"));
     let waited = spent(before, started);
+    SAMPLING.store(false, Relaxed);
     report(name, "rebuild thread (wait)", &waited);
+    if sample {
+        sites(name);
+    }
     if let Some(built) = built {
         let before = mark();
         let started = Instant::now();

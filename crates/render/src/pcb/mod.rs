@@ -21,10 +21,12 @@ use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::layer::Lset;
 use kelvin_engine::settings::color4d::Color4d;
 
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
+use layers::is_physical_layer;
 pub use page::BoardPage;
 pub use paint::{board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
@@ -78,6 +80,7 @@ impl Default for ViewOptions {
 struct Entry {
     handles: Handles,
     deps: u8,
+    layers: Lset,
     bounds: Option<(V2, V2)>,
 }
 
@@ -125,6 +128,7 @@ struct Painted {
     images: Vec<(usize, Shape)>,
     encoded: Encoded,
     items: Vec<(usize, u8, Option<(V2, V2)>)>,
+    reads: Vec<Lset>,
     bounds: Option<(V2, V2)>,
 }
 
@@ -512,6 +516,8 @@ impl BoardScene {
         let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
         let (mut prims, deps) = paint::paint_item(&mut painter, item);
+        let deps = if painter.physical.get() { deps | deps::PHYSICAL } else { deps };
+        out.reads.push(painter.read.get());
         if self.view.flipped {
             prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
         }
@@ -539,10 +545,10 @@ impl BoardScene {
             let mut all: HashMap<Owner, Entry> = HashMap::with_capacity(items.len());
             let mut owners: Vec<Owner> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
             let mut next = 0u32;
-            for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+            for ((&item, &(count, deps, bounds)), &layers) in items.iter().zip(runs.iter().flat_map(|run| &run.items)).zip(runs.iter().flat_map(|run| &run.reads)) {
                 let count = count as u32;
                 let handles = if count == 1 { Handles::One(Handle(next)) } else { Handles::Many((next..next + count).map(Handle).collect()) };
-                all.insert(Owner::of(item), Entry { handles, deps, bounds });
+                all.insert(Owner::of(item), Entry { handles, deps, layers, bounds });
                 owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
                 next += count;
             }
@@ -625,7 +631,7 @@ impl BoardScene {
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
-        Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: handles.into(), deps: painted.items[0].1, bounds: painted.items[0].2 });
+        Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: handles.into(), deps: painted.items[0].1, layers: painted.reads[0], bounds: painted.items[0].2 });
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
@@ -647,7 +653,7 @@ impl BoardScene {
     fn drawn_as(&self, entry: &Entry, painted: &Painted) -> bool {
         let (_, deps, bounds) = painted.items[0];
         painted.images.is_empty()
-            && (entry.deps, entry.bounds) == (deps, bounds)
+            && (entry.deps, entry.bounds, entry.layers) == (deps, bounds, painted.reads[0])
             && self.fits(entry, painted)
             && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| self.scene.holds_encoded(h, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color)))
     }
@@ -676,9 +682,12 @@ impl BoardScene {
         if visibility == self.view.visibility {
             return;
         }
-        let read = if visibility.hidden_elements == self.view.visibility.hidden_elements { deps::VISIBILITY } else { deps::VISIBILITY | deps::ELEMENTS };
+        let elements = visibility.hidden_elements != self.view.visibility.hidden_elements;
+        let enabled = board.enabled_layers;
+        let changed = (visibility.layers.0 ^ self.view.visibility.layers.0) & enabled.0;
+        let physical = visibility.layers.and(enabled).seq().iter().any(|l| is_physical_layer(l.0)) != self.view.visibility.layers.and(enabled).seq().iter().any(|l| is_physical_layer(l.0));
         self.view.visibility = visibility;
-        self.repaint_where(board, inputs, |e| e.deps & read != 0);
+        self.repaint_where(board, inputs, |e| (elements && e.deps & (deps::VISIBILITY | deps::ELEMENTS) != 0) || e.layers.0 & changed != 0 || (physical && e.deps & deps::PHYSICAL != 0));
         self.restyle();
     }
 

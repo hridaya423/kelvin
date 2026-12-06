@@ -12,6 +12,7 @@ mod zone;
 pub(crate) mod dimension;
 mod misc;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
@@ -25,7 +26,7 @@ use kelvin_engine::pcb::padstack::UnconnectedLayerMode;
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::color::{takes_net_color, HighContrastMode, ItemClass, Paint};
-use super::layers::{is_pcb_layer, Visibility};
+use super::layers::{is_pcb_layer, is_physical_layer, Visibility};
 use gal::{Gal, Prim};
 
 pub use geometry::pcb_iu_per_mm;
@@ -156,6 +157,7 @@ pub mod deps {
     pub const NET_COLORS: u8 = 4;
     pub const SELECTION: u8 = 8;
     pub const ELEMENTS: u8 = 16;
+    pub const PHYSICAL: u8 = 32;
 }
 
 pub fn view_scale(pixels_per_nm: f64) -> f64 {
@@ -176,6 +178,8 @@ pub struct Painter<'a> {
     pub st: &'a PaintState<'a>,
     pub gal: Gal,
     pub deps: u8,
+    pub read: Cell<Lset>,
+    pub physical: Cell<bool>,
     pub max_error: i32,
     pub hole_plating_thickness: i32,
     pub locked_shadow_margin: i32,
@@ -190,6 +194,8 @@ impl<'a> Painter<'a> {
             st,
             gal: Gal::new(),
             deps: 0,
+            read: Cell::new(Lset::EMPTY),
+            physical: Cell::new(false),
             max_error: st.board.design.max_error,
             hole_plating_thickness: (0.020 * pcb_iu_per_mm()).round() as i32,
             locked_shadow_margin: ((0.1 * pcb_iu_per_mm()).round() as i32) * 4,
@@ -233,11 +239,20 @@ impl<'a> Painter<'a> {
     }
 
     pub fn is_layer_visible(&self, layer: i32) -> bool {
+        if is_pcb_layer(layer) {
+            self.read.set(self.read.get().or(Lset::of(&[PcbLayerId(layer)])));
+        }
         self.st.visibility.is_layer_visible(layer)
     }
 
-    pub fn visible_board_layers(&self) -> Lset {
-        self.st.visibility.layers.and(self.st.board.enabled_layers)
+    pub fn visible_among(&self, layers: Lset) -> Lset {
+        self.read.set(self.read.get().or(layers));
+        self.st.visibility.layers.and(self.st.board.enabled_layers).and(layers)
+    }
+
+    pub fn any_physical_visible(&self) -> bool {
+        self.physical.set(true);
+        self.st.visibility.layers.and(self.st.board.enabled_layers).seq().iter().any(|l| is_physical_layer(l.0))
     }
 
     pub fn net_name(&self, net: i32) -> String {

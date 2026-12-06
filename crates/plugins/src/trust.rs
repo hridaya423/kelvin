@@ -41,6 +41,7 @@ struct Walk {
     shown: PathBuf,
     seen: HashSet<PathBuf>,
     files: Vec<(String, Source)>,
+    compiled: Vec<PathBuf>,
 }
 
 enum Source {
@@ -115,7 +116,9 @@ impl Walk {
                 }
             } else if !kind.is_file() {
                 return Err(unhashable(&path, "it is neither a file nor a folder"));
-            } else if !compiled_cache(dir, &name) {
+            } else if compiled_cache(dir, &name) {
+                self.compiled.push(path);
+            } else {
                 self.add(relative, Source::File(path))?;
             }
         }
@@ -146,9 +149,14 @@ impl Walk {
     }
 }
 
-fn content_hash(dir: &Path, entry: &str) -> Result<String, Failure> {
+struct Content {
+    sha256: String,
+    compiled: Vec<PathBuf>,
+}
+
+fn content(dir: &Path, entry: &str) -> Result<Content, Failure> {
     let root = std::fs::canonicalize(dir).map_err(|error| unhashable(dir, error.to_string()))?;
-    let mut walk = Walk { seen: HashSet::from([root.clone()]), root, shown: dir.to_path_buf(), files: Vec::new() };
+    let mut walk = Walk { seen: HashSet::from([root.clone()]), root, shown: dir.to_path_buf(), files: Vec::new(), compiled: Vec::new() };
     walk.folder(dir, "")?;
     walk.covers(entry)?;
     walk.files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -170,7 +178,7 @@ fn content_hash(dir: &Path, entry: &str) -> Result<String, Failure> {
         bytes.push(0);
         bytes.extend_from_slice(&content);
     }
-    Ok(kelvin_engine::vcs::sha256::hash256_hex_string(&bytes))
+    Ok(Content { sha256: kelvin_engine::vcs::sha256::hash256_hex_string(&bytes), compiled: walk.compiled })
 }
 
 pub fn trust(dir: &Path) -> Result<(), Failure> {
@@ -179,7 +187,7 @@ pub fn trust(dir: &Path) -> Result<(), Failure> {
 
 pub(crate) fn trust_in(file: &Path, dir: &Path) -> Result<(), Failure> {
     let script = Plugin::load(dir, Scope::Project)?.manifest.entry;
-    let entry = Trusted { dir: canonical(dir), sha256: content_hash(dir, &script)? };
+    let entry = Trusted { dir: canonical(dir), sha256: content(dir, &script)?.sha256 };
     let mut trusted: Vec<Trusted> = read(file).into_iter().filter(|old| old.dir != entry.dir).collect();
     trusted.push(entry);
     let failed = |error: std::io::Error| Failure::new("cannot save the trust list", file.display().to_string(), error.to_string(), "");
@@ -195,14 +203,35 @@ pub fn check(plugin: &Plugin) -> Result<Option<String>, Failure> {
 }
 
 pub(crate) fn check_in(file: &Path, plugin: &Plugin) -> Result<Option<String>, Failure> {
+    Ok(verified(file, plugin)?.map(|content| content.sha256))
+}
+
+pub(crate) fn admit_in(file: &Path, plugin: &Plugin) -> Result<Option<String>, Failure> {
+    let Some(content) = verified(file, plugin)? else { return Ok(None) };
+    for path in content.compiled {
+        if let Err(error) = std::fs::remove_file(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(Failure::new(
+                "cannot remove a compiled cache file",
+                readable(&path),
+                error.to_string(),
+                "delete this file; before each run Kelvin removes a project plugin's compiled Python files, because trust does not cover them",
+            ));
+        }
+    }
+    Ok(Some(content.sha256))
+}
+
+fn verified(file: &Path, plugin: &Plugin) -> Result<Option<Content>, Failure> {
     if plugin.manifest.runtime == Runtime::Js || plugin.scope == Scope::User {
         return Ok(None);
     }
     let dir = canonical(&plugin.dir);
     let cause = match read(file).into_iter().find(|entry| entry.dir == dir) {
         Some(entry) => {
-            let live = content_hash(&plugin.dir, &plugin.manifest.entry)?;
-            if entry.sha256 == live {
+            let live = content(&plugin.dir, &plugin.manifest.entry)?;
+            if entry.sha256 == live.sha256 {
                 return Ok(Some(live));
             }
             "its files differ from what was trusted (this version of Kelvin also checks hidden files and deep folders), and Python runs without a sandbox"
@@ -387,6 +416,52 @@ mod tests {
             put(&plugin, planted, "x = 1\n");
             assert!(changed(&file, &plugin), "{planted}");
         }
+    }
+
+    #[test]
+    fn only_the_compiled_cache_files_trust_skips_are_removed() {
+        let (file, plugin) = project_plugin("admitted");
+        for kept in ["__pycache__/notes.txt", "__pycache__/plain.pyc", "keep.v1.pyc", "kept/canary.v1.pyc", ".git/__pycache__/a.v1.pyc"] {
+            put(&plugin, kept, "keep");
+        }
+        std::fs::create_dir_all(plugin.dir.join("lib")).unwrap();
+        link_dir(&plugin.dir.join("kept"), &plugin.dir.join("lib").join("__pycache__"));
+        trust_in(&file, &plugin.dir).unwrap();
+        let removed = ["__pycache__/p.cpython-314.pyc", "sub/__pycache__/a.cpython-314.opt-1.pyc"];
+        for planted in removed {
+            put(&plugin, planted, "compiled");
+        }
+        admit_in(&file, &plugin).unwrap();
+        assert!(removed.iter().all(|path| !plugin.dir.join(path).exists()));
+        for kept in ["__pycache__/notes.txt", "__pycache__/plain.pyc", "keep.v1.pyc", "kept/canary.v1.pyc", ".git/__pycache__/a.v1.pyc"] {
+            assert!(plugin.dir.join(kept).is_file(), "{kept}");
+        }
+
+        let outside = plugin.dir.with_file_name("beyond");
+        std::fs::create_dir_all(outside.join("__pycache__")).unwrap();
+        std::fs::write(outside.join("__pycache__/canary.v1.pyc"), "keep").unwrap();
+        put(&plugin, "__pycache__/p.cpython-314.pyc", "compiled");
+        link_dir(&outside, &plugin.dir.join("vendor"));
+        assert!(admit_in(&file, &plugin).is_err());
+        assert!(outside.join("__pycache__/canary.v1.pyc").is_file() && plugin.dir.join("__pycache__/p.cpython-314.pyc").is_file());
+    }
+
+    #[test]
+    fn a_compiled_file_that_cannot_be_removed_refuses_the_run_by_name() {
+        let (file, plugin) = project_plugin("held");
+        trust_in(&file, &plugin.dir).unwrap();
+        put(&plugin, "__pycache__/p.cpython-314.pyc", "compiled");
+        #[cfg(windows)]
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 1).open(plugin.dir.join("__pycache__/p.cpython-314.pyc")).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(plugin.dir.join("__pycache__"), std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+        let failure = admit_in(&file, &plugin).unwrap_err();
+        #[cfg(windows)]
+        drop(held);
+        #[cfg(unix)]
+        std::fs::set_permissions(plugin.dir.join("__pycache__"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        assert!(failure.error == "cannot remove a compiled cache file" && failure.target.ends_with("p.cpython-314.pyc"), "{failure:?}");
+        admit_in(&file, &plugin).unwrap();
     }
 
     #[test]

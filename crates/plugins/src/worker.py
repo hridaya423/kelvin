@@ -1,9 +1,11 @@
 import os
 import sys
 
-if sys.pycache_prefix and sys.implementation.cache_tag:
-    sys.pycache_prefix = os.path.join(sys.pycache_prefix, sys.implementation.cache_tag)
-    os.environ["PYTHONPYCACHEPREFIX"] = sys.pycache_prefix
+CACHES = ()
+if getattr(sys, "pycache_prefix", None) and sys.implementation.cache_tag:
+    tagged = os.path.join(sys.pycache_prefix, sys.implementation.cache_tag)
+    CACHES = (sys.pycache_prefix, tagged)
+    sys.pycache_prefix = os.environ["PYTHONPYCACHEPREFIX"] = tagged
 
 import importlib.util
 import io
@@ -294,15 +296,13 @@ def offline():
 
 
 def forget_cached(directory):
-    tagged = sys.pycache_prefix
-    if not (tagged and sys.implementation.cache_tag):
-        return
-    for prefix in (tagged, os.path.dirname(tagged)):
-        sys.pycache_prefix = prefix
-        for folder in {os.path.abspath(directory), os.path.realpath(directory)}:
-            cached = os.path.dirname(importlib.util.cache_from_source(os.path.join(folder, "any.py")))
-            shutil.rmtree(cached, ignore_errors=True)
-    sys.pycache_prefix = tagged
+    for folder in {os.path.abspath(directory), os.path.realpath(directory)}:
+        if folder[1:2] == ":":
+            folder = folder[2:]
+        for cache in CACHES:
+            mirrored = os.path.join(cache, folder.lstrip(os.sep + (os.altsep or "")))
+            if mirrored.startswith(os.path.join(cache, "")):
+                shutil.rmtree(mirrored, ignore_errors=True)
 
 
 def load(directory, entry):
@@ -345,7 +345,7 @@ def failure(directory, error):
 
 
 def main():
-    if sys.pycache_prefix is None:
+    if not CACHES:
         sys.dont_write_bytecode = True
     if os.environ.get("KELVIN_OFFLINE") == "1":
         offline()

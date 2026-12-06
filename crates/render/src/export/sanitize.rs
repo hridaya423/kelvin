@@ -39,13 +39,13 @@ fn is_beyond_vrml_on_the_board(item: &Drawing) -> bool {
     matches!(item, Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Dimension(_))
 }
 
-pub fn for_vrml(board: &Board) -> Board {
-    let mut board = without_placeholder_drills(board).into_owned();
+pub fn for_vrml(board: &Board) -> Cow<'_, Board> {
+    let mut board = without_placeholder_drills(board);
     if board.drawings.iter().any(is_beyond_vrml_on_the_board) {
-        board.drawings.retain(|item| !is_beyond_vrml_on_the_board(item));
+        board.to_mut().drawings.retain(|item| !is_beyond_vrml_on_the_board(item));
     }
-    for footprint in &mut board.footprints {
-        if footprint.drawings.iter().any(is_beyond_vrml_in_a_footprint) {
+    if board.footprints.iter().any(|footprint| footprint.drawings.iter().any(is_beyond_vrml_in_a_footprint)) {
+        for footprint in &mut board.to_mut().footprints {
             footprint.drawings.retain(|item| !is_beyond_vrml_in_a_footprint(item));
         }
     }

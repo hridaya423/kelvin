@@ -899,7 +899,24 @@ impl Engine {
         }
     }
 
+    pub fn warm_courtyards(&self) {
+        if self.courtyard_cache.current(self.revision) {
+            return;
+        }
+        let Some(board) = self.design.board_snapshot() else { return };
+        let request = pcb_courtyard_conflicts::Request {
+            revision: self.revision,
+            board,
+            file: self.project.as_ref().map(|project| project.file.clone()),
+            rules_path: self.design.file(DocId::Board).with_extension("kicad_dru"),
+        };
+        pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
+    }
+
     pub fn prepare_board_lookups_later(&self) {
+        if self.courtyard_cache.recently_used() {
+            self.warm_courtyards();
+        }
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
         let (items, snap) = (self.board_items.clone(), self.snap_index.clone());

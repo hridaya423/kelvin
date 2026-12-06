@@ -76,8 +76,6 @@ impl Random {
     }
 }
 
-#[repr(C)]
-
 fn private_bytes() -> usize {
     let pid = std::process::id();
     let output = if cfg!(windows) {

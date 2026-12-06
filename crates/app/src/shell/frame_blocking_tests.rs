@@ -74,6 +74,14 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
         finish_save(&mut s, &mut one, "finish");
         finishes.push(one.rows[1].1);
     }
+    let mut spawns = Vec::new();
+    for _ in 0..50 {
+        let started = Instant::now();
+        let handle = std::thread::Builder::new().name("kelvin-probe".into()).spawn(|| {}).unwrap();
+        spawns.push(started.elapsed().as_secs_f64() * 1000.0);
+        handle.join().unwrap();
+    }
+    eprintln!("FLOOR spawn a thread, best of fifty: {:.3} ms", spawns.iter().copied().fold(f64::MAX, f64::min));
     let best = |times: &[f64]| times.iter().copied().fold(f64::MAX, f64::min);
     eprintln!("FRAME-BLOCK save: Ctrl+S, best of five: {:.3} ms (all {starts:.3?})", best(&starts));
     eprintln!("FRAME-BLOCK save: the frame that takes the write, best of five: {:.3} ms (all {finishes:.3?})", best(&finishes));

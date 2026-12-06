@@ -74,7 +74,7 @@ impl Colors {
             rule: ink.alpha(0.06),
             hover: ink.alpha(0.06),
             active: ink.alpha(0.1),
-            pressed: ink.alpha(0.13),
+            pressed: ink.alpha(0.115),
             well: oklch(0.185, 0.013, HUE),
             ink,
             ink_muted: oklch(0.756, 0.014, HUE),

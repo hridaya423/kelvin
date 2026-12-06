@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::thread::JoinHandle;
+use kelvin_engine::threads::Job;
 
 use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites, TextKind};
 
@@ -17,7 +17,7 @@ pub(super) struct Saving {
     later: Vec<PathBuf>,
     documents: Vec<(DocId, PathBuf)>,
     texts: Vec<(TextKind, PathBuf)>,
-    writing: Option<JoinHandle<Written>>,
+    writing: Option<Job<Written>>,
 }
 
 impl Drop for Saving {
@@ -93,7 +93,7 @@ impl State {
         }
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
-        let local = layers_panel::local_text(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
+        let local = layers_panel::local_settings(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         let saved = saved.and_then(|(files, board)| match local {
             Ok(local) => Ok((files, board, local)),
             Err(error) => {
@@ -121,7 +121,7 @@ impl State {
                 let texts: Vec<(TextKind, PathBuf)> = writes.iter().flat_map(LaterWrites::text_files).collect();
                 let later: Vec<PathBuf> = documents.iter().map(|(_, path)| path.clone()).chain(texts.iter().map(|(_, path)| path.clone())).chain(local.iter().map(|(path, _)| path.clone())).collect();
                 let journal = self.save_journal_job(&files, writes.iter().flat_map(LaterWrites::all_files).chain(local.iter().map(|(path, _)| path.as_path())));
-                let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
+                let writing = self.autosave.writer().queue(move || {
                     let mut journal = journal.and_then(|job| job.start());
                     let mut noted = Vec::new();
                     let mut note = |file: &Path, text: &str| {
@@ -131,8 +131,9 @@ impl State {
                         }
                     };
                     let mut failure = None;
-                    if let Some((path, text)) = &local {
-                        note(path, text);
+                    if let Some((path, settings)) = &local {
+                        let text = settings.write();
+                        note(path, &text);
                         if let Err(error) = kelvin_engine::atomic_file::write(path, text.as_bytes()) {
                             failure = Some(format!("{}: {error}", path.display()));
                         }
@@ -151,13 +152,7 @@ impl State {
                     }
                     Written { files: noted, failure }
                 });
-                match writing {
-                    Ok(writing) => self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing) }),
-                    Err(error) => {
-                        let sync_files: Vec<PathBuf> = files.iter().filter(|file| !later.contains(file)).cloned().collect();
-                        self.save_failed(&documents, &texts, &sync_files, error.to_string())
-                    }
-                }
+                self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing) });
                 if self.waker.is_some() && self.first_frame {
                     return true;
                 }
@@ -215,7 +210,7 @@ impl State {
     }
 
     pub(super) fn take_saved(&mut self) -> bool {
-        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(JoinHandle::is_finished);
+        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(Job::is_finished);
         if self.saving.is_none() || !(finished || rune::is_headless()) {
             return false;
         }

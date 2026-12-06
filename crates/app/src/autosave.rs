@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
+
+use kelvin_engine::threads::{Job, Worker};
 use std::time::SystemTime;
 
 use kelvin_engine::core::{DocId, Engine};
@@ -99,7 +101,9 @@ fn stored(taken: Option<JoinHandle<Stored>>) -> Option<Stored> {
 pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
-    writing: Option<JoinHandle<bool>>,
+    writing: Option<Job<bool>>,
+    writer: Option<Worker>,
+    history: Option<Worker>,
     writing_for_tick: bool,
     failed: bool,
     reported: bool,
@@ -126,7 +130,7 @@ pub struct JournalJob {
     dir: PathBuf,
     config: HistoryConfig,
     written: Vec<PathBuf>,
-    running: Option<JoinHandle<bool>>,
+    running: Option<Job<bool>>,
 }
 
 impl JournalJob {
@@ -159,19 +163,29 @@ impl Autosave {
     }
 
     pub fn opened(&mut self, as_opened: AsOpened) {
+        self.writer().warm();
+        self.history().warm();
         self.unmarked = as_opened.documents;
         self.files_at_open = as_opened.files.into();
         self.settings = as_opened.settings;
         self.reading = None;
     }
 
-    fn take_running(&mut self) -> Option<JoinHandle<bool>> {
+    pub fn writer(&mut self) -> &mut Worker {
+        self.writer.get_or_insert_with(|| Worker::new("kelvin-save"))
+    }
+
+    fn history(&mut self) -> &mut Worker {
+        self.history.get_or_insert_with(|| Worker::new("kelvin-history"))
+    }
+
+    fn take_running(&mut self) -> Option<Job<bool>> {
         self.writing_for_tick = false;
         self.writing.take()
     }
 
     fn writing(&mut self) -> bool {
-        if self.writing.as_ref().is_some_and(JoinHandle::is_finished) {
+        if self.writing.as_ref().is_some_and(Job::is_finished) {
             self.finish();
         }
         self.writing.is_some()
@@ -456,8 +470,8 @@ impl State {
                 let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 let files_at_open = self.autosave.files_at_open.clone();
                 let config = self.autosave.config();
-                self.autosave.writing = std::thread::Builder::new().name("autosave".into()).spawn(move || write(snapshot, &config, baseline, &files_at_open)).ok();
-                self.autosave.writing_for_tick = self.autosave.writing.is_some();
+                self.autosave.writing = Some(self.autosave.history().queue(move || write(snapshot, &config, baseline, &files_at_open)));
+                self.autosave.writing_for_tick = true;
                 false
             }
             Some(_) => false,
@@ -523,7 +537,7 @@ impl State {
             }
             committed
         };
-        self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(work).ok();
+        self.autosave.writing = Some(self.autosave.history().queue(work));
     }
 
     #[cfg(test)]
@@ -1474,7 +1488,7 @@ mod tests {
         let directory = copied_pic("autosave-fails");
         let mut s = opened(&directory);
         let failing = |s: &mut State, written: bool| {
-            s.autosave.writing = Some(std::thread::spawn(move || written));
+            s.autosave.writing = Some(s.autosave.history().queue(move || written));
             s.autosave.writing_for_tick = true;
             let started = std::time::Instant::now();
             while s.autosave.writing.is_some() || s.autosave.failed {

@@ -168,6 +168,7 @@ impl Pcb {
 
     fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carry: Option<Carry>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
+        kelvin_engine::trace::mark("Pcb::built: start");
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
@@ -188,6 +189,7 @@ impl Pcb {
         if outline.is_none() && in_place {
             builder.refresh_bounds();
         }
+        kelvin_engine::trace::mark("Pcb::built: board scene built");
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let restyle = kept.is_some();
@@ -195,6 +197,7 @@ impl Pcb {
             let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
             (ratsnest, marker_layers, Vec::new())
         });
+        kelvin_engine::trace::mark("Pcb::built: view layers added");
         if indexed {
             scene.build_hit_index();
         }
@@ -231,6 +234,7 @@ impl Pcb {
         if restyle {
             pcb.style_view_layers(&mut scene);
         }
+        kelvin_engine::trace::mark("Pcb::built: done");
         (pcb, scene)
     }
 

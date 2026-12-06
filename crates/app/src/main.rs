@@ -95,10 +95,6 @@ impl Compositor<State> for ShellCompositor {
     }
 }
 
-#[cfg(feature = "mimalloc")]
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 fn main() {
     let _ = shell::STARTED.set(Instant::now());
     kelvin_engine::trace::mark("main");

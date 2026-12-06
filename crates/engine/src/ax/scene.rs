@@ -247,6 +247,7 @@ impl Scene {
         let stale = Arc::new(stale);
         let silk = base.silk.clone().map(|hits| SilkCarry { hits, changed: stale.clone() });
         let board_uuid = scoped.board_uuid();
+        let nets: Option<HashSet<i32>> = changes.iter().map(|change| change.nets.as_ref()).collect::<Option<Vec<_>>>().filter(|_| !scoped.rules_text().is_some_and(mentions_copper_rules)).map(|lists| lists.into_iter().flatten().copied().collect());
         let mut narrowed = Narrowed::default();
         let narrow = |propagated: &Board, design: &BoardDesignSettings| {
             let own = renetted(&prepared, propagated);
@@ -254,7 +255,7 @@ impl Scene {
             let touch = changes.iter().fold(Touch::NOTHING, |touch, change| touch.and(change.touch));
             let boxes = changes.iter().flat_map(|change| change.boxes.iter().copied()).collect();
             let margin = base.margin.max(board_reach(propagated)).saturating_add(EXACT_REACH).saturating_add(design.solder_mask_to_copper_clearance.max(0));
-            narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, margin, base: &base.global, board_uuid }, propagated, names);
+            narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, nets: nets.clone(), margin, base: &base.global, board_uuid }, propagated, names);
             narrowed.narrowing()
         };
         let whole_pass = phase("updated: whole pass");
@@ -264,7 +265,11 @@ impl Scene {
         });
         drop(whole_pass);
         let _splice = phase("updated: splice and sub board");
-        global.extend(base.global.iter().filter(|found| narrowed.carries(found)).cloned());
+        let net_of_found = |uuid: &Kiid| items.net_of(uuid, &propagated);
+        if narrowed.needs_nets() {
+            items.prime(&base.global.iter().filter_map(|found| found.uuids.first().copied()).collect::<Vec<_>>());
+        }
+        global.extend(base.global.iter().filter(|found| narrowed.carries(found, net_of_found)).cloned());
         let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
         let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
         let margin = needed.max(board_reach(&propagated));
@@ -371,6 +376,11 @@ fn unique_uuids(board: &Board) -> bool {
         && all_distinct(board.drawings.iter().map(Drawing::uuid))
 }
 
+fn mentions_copper_rules(rules: &str) -> bool {
+    let rules = rules.to_lowercase();
+    ["spoke", "thermal", "zone_connection", "connection_width"].iter().any(|word| rules.contains(word))
+}
+
 fn is_global(code: &str) -> bool {
     GLOBAL_CODES.iter().any(|global| global.settings_key() == code)
 }
@@ -382,6 +392,7 @@ struct Diff {
 }
 
 struct Change {
+    nets: Option<Vec<i32>>,
     boxes: Vec<Box2I>,
     items: Vec<Kiid>,
     part_or_zone: bool,
@@ -420,10 +431,11 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     let footprints = paired(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
     for (was, now) in footprints {
-        let mut change = Change { boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false, touch: Touch::ANYTHING };
+        let mut change = Change { nets: Some(Vec::new()), boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false, touch: Touch::ANYTHING };
         for (board, footprint, side) in [(old, was, &mut before), (new, now, &mut after)] {
             if let Some(footprint) = footprint {
                 let (bbox, outline) = footprint_change(board, footprint);
+                change.nets.get_or_insert_with(Vec::new).extend(footprint.pads.iter().map(|pad| pad.net));
                 change.boxes.push(bbox);
                 let held = ids(BoardRef::Footprint(footprint));
                 change.items.extend(&held);
@@ -440,7 +452,8 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
             after.extend(now.map(BoardTrack::uuid));
             let items = [was, now].into_iter().flatten().map(BoardTrack::uuid).collect();
             let touch = [(old, was), (new, now)].into_iter().filter_map(|(board, track)| Some(Touch::track(board, track?))).fold(Touch::NOTHING, Touch::and);
-            changes.push(Change { boxes, items, part_or_zone: false, full: false, touch });
+            let nets = Some([was, now].into_iter().flatten().map(net_of).collect());
+            changes.push(Change { nets, boxes, items, part_or_zone: false, full: false, touch });
         }
     }
     if !std::ptr::eq(&*old.zones, &*new.zones) {
@@ -449,7 +462,8 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
             before.extend(was.map(|zone| zone.uuid));
             after.extend(now.map(|zone| zone.uuid));
             let items = [was, now].into_iter().flatten().map(|zone| zone.uuid).collect();
-            changes.push(Change { boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
+            let nets = Some([was, now].into_iter().flatten().map(|zone: &Zone| zone.net).collect());
+            changes.push(Change { nets, boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
@@ -460,7 +474,12 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
             before.extend(&was_ids);
             after.extend(&now_ids);
             let touch = [was, now].into_iter().flatten().map(Touch::drawing).fold(Touch::NOTHING, Touch::and);
-            changes.push(Change { boxes, items: was_ids.into_iter().chain(now_ids).collect(), part_or_zone: false, full, touch });
+            let shape_net = |drawing: &Drawing| match drawing {
+                Drawing::Shape(shape) => Some(shape.net),
+                _ => None,
+            };
+            let nets = Some([was, now].into_iter().flatten().filter_map(shape_net).collect());
+            changes.push(Change { nets, boxes, items: was_ids.into_iter().chain(now_ids).collect(), part_or_zone: false, full, touch });
         }
     }
     if shares_a_uuid(old, &before) || shares_a_uuid(new, &after) {

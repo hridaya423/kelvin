@@ -36,6 +36,10 @@ impl Sought {
         self.primed.lock().unwrap_or_else(PoisonError::into_inner).extend(found);
     }
 
+    pub fn net_of(&self, uuid: &Kiid, board: &Board) -> Option<i32> {
+        self.sharing_or_first(uuid).1?.net(board)
+    }
+
     pub fn sharing_or_first(&self, uuid: &Kiid) -> (Vec<ItemId>, Option<ItemId>) {
         if let Some(map) = self.map.get() {
             return (map.sharing(uuid).to_vec(), map.get(uuid).copied());

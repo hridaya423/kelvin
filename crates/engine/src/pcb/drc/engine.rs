@@ -111,6 +111,7 @@ pub struct DrcEngine {
     silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
     board_max_clearances: Option<super::cache::MaxClearances>,
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
+    examined_nets: Option<Arc<HashSet<i32>>>,
 }
 
 impl DrcEngine {
@@ -143,6 +144,7 @@ impl DrcEngine {
             silk_hits: None,
             board_max_clearances: None,
             examined_tracks: None,
+            examined_nets: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -414,6 +416,14 @@ impl DrcEngine {
 
     pub fn examine_only(&mut self, tracks: Arc<HashSet<Kiid>>) {
         self.examined_tracks = Some(tracks);
+    }
+
+    pub fn examine_only_nets(&mut self, nets: Arc<HashSet<i32>>) {
+        self.examined_nets = Some(nets);
+    }
+
+    pub(crate) fn examines_net(&self, net: i32) -> bool {
+        self.examined_nets.as_ref().is_none_or(|nets| nets.contains(&net))
     }
 
     pub(crate) fn examines_track(&self, uuid: Kiid) -> bool {

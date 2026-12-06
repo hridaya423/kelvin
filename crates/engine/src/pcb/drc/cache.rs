@@ -314,7 +314,10 @@ fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
 impl DrcCaches {
     pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
         let pcb = board.board;
+        let measuring = super::phase::phase("caches: max clearances");
         let whole = engine.board_max_clearances().unwrap_or_else(|| max_clearances(engine, board));
+        drop(measuring);
+        let _listing = super::phase::phase("caches: zone lists");
         let largest_clearance = whole.clearance.min(i32::MAX / 3);
         let largest_physical = whole.physical.min(i32::MAX / 3);
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);

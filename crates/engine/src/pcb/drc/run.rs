@@ -47,8 +47,11 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         .iter()
         .flat_map(|&zone| copper.iter().filter(move |&&layer| zone.is_on_layer(board.board, layer)).map(move |&layer| (zone, layer)))
         .collect();
+    let filling = phase("tests: zone fills");
     board.cache_zone_fills(&fills);
+    drop(filling);
     drop(generating);
+    let _providers = phase("tests: providers");
     let mut run = DrcRun::new(engine, board, &caches, state, options, progress);
     let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter(|provider| engine.runs(provider.codes, board.design)).filter_map(|provider| Some((provider, provider.run?))).collect();
     let run_provider = |run: &mut DrcRun, &(provider, func): &(&ProviderEntry, Provider)| {

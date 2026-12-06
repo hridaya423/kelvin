@@ -351,6 +351,7 @@ impl DrcInput {
 pub struct Narrowing {
     pub ignored: Vec<DrcCode>,
     pub tracks: Option<Arc<HashSet<Kiid>>>,
+    pub nets: Option<Arc<HashSet<i32>>>,
     pub hidden_zones: Vec<bool>,
 }
 
@@ -404,6 +405,10 @@ impl ScopedDrc {
         self.board_uuid = board_uuid;
     }
 
+    pub fn rules_text(&self) -> Option<&str> {
+        self.rules.as_deref()
+    }
+
     pub fn same_source(&self, other: &ScopedDrc) -> bool {
         self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
     }
@@ -435,6 +440,9 @@ impl ScopedDrc {
             drop(ruling);
             if let Some(tracks) = narrowing.tracks {
                 checker.examine_only(tracks);
+            }
+            if let Some(nets) = narrowing.nets {
+                checker.examine_only_nets(nets);
             }
             checker.report_every_error();
             checker.skip_ignored_providers();

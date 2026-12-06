@@ -188,14 +188,20 @@ impl State {
             Some(seen) => Some(seen),
             None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
         };
-        let Some(Seen { board, on_board, lit, holding, summary, ghost }) = seen else { return };
+        let Some(Seen { board, on_board, lit, holding, summary, ghost }) = seen else {
+            if let Some(reply) = reply {
+                let error = AxError::new(Fault::Refused, Some(&label), "the proposal could not be inspected on the current design", "re-read the design with summary or check and retry");
+                let _ = reply.send(Err(named.map_or_else(|| error.cause.clone(), |out| out.error(&error))));
+            }
+            return;
+        };
         self.agents.ghost = ghost;
         let sheet = self.sheets.as_ref().and_then(|sheets| sheets.first_of(&holding));
         let name = match &author {
             Author::Agent { name } => name.clone(),
             Author::Human => "a plugin".to_string(),
         };
-        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report) });
+        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: result_lines(&report), files: 0 });
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());

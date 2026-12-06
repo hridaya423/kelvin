@@ -1,14 +1,12 @@
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
-use kelvin_engine::ax::{self as facade, AxError, Doc, Edited, Fault, batch_error, engine_docs};
-use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, Transaction, describe};
+use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error, engine_docs};
+use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::{Emphasis, Handle};
@@ -21,8 +19,12 @@ use super::sheets::box_of;
 use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
-pub const DEFAULT_PORT: u16 = 47913;
+mod outside;
+mod wire;
+pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
+
 const SUMMARY_COMMANDS: usize = 4;
+type Previewed = Result<(kelvin_engine::core::Diff, HashSet<Kiid>, Vec<std::path::PathBuf>), kelvin_engine::core::BatchError>;
 const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +52,7 @@ pub struct Agents {
     pub events: Option<Receiver<Event>>,
     pub sessions: Vec<(u64, String, f64)>,
     pub port: Option<u16>,
+    pub token: Option<Arc<Token>>,
     pub ghost: Option<super::ghost_diff::Ghost>,
     pub(super) ghost_job: Option<GhostJob>,
     pub(super) proposing: Option<Proposing>,
@@ -73,7 +76,7 @@ pub(super) struct Proposing {
     named: Option<Out>,
     reply: Sender<Result<Value, String>>,
     revision: u64,
-    preview: JoinHandle<Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>>,
+    preview: JoinHandle<Previewed>,
 }
 
 pub(super) struct GhostJob {
@@ -82,22 +85,13 @@ pub(super) struct GhostJob {
     handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
 }
 
-pub enum Event {
-    Connected { session: u64, name: String, run: Option<String> },
-    Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
-    Disconnected { session: u64 },
-}
-
-impl Event {
-    fn session(&self) -> Option<u64> {
-        match self {
-            Event::Connected { .. } => None,
-            Event::Call { session, .. } | Event::Disconnected { session } => Some(*session),
-        }
-    }
-}
-
 impl Agents {
+    pub(crate) fn listening(&mut self, listening: Listening) {
+        self.port = Some(listening.port);
+        self.token = Some(listening.token);
+        self.events = Some(listening.events);
+    }
+
     pub(crate) fn serves(&self, event: &Event) -> bool {
         event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
     }
@@ -162,58 +156,6 @@ fn written_of(engine: &Engine, writing: AboutToWrite) -> Vec<PathBuf> {
     let rules = writing.rules.filter(|_| !engine.drc_rules_modified());
     let project = writing.project.filter(|_| !engine.project_modified());
     documents.chain(rules).chain(project).collect()
-}
-
-pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
-
-pub fn port() -> u16 {
-    std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
-}
-
-pub fn listen(port: u16, waker: Waker) -> std::io::Result<(u16, Receiver<Event>)> {
-    let listener = TcpListener::bind(("127.0.0.1", port))?;
-    let port = listener.local_addr()?.port();
-    let (send, events) = channel();
-    std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
-        for (n, stream) in listener.incoming().flatten().enumerate() {
-            let (send, waker) = (send.clone(), waker.clone());
-            let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || serve(n as u64 + 1, stream, &send, &waker));
-        }
-    })?;
-    Ok((port, events))
-}
-
-fn serve(session: u64, stream: TcpStream, send: &Sender<Event>, waker: &Waker) {
-    let Ok(mut writer) = stream.try_clone() else { return };
-    let mut connected = false;
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else { break };
-        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
-        if let Some(name) = message["hello"].as_str() {
-            let run = message["run"].as_str().map(str::to_owned);
-            connected = send.send(Event::Connected { session, name: name.to_owned(), run }).is_ok();
-            waker();
-            continue;
-        }
-        let (reply, answer) = channel();
-        let tool = message["tool"].as_str().unwrap_or_default().to_owned();
-        if send.send(Event::Call { session, tool, args: message["args"].clone(), reply }).is_err() {
-            break;
-        }
-        waker();
-        let response = match answer.recv() {
-            Ok(Ok(value)) => json!({ "ok": value }),
-            Ok(Err(message)) => json!({ "error": message }),
-            Err(_) => json!({ "error": "the app closed" }),
-        };
-        if writeln!(writer, "{response}").and_then(|()| writer.flush()).is_err() {
-            break;
-        }
-    }
-    if connected {
-        let _ = send.send(Event::Disconnected { session });
-        waker();
-    }
 }
 
 fn tool_name(name: &str) -> String {
@@ -362,6 +304,10 @@ impl State {
         if matches!(tool, "execute" | "plugin") {
             return self.plugin_agent_call(session, tool, args, reply);
         }
+        if let Some(refusal) = outside::barred(tool, args) {
+            let _ = reply.send(Err(refusal));
+            return;
+        }
         if TOOLS.iter().any(|def| def.name == tool) {
             return self.agent_tool(session, tool, args.clone(), reply);
         }
@@ -500,12 +446,17 @@ impl State {
             return;
         }
         let engine = self.engine.as_ref().expect("calls arrive only with a project open");
+        let mut calls = calls;
+        if let Err(failure) = kelvin_plugins::admit(engine, &mut calls) {
+            let _ = reply.send(Err(outside::said(&failure, named)));
+            return;
+        }
         let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let preview = std::thread::Builder::new()
             .name("kelvin-proposal".into())
             .spawn(move || {
-                let preview = aside.preview_batch_with(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
+                let preview = aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
                 if let Some(wake) = waker {
                     wake();
                 }
@@ -538,25 +489,24 @@ impl State {
         }
     }
 
-    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Result<(kelvin_engine::core::Diff, HashSet<Kiid>), kelvin_engine::core::BatchError>) {
+    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Previewed) {
         let engine = self.engine.as_ref().expect("a proposal is made only with a project open");
         let sheets = self.sheets.as_ref();
-        let preview = preview.map(|(diff, changed)| {
+        let preview = preview.map(|(diff, changed, targets)| {
             let sheet = engine.design().schematic.as_ref().zip(sheets).and_then(|(schematic, sheets)| sheets.holding(schematic, &changed));
-            (diff, (changed, sheet))
+            (diff, (changed, sheet), targets)
         });
         let (diff, (changed, sheet)) = match preview {
-            Ok((diff, _)) if diff.is_empty() => {
-                let _ = reply.send(Ok(match named {
-                    Some(out) => {
-                        let unchanged = Edited { revision: engine.revision(), applied: false, description: describe(&calls), warnings: Vec::new(), added: 0, changed: 0, removed: 0, unrouted: None, items: Vec::new(), output: Vec::new(), next: Vec::new() };
-                        json!({ "text": out.text(&unchanged, &[]) })
-                    }
-                    None => json!({ "diff": diff }),
-                }));
-                return;
+            Ok((diff, seen, targets)) => {
+                if let Err(failure) = kelvin_plugins::staged_inside(engine, &describe(&calls), &targets) {
+                    let _ = reply.send(Err(outside::said(&failure, named)));
+                    return;
+                }
+                if diff.is_empty() {
+                    return self.nothing_to_review(session, calls, named, reply, diff);
+                }
+                (diff, seen)
             }
-            Ok(preview) => preview,
             Err(error) => {
                 let _ = reply.send(Err(match named {
                     Some(out) => out.error(&batch_error(error)),
@@ -568,15 +518,13 @@ impl State {
         let revision = engine.revision();
         let asked = asked.unwrap_or_else(|| calls.clone());
         let author = self.agent_name(session);
-        let mut commands: Vec<String> = asked.iter().take(SUMMARY_COMMANDS).map(shown_call).collect();
-        if asked.len() > SUMMARY_COMMANDS {
-            commands.push(format!("and {} more", asked.len() - SUMMARY_COMMANDS));
-        }
+        let (commands, files) = outside::card_lines(&asked, SUMMARY_COMMANDS);
         self.doc.agent.proposal = Some(Proposal {
             title: describe(&calls),
             author: author.clone(),
             summary: format!("{} added, {} changed, {} removed.", diff.added.len(), diff.modified.len(), diff.removed.len()),
             commands,
+            files,
         });
         self.agents.ghost = None;
         self.agents.ghost_for = None;
@@ -734,15 +682,11 @@ impl State {
             return self.propose(session, calls, Some(asked), named, reply);
         }
         let agent = Author::Agent { name: author.clone() };
-        let applied = match named {
-            Some(out) => facade::apply_resolved(engine, calls, agent).map(|(edited, applied)| (json!({ "text": out.text(&edited, &edited.next) }), applied)).map_err(|error| (out.error(&error), error.cause)),
-            None => engine.apply(Transaction { label: title.clone(), author: agent, calls }).map(|applied| (to_value(&applied), applied)).map_err(|error| (error.to_string(), error.to_string())),
-        };
-        let board = match applied {
+        let board = match outside::apply_for_agent(engine, calls, agent, named) {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
-                self.toast("Proposal accepted", format!("{title}, by {author}."), true);
+                self.toast("Proposal accepted", format!("{title}, by {author}."), !applied.diff.is_empty());
                 board
             }
             Err((answer, cause)) => {
@@ -756,18 +700,6 @@ impl State {
     }
 }
 
-fn shown_call(call: &Call) -> String {
-    let value = |value: &Value| match value {
-        Value::String(text) => text.clone(),
-        Value::Array(items) => items.iter().map(|item| item.as_str().map_or_else(|| item.to_string(), str::to_owned)).collect::<Vec<_>>().join(" "),
-        other => other.to_string(),
-    };
-    match &call.args {
-        Value::Object(map) if !map.is_empty() => format!("{}  {}", call.command, map.iter().map(|(key, given)| format!("{key} {}", value(given))).collect::<Vec<_>>().join(", ")),
-        _ => call.command.clone(),
-    }
-}
-
 fn refused(named: Option<Out>, cause: &str, hint: &str) -> String {
     match named {
         Some(out) => out.error(&AxError::new(Fault::Refused, None, cause, hint)),
@@ -778,43 +710,12 @@ fn refused(named: Option<Out>, cause: &str, hint: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::mpsc::channel;
+
+    use kelvin_engine::core::Transaction;
 
     use super::*;
     use crate::shell::open;
-
-
-    #[test]
-    fn a_listener_asked_for_port_0_serves_on_the_port_that_it_reports() {
-        let (port, events) = listen(0, Arc::new(|| {})).unwrap();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
-        let Event::Connected { name, .. } = events.recv_timeout(std::time::Duration::from_secs(10)).unwrap() else { panic!("expected a connection") };
-        assert_eq!(name, "Probe");
-    }
-
-    #[test]
-    fn a_connection_sends_hello_then_one_line_per_call() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (server, _) = listener.accept().unwrap();
-        let (send, events) = channel();
-        let waker: Waker = Arc::new(|| {});
-        let thread = std::thread::spawn(move || serve(7, server, &send, &waker));
-        writeln!(client, "{}", json!({ "hello": "Probe" })).unwrap();
-        writeln!(client, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
-        let Event::Connected { session: 7, name, .. } = events.recv().unwrap() else { panic!("expected a connection") };
-        assert_eq!(name, "Probe");
-        let Event::Call { session: 7, tool, reply, .. } = events.recv().unwrap() else { panic!("expected a call") };
-        assert_eq!(tool, "summary");
-        reply.send(Ok(json!({ "sheets": 5 }))).unwrap();
-        let mut line = String::new();
-        BufReader::new(client.try_clone().unwrap()).read_line(&mut line).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({ "ok": { "sheets": 5 } }));
-        drop(client);
-        thread.join().unwrap();
-        assert!(matches!(events.recv().unwrap(), Event::Disconnected { session: 7 }));
-    }
 
     fn pic_programmer(test: &str) -> PathBuf {
         demo("pic_programmer", test)

@@ -224,6 +224,7 @@ pub struct Proposal {
     pub author: String,
     pub summary: String,
     pub commands: Vec<String>,
+    pub files: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash, Default)]

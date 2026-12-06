@@ -122,9 +122,3 @@ name = "drc"
 kind = "bool"
 label = "Run DRC on the panel"
 default = true
-
-[[params]]
-name = "replace"
-kind = "bool"
-label = "Overwrite another file of that name"
-default = false

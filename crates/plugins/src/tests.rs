@@ -592,3 +592,358 @@ fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
     let applied = value(go(&mut engine, "return kelvin.apply('item.set', {id: 'cccccccc-0000-4000-8000-0000000000a1', property: 'Name', value: 'renamed'})", Mode::Apply));
     assert_eq!(applied["warnings"], json!(["via GND (id:cccccccc-0000-4000-8000-0000000000a3) changed net from GND to VCC, though no call named it"]));
 }
+
+const SIDE_EFFECTS: [&str; 8] = [
+    "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false})",
+    "kelvin.export.ibom()",
+    "kelvin.export.model({format: 'glb'})",
+    "kelvin.panel.write({rows: 1, columns: 2, drc: false})",
+    "kelvin.parts.import({number: 'C25804'})",
+    "kelvin.parts.create({spec: {}})",
+    "kelvin.blender.open({model: 't.glb', render: true})",
+    "kelvin.apply('part.import', {number: 'C25804'})",
+];
+
+fn listed(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+fn from_user(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
+    let mut session = Session::start(engine, Script::agent(source), mode).unwrap();
+    session.started_by_user();
+    session.drive(engine)
+}
+
+#[test]
+fn a_preview_writes_and_starts_nothing_and_refuses_only_the_download() {
+    let mut engine = engine("gate-preview");
+    let folder = engine.design().dir.clone();
+    std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
+    let before = listed(&folder);
+    let spec = include_str!("../../engine/src/parts/create/example.json");
+    let dry = [
+        "return kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false}).would_write".to_string(),
+        "return kelvin.export.ibom().would_write".to_string(),
+        "return kelvin.export.model({format: 'glb'}).would_write".to_string(),
+        "return kelvin.panel.write({rows: 1, columns: 2, drc: false}).board".to_string(),
+        format!("return kelvin.parts.create({{spec: {spec}}}).symbol_id"),
+        "return kelvin.blender.open({model: 't.glb', open: true, render: true}).would_open".to_string(),
+    ];
+    for call in &dry {
+        for outcome in [go(&mut engine, call, Mode::Preview), from_user(&mut engine, call, Mode::Preview)] {
+            assert!(value(outcome).is_string(), "{call}");
+        }
+    }
+    let import = "kelvin.parts.import({number: 'C25804'})";
+    for text in [error(go(&mut engine, import, Mode::Preview)), error(from_user(&mut engine, import, Mode::Preview))] {
+        assert!(text.contains("preview cannot download a part") && text.contains("without preview: true"), "{text}");
+    }
+    let search = error(go(&mut engine, "kelvin.parts.search('10k')", Mode::Preview));
+    assert!(search.contains("network access is off"), "{search}");
+    assert_eq!(listed(&folder), before);
+}
+
+fn link(target: &std::path::Path, at: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, at).unwrap();
+    #[cfg(windows)]
+    match target.is_dir() {
+        true => std::os::windows::fs::symlink_dir(target, at),
+        false => std::os::windows::fs::symlink_file(target, at),
+    }
+    .unwrap();
+}
+
+#[test]
+fn no_export_replaces_a_design_or_library_file() {
+    let mut engine = engine("keep-design");
+    let folder = engine.design().dir.clone();
+    std::fs::create_dir_all(folder.join("lib")).unwrap();
+    let others = ["t.kicad_pro", "t.kicad_prl", "t.kicad_dru", "sym-lib-table", "fp-lib-table", "design-block-lib-table", "a.kicad_sym", "lib/x.kicad_mod", "other.kicad_pcb", "sheet.kicad_sch", "w.kicad_wks", "d.kicad_dbl", "old.sch", "old.brd", "old.lib", "old.pro"];
+    for name in others {
+        std::fs::write(folder.join(name), "kept").unwrap();
+    }
+    let board = std::fs::read_to_string(folder.join("t.kicad_pcb")).unwrap();
+    link(&folder.join("t.kicad_pcb"), &folder.join("report.html"));
+    let mut names: Vec<&str> = others.into_iter().chain(["t.kicad_pcb", "report.html"]).collect();
+    if cfg!(windows) {
+        names.extend(["T.KICAD_PCB", "T.KICAD_PCB ", "t.kicad_pcb.", "t.kicad_pcb::$DATA", "NUL", "CON", "x.html:stream", "com1.txt", "sub/AUX.html", "LPT9"]);
+    }
+    for name in names {
+        for call in [format!("kelvin.export.ibom({{file: '{name}'}})"), format!("kelvin.export.model({{format: 'glb', file: '{name}'}})")] {
+            for outcome in [go(&mut engine, &call, Mode::Apply), from_user(&mut engine, &call, Mode::Park), go(&mut engine, &call, Mode::Park), go(&mut engine, &call, Mode::Preview)] {
+                let text = error(outcome);
+                assert!(text.contains("choose another name") || text.contains("inside the project folder"), "{call}: {text}");
+            }
+        }
+        assert_eq!(std::fs::read_to_string(folder.join("t.kicad_pcb")).unwrap(), board, "{name}");
+    }
+    for name in others {
+        assert_eq!(std::fs::read_to_string(folder.join(name)).unwrap(), "kept", "{name}");
+    }
+    for _ in 0..2 {
+        assert_eq!(value(go(&mut engine, "return kelvin.export.ibom({file: 'bom.html'}).file", Mode::Apply)), json!("bom.html"));
+    }
+    assert_eq!(std::fs::read_to_string(folder.join("t.kicad_prl")).unwrap(), "kept");
+    let made = listed(&folder);
+    assert!(!made.iter().any(|name| ["CON", "com1.txt", "x.html"].contains(&name.as_str())), "{made:?}");
+}
+
+#[test]
+fn a_panel_creates_a_board_and_replaces_only_a_panel_kelvin_wrote() {
+    let mut engine = engine("keep-panel");
+    let folder = engine.design().dir.clone();
+    let panel = |output: &str| format!("return kelvin.panel.write({{rows: 1, columns: 2, drc: false, output: '{output}'}}).board");
+    std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
+    std::fs::write(folder.join("other.kicad_pcb"), BOARD).unwrap();
+    std::fs::write(folder.join("lone.kicad_pro"), "kept").unwrap();
+    for output in ["other", "lone", "t"] {
+        let text = error(go(&mut engine, &panel(output), Mode::Apply));
+        assert!(text.contains("choose another name") || text.contains("under its own name"), "{output}: {text}");
+    }
+    assert_eq!(std::fs::read_to_string(folder.join("other.kicad_pcb")).unwrap(), BOARD);
+    assert_eq!(std::fs::read_to_string(folder.join("lone.kicad_pro")).unwrap(), "kept");
+    assert!(!folder.join("lone.kicad_pcb").exists());
+    assert!(error(go(&mut engine, "kelvin.panel.write({rows: 1, columns: 2, replace: true, output: 'other'})", Mode::Apply)).contains("unknown field"));
+    for _ in 0..2 {
+        value(go(&mut engine, &panel("sheet"), Mode::Apply));
+    }
+    std::fs::remove_file(folder.join("sheet.kicad_pro")).unwrap();
+    link(&folder.join("t.kicad_pro"), &folder.join("sheet.kicad_pro"));
+    let text = error(go(&mut engine, &panel("sheet"), Mode::Apply));
+    assert!(text.contains("choose another name"), "{text}");
+    assert_eq!(std::fs::read_to_string(folder.join("t.kicad_pro")).unwrap(), "{}");
+}
+
+#[test]
+fn a_link_in_the_project_leads_no_write_outside_it() {
+    let mut engine = engine("keep-links");
+    let folder = engine.design().dir.clone();
+    let outside = scratch("keep-links-outside");
+    std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
+    std::fs::write(outside.join("held.txt"), "kept").unwrap();
+    std::fs::create_dir_all(folder.join("fab/jlcpcb")).unwrap();
+    std::fs::create_dir_all(folder.join("3d")).unwrap();
+    for (target, at) in [
+        ("held.txt", "held.html"),
+        ("absent.html", "dangling.html"),
+        ("absent.csv", "fab/jlcpcb/t-jlcpcb-bom.csv"),
+        ("absent.kicad_pro", "made-panel.kicad_pro"),
+        ("absent.py", "3d/t-blender.py"),
+    ] {
+        link(&outside.join(target), &folder.join(at));
+    }
+    std::fs::create_dir_all(outside.join("libs")).unwrap();
+    link(&outside.join("libs"), &folder.join("libs"));
+    std::fs::write(folder.join("3d/t.glb"), "glTF").unwrap();
+    let spec = include_str!("../../engine/src/parts/create/example.json");
+    let calls = [
+        "kelvin.export.ibom({file: 'held.html'})".to_string(),
+        "kelvin.export.ibom({file: 'dangling.html'})".to_string(),
+        "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false})".to_string(),
+        "kelvin.panel.write({rows: 1, columns: 2, drc: false, output: 'made-panel'})".to_string(),
+        "kelvin.blender.open({model: '3d/t.glb'})".to_string(),
+        format!("kelvin.parts.create({{spec: {spec}}})"),
+    ];
+    for call in &calls {
+        let text = error(go(&mut engine, call, Mode::Apply));
+        assert!(text.contains("link"), "{call}: {text}");
+    }
+    std::fs::create_dir_all(folder.join("deeper")).unwrap();
+    std::fs::create_dir_all(outside.join("gerbers")).unwrap();
+    link(&outside.join("gerbers"), &folder.join("deeper/gerbers"));
+    let text = error(go(&mut engine, "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false, folder: 'deeper'})", Mode::Apply));
+    assert!(text.contains("link"), "{text}");
+    assert_eq!(listed(&outside.join("gerbers")), Vec::<String>::new());
+    assert_eq!(listed(&outside), ["gerbers", "held.txt", "libs"]);
+    assert_eq!(listed(&outside.join("libs")), Vec::<String>::new());
+    assert_eq!(std::fs::read_to_string(outside.join("held.txt")).unwrap(), "kept");
+}
+
+#[test]
+fn a_headless_run_that_only_sets_variants_keeps_them() {
+    let mut engine = engine("variants-apply");
+    let kept = go(&mut engine, "kelvin.apply('board.set_variants', {variants: [{name: 'Lite', description: ''}], current: 'Lite'})", Mode::Apply);
+    assert!(kept.result.is_ok(), "{:?}", kept.result);
+    assert_eq!(engine.design().pcb().current_variant, "Lite");
+}
+
+#[test]
+fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
+    let mut engine = engine("gate-park");
+    let folder = engine.design().dir.clone();
+    let clean = go(&mut engine, "return kelvin.export.ibom().file", Mode::Park);
+    assert_eq!(value(clean), json!("t-bom.html"));
+    assert!(folder.join("t-bom.html").is_file());
+    std::fs::remove_file(folder.join("t-bom.html")).unwrap();
+
+    let before = listed(&folder);
+    let variants = "kelvin.apply('board.set_variants', {variants: [{name: 'Lite', description: ''}], current: 'Lite'})";
+    let proposed = go(&mut engine, variants, Mode::Park);
+    assert!(proposed.parked.is_some() && proposed.diff.modified.iter().any(|change| change.id == "variants"), "{:?}", proposed.diff);
+    assert_eq!(engine.design().pcb().current_variant, "");
+    let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", variants];
+    for edit in edits {
+        for call in &SIDE_EFFECTS[..6] {
+            let outcome = go(&mut engine, &format!("{edit}; {call}"), Mode::Park);
+            assert!(outcome.parked.is_none() && outcome.outputs.files.is_empty(), "{call}");
+            let text = error(outcome);
+            assert!(text.contains("not accepted") && text.contains("call execute again"), "{edit}; {call}: {text}");
+        }
+    }
+    let blender = error(go(&mut engine, SIDE_EFFECTS[6], Mode::Park));
+    assert!(blender.contains("not allowed for an attached agent") && blender.contains("kelvin.export.model"), "{blender}");
+    for (edit, mode) in [("", Mode::Park), ("kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); ", Mode::Park), ("", Mode::Preview), ("", Mode::Apply)] {
+        let text = error(go(&mut engine, &format!("{edit}{}", SIDE_EFFECTS[7]), mode));
+        assert!(text.contains("use kelvin.parts.import") && !text.contains("part cache"), "{edit} {text}");
+    }
+    let searched = error(go(&mut engine, "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.parts.search('10k')", Mode::Park));
+    assert!(searched.contains("network access is off"), "{searched}");
+    for mode in [Mode::Apply, Mode::Park, Mode::Preview] {
+        let mut deaf = Script::agent("kelvin.parts.search('10k')");
+        deaf.permissions = Permissions::of(&[Permission::BoardRead]);
+        let text = error(run(&mut engine, deaf, mode));
+        assert!(text.contains("\"network\""), "{text}");
+    }
+    let started = value(go(&mut engine, "kelvin.export.model({format: 'glb'}); return kelvin.blender.open({model: '3d/t.glb', open: false, render: false}).script", Mode::Park));
+    assert!(started.as_str().unwrap().ends_with("t-blender.py"), "{started}");
+    std::fs::remove_dir_all(folder.join("3d")).unwrap();
+    let kept = error(go(&mut engine, "kelvin.export.ibom(); kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.export.ibom({file: 'second.html'})", Mode::Park));
+    assert!(kept.contains("these files it wrote stay") && kept.contains("t-bom.html") && !kept.contains("second.html,"), "{kept}");
+    std::fs::remove_file(folder.join("t-bom.html")).unwrap();
+    assert_eq!(listed(&folder), before);
+    assert_eq!(value(go(&mut engine, "return kelvin.footprint('R1').x", Mode::Apply)), json!(110_130_000));
+
+    let taken_back = "try { kelvin.attempt(() => { kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); throw new Error('back') }) } catch {} \
+                      kelvin.apply({command: 'item.move', args: {ids: ['R1'], dx: mm(1)}}, {preview: true}); return kelvin.export.ibom().file";
+    assert_eq!(value(go(&mut engine, taken_back, Mode::Park)), json!("t-bom.html"));
+}
+
+#[test]
+fn a_run_the_user_starts_and_a_headless_run_write_beside_their_changes() {
+    let mut engine = engine("gate-user");
+    let folder = engine.design().dir.clone();
+    let source = "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); const model = kelvin.export.model({format: 'glb', components: false}); \
+                  kelvin.export.ibom(); return kelvin.blender.open({model: model.file, open: false, render: false}).script";
+    let outcome = from_user(&mut engine, source, Mode::Park);
+    assert!(outcome.parked.is_some());
+    assert!(value(outcome).as_str().is_some_and(|script| script.ends_with("t-blender.py")));
+    assert!(folder.join("t-bom.html").is_file() && folder.join("3d/t.glb").is_file() && folder.join("3d/t-blender.py").is_file());
+
+    std::fs::remove_file(folder.join("t-bom.html")).unwrap();
+    value(go(&mut engine, "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.export.ibom()", Mode::Apply));
+    assert!(folder.join("t-bom.html").is_file());
+}
+
+#[test]
+fn an_export_creates_no_design_file_or_table_that_is_missing() {
+    let mut engine = engine("keep-missing");
+    let folder = engine.design().dir.clone();
+    let mut names = vec!["t.kicad_pro", "t.kicad_dru", "t.kicad_sch", "fp-lib-table", "sym-lib-table", "design-block-lib-table", "T.KICAD_PRO", "libs/x.kicad_mod"];
+    if cfg!(windows) {
+        names.extend(["t.kicad_pro.", "fp-lib-table ", "t.kicad_sch . "]);
+    }
+    for name in names {
+        for call in [format!("kelvin.export.ibom({{file: '{name}'}})"), format!("kelvin.export.model({{format: 'glb', file: '{name}'}})")] {
+            let text = error(go(&mut engine, &call, Mode::Apply));
+            assert!(text.contains("choose another name"), "{call}: {text}");
+        }
+    }
+    assert_eq!(listed(&folder), ["t.kicad_pcb"]);
+    Engine::open(&folder.join("t.kicad_pcb")).unwrap();
+}
+
+#[test]
+fn an_export_replaces_only_a_file_of_its_own_kind_and_nothing_in_git() {
+    let mut engine = engine("keep-others");
+    let folder = engine.design().dir.clone();
+    let others = [".git/HEAD", ".git/config", "notes.txt", "libs/x.3dshapes/part.step", ".history/old.html"];
+    for name in others {
+        std::fs::create_dir_all(folder.join(name).parent().unwrap()).unwrap();
+        std::fs::write(folder.join(name), "kept").unwrap();
+    }
+    link(&folder.join(".git"), &folder.join("linked"));
+    let mut names: Vec<&str> = others.into_iter().chain([".git/new.html", ".GIT/new.html", "linked/new.html", "linked/HEAD"]).collect();
+    if cfg!(windows) {
+        names.extend([".git./config", ".Git /HEAD"]);
+    }
+    for name in names {
+        let call = format!("kelvin.export.ibom({{file: '{name}'}})");
+        let text = error(go(&mut engine, &call, Mode::Apply));
+        assert!(text.contains("choose another name") || text.contains("version control or history folder"), "{call}: {text}");
+    }
+    for name in others {
+        assert_eq!(std::fs::read_to_string(folder.join(name)).unwrap(), "kept", "{name}");
+    }
+    assert!(!folder.join(".git/new.html").exists() && !folder.join(".git/new.glb").exists());
+    for _ in 0..2 {
+        value(go(&mut engine, "return kelvin.export.ibom({file: 'bom.html'})", Mode::Apply));
+    }
+}
+
+#[test]
+fn an_export_through_a_hard_link_leaves_the_other_name_as_it_was() {
+    let mut engine = engine("keep-hard-link");
+    let folder = engine.design().dir.clone();
+    let outside = scratch("keep-hard-link-outside").join("victim.html");
+    std::fs::write(&outside, "kept").unwrap();
+    std::fs::hard_link(&outside, folder.join("hard.html")).unwrap();
+    value(go(&mut engine, "return kelvin.export.ibom({file: 'hard.html'})", Mode::Apply));
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "kept");
+    assert!(std::fs::read_to_string(folder.join("hard.html")).unwrap().starts_with("<!doctype html>"));
+}
+
+#[test]
+fn a_script_names_no_file_for_a_command_or_query_to_read() {
+    let mut engine = engine("keep-reads");
+    let outside = scratch("keep-reads-outside").join("secret.equ");
+    std::fs::write(&outside, "#Cmp\nBeginCmp\nReference = D1;\nIdModule  = SECRETLIB:SECRET_VALUE;\nEndCmp\n").unwrap();
+    let at = outside.display().to_string().replace('\\', "/");
+    let calls = [
+        format!("kelvin.query('footprint.auto_associate', {{equivalence_files: ['{at}']}})"),
+        format!("kelvin.query('board.migrate_3d_models_missing', {{directories: ['{at}']}})"),
+        format!("kelvin.query('board.import_layers', {{input: '{at}'}})"),
+        format!("kelvin.apply('symbol.auto_assign_footprints', {{equivalence_files: ['{at}']}})"),
+        format!("kelvin.apply('footprint.set_equivalence_files', {{files: ['{at}']}})"),
+        format!("kelvin.apply('board.set_page_settings', {{drawing_sheet_embed: '{at}'}})"),
+        format!("kelvin.apply('board.import_netlist', {{netlist: '{at}'}})"),
+    ];
+    for call in &calls {
+        let text = error(go(&mut engine, call, Mode::Park));
+        assert!(text.contains("scripts have no file system") && !text.contains("SECRET"), "{call}: {text}");
+    }
+    value(go(&mut engine, "return kelvin.query('board.migrate_3d_models_missing', {})", Mode::Park));
+    let embedded = error(go(&mut engine, "kelvin.apply('board.set_embedded_files', {files: [{name: 'a', type: 'other', data: '', data_hash: ''}]})", Mode::Park));
+    assert!(!embedded.contains("scripts have no file system"), "{embedded}");
+}
+
+#[test]
+fn a_script_parks_no_change_that_would_be_saved_outside_the_project() {
+    let dir = scratch("keep-library");
+    let outside = scratch("keep-library-outside").join("out.kicad_sym");
+    std::fs::write(&outside, "(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (generator_version \"10.0\"))\n").unwrap();
+    let uri = outside.display().to_string().replace('\\', "/");
+    let table = format!("(sym_lib_table (version 7) (lib (name \"Out\")(type \"KiCad\")(uri \"{uri}\")(options \"\")(descr \"\")) (lib (name \"In\")(type \"KiCad\")(uri \"${{KIPRJMOD}}/in.kicad_sym\")(options \"\")(descr \"\")))\n");
+    std::fs::write(dir.join("sym-lib-table"), table).unwrap();
+    std::fs::copy(&outside, dir.join("in.kicad_sym")).unwrap();
+    std::fs::write(dir.join("t.kicad_pcb"), BOARD).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pcb")).unwrap();
+    let create = |library: &str| format!("kelvin.apply('lib_symbol.create', {{library: '{library}', name: 'X'}})");
+    let refused = go(&mut engine, &create("Out"), Mode::Park);
+    assert!(refused.parked.is_none());
+    let text = error(refused);
+    assert!(text.contains("outside the project folder"), "{text}");
+    assert!(go(&mut engine, &create("In"), Mode::Park).parked.is_some());
+    assert!(from_user(&mut engine, &create("Out"), Mode::Park).parked.is_some());
+}
+
+#[test]
+fn a_3d_migration_query_without_a_board_is_refused_and_does_not_fault() {
+    let dir = scratch("no-board");
+    std::fs::write(dir.join("t.kicad_sch"), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"aaaaaaaa-0000-4000-8000-000000000001\") (paper \"A4\"))\n").unwrap();
+    let engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    let said = engine.query("board.migrate_3d_models_missing", &json!({})).unwrap_err().to_string();
+    assert!(said.contains("no board"), "{said}");
+}

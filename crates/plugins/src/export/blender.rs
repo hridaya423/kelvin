@@ -156,7 +156,7 @@ fn launch(blender: &Path, script: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, args: BlenderArgs) -> Result<Value, Failure> {
+pub(crate) fn blender(engine: &Engine, reach: &Reach, may_start: bool, written: &mut Outputs, args: BlenderArgs) -> Result<Value, Failure> {
     let root = outputs::project_dir(engine, OP)?;
     let model = outputs::inside(engine, OP, &args.model)?;
     if !(16..=7680).contains(&args.resolution[0]) || !(16..=4320).contains(&args.resolution[1]) || !(1..=4096).contains(&args.samples) {
@@ -165,10 +165,23 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
     if reach.dry {
         return Ok(json!({ "would_open": args.model }));
     }
+    if !may_start && (args.render || (args.open && reach.external)) {
+        return Err(Failure::new(
+            "not allowed for an attached agent",
+            OP,
+            "it starts a program on the user's computer",
+            "leave render and open out, or write the model file with kelvin.export.model({format: \"pcb3d\"}) and ask the user to open it in Blender",
+        ));
+    }
     if !model.is_file() {
         return Err(Failure::new("no such model", OP, format!("{} does not exist", args.model), "write it first with kelvin.export.model"));
     }
     let rig = model.with_file_name(format!("{}-blender.py", outputs::stem(&model)));
+    let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
+    for (file, writes) in [(&rig, "py"), (&picture, "png"), (&picture.with_extension("log"), "log")] {
+        outputs::confined(engine, OP, file)?;
+        outputs::replaceable(engine, OP, file, writes)?;
+    }
     outputs::write(OP, &rig, script(&model, &args).as_bytes())?;
     written.record(&rig);
     let found = installed();
@@ -178,7 +191,6 @@ pub(crate) fn blender(engine: &Engine, reach: &Reach, written: &mut Outputs, arg
         return Ok(reply);
     };
     if args.render {
-        let picture = model.with_file_name(format!("{}-blender.png", outputs::stem(&model)));
         let gltf = model.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("glb"));
         let device = render(&program, &rig, &picture, gltf)?;
         written.record(&picture);

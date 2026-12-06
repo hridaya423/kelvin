@@ -48,10 +48,10 @@ class Mcp:
 class Direct:
     def __init__(self, server):
         port = int(server["args"][server["args"].index("--attach") + 1])
-        env = server.get("env", {})
+        env = {**os.environ, **server.get("env", {})}
         self.socket = socket.create_connection(("127.0.0.1", port))
         self.file = self.socket.makefile("rw")
-        self.file.write(json.dumps({"hello": env.get("KELVIN_AGENT_NAME", "Stand-in"), "run": env.get("KELVIN_AGENT_RUN")}) + "\n")
+        self.file.write(json.dumps({"hello": env.get("KELVIN_AGENT_NAME", "Stand-in"), "run": env.get("KELVIN_AGENT_RUN"), "token": env["KELVIN_ATTACH_TOKEN"]}) + "\n")
         self.file.flush()
 
     def call(self, tool, args):

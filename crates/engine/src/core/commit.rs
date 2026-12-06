@@ -861,6 +861,21 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
         diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
     }
+    for picker in pickers {
+        let (doc, id) = match picker {
+            Picker::BoardVariants { .. } => (DocId::Board, "variants"),
+            Picker::BoardEmbeddedFiles { .. } => (DocId::Board, "embedded_files"),
+            Picker::SchVariants { .. } => (DocId::Screen(0), "variants"),
+            Picker::BusAliases { .. } => (DocId::Screen(0), "bus_aliases"),
+            Picker::ScreenSettings { index, .. } => (DocId::Screen(*index), "page"),
+            Picker::SchEmbeddedFiles { index, .. } => (DocId::Screen(*index), "embedded_files"),
+            _ => continue,
+        };
+        let change = ItemChange { document: design.name(doc), id: id.to_string(), kind: "settings" };
+        if !diff.modified.contains(&change) {
+            diff.modified.push(change);
+        }
+    }
     if pickers.iter().any(|picker| matches!(picker, Picker::DrawingSheet { .. })) {
         let document = design.name(DocId::DrawingSheet);
         diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });

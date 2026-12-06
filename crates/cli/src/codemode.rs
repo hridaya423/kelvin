@@ -246,7 +246,7 @@ pub fn runnable(registry: &Registry, args: &PluginArgs, out: Out) -> Result<Plug
             .plugins()
             .into_iter()
             .find(|plugin| plugin.dir == *dir)
-            .ok_or_else(|| refused(out, AxError::argument("dir", "no installed plugin is in this folder", "test takes any folder; run takes an installed plugin")))?,
+            .ok_or_else(|| refused(out, AxError::argument("dir", "no installed plugin is in this folder", "the app runs and tests installed plugins; the kelvin command line tests any folder")))?,
         None => registry.get(args.id().map_err(|error| refused(out, error))?).map_err(said(out))?,
     };
     if !found.manifest.mounts.contains(&Mount::Mcp) {

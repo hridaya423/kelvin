@@ -238,6 +238,7 @@ pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, direc
 }
 
 fn missing_models_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    engine.design().board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
     let resolver = resolver_of(engine.design(), engine.project.as_ref());
     let missing = missing_models(engine.design(), &resolver, args.texts("directories"));
     Ok(json!(missing

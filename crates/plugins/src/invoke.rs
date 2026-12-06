@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -79,6 +79,30 @@ fn chosen_file(engine: &Engine, param: &Param, value: &Value) -> Result<Value, F
     Ok(Value::String(found.display().to_string()))
 }
 
+pub fn files_of_project(plugin: &Plugin, given: &Map<String, Value>, project: &Path) -> Result<Map<String, Value>, Failure> {
+    let root = std::fs::canonicalize(project).ok();
+    let mut named = given.clone();
+    for param in plugin.manifest.params.iter().filter(|param| param.kind == ParamKind::File) {
+        let value = given.get(&param.name).filter(|value| !value.is_null()).or(param.default.as_ref());
+        let typed = value.and_then(Value::as_str).unwrap_or_default().trim();
+        if typed.is_empty() {
+            continue;
+        }
+        let path = project.join(typed);
+        let inside = root.as_ref().zip(std::fs::canonicalize(&path).ok()).is_some_and(|(root, file)| file.starts_with(root));
+        let Some(path) = std::path::absolute(&path).ok().filter(|_| inside) else {
+            return Err(Failure::new(
+                "not allowed for an attached agent",
+                param.name.clone(),
+                format!("{typed} is not a file inside the project folder"),
+                "copy the file into the project folder and name it there, or ask the user to run the plugin from its panel",
+            ));
+        };
+        named.insert(param.name.clone(), Value::String(path.display().to_string()));
+    }
+    Ok(named)
+}
+
 pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, selection: &[String]) -> Result<Value, Failure> {
     if let Some(unknown) = given.keys().find(|name| !manifest.params.iter().any(|param| &param.name == *name)) {
         let known: Vec<&str> = manifest.params.iter().map(|param| param.name.as_str()).collect();
@@ -113,6 +137,7 @@ pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, 
 #[derive(Default)]
 pub struct Runner {
     pub python: Python,
+    pub attached: bool,
 }
 
 pub fn asks_to_open(params: &Map<String, Value>) -> bool {
@@ -152,17 +177,21 @@ impl Runner {
         trust::check(plugin)?;
         let mode = invocation.mode;
         let script = script(engine, plugin, invocation)?;
-        match plugin.manifest.runtime {
-            Runtime::Js => Session::start(engine, script, mode),
+        let mut session = match plugin.manifest.runtime {
+            Runtime::Js => Session::start(engine, script, mode)?,
             Runtime::Python => {
                 let logs = LogSink::new(script.limits.log_bytes);
                 let state = HostState::new(engine, &script, mode, logs.clone())?;
                 let clock = Arc::new(Clock::start(script.limits));
                 let heap = Heap::new(script.limits.memory);
                 let guest = self.python.guest(plugin, &script.params, logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
-                Ok(Session::over(state, script, mode, clock, heap, guest))
+                Session::over(state, script, mode, clock, heap, guest)
             }
+        };
+        if self.attached {
+            session.attached();
         }
+        Ok(session)
     }
 }
 

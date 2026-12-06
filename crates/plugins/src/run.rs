@@ -147,6 +147,14 @@ impl Session {
         Session { state, frames, clock, heap, held: None, result, mode, label: script.label, author: script.author, file: script.file }
     }
 
+    pub fn started_by_user(&mut self) {
+        self.state.by_user = true;
+    }
+
+    pub(crate) fn attached(&mut self) {
+        self.state.attached = true;
+    }
+
     pub fn elapsed(&self) -> Duration {
         self.clock.total()
     }
@@ -212,9 +220,19 @@ impl Session {
             "" => Ok(None),
             text => serde_json::from_str(text).map(Some).map_err(|error| Failure::new("unreadable result", &self.file, error.to_string(), "return plain data")),
         });
+        let result = result.and_then(|value| {
+            if self.mode != Mode::Preview && self.state.for_agent() {
+                crate::outside::staged_inside(engine, &self.label, &engine.draft_targets(&self.state.draft))?;
+            }
+            Ok(value)
+        });
         let result = result.map_err(|mut failure| {
             if let Some(withdrawn) = self.state.outputs.withdraw() {
                 failure.cause = format!("{}\n{withdrawn}", failure.cause);
+            }
+            if !self.state.outputs.files.is_empty() {
+                let kept: Vec<String> = self.state.outputs.files.iter().map(|file| file.path.display().to_string()).collect();
+                failure.cause = format!("{}\nThe run failed, but these files it wrote stay: {}", failure.cause, kept.join(", "));
             }
             failure
         });

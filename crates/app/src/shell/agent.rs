@@ -1,4 +1,4 @@
-use rune::{El, col, el, icon, row, spacer, text};
+use rune::{El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::State;
@@ -8,6 +8,14 @@ use super::model::{AgentSession, Proposal};
 use crate::theme::{Colors, motion, radius, size as sizes, text as ty};
 
 pub const CARD_W: f32 = 440.0;
+const LINE_CHARS: usize = 52;
+const LINE_H: f32 = 18.0;
+pub(super) const LINES_SHOWN: usize = 12;
+
+pub(super) fn proposal_lines(p: &Proposal) -> usize {
+    let wrapped: usize = p.commands.iter().take(p.files).map(|line| line.chars().count().div_ceil(LINE_CHARS).max(1)).sum();
+    wrapped + p.commands.len() - p.files.min(p.commands.len())
+}
 
 pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
     let halo = el().key("presence-halo")
@@ -63,12 +71,18 @@ fn answers(s: &State) -> El {
 
 pub fn proposal(s: &State, p: &Proposal, width: f32) -> El {
     let c = &s.theme.c;
+    let line = |(index, cmd): (usize, &String)| {
+        let line = text(cmd.clone()).font(ty::MONO);
+        if index < p.files { line.color(c.ink).wrap() } else { line.color(c.ink_muted).max_lines(1).truncate() }
+    };
     let commands = col()
+        .key("proposal-lines")
         .padding(10.0)
         .gap(2.0)
         .radius(radius::ROW)
         .fill(c.well)
-        .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted).max_lines(1).truncate()));
+        .children(p.commands.iter().enumerate().map(line));
+    let commands = if proposal_lines(p) > LINES_SHOWN { commands.max_h(LINE_H * LINES_SHOWN as f32).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(LINE_H) } else { commands };
     surface(c)
         .key("proposal")
         .w(width)
@@ -83,7 +97,7 @@ pub fn proposal(s: &State, p: &Proposal, width: f32) -> El {
                 .pb(12.0)
                 .gap(6.0)
                 .child(row().gap(8.0).items_center().child(icon(&glyphs::SPARKLE, 14.0).color(c.ink_muted)).child(text(format!("Proposal from {}", p.author)).font(ty::LABEL).color(c.ink_muted)))
-                .child(text(p.title.clone()).font(ty::BODY_STRONG).color(c.ink))
+                .child(text(p.title.clone()).font(ty::BODY_STRONG).color(c.ink).truncate())
                 .child(text(p.summary.clone()).font(ty::LABEL).color(c.ink_muted)),
         )
         .child(commands.mx(8.0))

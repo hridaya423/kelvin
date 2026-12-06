@@ -34,7 +34,7 @@ impl fmt::Display for FabError {
 impl std::error::Error for FabError {}
 
 pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), FabError> {
-    std::fs::write(path, bytes).map_err(|error| FabError::Io(path.to_path_buf(), error))
+    crate::atomic_file::write(path, bytes).map_err(|error| FabError::Io(path.to_path_buf(), error))
 }
 
 pub(crate) struct Staging(PathBuf);

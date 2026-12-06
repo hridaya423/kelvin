@@ -32,11 +32,16 @@ pub(crate) struct HostState {
     pub(crate) changes: usize,
     pub(crate) reach: Reach,
     pub(crate) outputs: Outputs,
+    mode: Mode,
+    pub(crate) by_user: bool,
+    pub(crate) attached: bool,
+    clean: DraftMark,
 }
 
 impl HostState {
     pub(crate) fn new(engine: &mut Engine, script: &Script, mode: Mode, logs: LogSink) -> Result<HostState, Failure> {
         let draft = engine.begin_draft().map_err(|busy| Failure::new("the design is busy", &script.label, busy.to_string(), "run it again when the other run ends"))?;
+        let clean = draft.mark();
         Ok(HostState {
             draft,
             permissions: script.permissions.clone(),
@@ -50,7 +55,15 @@ impl HostState {
             changes: 0,
             reach: Reach { external: script.external, dry: mode == Mode::Preview, reads: script.reads.clone() },
             outputs: Outputs::default(),
+            mode,
+            by_user: false,
+            attached: false,
+            clean,
         })
+    }
+
+    pub(crate) fn for_agent(&self) -> bool {
+        !self.by_user && (self.mode == Mode::Park || self.attached)
     }
 }
 
@@ -102,6 +115,35 @@ fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Result<T, Fai
     serde_json::from_value(args).map_err(|error| Failure::new("bad arguments", format!("kelvin.{op}"), error.to_string(), ""))
 }
 
+fn writes_or_starts(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "export_fab" => "kelvin.export.fab",
+        "export_ibom" => "kelvin.export.ibom",
+        "export_model" => "kelvin.export.model",
+        "panel_write" => "kelvin.panel.write",
+        "part_import" => "kelvin.parts.import",
+        "part_create" => "kelvin.parts.create",
+        "blender_open" => "kelvin.blender.open",
+        _ => return None,
+    })
+}
+
+fn no_preview_download(target: &str) -> Failure {
+    Failure::new(
+        "preview cannot download a part",
+        target,
+        "an import downloads the part and keeps it in the parts cache before it can say what it would write",
+        "run it without preview: true",
+    )
+}
+
+fn no_file_read(op: &policy::Operation, args: &Value, target: &str) -> Result<(), Failure> {
+    match policy::read_argument(op, args) {
+        Some(arg) => Err(Failure::new("not allowed in a script", target, format!("`{arg}` names a file, and scripts have no file system"), format!("leave `{arg}` out"))),
+        None => Ok(()),
+    }
+}
+
 fn unknown(name: &str, kind: &str) -> Failure {
     let near = policy::similar(name, 5);
     let hint = match near.is_empty() {
@@ -112,7 +154,24 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
+    fn gate(&self, op: &str) -> Result<(), Failure> {
+        let Some(target) = writes_or_starts(op) else { return Ok(()) };
+        if self.state.mode == Mode::Preview {
+            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
+        }
+        if self.state.for_agent() && self.state.draft.mark() != self.state.clean {
+            return Err(Failure::new(
+                "the design changes of this run are not accepted",
+                target,
+                "a file written now would show a design the user has not accepted",
+                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
+        self.gate(op)?;
         let permissions = &self.state.permissions;
         match op {
             "query" => self.query(parse(op, args)?),
@@ -218,7 +277,7 @@ impl Host<'_> {
                 permissions.require(Permission::Network, "kelvin.parts.import")?;
                 permissions.require(Permission::FilesWrite, "kelvin.parts.import")?;
                 let args = parse(op, args)?;
-                parts::import(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                parts::import(self.engine, &mut self.state.outputs, args)
             }
             "part_create" => {
                 permissions.require(Permission::FilesWrite, "kelvin.parts.create")?;
@@ -229,7 +288,8 @@ impl Host<'_> {
                 permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
                 permissions.require(Permission::FilesWrite, "kelvin.blender.open")?;
                 let args = parse(op, args)?;
-                export::blender(self.engine, &self.state.reach, &mut self.state.outputs, args)
+                let may_start = !self.state.for_agent();
+                export::blender(self.engine, &self.state.reach, may_start, &mut self.state.outputs, args)
             }
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default())),
             "help" => help(args["name"].as_str().unwrap_or_default()),
@@ -282,6 +342,7 @@ impl Host<'_> {
         }
         let given = if query.args.is_null() { json!({}) } else { query.args };
         let args = self.engine.ax().resolve_query(op.name, &given).map_err(|error| script_failure(error, "kelvin.query"))?;
+        no_file_read(&op, &args, op.name)?;
         let value = self.engine.query(op.name, &args).map_err(|error| {
             let cause = error.to_string();
             let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
@@ -318,6 +379,11 @@ impl Host<'_> {
             }
         }
         let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
+        for (index, call) in calls.iter().enumerate() {
+            if let Some(op) = policy::operation(&call.command) {
+                no_file_read(&op, &call.args, &format!("calls[{index}] {}", call.command))?;
+            }
+        }
         let mark = self.state.draft.mark();
         let old = self.engine.design().board.as_ref().map(|(_, board)| board.clone());
         let applied = self.engine.extend_draft(&mut self.state.draft, &calls).map_err(|error| {

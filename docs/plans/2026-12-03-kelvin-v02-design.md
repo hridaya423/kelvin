@@ -169,7 +169,7 @@ max = 10.0
 ```
 
 - **Declarative porcelain UI:** `[[params]]` auto-generates native Rune controls (inputs, net pickers, layer pickers, sliders, toggles) obeying `docs/design-bar.md`. Plugins can also emit lightweight canvas overlay primitives (guides, halos, preview vias/lines) before commit.
-- **Automatic MCP registration:** Any plugin with `mcp` in `mounts` is discoverable via `search` and callable from `execute` / `plugin`.
+- **Automatic MCP registration:** Any plugin with `mcp` in `mounts` is discoverable via `search` and callable from `execute` / `plugin`. A Python plugin that the user installed and trusted stays runnable by an attached agent under this mount, and since Python has no sandbox, the app's gate on files, network and programs does not cover what its code does by itself.
 - **Transactional guarantee:** Every plugin execution runs inside one `Engine` transaction (atomic single-step undo, live ghost preview, KiCad file parity preserved).
 - **Hot reload (<50 ms):** File watcher reloads modified manifests and scripts live without restarting Kelvin.
 - **Sandboxed verification (`kelvin plugin test <id>`):** Clones the open or fixture board, runs the plugin with test parameters, asserts zero runtime errors, computes exact DRC delta, and writes a before/after PNG comparison strip.

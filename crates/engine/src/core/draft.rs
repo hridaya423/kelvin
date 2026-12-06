@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use crate::kiid::Kiid;
 
@@ -15,6 +16,7 @@ pub struct Draft {
     drc_rules_modified: bool,
     revision: u64,
     named: Named,
+    design_files: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +81,12 @@ impl Engine {
             drc_rules_modified: self.drc_rules_modified,
             revision: self.revision,
             named: Named::default(),
+            design_files: self.design_files(),
         })
+    }
+
+    pub fn draft_targets(&self, draft: &Draft) -> Vec<PathBuf> {
+        self.write_targets(&draft.pickers, &draft.design_files)
     }
 
     pub fn extend_draft(&mut self, draft: &mut Draft, calls: &[Call]) -> Result<Applied, BatchError> {
@@ -317,5 +324,18 @@ mod tests {
         engine.undo().unwrap();
         assert_eq!(cached(&engine), fresh(&engine));
         assert_eq!(cached(&engine).0, original.0);
+    }
+
+    #[test]
+    fn a_draft_that_only_sets_variants_is_listed_parked_and_applied() {
+        let mut engine = engine("variants");
+        let mut draft = engine.begin_draft().unwrap();
+        engine.extend_draft(&mut draft, &[call("board.set_variants", json!({ "variants": [{ "name": "Lite", "description": "" }], "current": "Lite" }))]).unwrap();
+        let listed = engine.draft_diff(&draft);
+        assert_eq!(listed.modified.iter().map(|change| (change.id.as_str(), change.kind)).collect::<Vec<_>>(), [("variants", "settings")]);
+        let parked = engine.park_draft(draft);
+        assert_eq!(engine.design().pcb().current_variant, "");
+        engine.commit_parked(parked, "variants", Author::Human).unwrap();
+        assert_eq!(engine.design().pcb().current_variant, "Lite");
     }
 }

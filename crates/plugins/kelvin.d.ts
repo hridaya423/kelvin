@@ -83,7 +83,7 @@ type Row = Record<string, string | number | boolean>;
 
 /**
  * kelvin.export: file outputs. Each writes inside the project folder, needs files.write, and writes nothing
- * in a preview. Paths are relative to the project folder. A run that writes files lists them in its reply.
+ * in a preview. Paths are relative to the project folder, and a link must not lead out of it. No output replaces a KiCad design or library file. A run that writes files lists them in its reply.
  */
 interface KelvinExport {
   /** kelvin.export.fab: Gerbers, drill files, zip, BOM, placement file, preflight sheet (with a 3D view) and report for a board house: "jlcpcb", "pcbway" or "oshpark". */
@@ -96,7 +96,7 @@ interface KelvinExport {
 
 /**
  * kelvin.parts: parts into the project library libs/kelvin-parts. The files are written at once, undo does
- * not remove them, and a preview writes nothing.
+ * not remove them, and a preview writes nothing. A preview refuses kelvin.parts.import, which would download.
  */
 interface KelvinParts {
   /** LCSC search, exact part numbers first. Needs network. */
@@ -119,7 +119,7 @@ interface KelvinPanelOptions {
   rows?: number; columns?: number; separation?: "tabs" | "v-score"; rails?: "none" | "top-bottom" | "left-right" | "frame";
   rail?: number; gap?: number; tabs?: number; tabWidth?: number; biteDrill?: number; bitePitch?: number;
   fiducials?: boolean; tooling?: number; quarters?: number; alternate?: boolean; house?: string;
-  also?: string; alsoCopies?: number; output?: string; replace?: boolean; drc?: boolean;
+  also?: string; alsoCopies?: number; output?: string; drc?: boolean;
 }
 
 declare namespace kelvin {

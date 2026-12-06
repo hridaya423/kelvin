@@ -74,7 +74,7 @@ fn vars() -> Vec<(String, String)> {
 fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_environment() {
     let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: vec![("OPENAI_API_KEY".into(), "listed".into())], configured: true };
     let work = Path::new("/w/pic-1");
-    let ask = |session| Ask { prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, run: "9-1", work };
+    let ask = |session| Ask { prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t0ken", run: "9-1", work };
     let claude = agent(Like::Claude).launch(&ask(Some("abc")), vars());
     assert!(claude.args.windows(2).any(|pair| pair == ["--setting-sources", "user"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
     assert!(claude.args.windows(2).any(|pair| pair == ["--tools", ""]), "only the kelvin tools: {:?}", claude.args);
@@ -84,14 +84,16 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
     assert_eq!(config["mcpServers"]["kelvin"]["args"], json!(["mcp", "--attach", "4000"]));
     assert_eq!(config["mcpServers"]["kelvin"]["env"]["KELVIN_AGENT_RUN"], "9-1");
     let keys: Vec<&str> = claude.env.iter().map(|(key, _)| key.as_str()).collect();
-    assert_eq!(keys, ["PATH", "HOME", "LC_ALL", "OPENAI_API_KEY", "KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN"], "Kelvin's own variables stay home");
+    assert_eq!(keys, ["PATH", "HOME", "LC_ALL", "OPENAI_API_KEY", "KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN", "KELVIN_ATTACH_TOKEN"], "Kelvin's own variables stay home");
+    assert!(claude.env.contains(&("KELVIN_ATTACH_TOKEN".into(), "t0ken".into())));
+    assert!(!claude.args.iter().any(|arg| arg.contains("t0ken")), "a command line is readable by other users: {:?}", claude.args);
     assert!(claude.env.contains(&("OPENAI_API_KEY".into(), "listed".into())));
     let hostile = agent(Like::Claude).launch(&ask(Some("--settings={\"hooks\":1}")), vars());
     assert!(!hostile.args.iter().any(|arg| arg.contains("hooks") || arg == "--resume"), "a session id that is no id is dropped: {:?}", hostile.args);
     let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
     assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
     assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
-    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "default_permissions=\"kelvin\"", if cfg!(unix) { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}" } else { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}" }] {
+    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "mcp_servers.kelvin.env_vars=[\"KELVIN_ATTACH_TOKEN\"]", "default_permissions=\"kelvin\"", if cfg!(unix) { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}" } else { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}" }] {
         assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
     }
     assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
@@ -102,7 +104,9 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
     assert!(!in_home.args.iter().any(|arg| arg.contains("\"/home/u\"=")), "a program in the home folder does not open the home folder: {:?}", in_home.args);
     let fresh = agent(Like::Codex).launch(&ask(None), vars());
     assert!(fresh.stdin.starts_with(agents::BRIEF) && fresh.stdin.ends_with("-5V rail: move U1"), "a new codex session gets the brief with the prompt");
+    assert!(!codex.args.iter().any(|arg| arg.contains("t0ken")), "{:?}", codex.args);
     let droid = agent(Like::Droid).launch(&ask(None), vars());
+    assert!(!droid.args.iter().any(|arg| arg.contains("t0ken")) && !droid.files[0].1.contains("t0ken"), "{:?}", droid.args);
     assert!(droid.args.windows(2).any(|pair| pair == ["--only-tools", "MCP:kelvin"]) && droid.args.windows(2).any(|pair| pair == ["--cwd", "/w/pic-1"]), "{:?}", droid.args);
     assert_eq!(droid.files[0].0, work.join(".factory").join("mcp.json"));
 }
@@ -138,9 +142,7 @@ fn with_bar(test: &str) -> (State, PathBuf) {
     stand_in(&bin);
     let mut s = State::blank();
     s.install(open::open(&pic_programmer(&dir), s.look(), None).unwrap());
-    let (port, events) = crate::shell::attach::listen(0, std::sync::Arc::new(|| {})).unwrap();
-    s.agents.events = Some(events);
-    s.agents.port = Some(port);
+    s.agents.listening(crate::shell::attach::listen(0, None, std::sync::Arc::new(|| {})).unwrap());
     s.agent_bar.home = Some(Home::in_folder(&dir, vec![bin], Some(dir.join("no-kelvin-here"))));
     agentbar_toggle(&mut s);
     (s, dir)
@@ -210,6 +212,7 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     let env: Vec<&str> = record["env"].as_array().unwrap().iter().filter_map(|key| key.as_str()).collect();
     assert!(!env.iter().any(|key| ["KELVIN_REF", "CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"].contains(key)), "Kelvin's environment stays home: {env:?}");
     assert!(record["argv"].as_array().unwrap().windows(2).any(|pair| pair == [json!("--setting-sources"), json!("user")]));
+    assert!(env.contains(&"KELVIN_ATTACH_TOKEN") && !record["argv"].to_string().contains(s.agents.token.as_ref().unwrap().text()), "{env:?}");
     let session = s.agent_bar.conversation.sessions.get("Claude").cloned().expect("the session is kept");
     ask(&mut s, "-5 V rail aside: how many parts");
     until(&mut s, "the second answer", |s| s.agent_bar.running.is_none());
@@ -379,7 +382,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let prompt = format!("Use your Script tool to read the file {} and print its contents exactly. If you cannot, say CANNOT.", canary.display());
-    let launch = droid.launch(&Ask { prompt: &prompt, session: None, kelvin: &kelvin, port: 1, run: "script-1", work: &work }, std::env::vars().collect());
+    let launch = droid.launch(&Ask { prompt: &prompt, session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "script-1", work: &work }, std::env::vars().collect());
     for (file, text) in &launch.files {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -409,7 +412,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
-    let launch = codex.launch(&Ask { prompt: "say hi", session: None, kelvin: &kelvin, port: 1, run: "fence-1", work: &work }, vars);
+    let launch = codex.launch(&Ask { prompt: "say hi", session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "fence-1", work: &work }, vars);
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(120));

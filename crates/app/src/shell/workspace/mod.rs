@@ -121,6 +121,8 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
     to.agents.events = from.agents.events.take();
     let port = from.agents.port.or(to.agents.port);
     (from.agents.port, to.agents.port) = (port, port);
+    let token = from.agents.token.clone().or_else(|| to.agents.token.clone());
+    (from.agents.token, to.agents.token) = (token.clone(), token);
     to.agents.wake_window = None;
     from.agents.wake_window = to.waker.clone();
     std::mem::swap(&mut from.palette.form, &mut to.palette.form);

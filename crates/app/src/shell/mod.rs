@@ -942,11 +942,8 @@ impl State {
 pub fn setup(s: &mut State, waker: Waker) {
     crate::intro::wake(s, waker.clone());
     if !rune::is_headless() || std::env::var_os(attach::PORT_VAR).is_some() {
-        match attach::listen(attach::port(), waker.clone()) {
-            Ok((port, events)) => {
-                s.agents.events = Some(events);
-                s.agents.port = Some(port);
-            }
+        match attach::listen(attach::port(), kelvin_engine::project::user_settings_dir().as_deref(), waker.clone()) {
+            Ok(listening) => s.agents.listening(listening),
             Err(error) if !cfg!(test) => eprintln!("kelvin: agents cannot attach on port {}: {error}", attach::port()),
             Err(_) => {}
         }

@@ -599,7 +599,7 @@ fn edited(revision: u64, applied: bool, description: String, diff: &Diff, output
         .take(LISTED_CHANGES)
         .collect();
     let mut next = Vec::new();
-    if applied {
+    if applied && !diff.is_empty() {
         next.push(Hint::new("undo", "take the change back"));
     }
     Edited { revision, applied, description, warnings: Vec::new(), added: diff.added.len(), changed: diff.modified.len(), removed: diff.removed.len(), unrouted: None, items, output, next }

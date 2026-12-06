@@ -55,7 +55,8 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return };
         let invocation = Invocation { params: &params, selection: &selection, callable, mode: Mode::Park, limits: None, external };
         match self.native.runner.start(engine, &plugin, invocation) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.started_by_user();
                 let name = plugin.manifest.name.clone();
                 self.run_session(session, Origin::User { id: plugin.manifest.id.clone() }, name.clone(), name);
             }

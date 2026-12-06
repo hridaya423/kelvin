@@ -16,7 +16,6 @@ const options = {
   also: params.also,
   alsoCopies: params.also_copies,
   drc: params.drc,
-  replace: params.replace,
 };
 const report = kelvin.panel.write(options);
 const failed = report.problems.filter((problem) => problem.level === "error");

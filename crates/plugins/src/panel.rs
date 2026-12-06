@@ -59,8 +59,6 @@ pub(crate) struct PanelArgs {
     #[serde(default)]
     output: String,
     #[serde(default)]
-    replace: bool,
-    #[serde(default)]
     drc: Option<bool>,
 }
 
@@ -233,10 +231,10 @@ fn target(engine: &Engine, op: &str, job: &Job, args: &PanelArgs) -> Result<Path
     if path == job.path || same(&job.path) || second.is_some_and(same) {
         return Err(bad(op, "the panel is written beside the boards it holds, under its own name"));
     }
-    if path.exists() && !args.replace {
+    if path.exists() {
         let ours = std::fs::read_to_string(&path).ok().and_then(|text| kelvin_engine::pcb::parse_board(&text).ok()).is_some_and(|board| board.properties.contains_key("KELVIN_PANEL"));
         if !ours {
-            return Err(Failure::new("the file exists", op, format!("{} is not a panel Kelvin wrote", path.display()), "name another output, or pass replace"));
+            return Err(Failure::new("the file exists", op, format!("{} is not a panel Kelvin wrote", path.display()), "choose another name"));
         }
     }
     Ok(path)
@@ -282,6 +280,14 @@ pub(crate) fn write(engine: &mut Engine, reach: &Reach, written: &mut Outputs, a
     let mut files = vec![path.clone(), path.with_extension("kicad_pro")];
     if panel.rules.is_some() {
         files.push(path.with_extension("kicad_dru"));
+    }
+    let replacing = path.exists();
+    for file in &files[1..] {
+        outputs::confined(engine, OP, file)?;
+        if !replacing || file.is_symlink() {
+            let writes = file.extension().map_or_else(String::new, |extension| extension.to_string_lossy().into_owned());
+            outputs::replaceable(engine, OP, file, &writes)?;
+        }
     }
     for file in &files {
         written.provisional(OP, file)?;

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::ax::{AxError, Doc, Fault};
+use kelvin_engine::ax::{AxError, Doc, Fault, engine_docs};
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_plugins::{Failure, Invocation, Limits, Mode, Mount, Outcome, Plugin, Registry, Runner, Runtime, Scope, Script, scope_of};
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,10 @@ pub fn plugin_schema() -> Value {
 }
 
 pub fn docs() -> Vec<Doc> {
-    kelvin_plugins::reference::docs()
+    let mut docs = engine_docs();
+    docs.extend(kelvin_plugins::reference::docs());
+    docs.extend(crate::cli::shell_docs());
+    docs
 }
 
 #[derive(Deserialize)]
@@ -144,61 +147,13 @@ pub fn failed(failure: &Failure, logs: &[String], out: Out) -> String {
     out.text(&failed, &[])
 }
 
-const REPLY_RESULT_BYTES: usize = 3000;
-const LONGEST_TEXT: usize = 160;
-
-fn cut(value: &Value, keep: usize) -> Value {
-    match value {
-        Value::Array(items) if items.len() <= 4 && items.iter().all(Value::is_number) => value.clone(),
-        Value::Array(items) if items.len() > keep => {
-            let mut kept: Vec<Value> = items[..keep].iter().map(|item| cut(item, keep)).collect();
-            kept.push(json!(format!("+{} more of {}", items.len() - keep, items.len())));
-            Value::Array(kept)
-        }
-        Value::Array(items) => Value::Array(items.iter().map(|item| cut(item, keep)).collect()),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, field)| (key.clone(), cut(field, keep))).collect()),
-        Value::String(text) if text.len() > LONGEST_TEXT => {
-            let mut end = LONGEST_TEXT;
-            while !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            json!(format!("{}... (+{} chars)", &text[..end], text.len() - end))
-        }
-        other => other.clone(),
-    }
-}
-
-fn shortened(object: &mut Map<String, Value>, result: &Value) {
-    let bytes = result.to_string().len();
-    if bytes <= REPLY_RESULT_BYTES {
-        return;
-    }
-    let fits = |value: &Value| value.to_string().len() <= REPLY_RESULT_BYTES;
-    let compacted = [20, 10, 5, 3, 1].into_iter().map(|keep| cut(result, keep)).find(fits);
-    object.remove("result_start");
-    object.insert("result_bytes".into(), json!(bytes));
-    match compacted {
-        Some(compacted) => {
-            object.insert("result".into(), compacted);
-            object.insert("hint".into(), json!("long lists and texts are cut; filter or count in the script for the rest"));
-        }
-        None => {
-            object.remove("result");
-            object.insert("hint".into(), json!("the result is too large to show; filter, slice or count it in the script and return less"));
-        }
-    }
-}
-
 pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> {
     if let Err(failure) = &ran.result {
         return Err(failed(failure, &ran.logs.lines, out));
     }
-    let mut report = kelvin_plugins::outcome(ran);
+    let mut report = kelvin_plugins::reply(ran);
     let object = report.as_object_mut().expect("an outcome is an object");
     object.remove("ok");
-    if let Ok(Some(result)) = &ran.result {
-        shortened(object, result);
-    }
     if !ran.diff.is_empty() {
         object.insert(if preview { "preview" } else { "applied" }.into(), json!(true));
         object.insert("revision".into(), json!(ran.revision));
@@ -355,40 +310,38 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Map, json};
+    use kelvin_engine::ax::search;
+    use kelvin_plugins::{Outcome, REPLY_RESULT_BYTES};
+    use serde_json::{Value, json};
 
-    use super::{REPLY_RESULT_BYTES, shortened};
+    use super::{answer, docs};
+    use crate::ax::{Format, Out, Syntax};
 
     #[test]
-    fn a_large_result_comes_back_compacted_in_the_reply() {
-        let parts: Vec<_> = (0..400).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
-        let result = json!({ "count": 400, "parts": parts });
-        let mut object = Map::new();
-        object.insert("result".into(), result.clone());
-        shortened(&mut object, &result);
-        assert!(serde_json::to_string(&object).unwrap().len() <= REPLY_RESULT_BYTES + 200, "{object:?}");
-        assert_eq!(object["result_bytes"], json!(result.to_string().len()));
-        assert_eq!(object["result"]["count"], json!(400));
-        let shown = object["result"]["parts"].as_array().unwrap();
-        assert_eq!(shown[0], json!({ "ref": "R0", "at": [0.0, 2.54] }));
-        assert_eq!(shown.last().unwrap(), &json!(format!("+{} more of 400", 400 - (shown.len() - 1))));
-        let small = json!({ "count": 3, "refs": ["R1", "R2", "R3"] });
-        let mut kept = Map::new();
-        kept.insert("result".into(), small.clone());
-        shortened(&mut kept, &small);
-        assert_eq!(kept.get("result"), Some(&small));
-        assert!(kept.get("hint").is_none());
+    fn an_execute_reply_cuts_a_large_result_to_the_budget_it_names() {
+        let refs: Vec<Value> = (0..40_000).map(|n| json!(format!("R{n}"))).collect();
+        let result = json!({ "count": 40_000, "refs": refs });
+        let bytes = result.to_string().len();
+        let ran = Outcome { result: Ok(Some(result)), logs: Default::default(), diff: Default::default(), revision: 0, parked: None, timing: Default::default(), outputs: Default::default() };
+        let text = answer(&ran, false, Out { format: Format::Json, syntax: Syntax::Mcp }).unwrap();
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        assert!(reply["result"].to_string().len() <= REPLY_RESULT_BYTES, "{text}");
+        assert_eq!((&reply["result_bytes"], &reply["result"]["count"]), (&json!(bytes), &json!(40_000)));
+        assert!(reply.get("result_start").is_none() && reply.get("ok").is_none(), "{text}");
+        assert!(super::EXECUTE.contains("over 3 KB"));
     }
 
     #[test]
-    fn a_compacted_result_keeps_its_points_and_boxes_whole() {
-        let zones: Vec<_> = (0..200).map(|n| json!({ "net": format!("N{n}"), "box": [n, n + 1, n + 2, n + 3], "at": [n, n] })).collect();
-        let result = json!({ "zones": zones });
-        let mut object = Map::new();
-        object.insert("result".into(), result.clone());
-        shortened(&mut object, &result);
-        let shown = object["result"]["zones"].as_array().unwrap();
-        assert!(shown.len() < 200, "{object:?}");
-        assert_eq!(shown[0], json!({ "net": "N0", "box": [0, 1, 2, 3], "at": [0, 0] }));
+    fn search_covers_the_engine_the_script_api_and_the_shell() {
+        let docs = docs();
+        let first = |words: &str| search(&docs, words, 8).1.iter().map(|doc| doc.name.clone()).collect::<Vec<_>>();
+        assert_eq!(first("kelvin.board.stitchPlan")[0], "kelvin.board.stitchPlan");
+        assert_eq!(first("stitchPlan")[0], "kelvin.board.stitchPlan");
+        assert!(first("export").iter().any(|name| name.starts_with("kelvin.export")), "{:?}", first("export"));
+        assert_eq!(first("kelvin pcb export gerbers")[0], "kelvin pcb export gerbers");
+        assert_eq!(first("item.move")[0], "item.move");
+        for via in ["edit", "query", "execute", "shell"] {
+            assert!(docs.iter().any(|doc| doc.via == via), "{via}");
+        }
     }
 }

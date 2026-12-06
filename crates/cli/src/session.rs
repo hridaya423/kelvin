@@ -4,7 +4,7 @@ use std::path::Path;
 
 use kelvin_cli::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use kelvin_cli::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
-use kelvin_engine::ax::{Doc, engine_docs};
+use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
@@ -21,17 +21,13 @@ pub struct Session {
 
 pub struct Extension {
     pub tools: fn() -> Vec<Tool<Session>>,
-    pub docs: fn() -> Vec<Doc>,
 }
 
-pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools, docs: plugin_tools::docs }];
+pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }];
 
 impl Session {
     fn new(engine: Option<Engine>) -> Session {
-        let mut docs = engine_docs();
-        docs.extend(EXTENSIONS.iter().flat_map(|extension| (extension.docs)()));
-        docs.extend(kelvin_cli::cli::shell_docs());
-        Session { engine, views: Views::default(), docs, plugins: Default::default() }
+        Session { engine, views: Views::default(), docs: kelvin_cli::codemode::docs(), plugins: Default::default() }
     }
 }
 
@@ -89,7 +85,14 @@ fn output_of(reply: ax::Reply) -> ToolOutput {
 }
 
 const ATTACH_PORT: u16 = 47913;
-const PROPOSAL_NOTE: &str = " In an attached session the change is a proposal: the call returns when the user accepts or rejects it.";
+fn attached_note(tool: &str) -> &'static str {
+    match tool {
+        "edit" => " Attached: a design change is a proposal, and the call returns when the user accepts or rejects it. A lone export or part import that changes nothing in the design runs without review.",
+        "execute" => " Attached: a run that changes the design is a proposal, and the call returns when the user accepts or rejects it. A run that changes nothing does not wait, so its file writes are not reviewed; preview writes nothing. After a change, a run cannot write files.",
+        "plugin" => " Attached: a `run` that changes the design is a proposal that waits for the user; other actions and preview runs do not wait. A Python plugin's own use of files, network and programs is not reviewed.",
+        _ => "",
+    }
+}
 
 pub struct Remote {
     reader: BufReader<TcpStream>,
@@ -134,15 +137,7 @@ pub fn attach(port: Option<&str>) -> i32 {
         eprintln!("{error}");
         return 1;
     }
-    let mut tools: Vec<Tool<Remote>> = TOOLS
-        .iter()
-        .filter(|def| def.name != "open" && !SCRIPTED.contains(&def.name))
-        .map(|def| {
-            let note = if def.name == "edit" { PROPOSAL_NOTE } else { "" };
-            Tool { name: def.name.to_owned(), description: format!("{}{note}", def.description), input_schema: (def.schema)(), call: forward }
-        })
-        .collect();
-    tools.extend(EXTENSIONS.iter().flat_map(|extension| (extension.tools)()).map(|tool| Tool { name: tool.name, description: format!("{}{PROPOSAL_NOTE}", tool.description), input_schema: tool.input_schema, call: forward }));
+    let tools = attached_tools();
     let stdin = std::io::stdin();
     match mcp::serve(&mut remote, &tools, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
@@ -151,6 +146,14 @@ pub fn attach(port: Option<&str>) -> i32 {
             1
         }
     }
+}
+
+fn attached_tools() -> Vec<Tool<Remote>> {
+    agent_tools()
+        .into_iter()
+        .filter(|tool| tool.name != "open")
+        .map(|tool| Tool { description: format!("{}{}", tool.description, attached_note(&tool.name)), name: tool.name, input_schema: tool.input_schema, call: forward })
+        .collect()
 }
 
 fn attach_token(port: u16) -> Result<String, String> {
@@ -358,5 +361,21 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_000, "tools/list is {bytes} B");
+    }
+
+    #[test]
+    fn an_attached_session_says_per_tool_what_waits_for_the_user() {
+        let tools = super::attached_tools();
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["summary", "check", "render", "edit", "search", "save", "undo", "execute", "plugin"]);
+        let noted: Vec<&str> = tools.iter().filter(|tool| tool.description.contains(" Attached: ")).map(|tool| tool.name.as_str()).collect();
+        assert_eq!(noted, ["edit", "execute", "plugin"]);
+        let said = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap().description.clone();
+        assert!(said("edit").contains("runs without review"));
+        assert!(said("execute").contains("file writes are not reviewed"));
+        assert!(said("plugin").contains("A Python plugin's own use of files, network and programs is not reviewed."));
+        let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
+        let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
+        assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
     }
 }

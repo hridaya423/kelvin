@@ -119,6 +119,23 @@ fn an_attached_agent_script_waits_for_the_user() {
 }
 
 #[test]
+fn an_accepted_script_answers_within_the_reply_budget() {
+    let (mut s, _) = opened("budget", MOVE);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let code = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return Array.from({length: 500}, (_, n) => ({reference: 'R' + n}))";
+    let (reply, answer) = channel();
+    s.plugin_agent_call(1, "execute", &json!({ "code": code, "format": "json" }), reply);
+    finish(&mut s);
+    let card = s.doc.agent.proposal.as_ref().expect("the run waits for the user").commands.clone();
+    assert!(card.len() == 1 && card[0].starts_with("R0, R1, R2") && !card[0].contains("more of"), "{card:?}");
+    s.settle_proposal(true);
+    let report: Value = serde_json::from_str(answer.recv().unwrap().unwrap()["text"].as_str().unwrap()).unwrap();
+    assert!(report["result"].to_string().len() <= kelvin_plugins::REPLY_RESULT_BYTES, "{report}");
+    assert!(report["result_bytes"].as_u64().is_some_and(|bytes| bytes > 8_000) && report.get("result_start").is_none(), "{report}");
+    assert_eq!(report["applied"], json!(true));
+}
+
+#[test]
 fn an_edited_plugin_reaches_the_open_panel() {
     let (mut s, plugin) = opened("reload", MOVE);
     s.native.panel = Some(Panel::of(&s.native, "mover", None));
@@ -222,7 +239,7 @@ fn a_proposal_that_cannot_be_inspected_answers_its_agent() {
     engine.apply_batch(&[edit]).unwrap();
     let (reply, answer) = channel();
     let author = kelvin_engine::core::Author::Agent { name: "Probe".into() };
-    s.propose_parked(parked, None, "Agent script".into(), author, 1, Some(reply), None, json!({}));
+    s.propose_parked(parked, None, "Agent script".into(), author, 1, Some(reply), None, Vec::new(), json!({}));
     let said = answer.try_recv().expect("the agent is answered").unwrap_err();
     assert!(said.contains("could not be inspected"), "{said}");
     assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());

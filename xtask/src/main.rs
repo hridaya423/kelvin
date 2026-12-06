@@ -265,6 +265,7 @@ fn run() -> ExitCode {
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
+        ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["sync-edit", rest @ ..] if rest.len() <= 1 => sync::edit_compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),

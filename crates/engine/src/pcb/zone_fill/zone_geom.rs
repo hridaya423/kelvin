@@ -176,7 +176,7 @@ pub(super) fn zone_fill_to_polygon(fill: &ShapePolySet, buffer: &mut ShapePolySe
         if error_loc == ErrorLoc::Outside {
             clearance += max_error;
         }
-        temp.inflate_with_linked_holes(clearance, CornerStrategy::RoundAllCorners, max_error);
+        super::memo::inflate_with_linked_holes(&mut temp, clearance, max_error);
     }
     buffer.append_set(&temp);
 }

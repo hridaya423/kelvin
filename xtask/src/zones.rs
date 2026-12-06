@@ -454,3 +454,57 @@ pub fn digest(rest: &[&str]) -> ExitCode {
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
+
+fn filled_digest(board: &mut Board, path: &Path, source: &str) -> (u64, f64) {
+    let started = Instant::now();
+    fill_board_zones(board, path);
+    let seconds = started.elapsed().as_secs_f64();
+    (fnv1a(without_new_uuids(source, &kelvin_engine::pcb::write_board(board)).as_bytes()), seconds)
+}
+
+fn move_track(board: &mut Board, index: usize) -> bool {
+    let tracks: Vec<usize> = board.tracks.iter().enumerate().filter(|(_, track)| matches!(track, kelvin_engine::pcb::track::BoardTrack::Track(_))).map(|(at, _)| at).collect();
+    let Some(&at) = tracks.get(tracks.len() * index / 7 % tracks.len().max(1)) else { return false };
+    if let kelvin_engine::pcb::track::BoardTrack::Track(track) = &mut board.tracks[at] {
+        let step = V2::new(120_000 + 1_000 * index as i32, 0);
+        track.start = track.start + step;
+        track.end = track.end + step;
+        if let Some(mid) = &mut track.mid {
+            *mid = *mid + step;
+        }
+    }
+    true
+}
+
+pub fn incremental(rest: &[&str]) -> ExitCode {
+    let root = ref_root();
+    kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
+    let mut failed = false;
+    for shown in DIGEST_BOARDS.iter().filter(|shown| rest.first().is_none_or(|filter| shown.contains(filter))) {
+        let path = root.join(shown);
+        let source = fs::read_to_string(&path).unwrap_or_default();
+        let Ok(base) = read_board(&path) else { continue };
+        let mut cold = base.clone();
+        let (cold_digest, cold_seconds) = filled_digest(&mut cold, &path, &source);
+        let mut warm = base.clone();
+        let (warm_digest, warm_seconds) = filled_digest(&mut warm, &path, &source);
+        println!("{shown}: cold {cold_seconds:.3} s {cold_digest:016x}, same board again {warm_seconds:.3} s {}", if warm_digest == cold_digest { "equal" } else { "DIFFERENT" });
+        failed |= warm_digest != cold_digest;
+        for edit in 0..3 {
+            let mut edited = base.clone();
+            if !move_track(&mut edited, edit + 1) {
+                break;
+            }
+            let (incremental_digest, incremental_seconds) = filled_digest(&mut edited.clone(), &path, &source);
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(false);
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
+            let (whole_digest, whole_seconds) = filled_digest(&mut edited.clone(), &path, &source);
+            let equal = incremental_digest == whole_digest;
+            failed |= !equal;
+            println!("  edit {edit}: after the edit {incremental_seconds:.3} s, whole refill {whole_seconds:.3} s, {}", if equal { "equal" } else { "DIFFERENT" });
+            let mut seed = base.clone();
+            fill_board_zones(&mut seed, &path);
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}

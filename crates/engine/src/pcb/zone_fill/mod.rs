@@ -5,6 +5,7 @@ mod connect;
 mod copper;
 mod dag;
 mod hatch;
+mod memo;
 pub(crate) mod items;
 mod spokes;
 #[cfg(test)]
@@ -49,6 +50,7 @@ use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
+pub use memo::set_enabled as set_fill_memo_enabled;
 pub use zone_geom::higher_priority;
 
 const EXTRA_CLEARANCE: i32 = 500;
@@ -74,7 +76,6 @@ pub struct FillReport {
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
-    op_trace::reset();
     let connectivity = {
         let _scope = op_trace::scope("teardrops");
         update_teardrops(board, rules)
@@ -101,6 +102,7 @@ pub fn fill_zones_with_project(board: &mut Board, path: &Path, project: &Project
 }
 
 pub fn fill_board_zones_with_progress(board: &mut Board, path: &Path, progress: &ProgressReporter) -> FillReport {
+    memo::set_enabled(true);
     with_board_rules(board, path, |board, rules| fill_all_zones(board, &FillRules { progress: Some(progress), ..*rules }))
 }
 
@@ -130,6 +132,8 @@ pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(
 }
 
 fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFile>, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
+    op_trace::reset();
+    let _scope = op_trace::scope("rules_load");
     let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
     let local = read("kicad_prl").and_then(|text| LocalSettings::parse(&text).ok());
     let design = BoardDesignSettings::load(project.as_ref(), board);
@@ -144,6 +148,8 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
         iterative_refill: true,
         progress: None,
     };
+    drop(_scope);
+    let _scope = op_trace::scope("run");
     run(board, &rules)
 }
 
@@ -498,13 +504,16 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
 }
 
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
-    op_trace::reset();
     fill_with_connectivity(board, rules, zones, None)
 }
 
 fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
     let report = fill_traced(board, rules, zones, connectivity);
     op_trace::report("zone fill");
+    if op_trace::enabled() {
+        let (hits, misses) = memo::stats();
+        eprintln!("TRACE fill memo: enabled {}, {hits} hits, {misses} misses", memo::enabled());
+    }
     report
 }
 

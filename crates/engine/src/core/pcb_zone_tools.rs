@@ -422,6 +422,7 @@ fn fill_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if indices.is_empty() {
         return Err(CommandError::argument("zones", "no zone is given".to_string()));
     }
+    crate::pcb::zone_fill::set_fill_memo_enabled(true);
     let mut filled = crate::pcb::board::Board::clone(board);
     crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
     merge_filled(commit, &filled)
@@ -435,6 +436,7 @@ fn fill_dirty(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let indices: Vec<u32> = (0..board.zones.len() as u32).filter(|&at| !board.zones[at as usize].is_filled || dirty.contains(&board.zones[at as usize].uuid)).collect();
     let listed: Vec<String> = indices.iter().map(|&at| board.zones[at as usize].uuid.to_string()).collect();
     if !indices.is_empty() {
+        crate::pcb::zone_fill::set_fill_memo_enabled(true);
         let mut filled = crate::pcb::board::Board::clone(board);
         crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
         merge_filled(commit, &filled)?;

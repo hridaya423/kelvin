@@ -24,6 +24,37 @@ Baseline numbers are indicative (one run each on a loaded PC, i9-13900K, RTX 407
 
 A target you cannot reach is not a reason to stop early or to propose less: reach what the structure allows, then give the measured floor and what sets it.
 
+## Targets since 2026-12-06 14:55: a thousand times
+
+The user's order: "set delusional targets 1000x better so atleast you can reach even 50x or 100x better." The table above is the old bar; it is now the least that counts as progress. The new targets are a thousand times the start of the campaign. A lane that reached the old target has not finished. A lane that ends under fifty times its start gives the proof of the floor: the bound that sets it (bytes of information that must be touched, a hardware limit, an output that must stay byte-identical), measured, and the structure that would move it. The hard invariants below do not move.
+
+| Measure (jetson unless named) | Start | Target |
+| --- | ---: | ---: |
+| Check after one edit (`ax::Scene`) | 209 ms | 0.2 ms |
+| Full DRC phase | 1.0 s | 1 ms |
+| Zone fill, whole | 3.5 s | 3.5 ms |
+| Zone fill after one edit | 3.5 s (a whole refill) | 1 ms |
+| App: open to first frame, a board opened before | 1.0 s | 1 ms to a picture, 10 ms to the full first frame |
+| App: open to first frame, a new board | 1.0 s | 100 ms |
+| CLI board load | 0.29 s | 0.3 ms |
+| Edit command and its frame: CPU | 150 to 310 ms of rebuild | 0.3 ms |
+| Edit command and its frame: bytes allocated | 1.1 GB | 1 MB |
+| Layer toggle | 495 ms, 2.8 GB allocated | 0.5 ms, no allocation that grows with the board |
+| Interactive frame (pan, zoom, hover, select, drag): CPU | not measured, budget 8.3 ms | 0.1 ms |
+| Router: cold start | 568 ms, 300 MB allocated | 0.5 ms, 0.3 MB |
+| Autorouter: time per connection | 1,129 ms | 1 ms |
+| Autorouter: quality on `route-bench` | no number | every connection of the set routed, fewer vias and less length than the designer's routing, 0 DRC violations |
+| Memory at rest, board open | 1,864 MB | 100 MB (a thousandth is less than the design's own data: state the bytes the design needs, and get to a small multiple of that) |
+| Open: peak memory | 2,040 MB | 150 MB |
+| Each export and each schematic row of the scoreboard | ODB++ 11.6 s, IPC-2581 10.1 s, sheet PDF 2.5 s, ERC 2.2 s | a thousandth of its start; under a hundredth is not done |
+| Agent benchmark: calls for 12 tasks | 240 | 24 |
+| Agent benchmark: tokens of requests and replies | 93,528 | 5,000 |
+| Engine edit to a focused test result | 283 to 461 s | 0.5 s |
+| Cold check of the workspace | 1,639 CPU s | 16 CPU s |
+| UI thread: longest block by any action | not measured | 0.1 ms |
+
+How to think about a target like this: tuning does not reach it. Ask what the least work is that the result needs (which bytes change, which items can be affected), keep state between runs so that work is paid once, make the cost follow the change and never the board, share one structure in place of copies, move work to where it is free (the GPU, another thread, the time before the user asks), and delete a stage whose output nobody reads. Where an output must equal KiCad's, find the proof that a cheaper computation gives the same bytes, and write the property test that would catch it if the proof is wrong.
+
 ## Hard invariants
 
 - Kelvin is an exact port of KiCad 10.0.8. Every file Kelvin writes and every number and order in an output stays byte-identical. A faster algorithm is welcome only when its result is the same, including rounding, tie order and iteration order. The gates: `cargo xtask roundtrip`, `cargo xtask oracle <kind>`, `cargo xtask drc-compare`, the fill equality tests, the fab comparisons. Run the gate that covers what you touched before your first edit (record its numbers) and after every step.

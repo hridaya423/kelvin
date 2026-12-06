@@ -156,12 +156,31 @@ struct Tally {
     kinds: BTreeMap<&'static str, usize>,
 }
 
-fn compared(scene: &Scene) -> Vec<Marker> {
-    let mut found = markers(scene);
+type Whole = (Marker, Vec<String>, i32, Option<usize>, String);
+
+fn compared(scene: &Scene) -> Vec<Whole> {
     let outline = DrcCode::InvalidOutline.settings_key();
-    found.iter_mut().filter(|marker| marker.0 == outline).for_each(|marker| marker.3.clear());
+    let mut found: Vec<Whole> = scene
+        .global
+        .iter()
+        .chain(&scene.local)
+        .map(|found| {
+            let (uuids, named) = if found.code == outline { (Vec::new(), Vec::new()) } else { (found.uuids.clone(), found.named.clone()) };
+            ((found.code, found.position.x, found.position.y, uuids, found.detail.clone()), named, found.severity, found.sheet, format!("{:?}", found.frame))
+        })
+        .collect();
     found.sort();
     found
+}
+
+fn reporting(path: PathBuf, codes: &[DrcCode]) -> PathBuf {
+    let pro = path.with_extension("kicad_pro");
+    let mut project: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
+    for code in codes {
+        project["board"]["design_settings"]["rule_severities"][code.settings_key()] = json!("error");
+    }
+    std::fs::write(&pro, serde_json::to_string_pretty(&project).unwrap()).unwrap();
+    path
 }
 
 fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
@@ -230,6 +249,48 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(copied("pic_programmer", "pic_programmer"), 40, 0x9e37_79b9_7f4a_7c15, &mut tally);
     every_narrowing_happened(&tally);
+}
+
+#[test]
+fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
+    let mut tally = Tally::default();
+    walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
+}
+
+#[test]
+fn a_track_that_only_a_via_joins_to_a_deleted_track_is_checked_again() {
+    let off_centre = DrcCode::TrackNotCenteredOnVia.settings_key();
+    let count = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == off_centre).count();
+    let apply = |engine: &mut Engine, calls: Value| {
+        let calls: Vec<crate::core::Call> = serde_json::from_value(calls).unwrap();
+        let calls = engine.ax().resolve(&calls).map_err(|error| error.to_string())?;
+        engine.apply_batch(&calls).map(|_| ()).map_err(|error| error.to_string())
+    };
+    let mut raised = 0;
+    for seed in [11u64, 22, 33, 44] {
+        let mut engine = Engine::open(&reporting(copied("pic_programmer", "pic_programmer"), &[DrcCode::TrackNotCenteredOnVia])).unwrap();
+        let mut dice = Dice(seed);
+        let end = dice.pick(&segments(engine.ax().board().unwrap())).unwrap().end;
+        let at = near(&mut dice, end, 2_000_000);
+        let beside = |dx: i32| point(V2::new(at.x + dx, at.y));
+        let added = json!([
+            { "command": "board.add_via", "args": { "at": point(at), "allow_drc_violations": true, "diameter": "5mm", "drill": "0.3mm" } },
+            { "command": "board.add_track", "args": { "layer": "F.Cu", "start": point(at), "end": beside(7_000_000) } },
+            { "command": "board.add_track", "args": { "layer": "F.Cu", "start": beside(-2_000_000), "end": beside(-9_000_000) } },
+        ]);
+        if let Err(error) = apply(&mut engine, added) {
+            eprintln!("seed {seed}: refused: {error}");
+            continue;
+        }
+        let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+        let centred = segments(engine.ax().board().unwrap()).into_iter().find(|track| track.start == at || track.end == at).expect("the centred track is on the board").uuid;
+        apply(&mut engine, json!([deleted(centred)])).unwrap();
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "seed {seed}");
+        raised += usize::from(count(&full) > count(&base));
+    }
+    assert!(raised > 0, "no deleted track left an off-centre track behind");
 }
 
 #[test]

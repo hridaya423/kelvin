@@ -133,11 +133,11 @@ pub struct Violation {
 pub(super) struct Found {
     pub(super) uuids: Vec<Kiid>,
     pub(super) code: &'static str,
-    severity: i32,
+    pub(super) severity: i32,
     pub(super) position: V2,
-    sheet: Option<usize>,
+    pub(super) sheet: Option<usize>,
     pub(super) named: Vec<String>,
-    frame: Box2I,
+    pub(super) frame: Box2I,
     pub(super) detail: String,
 }
 

@@ -31,6 +31,32 @@ pub struct AsOpened {
     documents: Option<JoinHandle<Stored>>,
     read: Option<Receiver<()>>,
     files: Vec<String>,
+    settings: Option<Loaded>,
+}
+
+#[derive(Clone)]
+struct Loaded {
+    config: HistoryConfig,
+    interval: i32,
+}
+
+const SETTINGS_LIFE: f64 = 30.0;
+
+#[cfg(test)]
+pub(crate) static SETTINGS_READ_ON: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
+
+impl Loaded {
+    fn read() -> Loaded {
+        #[cfg(test)]
+        SETTINGS_READ_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(std::thread::current().id());
+        let mut common = new_common_settings();
+        let _ = common.load_from_file(user_settings_dir().as_deref());
+        let values = &common.values;
+        Loaded {
+            config: HistoryConfig::from_settings(values.auto_backup_enabled, values.auto_backup_format, values.auto_backup_location, HistoryConfig::default().user_settings),
+            interval: values.system_local_history_debounce,
+        }
+    }
 }
 
 impl AsOpened {
@@ -47,9 +73,10 @@ fn relative_to(directory: &Path, file: &Path) -> Option<String> {
 
 pub fn as_opened(engine: &Engine, in_the_app: bool) -> AsOpened {
     let directory = engine.design().dir.clone();
-    let history = LocalHistory::with_config(&directory, HistoryConfig::load());
-    if !in_the_app || !HistoryConfig::load().enabled || !history.init() {
-        return AsOpened::default();
+    let settings = Loaded::read();
+    let history = LocalHistory::with_config(&directory, settings.config.clone());
+    if !in_the_app || !settings.config.enabled || !history.init() {
+        return AsOpened { settings: Some(settings), ..AsOpened::default() };
     }
     let names: Vec<(String, PathBuf)> = documents(engine).into_iter().filter_map(|file| Some((relative_to(&directory, &file)?, file))).collect();
     let (done, read) = channel();
@@ -61,7 +88,7 @@ pub fn as_opened(engine: &Engine, in_the_app: bool) -> AsOpened {
             found.into_iter().filter_map(|(name, bytes)| Some((name, history.store_blob(&bytes)?))).collect()
         })
         .ok();
-    AsOpened { documents, read: Some(read), files: project_file_names(&directory) }
+    AsOpened { documents, read: Some(read), files: project_file_names(&directory), settings: Some(settings) }
 }
 
 fn stored(taken: Option<JoinHandle<Stored>>) -> Option<Stored> {
@@ -73,20 +100,50 @@ pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
     writing: Option<JoinHandle<bool>>,
+    writing_for_tick: bool,
+    failed: bool,
+    reported: bool,
     unmarked: Option<JoinHandle<Stored>>,
     files_at_open: Arc<[String]>,
+    settings: Option<Loaded>,
+    reading: Option<Receiver<Loaded>>,
+    read_at: f64,
+    checking: Option<Checking>,
+}
+
+struct Checking {
+    found: Receiver<Found>,
+    directory: PathBuf,
+    then: Box<dyn FnOnce(&mut State, bool)>,
+}
+
+struct Found {
+    history: LocalHistory,
+    offer: Option<RecoveryOffer>,
+}
+
+fn look_for_a_crash(config: HistoryConfig, directory: &Path) -> Found {
+    let history = LocalHistory::with_config(directory, config.clone());
+    let offer = history.recovery_offer().filter(|_| config.enabled);
+    Found { history, offer }
 }
 
 impl Autosave {
     fn finish(&mut self) {
         if let Some(writing) = self.writing.take() {
-            let _ = writing.join();
+            let written = writing.join().unwrap_or(false);
+            if std::mem::take(&mut self.writing_for_tick) {
+                self.failed |= !written;
+                self.reported &= !written;
+            }
         }
     }
 
     pub fn opened(&mut self, as_opened: AsOpened) {
         self.unmarked = as_opened.documents;
         self.files_at_open = as_opened.files.into();
+        self.settings = as_opened.settings;
+        self.reading = None;
     }
 
     fn writing(&mut self) -> bool {
@@ -94,6 +151,36 @@ impl Autosave {
             self.finish();
         }
         self.writing.is_some()
+    }
+
+    fn loaded(&mut self) -> Loaded {
+        self.settings.get_or_insert_with(Loaded::read).clone()
+    }
+
+    fn config(&mut self) -> HistoryConfig {
+        self.loaded().config
+    }
+
+    fn refresh_settings(&mut self, now: f64) {
+        if let Some(reading) = &self.reading {
+            match reading.try_recv() {
+                Ok(loaded) => {
+                    self.settings = Some(loaded);
+                    self.reading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+            }
+        }
+        if self.settings.is_none() || now - self.read_at < SETTINGS_LIFE {
+            return;
+        }
+        self.read_at = now;
+        let (send, reading) = channel();
+        kelvin_engine::threads::run_on_thread_or_here("autosave-settings", move || {
+            let _ = send.send(Loaded::read());
+        });
+        self.reading = Some(reading);
     }
 }
 
@@ -104,14 +191,8 @@ impl Drop for Autosave {
     }
 }
 
-fn interval_seconds() -> i32 {
-    let mut common = new_common_settings();
-    let _ = common.load_from_file(user_settings_dir().as_deref());
-    common.values.system_local_history_debounce
-}
-
 enum Content {
-    Text(String),
+    Later(Box<dyn FnOnce() -> String + Send>),
     Board(Arc<Board>),
 }
 
@@ -131,7 +212,12 @@ fn snapshot(engine: &Engine) -> Snapshot {
             let relative = relative_to(&design.dir, &file)?;
             let content = match doc {
                 DocId::Board => Content::Board(design.board_snapshot()?),
-                _ => Content::Text(design.render(doc)),
+                DocId::Screen(index) => {
+                    let schematic = design.schematic.as_ref()?;
+                    let (screen, context) = (schematic.screens[index].screen.clone(), schematic.save_context(index));
+                    Content::Later(Box::new(move || kelvin_engine::sch::write_screen(&screen, &context)))
+                }
+                _ => return None,
             };
             Some((relative, file, content))
         })
@@ -152,7 +238,7 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<JoinHandle
         .into_iter()
         .map(|(relative_path, source, content)| {
             let text = match content {
-                Content::Text(text) => text,
+                Content::Later(render) => render(),
                 Content::Board(board) => write_board(&board),
             };
             HistoryFileData { relative_path, content: text.into_bytes(), source_path: Some(source), prettify: None }
@@ -313,7 +399,18 @@ fn rows(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
 
 impl State {
     pub fn autosave_tick(&mut self, now: f64) -> bool {
-        if self.autosave.writing() || self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
+        if self.take_autosave_check() {
+            return true;
+        }
+        self.autosave.refresh_settings(now);
+        if self.autosave.writing() {
+            return false;
+        }
+        if std::mem::take(&mut self.autosave.failed) && !std::mem::replace(&mut self.autosave.reported, true) {
+            self.toast("Autosave failed", "Kelvin could not write its recovery copy of your unsaved changes. Save with Ctrl+S to keep them.", false);
+            return true;
+        }
+        if self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
             return false;
         }
         let Some(engine) = self.engine.as_ref().filter(|engine| !engine.drafting()) else { return false };
@@ -324,7 +421,7 @@ impl State {
         }
         match self.autosave.due {
             None => {
-                let interval = interval_seconds();
+                let interval = self.autosave.loaded().interval;
                 self.autosave.due = (interval > 0).then(|| now + f64::from(interval));
                 false
             }
@@ -334,7 +431,9 @@ impl State {
                 let snapshot = snapshot(engine);
                 let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 let files_at_open = self.autosave.files_at_open.clone();
-                self.autosave.writing = std::thread::Builder::new().name("autosave".into()).spawn(move || write(snapshot, &HistoryConfig::load(), baseline, &files_at_open)).ok();
+                let config = self.autosave.config();
+                self.autosave.writing = std::thread::Builder::new().name("autosave".into()).spawn(move || write(snapshot, &config, baseline, &files_at_open)).ok();
+                self.autosave.writing_for_tick = self.autosave.writing.is_some();
                 false
             }
             Some(_) => false,
@@ -343,10 +442,11 @@ impl State {
 
     pub fn save_journal<'a>(&mut self, files: &[PathBuf], later: impl Iterator<Item = &'a Path>) -> Option<SaveJournal> {
         self.autosave.finish();
+        let config = self.autosave.config();
         let engine = self.engine.as_ref()?;
         let later: Vec<&Path> = later.collect();
         let written: Vec<PathBuf> = files.iter().filter(|file| !later.contains(&file.as_path())).cloned().collect();
-        LocalHistory::with_config(&engine.design().dir, HistoryConfig::load()).start_save_journal(&written)
+        LocalHistory::with_config(&engine.design().dir, config).start_save_journal(&written)
     }
 
     pub fn autosave_saved(&mut self, saved: &[PathBuf]) {
@@ -359,7 +459,7 @@ impl State {
         let others: Vec<PathBuf> = saved.iter().filter(|file| !history_files.contains(file)).cloned().collect();
         history_files.extend(others);
         let dir = engine.design().dir.clone();
-        let config = HistoryConfig::load();
+        let config = self.autosave.config();
         let manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
         if saved.iter().any(|file| sources.contains(file)) {
             manager.remove_autosave_files_of(&sources);
@@ -409,7 +509,7 @@ impl State {
         self.autosave.finish();
         let Some(engine) = self.engine.as_mut() else { return };
         engine.wait_for_first_save_backup();
-        let config = HistoryConfig::load();
+        let config = self.autosave.config();
         if keep_unsaved {
             self.run_autosave(&config);
             return;
@@ -436,17 +536,49 @@ impl State {
 
     pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
         self.autosave.finish();
-        let config = HistoryConfig::load();
-        let history = LocalHistory::with_config(directory, config.clone());
-        if let Some(offer) = history.recovery_offer().filter(|_| config.enabled) {
-            let directory = directory.to_path_buf();
-            return after_crash(self, history, offer, move |s| s.check_autosave_files(&directory, then));
+        if self.autosave.checking.is_some() {
+            return;
         }
-        self.check_autosave_files(directory, then);
+        let config = self.autosave.config();
+        if self.waker.is_none() || rune::is_headless() {
+            let found = look_for_a_crash(config, directory);
+            return self.after_the_check(directory.to_path_buf(), found, Box::new(then));
+        }
+        let (send, found) = channel();
+        let (waker, searched) = (self.waker.clone(), directory.to_path_buf());
+        kelvin_engine::threads::run_on_thread_or_here("autosave-check", move || {
+            let _ = send.send(look_for_a_crash(config, &searched));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+        self.autosave.checking = Some(Checking { found, directory: directory.to_path_buf(), then: Box::new(then) });
+    }
+
+    pub(crate) fn take_autosave_check(&mut self) -> bool {
+        let Some(checking) = &self.autosave.checking else { return false };
+        let found = match checking.found.try_recv() {
+            Ok(found) => Some(found),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let Some(Checking { directory, then, .. }) = self.autosave.checking.take() else { return false };
+        match found {
+            Some(found) => self.after_the_check(directory, found, then),
+            None => then(self, false),
+        }
+        true
+    }
+
+    fn after_the_check(&mut self, directory: PathBuf, found: Found, then: Box<dyn FnOnce(&mut State, bool)>) {
+        match found.offer {
+            Some(offer) => after_crash(self, found.history, offer, move |s| s.check_autosave_files(&directory, then)),
+            None => self.check_autosave_files(&directory, then),
+        }
     }
 
     fn check_autosave_files(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
-        let manager = HistoryManager::new(LocalHistory::with_config(directory, HistoryConfig::load()));
+        let manager = HistoryManager::new(LocalHistory::with_config(directory, self.autosave.config()));
         let stale = manager.find_stale_autosave_files(&RECOVERED_EXTENSIONS);
         if stale.is_empty() {
             then(self, false);

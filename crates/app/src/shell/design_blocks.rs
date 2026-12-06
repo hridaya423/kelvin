@@ -375,6 +375,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(spacer())
         .child(
             icon_button(c, "design-blocks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Design Blocks")
                 .help("Hide Design Blocks")
                 .on_press(|s: &mut State| s.run(Action::ToggleDesignBlocks)),
         );

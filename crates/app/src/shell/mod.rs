@@ -63,6 +63,12 @@ pub(crate) mod classified;
 pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
+mod frame_blocking_tests;
+#[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
+mod contrast_tests;
+#[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
 mod drop_later_tests;

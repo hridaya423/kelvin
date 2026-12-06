@@ -448,7 +448,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .collect();
         groups.push(Group { title: "Parts".to_owned(), hits });
     }
-    if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
+    if wants('#') && nets_reachable(s) && (prefix.is_some() || !q.is_empty()) {
         let mut found = Vec::new();
         for (at, n) in s.doc.nets.iter().enumerate().filter(|(_, n)| n.code > 0) {
             let label = if n.name.contains('{') { std::borrow::Cow::Owned(n.label()) } else { std::borrow::Cow::Borrowed(n.name.as_str()) };
@@ -508,6 +508,7 @@ fn verb(s: &State, hit: &Hit) -> String {
             Some(Place::Board { .. }) => "Show on the board".into(),
             _ => "Show on the schematic".into(),
         },
+        Target::Net(_) if s.ui.view == View::Schematic => "Highlight on the sheet".into(),
         Target::Net(_) => "Highlight on the board".into(),
     }
 }
@@ -619,7 +620,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     };
     let reason = selected.and_then(|h| h.disabled).filter(|_| scope_of(&s.ui.query.text).0 == Some('/'));
     let selected = selected.filter(|h| h.disabled.is_none());
-    let nets = if s.board_drawn() { "   # nets" } else { "" };
+    let nets = if nets_reachable(s) { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
     let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   / menus   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
@@ -1292,7 +1293,18 @@ mod tests {
     }
 }
 
+pub(super) fn nets_reachable(s: &State) -> bool {
+    match s.ui.view {
+        View::Schematic => s.sheets.is_some() && s.doc.nets.iter().any(|net| net.code > 0),
+        _ => s.board_drawn(),
+    }
+}
+
 pub(super) fn go_to_net(s: &mut State, code: i32) {
     s.set_selection(Default::default());
-    s.travel_to_net(code);
+    let name = s.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone());
+    match (s.ui.view, name) {
+        (View::Schematic, Some(name)) if s.sheets.is_some() => super::sch_highlight::set_connection(s, name),
+        _ => s.travel_to_net(code),
+    }
 }

@@ -29,7 +29,7 @@ fn entries(s: &State) -> Option<(Vec<Entry>, usize)> {
 }
 
 impl State {
-    fn scrub_to(&mut self, applied: usize) {
+    pub(super) fn scrub_to(&mut self, applied: usize) {
         if self.plugin_locks_board() {
             return;
         }

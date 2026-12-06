@@ -325,6 +325,7 @@ fn header(s: &State, navigator: &NetNavigator) -> El {
         .child(spacer())
         .child(
             icon_button(c, "net-navigator-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Net Navigator")
                 .help("Hide Net Navigator")
                 .help_keys(s.keymap.caps(Action::ToggleNetNavigator))
                 .on_press(|s: &mut State| s.run(Action::ToggleNetNavigator)),

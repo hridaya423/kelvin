@@ -60,7 +60,11 @@ pub fn left(s: &mut State, _: &mut Tx) {
 }
 
 fn library_unsaved(engine: &Engine) -> bool {
-    engine.modified().iter().any(|&doc| matches!(doc, DocId::SymbolLib(_)) && !engine.design().file(doc).as_os_str().is_empty())
+    engine.modified().iter().any(|&doc| match doc {
+        DocId::SymbolLib(_) => !engine.design().file(doc).as_os_str().is_empty(),
+        DocId::Footprint(_) => engine.design().library_footprint(doc).board_origin.is_none(),
+        _ => false,
+    })
 }
 
 impl State {

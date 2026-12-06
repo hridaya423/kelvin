@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_find.cpp (DIALOG_FIND::search: Find Next and Find Previous over the hit list of the command `board.find`, the wrap, the status text and the selection of the hit) and of the Find part of eeschema/dialogs/dialog_sch_find.cpp as a bar over the canvas, so that the hit stays in view.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
@@ -58,6 +59,13 @@ pub struct FindBar {
     pub replace: TextEdit,
     pub replacing: bool,
     pub recall: [Option<usize>; 2],
+    hits: Option<KeptHits>,
+}
+
+struct KeptHits {
+    signature: String,
+    board: (u64, usize, usize),
+    list: Rc<Vec<Value>>,
 }
 
 impl FindBar {
@@ -120,7 +128,7 @@ pub fn open(s: &mut State) {
     } else {
         preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2] }));
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2], hits: None }));
 }
 
 pub fn open_replacing(s: &mut State) {
@@ -189,11 +197,20 @@ pub fn search(s: &mut State, forward: bool) {
     let (args, wrap, find) = (bar.args(), bar.options.wrap, bar.text().to_owned());
     remember(&mut s.find.pcb.history, &find);
     let signature = args.to_string();
-    if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
-        s.toast("Find", error, false);
-        return;
-    }
-    let hits: Vec<Value> = s.last_output["hits"].as_array().cloned().unwrap_or_default();
+    let hits = match kept_hits(s, &signature) {
+        Some(hits) => hits,
+        None => {
+            if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
+                s.toast("Find", error, false);
+                return;
+            }
+            let hits = Rc::new(s.last_output["hits"].as_array().cloned().unwrap_or_default());
+            if let (Some(board), Some(bar)) = (board_state(s), s.find_bar.as_mut()) {
+                bar.hits = Some(KeptHits { signature: signature.clone(), board, list: hits.clone() });
+            }
+            hits
+        }
+    };
     let remembered = s.find.pcb.hit.take().filter(|(kept, _)| *kept == signature).map(|(_, id)| id);
     let current = remembered.and_then(|id| hits.iter().position(|hit| hit["id"].as_str() == Some(id.as_str())));
     let target = match (forward, current) {
@@ -219,6 +236,17 @@ pub fn search(s: &mut State, forward: bool) {
     if let Some(bar) = s.find_bar.as_mut() {
         bar.status = status;
     }
+}
+
+fn board_state(s: &State) -> Option<(u64, usize, usize)> {
+    let engine = s.engine.as_ref()?;
+    let (_, board) = engine.design().board.as_ref()?;
+    Some((engine.revision(), std::sync::Arc::as_ptr(board) as usize, board.markers.len()))
+}
+
+fn kept_hits(s: &State, signature: &str) -> Option<Rc<Vec<Value>>> {
+    let kept = s.find_bar.as_ref()?.hits.as_ref()?;
+    (kept.signature == signature && Some(kept.board) == board_state(s)).then(|| kept.list.clone())
 }
 
 fn remember(history: &mut Vec<String>, find: &str) {

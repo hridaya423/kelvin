@@ -128,6 +128,7 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
         .child(nav("sheet-forward", &icons::FORWARD, !sheets.forward.is_empty(), Action::SheetForward))
         .child(
             icon_button(c, "hierarchy-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Sheets")
                 .help("Hide Sheets")
                 .help_keys(s.keymap.caps(Action::ToggleHierarchy))
                 .on_press(|s: &mut State| s.run(Action::ToggleHierarchy)),

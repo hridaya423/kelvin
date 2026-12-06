@@ -218,5 +218,5 @@ pub fn status(s: &State) -> El {
 
 
 fn unsaved(s: &State) -> bool {
-    s.doc.dirty || s.symbol_editor.edited
+    s.doc.dirty || s.symbol_editor.edited || s.unsaved_work()
 }

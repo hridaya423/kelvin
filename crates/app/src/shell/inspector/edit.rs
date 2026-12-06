@@ -324,21 +324,18 @@ impl State {
         sel.groups.iter().flat_map(|g| &g.props).filter(|p| !matches!(p.edit, Edit::ReadOnly(_))).map(|p| p.name.clone()).collect()
     }
 
-    pub fn travel(&mut self, from: &str, forward: bool, tx: &mut Tx) {
+    pub fn travel(&mut self, from: &str, forward: bool, tx: &mut Tx) -> bool {
         if !self.commit_edit(tx) {
-            return;
+            return true;
         }
         let rows = self.editable();
-        if rows.is_empty() {
-            return;
-        }
-        let at = rows.iter().position(|r| r == from);
-        let next = match (at, forward) {
-            (Some(i), true) => (i + 1) % rows.len(),
-            (Some(i), false) => (i + rows.len() - 1) % rows.len(),
-            (None, true) => 0,
-            (None, false) => rows.len() - 1,
+        let next = match (rows.iter().position(|r| r == from), forward) {
+            (Some(i), true) => (i + 1 < rows.len()).then_some(i + 1),
+            (Some(i), false) => i.checked_sub(1),
+            (None, true) => (!rows.is_empty()).then_some(0),
+            (None, false) => rows.len().checked_sub(1),
         };
+        let Some(next) = next else { return false };
         let name = rows[next].clone();
         tx.scroll_into_view(row_key(&name));
         if self.inspected(&name).is_some_and(|p| p.edit == Edit::Field) {
@@ -346,6 +343,7 @@ impl State {
         } else {
             tx.focus_when_shown(cell_key(&name), true);
         }
+        true
     }
 
     pub fn draft_live(&self) -> bool {

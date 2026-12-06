@@ -344,6 +344,7 @@ fn header(s: &State, inspector: &NetInspector) -> El {
         .child(spacer())
         .child(
             icon_button(c, "net-inspector-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Net Inspector")
                 .help("Hide Net Inspector")
                 .help_keys(s.keymap.caps(Action::ToggleNetInspector))
                 .on_press(|s: &mut State| s.run(Action::ToggleNetInspector)),

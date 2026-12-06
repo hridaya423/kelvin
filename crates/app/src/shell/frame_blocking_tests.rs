@@ -1,0 +1,88 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use kelvin_engine::core::Call;
+use serde_json::json;
+
+use super::{State, find_bar, history, library_load};
+
+const BUDGET_MS: f64 = 2.0;
+
+struct Clock {
+    rows: Vec<(String, f64)>,
+}
+
+impl Clock {
+    fn on_the_frame<T>(&mut self, action: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let result = work();
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("FRAME-BLOCK {action}: {ms:.3} ms");
+        self.rows.push((action.to_owned(), ms));
+        result
+    }
+
+    fn over_budget(&self) -> Vec<String> {
+        self.rows.iter().filter(|(_, ms)| *ms > BUDGET_MS).map(|(action, ms)| format!("{action}: {ms:.3} ms")).collect()
+    }
+}
+
+fn move_first_footprint(s: &mut State, dx: i64) {
+    let engine = s.engine.as_mut().unwrap();
+    let footprint = engine.design().pcb().footprints[0].uuid.to_string();
+    engine.apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": dx }) }]).unwrap();
+}
+
+fn finish_save(s: &mut State, clock: &mut Clock, action: &str) {
+    let started = Instant::now();
+    let mut worst = 0.0_f64;
+    while s.saving.is_some() {
+        let call = Instant::now();
+        s.take_saved();
+        worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
+        assert!(started.elapsed().as_secs() < 120, "the save did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    eprintln!("FRAME-BLOCK {action}: {worst:.3} ms");
+    clock.rows.push((action.to_owned(), worst));
+}
+
+#[test]
+#[ignore = "opens the jetson board: run it by name"]
+fn what_the_frame_thread_waits_for_on_the_jetson_board() {
+    let mut clock = Clock { rows: Vec::new() };
+    let project = crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
+    let mut s = State::blank();
+    s.open_for_test(std::path::Path::new(project));
+    s.waker = Some(Arc::new(|| {}));
+    s.first_frame = true;
+    s.engine.as_mut().unwrap().wait_for_first_save_backup();
+
+    move_first_footprint(&mut s, 1_270_000);
+    clock.on_the_frame("save: Ctrl+S after one move", || s.save());
+    finish_save(&mut s, &mut clock, "save: the frame that takes the finished write");
+
+    move_first_footprint(&mut s, 1_270_000);
+    clock.on_the_frame("save: second Ctrl+S", || s.save());
+    finish_save(&mut s, &mut clock, "save: the frame that takes the second write");
+
+    move_first_footprint(&mut s, 1_270_000);
+    clock.on_the_frame("autosave: first frame after an edit", || s.autosave_tick(0.0));
+    clock.on_the_frame("autosave: frame when it falls due", || s.autosave_tick(1.0e9));
+    s.finish_autosave_for_test();
+
+    clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    clock.on_the_frame("find: first Find Next", || find_bar::search(&mut s, true));
+    clock.on_the_frame("find: second Find Next", || find_bar::search(&mut s, true));
+    clock.on_the_frame("find: Find Previous", || find_bar::search(&mut s, false));
+
+    clock.on_the_frame("history: entries of the bar for one frame", || history::view(&s).is_some());
+    clock.on_the_frame("history: scrub back one entry", || s.scrub_to(0));
+
+    clock.on_the_frame("libraries: start loading the footprint libraries", || library_load::start(&mut s, library_load::Then::Chooser));
+    s.finish_library_load();
+
+    let over = clock.over_budget();
+    assert!(over.is_empty(), "frames held for more than {BUDGET_MS} ms:\n{}", over.join("\n"));
+}

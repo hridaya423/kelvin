@@ -272,6 +272,7 @@ fn header(s: &State) -> El {
         .child(spacer())
         .child(
             icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Layers")
                 .help("Hide Layers")
                 .help_keys(s.keymap.caps(Action::ToggleLayers))
                 .on_press(|s: &mut State| s.run(Action::ToggleLayers)),

@@ -82,6 +82,7 @@ fn header(s: &State, k: &Kit, c: &Colors) -> El {
         .child(step("checks-next", &NEXT, Action::NextMarker))
         .child(
             icon_button(c, "checks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Checks")
                 .help("Hide Checks")
                 .help_keys(s.keymap.caps(Action::ToggleChecks))
                 .on_press(|s: &mut State| s.run(Action::ToggleChecks)),

@@ -119,7 +119,7 @@ fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Escape => s.cancel_edit(tx),
-        Key::Tab => s.travel(name, !ev.mods.shift, tx),
+        Key::Tab => return s.travel(name, !ev.mods.shift, tx),
         Key::Up | Key::Down => {
             let Some(next) = super::number_step::step_field(&s.ui.inspect.field.text, None, ev.key == Key::Up, ev.mods.shift) else { return false };
             s.ui.inspect.field.text = next;
@@ -136,7 +136,7 @@ fn cell_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Enter => s.begin_edit(name, tx),
         Key::Text(t) if t == " " => s.begin_edit(name, tx),
-        Key::Tab => s.travel(name, !ev.mods.shift, tx),
+        Key::Tab => return s.travel(name, !ev.mods.shift, tx),
         _ => return false,
     }
     true
@@ -263,6 +263,7 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         .child(spacer())
         .child(
             icon_button(c, "inspector-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Inspector")
                 .help("Hide Inspector")
                 .help_keys(s.keymap.caps(Action::ToggleInspector))
                 .on_press(|s: &mut State| s.run(Action::ToggleInspector)),

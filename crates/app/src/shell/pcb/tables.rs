@@ -137,20 +137,11 @@ impl Picks {
         Some((order, &self.items[self.starts[order] as usize..self.starts[order + 1] as usize]))
     }
 
-    fn packed(picks: HashMap<Kiid, (usize, Vec<ItemId>)>) -> Picks {
-        let mut entries: Vec<(Kiid, (usize, Vec<ItemId>))> = picks.into_iter().collect();
-        entries.sort_unstable_by_key(|&(_, (order, _))| order);
-        let mut packed = Picks {
-            keys: Vec::with_capacity(entries.len()),
-            by_key: Vec::new(),
-            starts: Vec::with_capacity(entries.len() + 1),
-            items: Vec::with_capacity(entries.iter().map(|(_, (_, items))| items.len()).sum()),
-        };
-        for (position, (id, (order, items))) in entries.into_iter().enumerate() {
-            assert_eq!(order, position, "the orders of the pick table count from zero without a gap");
-            packed.keys.push(id);
+    fn packed(building: Building) -> Picks {
+        let mut packed = Picks { keys: building.keys, by_key: Vec::new(), starts: Vec::with_capacity(building.ends.len() + 1), items: Vec::with_capacity(building.pool.len()) };
+        for order in 0..packed.keys.len() {
             packed.starts.push(packed.items.len() as u32);
-            packed.items.extend(items);
+            packed.items.extend(building.items(order as u32));
         }
         packed.starts.push(packed.items.len() as u32);
         packed.by_key = (0..packed.keys.len() as u32).collect();
@@ -159,19 +150,64 @@ impl Picks {
     }
 }
 
+const NONE: u32 = u32::MAX;
+
+#[derive(Default)]
+struct Building {
+    index: HashMap<Kiid, u32>,
+    keys: Vec<Kiid>,
+    ends: Vec<(u32, u32)>,
+    pool: Vec<(ItemId, u32)>,
+}
+
+impl Building {
+    fn order(&mut self, id: Kiid) -> u32 {
+        let next = self.keys.len() as u32;
+        let order = *self.index.entry(id).or_insert(next);
+        if order == next {
+            self.keys.push(id);
+            self.ends.push((NONE, NONE));
+        }
+        order
+    }
+
+    fn push(&mut self, order: u32, item: ItemId) {
+        let at = self.pool.len() as u32;
+        self.pool.push((item, NONE));
+        let (head, tail) = &mut self.ends[order as usize];
+        if *head == NONE {
+            *head = at;
+        } else {
+            self.pool[*tail as usize].1 = at;
+        }
+        *tail = at;
+    }
+
+    fn items(&self, order: u32) -> impl Iterator<Item = ItemId> + '_ {
+        let mut at = self.ends[order as usize].0;
+        std::iter::from_fn(move || {
+            (at != NONE).then(|| {
+                let (item, next) = self.pool[at as usize];
+                at = next;
+                item
+            })
+        })
+    }
+
+    fn held_by(&self, members: impl Iterator<Item = Kiid>) -> Vec<ItemId> {
+        members.filter_map(|member| self.index.get(&member).copied()).flat_map(|order| self.items(order)).collect()
+    }
+}
+
 pub(super) fn picks(board: &Board) -> Picks {
-    let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
-    let mut add = |id: Kiid, item: Option<ItemId>| {
-        let next = picks.len();
-        picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
-    };
+    let mut building = Building::default();
     for id in top_level_ids(board) {
-        add(id, None);
+        building.order(id);
     }
     for drawing in &board.drawings {
         if let Drawing::Table(table) = drawing {
             for cell in &table.cells {
-                add(cell.textbox.uuid, None);
+                building.order(cell.textbox.uuid);
             }
         }
     }
@@ -179,20 +215,83 @@ pub(super) fn picks(board: &Board) -> Picks {
         let own = engine_item(item).map(|i| i.uuid(board));
         let by = owner(board, item);
         for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
-            add(id, Some(item));
+            let order = building.order(id);
+            building.push(order, item);
         }
     }
     let groups = super::super::groups::Groups::of_board(board);
     let group_ids: Vec<Kiid> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).map(|group| group.uuid).collect();
     for &group in &group_ids {
-        let next = picks.len();
-        let held: Vec<ItemId> = groups.descendants(group).into_iter().filter_map(|member| picks.get(&member)).flat_map(|(_, items)| items.iter().copied()).collect();
-        picks.entry(group).or_insert_with(|| (next, Vec::new())).1.extend(held);
+        let held = building.held_by(groups.descendants(group).into_iter());
+        let order = building.order(group);
+        for item in held {
+            building.push(order, item);
+        }
     }
     for generator in &board.generators {
-        let next = picks.len();
-        let held: Vec<ItemId> = generator.members.iter().filter_map(|member| picks.get(member)).flat_map(|(_, items)| items.iter().copied()).collect();
-        picks.entry(generator.uuid).or_insert_with(|| (next, Vec::new())).1.extend(held);
+        let held = building.held_by(generator.members.iter().copied());
+        let order = building.order(generator.uuid);
+        for item in held {
+            building.push(order, item);
+        }
     }
-    Picks::packed(picks)
+    Picks::packed(building)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn old_picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
+        let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
+        let mut add = |id: Kiid, item: Option<ItemId>| {
+            let next = picks.len();
+            picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
+        };
+        for id in top_level_ids(board) {
+            add(id, None);
+        }
+        for drawing in &board.drawings {
+            if let Drawing::Table(table) = drawing {
+                for cell in &table.cells {
+                    add(cell.textbox.uuid, None);
+                }
+            }
+        }
+        for item in board_items(board) {
+            let own = engine_item(item).map(|i| i.uuid(board));
+            let by = owner(board, item);
+            for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
+                add(id, Some(item));
+            }
+        }
+        let groups = super::super::super::groups::Groups::of_board(board);
+        let group_ids: Vec<Kiid> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).map(|group| group.uuid).collect();
+        for &group in &group_ids {
+            let next = picks.len();
+            let held: Vec<ItemId> = groups.descendants(group).into_iter().filter_map(|member| picks.get(&member)).flat_map(|(_, items)| items.iter().copied()).collect();
+            picks.entry(group).or_insert_with(|| (next, Vec::new())).1.extend(held);
+        }
+        for generator in &board.generators {
+            let next = picks.len();
+            let held: Vec<ItemId> = generator.members.iter().filter_map(|member| picks.get(member)).flat_map(|(_, items)| items.iter().copied()).collect();
+            picks.entry(generator.uuid).or_insert_with(|| (next, Vec::new())).1.extend(held);
+        }
+        picks
+    }
+
+    #[test]
+    fn the_packed_pick_table_holds_what_the_hash_map_of_vectors_held() {
+        for project in ["pic_programmer/pic_programmer.kicad_pro", "video/video.kicad_pro"] {
+            let mut s = super::super::super::State::blank();
+            s.install(super::super::super::open::open(std::path::Path::new(crate::test_ref::demo_for("picks-table", project)), s.look(), None).unwrap());
+            let board = s.engine.as_ref().unwrap().design().pcb().clone();
+            let (old, new) = (old_picks(&board), picks(&board));
+            assert_eq!(new.keys.len(), old.len(), "{project}: one entry for each id");
+            assert!(old.len() > 100 && old.values().any(|(_, items)| items.len() > 3), "{project}: the board has footprints with several items");
+            for (id, (order, items)) in &old {
+                assert_eq!(new.get(id), Some((*order, items.as_slice())), "{project}: the entry of {id}");
+            }
+        }
+    }
 }

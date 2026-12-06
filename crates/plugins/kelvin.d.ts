@@ -12,7 +12,8 @@
  * fraction is refused.
  * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
- * 32 KB of logs. A result over 24 KB comes back cut, with its size.
+ * 32 KB of logs. A result comes back cut, with its size, when it is over 3 KB in the reply of the
+ * execute tool or of a plugin run in the MCP server, or over 24 KB elsewhere.
  */
 
 declare const params: Record<string, any>;
@@ -229,6 +230,7 @@ declare namespace kelvin {
     open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string };
   };
 
+  /** Parts into the project library libs/kelvin-parts: search, import, datasheet and create. The files are written at once, undo does not remove them, and a preview writes nothing and refuses import. */
   const parts: KelvinParts;
 
   /** Panels: plan returns the geometry and the mechanical problems; write saves <board>-panel.kicad_pcb with its project, runs DRC and compares it with the boards it holds. */
@@ -238,4 +240,10 @@ declare namespace kelvin {
   };
 
   function log(...values: any[]): void;
+}
+
+declare namespace kelvin {
+  /** File outputs inside the project folder: fab, ibom and model. Needs files.write; a preview writes nothing. No output replaces a KiCad design or library file, and a run that writes files lists them. */
+  const _export: KelvinExport;
+  export { _export as export };
 }

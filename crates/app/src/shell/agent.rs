@@ -80,7 +80,7 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
                 .pb(12.0)
                 .gap(6.0)
                 .child(row().gap(8.0).items_center().child(icon(&glyphs::SPARKLE, 14.0).color(c.ink_muted)).child(text(format!("Proposal from {}", p.author)).font(ty::LABEL).color(c.ink_muted)))
-                .child(text(p.title.clone()).font(ty::BODY_STRONG).color(c.ink))
+                .child(text(p.title.clone()).font(ty::BODY_STRONG).color(c.ink).truncate())
                 .child(text(p.summary.clone()).font(ty::LABEL).color(c.ink_muted)),
         )
         .child(commands.mx(8.0))

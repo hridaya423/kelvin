@@ -25,6 +25,7 @@ use super::engine::Constraint;
 use super::eval::is_net_tie_exclusion;
 use super::geometry::flash_layer;
 use super::item_props::{self, is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
+use super::phase::phase;
 use super::provider::DrcRun;
 use super::rtree::effective_parent_shape;
 
@@ -789,7 +790,10 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
     let pcb = board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let caches = run.caches;
+    let treeing = phase("copper: tree");
     let tree = caches.copper_item_tree(board);
+    drop(treeing);
+    let _tracks = phase("copper: tracks");
     let max_clearance = caches.max_clearance;
     let free_pads_usage: Mutex<HashMap<ItemId, i32>> = Mutex::default();
     let tracks: Vec<u32> = (0..pcb.tracks.len() as u32).collect();
@@ -855,6 +859,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
     let pcb = board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let caches = run.caches;
+    let _pads = phase("copper: pads");
     let tree = caches.copper_item_tree(board);
     let max_clearance = caches.max_clearance;
     let footprints: Vec<usize> = (0..pcb.footprints.len()).collect();

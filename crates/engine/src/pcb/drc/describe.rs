@@ -59,11 +59,12 @@ pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
     map
 }
 
-pub fn item_named(board: &Board, uuid: Kiid) -> Option<ItemId> {
-    let mut found = None;
+pub fn items_named(board: &Board, wanted: &std::collections::HashSet<Kiid>) -> HashMap<Kiid, ItemId> {
+    let mut found = HashMap::new();
     each_mapped(board, &mut |item| {
-        if item.uuid(board) == uuid {
-            found = Some(item);
+        let uuid = item.uuid(board);
+        if wanted.contains(&uuid) {
+            found.insert(uuid, item);
         }
     });
     found

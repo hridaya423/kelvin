@@ -25,6 +25,7 @@ use super::super::shape::{EdaShape, ShapeType};
 use super::super::trigo::calc_arc_center;
 use super::code::DrcCode;
 use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
+use super::phase::phase;
 use super::provider::DrcRun;
 
 pub const ALL_BASIC_ITEMS: [i32; 14] = [
@@ -398,6 +399,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let max_error = board.design.max_error;
     let largest_edge_clearance =
         run.engine.query_worst_constraint(DrcConstraintType::EdgeClearance, false).map_or(0, |worst| worst.value.min());
+    let building = phase("edge: tree");
     let mut tree = EdgeTree { edges: Vec::new(), entries: Vec::new(), trees: HashMap::new() };
     let mut sources = Vec::new();
     run.for_each_geometry_item(&[PCB_SHAPE_T], Lset::of(&[EDGE_CUTS, MARGIN]), |item| {
@@ -440,10 +442,14 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
+    drop(building);
+    let outlining = phase("edge: outline");
     let (has_outline, mut outline) = board_polygon_outlines(pcb, false);
     if has_outline {
         outline.fracture(false);
     }
+    drop(outlining);
+    let _items = phase("edge: items");
     let epsilon = board.drc_epsilon();
     let mut items = Vec::new();
     run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {

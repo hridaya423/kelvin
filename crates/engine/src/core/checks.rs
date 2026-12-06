@@ -451,6 +451,7 @@ impl ScopedDrc {
             resolve_exclusions(&mut violations, &exclusions);
             let reporting = phase("run: report context");
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
+            context.prime(&violations);
             drop(reporting);
             let _collecting = phase("run: collect");
             (use_run(&context, &checker, &violations), checker.take_silk_hits())

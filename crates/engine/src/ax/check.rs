@@ -367,6 +367,8 @@ pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: 
 }
 
 pub(super) fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
+    let wanted: Vec<Kiid> = markers.markers.iter().flat_map(|marker| marker.node.items.iter().map(|(uuid, _)| *uuid)).collect();
+    items.prime(&wanted);
     markers
         .markers
         .iter()
